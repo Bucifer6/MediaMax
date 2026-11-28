@@ -674,6 +674,9 @@ const MIGRATIONS: string[] = [
     last_pull_at TEXT, last_pull TEXT
   );
   `,
+  /* Bring your own sources: users the admin allows to use source plugins (off by default). */ `
+  ALTER TABLE users ADD COLUMN allow_external_sources INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function migrate(db: Database) {

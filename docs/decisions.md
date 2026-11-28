@@ -22,3 +22,7 @@ One line per decision: date — decision — why — who decided.
 - 2026-11-28 — Picture mode is per device (localStorage on web), not a profile preference — a TV and a laptop want different ones — Claude.
 - 2026-11-28 — Watch-together drift is corrected with a ±5 % rate change, seeking only beyond 2.5 s — invisible to viewers, no rebuffering — Claude.
 - 2026-11-28 — External players get subtitle files (MX / Just Player / mpv "subs" extras, VLC "subtitles_location"); skip markers are not sent — no common intent extra exists for them — Claude.
+- 2026-11-28 — External sources are a per-user admin switch, off by default, never on Kids profiles; Vibe ships no sources (example plugins come unconfigured) — keeps Vibe a library server; owner's plan made BYOS plugin-only — owner + Claude.
+- 2026-11-28 — Streams reach clients as user-bound opaque tokens and play through the server's proxy — provider keys, debrid links and LAN addresses never leave the server; SSRF guard by default — Claude.
+- 2026-11-28 — Stream auto-play "regex" is plain-text keywords — a user-supplied RegExp could hang the server (catastrophic backtracking) — Claude.
+- 2026-11-28 — Not included: built-in torrent / Usenet engines and an on-device JS scraper runtime — they'd add big outside services and legal exposure; the plugin API covers the use case — Claude.

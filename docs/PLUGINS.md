@@ -95,6 +95,34 @@ Working examples are in [`plugins/examples/`](../plugins/examples):
 - **anilist** fills anime series and films from AniList: synopsis, genres, score, cover and banner, plus AniList/MAL ids. It needs no key, matches strictly on title and year, and keeps under AniList's rate limit.
 - **musicbrainz** matches artists and albums to MusicBrainz. It adds MBIDs, genres and a short artist description, and fetches missing album covers from the Cover Art Archive. It sends one request per second, as MusicBrainz asks, with a configurable contact in the User-Agent.
 
+## Bring your own sources (`ctx.sources`)
+
+Vibe is a library server and ships no outside sources. Plugins can add them:
+
+- `ctx.sources.registerStreamProvider({ id, name, streams(query) })` — streams for a movie or an episode (`SourceQuery`
+  with IMDb / TMDB ids, season, episode). They show in the stream picker under the library's own copy, sorted
+  ready-to-play first, then by quality. A stream is a direct `url` (with optional `headers`), or a `resolve`
+  (`{ kind: 'infohash' | 'magnet' | …, value, fileIdx? }`) that a resolver turns into one.
+- `ctx.sources.registerResolver({ id, name, kinds, resolve(input) })` — e.g. a debrid account turning a magnet into a link.
+- `ctx.sources.registerCatalogProvider({ id, name, rows() })` — rows of titles (titles in the library link to it).
+- `ctx.net.safeFetch(url)` — fetch for URLs that come from remote content (refuses private / LAN addresses).
+
+What Vibe enforces for every source plugin:
+- Only users an admin allows (**Users → External sources**), never Kids profiles.
+- Clients get opaque tokens bound to the user (6 h); URLs and headers stay on the server. Playback goes through
+  `/api/v1/sources/play/<token>` with Range support. Remote URLs are SSRF-guarded (no private / LAN addresses, also
+  after redirects) unless the provider or resolver sets `allowPrivateUrls` (meant for the admin's own servers).
+- Every provider has a time budget (streams 10 s, resolve 60 s); one failing provider never hides the others.
+- Viewers can auto-play the first stream, or the first whose name contains one of their keywords (`2160p|remux`).
+- `query.signal` / `input.signal` is an AbortSignal that fires when your time is up: pass it to your fetches.
+- Provider headers are allow-listed (Authorization, Cookie, Referer, Origin, User-Agent, Accept, Accept-Language, X-…).
+  The proxy serves only media content types, with a sandboxing CSP. HLS playlists aren't supported through the proxy yet.
+- Resolving is limited to 30 per user per 10 minutes, speed tests to 6. Tokens stop working when their plugin is disabled.
+- Profiles: external sources follow the profile row (admin-set in Users), never Kids, and only when the account owner may use them.
+
+Examples in `plugins/examples/`: **stremio-addons** (Stremio add-on protocol: catalogs, streams, subtitles),
+**debrid-sources** (Real-Debrid, TorBox, Premiumize resolver), **external-mediaserver** (Jellyfin / Emby / Plex copies).
+
 ## Publishing a repository
 
 A repository is a JSON file served over https:

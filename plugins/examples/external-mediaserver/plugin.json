@@ -1,0 +1,54 @@
+{
+  "id": "io.mediamax.external-mediaserver",
+  "name": "Other media servers",
+  "version": "1.0.0",
+  "description": "Offers copies on your Jellyfin, Emby or Plex server in the stream picker (matched by IMDb id), played through Vibe so the other server's token never reaches viewers' devices. Read-only.",
+  "author": "Vibe",
+  "main": "index.js",
+  "minServerVersion": "0.7.2",
+  "capabilities": [
+    "sources",
+    "network"
+  ],
+  "settings": [
+    {
+      "key": "serverType",
+      "label": "Server",
+      "type": "select",
+      "required": true,
+      "options": [
+        {
+          "value": "jellyfin",
+          "label": "Jellyfin"
+        },
+        {
+          "value": "emby",
+          "label": "Emby"
+        },
+        {
+          "value": "plex",
+          "label": "Plex"
+        }
+      ]
+    },
+    {
+      "key": "url",
+      "label": "Server URL",
+      "type": "string",
+      "required": true,
+      "help": "e.g. http://192.168.1.20:8096 (Jellyfin/Emby) or http://192.168.1.20:32400 (Plex)"
+    },
+    {
+      "key": "apiKey",
+      "label": "API key / X-Plex-Token",
+      "type": "secret",
+      "required": true
+    },
+    {
+      "key": "label",
+      "label": "Name shown in the stream picker",
+      "type": "string",
+      "default": "Other server"
+    }
+  ]
+}

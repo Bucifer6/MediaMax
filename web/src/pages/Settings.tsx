@@ -323,6 +323,7 @@ function Appearance() {
 
 function Playback() {
   const { prefs, save } = usePrefs();
+  const { system, user } = useApp();
   return (
     <div className="settings-card">
       <h2>Playback <HelpLink slug="streaming-quality" label="Playback" /></h2>
@@ -389,6 +390,25 @@ function Playback() {
           </select>
         </Field>
       </div>
+      {system?.externalSources && (user?.allowExternalSources || user?.isAdmin) && !user?.isKids && (
+        <>
+          <h3>Other sources</h3>
+          <div className="form-row">
+            <Field label="When I press More sources" hint="Streams from source plugins your admin installed.">
+              <select className="select" value={prefs.sourceAutoplay ?? 'manual'} onChange={(e) => save({ sourceAutoplay: e.target.value as 'manual' | 'first' | 'regex' })}>
+                <option value="manual">Let me choose</option>
+                <option value="first">Play the best stream</option>
+                <option value="regex">Play the first matching my words</option>
+              </select>
+            </Field>
+            {prefs.sourceAutoplay === 'regex' && (
+              <Field label="Words" hint="Separated by |, e.g. 2160p|remux (plain text, any case).">
+                <input className="input" defaultValue={prefs.sourceAutoplayRegex ?? ''} onBlur={(e) => save({ sourceAutoplayRegex: e.target.value.trim() || null })} />
+              </Field>
+            )}
+          </div>
+        </>
+      )}
       <h3>TV</h3>
       <div className="form-row">
         <Field label="Ambient mode" hint="On TVs: a slideshow of your library's artwork when nothing happens for a while.">

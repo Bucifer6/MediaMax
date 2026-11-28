@@ -12,6 +12,7 @@ import { playItem } from '@/utils/nav';
 import { prepareVideo } from '@/player/warmup';
 import { useApi, useSession } from '@/state/session';
 import { RatingChips, TraktComments } from './Community';
+import { MoreSources } from './Sources';
 import { ActionBar, CastRow, DetailBackdrop, Overview, ResumeInfo, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
 
 export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
@@ -58,6 +59,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
     <>
       {extras.data?.length ? <ItemRow title="Extras" items={extras.data} variant="landscape" /> : null}
       {siblings.data?.items.length ? <ItemRow title={item.parentTitle ?? 'Episodes'} items={siblings.data.items} variant="landscape" /> : null}
+      <MoreSources item={item} />
       <CastRow people={item.people} />
       {item.type === 'movie' || item.type === 'episode' ? <TraktComments item={item} /> : null}
       {similar.data?.length ? <ItemRow title="More like this" items={similar.data} /> : null}

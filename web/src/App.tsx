@@ -50,6 +50,7 @@ const ItemPage = lazyPage(() => import('./pages/ItemDetail').then((m) => ({ defa
 const SearchPage = lazyPage(() => import('./pages/Search').then((m) => ({ default: m.SearchPage })));
 const LinkDevicePage = lazyPage(() => import('./pages/LinkDevice').then((m) => ({ default: m.LinkDevicePage })));
 const VideoPlayer = lazyPage(() => import('./player/VideoPlayer'));
+const SourcePlayerPage = lazyPage(() => import('./components/Sources'));
 const LivePlayer = lazyPage(() => import('./player/LivePlayer'));
 const Multiview = lazyPage(() => import('./player/Multiview'));
 const LiveTvPage = lazyPage(() => import('./pages/LiveTv'));
@@ -163,6 +164,7 @@ function Gate() {
         <Route path="/set-password/:token" element={<SetPasswordPage />} />
         <Route path="/profiles" element={<RequireAuth><ProfilePickerPage /></RequireAuth>} />
         <Route path="/play/:itemId" element={<RequireAuth><VideoPlayer /></RequireAuth>} />
+        <Route path="/watch/source" element={<RequireAuth><SourcePlayerPage /></RequireAuth>} />
         <Route path="/watch/multiview" element={<RequireAuth><Multiview /></RequireAuth>} />
         <Route path="/watch/live/:channelId" element={<RequireAuth><LivePlayer /></RequireAuth>} />
         {/* Phone remote: QR pairing landing page and the full-screen remote / second screen. */}

@@ -2522,7 +2522,7 @@ export interface PluginManifest {
   /** HTML page (relative path) shown inside the admin dashboard. */
   adminPage?: string;
   /** Capabilities the plugin declares, shown to the admin before install. */
-  capabilities?: ('routes' | 'events' | 'tasks' | 'metadata' | 'subtitles' | 'adminPage' | 'network')[];
+  capabilities?: ('routes' | 'events' | 'tasks' | 'metadata' | 'subtitles' | 'adminPage' | 'network' | 'sources')[];
 }
 
 export type PluginStatus = 'active' | 'disabled' | 'error' | 'incompatible';
@@ -6179,4 +6179,98 @@ export interface UserPreferences {
   /** TV: expand the focused poster and play its trailer in the background (muted unless `trailerSound`). Default off. */
   focusTrailers?: boolean;
   trailerSound?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bring your own sources (0.8, phase 4): plugin catalogs, streams, resolvers */
+/* ------------------------------------------------------------------ */
+
+/** What a stream-source plugin is asked for: a movie, or one episode of a show. */
+export interface SourceQuery {
+  type: 'movie' | 'episode';
+  imdbId: string | null;
+  tmdbId: string | null;
+  title: string;
+  year: number | null;
+  season?: number;
+  episode?: number;
+}
+
+/** A playable stream offered by a plugin (shown under the library copy in the stream picker). */
+export interface SourceStream {
+  /** Opaque token: the stream is played or resolved through the server, never by its raw URL. */
+  token: string;
+  provider: string;
+  providerName: string;
+  /** Display name, e.g. "Torrentio 4K" or the release name. */
+  name: string;
+  description: string | null;
+  quality: '2160p' | '1440p' | '1080p' | '720p' | '480p' | 'sd' | null;
+  hdr: string[];
+  audio: string[];
+  sizeBytes: number | null;
+  /** Ready to play right away (a debrid cache hit, a direct link). */
+  cached: boolean;
+  /** Needs a resolver plugin first (magnet / NZB → link). */
+  needsResolve: boolean;
+  /** Streams of the same group continue across episodes (Stremio bingeGroup). */
+  bingeGroup: string | null;
+  subtitles: { url: string; language: string | null }[];
+}
+
+export interface SourceStreamsResponse {
+  /** The library's own copy, always offered first. */
+  local: { itemId: string } | null;
+  streams: SourceStream[];
+  /** Providers that failed or timed out (the rest still answer). */
+  errors: { provider: string; message: string }[];
+}
+
+/** A row from a catalog plugin (Discover / Home): titles that may or may not be in the library. */
+export interface SourceCatalogRow {
+  id: string;
+  provider: string;
+  title: string;
+  type: 'movie' | 'show';
+  items: SourceCatalogItem[];
+}
+
+export interface SourceCatalogItem {
+  /** Provider's id (e.g. "tt0133093"). */
+  id: string;
+  type: 'movie' | 'show';
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  imdbId: string | null;
+  tmdbId: string | null;
+  /** The library's copy, when there is one. */
+  libraryItemId: string | null;
+}
+
+/** POST /sources/resolve → where the player should load the stream (a server URL). */
+export interface SourcePlay {
+  url: string;
+  mimeType: string;
+  subtitles: { url: string; language: string | null }[];
+}
+
+export interface User {
+  /** May use streams and catalogs from source plugins (admin-set; never for Kids profiles). Default false. */
+  allowExternalSources?: boolean;
+}
+
+export interface CreateUserRequest {
+  allowExternalSources?: boolean;
+}
+
+export interface SystemInfo {
+  /** Source plugins (catalogs / streams) are installed: clients show the stream picker to users allowed to use them. */
+  externalSources?: boolean;
+}
+
+export interface UserPreferences {
+  /** Stream picker: 'manual' (always ask), 'first' (best stream), 'regex' (first whose name contains one of the `|`-separated words in `sourceAutoplayRegex`, matched as plain text). */
+  sourceAutoplay?: 'manual' | 'first' | 'regex';
+  sourceAutoplayRegex?: string | null;
 }

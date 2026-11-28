@@ -21,3 +21,10 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Pillarbox (side bars) detection; only top/bottom bars are removed.
 - Low — Watch together: no per-socket rate limit on syncplay.buffering toggles; `syncplay.command` action / itemId aren't allow-listed (pre-existing).
 - Low — Mobile volume swipe changes the player volume (capped by the device volume) and does nothing while casting.
+- Medium — Source tokens live in memory (a server restart means re-opening the stream list); fine for now.
+- Low — Web source player uses the browser's own `<video>`: MKV / HEVC streams the browser can't decode don't play there, and external subtitles need CORS + WebVTT; route them through the main player later.
+- Low — Debrid cloud library as a catalog row, and Discover / Home rows for shows from catalog plugins (movies only open the picker today).
+- Low — Mobile: source catalogs and auto-play aren't shown yet (the stream picker is).
+- Low — Stremio add-on subtitles are a server-wide subtitle provider, so they aren't gated by the per-user external-sources switch.
+- Low — `safeFetch` asks for gzip and drops Content-Length; a gzip-encoding video host would break ranges through the proxy (pre-existing helper).
+- Low — Account owners can't switch external sources on for their own (non-Kids) profiles; an admin does it in Users.

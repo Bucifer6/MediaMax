@@ -1022,3 +1022,19 @@ Every route needs a signed-in user; items are filtered with the viewer's (for Ma
 - **Marathon:** `POST /marathon` (`CreateMarathonRequest`: roulette filters, optional `showId`, `stillWatching: {enabled, afterItems, afterMinutes}`) → `MarathonNextResponse {marathon, item, stillWatchingCheck}`. `POST /marathon/:id/next {finishedItemId?, skippedItemId?, itemsSinceInput?, msSinceInput?}` → the next pick (never repeats, never disliked; `item: null` when exhausted) and whether to ask "Are you still watching?" first. `GET /marathon/:id`, `DELETE /marathon/:id`. Marathons are private to the user, kept in memory for 12 h.
 - **Movie Match:** `POST /match` (`CreateMatchRequest`: `kind: movies|shows|both`, `libraryIds`, `genres`, `maxRuntimeMin`, `unwatchedByAll` (default true), `rule: all|majority`) → `MatchSessionState` (with `code`). `POST /match/join {code}`, `GET /match/:id`, `GET /match/:id/deck?offset&limit` → `{cards, total, myVotes}`, `POST /match/:id/vote {itemId, vote: yes|no|super}` → `{state, match}`, `POST /match/:id/extend`, `GET /match/:id/results`, `POST /match/:id/leave`, `POST /match/:id/end` (host), `POST /match/:id/play {itemId}` (a matched title → `remote.command playItem` to the device that started the session). Only members can read a session (403 otherwise).
 - **WebSocket events:** `match.state {session}` on every change (joins, votes, members going on/offline), `match.found {sessionId, match}` to every member at once, `match.ended {sessionId, reason: host|expired}`.
+
+## Bring your own sources (source plugins)
+Only for users with `allowExternalSources` (admin-set in Users; never Kids profiles; admins always). `SystemInfo.externalSources`
+says whether any source plugin is installed.
+* `GET /sources/streams?itemId=` (or `?type=movie|episode&imdbId=&tmdbId=&season=&episode=&title=`) → `SourceStreamsResponse` +
+  `autoPlayToken` (from the viewer's `sourceAutoplay`: `manual` / `first` / `regex` = first stream containing one of the
+  `|`-separated words in `sourceAutoplayRegex`, plain text). Streams carry an opaque `token` bound to the user (6 h); URLs and
+  headers never leave the server. Providers have 10 s; failures are listed in `errors`.
+* `POST /sources/resolve { token }` → `SourcePlay` (`url` = `/api/v1/sources/play/<token>`, mime type, https subtitles); runs the
+  resolver plugin when the stream needs one (60 s; failures are 502 with the resolver's message), 409 `no_resolver` when none
+  can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in 10 minutes.
+* `GET /sources/play/:token` (add `?token=` for `<video>`): the stream with Range support and the provider's headers. Remote URLs
+  are SSRF-guarded (private / LAN addresses refused, also after redirects) unless the provider / resolver set `allowPrivateUrls`.
+* `POST /sources/speedtest { token }` → `{ bytes, seconds, mbps }` (reads ≤8 MB or 10 s; 6 per user per 10 minutes).
+  The play proxy only serves media content types (else `application/octet-stream`) with `Content-Security-Policy: sandbox`.
+* `GET /sources/catalogs` → `SourceCatalogRow[]`; `libraryItemId` links titles the viewer can see in the library.

@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-28 (branch claude/phase3-player-parity)
+Updated: 2026-11-28 (branch claude/phase4-byos)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -65,6 +65,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Studio logos are written to `items.extra.companies` by `metadata/index.ts applyMeta`; rating posters are computed in
   `rowToItem` (only when a screen uses them) and registered as images; `images.ts` logs remote-image failures by host only.
 
+### Bring your own sources (`server/src/services/sources.ts`, `routes/sources.ts`, `plugins.ts` ctx.sources)
+- Does: plugin stream / catalog / resolver providers; per-user tokens; the play proxy; speed test; keyword auto-play.
+- Key files: `services/sources.ts` (registry, permission, tokens, sorting), `routes/sources.ts` (API + proxy),
+  `plugins/sdk/index.d.ts` (contract), examples `plugins/examples/{stremio-addons,debrid-sources,external-mediaserver}`.
+  Web: `components/Sources.tsx` (picker, Discover rows, `/watch/source` player); mobile: `screens/detail/Sources.tsx`, `app/source-player.tsx`.
+- Owns data: `users.allow_external_sources`; tokens are in memory (lost on restart, 6 h TTL).
+- Watch out: never return a provider's URL or headers to a client. Remote URLs must go through `safeFetch`; only providers
+  that set `allowPrivateUrls` (admin's own servers) may reach the LAN. Never build a RegExp from user input (auto-play words
+  are plain text). Plugin unload calls `unregisterSources`.
+
 ### Subtitles (`server/src/services/subtitles.ts`, `autosync.ts`, `subtitleProviders/`)
 - Does: extraction/conversion and serving of tracks; online search/download; AutoSync (`autosync.ts`, pure alignment + route glue).
 - Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md.
@@ -101,6 +111,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 |---|---|---|
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts` |
+| `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |

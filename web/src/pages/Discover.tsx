@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SourceCatalogs } from '../components/Sources';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { DiscoverResult, DiscoverSlider, MediaRequest } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -169,6 +170,7 @@ export default function DiscoverPage() {
         subtitle="Find something new and request it for the library"
         actions={<Link to="/requests" className="btn"><Icon name="inbox" size={16} /> {manager ? 'Requests' : 'My requests'}</Link>}
       />
+      <SourceCatalogs />
 
       {blocked ?? (
         <>

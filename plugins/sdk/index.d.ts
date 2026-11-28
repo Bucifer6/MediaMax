@@ -115,6 +115,69 @@ export interface SubtitleProvider {
   download(result: SubtitleSearchResult): Promise<{ data: Buffer | Uint8Array; fileName: string }>;
 }
 
+/* ------------------------------ bring your own sources ------------------------------ */
+
+/** A movie, or one episode of a show (ids are the movie's / the show's). */
+export interface SourceQuery {
+  type: 'movie' | 'episode';
+  imdbId: string | null;
+  tmdbId: string | null;
+  title: string;
+  year: number | null;
+  season?: number;
+  episode?: number;
+}
+
+/**
+ * A stream you offer. Give a direct http(s) `url`, or `resolve` for something a resolver plugin turns into one
+ * (`kind`: "infohash" | "magnet" | your own). Vibe never hands your URL or headers to clients: they get an opaque token
+ * and play through the server, which adds your headers and (unless your provider sets allowPrivateUrls) refuses
+ * private / LAN addresses, re-checking every redirect.
+ */
+export interface SourceStream {
+  name: string;
+  description?: string | null;
+  url?: string;
+  resolve?: { kind: string; value: string; fileIdx?: number };
+  headers?: Record<string, string>;
+  quality?: '2160p' | '1440p' | '1080p' | '720p' | '480p' | 'sd' | null;
+  hdr?: string[];
+  audio?: string[];
+  sizeBytes?: number | null;
+  /** Ready to play now (e.g. a debrid cache hit). Direct URLs count as ready. */
+  cached?: boolean;
+  bingeGroup?: string | null;
+  /** https subtitle files that belong to this stream. */
+  subtitles?: { url: string; language?: string | null }[];
+}
+
+export interface StreamProvider {
+  /** Unique within your plugin. */
+  id: string;
+  name: string;
+  /** Called with a 10 s budget; throw or return [] when you have nothing. */
+  streams(query: SourceQuery): Promise<SourceStream[]>;
+  /** Your URLs may be on the home network (e.g. the admin's other media server). Default false. */
+  allowPrivateUrls?: boolean;
+}
+
+export interface CatalogProvider {
+  id: string;
+  name: string;
+  /** Rows of titles (Discover / Home). Titles that are in the library link to it. */
+  rows(): Promise<{ id: string; title: string; type: 'movie' | 'show'; items: { id: string; type: 'movie' | 'show'; title: string; year?: number | null; posterUrl?: string | null; imdbId?: string | null; tmdbId?: string | null }[] }[]>;
+}
+
+export interface Resolver {
+  id: string;
+  name: string;
+  /** The `resolve.kind` values you handle. */
+  kinds: string[];
+  /** Called with a 60 s budget when a viewer plays a stream that needs you. */
+  resolve(input: { kind: string; value: string; fileIdx?: number }): Promise<{ url: string; headers?: Record<string, string> } | null>;
+  allowPrivateUrls?: boolean;
+}
+
 /** Server events plugins can listen to. Payloads are the server's own event objects (e.g. playback events carry `ctx.user`); see plugins/examples. */
 export type PluginEvent =
   | 'playback.start' | 'playback.pause' | 'playback.resume' | 'playback.stop' | 'playback.scrobble'
@@ -141,6 +204,17 @@ export interface PluginContext {
   metadata: { registerProvider(provider: MetadataProvider): void };
   /** Subtitle sources appear in Admin → Server settings → Subtitles next to OpenSubtitles and Subs.ro. */
   subtitles: { registerProvider(provider: SubtitleProvider): void };
+  /**
+   * Bring your own sources. Viewers only see them when an admin allows it (Users → External sources; never Kids
+   * profiles). Everything is played through the server.
+   */
+  sources: {
+    registerStreamProvider(provider: StreamProvider): void;
+    registerCatalogProvider(provider: CatalogProvider): void;
+    registerResolver(resolver: Resolver): void;
+  };
+  /** Fetch for URLs that come from remote content (add-on answers, feeds): private / LAN addresses are refused. */
+  net: { safeFetch(url: string, init?: RequestInit): Promise<Response> };
   /** Read-only library access (as the server's first administrator). */
   library: { getItem(id: string): Item | null; search(query: string, limit?: number): Item[] };
 }

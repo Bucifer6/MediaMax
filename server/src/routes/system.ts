@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { hasSourcePlugins } from '../services/sources.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
@@ -31,7 +32,8 @@ export default async function systemRoutes(app: FastifyInstance) {
         // Where clients swap in rating posters (only when a poster service is configured).
         const rp = getSettings().ratingPosters;
         return rp?.urlTemplate ? { ratingPosterScreens: { home: !!rp.home, search: !!rp.search, detail: !!rp.detail } } : {};
-      })() };
+      })(),
+      ...(hasSourcePlugins() ? { externalSources: true } : {}) };
   });
 
   app.post<{ Body: SetupRequest }>('/setup', async (req) => {

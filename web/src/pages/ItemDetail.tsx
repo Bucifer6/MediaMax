@@ -20,6 +20,7 @@ import { BookmarksSection } from '../components/Bookmarks';
 import { AddToContainerModal, EditMetadataModal, UploadArtworkModal } from '../components/ItemModals';
 import { RatingBadges } from '../components/RatingBadges';
 import { CompanyLogos, EpisodeRatingsGrid, TraktComments } from '../components/Community';
+import { StreamPicker } from '../components/Sources';
 import { MediaRangeBadge, rangeDetails } from '../components/HdrBadge';
 import { AudioBadges, audioFormat, channelText } from '../components/AudioBadge';
 import { ArrItemActions } from '../components/ArrItemActions';
@@ -834,6 +835,7 @@ export function ItemPage() {
             <RatingBadges ratings={item.ratings} />
           </div>
           <CompanyLogos item={item} />
+          <StreamPicker item={item} />
           {item.genres.length > 0 && (
             <p className="tp-genres">
               {item.genres.slice(0, 4).map((g) => <Link key={g} to={genreLink(g)}>{g}</Link>)}

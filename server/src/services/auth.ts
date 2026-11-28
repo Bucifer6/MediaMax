@@ -137,6 +137,9 @@ function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPrefere
     for (const k of SKIP_KEYS) if (typeof src[k] === 'boolean') merged[k] = src[k] as boolean;
     prefs.autoSkip = merged;
   }
+  // Stream picker auto-play: a mode, and keywords ("2160p|remux") matched as plain text.
+  if (prefs.sourceAutoplay !== undefined && !['manual', 'first', 'regex'].includes(prefs.sourceAutoplay)) delete prefs.sourceAutoplay;
+  if (prefs.sourceAutoplayRegex !== undefined && prefs.sourceAutoplayRegex !== null) prefs.sourceAutoplayRegex = String(prefs.sourceAutoplayRegex).slice(0, 200);
   for (const k of ['showOnlyPreferredSubtitles', 'blurUnwatchedEpisodes', 'blurNextUp', 'parentalGuideOverlay', 'focusTrailers', 'trailerSound'] as const) {
     if (prefs[k] !== undefined && typeof prefs[k] !== 'boolean') delete prefs[k];
   }
@@ -190,6 +193,7 @@ export function toUser(r: Row): User {
     allowTranscode: !!r.allow_transcode,
     allowDvr: !!r.allow_dvr,
     allowRequest4k: !!r.allow_request_4k,
+    allowExternalSources: !!r.allow_external_sources,
     requestPermissions: storedPermissions(r),
     requestQuotas: storedQuotas(r),
     disabled: !!r.disabled,
@@ -241,6 +245,8 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   const ownerAdmin = !!owner.is_admin;
   u.allowLiveTv = u.allowLiveTv && (ownerAdmin || !!owner.allow_live_tv) && (!u.isKids || profileSettings().kidsLiveTv);
   u.allowDownloads = u.allowDownloads && (ownerAdmin || !!owner.allow_downloads);
+  // Never on Kids profiles; otherwise only what the account owner may use.
+  u.allowExternalSources = !u.isKids && !!u.allowExternalSources && (ownerAdmin || !!owner.allow_external_sources);
   u.allowTranscode = ownerAdmin || !!owner.allow_transcode;
   u.allowDvr = !u.isKids && (ownerAdmin || !!owner.allow_dvr) && !!r.allow_dvr;
   u.allowRemote = ownerAdmin || owner.allow_remote === undefined || !!owner.allow_remote;
@@ -307,6 +313,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
     allow_downloads: req.allowDownloads ?? true,
     allow_transcode: req.allowTranscode ?? true,
     allow_dvr: req.allowDvr ?? !!req.isAdmin,
+    allow_external_sources: !!req.allowExternalSources,
     allow_request_4k: perms.movie4k !== 'none' || perms.show4k !== 'none',
     request_perms: JSON.stringify(perms),
     request_quotas: req.requestQuotas ? JSON.stringify(normalizeQuotas(req.requestQuotas, defaultQuotas())) : null,
@@ -348,7 +355,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   }
   if (req.maxContentRating !== undefined) patch.max_rating = req.maxContentRating || null;
   if (req.libraryIds !== undefined) patch.library_ids = req.libraryIds ? JSON.stringify(req.libraryIds) : null;
-  for (const [k, col] of [['allowLiveTv', 'allow_live_tv'], ['allowDownloads', 'allow_downloads'], ['allowTranscode', 'allow_transcode'], ['allowDvr', 'allow_dvr'], ['allowRequest4k', 'allow_request_4k'], ['allowRemote', 'allow_remote'], ['disabled', 'disabled'], ['showOnSignIn', 'show_on_signin']] as const) {
+  for (const [k, col] of [['allowLiveTv', 'allow_live_tv'], ['allowDownloads', 'allow_downloads'], ['allowTranscode', 'allow_transcode'], ['allowDvr', 'allow_dvr'], ['allowRequest4k', 'allow_request_4k'], ['allowRemote', 'allow_remote'], ['allowExternalSources', 'allow_external_sources'], ['disabled', 'disabled'], ['showOnSignIn', 'show_on_signin']] as const) {
     if ((req as any)[k] !== undefined) patch[col] = !!(req as any)[k];
   }
   if (req.maxStreams !== undefined) patch.max_streams = req.maxStreams && req.maxStreams > 0 ? Math.min(100, Math.trunc(req.maxStreams)) : null;

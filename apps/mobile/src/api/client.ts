@@ -5,6 +5,8 @@
 import type {
   ApiError as ApiErrorBody,
   EpisodeRatings,
+  SourcePlay,
+  SourceStreamsResponse,
   ParentalGuide,
   TraktComment,
   TrackingSyncResult,
@@ -751,6 +753,13 @@ export class MediaMaxClient {
   /** Pull history, resume points, watchlist and ratings from Trakt now. */
   traktSync() {
     return this.post<TrackingSyncResult>('/trakt/sync');
+  }
+  /** Streams from source plugins for a movie / episode (the server checks the user may use them). */
+  sourceStreams(itemId: string) {
+    return this.get<SourceStreamsResponse>('/sources/streams', { itemId });
+  }
+  resolveSource(token: string) {
+    return this.post<SourcePlay>('/sources/resolve', { token });
   }
   /** Trakt community comments (spoilers flagged). */
   comments(itemId: string, signal?: AbortSignal) {

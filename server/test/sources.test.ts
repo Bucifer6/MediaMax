@@ -1,0 +1,191 @@
+// Bring your own sources (0.8, phase 4): plugin stream / catalog / resolver contract, the permission (admin switch,
+// never Kids), user-bound tokens, sorting and failing providers, keyword auto-play, the play proxy (Range + provider
+// headers, SSRF guard unless the provider allows home-network URLs), catalog links scoped to the viewer's libraries,
+// and the example plugins' pure helpers.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+const { db } = await import('../src/db.ts');
+const { createUser, getUser, issueToken } = await import('../src/services/auth.ts');
+const src = await import('../src/services/sources.ts');
+const { buildApp } = await import('../src/app.ts');
+const stremio = await import('../../plugins/examples/stremio-addons/index.js');
+const debrid = await import('../../plugins/examples/debrid-sources/index.js');
+
+let seenHeaders: http.IncomingHttpHeaders = {};
+const media = http.createServer((req, res) => {
+  seenHeaders = req.headers;
+  const body = Buffer.alloc(1000, 7);
+  const m = /bytes=(\d+)-(\d+)?/.exec(String(req.headers.range ?? ''));
+  if (m) {
+    const a = Number(m[1]);
+    const b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+    res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Range': `bytes ${a}-${b}/${body.length}`, 'Content-Length': b - a + 1 });
+    return res.end(body.subarray(a, b + 1));
+  }
+  if (req.url?.startsWith('/page')) {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end('<script>alert(1)</script>');
+  }
+  res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': body.length });
+  res.end(body);
+});
+
+const iso = new Date().toISOString();
+let base = '';
+let admin: ReturnType<typeof getUser>;
+let viewer: ReturnType<typeof getUser>;
+let allowed: ReturnType<typeof getUser>;
+const regs: (() => void)[] = [];
+
+before(async () => {
+  await new Promise<void>((r) => media.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(media.address() as AddressInfo).port}`;
+  db.insert('libraries', { id: 'so-lib', name: 'Movies', type: 'movies', paths: '[]', created_at: iso });
+  db.insert('libraries', { id: 'so-hidden', name: 'Hidden', type: 'movies', paths: '[]', created_at: iso });
+  db.insert('items', { id: 'so-m1', library_id: 'so-lib', type: 'movie', title: 'The Matrix', sort_title: 'matrix', year: 1999, external_ids: JSON.stringify({ imdb: 'tt0133093' }), added_at: iso, updated_at: iso });
+  db.insert('items', { id: 'so-m2', library_id: 'so-hidden', type: 'movie', title: 'Secret', sort_title: 'secret', external_ids: JSON.stringify({ imdb: 'tt0000002' }), added_at: iso, updated_at: iso });
+  admin = getUser((await createUser({ username: 'so-admin', password: 'pass1234', isAdmin: true })).id);
+  viewer = getUser((await createUser({ username: 'so-viewer', password: 'pass1234', libraryIds: ['so-lib'] })).id);
+  allowed = getUser((await createUser({ username: 'so-allowed', password: 'pass1234', libraryIds: ['so-lib'], allowExternalSources: true })).id);
+
+  const remote = src.sourcesContext('test.remote');
+  remote.api.registerStreamProvider({
+    id: 'web', name: 'Remote add-on',
+    streams: async (q) => (q.imdbId === 'tt0133093' ? [
+      { name: '720p web', url: `${base}/a.mp4`, quality: '720p' },
+      { name: '2160p torrent', resolve: { kind: 'infohash', value: 'a'.repeat(40) }, quality: '2160p' },
+      { name: 'bad', url: 'file:///etc/passwd' } as never,
+    ] : []),
+  });
+  const lan = src.sourcesContext('test.lan');
+  lan.api.registerStreamProvider({
+    id: 'nas', name: 'Other server', allowPrivateUrls: true,
+    streams: async () => [
+      { name: 'NAS 1080p', url: `${base}/nas.mp4`, headers: { 'X-Emby-Token': 'secret-token', Host: 'evil', Range: 'bytes=0-1', 'Transfer-Encoding': 'chunked' }, quality: '1080p' },
+      { name: 'NAS page', url: `${base}/page` },
+    ],
+  });
+  const broken = src.sourcesContext('test.broken');
+  broken.api.registerStreamProvider({ id: 'x', name: 'Broken', streams: async () => { throw new Error('boom'); } });
+  const resolver = src.sourcesContext('test.resolver');
+  resolver.api.registerResolver({ id: 'r', name: 'Debrid', kinds: ['infohash'], allowPrivateUrls: true, resolve: async () => ({ url: `${base}/resolved.mp4` }) });
+  const cat = src.sourcesContext('test.cat');
+  cat.api.registerCatalogProvider({
+    id: 'c', name: 'Catalog',
+    rows: async () => [{ id: 'top', title: 'Top', type: 'movie', items: [
+      { id: 'tt0133093', type: 'movie', title: 'The Matrix', imdbId: 'tt0133093', posterUrl: 'http://insecure/p.jpg' },
+      { id: 'tt0000002', type: 'movie', title: 'Secret', imdbId: 'tt0000002' },
+    ] }],
+  });
+  regs.push(remote.unregister, lan.unregister, broken.unregister, resolver.unregister, cat.unregister);
+});
+after(() => {
+  regs.forEach((u) => u());
+  media.close();
+});
+
+const q = { type: 'movie' as const, imdbId: 'tt0133093', tmdbId: null, title: 'The Matrix', year: 1999 };
+
+test('permission: admin switch per user, never Kids profiles, admins always', async () => {
+  await assert.rejects(() => src.findStreams(viewer, q, null), /not turned on external sources/);
+  await assert.rejects(() => src.findStreams({ ...allowed, isKids: true }, q, null), /Kids/);
+  const r = await src.findStreams(admin, q, null);
+  assert.ok(r.streams.length >= 3);
+});
+
+test('streams: invalid ones dropped, failing provider reported, ready first then quality', async () => {
+  const r = await src.findStreams(allowed, q, 'so-m1');
+  assert.deepEqual(r.local, { itemId: 'so-m1' });
+  assert.deepEqual(r.streams.map((s) => s.name), ['NAS 1080p', '720p web', 'NAS page', '2160p torrent']);
+  assert.equal(r.streams[3].needsResolve, true);
+  assert.deepEqual(r.errors, [{ provider: 'Broken', message: 'boom' }]);
+  for (const s of r.streams) assert.ok(!JSON.stringify(s).includes(base), 'no URL reaches the client');
+});
+
+test('tokens are bound to the user; resolvers turn info hashes into links; no resolver → 409', async () => {
+  const r = await src.findStreams(allowed, q, null);
+  const torrent = r.streams.find((s) => s.needsResolve)!;
+  await assert.rejects(() => src.resolveToken(admin, torrent.token), /expired/);
+  const out = await src.resolveToken(allowed, torrent.token);
+  assert.equal(out.url, `${base}/resolved.mp4`);
+  regs[3]();
+  const again = await src.findStreams(allowed, q, null);
+  await assert.rejects(() => src.resolveToken(allowed, again.streams.find((s) => s.needsResolve)!.token), /No resolver plugin/);
+});
+
+test('auto-play: first stream, or the first containing a keyword (plain text, no regex)', async () => {
+  const r = await src.findStreams(allowed, q, null);
+  assert.equal(src.autoPick(r.streams, 'manual', null), null);
+  assert.equal(src.autoPick(r.streams, 'first', null)?.name, 'NAS 1080p');
+  assert.equal(src.autoPick(r.streams, 'regex', 'nothing|720P')?.name, '720p web');
+  assert.equal(src.autoPick(r.streams, 'regex', '(a+)+$')?.name ?? null, null, 'regex syntax is just text');
+});
+
+test('play proxy: provider headers + Range; remote URLs to the LAN are refused; home-network provider allowed', async () => {
+  const app = await buildApp();
+  const token = issueToken(allowed.id, { deviceId: 'so-d', deviceName: 't', platform: 'web' }).token;
+  const r = await src.findStreams(allowed, q, null);
+  const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
+  const web = r.streams.find((s) => s.name === '720p web')!;
+  const ok = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${token}`, headers: { range: 'bytes=10-19' } });
+  assert.equal(ok.statusCode, 206);
+  assert.equal(ok.headers['content-range'], 'bytes 10-19/1000');
+  assert.equal(ok.rawPayload.length, 10);
+  assert.equal(seenHeaders['x-emby-token'], 'secret-token');
+  assert.notEqual(seenHeaders.host, 'evil', 'Host cannot be set by a provider');
+  assert.equal(seenHeaders.range, 'bytes=10-19', "the provider's Range is dropped; the player's is used");
+  assert.notEqual(seenHeaders['transfer-encoding'], 'chunked');
+  const page = r.streams.find((s) => s.name === 'NAS page')!;
+  const html = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${page.token}?token=${token}` });
+  assert.equal(html.headers['content-type'], 'application/octet-stream', 'never HTML from this origin');
+  assert.match(String(html.headers['content-security-policy']), /sandbox/);
+  const blocked = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${web.token}?token=${token}` });
+  assert.equal(blocked.statusCode, 400);
+  assert.match(blocked.body, /not allowed/);
+  const play = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token } });
+  assert.equal(play.json().url, `/api/v1/sources/play/${nas.token}`);
+  const speed = await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest?token=${token}`, payload: { token: nas.token } });
+  assert.equal(speed.json().bytes, 1000);
+  const viewerToken = issueToken(viewer.id, { deviceId: 'so-v', deviceName: 't', platform: 'web' }).token;
+  assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/streams?itemId=so-m1&token=${viewerToken}` })).statusCode, 403);
+  await app.close();
+});
+
+test('catalogs: library links only for titles the viewer can see; only https posters', async () => {
+  const rows = await src.catalogRows(allowed);
+  const items = rows.find((r) => r.title === 'Top')!.items;
+  assert.equal(items[0].libraryItemId, 'so-m1');
+  assert.equal(items[0].posterUrl, null);
+  assert.equal(items[1].libraryItemId, null, 'a title in a library they cannot see is not linked');
+});
+
+test('example plugins: Stremio streams and release text; debrid file picking', () => {
+  assert.equal(stremio.stremioId({ type: 'episode', imdbId: 'tt1', season: 2, episode: 3 }), 'tt1:2:3');
+  const d = stremio.describe('Movie.2160p.DV.HDR10.Atmos.TrueHD.7.1 💾 54.3 GB');
+  assert.equal(d.quality, '2160p');
+  assert.deepEqual(d.hdr, ['Dolby Vision', 'HDR']);
+  assert.ok(d.audio.includes('Atmos') && d.audio.includes('7.1'));
+  assert.equal(d.sizeBytes, Math.round(54.3 * 1024 ** 3));
+  assert.deepEqual(stremio.toStream({ infoHash: 'B'.repeat(40), fileIdx: 2, name: 'T' }, 'Add-on')?.resolve, { kind: 'infohash', value: 'b'.repeat(40), fileIdx: 2 });
+  assert.equal(stremio.toStream({ url: 'https://x/y.mkv', behaviorHints: { proxyHeaders: { request: { Referer: 'r' } } } }, 'A')?.headers.Referer, 'r');
+  assert.equal(stremio.toStream({ ytId: 'abc' }, 'A'), null);
+  assert.equal(debrid.magnetOf('infohash', 'abc'), 'magnet:?xt=urn:btih:abc');
+  const files = [{ path: 'a/sample.mkv', bytes: 10 }, { path: 'a/movie.mkv', bytes: 1000 }, { path: 'a/info.nfo', bytes: 5000 }];
+  assert.equal(debrid.pickFile(files)?.path, 'a/movie.mkv', 'the biggest video');
+  assert.equal(debrid.pickFile(files, 0)?.path, 'a/sample.mkv', 'the file the stream named');
+  assert.equal(debrid.pickFile(files, 2)?.path, 'a/movie.mkv', 'a non-video index falls back');
+});
+
+test('rate limits on resolve; tokens die with their plugin', async () => {
+  src.resetSourceLimits();
+  const r = await src.findStreams(allowed, q, null);
+  const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
+  for (let i = 0; i < 30; i++) src.takeBudget(allowed.id, 'resolve');
+  assert.throws(() => src.takeBudget(allowed.id, 'resolve'), /Too many/);
+  assert.doesNotThrow(() => src.takeBudget(admin.id, 'resolve'), 'per user');
+  regs[1]();
+  await assert.rejects(() => src.resolveToken(allowed, nas.token), /no longer available/);
+});

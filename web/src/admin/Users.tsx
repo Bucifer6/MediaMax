@@ -70,6 +70,7 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
     allowDownloads: initial?.allowDownloads ?? true,
     allowTranscode: initial?.allowTranscode ?? true,
     allowDvr: initial?.allowDvr ?? false,
+    allowExternalSources: initial?.allowExternalSources ?? false,
     requestPermissions: initial?.requestPermissions ?? defaults?.permissions ?? DEFAULT_REQUEST_PERMISSIONS,
     requestQuotas: initial?.requestQuotas ?? null,
     allowRemote: initial?.allowRemote ?? true,
@@ -186,6 +187,7 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
           <Switch checked={!!f.isAdmin} onChange={(v) => set('isAdmin', v)} label="Administrator" hint="Full access to server settings, users and branding." disabled={isSelf} />
           <Switch checked={!!f.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label="Live TV" />
           <Switch checked={!!f.allowDvr} onChange={(v) => set('allowDvr', v)} label="DVR recording" />
+          <Switch checked={!!f.allowExternalSources} onChange={(v) => set('allowExternalSources', v)} label="External sources" hint="Streams and catalogs from source plugins (never on Kids profiles)." />
           <Switch checked={!!f.allowTranscode} onChange={(v) => set('allowTranscode', v)} label="Allow transcoding" hint="When off, only direct play is allowed." />
           <Switch checked={!!f.allowDownloads} onChange={(v) => set('allowDownloads', v)} label="Downloads" />
           <Switch checked={!!f.allowRemote} onChange={(v) => set('allowRemote', v)} label="Allow streaming outside the home network" hint="When off, playback only works from the local network." />

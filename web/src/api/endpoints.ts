@@ -11,6 +11,7 @@ import type {
   CalendarResponse, NotificationsResponse,
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
+import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
@@ -196,6 +197,14 @@ export const api = {
     update: (body: { push?: boolean; pull?: boolean }) => http.patch<SimklStatus>('/simkl', body),
     sync: () => http.post<TrackingSyncResult>('/simkl/sync'),
     disconnect: () => http.del<SimklStatus>('/simkl'),
+  },
+
+  sources: {
+    streams: (q: { itemId: string } | { imdbId: string; type: 'movie' | 'episode'; title?: string; season?: number; episode?: number }, signal?: AbortSignal) =>
+      http.get<SourceStreamsResponse & { autoPlayToken?: string | null }>('/sources/streams', q, signal),
+    resolve: (token: string) => http.post<SourcePlay>('/sources/resolve', { token }),
+    catalogs: () => http.get<SourceCatalogRow[]>('/sources/catalogs'),
+    speedtest: (token: string) => http.post<{ bytes: number; seconds: number; mbps: number }>('/sources/speedtest', { token }),
   },
 
   community: {

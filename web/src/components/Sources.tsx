@@ -1,0 +1,174 @@
+/**
+ * Bring your own sources on the web: the stream picker (detail pages), catalog rows from source plugins (Discover)
+ * and the simple player for a picked stream. Shown only when the server has source plugins and the admin allowed
+ * this user (never on Kids profiles); everything plays through the server (/api/v1/sources/play/<token>).
+ */
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
+import { api } from '../api/endpoints';
+import { getToken, errorMessage } from '../api/client';
+import { useApp } from '../state/app';
+import { useToast } from '../state/toast';
+import { Icon } from './Icon';
+import { Badge, Img, Spinner } from './ui';
+import '../styles/sources.css';
+
+/** Whether this viewer gets external sources at all. */
+export function useSourcesAvailable(): boolean {
+  const { system, user } = useApp();
+  return !!system?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+}
+
+const fmtSize = (b: number | null) => (b ? (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`) : null);
+
+export function StreamPicker({ item, query }: { item?: Item; query?: { imdbId: string; type: 'movie' | 'episode'; title: string; season?: number; episode?: number } }) {
+  const available = useSourcesAvailable();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<(SourceStreamsResponse & { autoPlayToken?: string | null }) | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [speeds, setSpeeds] = useState<Record<string, string>>({});
+  const test = async (s: SourceStream) => {
+    setSpeeds((m) => ({ ...m, [s.token]: '…' }));
+    try {
+      const r = await api.sources.speedtest(s.token);
+      setSpeeds((m) => ({ ...m, [s.token]: `${r.mbps} Mbit/s` }));
+    } catch (e) {
+      setSpeeds((m) => ({ ...m, [s.token]: errorMessage(e) }));
+    }
+  };
+  useEffect(() => {
+    if (!open || data) return;
+    const ctrl = new AbortController();
+    api.sources.streams(item ? { itemId: item.id } : { ...query! }, ctrl.signal).then((d) => {
+      setData(d);
+      // The viewer's auto-play rule (Settings → Playback → Other sources) picked a stream: play it.
+      const auto = d.autoPlayToken ? d.streams.find((s) => s.token === d.autoPlayToken) : undefined;
+      if (auto) void play(auto);
+    }).catch((e) => {
+      toast.show(errorMessage(e));
+      setOpen(false);
+    });
+    return () => ctrl.abort();
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!available || (item && item.type !== 'movie' && item.type !== 'episode')) return null;
+  const play = async (s: SourceStream) => {
+    setBusy(s.token);
+    try {
+      const p = await api.sources.resolve(s.token);
+      const title = item?.title ?? query?.title ?? '';
+      navigate(`/watch/source?u=${encodeURIComponent(p.url)}&t=${encodeURIComponent(title)}&m=${encodeURIComponent(p.mimeType)}${p.subtitles.map((x) => `&s=${encodeURIComponent(x.url)}`).join('')}`);
+    } catch (e) {
+      toast.show(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (!open) {
+    return <button className="btn btn-glass" onClick={() => setOpen(true)}><Icon name="globe" size={16} /> More sources</button>;
+  }
+  return (
+    <section className="stream-picker" aria-label="Sources">
+      <div className="stream-picker-head">
+        <strong>Sources</strong>
+        <button className="btn-icon" onClick={() => setOpen(false)} aria-label="Close sources"><Icon name="x" size={16} /></button>
+      </div>
+      {!data ? <Spinner size={20} /> : (
+        <ul>
+          {data.local && item && (
+            <li className="sp-local">
+              <button onClick={() => navigate(`/play/${item.id}`)}><Icon name="play" size={14} /> <strong>Your library</strong><span className="muted small">Original file</span></button>
+            </li>
+          )}
+          {data.streams.map((s) => (
+            <li key={s.token}>
+              <button onClick={() => void play(s)} disabled={!!busy} aria-busy={busy === s.token}>
+                {busy === s.token ? <Spinner size={14} /> : <Icon name="play" size={14} />}
+                <span className="sp-name">{s.name}</span>
+                <span className="sp-badges">
+                  {s.quality && <Badge tone="quality">{s.quality}</Badge>}
+                  {s.hdr.map((h) => <Badge key={h} tone="quality">{h}</Badge>)}
+                  {s.audio.slice(0, 2).map((a) => <Badge key={a} tone="muted">{a}</Badge>)}
+                  {fmtSize(s.sizeBytes) && <Badge tone="muted">{fmtSize(s.sizeBytes)}</Badge>}
+                  {s.needsResolve && <Badge tone={s.cached ? 'success' : 'muted'}>{s.cached ? 'Cached' : 'Needs resolving'}</Badge>}
+                </span>
+                <span className="muted small sp-provider">{s.providerName}{speeds[s.token] ? ` · ${speeds[s.token]}` : ''}</span>
+              </button>
+              <button className="btn btn-ghost btn-sm sp-speed" onClick={() => void test(s)} disabled={!!busy} title="Measure how fast this stream downloads">Speed</button>
+            </li>
+          ))}
+          {!data.streams.length && <li className="muted small">No other sources found.</li>}
+          {data.errors.map((e) => <li key={e.provider} className="muted small">{e.provider}: {e.message}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Discover: rows from catalog plugins; titles in the library link to them, others open the stream picker. */
+export function SourceCatalogs() {
+  const available = useSourcesAvailable();
+  const [rows, setRows] = useState<SourceCatalogRow[]>([]);
+  const [pick, setPick] = useState<SourceCatalogRow['items'][number] | null>(null);
+  useEffect(() => {
+    if (!available) return;
+    api.sources.catalogs().then(setRows).catch(() => setRows([]));
+  }, [available]);
+  if (!available || !rows.length) return null;
+  return (
+    <section className="source-catalogs" aria-label="From your sources">
+      {rows.map((r) => (
+        <div key={r.id} className="source-row">
+          <h2 className="section-title">{r.title}</h2>
+          <div className="source-row-items">
+            {r.items.map((x) => (x.libraryItemId ? (
+              <Link key={x.id} to={`/item/${x.libraryItemId}`} className="source-card" title={x.title}>
+                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="source-card-fallback">{x.title}</span>}
+                <span className="source-card-title">{x.title}</span>
+              </Link>
+            ) : (
+              <button key={x.id} className="source-card" title={x.title} onClick={() => setPick(x)} disabled={!x.imdbId || x.type !== 'movie'}>
+                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="source-card-fallback">{x.title}</span>}
+                <span className="source-card-title">{x.title}</span>
+              </button>
+            )))}
+          </div>
+        </div>
+      ))}
+      {pick?.imdbId && (
+        <div className="source-pick-modal" role="dialog" aria-label={pick.title} onClick={() => setPick(null)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <h3>{pick.title}{pick.year ? ` (${pick.year})` : ''}</h3>
+            <StreamPicker key={pick.id} query={{ imdbId: pick.imdbId, type: 'movie', title: pick.title }} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** /watch/source: a picked stream in the browser's own player (the URL is the server's proxy). */
+export default function SourcePlayerPage() {
+  const [sp] = useSearchParams();
+  const navigate = useNavigate();
+  const url = sp.get('u') ?? '';
+  const token = getToken();
+  const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
+  const src = ok ? `${url}${token ? `?token=${encodeURIComponent(token)}` : ''}` : '';
+  return (
+    <div className="source-player">
+      <div className="source-player-top">
+        <button className="btn-icon btn-icon-lg" onClick={() => navigate(-1)} aria-label="Back"><Icon name="arrowLeft" size={26} /></button>
+        <strong>{sp.get('t')}</strong>
+      </div>
+      {ok ? (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video src={src} controls autoPlay playsInline>
+          {sp.getAll('s').filter((s) => /^https:\/\//.test(s)).map((s, i) => <track key={s} src={s} kind="subtitles" default={i === 0} />)}
+        </video>
+      ) : <p className="form-error">That stream link is not valid.</p>}
+    </div>
+  );
+}

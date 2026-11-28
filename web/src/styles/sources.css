@@ -1,0 +1,24 @@
+/* Bring your own sources (components/Sources.tsx). */
+.stream-picker { margin-top: 12px; max-width: 720px; border-radius: 12px; background: rgb(255 255 255 / 0.05); padding: 10px; }
+.stream-picker-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.stream-picker ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.stream-picker li button { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.stream-picker li button:hover, .stream-picker li button:focus-visible { background: rgb(255 255 255 / 0.08); }
+.stream-picker .sp-badges { display: flex; flex-wrap: wrap; gap: 4px; grid-column: 2 / 3; }
+.stream-picker .sp-provider { grid-column: 3; grid-row: 1; }
+.stream-picker .sp-local strong { margin-right: 8px; }
+.source-row { margin: 20px 0; }
+.source-row-items { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.source-card { flex: none; width: 140px; display: grid; gap: 4px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.source-card:disabled { cursor: default; opacity: 0.7; }
+.source-card .img, .source-card img, .source-card-fallback { aspect-ratio: 2 / 3; width: 100%; border-radius: 8px; object-fit: cover; background: rgb(255 255 255 / 0.08); }
+.source-card-fallback { display: grid; place-items: center; padding: 8px; font-size: 0.8rem; text-align: center; }
+.source-card-title { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-pick-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 0.6); }
+.source-pick-modal > div { width: min(760px, 94vw); max-height: 80vh; overflow: auto; padding: 16px; border-radius: 14px; background: var(--c-surface, #15151b); }
+.source-player { position: fixed; inset: 0; z-index: 40; background: #000; display: flex; flex-direction: column; }
+.source-player-top { display: flex; align-items: center; gap: 10px; padding: 10px; }
+.source-player video { flex: 1; width: 100%; min-height: 0; background: #000; }
+.stream-picker li { display: flex; align-items: center; gap: 4px; }
+.stream-picker li > button:first-child { flex: 1; }
+.stream-picker .sp-speed { flex: none; }
