@@ -81,6 +81,10 @@ export declare class MediaMaxMediaNativeModule extends NativeModule<MediaEvents>
    */
   matchDisplay(frameRate: number, range: 'sdr' | 'hdr10' | 'hlg' | 'dolbyvision'): Promise<boolean>;
   resetDisplay(): Promise<void>;
+  /** Android TV: also match the resolution (optional); resolves the mode chosen. Missing on older builds. */
+  matchDisplayMode?(frameRate: number, videoWidth: number, videoHeight: number, matchResolution: boolean): Promise<{ width: number; height: number; refreshRate: number } | null>;
+  /** Android TV: keep = leave the switched mode on (AFR "Start" mode). */
+  resetDisplayMode?(keep: boolean): Promise<void>;
   /** Android: open the stream in another player app; resolves when that player returns. Missing on older builds. */
   openExternalPlayer?(options: ExternalPlayerOptions): Promise<ExternalPlayerResult>;
   /** Android: which of these packages are installed. */

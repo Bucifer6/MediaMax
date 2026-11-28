@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { VideoPlayerScreen, type IntroChain } from '@/player/VideoPlayerScreen';
 import { ExternalPlayerScreen } from '@/player/ExternalPlayerScreen';
-import { externalPlayerSupported, getExternalPlayer } from '@/player/deviceSettings';
+import { externalPlayerSupported, getExternalPlayer, usePlayerEngine } from '@/player/deviceSettings';
+import { VibeEngineScreen } from '@/player/VibeEngineScreen';
 import { EXTERNAL_DEFAULT, type ExternalPlayerSetting } from '@/player/external';
 import { Loading } from '@/components/States';
 import { useDownloads } from '@/state/downloads';
@@ -29,6 +30,9 @@ export default function PlayerRoute() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const external = !!ext?.enabled && !then && !downloaded && !playHere;
+  // Settings › Playback › Player engine = Vibe (Android): our own player view (ExoPlayer / mpv) for streamed titles.
+  const engine = usePlayerEngine();
+  const vibeEngine = engine.player === 'vibe' && !external && !then && !downloaded && !marathon;
   const wantsIntros = !!ext && !external && !playHere && !then && !nointro && start == null && user?.preferences.cinemaMode !== false;
   const [checked, setChecked] = useState(() => !!ext && !wantsIntros);
 
@@ -65,6 +69,9 @@ export default function PlayerRoute() {
   }
   if (!checked) {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;
+  }
+  if (vibeEngine && !intros) {
+    return <VibeEngineScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} />;
   }
 
   let chain: IntroChain | undefined;

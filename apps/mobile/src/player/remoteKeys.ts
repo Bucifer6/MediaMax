@@ -7,7 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
-import { getMatchFrameRate } from './deviceSettings';
+import { getDisplayMode, getMatchFrameRate } from './deviceSettings';
 import type { PlaybackInfo } from '@/api/types';
 
 export function useNativeRemoteKeys(handler: (key: string) => void, enabled = true) {
@@ -54,7 +54,7 @@ export function createNumberEntry(onCommit: (num: string) => void, onTyping: (ty
 let androidReset: ReturnType<typeof setTimeout> | null = null;
 let androidSwitched = false;
 
-export function matchDisplayFor(info: PlaybackInfo | null): () => void {
+export function matchDisplayFor(info: PlaybackInfo | null, onDisplayMode?: (label: string) => void): () => void {
   const vr = info?.videoRange;
   if (!MediaMaxMedia || !vr) return () => undefined;
   const range = vr.output ?? 'sdr';
@@ -65,14 +65,23 @@ export function matchDisplayFor(info: PlaybackInfo | null): () => void {
     // A new session right after the old one (audio / quality change) keeps the mode instead of blinking the TV twice.
     if (androidReset) clearTimeout(androidReset);
     androidReset = null;
+    let keep = false;
     const reset = () => {
       if (!androidSwitched) return;
       androidSwitched = false;
-      void Promise.resolve(native.resetDisplay()).catch(() => undefined);
+      if (native.resetDisplayMode) void Promise.resolve(native.resetDisplayMode(keep)).catch(() => undefined);
+      else void Promise.resolve(native.resetDisplay()).catch(() => undefined);
     };
     let cancelled = false;
-    void (fps ? getMatchFrameRate() : Promise.resolve(false))
-      .then((on) => (on && !cancelled ? native.matchDisplay(fps, range) : false))
+    void (fps ? Promise.all([getMatchFrameRate(), getDisplayMode()]) : Promise.resolve([false, null] as const))
+      .then(async ([on, mode]) => {
+        if (!on || cancelled) return false;
+        keep = mode?.afr === 'start';
+        if (!native.matchDisplayMode) return native.matchDisplay(fps, range);
+        const m = await native.matchDisplayMode(fps, info?.videoWidth ?? 0, info?.videoHeight ?? 0, !!mode?.matchResolution);
+        if (m) onDisplayMode?.(`Display: ${m.height >= 2000 ? '4K' : `${m.height}p`} · ${Math.round(m.refreshRate * 1000) / 1000} Hz`);
+        return !!m;
+      })
       .then((ok) => {
         if (ok) androidSwitched = true;
         if (cancelled) return; // the cleanup's timer resets it

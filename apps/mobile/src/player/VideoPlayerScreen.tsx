@@ -1005,7 +1005,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     }
   }, Platform.isTV);
   // Apple TV: match the display's range / frame rate to the content while it plays.
-  useEffect(() => (Platform.isTV ? matchDisplayFor(info) : undefined), [info?.sessionId]);
+  // Display-mode banner when the TV switched (Settings → Playback → Match frame rate / resolution).
+  useEffect(() => (Platform.isTV ? matchDisplayFor(info, flash) : undefined), [info?.sessionId]);
 
   useBackHandler(() => {
     if (surfPreview || typed) {

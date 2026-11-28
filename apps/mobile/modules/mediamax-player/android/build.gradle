@@ -1,0 +1,38 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'tv.mediamax.player'
+version = '1.0.0'
+
+// libmpv engine (dev.jdtech.mpv:libmpv, GPL-3.0-or-later like the FFmpeg decoder the app already bundles; ~50 MB
+// per ABI). Included by default; VIBE_MPV=0 builds without it (the mpv engine then reports itself unavailable).
+def withMpv = System.getenv('VIBE_MPV') != '0'
+
+android {
+  namespace "tv.mediamax.player"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  sourceSets {
+    main {
+      java.srcDirs += withMpv ? ['src/mpv/java'] : ['src/nompv/java']
+    }
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Same Media3 line as expo-video (1.9.x), so the two never pull different ExoPlayers into one app.
+  def media3 = "1.9.1"
+  implementation "androidx.media3:media3-exoplayer:${media3}"
+  implementation "androidx.media3:media3-exoplayer-hls:${media3}"
+  implementation "androidx.media3:media3-ui:${media3}"
+  if (withMpv) {
+    implementation 'dev.jdtech.mpv:libmpv:1.1.0'
+  }
+}

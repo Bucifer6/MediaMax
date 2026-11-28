@@ -1,0 +1,11 @@
+package tv.mediamax.player
+
+import android.content.Context
+
+/** Built without libmpv (VIBE_MPV=0): the mpv engine is unavailable and the view stays on ExoPlayer. */
+internal object MpvSupport {
+  const val available = false
+}
+
+internal fun createMpvEngine(context: Context, listener: EngineListener, hwdec: HwDec): PlayerEngine =
+  throw IllegalStateException("This build of the app has no mpv engine")

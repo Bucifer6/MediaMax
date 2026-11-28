@@ -854,6 +854,8 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     markers,
     originalLanguage: originalLanguageOf(item),
     mediaId: media.id,
+    videoWidth: media.width ?? null,
+    videoHeight: media.height ?? null,
     nextItemId: next?.id ?? null,
     title: item.title,
     subtitle: subtitleText,

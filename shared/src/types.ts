@@ -6274,3 +6274,13 @@ export interface UserPreferences {
   sourceAutoplay?: 'manual' | 'first' | 'regex';
   sourceAutoplayRegex?: string | null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Native player (0.8, phase 5)                                         */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackInfo {
+  /** The source video's size (for TV resolution matching). */
+  videoWidth?: number | null;
+  videoHeight?: number | null;
+}
