@@ -1038,3 +1038,8 @@ says whether any source plugin is installed.
 * `POST /sources/speedtest { token }` → `{ bytes, seconds, mbps }` (reads ≤8 MB or 10 s; 6 per user per 10 minutes).
   The play proxy only serves media content types (else `application/octet-stream`) with `Content-Security-Policy: sandbox`.
 * `GET /sources/catalogs` → `SourceCatalogRow[]`; `libraryItemId` links titles the viewer can see in the library.
+
+## App updates (sideloaded Android builds)
+* `GET /apps/latest?flavor=phone|tv&channel=stable|beta` → `{ build: AppUpdateInfo | null }`: the newest release (stable, or with
+  pre-releases) that carries `vibe-android-<flavor>-<version>.apk`, from the server's update repository
+  (`MEDIAMAX_UPDATE_REPO`). Cached an hour per channel. The app compares `version` with its own and offers the download.

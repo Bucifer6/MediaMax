@@ -21,4 +21,9 @@
 - Why: the TV focus trailers never started because `peekHandlers` came later with its own onFocus/onBlur (review, 2026-11-28).
 - Areas: web/src/components | Added 2026-11-28 | Last confirmed 2026-11-28
 
+### L5: A new release artifact needs its upload line too
+- Do: when a workflow job produces a new release file, add it to the GitHub Release `files:` list in the same change.
+- Why: the phase 6 APK / IPA / IPK jobs were built and checksummed but would never have been attached (review, 2026-11-28).
+- Areas: .github/workflows | Added 2026-11-28 | Last confirmed 2026-11-28
+
 ## Retired

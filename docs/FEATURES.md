@@ -106,6 +106,9 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | External players get the subtitle files and go on to the next episode | ❌ | 🟡 | ❌ | ✅ |
 | Bring-your-own-sources plugin API (stream / catalog / resolver providers) with per-user permission, server-side proxy and SSRF guard | ❌ | Plugin | ❌ | ✅ |
 | Example source plugins: Stremio add-ons (catalogs, streams, subtitles), debrid resolver (Real-Debrid, TorBox, Premiumize), Jellyfin / Emby / Plex copies | ❌ | Plugin | ❌ | ✅ |
+| Android TV / Google TV home screen "Play Next" row (Continue watching + Next up, opening the player) | ✅ | ✅ | ✅ | ✅ |
+| Sideloaded Android apps update themselves (stable / beta); AltStore / SideStore source for iPhone; webOS Homebrew Channel manifest | ❌ | ❌ | ❌ | ✅ |
+| New-episode alerts on phones (local, from the server's calendar; no push service) | 🟡 | ❌ | ✅ | ✅ |
 | Season × episode ratings grid, studio / network logos linking to Discover, rating-badge posters (RPDB / Top Posters) | ❌ | ❌ | ❌ | ✅ |
 | Skip recaps, previews and ad breaks (comskip / `.edl` markers) | 🟡 | 🟡 (plugins) | 🟡 | ✅ |
 | Cinema mode (trailers + pre-roll before a movie) | ✅ (Pass) | ✅ (plugin) | ✅ | ✅ |

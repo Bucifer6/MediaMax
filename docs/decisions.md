@@ -26,3 +26,9 @@ One line per decision: date — decision — why — who decided.
 - 2026-11-28 — Streams reach clients as user-bound opaque tokens and play through the server's proxy — provider keys, debrid links and LAN addresses never leave the server; SSRF guard by default — Claude.
 - 2026-11-28 — Stream auto-play "regex" is plain-text keywords — a user-supplied RegExp could hang the server (catastrophic backtracking) — Claude.
 - 2026-11-28 — Not included: built-in torrent / Usenet engines and an on-device JS scraper runtime — they'd add big outside services and legal exposure; the plugin API covers the use case — Claude.
+- 2026-11-28 — Phase 5 starts the native engine (owner) as an opt-in Android module beside expo-video; libmpv (GPL-3.0, like the FFmpeg decoder already bundled) is in builds by default, VIBE_MPV=0 leaves it out; iOS waits for an LGPL MPVKit build — owner + Claude.
+- 2026-11-28 — Display matching: resolution matching off by default, "switch back after playback" by default — some TVs blank for seconds on every change — Claude.
+- 2026-11-28 — In-app Android updates hand the APK to Android's installer via the download (no REQUEST_INSTALL_PACKAGES permission) and only for sideloaded builds; APKs are attached to releases only with a stable signing key (repository secrets: owner) — Claude.
+- 2026-11-28 — iPhone sideloading uses unsigned IPAs for AltStore / SideStore (they sign on device) — no Apple developer account needed for that channel — Claude.
+- 2026-11-28 — New-episode alerts are local notifications planned from the calendar, not a push service — no outside service, works with any self-hosted server — Claude.
+- 2026-11-28 — Deferred: iOS Live Activities (needs a widget extension target) and the alternate app icon picker (native on both platforms) — larger native work, lower value than the rest of the phase — Claude.

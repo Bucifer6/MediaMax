@@ -1,6 +1,8 @@
 import Constants from 'expo-constants';
+import { episodeAlertsSupported, getEpisodeAlerts, setEpisodeAlerts } from '@/player/episodeAlerts';
+import { AppUpdateRows } from '@/components/AppUpdate';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { appVersion } from '@/api/device';
 import { Button } from '@/components/Button';
@@ -35,6 +37,10 @@ function imagePicker(): ImagePickerModule | null {
 export default function SettingsScreen() {
   const t = useTheme();
   const { user, server, info, branding, device, api, signOut, switchProfile, refreshUser, lockServer } = useSession();
+  const [alerts, setAlerts] = useState(false);
+  useEffect(() => {
+    void getEpisodeAlerts().then(setAlerts);
+  }, []);
   const caps = useCapabilities();
   const downloads = useDownloads();
   const bottom = useTabBarSpace();
@@ -159,6 +165,11 @@ export default function SettingsScreen() {
             {caps.music ? <SettingRow icon="musical-notes-outline" label="Last.fm" value="Scrobble your music" onPress={() => router.push('/settings/lastfm' as never)} /> : null}
           </SettingSection>
 
+          {episodeAlertsSupported && api ? (
+            <SettingSection title="Notifications">
+              <SettingRow icon="notifications-outline" label="New episode alerts" toggle={alerts} onToggle={(v) => void setEpisodeAlerts(v, api).then(setAlerts)} />
+            </SettingSection>
+          ) : null}
           <SettingSection title="Devices">
             {t.isTV ? <SettingRow icon="phone-portrait-outline" label="Use your phone as remote" value="Scan a QR code" onPress={() => router.push('/pair-phone' as never)} /> : null}
             {caps.linkCodes && !t.isTV ? <SettingRow icon="tv-outline" label="Link a TV" value="Enter a code" onPress={() => router.push('/link-tv' as never)} /> : null}
@@ -181,6 +192,7 @@ export default function SettingsScreen() {
             <SettingRow label="Server" value={`${info?.name ?? server?.name ?? ''} ${info?.version ? `v${info.version}` : ''}`} chevron={false} />
             <SettingRow label="Address" value={server?.url} chevron={false} />
             <SettingRow label="App" value={`${Constants.expoConfig?.name ?? 'Vibe'} ${appVersion()} · ${device?.platform ?? Platform.OS}`} chevron={false} />
+            <AppUpdateRows />
             <SettingRow label="Device" value={device?.deviceName} chevron={false} />
             <SettingRow icon="help-circle-outline" label="Help" value="Guides and troubleshooting" onPress={openHelp} />
             {branding?.supportUrl ? <SettingRow icon="help-buoy-outline" label="Contact support" onPress={() => Linking.openURL(branding.supportUrl!)} /> : null}

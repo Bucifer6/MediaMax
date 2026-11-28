@@ -1,4 +1,6 @@
 import { Stack, router, useCanGoBack, useRootNavigationState, useSegments } from 'expo-router';
+import { clearPlanned, watchEpisodeAlerts } from '@/player/episodeAlerts';
+import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -32,7 +34,15 @@ export default function RootLayout() {
 }
 
 function ThemedApp() {
-  const { branding, user } = useSession();
+  const { branding, user, api } = useSession();
+  // New-episode alerts (opt-in per device): re-planned from the server's calendar when the app comes to the front.
+  useEffect(() => {
+    if (api && user) return watchEpisodeAlerts(api);
+    // Signed out or picking a profile: nothing of the previous profile stays on the home screen or in alerts.
+    clearWatchNext();
+    void clearPlanned().catch(() => undefined);
+    return undefined;
+  }, [api, user?.id]);
   const theme = useMemo(() => resolveTheme(branding, user?.preferences?.themeId), [branding, user?.preferences?.themeId]);
   return (
     <ThemeProvider theme={theme}>

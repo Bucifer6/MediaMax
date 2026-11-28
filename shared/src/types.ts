@@ -6284,3 +6284,18 @@ export interface PlaybackInfo {
   videoWidth?: number | null;
   videoHeight?: number | null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Platform & distribution (0.8, phase 6)                               */
+/* ------------------------------------------------------------------ */
+
+/** GET /apps/latest: the newest app build on the server's release channel (sideloaded Android builds update in-app). */
+export interface AppUpdateInfo {
+  version: string;
+  prerelease: boolean;
+  /** Direct download of the APK (GitHub release asset). */
+  url: string;
+  sizeBytes: number | null;
+  notes: string;
+  releaseUrl: string;
+}

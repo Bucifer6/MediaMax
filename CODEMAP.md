@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-28 (branch claude/phase4-byos)
+Updated: 2026-11-28 (branch claude/phase6-platform)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -102,6 +102,24 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `src/components/MediaCard.tsx` + `Row.tsx` (spoiler blur), `src/screens/detail/ShowDetail.tsx`.
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
+### Native player engine (`apps/mobile/modules/mediamax-player/`)
+- Does: Vibe's own Android player view: ExoPlayer engine, optional libmpv engine (`VIBE_MPV=0` leaves it out), automatic
+  switch to mpv when ExoPlayer can't play a file. Opt-in per device (Settings → Playback → Player engine).
+- Key files: `android/src/main/.../MediaMaxPlayerView.kt` (engine host, JS events), `ExoEngine.kt`, `src/mpv/.../MpvEngine.kt`
+  (+ `src/nompv/` stub), `index.ts` (JS view), `src/player/VibeEngineScreen.tsx` (screen), design notes in `docs/NATIVE_PLAYER.md`.
+- Watch out: Android only (iOS has no module: `nativePlayerAvailable` is false). Media3 version must match expo-video's
+  (1.9.x). libmpv is GPL-3.0 (like the bundled FFmpeg decoder). Only CI can compile it (no Android SDK on the dev PC).
+
+### Platform & distribution
+- Android TV Play Next: `apps/mobile/modules/mediamax-media/.../WatchNext.kt` (androidx.tvprovider) ← `src/player/watchNext.ts`
+  (+ pure `watchNextEntries.ts`), called from the TV/phone Home screen after each Home load.
+- App updates: server `services/updates.ts latestAppBuild` + `GET /apps/latest` (routes/system.ts); app `components/AppUpdate.tsx`.
+- Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `ios-ipa` (unsigned, AltStore source via
+  `scripts/altstore-source.mjs`), `webos` (`tv/webos-version.mjs`, `tv/webosbrew-manifest.mjs`).
+- New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
+- Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
+  `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
+
 ### Other areas (not yet mapped in detail)
 `server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, syncplay.ts, smarthome/ …
 `web/src/`: admin/, pages/, components/, tv/ · `plugins/` (SDK + examples) · `tv/` (Tizen/webOS packaging) · `docker/`, `packaging/`.
@@ -113,6 +131,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts` |
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
+| `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 

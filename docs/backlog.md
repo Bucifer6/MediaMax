@@ -28,3 +28,8 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Stremio add-on subtitles are a server-wide subtitle provider, so they aren't gated by the per-user external-sources switch.
 - Low — `safeFetch` asks for gzip and drops Content-Length; a gzip-encoding video host would break ranges through the proxy (pre-existing helper).
 - Low — Account owners can't switch external sources on for their own (non-Kids) profiles; an admin does it in Users.
+- High — Native engine screen is minimal (no track menus, scrubber previews, skip markers, watch together); see docs/NATIVE_PLAYER.md next steps.
+- Medium — libmpv adds ~50 MB per ABI to Android APKs; consider per-ABI splits / an App Bundle for store builds.
+- Medium — Owner action: add the Android signing-key secrets so releases attach self-updating APKs (docs/PUBLISHING.md).
+- Low — iOS Live Activities for downloads and the alternate app icon picker (deferred, see decisions).
+- Low — New-episode alerts are planned when the app opens (no background refresh): alerts for episodes announced while the app stays closed are missed.

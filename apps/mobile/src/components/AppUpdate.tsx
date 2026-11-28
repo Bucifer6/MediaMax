@@ -1,0 +1,74 @@
+/**
+ * Android (phones, Android TV, Fire TV): "Update available" for sideloaded builds. Asks the Vibe server for the
+ * newest app build on the chosen channel (stable or beta, a per-device choice) and hands the APK to Android's own
+ * installer through the download, so the app needs no install permission. Store builds never show this.
+ */
+import { useEffect, useState } from 'react';
+import { Alert, Linking, Platform } from 'react-native';
+import * as Application from 'expo-application';
+import type { AppUpdateInfo } from '@/api/types';
+import { SettingRow } from '@/components/SettingRow';
+import { useApi } from '@/state/session';
+import { getJSON, setJSON } from '@/api/storage';
+import { compareVersions, versionCodeOf } from '@/utils/versions';
+
+const CHANNEL_KEY = 'mm.app.updateChannel';
+/** Store builds (Google Play / Amazon, EXPO_PUBLIC_VIBE_STORE=1 at build time) update through the store. */
+const fromStore = () => process.env.EXPO_PUBLIC_VIBE_STORE === '1';
+
+export function AppUpdateRows() {
+  const api = useApi();
+  const [channel, setChannel] = useState<'stable' | 'beta'>('stable');
+  const [build, setBuild] = useState<AppUpdateInfo | null>(null);
+  const [checked, setChecked] = useState(false);
+  const current = Application.nativeApplicationVersion ?? '0.0.0';
+  /** Release builds carry the release's build code (betas included); others fall back to the version name. */
+  const currentCode = Number(Application.nativeBuildVersion) || 0;
+  useEffect(() => {
+    void getJSON<string>(CHANNEL_KEY, 'stable').then((c) => setChannel(c === 'beta' ? 'beta' : 'stable'));
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || fromStore()) return;
+    let alive = true;
+    api.get<{ build: AppUpdateInfo | null }>('/apps/latest', { flavor: Platform.isTV ? 'tv' : 'phone', channel })
+      .then((r) => alive && setBuild(r.build))
+      .catch(() => alive && setBuild(null))
+      .finally(() => alive && setChecked(true));
+    return () => {
+      alive = false;
+    };
+  }, [api, channel]);
+  if (Platform.OS !== 'android' || fromStore()) return null;
+  const code = build ? versionCodeOf(build.version) : undefined;
+  const newer = !!build && /^https:\/\/\S+\.apk(\?\S*)?$/i.test(build.url) && (code && currentCode ? code > currentCode : compareVersions(build.version, current) > 0);
+  const download = async () => {
+    try {
+      await Linking.openURL(build!.url);
+    } catch {
+      // Android TV / Fire TV often have no browser: say where to get it (e.g. with the Downloader app).
+      Alert.alert(`Update to ${build!.version}`, `Open this address in a browser or the Downloader app on this device:\n\n${build!.url}`);
+    }
+  };
+  return (
+    <>
+      <SettingRow
+        icon={newer ? 'cloud-download' : 'cloud-done-outline'}
+        label={newer ? `Update to ${build!.version}` : 'App updates'}
+        value={!checked ? 'Checking…' : newer ? `${build!.prerelease ? 'Beta · ' : ''}${build!.sizeBytes ? `${Math.round(build!.sizeBytes / 1048576)} MB` : 'Download'}` : `Up to date (${current})`}
+        onPress={newer ? () => void download() : undefined}
+        chevron={!!newer}
+      />
+      <SettingRow
+        icon="flask-outline"
+        label="Update channel"
+        value={channel === 'beta' ? 'Beta (pre-releases)' : 'Stable'}
+        onPress={() => {
+          const next = channel === 'beta' ? 'stable' : 'beta';
+          setChannel(next);
+          setChecked(false);
+          void setJSON(CHANNEL_KEY, next);
+        }}
+      />
+    </>
+  );
+}

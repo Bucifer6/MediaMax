@@ -65,6 +65,27 @@ class MediaMaxMediaModule : Module() {
       appContext.currentActivity?.let { DisplayMatch.reset(it, keep) }
     }
 
+    // Android TV home screen "Play Next" row (WatchNext.kt): replaces Vibe's entries with this list.
+    AsyncFunction("syncWatchNext") { entries: List<Map<String, Any?>> ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction 0
+      WatchNext.sync(ctx, entries.mapNotNull { e ->
+        val id = e["itemId"] as? String ?: return@mapNotNull null
+        WatchNext.Entry(
+          itemId = id,
+          title = e["title"] as? String ?: return@mapNotNull null,
+          episodeTitle = e["episodeTitle"] as? String,
+          season = (e["season"] as? Number)?.toInt(),
+          episode = (e["episode"] as? Number)?.toInt(),
+          posterUri = e["posterUri"] as? String,
+          positionMs = (e["positionMs"] as? Number)?.toLong() ?: 0L,
+          durationMs = (e["durationMs"] as? Number)?.toLong() ?: 0L,
+          lastWatched = (e["lastWatched"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+          kind = e["kind"] as? String ?: "continue",
+          deepLink = e["deepLink"] as? String ?: return@mapNotNull null,
+        )
+      })
+    }
+
     // "Open in external player" (ExternalPlayer.kt): resolves when the player returns, with its position if it sends one.
     AsyncFunction("openExternalPlayer") { options: Map<String, Any?>, promise: Promise ->
       val activity = appContext.currentActivity

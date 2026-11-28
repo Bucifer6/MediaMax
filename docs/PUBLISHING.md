@@ -105,6 +105,23 @@ VIDAA publishes third-party apps through its partner programme; apply via the VI
 
 Free account at developer.roku.com. Enable developer mode on a Roku, sideload `apps/roku/dist/Vibe.zip` to test, then package it on the device (Roku signs packages on-device) and publish as a **public** channel, or as a **beta/non-certified** channel shared by access code if you only want your own users (no certification needed, up to 20 testers, expires after 120 days).
 
+## Sideloading outside the stores (GitHub releases)
+
+Every tagged release can carry apps for people who don't use a store:
+
+- **Android phones and Android TV / Fire TV** (`vibe-android-phone-<v>.apk`, `vibe-android-tv-<v>.apk`). Installed apps
+  check `GET /apps/latest` on their Vibe server and offer **Settings → About → Update** (stable or beta channel per
+  device); Android's own installer takes over. Only attached when the repository has a stable signing key, because an
+  APK signed with CI's throwaway debug key could never update an installed app. Add these repository secrets once:
+  `ANDROID_KEYSTORE_BASE64` (`base64 -w0 release.keystore`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEY_PASSWORD`. Keep the keystore safe: losing it means users must uninstall to update.
+  Store builds (Google Play / Amazon) are built with `EXPO_PUBLIC_VIBE_STORE=1` and never show the in-app update.
+- **iPhone / iPad via AltStore or SideStore**: `vibe-ios-<v>.ipa` is unsigned (AltStore / SideStore sign it on the
+  device with the viewer's own Apple ID) and `vibe-altstore.json` is the source to add in AltStore / SideStore
+  (`https://github.com/<owner>/<repo>/releases/latest/download/vibe-altstore.json`).
+- **LG webOS (developer mode)**: `vibe-webos-<v>.ipk` and `vibe-webos.manifest.json`, the Homebrew Channel package
+  manifest. Install with `ares-install`, or list the manifest URL in a Homebrew Channel repository.
+
 ## Suggested order
 
 1. Today: fix the name and identifiers, host the privacy policy, set up the demo server with public-domain content.
