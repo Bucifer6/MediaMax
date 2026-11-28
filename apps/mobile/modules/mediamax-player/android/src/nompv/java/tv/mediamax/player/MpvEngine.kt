@@ -4,7 +4,7 @@ import android.content.Context
 
 /** Built without libmpv (VIBE_MPV=0): the mpv engine is unavailable and the view stays on ExoPlayer. */
 internal object MpvSupport {
-  const val available = false
+  val available: Boolean get() = false
 }
 
 internal fun createMpvEngine(context: Context, listener: EngineListener, hwdec: HwDec): PlayerEngine =

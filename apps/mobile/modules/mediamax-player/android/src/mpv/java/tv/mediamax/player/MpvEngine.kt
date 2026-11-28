@@ -1,6 +1,7 @@
 package tv.mediamax.player
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceHolder
@@ -8,9 +9,9 @@ import android.view.SurfaceView
 import android.view.View
 import dev.jdtech.mpv.MPVLib
 
-/** Built with libmpv (VIBE_MPV not 0). */
+/** Built with libmpv (VIBE_MPV not 0); libmpv itself needs Android 8.0 (API 26) or newer. */
 internal object MpvSupport {
-  const val available = true
+  val available: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 }
 
 /**

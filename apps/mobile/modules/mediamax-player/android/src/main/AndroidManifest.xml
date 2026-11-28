@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!-- libmpv declares minSdk 26; the app still runs on Android 7 (24). The mpv engine is only offered on 26+
+       (MpvSupport.available), so older devices keep ExoPlayer and never load libmpv. -->
+  <uses-sdk tools:overrideLibrary="dev.jdtech.mpv" />
+</manifest>
