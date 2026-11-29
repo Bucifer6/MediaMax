@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { SubtitleStyle } from '@mediamax/shared';
+import { t } from '../i18n';
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { size: 'medium', color: 'white', background: 'shadow', font: 'default', position: 'bottom', verticalOffset: 0, edge: 'outline', assStyles: 'auto' };
 
@@ -22,55 +23,61 @@ export type SubtitlePresetField = 'size' | 'color' | 'background' | 'font' | 'po
 
 export const SUBTITLE_OPTIONS: { [K in SubtitlePresetField]-?: { value: SubtitleStyle[K]; label: string }[] } = {
   size: [
-    { value: 'small', label: 'Small' },
-    { value: 'medium', label: 'Medium' },
-    { value: 'large', label: 'Large' },
-    { value: 'xlarge', label: 'Extra large' },
+    { value: 'small', get label() { return t('substyle.small'); } },
+    { value: 'medium', get label() { return t('substyle.medium'); } },
+    { value: 'large', get label() { return t('substyle.large'); } },
+    { value: 'xlarge', get label() { return t('substyle.extraLarge'); } },
   ],
   color: [
-    { value: 'white', label: 'White' },
-    { value: 'yellow', label: 'Yellow' },
-    { value: 'cyan', label: 'Cyan' },
-    { value: 'green', label: 'Green' },
+    { value: 'white', get label() { return t('substyle.white'); } },
+    { value: 'yellow', get label() { return t('substyle.yellow'); } },
+    { value: 'cyan', get label() { return t('substyle.cyan'); } },
+    { value: 'green', get label() { return t('substyle.green'); } },
   ],
   background: [
-    { value: 'none', label: 'None' },
-    { value: 'shadow', label: 'Drop shadow' },
-    { value: 'box', label: 'Translucent box' },
-    { value: 'boxSolid', label: 'Solid box' },
+    { value: 'none', get label() { return t('settings.subtitles.off'); } },
+    { value: 'shadow', get label() { return t('substyle.dropShadow'); } },
+    { value: 'box', get label() { return t('substyle.translucentBox'); } },
+    { value: 'boxSolid', get label() { return t('substyle.solidBox'); } },
   ],
   font: [
-    { value: 'default', label: 'Default' },
-    { value: 'serif', label: 'Serif' },
-    { value: 'mono', label: 'Monospace' },
-    { value: 'rounded', label: 'Rounded' },
+    { value: 'default', get label() { return t('item.default'); } },
+    { value: 'serif', get label() { return t('substyle.serif'); } },
+    { value: 'mono', get label() { return t('substyle.monospace'); } },
+    { value: 'rounded', get label() { return t('substyle.rounded'); } },
   ],
   position: [
-    { value: 'bottom', label: 'Bottom' },
-    { value: 'raised', label: 'Raised' },
+    { value: 'bottom', get label() { return t('substyle.bottom'); } },
+    { value: 'raised', get label() { return t('substyle.raised'); } },
   ],
   verticalOffset: [
-    { value: 0, label: 'Auto' },
+    { value: 0, get label() { return t('player.auto'); } },
     { value: 5, label: '5%' },
     { value: 10, label: '10%' },
     { value: 15, label: '15%' },
     { value: 20, label: '20%' },
   ],
   edge: [
-    { value: 'outline', label: 'Outline' },
-    { value: 'shadow', label: 'Drop shadow' },
-    { value: 'none', label: 'None' },
+    { value: 'outline', get label() { return t('substyle.outline'); } },
+    { value: 'shadow', get label() { return t('substyle.dropShadow'); } },
+    { value: 'none', get label() { return t('settings.subtitles.off'); } },
   ],
   assStyles: [
-    { value: 'auto', label: 'Auto' },
-    { value: 'file', label: "Always the file's styles" },
-    { value: 'user', label: 'My style' },
+    { value: 'auto', get label() { return t('player.auto'); } },
+    { value: 'file', get label() { return t('substyle.fileStyles'); } },
+    { value: 'user', get label() { return t('substyle.myStyle'); } },
   ],
 };
 
 export const SUBTITLE_FIELD_LABELS: Record<SubtitlePresetField, string> = {
-  size: 'Size', color: 'Colour', background: 'Background', font: 'Font', position: 'Position',
-  verticalOffset: 'Lift from bottom', edge: 'Text edge', assStyles: 'ASS/SSA styling',
+  get size() { return t('substyle.field.size'); },
+  get color() { return t('substyle.field.color'); },
+  get background() { return t('substyle.field.background'); },
+  get font() { return t('substyle.field.font'); },
+  get position() { return t('substyle.field.position'); },
+  get verticalOffset() { return t('substyle.field.verticalOffset'); },
+  get edge() { return t('substyle.field.edge'); },
+  get assStyles() { return t('substyle.field.assStyles'); },
 };
 
 const SCALE: Record<SubtitleStyle['size'], number> = { small: 0.75, medium: 1, large: 1.3, xlarge: 1.65 };

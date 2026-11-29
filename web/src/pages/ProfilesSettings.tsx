@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { PROFILE_COLORS, ProfileAvatar, ProfileEditor, useBuiltinAvatars } from '../components/ProfileEditor';
 import '../styles/profiles.css';
 import { HelpLink } from '../components/HelpLink';
+import { t as tr } from '../i18n';
 
 /** The account owner's own entry: name, built-in avatar and colour (stored on the account itself). */
 function OwnerEditor({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -26,7 +27,7 @@ function OwnerEditor({ open, onClose }: { open: boolean; onClose: () => void }) 
     setBusy(true);
     try {
       setUser(await api.auth.updateMe({ displayName: name, profileColor: color, ...(avatarId !== (user.avatarId ?? null) ? { avatarId } : {}) }));
-      toast.success('Saved');
+      toast.success(tr('settings.profiles.saved'));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -36,14 +37,14 @@ function OwnerEditor({ open, onClose }: { open: boolean; onClose: () => void }) 
   };
   const url = avatarId ? avatars.find((a) => a.id === avatarId)?.url ?? null : user.avatarUrl;
   return (
-    <Modal open={open} onClose={onClose} title="Your profile" size="md"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : 'Save'}</button></>}>
+    <Modal open={open} onClose={onClose} title={tr('settings.profiles.yourProfile')} size="md"
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : 'Save'}</button></>}>
       <div className="profile-editor">
         <div className="pe-head">
           <ProfileAvatar name={name || user.username} url={url} color={color} size={96} />
           <div className="pe-head-fields">
-            <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} /></Field>
-            <small className="muted">Upload your own picture under Settings → Profile.</small>
+            <Field label={tr('settings.profiles.name')}><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} /></Field>
+            <small className="muted">{tr('settings.profiles.uploadYourOwnPicture')}</small>
           </div>
         </div>
         <div className="pe-avatars">
@@ -73,8 +74,8 @@ export default function ProfilesSettings() {
   if (user.parentUserId) {
     return (
       <section className="settings-card">
-        <EmptyState icon="users" title="Profiles are managed by the account owner" message={`Switch to ${user.ownerName ?? 'the owner'}'s profile to add or change profiles.`}
-          action={<button className="btn btn-primary" onClick={() => navigate('/profiles')}><Icon name="users" size={16} /> Switch profile</button>} />
+        <EmptyState icon="users" title={tr('settings.profiles.profilesAreManagedBy')} message={user.ownerName ? tr('settings.profiles.switchToOwner', { name: user.ownerName }) : tr('settings.profiles.switchToTheOwner')}
+          action={<button className="btn btn-primary" onClick={() => navigate('/profiles')}><Icon name="users" size={16} /> {tr('settings.profiles.switchProfile')}</button>} />
       </section>
     );
   }
@@ -85,8 +86,8 @@ export default function ProfilesSettings() {
     <section className="settings-card profiles-settings">
       <header>
         <div>
-          <h2>Your household <HelpLink slug="profiles" label="Profiles" /></h2>
-          <p className="muted ps-intro">Everyone in your household gets their own watch history, My List, recommendations and settings. Profiles sign in through your account and share its stream limit.</p>
+          <h2>{tr('settings.profiles.yourHousehold')} <HelpLink slug="profiles" label={tr('settings.profiles')} /></h2>
+          <p className="muted ps-intro">{tr('settings.profiles.everyoneInYourHousehold')}</p>
         </div>
       </header>
       {list.loading && !list.data ? <Skeleton h={160} /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : (
@@ -96,12 +97,12 @@ export default function ProfilesSettings() {
               <button className="ps-card-main" onClick={() => setOwnerOpen(true)} data-nav>
                 <ProfileAvatar name={user.displayName || user.username} url={user.avatarUrl} color={user.profileColor} size={88} />
                 <strong>{user.displayName || user.username}</strong>
-                <Badge tone="primary">Owner</Badge>
+                <Badge tone="primary">{tr('settings.profiles.owner')}</Badge>
               </button>
             </div>
             {(list.data ?? []).map((p) => (
               <div className="ps-card" key={p.id}>
-                <button className="ps-card-main" onClick={() => setEdit(p)} data-nav aria-label={`Edit ${p.displayName}`}>
+                <button className="ps-card-main" onClick={() => setEdit(p)} data-nav aria-label={tr('settings.profiles.editNamed', { name: p.displayName })}>
                   <ProfileAvatar name={p.displayName} url={p.avatarUrl} color={p.color} size={88} kids={p.isKids} />
                   <strong>{p.displayName}</strong>
                   <span className="ps-meta">
@@ -115,13 +116,13 @@ export default function ProfilesSettings() {
               <div className="ps-card">
                 <button className="ps-card-main ps-add" onClick={() => setEdit('new')} data-nav>
                   <span className="ps-add-icon"><Icon name="plus" size={36} /></span>
-                  <strong>Add profile</strong>
+                  <strong>{tr('settings.profiles.addProfile')}</strong>
                 </button>
               </div>
             )}
           </div>
           <p className="muted ps-foot">
-            {enabled ? `${count} of ${max} profiles.` : 'Profiles are turned off on this server.'} {count > 1 && <>You'll be asked who's watching when you sign in. <button className="ps-link" onClick={() => navigate('/profiles')}>Open the profile picker</button></>}
+            {enabled ? tr('settings.profiles.countOfMax', { count, max }) : tr('settings.profiles.turnedOff')} {count > 1 && <>{tr('settings.profiles.askedWhosWatching')} <button className="ps-link" onClick={() => navigate('/profiles')}>{tr('settings.profiles.openTheProfilePicker')}</button></>}
           </p>
         </>
       )}

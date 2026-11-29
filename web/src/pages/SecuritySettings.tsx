@@ -9,6 +9,7 @@ import { Badge, Field, Skeleton, Spinner, useConfirm } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { QrCode } from '../components/QrCode';
 import { relativeTime } from '../utils/format';
+import { t as tr } from '../i18n';
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -48,7 +49,7 @@ function downloadText(filename: string, text: string) {
 function CopyButton({ text, label = 'Copy', what = 'Copied', className = 'btn btn-sm' }: { text: string; label?: string; what?: string; className?: string }) {
   const toast = useToast();
   return (
-    <button type="button" className={className} onClick={async () => (await copyText(text)) ? toast.success(what) : toast.show('Copy failed — select the text and copy it manually', 'error')}>
+    <button type="button" className={className} onClick={async () => (await copyText(text)) ? toast.success(what) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')}>
       <Icon name="copy" size={14} /> {label}
     </button>
   );
@@ -108,54 +109,54 @@ export function TwoFactorCard() {
       setUser(await api.auth.totpDisable(code.trim()));
       setDisabling(false);
       setCode('');
-      toast.success('Two-factor authentication turned off');
+      toast.success(tr('settings.security.twoFactorAuthenticationTurned'));
     } catch (err) {
-      setError(err instanceof ApiRequestError && /totp_invalid|bad_request/.test(err.code) ? err.message || 'That code is not valid.' : errorMessage(err));
+      setError(err instanceof ApiRequestError && /totp_invalid|bad_request/.test(err.code) ? err.message || tr('settings.security.codeNotValid') : errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const codesText = codes ? `${branding.serverName || 'Vibe'} recovery codes for ${user.username}\nEach code works once.\n\n${codes.join('\n')}\n` : '';
+  const codesText = codes ? `${tr('settings.security.codesFileTitle', { server: branding.serverName || 'Vibe', user: user.username })}\n${tr('settings.security.codesFileOnce')}\n\n${codes.join('\n')}\n` : '';
 
   return (
     <div className="settings-card">
       <div className="card-head-row">
-        <h2>Two-factor authentication</h2>
-        {user.totpEnabled ? <Badge tone="success"><Icon name="check" size={12} /> On</Badge> : <Badge tone="muted">Off</Badge>}
+        <h2>{tr('settings.security.twoFactorAuthentication')}</h2>
+        {user.totpEnabled ? <Badge tone="success"><Icon name="check" size={12} /> {tr('settings.security.on')}</Badge> : <Badge tone="muted">{tr('player.off')}</Badge>}
       </div>
-      <p className="muted">Ask for a code from an authenticator app (1Password, Google Authenticator, Authy, Aegis…) whenever you sign in with your password.</p>
+      <p className="muted">{tr('settings.security.askForACode')}</p>
 
       {codes ? (
-        <div className="recovery-box" role="region" aria-label="Recovery codes">
-          <p><strong>Save your recovery codes.</strong> If you lose your phone, each of these lets you sign in once. They won’t be shown again.</p>
+        <div className="recovery-box" role="region" aria-label={tr('settings.security.recoveryCodes')}>
+          <p><strong>{tr('settings.security.saveYourRecoveryCodes')}</strong> {tr('settings.security.ifYouLoseYour')}</p>
           <ol className="recovery-codes">
             {codes.map((c) => <li key={c}><code>{c}</code></li>)}
           </ol>
           <div className="form-actions">
-            <CopyButton text={codes.join('\n')} what="Recovery codes copied" />
-            <button type="button" className="btn btn-sm" onClick={() => downloadText('vibe-recovery-codes.txt', codesText)}><Icon name="download" size={14} /> Download .txt</button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setCodes(null)}>I’ve saved them</button>
+            <CopyButton text={codes.join('\n')} what={tr('settings.security.codesCopied')} />
+            <button type="button" className="btn btn-sm" onClick={() => downloadText('vibe-recovery-codes.txt', codesText)}><Icon name="download" size={14} /> {tr('settings.security.downloadTxt')}</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setCodes(null)}>{tr('settings.security.iveSavedThem')}</button>
           </div>
         </div>
       ) : setup ? (
         <form className="totp-setup" onSubmit={enable}>
           <div className="totp-qr">
-            <QrCode value={setup.otpauthUrl} size={188} label="Scan with your authenticator app" />
+            <QrCode value={setup.otpauthUrl} size={188} label={tr('settings.security.scanWithYourAuthenticator')} />
           </div>
           <div className="totp-steps">
             <ol>
-              <li>Scan the QR code with your authenticator app.</li>
+              <li>{tr('settings.security.scanTheQrCode')}</li>
               <li>
                 Can’t scan it? Enter this key manually:
                 <div className="secret-row">
                   <code className="secret-code">{groupSecret(setup.secret)}</code>
-                  <CopyButton text={setup.secret} what="Key copied" className="btn-icon" label="" />
+                  <CopyButton text={setup.secret} what={tr('settings.security.keyCopied')} className="btn-icon" label="" />
                 </div>
               </li>
-              <li>Enter the 6-digit code the app shows.</li>
+              <li>{tr('settings.security.enterThe6Digit')}</li>
             </ol>
-            <Field label="Code from the app">
+            <Field label={tr('settings.security.codeFromTheApp')}>
               <input
                 className="input code-input small"
                 value={code}
@@ -171,31 +172,31 @@ export function TwoFactorCard() {
             </Field>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => { setSetup(null); setError(null); }}>Cancel</button>
-              <button className="btn btn-primary" disabled={busy || code.length !== 6}>{busy ? <Spinner size={16} /> : 'Turn on'}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { setSetup(null); setError(null); }}>{tr('player.cancel')}</button>
+              <button className="btn btn-primary" disabled={busy || code.length !== 6}>{busy ? <Spinner size={16} /> : tr('settings.security.turnOn')}</button>
             </div>
           </div>
         </form>
       ) : user.totpEnabled ? (
         disabling ? (
           <form onSubmit={disable} className="form-grid">
-            <Field label="Authenticator or recovery code" hint="Confirm it’s you before turning two-factor off.">
+            <Field label={tr('settings.security.authenticatorOrRecoveryCode')} hint={tr('settings.security.confirmItsYouBefore')}>
               <input className="input code-input small" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" spellCheck={false} placeholder="123456" aria-invalid={!!error} autoFocus />
             </Field>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => { setDisabling(false); setError(null); setCode(''); }}>Cancel</button>
-              <button className="btn btn-danger" disabled={busy || !code.trim()}>{busy ? <Spinner size={16} /> : 'Turn off two-factor'}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { setDisabling(false); setError(null); setCode(''); }}>{tr('player.cancel')}</button>
+              <button className="btn btn-danger" disabled={busy || !code.trim()}>{busy ? <Spinner size={16} /> : tr('settings.security.turnOffTwoFactor')}</button>
             </div>
           </form>
         ) : (
           <div className="form-actions">
-            <button className="btn btn-ghost" onClick={() => { setDisabling(true); setCode(''); setError(null); }}>Turn off…</button>
+            <button className="btn btn-ghost" onClick={() => { setDisabling(true); setCode(''); setError(null); }}>{tr('settings.security.turnOff')}</button>
           </div>
         )
       ) : (
         <div className="form-actions">
-          <button className="btn btn-primary" onClick={start} disabled={busy}>{busy ? <Spinner size={16} /> : <Icon name="shield" size={16} />} Set up two-factor</button>
+          <button className="btn btn-primary" onClick={start} disabled={busy}>{busy ? <Spinner size={16} /> : <Icon name="shield" size={16} />} {tr('settings.security.setUpTwoFactor')}</button>
         </div>
       )}
     </div>
@@ -229,7 +230,7 @@ export function ApiKeysCard() {
     }
   };
   const remove = async (k: ApiKey) => {
-    if (!(await confirm({ title: `Delete “${k.name}”?`, message: 'Anything using this key stops working straight away.', confirmLabel: 'Delete key', danger: true }))) return;
+    if (!(await confirm({ title: tr('settings.security.deleteNamed', { name: k.name }), get message() { return tr('settings.security.anythingUsingThisKey'); }, get confirmLabel() { return tr('settings.security.deleteKey'); }, danger: true }))) return;
     try {
       await api.auth.deleteApiKey(k.id);
       keys.setData((l) => (l ?? []).filter((x) => x.id !== k.id));
@@ -241,34 +242,34 @@ export function ApiKeysCard() {
 
   return (
     <div className="settings-card">
-      <h2>API keys</h2>
-      <p className="muted">For Home Assistant, scripts and music apps. A key acts as you: send it as <code>X-Api-Key</code> (or <code>?api_key=</code>).</p>
+      <h2>{tr('settings.security.apiKeys')}</h2>
+      <p className="muted">{tr('settings.security.forHomeAssistantScripts')} <code>X-Api-Key</code> ({tr('settings.security.or')} <code>?api_key=</code>).</p>
       {created && (
         <div className="key-reveal" role="status">
-          <p><Icon name="alert" size={16} /> <strong>Copy this key now.</strong> For your security it won’t be shown again.</p>
+          <p><Icon name="alert" size={16} /> <strong>{tr('settings.security.copyThisKeyNow')}</strong> {tr('settings.security.forYourSecurityIt')}</p>
           <div className="secret-row">
             <code className="secret-code mono">{created.key}</code>
             <CopyButton text={created.key} what="API key copied" />
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setCreated(null)}>Done</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setCreated(null)}>{tr('common.done')}</button>
         </div>
       )}
       <form className="inline-form" onSubmit={create}>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Key name, e.g. Home Assistant" aria-label="Key name" maxLength={80} />
-        <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner size={16} /> : <Icon name="plus" size={16} />} Create key</button>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('settings.security.keyNameEG')} aria-label={tr('settings.security.keyName')} maxLength={80} />
+        <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner size={16} /> : <Icon name="plus" size={16} />} {tr('settings.security.createKey')}</button>
       </form>
       {keys.loading && !keys.data ? <Skeleton h={80} /> : keys.error ? (
-        <p className="form-error">{keys.error} <button className="btn btn-ghost btn-sm" onClick={keys.reload}>Retry</button></p>
-      ) : !keys.data?.length ? <p className="muted">No API keys yet.</p> : (
+        <p className="form-error">{keys.error} <button className="btn btn-ghost btn-sm" onClick={keys.reload}>{tr('settings.retry')}</button></p>
+      ) : !keys.data?.length ? <p className="muted">{tr('settings.security.noApiKeysYet')}</p> : (
         <ul className="device-list">
           {keys.data.map((k) => (
             <li key={k.id}>
               <Icon name="key" size={22} />
               <div>
                 <strong>{k.name}</strong> <code className="muted">{k.prefix}…</code>
-                <div className="muted">Created {relativeTime(k.createdAt)} · {k.lastUsedAt ? `last used ${relativeTime(k.lastUsedAt)}` : 'never used'}</div>
+                <div className="muted">{tr('settings.security.created', { when: relativeTime(k.createdAt) })} · {k.lastUsedAt ? tr('settings.security.lastUsed', { when: relativeTime(k.lastUsedAt) }) : tr('settings.security.neverUsed')}</div>
               </div>
-              <button className="btn btn-ghost btn-sm" onClick={() => remove(k)} aria-label={`Delete ${k.name}`}><Icon name="trash" size={14} /> Delete</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => remove(k)} aria-label={tr('settings.security.deleteKeyNamed', { name: k.name })}><Icon name="trash" size={14} /> {tr('item.delete')}</button>
             </li>
           ))}
         </ul>
@@ -284,19 +285,19 @@ export function SubsonicCard() {
   const base = (system?.publicUrl || window.location.origin).replace(/\/+$/, '');
   return (
     <div className="settings-card">
-      <h2>Use Vibe with Subsonic music apps</h2>
-      <p className="muted">Apps such as Symfonium, DSub, Substreamer, Feishin and play:Sub can play your music library over the Subsonic / OpenSubsonic API.</p>
+      <h2>{tr('settings.security.useVibeWithSubsonic')}</h2>
+      <p className="muted">{tr('settings.security.appsSuchAsSymfonium')}</p>
       <dl className="kv-list">
-        <dt>Server address</dt>
-        <dd><code>{base}</code> <CopyButton text={base} label="" className="btn-icon" what="Address copied" /></dd>
-        <dt>API path</dt>
-        <dd><code>{base}/rest</code> <span className="muted">(most apps add <code>/rest</code> themselves)</span></dd>
-        <dt>Username</dt>
+        <dt>{tr('settings.security.serverAddress')}</dt>
+        <dd><code>{base}</code> <CopyButton text={base} label="" className="btn-icon" what={tr('settings.security.addressCopied')} /></dd>
+        <dt>{tr('settings.security.apiPath')}</dt>
+        <dd><code>{base}/rest</code> <span className="muted">({tr('settings.security.mostAppsAddRest')})</span></dd>
+        <dt>{tr('settings.security.username')}</dt>
         <dd><code>{user.username}</code></dd>
-        <dt>Password</dt>
-        <dd>{user.totpEnabled ? <span>Your account uses two-factor, so create an <strong>API key</strong> above and use it in apps that support OpenSubsonic API keys.</span> : <span>Your Vibe password, or an API key in apps that support OpenSubsonic API keys.</span>}</dd>
+        <dt>{tr('settings.password')}</dt>
+        <dd>{user.totpEnabled ? <span>{tr('settings.security.usesTwoFactorCreate')} <strong>{tr('settings.security.apiKey')}</strong> {tr('settings.security.aboveAndUseIt')}</span> : <span>{tr('settings.security.yourVibePasswordOr')}</span>}</dd>
       </dl>
-      <p className="muted small">If the app offers “legacy” or plain-password authentication, turn it on: salted-token sign-in isn’t supported.</p>
+      <p className="muted small">{tr('settings.security.ifTheAppOffers')}</p>
     </div>
   );
 }
