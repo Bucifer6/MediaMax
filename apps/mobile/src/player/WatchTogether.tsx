@@ -77,11 +77,13 @@ export function JoinForm({ autoFocus, preferredFocus }: { autoFocus?: boolean; p
         autoCapitalize="characters"
         autoCorrect={false}
         autoFocus={autoFocus}
+        // TV: start on the code box; the Join button is greyed out until a code is typed, so focus there did nothing.
+        hasTVPreferredFocus={preferredFocus}
         returnKeyType="go"
         onSubmitEditing={submit}
         style={{ fontSize: t.isTV ? t.s(30) : 26, letterSpacing: 6, textAlign: 'center', fontWeight: '800' }}
       />
-      <Button label={tr('player.join')} icon="enter-outline" onPress={submit} loading={sync.pending === 'join'} disabled={code.trim().length < 4 || !!sync.pending} block hasTVPreferredFocus={preferredFocus} />
+      <Button label={tr('player.join')} icon="enter-outline" onPress={submit} loading={sync.pending === 'join'} disabled={code.trim().length < 4 || !!sync.pending} block />
     </View>
   );
 }
