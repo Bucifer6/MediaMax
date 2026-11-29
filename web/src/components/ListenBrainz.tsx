@@ -50,7 +50,7 @@ export function ListenBrainzCard() {
   return (
     <div className="settings-card service-card" id="listenbrainz">
       <div className="service-head">
-        <span className="service-logo lb-logo" aria-hidden="true">LB</span>
+        <span className="service-logo lb-logo" aria-hidden="true">{tr('web.ratingBadges.lb')}</span>
         <div>
           <h2>ListenBrainz</h2>
           <p className="muted">{tr('settings.listenbrainz.openSourceListenHistory')}</p>
@@ -111,7 +111,7 @@ export function ListenBrainzRow() {
   if (!data?.connected) return null;
   const lists = [...data.lists].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).filter((l) => l.tracks.length);
   if (!lists.length) {
-    return data.error ? <p className="muted small lb-error"><Icon name="alert" size={14} /> ListenBrainz: {data.error}</p> : null;
+    return data.error ? <p className="muted small lb-error"><Icon name="alert" size={14} /> {tr('web.listenBrainz.listenbrainzError', { error: data.error })}</p> : null;
   }
   const list = lists.find((l) => l.id === tab) ?? lists[0];
   const inLib = list.tracks.filter((t) => t.item);
@@ -145,7 +145,7 @@ export function ListenBrainzRow() {
   return (
     <section className="lb-row">
       <div className="lb-row-head">
-        <h2 className="section-title"><span className="lb-mark" aria-hidden="true">LB</span> {tr('settings.listenbrainz.fromListenbrainz')}</h2>
+        <h2 className="section-title"><span className="lb-mark" aria-hidden="true">{tr('web.ratingBadges.lb')}</span> {tr('settings.listenbrainz.fromListenbrainz')}</h2>
         <div className="chip-row">
           {lists.map((l) => (
             <button key={l.id} className={`chip ${l.id === list.id ? 'active' : ''}`} onClick={() => setTab(l.id)} data-nav>{shortTitle(l)}</button>
@@ -187,9 +187,9 @@ export function ListenBrainzRow() {
 }
 
 function shortTitle(l: LbRecommendationList): string {
-  if (l.kind === 'weekly-jams') return 'Weekly Jams';
-  if (l.kind === 'weekly-exploration') return 'Weekly Exploration';
-  if (l.kind === 'daily-jams') return 'Daily Jams';
-  if (l.kind === 'cf') return 'Recommended';
+  if (l.kind === 'weekly-jams') return tr('web.listenBrainz.weeklyJams');
+  if (l.kind === 'weekly-exploration') return tr('web.listenBrainz.weeklyExploration');
+  if (l.kind === 'daily-jams') return tr('web.listenBrainz.dailyJams');
+  if (l.kind === 'cf') return tr('admin.hardwareDetect.recommended');
   return l.title;
 }

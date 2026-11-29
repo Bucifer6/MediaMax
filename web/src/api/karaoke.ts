@@ -1,6 +1,7 @@
 /** Lyrics editor / offsets and karaoke stems endpoints (see docs/API.md → Lyrics & karaoke). */
 import type { Lyrics, SaveLyricsRequest, SaveLyricsResponse, StemsStatus, TrackStems } from '@mediamax/shared';
 import { API_BASE, getToken, http, withToken } from './client';
+import { t as tr } from '../i18n';
 
 const enc = encodeURIComponent;
 
@@ -29,7 +30,7 @@ export const karaokeApi = {
       headers: { 'Content-Type': 'application/octet-stream', ...(t ? { Authorization: `Bearer ${t}` } : {}) },
       body: new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength),
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? `Upload failed (HTTP ${res.status})`);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? tr('web.karaoke.uploadFailed', { status: res.status }));
   },
   /** URL of the verified model file (fetched by the separation worker). */
   modelUrl: () => withToken(`${API_BASE}/stems/model`),

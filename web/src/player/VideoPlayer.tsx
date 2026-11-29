@@ -284,8 +284,8 @@ export default function VideoPlayer() {
         return;
       }
       setSyncMaps((m) => ({ ...m, [track.index]: r.map }));
-      const moved = r.map.groups.length ? 'in parts' : r.map.ratio !== 1 ? 'frame rate fixed' : `${(r.map.offsetMs / 1000).toFixed(2)} s`;
-      flash(`Subtitles synced (${moved})`);
+      const moved = r.map.groups.length ? tr('web.videoPlayer.syncInParts') : r.map.ratio !== 1 ? tr('web.videoPlayer.syncFrameRateFixed') : `${(r.map.offsetMs / 1000).toFixed(2)} s`;
+      flash(tr('web.videoPlayer.subtitlesSynced', { moved }));
     } catch (e) {
       toast.show(tr('player.autoSyncError', { error: errorMessage(e) }));
     } finally {
@@ -950,7 +950,7 @@ export default function VideoPlayer() {
       const dropped = q ? `${q.droppedVideoFrames} / ${q.totalVideoFrames}${q.totalVideoFrames ? ` (${((q.droppedVideoFrames / q.totalVideoFrames) * 100).toFixed(1)}%)` : ''}` : '—';
       setStats({
         engine: attached.current?.engine ?? (castingRef.current ? 'cast' : '—'),
-        method: pi ? (pi.method === 'direct' ? 'Direct play' : pi.method === 'remux' ? 'Direct stream (remux)' : pi.method === 'transcode' ? 'Transcode' : pi.method) : '—',
+        method: pi ? (pi.method === 'direct' ? tr('player.method.direct') : pi.method === 'remux' ? tr('web.videoPlayer.directStreamRemux') : pi.method === 'transcode' ? tr('web.useAdaptive.transcode') : pi.method) : '—',
         resolution: v.videoWidth ? `${v.videoWidth}×${v.videoHeight}${media?.width && media.width !== v.videoWidth ? ` (source ${media.width}×${media.height})` : ''}` : '—',
         videoCodec: es.videoCodec || (direct ? media?.videoCodec : null) || (pi?.method === 'transcode' ? 'h264 (transcoded)' : '—'),
         audioCodec: pi?.audio ? audioDecisionText(pi.audio) : es.audioCodec || (audio ? `${audio.codec}${audio.channels ? ` · ${audio.channels}ch` : ''}` : '—'),
@@ -963,7 +963,7 @@ export default function VideoPlayer() {
         buffer: `${ahead.toFixed(1)} s`,
         dropped,
         extra: `${rate}× · subs ${formatDelay(subDelayRef.current)} · audio ${formatDelay(audioDelayMs)}`,
-        range: pi?.videoRange ? rangeDeliveryText(pi.videoRange, pi.dolbyVision) : media?.videoRange?.label ?? (media?.hdr ? 'HDR' : 'SDR'),
+        range: pi?.videoRange ? rangeDeliveryText(pi.videoRange, pi.dolbyVision) : media?.videoRange?.label ?? (media?.hdr ? tr('web.videoPlayer.hdr') : tr('web.videoPlayer.sdr')),
         why: pi?.reasons?.length ? pi.reasons : undefined,
       });
     };
@@ -1159,7 +1159,7 @@ export default function VideoPlayer() {
     const i = list.indexOf(subtitleIndex);
     const next = list[(i + 1) % list.length] ?? null;
     selectSubtitle(next);
-    flash(next == null ? 'Subtitles off' : `Subtitles: ${textSubs.find((s) => s.index === next)?.title ?? languageName(textSubs.find((s) => s.index === next)?.language)}`);
+    flash(next == null ? tr('web.videoPlayer.subtitlesOff') : tr('web.videoPlayer.subtitles', { value: textSubs.find((s) => s.index === next)?.title ?? languageName(textSubs.find((s) => s.index === next)?.language) }));
   };
 
   const openSubSearch = () => {
@@ -1280,11 +1280,11 @@ export default function VideoPlayer() {
         case 'ArrowUp':
           setVolume((x) => Math.min(1, +(x + 0.05).toFixed(2)));
           setMuted(false);
-          flash(`Volume ${Math.round(Math.min(1, volume + 0.05) * 100)}%`);
+          flash(tr('web.videoPlayer.volume', { value: Math.round(Math.min(1, volume + 0.05) * 100) }));
           break;
         case 'ArrowDown':
           setVolume((x) => Math.max(0, +(x - 0.05).toFixed(2)));
-          flash(`Volume ${Math.round(Math.max(0, volume - 0.05) * 100)}%`);
+          flash(tr('web.videoPlayer.volume', { value: Math.round(Math.max(0, volume - 0.05) * 100) }));
           break;
         case 'f':
           toggleFullscreen();
@@ -1303,7 +1303,7 @@ export default function VideoPlayer() {
           const i = audioStreams.findIndex((x) => x.index === currentAudio);
           const nx = audioStreams[(i + 1) % audioStreams.length];
           selectAudio(nx.index);
-          flash(`Audio: ${nx.title ?? languageName(nx.language)}`);
+          flash(tr('web.videoPlayer.audio2', { value: nx.title ?? languageName(nx.language) }));
           break;
         }
         case 'p':
@@ -1374,7 +1374,7 @@ export default function VideoPlayer() {
     if (skippedMarkers.current.has(key)) return;
     skippedMarkers.current.add(key);
     seekTo(activeSkip.endMs);
-    flash(`Skipped ${activeSkip.type}`);
+    flash(tr('web.videoPlayer.skipped', { type: activeSkip.type }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSkip?.startMs]);
 
@@ -1424,7 +1424,7 @@ export default function VideoPlayer() {
   /* ---------------- render ---------------- */
   const title = info?.title ?? item?.title ?? '';
   const subtitle = info?.subtitle ?? (item?.type === 'episode' ? `${item.grandparentTitle ?? ''} · S${item.parentIndex ?? '?'} E${item.index ?? '?'}` : item?.year ? String(item.year) : '');
-  const qualityLabel = autoQuality ? `Auto${adaptive.state.level ? ` · ${adaptive.state.level}` : ''}` : QUALITY_OPTIONS.find((q) => q.kbps === maxBitrate)?.label ?? 'Original';
+  const qualityLabel = autoQuality ? tr('web.videoPlayer.auto', { value: adaptive.state.level ? ` · ${adaptive.state.level}` : '' }) : QUALITY_OPTIONS.find((q) => q.kbps === maxBitrate)?.label ?? tr('web.abr.original');
   const audioStreams = info?.audioStreams ?? item?.media?.[0]?.audioStreams ?? [];
   const currentAudio = audioIndex ?? audioStreams.find((a) => a.default)?.index ?? audioStreams[0]?.index;
 
@@ -1500,8 +1500,8 @@ export default function VideoPlayer() {
           <div className="cast-overlay-body" role="status">
             <Icon name="cast" size={40} />
             <small>{tr('player.castingTo')}</small>
-            <strong>{cast.deviceName ?? 'your Cast device'}</strong>
-            <span className="muted">{remote.playerState === 'BUFFERING' ? 'Buffering…' : remote.isPaused ? 'Paused' : title}</span>
+            <strong>{cast.deviceName ?? tr('web.livePlayer.yourCastDevice')}</strong>
+            <span className="muted">{remote.playerState === 'BUFFERING' ? tr('web.videoPlayer.buffering') : remote.isPaused ? tr('player.paused') : title}</span>
             <button className="btn btn-glass btn-sm" onClick={cast.disconnect}><Icon name="x" size={14} /> {tr('player.stopCasting')}</button>
           </div>
         </div>
@@ -1516,7 +1516,7 @@ export default function VideoPlayer() {
       {tapSkip && (
         <div className={`tap-skip tap-skip-${tapSkip.side}`} aria-hidden="true">
           <Icon name={tapSkip.side === 'left' ? 'rewind10' : 'forward10'} size={34} />
-          <span>{tapSkip.n * 10} seconds</span>
+          <span>{tr('web.videoPlayer.seconds', { count: tapSkip.n * 10 })}</span>
         </div>
       )}
       {showStats && stats && (
@@ -1556,7 +1556,7 @@ export default function VideoPlayer() {
           <p>{error}</p>
           <div className="row-gap">
             <button className="btn btn-primary" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs })}>
-              <Icon name="refresh" size={16} /> Retry
+              <Icon name="refresh" size={16} /> {tr('settings.retry')}
             </button>
             <button className="btn" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs, maxBitrate: 8000, auto: false })}>{tr('player.tryLower')}</button>
             <button className="btn btn-ghost" onClick={exit}>{tr('player.exit')}</button>
@@ -1572,8 +1572,8 @@ export default function VideoPlayer() {
           {subtitle && <div className="player-subtitle">{subtitle}</div>}
         </div>
         {info && <span className={`badge player-method method-${info.method}`} title={tr('player.method')}>{tr(`player.method.${info.method === 'direct' || info.method === 'remux' || info.method === 'transcode' ? info.method : 'live'}` as MessageKey)}</span>}
-        {sync.room && <span className="badge badge-accent"><Icon name="together" size={12} /> {sync.room.members.length} watching</span>}
-        {sync.waiting && <span className="badge" role="status">Waiting for {sync.room?.members.filter((m) => m.buffering).map((m) => m.displayName).join(', ') || 'someone'}…</span>}
+        {sync.room && <span className="badge badge-accent"><Icon name="together" size={12} /> {tr('web.videoPlayer.lengthWatching', { length: sync.room.members.length })}</span>}
+        {sync.waiting && <span className="badge" role="status">{tr('web.pair.waitingFor')} {sync.room?.members.filter((m) => m.buffering).map((m) => m.displayName).join(', ') || 'someone'}…</span>}
         {marathonId && <span className="badge badge-accent"><Icon name="shuffle" size={12} /> {tr('roulette.marathon')}</span>}
         {marathon.sleepButton}
         <PlayerClock positionMs={positionMs} durationMs={durationMs} rate={rate} />
@@ -1586,7 +1586,7 @@ export default function VideoPlayer() {
 
       {introThen && (
         <button className="skip-btn" onClick={skipIntros}>
-          {item?.extraType === 'trailer' ? `Trailer · ${item.parentTitle ?? ''} — ` : ''}Skip to movie <Icon name="skipFwd" size={16} />
+          {item?.extraType === 'trailer' ? `${tr('web.videoPlayer.trailer', { value: item.parentTitle ?? '' })} ` : ''}{tr('player.skipToMovie')} <Icon name="skipFwd" size={16} />
         </button>
       )}
 
@@ -1672,7 +1672,7 @@ export default function VideoPlayer() {
               <button className="btn-icon" onClick={() => setMenu(menu === 'quality' ? null : 'quality')} aria-label={tr('player.quality')}><Icon name="gauge" size={22} /></button>
               <Popover open={menu === 'quality'} onClose={() => setMenu(null)}>
                 <OptionList<number | null | 'auto'>
-                  title={`Quality · ${qualityLabel}`}
+                  title={tr('web.videoPlayer.qualityQualitylabel', { qualityLabel })}
                   value={autoQuality ? 'auto' : maxBitrate}
                   onSelect={selectQuality}
                   options={[
@@ -1748,7 +1748,7 @@ export default function VideoPlayer() {
           </div>
           <div className={`vp-caption-preview ${subStyle.position === 'raised' ? 'raised' : ''}`} aria-hidden="true">
             <span className="vp-caption-label">{subtitleIndex == null && menu !== 'subStyle' ? tr('player.subsOffPreview') : tr('player.preview')}</span>
-            <span className="vp-caption-text" style={subtitlePreviewStyle(subStyle, 18)}>{'Where do you think you\'re going?'}</span>
+            <span className="vp-caption-text" style={subtitlePreviewStyle(subStyle, 18)}>{tr('web.videoPlayer.whereDoYouThink')}</span>
           </div>
           {menu === 'subStyle' ? (
             <div className="vp-panel-body substyle-body">
@@ -1849,7 +1849,7 @@ export default function VideoPlayer() {
                         </button>
                       ))}
                       {!webFx && <p className="audio-note">{tr('player.serverFxNote')}</p>}
-                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">Lip-sync for this device: {formatDelay(comforts.delayMs ?? 0)} (Settings → Audio).</p>}
+                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">{tr('web.videoPlayer.lipSyncForThis')} {formatDelay(comforts.delayMs ?? 0)} {tr('web.videoPlayer.settingsAudio')}</p>}
                     </div>
                   )}
                 </div>
@@ -1862,7 +1862,7 @@ export default function VideoPlayer() {
                   options={[
                     { label: tr('player.off'), value: 'off' },
                     ...visibleSubtitles(textSubs, prefs).concat(activeSubTrack && !visibleSubtitles(textSubs, prefs).includes(activeSubTrack) ? [activeSubTrack] : []).map((s) => ({ label: s.title || languageName(s.language), value: `t${s.index}`, sub: [s.forced && tr('item.forced'), s.default && tr('item.default'), s.format && s.format !== 'srt' && s.format !== 'vtt' && s.format.toUpperCase()].filter(Boolean).join(' · ') || undefined })),
-                    ...burnOnly.map((s) => ({ label: s.title || languageName(s.language), value: `b${s.index}`, sub: `${(s.codec ?? 'bitmap').toUpperCase()} · burn-in (transcodes)` })),
+                    ...burnOnly.map((s) => ({ label: s.title || languageName(s.language), value: `b${s.index}`, sub: tr('web.videoPlayer.burnInTranscodes', { value: (s.codec ?? 'bitmap').toUpperCase() }) })),
                   ]}
                 />
                 <button className="option option-action" onClick={() => setMenu('subStyle')}>
@@ -1872,8 +1872,8 @@ export default function VideoPlayer() {
                 <button className="option option-action option-action-plain" onClick={() => setMenu('sync')}>
                   <span className="option-check"><Icon name="clock" size={16} /></span>
                   <span className="option-label">
-                    Sync &amp; delay…
-                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>Subtitles {formatDelay(subDelayMs)} · Audio {formatDelay(audioDelayMs)}</small>}
+                    {tr('web.videoPlayer.syncDelay')}
+                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>{tr('settings.subtitles')} {formatDelay(subDelayMs)} {tr('web.videoPlayer.audio')} {formatDelay(audioDelayMs)}</small>}
                   </span>
                 </button>
                 {canSearchSubtitles(item) && (

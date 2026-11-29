@@ -10,7 +10,8 @@
  */
 
 import { isVidaaUa } from '../player/capabilities';
-import { createBackToExit, EXIT_MESSAGE, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
+import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
+import { t as tr } from '../i18n';
 
 const KEY = 'mm.tv';
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), video[controls]';
@@ -45,18 +46,18 @@ export const TIZEN_KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaSt
 
 /** On-screen help for the remote (TV mode help dialog / Settings). */
 export const REMOTE_HELP: { keys: string; action: string }[] = [
-  { keys: 'Play / Pause / Stop', action: 'Control playback (Stop leaves the player)' },
-  { keys: 'Fast-forward / Rewind', action: 'Skip 10 s forward / back' },
-  { keys: 'Next / Previous', action: 'Next episode · previous: back 30 s (Live TV: next / previous channel)' },
-  { keys: 'Channel + / −', action: 'Change channel in Live TV' },
-  { keys: '0–9', action: 'Live TV: type a channel number · videos: jump to 0–90 %' },
-  { keys: 'Info', action: 'Show the info overlay (playback details, HDR format)' },
-  { keys: 'Guide', action: 'Open the TV guide' },
-  { keys: 'Red', action: 'Subtitles on / next language' },
-  { keys: 'Green', action: 'Next audio track · outside the player: Roulette ("Can\'t decide? Spin")' },
-  { keys: 'Yellow', action: 'Skip intro / credits / ad break' },
-  { keys: 'Blue', action: 'Info overlay (Live TV: channel list)' },
-  { keys: 'Back', action: 'Close a menu, leave the player, or go back (on Home: press twice to exit)' },
+  { get keys() { return tr('web.remoteHelp.key.playPauseStop'); }, get action() { return tr('web.remoteHelp.action.playPauseStop'); } },
+  { get keys() { return tr('web.remoteHelp.key.ffRew'); }, get action() { return tr('web.remoteHelp.action.ffRew'); } },
+  { get keys() { return tr('web.remoteHelp.key.nextPrev'); }, get action() { return tr('web.remoteHelp.action.nextPrev'); } },
+  { get keys() { return tr('web.remoteHelp.key.channel'); }, get action() { return tr('web.remoteHelp.action.channel'); } },
+  { keys: '0–9', get action() { return tr('web.remoteHelp.action.digits'); } },
+  { get keys() { return tr('web.remoteHelp.key.info'); }, get action() { return tr('web.remoteHelp.action.info'); } },
+  { get keys() { return tr('web.remoteHelp.key.guide'); }, get action() { return tr('web.remoteHelp.action.guide'); } },
+  { get keys() { return tr('web.remoteHelp.key.red'); }, get action() { return tr('web.remoteHelp.action.red'); } },
+  { get keys() { return tr('web.remoteHelp.key.green'); }, get action() { return tr('web.remoteHelp.action.green'); } },
+  { get keys() { return tr('web.remoteHelp.key.yellow'); }, get action() { return tr('web.remoteHelp.action.yellow'); } },
+  { get keys() { return tr('web.remoteHelp.key.blue'); }, get action() { return tr('web.remoteHelp.action.blue'); } },
+  { get keys() { return tr('web.remoteHelp.key.back'); }, get action() { return tr('web.remoteHelp.action.back'); } },
 ];
 
 const send = (target: Element | null, key: string, shiftKey = false) =>
@@ -362,7 +363,7 @@ export function installTvMode() {
       else if (isHomeScreen(window.location.pathname, import.meta.env.BASE_URL)) {
         // Home is the root: Back has nowhere left to go in the app, so it asks before leaving it.
         if (backToExit.press() === 'exit') exitApp(window as unknown as Parameters<typeof exitApp>[0]);
-        else window.dispatchEvent(new CustomEvent('mm:toast', { detail: { message: EXIT_MESSAGE, kind: 'info', ms: EXIT_WINDOW_MS } }));
+        else window.dispatchEvent(new CustomEvent('mm:toast', { detail: { message: tr('web.tv.pressBackAgain'), kind: 'info', ms: EXIT_WINDOW_MS } }));
       } else if (window.history.length > 1) window.history.back();
       return;
     }

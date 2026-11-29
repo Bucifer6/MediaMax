@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 import '../styles/screens-account.css';
 
 export function NotFound() {
@@ -8,11 +9,11 @@ export function NotFound() {
     <div className="page notfound">
       <div className="notfound-inner">
         <span className="notfound-code" aria-hidden="true">404</span>
-        <h1>Page not found</h1>
-        <p>The page you're looking for doesn't exist or has moved.</p>
+        <h1>{tr('web.notFound.pageNotFound')}</h1>
+        <p>{tr('web.notFound.thePageYoureLooking')}</p>
         <div className="row-gap">
-          <button type="button" className="btn" onClick={() => navigate(-1)}><Icon name="arrowLeft" size={16} /> Go back</button>
-          <Link className="btn btn-primary" to="/"><Icon name="home" size={16} /> Go home</Link>
+          <button type="button" className="btn" onClick={() => navigate(-1)}><Icon name="arrowLeft" size={16} /> {tr('web.notFound.goBack')}</button>
+          <Link className="btn btn-primary" to="/"><Icon name="home" size={16} /> {tr('item.goHome')}</Link>
         </div>
       </div>
     </div>

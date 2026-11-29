@@ -6,6 +6,7 @@ import { Spinner } from '../components/ui';
 import { useServerEvent } from '../hooks';
 import { useApp } from '../state/app';
 import { pairApi } from '../remote/api';
+import { t as tr } from '../i18n';
 import '../remote/remote.css';
 
 /**
@@ -42,7 +43,7 @@ export default function PairPage() {
       if (r.status === 'paired') done(r.targetDeviceId);
     } catch (e) {
       claimed.current = false;
-      setError(e instanceof Error ? e.message : 'Pairing failed');
+      setError(e instanceof Error ? e.message : tr('web.pair.pairingFailed'));
     } finally {
       setBusy(false);
     }
@@ -72,37 +73,37 @@ export default function PairPage() {
   return (
     <div className="phone-shell pair-page">
       <header className="phone-top">
-        <Link to="/" className="btn-icon" aria-label="Home"><Icon name="arrowLeft" /></Link>
-        <strong>Phone remote</strong>
+        <Link to="/" className="btn-icon" aria-label={tr('nav.home')}><Icon name="arrowLeft" /></Link>
+        <strong>{tr('web.pair.phoneRemote')}</strong>
         <span />
       </header>
       <main className="pair-main">
         <div className="pair-hero-icon"><Icon name="tv" size={40} /></div>
         {status === 'pending' && claim ? (
           <>
-            <h1>Waiting for {claim.ownerName}</h1>
-            <p className="muted">Accept the request on <strong>{claim.targetName}</strong>. This TV is signed in with another account, so you’ll get playback control and can browse what it’s allowed to show.</p>
+            <h1>{tr('web.pair.waitingFor')} {claim.ownerName}</h1>
+            <p className="muted">{tr('web.pair.acceptTheRequestOn')} <strong>{claim.targetName}</strong>. {tr('web.pair.otherAccount')}</p>
             <Spinner size={36} />
           </>
         ) : status === 'declined' || status === 'expired' ? (
           <>
-            <h1>{status === 'declined' ? 'Request declined' : 'Request expired'}</h1>
-            <p className="muted">Show a new code on the TV (Use your phone as remote) and try again.</p>
-            <button className="btn btn-primary" onClick={() => { setStatus(null); setClaim(null); setCode(''); }}>Enter a new code</button>
+            <h1>{status === 'declined' ? tr('web.pair.requestDeclined') : tr('web.pair.requestExpired')}</h1>
+            <p className="muted">{tr('web.pair.showANewCode')}</p>
+            <button className="btn btn-primary" onClick={() => { setStatus(null); setClaim(null); setCode(''); }}>{tr('web.pair.enterANewCode')}</button>
           </>
         ) : secret.token ? (
           <>
-            <h1>Pair with this TV?</h1>
-            <p className="muted">Signed in as <strong>{user?.displayName || user?.username}</strong> on {branding.serverName}. Your phone becomes a remote and a second screen for the TV that showed this code.</p>
+            <h1>{tr('web.pair.pairWithThisTv')}</h1>
+            <p className="muted">{tr('settings.signedInAs')} <strong>{user?.displayName || user?.username}</strong> {tr('web.pair.onServernameYourPhone', { serverName: branding.serverName })}</p>
             <button className="btn btn-primary btn-lg pair-cta" disabled={busy} onClick={() => void submit({ token: secret.token })}>
-              {busy ? <Spinner size={18} /> : <Icon name="link" size={18} />} Pair in this browser
+              {busy ? <Spinner size={18} /> : <Icon name="link" size={18} />} {tr('web.pair.pairInThisBrowser')}
             </button>
-            {deepLink && <a className="btn btn-ghost" href={deepLink}><Icon name="external" size={16} /> Open in the app instead</a>}
+            {deepLink && <a className="btn btn-ghost" href={deepLink}><Icon name="external" size={16} /> {tr('web.pair.openInTheApp')}</a>}
           </>
         ) : (
           <form className="pair-form" onSubmit={(e) => { e.preventDefault(); void submit({ code }); }}>
-            <h1>Enter the code on your TV</h1>
-            <p className="muted">On the TV, open your account menu (or the player’s Info panel) and choose “Use your phone as remote”.</p>
+            <h1>{tr('web.pair.enterTheCodeOn')}</h1>
+            <p className="muted">{tr('web.pair.onTheTvOpen')}</p>
             <input
               className="input pair-code-input"
               value={code}
@@ -111,12 +112,12 @@ export default function PairPage() {
               autoCapitalize="characters"
               autoComplete="one-time-code"
               autoFocus
-              aria-label="Pairing code"
+              aria-label={tr('web.pair.pairingCode')}
             />
             <button className="btn btn-primary btn-lg pair-cta" disabled={busy || code.length !== 6}>
-              {busy ? <Spinner size={18} /> : <Icon name="link" size={18} />} Pair
+              {busy ? <Spinner size={18} /> : <Icon name="link" size={18} />} {tr('web.pair.pair')}
             </button>
-            <Link to="/remote" className="btn btn-ghost">Already paired? Open the remote</Link>
+            <Link to="/remote" className="btn btn-ghost">{tr('web.pair.alreadyPairedOpenThe')}</Link>
           </form>
         )}
         {error && <p className="pair-error" role="alert"><Icon name="alert" size={16} /> {error}</p>}

@@ -9,6 +9,7 @@ import type { StemsStatus, TrackStems } from '@mediamax/shared';
 import { karaokeApi } from '../api/karaoke';
 import { API_BASE, withToken } from '../api/client';
 import { MODEL_RATE, STEMS } from './dsp.js';
+import { t as tr } from '../i18n';
 
 export type PreparePhase = 'waiting' | 'runtime-download' | 'model-download' | 'decoding' | 'loading-model' | 'separating' | 'saving';
 export interface PrepareProgress {
@@ -38,7 +39,7 @@ export async function ensureModel(onProgress: (p: PrepareProgress) => void, sign
       st = await karaokeApi.stemsStatus();
       if (st.ort) break;
       const d = st.ortDownload;
-      if (!d || d.state === 'error' || d.state === 'idle') throw new Error(d?.error || 'Could not download the AI runtime (onnxruntime-web)');
+      if (!d || d.state === 'error' || d.state === 'idle') throw new Error(d?.error || tr('web.stems.runtimeDownloadFailed'));
       onProgress({ phase: 'runtime-download', done: d.received, total: d.total });
     }
   }
@@ -49,7 +50,7 @@ export async function ensureModel(onProgress: (p: PrepareProgress) => void, sign
     await sleep(700);
     st = await karaokeApi.stemsStatus();
     if (st.model?.ready) return st;
-    if (!st.model?.downloading) throw new Error(st.model?.error || 'Model download failed');
+    if (!st.model?.downloading) throw new Error(st.model?.error || tr('web.stems.modelDownloadFailed'));
     onProgress({ phase: 'model-download', done: st.model.downloading.received, total: st.model.downloading.total });
   }
 }
@@ -66,7 +67,7 @@ export async function prepareOnServer(itemId: string, onProgress: (p: PreparePro
     for (;;) {
       if (t.job) onProgress({ phase: t.job.phase, done: t.job.done, total: t.job.total, backend: t.job.backend, position: t.job.position, where: 'server' });
       else if (t.ready) return t;
-      else throw new Error(t.error || 'The server stopped separating this track');
+      else throw new Error(t.error || tr('web.stems.serverStopped'));
       await sleep(1000);
       if (signal?.aborted) throw abortError();
       t = await karaokeApi.trackStems(itemId);
@@ -111,7 +112,7 @@ export async function prepareStems(itemId: string, onProgress: (p: PrepareProgre
         else if (m.type === 'model-progress') onProgress({ phase: 'loading-model', done: m.received, total: m.total });
         else if (m.type === 'error') reject(new Error(m.message));
       };
-      w.onerror = (e) => reject(new Error(e.message || 'The separation worker failed to start'));
+      w.onerror = (e) => reject(new Error(e.message || tr('web.stems.workerFailed')));
       signal?.addEventListener('abort', () => reject(abortError()));
       const hc = navigator.hardwareConcurrency || 2;
       w.postMessage({

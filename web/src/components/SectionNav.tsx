@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from './Icon';
+import { t as tr } from '../i18n';
 import '../styles/screens-account.css';
 
 export interface SectionNavItem {
@@ -81,7 +82,7 @@ export function SectionNav({ title, icon, groups, label, footer }: { title: stri
       </div>
       <button type="button" className="snav-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>
         {current ? <Icon name={current.icon} size={18} /> : <Icon name={icon} size={18} />}
-        <span className="snav-toggle-label"><small>{title}</small>{current?.label ?? 'Sections'}</span>
+        <span className="snav-toggle-label"><small>{title}</small>{current?.label ?? tr('web.sectionNav.sections')}</span>
         <Icon name="chevronDown" size={18} className="snav-chev" />
       </button>
       <div className="snav-body" id={listId}>
@@ -92,8 +93,8 @@ export function SectionNav({ title, icon, groups, label, footer }: { title: stri
             className="input input-sm"
             type="search"
             value={q}
-            placeholder={`Search ${title.toLowerCase()}`}
-            aria-label={`Search ${title.toLowerCase()}`}
+            placeholder={tr('web.sectionNav.searchTolowercase', { toLowerCase: title.toLowerCase() })}
+            aria-label={tr('web.sectionNav.searchTolowercase', { toLowerCase: title.toLowerCase() })}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && matches?.[0]) {
@@ -109,7 +110,7 @@ export function SectionNav({ title, icon, groups, label, footer }: { title: stri
         </div>
         {matches ? (
           <>
-            <p className="snav-count" aria-live="polite">{matches.length ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}` : 'No matching sections'}</p>
+            <p className="snav-count" aria-live="polite">{matches.length ? tr('web.sectionNav.matches', { count: matches.length }) : tr('web.sectionNav.noMatchingSections')}</p>
             <ul className="snav-list">{matches.map(renderItem)}</ul>
           </>
         ) : (

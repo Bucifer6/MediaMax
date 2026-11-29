@@ -7,6 +7,7 @@ import { isAudio } from '../utils/items';
 import { formatClock } from '../utils/format';
 import { Icon } from './Icon';
 import { Skeleton, Spinner } from './ui';
+import { t as tr } from '../i18n';
 
 const CHANGED = 'mm:bookmarks';
 const announce = (itemId: string) => window.dispatchEvent(new CustomEvent(CHANGED, { detail: itemId }));
@@ -87,7 +88,7 @@ export function AddBookmarkForm({ itemId, positionMs, compact }: { itemId: strin
       await api.items.addBookmark(itemId, { positionMs: Math.round(positionMs), note: note.trim() || undefined });
       setNote('');
       announce(itemId);
-      toast.success(`Bookmark added at ${formatClock(positionMs)}`);
+      toast.success(tr('web.bookmarks.bookmarkAddedAtValue', { value: formatClock(positionMs) }));
     } catch (err) {
       toast.error(err);
     } finally {
@@ -96,9 +97,9 @@ export function AddBookmarkForm({ itemId, positionMs, compact }: { itemId: strin
   };
   return (
     <form className={`bookmark-add ${compact ? 'compact' : ''}`} onSubmit={submit}>
-      <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" aria-label="Bookmark note" maxLength={500} />
+      <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder={tr('web.bookmarks.noteOptional')} aria-label={tr('web.bookmarks.bookmarkNote')} maxLength={500} />
       <button className="btn btn-primary btn-sm" disabled={busy}>
-        {busy ? <Spinner size={14} /> : <Icon name="plus" size={14} />} Bookmark {formatClock(positionMs)}
+        {busy ? <Spinner size={14} /> : <Icon name="plus" size={14} />} {tr('web.bookmarks.bookmark')} {formatClock(positionMs)}
       </button>
     </form>
   );
@@ -111,19 +112,19 @@ export function BookmarkList({ bookmarks, titles, activeItemId, onPlay, onRemove
   onPlay: (b: Bookmark) => void;
   onRemove: (b: Bookmark) => void;
 }) {
-  if (!bookmarks.length) return <p className="muted bookmark-empty">No bookmarks yet.</p>;
+  if (!bookmarks.length) return <p className="muted bookmark-empty">{tr('web.bookmarks.noBookmarksYet')}</p>;
   return (
     <ol className="bookmark-list">
       {bookmarks.map((b) => (
         <li key={b.id} className={b.itemId === activeItemId ? 'current-item' : ''}>
-          <button className="bookmark-item" onClick={() => onPlay(b)} title={`Play from ${formatClock(b.positionMs)}`}>
+          <button className="bookmark-item" onClick={() => onPlay(b)} title={tr('web.bookmarks.playFromValue', { value: formatClock(b.positionMs) })}>
             <span className="bookmark-time"><Icon name="play" size={12} /> {formatClock(b.positionMs)}</span>
             <span className="bookmark-text">
-              {b.note ? <span>{b.note}</span> : <span className="muted">Bookmark</span>}
+              {b.note ? <span>{b.note}</span> : <span className="muted">{tr('web.bookmarks.bookmark')}</span>}
               {titles?.[b.itemId] && <small>{titles[b.itemId]}</small>}
             </span>
           </button>
-          <button className="btn-icon" onClick={() => onRemove(b)} aria-label={`Delete bookmark at ${formatClock(b.positionMs)}`} title="Delete">
+          <button className="btn-icon" onClick={() => onRemove(b)} aria-label={tr('web.bookmarks.deleteBookmarkAtValue', { value: formatClock(b.positionMs) })} title={tr('item.delete')}>
             <Icon name="trash" size={14} />
           </button>
         </li>
@@ -175,11 +176,11 @@ export function BookmarksSection({ item }: { item: Item }) {
 
   return (
     <section className="bookmarks-section">
-      <h2 className="section-title">Bookmarks {sorted.length > 0 && <span className="tab-count">{sorted.length}</span>}</h2>
+      <h2 className="section-title">{tr('web.nowPlayingScreen.bookmarks')} {sorted.length > 0 && <span className="tab-count">{sorted.length}</span>}</h2>
       {playingHere ? (
         <AddBookmarkForm itemId={playingHere.id} positionMs={music.positionMs} />
       ) : (
-        <p className="muted small">Start listening to add a bookmark at the current position.</p>
+        <p className="muted small">{tr('web.bookmarks.startListeningToAdd')}</p>
       )}
       {parts === null || bm.list === null ? <Skeleton h={60} /> : (
         <BookmarkList bookmarks={sorted} titles={titles} activeItemId={music.current?.id} onPlay={(b) => void playBookmark(b)} onRemove={remove} />

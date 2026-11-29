@@ -1,4 +1,4 @@
-import { tintColors, MONTHS, type StoryCard } from './cards';
+import { tintColors, shortMonths, type StoryCard } from './cards';
 
 /** Story export size (Instagram / TikTok / WhatsApp status). */
 export const EXPORT_W = 1080;
@@ -265,7 +265,7 @@ export async function renderCard(card: StoryCard, brand: string, index: number, 
     card.heat.forEach((days, m) => {
       ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.font = `700 30px ${family}`;
-      ctx.fillText(MONTHS[m], PAD, y + m * (cell + 8) + cell / 2 - 15);
+      ctx.fillText(shortMonths()[m], PAD, y + m * (cell + 8) + cell / 2 - 15);
       days.forEach((v, d) => {
         const a = v > 0 ? 0.25 + 0.75 * Math.sqrt(v / max) : 0.08;
         ctx.fillStyle = v > 0 ? tint.accent : '#fff';

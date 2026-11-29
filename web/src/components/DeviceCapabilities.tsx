@@ -32,12 +32,12 @@ export function DeviceCapabilitiesCard() {
           <dd>
             {r?.hdr10 || r?.hlg || r?.dolbyVision ? (
               <span className="media-badges">
-                {r.dolbyVision && <RangeBadge format="dolbyvision" label={`Dolby Vision ${r.dolbyVisionProfiles?.join(', ') ?? ''}`} />}
+                {r.dolbyVision && <RangeBadge format="dolbyvision" label={tr('web.deviceCapabilities.dolbyVision', { value: r.dolbyVisionProfiles?.join(', ') ?? '' })} />}
                 {r.hdr10Plus && <RangeBadge format="hdr10plus" />}
                 {r.hdr10 && <RangeBadge format="hdr10" />}
                 {r.hlg && <RangeBadge format="hlg" />}
               </span>
-            ) : 'SDR only — HDR videos are tone-mapped by the server'}
+            ) : tr('web.deviceCapabilities.sdrOnlyHdrVideos')}
             {r?.hdrDisplay ? tr('settings.deviceCaps.hdrDisplay') : ''}
           </dd>
           <dt><label htmlFor="dv-override">{tr('settings.deviceCaps.dolbyVision')}</label></dt>
@@ -54,7 +54,7 @@ export function DeviceCapabilitiesCard() {
               {tr('settings.deviceCaps.manyLgTvs2018')}
             </p>
           </dd>
-          <dt>{tr('settings.deviceCaps.videoCodecs')}</dt><dd>{profile?.videoCodecs?.join(', ').toUpperCase() || '—'}{caps.tenBitCodecs.length ? ` · 10-bit: ${caps.tenBitCodecs.join(', ').toUpperCase()}` : ''}</dd>
+          <dt>{tr('settings.deviceCaps.videoCodecs')}</dt><dd>{profile?.videoCodecs?.join(', ').toUpperCase() || '—'}{caps.tenBitCodecs.length ? ` ${tr('web.deviceCapabilities.10Bit', { value: caps.tenBitCodecs.join(', ').toUpperCase() })}` : ''}</dd>
           <dt>{tr('settings.deviceCaps.audioCodecs')}</dt><dd>{profile?.audioCodecs?.join(', ').toUpperCase() || '—'}</dd>
           <dt>{tr('settings.deviceCaps.maxResolution')}</dt><dd>{caps.maxHeight ? `${caps.maxHeight}p` : profile?.maxWidth ? tr('settings.deviceCaps.pxWide', { n: profile.maxWidth }) : '—'}</dd>
           <dt>{tr('settings.deviceCaps.player')}</dt><dd>{profile?.player === 'html5' ? tr('settings.deviceCaps.playerHtml5') : tr('settings.deviceCaps.playerOn', { platform: caps.platform === 'tizen' ? 'Samsung Tizen' : caps.platform === 'webos' ? 'LG webOS' : caps.platform === 'vidaa' ? 'Hisense VIDAA' : caps.platform })}</dd>

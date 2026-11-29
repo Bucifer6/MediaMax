@@ -110,19 +110,17 @@ html[data-density='compact'] .snav-link { min-height: 32px; padding-block: 4px; 
 .settings-page .ps-link { color: var(--accent-ink); }
 
 /* Display section */
-.disp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-3) var(--s-6); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+/* Wraps the control under the text whenever the card is too narrow for both (longer languages, split panes). */
+.disp-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s-3) var(--s-6); padding: var(--s-4) 0; border-top: 1px solid var(--line); }
 .disp-row:first-of-type { border-top: 0; padding-top: 0; }
-.disp-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.disp-row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 14rem; }
 .disp-row-text strong { font-weight: 650; }
 .disp-row-text span { color: var(--text-2); font-size: var(--t-sm); line-height: 1.4; }
-.disp-row .segmented { justify-self: end; }
 .disp-note { font-size: var(--t-xs); color: var(--text-3); }
 .density-demo { display: flex; gap: var(--s-2); align-items: flex-end; height: 56px; }
 .density-demo i { display: block; width: 30px; height: 45px; border-radius: 5px; background: var(--surface-3); }
 .density-demo.compact i { width: 26px; height: 39px; }
 @media (max-width: 640px) {
-  .disp-row { grid-template-columns: minmax(0, 1fr); }
-  .disp-row .segmented { justify-self: start; }
   .settings-page .settings-card { padding: var(--s-5) var(--s-4); }
 }
 

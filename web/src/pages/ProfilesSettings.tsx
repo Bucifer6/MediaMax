@@ -38,7 +38,7 @@ function OwnerEditor({ open, onClose }: { open: boolean; onClose: () => void }) 
   const url = avatarId ? avatars.find((a) => a.id === avatarId)?.url ?? null : user.avatarUrl;
   return (
     <Modal open={open} onClose={onClose} title={tr('settings.profiles.yourProfile')} size="md"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : 'Save'}</button></>}>
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : tr('settings.audio.save')}</button></>}>
       <div className="profile-editor">
         <div className="pe-head">
           <ProfileAvatar name={name || user.username} url={url} color={color} size={96} />

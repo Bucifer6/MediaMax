@@ -10,6 +10,7 @@ import type { CastHandle } from './cast';
 import { useApp } from '../state/app';
 import { Popover } from './controls';
 import { RENDERER_KIND_LABEL, useRendererRemote, useRenderers } from './renderers';
+import { t as tr } from '../i18n';
 
 const KIND_ICON: Record<Renderer['kind'], IconName> = { dlna: 'tv', sonos: 'volume', kodi: 'monitor' };
 
@@ -35,7 +36,7 @@ export function CastMenu({
   const shown = castShown || renderers.length > 0 || !!airplay?.available;
   if (!shown) return null;
   const activeId = remote.state && remote.state.state !== 'stopped' && remote.state.state !== 'idle' ? remote.active?.id : null;
-  const connectedLabel = cast.connected ? `Casting to ${cast.deviceName ?? 'device'}` : airplay?.active ? 'Playing on AirPlay' : activeId ? `Playing on ${remote.active?.name}` : 'Play to…';
+  const connectedLabel = cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? 'device' }) : airplay?.active ? tr('web.castMenu.playingOnAirplay') : activeId ? tr('player.playingOn', { name: remote.active?.name }) : tr('web.castMenu.playTo2');
 
   const pick = async (r: Renderer) => {
     setBusy(r.id);
@@ -63,14 +64,14 @@ export function CastMenu({
         <Icon name="cast" size={size} />
       </button>
       <Popover open={open} onClose={() => setOpen(false)} className="cast-popover">
-        <div className="option-title">Play to</div>
+        <div className="option-title">{tr('web.castMenu.playTo')}</div>
         <div className="option-list" role="menu">
           {castShown && (
             <button className={`option cast-option ${cast.connected ? 'selected' : ''}`} role="menuitem" onClick={() => { setOpen(false); cast.toggle(); }}>
               <Icon name="cast" size={18} />
               <span className="cast-option-text">
-                <span>{cast.connected ? `Stop casting to ${cast.deviceName ?? 'device'}` : 'Chromecast…'}</span>
-                <small>Google Cast</small>
+                <span>{cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? 'device' }) : tr('web.castMenu.chromecast')}</span>
+                <small>{tr('web.castMenu.googleCast')}</small>
               </span>
             </button>
           )}
@@ -78,8 +79,8 @@ export function CastMenu({
             <button className={`option cast-option ${airplay.active ? 'selected' : ''}`} role="menuitem" onClick={() => { setOpen(false); airplay.show(); }}>
               <Icon name="monitor" size={18} />
               <span className="cast-option-text">
-                <span>AirPlay…</span>
-                <small>Apple TV and AirPlay speakers</small>
+                <span>{tr('web.castMenu.airplay')}</span>
+                <small>{tr('web.castMenu.appleTvAndAirplay')}</small>
               </span>
             </button>
           )}
@@ -94,7 +95,7 @@ export function CastMenu({
                 role="menuitem"
                 disabled={unsupported || busy != null}
                 onClick={() => void pick(r)}
-                title={unsupported ? `${r.name} plays audio only` : `Play on ${r.name}`}
+                title={unsupported ? tr('web.castMenu.playsAudioOnly', { name: r.name }) : tr('web.castMenu.playOn', { name: r.name })}
               >
                 {busy === r.id ? <Spinner size={18} /> : <Icon name={KIND_ICON[r.kind]} size={18} />}
                 <span className="cast-option-text">
@@ -102,7 +103,7 @@ export function CastMenu({
                   <small>
                     {RENDERER_KIND_LABEL[r.kind]}
                     {r.model ? ` · ${r.model}` : ''}
-                    {unsupported ? ' · audio only' : busyOther ? ` · playing for ${r.nowPlaying!.userName}` : mine || r.nowPlaying ? ' · playing' : !r.online ? ' · offline?' : ''}
+                    {unsupported ? ` ${tr('web.castMenu.audioOnly')}` : busyOther ? ` ${tr('web.castMenu.playingFor', { userName: r.nowPlaying!.userName })}` : mine || r.nowPlaying ? ` ${tr('web.castMenu.playing')}` : !r.online ? ` ${tr('web.castMenu.offline')}` : ''}
                   </small>
                 </span>
               </button>
@@ -112,7 +113,7 @@ export function CastMenu({
         {error && <p className="form-error cast-error" role="alert">{error}</p>}
         <button className="option cast-search" onClick={() => void search()} disabled={loading}>
           {loading ? <Spinner size={16} /> : <Icon name="refresh" size={16} />}
-          <span>{loading ? 'Searching your network…' : searched && !renderers.length ? 'No TVs or speakers found — search again' : 'Search for TVs and speakers'}</span>
+          <span>{loading ? tr('web.castMenu.searchingYourNetwork') : searched && !renderers.length ? tr('web.castMenu.noTvsOrSpeakers') : tr('web.castMenu.searchForTvsAnd')}</span>
         </button>
       </Popover>
     </span>

@@ -5,12 +5,13 @@ import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { Badge, Spinner } from './ui';
 import { Icon } from './Icon';
+import { t as tr } from '../i18n';
 import '../styles/music.css';
 
 /** Release type labels (MusicBrainz primary / secondary types). */
 const TYPE_LABEL: Record<string, string> = {
-  album: 'Album', ep: 'EP', single: 'Single', live: 'Live', compilation: 'Compilation', soundtrack: 'Soundtrack', remix: 'Remix', demo: 'Demo',
-  broadcast: 'Broadcast', other: 'Other', 'dj-mix': 'DJ-mix', mixtape: 'Mixtape', spokenword: 'Spoken word', interview: 'Interview', audiobook: 'Audiobook',
+  get album() { return tr('web.smartListModal.album'); }, ep: 'EP', get single() { return tr('web.musicBits.single'); }, get live() { return tr('nav.live'); }, get compilation() { return tr('web.musicBits.compilation'); }, get soundtrack() { return tr('web.musicBits.soundtrack'); }, get remix() { return tr('web.musicBits.remix'); }, get demo() { return tr('web.musicBits.demo'); },
+  get broadcast() { return tr('web.musicBits.broadcast'); }, get other() { return tr('web.search.other'); }, get 'dj-mix'() { return tr('web.musicBits.djMix'); }, get mixtape() { return tr('web.musicBits.mixtape'); }, get spokenword() { return tr('web.musicBits.spokenWord'); }, get interview() { return tr('web.musicBits.interview'); }, get audiobook() { return tr('item.audiobook'); },
 };
 export const releaseTypeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -43,24 +44,24 @@ export function MusicBrainzLinks({ item }: { item: Item }) {
   const ids = item.externalIds ?? {};
   const links: { href: string; label: string }[] = [];
   if (item.type === 'artist' && ids.musicbrainzArtist) {
-    links.push({ href: `${MB}/artist/${ids.musicbrainzArtist}`, label: 'MusicBrainz' });
+    links.push({ href: `${MB}/artist/${ids.musicbrainzArtist}`, get label() { return tr('web.songId.musicbrainz'); } });
     links.push({ href: `https://listenbrainz.org/artist/${ids.musicbrainzArtist}/`, label: 'ListenBrainz' });
   }
   if (item.type === 'album') {
-    if (ids.musicbrainzRelease) links.push({ href: `${MB}/release/${ids.musicbrainzRelease}`, label: 'MusicBrainz release' });
-    if (ids.musicbrainzReleaseGroup) links.push({ href: `${MB}/release-group/${ids.musicbrainzReleaseGroup}`, label: ids.musicbrainzRelease ? 'Release group' : 'MusicBrainz' });
+    if (ids.musicbrainzRelease) links.push({ href: `${MB}/release/${ids.musicbrainzRelease}`, get label() { return tr('web.musicBits.musicbrainzRelease'); } });
+    if (ids.musicbrainzReleaseGroup) links.push({ href: `${MB}/release-group/${ids.musicbrainzReleaseGroup}`, label: ids.musicbrainzRelease ? tr('web.musicBits.releaseGroup') : tr('web.songId.musicbrainz') });
   }
   if (item.type === 'track') {
-    if (ids.musicbrainzRecording) links.push({ href: `${MB}/recording/${ids.musicbrainzRecording}`, label: 'MusicBrainz' });
+    if (ids.musicbrainzRecording) links.push({ href: `${MB}/recording/${ids.musicbrainzRecording}`, get label() { return tr('web.songId.musicbrainz'); } });
     if (ids.musicbrainzRecording) links.push({ href: `https://listenbrainz.org/player/?recording_mbids=${ids.musicbrainzRecording}`, label: 'ListenBrainz' });
-    if (ids.acoustid) links.push({ href: `https://acoustid.org/track/${ids.acoustid}`, label: 'AcoustID' });
+    if (ids.acoustid) links.push({ href: `https://acoustid.org/track/${ids.acoustid}`, get label() { return tr('admin.musicIdentification.acoustid'); } });
   }
   if (!links.length) return null;
   return (
     <div className="mb-links">
       {links.map((l) => (
         <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" className="chip" data-nav>
-          <Icon name="external" size={13} /> {l.label === 'MusicBrainz' ? 'View on MusicBrainz' : l.label}
+          <Icon name="external" size={13} /> {l.label === 'MusicBrainz' ? tr('web.musicBits.viewOnMusicbrainz') : l.label}
         </a>
       ))}
     </div>
@@ -110,7 +111,7 @@ export function IdentifyBySound({ item, onDone, onCancel }: { item: Item; onDone
     setApplying(key);
     try {
       const updated = await api.music.applyIdentify(item.id, c);
-      toast.success(`Identified as ${c.title ?? 'a MusicBrainz recording'}`);
+      toast.success(tr('web.musicBits.identifiedAsTitle', { title: c.title ?? tr('web.musicBits.aMusicbrainzRecording') }));
       onDone(updated);
     } catch (e) {
       toast.error(e);
@@ -123,29 +124,29 @@ export function IdentifyBySound({ item, onDone, onCancel }: { item: Item; onDone
   return (
     <div className="fm-panel identify-panel">
       <div className="fm-head">
-        <button className="btn btn-sm btn-ghost" onClick={onCancel}><Icon name="arrowLeft" size={14} /> Back</button>
-        <span className="muted small">Listens to the first two minutes (Chromaprint) and looks the sound up on AcoustID. The match is saved in Vibe only — your file is never changed.</span>
+        <button className="btn btn-sm btn-ghost" onClick={onCancel}><Icon name="arrowLeft" size={14} /> {tr('player.back')}</button>
+        <span className="muted small">{tr('web.musicBits.listensToTheFirst')}</span>
       </div>
       {res && !res.available ? (
         <div className="service-note"><Icon name="info" size={18} /> <span>{res.reason}</span></div>
       ) : (
         <button className="btn btn-primary" onClick={() => void run()} disabled={busy || !res}>
-          {busy ? <Spinner size={16} /> : <Icon name="audio" size={16} />} {res?.candidates.length ? 'Listen again' : 'Identify by sound'}
+          {busy ? <Spinner size={16} /> : <Icon name="audio" size={16} />} {res?.candidates.length ? tr('web.musicBits.listenAgain') : tr('web.itemModals.identifyBySound')}
         </button>
       )}
       {error && <p className="small" style={{ color: 'var(--c-danger)' }}>{error}</p>}
       <div className="fm-results">
-        {busy && <div className="center-pad"><Spinner /> <span className="muted">Fingerprinting…</span></div>}
-        {!busy && res?.available && res.candidates.length === 0 && <p className="muted center-pad">No matches yet — press “Identify by sound”.</p>}
+        {busy && <div className="center-pad"><Spinner /> <span className="muted">{tr('web.musicBits.fingerprinting')}</span></div>}
+        {!busy && res?.available && res.candidates.length === 0 && <p className="muted center-pad">{tr('web.musicBits.noMatchesYetPress')}</p>}
         {!busy && res?.candidates.map((c) => {
           const key = `${c.acoustid}:${c.recordingMbid}`;
           return (
             <button key={key} className="fm-result" onClick={() => void apply(c)} disabled={!!applying || (!c.title && !c.recordingMbid)}>
-              <span className={`score-pill ${c.score >= 0.9 ? 'high' : c.score >= 0.6 ? 'mid' : 'low'}`} title="AcoustID match score">{pct(c.score)}</span>
+              <span className={`score-pill ${c.score >= 0.9 ? 'high' : c.score >= 0.6 ? 'mid' : 'low'}`} title={tr('web.musicBits.acoustidMatchScore')}>{pct(c.score)}</span>
               <span className="fm-text">
-                <strong>{c.title ?? 'Unnamed recording'}</strong>
-                <small className="muted">{[credit(c), c.releaseGroup ? `${c.releaseGroup.title}${c.releaseGroup.type ? ` (${releaseTypeLabel(c.releaseGroup.type)})` : ''}` : null].filter(Boolean).join(' · ') || 'No MusicBrainz data linked'}</small>
-                <small className="muted mono">AcoustID {c.acoustid.slice(0, 8)}{c.recordingMbid ? ` · recording ${c.recordingMbid.slice(0, 8)}` : ''}</small>
+                <strong>{c.title ?? tr('web.musicBits.unnamedRecording')}</strong>
+                <small className="muted">{[credit(c), c.releaseGroup ? `${c.releaseGroup.title}${c.releaseGroup.type ? ` (${releaseTypeLabel(c.releaseGroup.type)})` : ''}` : null].filter(Boolean).join(' · ') || tr('web.musicBits.noMusicbrainzDataLinked')}</small>
+                <small className="muted mono">AcoustID {c.acoustid.slice(0, 8)}{c.recordingMbid ? ` ${tr('web.musicBits.recording', { value: c.recordingMbid.slice(0, 8) })}` : ''}</small>
               </span>
               <span className="spacer" />
               {applying === key ? <Spinner size={18} /> : <Icon name="check" size={16} />}

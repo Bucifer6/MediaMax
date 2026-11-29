@@ -12,6 +12,7 @@ import { itemLink, itemSubtitle, landscapeFor, libraryIcon, posterFor } from '..
 import { getAmbient, paletteFor, setAmbient, type Palette } from '../theme/ambient';
 import { Icon, type IconName } from './Icon';
 import { Img, Spinner } from './ui';
+import { t as tr, groupName } from '../i18n';
 
 /** A destination or action the palette can offer (built by Layout from the same data as the rail). */
 export interface PaletteEntry {
@@ -40,40 +41,40 @@ export interface PaletteContext {
 
 function buildDestinations(c: PaletteContext, features: FeatureFlags, linkDevice: boolean, advancedDj = false): PaletteEntry[] {
   const d: PaletteEntry[] = [
-    { id: 'home', label: 'Home', icon: 'home', to: '/', group: 'Go to' },
-    { id: 'search', label: 'Search', icon: 'search', to: '/search', group: 'Go to' },
+    { id: 'home', get label() { return tr('nav.home'); }, icon: 'home', to: '/', group: 'Go to' },
+    { id: 'search', get label() { return tr('nav.search'); }, icon: 'search', to: '/search', group: 'Go to' },
   ];
-  if (c.discover) d.push({ id: 'discover', label: 'Discover', icon: 'compass', to: '/discover', group: 'Go to', hint: 'Find something new to request' });
-  if (c.showRequests) d.push({ id: 'requests', label: c.manager ? 'Requests' : 'My requests', icon: 'inbox', to: '/requests', group: 'Go to' });
-  if (c.showIssues) d.push({ id: 'issues', label: c.manager ? 'Issues' : 'My issues', icon: 'flag', to: '/issues', group: 'Go to' });
+  if (c.discover) d.push({ id: 'discover', get label() { return tr('nav.discover'); }, icon: 'compass', to: '/discover', group: 'Go to', get hint() { return tr('web.commandPalette.findSomethingNewTo'); } });
+  if (c.showRequests) d.push({ id: 'requests', label: c.manager ? tr('admin.branding.requests') : tr('web.requests.myRequests'), icon: 'inbox', to: '/requests', group: 'Go to' });
+  if (c.showIssues) d.push({ id: 'issues', label: c.manager ? tr('web.requests.issues') : tr('web.issues.myIssues'), icon: 'flag', to: '/issues', group: 'Go to' });
   for (const l of c.local) d.push({ id: `lib-${l.id}`, label: l.name, icon: libraryIcon(l.type), to: `/library/${l.id}`, group: 'Libraries' });
   if (c.liveTv) {
-    d.push({ id: 'livetv', label: 'Live TV', icon: 'tv', to: '/livetv', group: 'Live & IPTV' });
-    d.push({ id: 'guide', label: 'TV Guide', icon: 'guide', to: '/livetv/guide', group: 'Live & IPTV' });
-    if (c.dvr) d.push({ id: 'dvr', label: 'Recordings', icon: 'recordOutline', to: '/dvr', group: 'Live & IPTV' });
+    d.push({ id: 'livetv', get label() { return tr('nav.liveTv'); }, icon: 'tv', to: '/livetv', group: 'Live & IPTV' });
+    d.push({ id: 'guide', get label() { return tr('web.commandPalette.tvGuide'); }, icon: 'guide', to: '/livetv/guide', group: 'Live & IPTV' });
+    if (c.dvr) d.push({ id: 'dvr', get label() { return tr('nav.recordings'); }, icon: 'recordOutline', to: '/dvr', group: 'Live & IPTV' });
   }
   for (const l of c.iptv) d.push({ id: `lib-${l.id}`, label: l.name, icon: libraryIcon(l.type), to: `/library/${l.id}`, group: 'Live & IPTV', hint: 'IPTV' });
   d.push(
-    { id: 'mylist', label: 'My List', icon: 'plus', to: '/my-list', group: 'You' },
-    { id: 'calendar', label: 'Calendar', icon: 'calendar', to: '/calendar', group: 'You' },
-    { id: 'roulette', label: 'Roulette: pick something for me', icon: 'shuffle', to: '/roulette', group: 'You' },
-    { id: 'match', label: 'Movie Match (decide together)', icon: 'together', to: '/match', group: 'You' },
-    { id: 'remote', label: 'Use your phone as remote', icon: 'device', to: '/remote', group: 'You' },
-    { id: 'downloads', label: 'Smart downloads', icon: 'download', to: '/settings/downloads', group: 'You' },
+    { id: 'mylist', get label() { return tr('nav.myList'); }, icon: 'plus', to: '/my-list', group: 'You' },
+    { id: 'calendar', get label() { return tr('nav.calendar'); }, icon: 'calendar', to: '/calendar', group: 'You' },
+    { id: 'roulette', get label() { return tr('web.commandPalette.roulettePickSomethingFor'); }, icon: 'shuffle', to: '/roulette', group: 'You' },
+    { id: 'match', get label() { return tr('web.commandPalette.movieMatchDecideTogether'); }, icon: 'together', to: '/match', group: 'You' },
+    { id: 'remote', get label() { return tr('player.phoneRemote'); }, icon: 'device', to: '/remote', group: 'You' },
+    { id: 'downloads', get label() { return tr('settings.downloadRules.smartDownloads'); }, icon: 'download', to: '/settings/downloads', group: 'You' },
     // The DJ page is the advanced DJ (opt-in); the lite DJ is Automix in the player.
     ...(features.music && advancedDj ? [{ id: 'dj', label: 'DJ', icon: 'music' as IconName, to: '/dj', group: 'You' }] : []),
-    { id: 'podcasts', label: 'Podcasts', icon: 'podcast', to: '/podcasts', group: 'You' },
-    { id: 'playlists', label: 'Playlists', icon: 'playlist', to: '/playlists', group: 'You' },
-    { id: 'collections', label: 'Collections', icon: 'collection', to: '/collections', group: 'You' },
-    { id: 'wrapped', label: 'Your year', icon: 'sparkles', to: '/wrapped', group: 'You' },
-    { id: 'help', label: 'Help Centre', icon: 'help', to: '/help', group: 'You' },
-    { id: 'settings', label: 'Settings', icon: 'settings', to: '/settings', group: 'Settings' },
-    { id: 'set-appearance', label: 'Appearance & visual effects', icon: 'palette', to: '/settings/appearance', group: 'Settings', keywords: 'theme lite mode effects' },
-    { id: 'set-playback', label: 'Playback settings', icon: 'play', to: '/settings/playback', group: 'Settings', keywords: 'subtitles audio quality' },
-    { id: 'set-profiles', label: 'Profiles', icon: 'users', to: '/settings/profiles', group: 'Settings' },
-    { id: 'set-devices', label: 'Devices', icon: 'device', to: '/settings/devices', group: 'Settings' },
+    { id: 'podcasts', get label() { return tr('nav.podcasts'); }, icon: 'podcast', to: '/podcasts', group: 'You' },
+    { id: 'playlists', get label() { return tr('nav.playlists'); }, icon: 'playlist', to: '/playlists', group: 'You' },
+    { id: 'collections', get label() { return tr('nav.collections'); }, icon: 'collection', to: '/collections', group: 'You' },
+    { id: 'wrapped', get label() { return tr('settings.yourYear'); }, icon: 'sparkles', to: '/wrapped', group: 'You' },
+    { id: 'help', get label() { return tr('whatsNew.helpCentre'); }, icon: 'help', to: '/help', group: 'You' },
+    { id: 'settings', get label() { return tr('nav.settings'); }, icon: 'settings', to: '/settings', group: 'Settings' },
+    { id: 'set-appearance', get label() { return tr('web.commandPalette.appearanceVisualEffects'); }, icon: 'palette', to: '/settings/appearance', group: 'Settings', keywords: 'theme lite mode effects' },
+    { id: 'set-playback', get label() { return tr('web.commandPalette.playbackSettings'); }, icon: 'play', to: '/settings/playback', group: 'Settings', keywords: 'subtitles audio quality' },
+    { id: 'set-profiles', get label() { return tr('settings.profiles'); }, icon: 'users', to: '/settings/profiles', group: 'Settings' },
+    { id: 'set-devices', get label() { return tr('settings.devices'); }, icon: 'device', to: '/settings/devices', group: 'Settings' },
   );
-  if (linkDevice) d.push({ id: 'link', label: 'Link a device', icon: 'link', to: '/link', group: 'Settings' });
+  if (linkDevice) d.push({ id: 'link', get label() { return tr('settings.linkADevice'); }, icon: 'link', to: '/link', group: 'Settings' });
   return d;
 }
 
@@ -96,7 +97,7 @@ function score(e: PaletteEntry, q: string): number {
   return 0;
 }
 
-const groupOf = (r: Result) => (r.kind === 'entry' ? r.entry.group : r.kind === 'item' ? 'Titles' : r.kind === 'channel' ? 'Channels' : r.kind === 'person' ? 'People' : 'Search');
+const groupOf = (r: Result) => (r.kind === 'entry' ? r.entry.group : r.kind === 'item' ? 'Titles' : r.kind === 'channel' ? 'Channels' : r.kind === 'person' ? tr('web.commandPalette.people') : tr('nav.search'));
 
 /**
  * ⌘K / Ctrl+K / "/" command palette: titles, people and channels from the server, every page in the app (admin
@@ -110,9 +111,9 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
   const advancedDj = advancedDjEnabled(user);
   const destinations = useMemo(() => buildDestinations(ctx, features, features.linkCodes && !user?.parentUserId, advancedDj), [ctx, features, user?.parentUserId, advancedDj]);
   const actions = useMemo<PaletteEntry[]>(() => [
-    ...(ctx.hasProfiles ? [{ id: 'act-profile', label: 'Switch profile', icon: 'users' as IconName, group: 'Actions', run: () => navigate('/profiles') }] : []),
-    { id: 'act-shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', group: 'Actions', run: () => window.dispatchEvent(new CustomEvent('mm:shortcuts')) },
-    { id: 'act-signout', label: 'Sign out', icon: 'logout', group: 'Actions', run: () => void logout().then(() => navigate('/login')) },
+    ...(ctx.hasProfiles ? [{ id: 'act-profile', get label() { return tr('settings.profiles.switchProfile'); }, icon: 'users' as IconName, group: 'Actions', run: () => navigate('/profiles') }] : []),
+    { id: 'act-shortcuts', get label() { return tr('web.help.keyboardShortcuts'); }, icon: 'keyboard', group: 'Actions', run: () => window.dispatchEvent(new CustomEvent('mm:shortcuts')) },
+    { id: 'act-signout', get label() { return tr('settings.signOut'); }, icon: 'logout', group: 'Actions', run: () => void logout().then(() => navigate('/login')) },
   ], [ctx.hasProfiles, navigate, logout]);
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -247,7 +248,7 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
   let lastGroup = '';
   return createPortal(
     <div className="cmdk-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="cmdk" role="dialog" aria-modal="true" aria-label="Search and commands" onKeyDown={onKey}>
+      <div className="cmdk" role="dialog" aria-modal="true" aria-label={tr('web.commandPalette.searchAndCommands')} onKeyDown={onKey}>
         <div className="cmdk-input-row">
           <Icon name="search" size={20} />
           <input
@@ -255,7 +256,7 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
             className="cmdk-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search titles, people, pages…"
+            placeholder={tr('web.commandPalette.searchTitlesPeoplePages')}
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
@@ -265,12 +266,12 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
             spellCheck={false}
             enterKeyHint="go"
           />
-          {loading ? <Spinner size={18} /> : <kbd className="cmdk-esc">Esc</kbd>}
+          {loading ? <Spinner size={18} /> : <kbd className="cmdk-esc">{tr('web.commandPalette.esc')}</kbd>}
         </div>
-        <div className="cmdk-list" id={listId} role="listbox" ref={list} aria-label="Results">
+        <div className="cmdk-list" id={listId} role="listbox" ref={list} aria-label={tr('web.commandPalette.results')}>
           {results.map((r, i) => {
             const g = groupOf(r);
-            const head = g !== lastGroup ? <div className="cmdk-group" role="presentation">{g}</div> : null;
+            const head = g !== lastGroup ? <div className="cmdk-group" role="presentation">{groupName(g)}</div> : null;
             lastGroup = g;
             return (
               <div key={r.id} role="presentation">
@@ -294,12 +295,12 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
               </div>
             );
           })}
-          {query.length >= 2 && !loading && results.length <= 1 && <p className="cmdk-empty">No matches in titles or pages.</p>}
+          {query.length >= 2 && !loading && results.length <= 1 && <p className="cmdk-empty">{tr('web.commandPalette.noMatchesInTitles')}</p>}
         </div>
         <div className="cmdk-foot" aria-hidden="true">
-          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-          <span><kbd>↵</kbd> open</span>
-          <span><kbd>Esc</kbd> close</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {tr('web.commandPalette.move')}</span>
+          <span><kbd>↵</kbd> {tr('web.commandPalette.open')}</span>
+          <span><kbd>{tr('web.commandPalette.esc')}</kbd> {tr('web.commandPalette.close')}</span>
         </div>
       </div>
     </div>,
@@ -329,7 +330,7 @@ function ResultRow({ r }: { r: Result }) {
       return (
         <>
           <span className="cmdk-thumb cmdk-logo"><Img src={r.channel.logoUrl} width={48} alt="" fallback={<Icon name="tv" size={16} />} /></span>
-          <span className="cmdk-text"><span>{r.channel.name}</span><small>{r.channel.nowPlaying?.title ?? 'Live channel'}</small></span>
+          <span className="cmdk-text"><span>{r.channel.name}</span><small>{r.channel.nowPlaying?.title ?? tr('web.commandPalette.liveChannel')}</small></span>
           <Icon name="play" size={14} className="cmdk-go" />
         </>
       );
@@ -337,7 +338,7 @@ function ResultRow({ r }: { r: Result }) {
       return (
         <>
           <span className="cmdk-thumb cmdk-person"><Img src={r.person.profileUrl} width={48} alt="" fallback={<Icon name="user" size={16} />} /></span>
-          <span className="cmdk-text"><span>{r.person.name}</span><small>{r.person.knownFor ?? 'Person'}</small></span>
+          <span className="cmdk-text"><span>{r.person.name}</span><small>{r.person.knownFor ?? tr('web.smartListModal.person')}</small></span>
           <Icon name="chevronRight" size={16} className="cmdk-go" />
         </>
       );
@@ -345,7 +346,7 @@ function ResultRow({ r }: { r: Result }) {
       return (
         <>
           <span className="cmdk-icon"><Icon name="search" size={18} /></span>
-          <span className="cmdk-text"><span>Search everything for “{r.q}”</span><small>Full results: movies, shows, music, live TV</small></span>
+          <span className="cmdk-text"><span>{tr('web.commandPalette.searchEverythingForQ', { q: r.q })}</span><small>{tr('web.commandPalette.fullResultsMoviesShows')}</small></span>
           <Icon name="chevronRight" size={16} className="cmdk-go" />
         </>
       );

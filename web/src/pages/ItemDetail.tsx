@@ -50,7 +50,7 @@ export function MediaBadges({ media }: { media?: MediaSource[] }) {
       {audio && (audio.atmos || audio.dtsX || audio.dtsHdMa || audio.codec === 'truehd'
         ? <AudioBadges stream={audio} />
         : <Badge tone="muted">{audioFormat(audio)} {channelText(audio)}</Badge>)}
-      {m.subtitleStreams.length > 0 && <Badge tone="muted">CC</Badge>}
+      {m.subtitleStreams.length > 0 && <Badge tone="muted">{tr('web.itemDetail.cc')}</Badge>}
       {m.remote && <Badge tone="accent">IPTV</Badge>}
     </span>
   );
@@ -58,7 +58,7 @@ export function MediaBadges({ media }: { media?: MediaSource[] }) {
 
 /** A version's name: its edition ("Director's Cut"), else its quality ("4K HDR"). */
 function versionLabel(m: MediaSource, i: number): string {
-  return m.edition || [m.resolutionLabel, m.videoRange && m.videoRange.hdrFormat !== 'sdr' ? m.videoRange.label : m.hdr ? 'HDR' : null].filter(Boolean).join(' ') || `Version ${i + 1}`;
+  return m.edition || [m.resolutionLabel, m.videoRange && m.videoRange.hdrFormat !== 'sdr' ? m.videoRange.label : m.hdr ? 'HDR' : null].filter(Boolean).join(' ') || tr('web.itemDetail.version', { value: i + 1 });
 }
 
 /** Technical details, with a versions / editions picker when the title has more than one file. */
@@ -162,11 +162,11 @@ function SeriesRow({ item }: { item: Item }) {
   );
   if (!name || !books.data || books.data.length < 2) return null;
   return (
-    <Row title={<>More in {name}</>} link={seriesLink(item)} className="series-row">
+    <Row title={<>{tr('web.itemDetail.moreInName', { name })}</>} link={seriesLink(item)} className="series-row">
       {books.data.map((b) => (
         <div key={b.id} className={`series-cell ${b.id === item.id ? 'current' : ''}`}>
           <PosterCard item={b} shape="square" />
-          {b.series?.index != null && <span className="series-index">Book {b.series.index}</span>}
+          {b.series?.index != null && <span className="series-index">{tr('web.itemDetail.book')} {b.series.index}</span>}
         </div>
       ))}
     </Row>
@@ -222,7 +222,7 @@ function EpisodeList({ seasonId, upNextId }: { seasonId: string; upNextId?: stri
               </div>
               <div className="tp-ep-meta">
                 {upNext && <span className="tp-ep-next">{inProgress ? tr('item.continue') : tr('item.upNext')}</span>}
-                {inProgress && <span className="tabular">{formatDuration(left)} left</span>}
+                {inProgress && <span className="tabular">{tr('web.itemDetail.timeLeft', { value: formatDuration(left) })}</span>}
                 {ep.releaseDate && <span>{formatDate(ep.releaseDate)}</span>}
               </div>
               {ep.overview && <p className="tp-ep-overview">{ep.overview}</p>}
@@ -263,7 +263,7 @@ function PodcastEpisodes({ podcast }: { podcast: Item }) {
                 <div className="pod-ep-meta muted">
                   {ep.releaseDate && <span>{formatDate(ep.releaseDate)}</span>}
                   {ep.durationMs ? <span>{formatDuration(ep.durationMs)}</span> : null}
-                  {left != null && <span className="pod-ep-left">{formatDuration(left)} left</span>}
+                  {left != null && <span className="pod-ep-left">{tr('web.itemDetail.timeLeft', { value: formatDuration(left) })}</span>}
                   {ep.userData.played && <span className="pod-ep-played"><Icon name="check" size={13} /> {tr('item.played')}</span>}
                 </div>
                 {pct > 0 && !ep.userData.played && <ProgressBar value={pct} />}
@@ -277,7 +277,7 @@ function PodcastEpisodes({ podcast }: { podcast: Item }) {
   );
 }
 
-const seasonName = (s: Item) => s.title || (s.index === 0 ? 'Specials' : `Season ${s.index}`);
+const seasonName = (s: Item) => s.title || (s.index === 0 ? tr('web.itemDetail.specials') : tr('web.itemDetail.season', { index: s.index }));
 
 function SeasonsBody({ show, upNext }: { show: Item; upNext?: Item | null }) {
   const toast = useToast();
@@ -312,7 +312,7 @@ function SeasonsBody({ show, upNext }: { show: Item; upNext?: Item | null }) {
       const ud = await api.items.setPlayed(cur.id, !cur.userData.played);
       seasons.setData((d) => d && { ...d, items: d.items.map((s) => (s.id === cur.id ? { ...s, userData: ud } : s)) });
       setEpsVersion((v) => v + 1);
-      toast.show(ud.played ? `${seasonName(cur)} marked watched` : `${seasonName(cur)} marked unwatched`);
+      toast.show(ud.played ? tr('web.itemDetail.markedWatched', { value: seasonName(cur) }) : tr('web.itemDetail.markedUnwatched', { value: seasonName(cur) }));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -341,7 +341,7 @@ function SeasonsBody({ show, upNext }: { show: Item; upNext?: Item | null }) {
           />
         ) : list.length > 12 ? (
           <select className="select tp-season-select" value={cur.id} onChange={(e) => pick(e.target.value)} aria-label={tr('item.season')}>
-            {list.map((s) => <option key={s.id} value={s.id}>{seasonName(s)}{s.userData.unplayedCount ? ` (${s.userData.unplayedCount} unwatched)` : ''}</option>)}
+            {list.map((s) => <option key={s.id} value={s.id}>{seasonName(s)}{s.userData.unplayedCount ? ` ${tr('web.itemDetail.unwatched', { unplayedCount: s.userData.unplayedCount })}` : ''}</option>)}
           </select>
         ) : (
           <span className="tp-season-single">{seasonName(cur)}</span>
@@ -388,7 +388,7 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
             <li key={t.id} className={`track ${isCurrent ? 'current' : ''}`}>
               {/* The row is one big play button (stretched under the content) so the artist names can be real links. */}
               <div className="track-main">
-                <button className="track-hit" onClick={() => (isAudio(t) ? music.playQueue(audioList, audioList.indexOf(t)) : play(t))} aria-label={`Play ${t.title}`} data-nav />
+                <button className="track-hit" onClick={() => (isAudio(t) ? music.playQueue(audioList, audioList.indexOf(t)) : play(t))} aria-label={tr('item.playTitle', { title: t.title })} data-nav />
                 <span className="track-num">
                   {isCurrent && music.playing ? <span className="eq"><i /><i /><i /></span> : <span className="track-idx">{ordered ? t.index ?? i + 1 : i + 1}</span>}
                   <Icon name="play" size={14} className="track-playicon" />
@@ -405,7 +405,7 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
                     </small>
                   )}
                 </span>
-                {showDisc && <span className="muted track-disc">Disc {t.parentIndex}{parent.music?.discTitles?.[String(t.parentIndex)] ? ` · ${parent.music.discTitles[String(t.parentIndex)]}` : ''}</span>}
+                {showDisc && <span className="muted track-disc">{tr('web.itemDetail.disc')} {t.parentIndex}{parent.music?.discTitles?.[String(t.parentIndex)] ? ` · ${parent.music.discTitles[String(t.parentIndex)]}` : ''}</span>}
                 <span className="track-dur">{t.durationMs ? formatClock(t.durationMs) : ''}</span>
               </div>
               <Dropdown
@@ -471,7 +471,7 @@ function ChaptersSection({ item }: { item: Item }) {
           <li key={`${c.startMs}-${i}`}>
             <button className="chapter-item" onClick={() => go(c.startMs)} data-nav>
               <span className="chapter-num">{i + 1}</span>
-              <span className="chapter-title">{c.title || `Chapter ${i + 1}`}</span>
+              <span className="chapter-title">{c.title || tr('web.itemDetail.chapter', { value: i + 1 })}</span>
               <small>{formatClock(c.startMs)}</small>
             </button>
           </li>
@@ -483,8 +483,8 @@ function ChaptersSection({ item }: { item: Item }) {
 
 /* ---------------- Extras ---------------- */
 const EXTRA_LABEL: Record<ExtraType, string> = {
-  trailer: 'Trailer', featurette: 'Featurette', behindthescenes: 'Behind the scenes', deleted: 'Deleted scene',
-  interview: 'Interview', scene: 'Scene', short: 'Short', other: 'Extra',
+  get trailer() { return tr('common.trailer'); }, get featurette() { return tr('web.itemDetail.featurette'); }, get behindthescenes() { return tr('web.itemDetail.behindTheScenes'); }, get deleted() { return tr('web.itemDetail.deletedScene'); },
+  get interview() { return tr('web.musicBits.interview'); }, get scene() { return tr('web.itemDetail.scene'); }, get short() { return tr('web.itemDetail.short'); }, get other() { return tr('web.itemDetail.extra'); },
 };
 
 function ExtrasRow({ extras }: { extras: Item[] }) {
@@ -651,7 +651,7 @@ export function ItemPage() {
     const on = !item.userData.notInterested;
     try {
       setUD(await api.items.setNotInterested(item.id, on));
-      toast.show(on ? "Got it — we won't recommend this to you" : 'OK, it can show up in your recommendations again');
+      toast.show(on ? tr('web.itemDetail.gotItWeWont') : tr('web.itemDetail.okItCanShow'));
     } catch (e) {
       toast.error(e);
     }
@@ -718,7 +718,7 @@ export function ItemPage() {
 
   const downloadItems: MenuItem[] = !canDownload ? [] : isVideo(item)
     ? (['original', '1080p', '720p', '480p'] as const).map((q) => ({
-        label: q === 'original' ? 'Download original file' : `Download ${q} (MP4)`,
+        label: q === 'original' ? tr('web.itemDetail.downloadOriginalFile') : tr('web.itemDetail.downloadMp4', { value: q }),
         icon: 'download',
         onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id, q))),
       }))
@@ -753,10 +753,10 @@ export function ItemPage() {
 
   const crumbs: { label: string; to: string }[] = [];
   if (item.type === 'episode') {
-    if (item.grandparentId) crumbs.push({ label: item.grandparentTitle ?? 'Show', to: `/item/${item.grandparentId}` });
-    if (item.parentId) crumbs.push({ label: item.parentTitle ?? `Season ${item.parentIndex}`, to: `/item/${item.parentId}` });
-  } else if (item.type === 'season' && item.parentId) crumbs.push({ label: item.parentTitle ?? 'Show', to: `/item/${item.parentId}` });
-  else if ((item.type === 'album' || item.type === 'track') && item.parentId) crumbs.push({ label: item.parentTitle ?? 'Artist', to: `/item/${item.parentId}` });
+    if (item.grandparentId) crumbs.push({ label: item.grandparentTitle ?? tr('hero.show'), to: `/item/${item.grandparentId}` });
+    if (item.parentId) crumbs.push({ label: item.parentTitle ?? tr('web.itemDetail.season2', { parentIndex: item.parentIndex }), to: `/item/${item.parentId}` });
+  } else if (item.type === 'season' && item.parentId) crumbs.push({ label: item.parentTitle ?? tr('hero.show'), to: `/item/${item.parentId}` });
+  else if ((item.type === 'album' || item.type === 'track') && item.parentId) crumbs.push({ label: item.parentTitle ?? tr('item.artist'), to: `/item/${item.parentId}` });
   else if ((item.type === 'bookpart' || item.type === 'podcastepisode') && item.parentId) crumbs.push({ label: item.parentTitle ?? (item.type === 'bookpart' ? tr('item.audiobook') : tr('item.podcast')), to: `/item/${item.parentId}` });
 
   const people = item.people ?? [];
@@ -779,11 +779,11 @@ export function ItemPage() {
     item.type === 'podcastepisode' && item.releaseDate ? <span key="rd">{formatDate(item.releaseDate)}</span> : item.year ? <span key="y">{item.year}</span> : null,
     item.contentRating ? <span key="cr" className="tp-cert">{item.contentRating}</span> : null,
     item.durationMs && item.type !== 'show' && item.type !== 'season' ? <span key="d">{formatDuration(item.durationMs)}</span> : null,
-    item.type === 'show' && item.childCount > 0 ? <span key="s">{item.childCount} season{item.childCount > 1 ? 's' : ''}</span> : null,
-    item.type === 'season' && item.childCount > 0 ? <span key="e">{item.childCount} episode{item.childCount > 1 ? 's' : ''}</span> : null,
-    (item.type === 'album' || item.type === 'playlist' || item.type === 'collection') && item.childCount > 0 ? <span key="n">{item.childCount} {item.type === 'album' ? 'track' : 'item'}{item.childCount === 1 ? '' : 's'}</span> : null,
-    item.type === 'audiobook' && item.childCount > 1 ? <span key="p">{item.childCount} parts</span> : null,
-    item.type === 'podcast' && item.childCount > 0 ? <span key="pe">{item.childCount} episodes</span> : null,
+    item.type === 'show' && item.childCount > 0 ? <span key="s">{tr('web.itemDetail.seasons', { count: item.childCount })}</span> : null,
+    item.type === 'season' && item.childCount > 0 ? <span key="e">{tr('web.itemDetail.episodes', { count: item.childCount })}</span> : null,
+    (item.type === 'album' || item.type === 'playlist' || item.type === 'collection') && item.childCount > 0 ? <span key="n">{tr(item.type === 'album' ? 'web.itemDetail.tracks' : 'web.itemDetail.items', { count: item.childCount })}</span> : null,
+    item.type === 'audiobook' && item.childCount > 1 ? <span key="p">{tr('web.itemDetail.childcountParts', { childCount: item.childCount })}</span> : null,
+    item.type === 'podcast' && item.childCount > 0 ? <span key="pe">{tr('web.itemDetail.childcountEpisodes', { childCount: item.childCount })}</span> : null,
     item.communityRating != null ? <span key="r" className="tp-score" title={tr('item.communityRating')}><Icon name="starFill" size={13} /> {item.communityRating.toFixed(1)}</span> : null,
   ].filter(Boolean);
   const genreLink = (g: string) => (item.libraryId ? `/library/${item.libraryId}?genre=${encodeURIComponent(g)}` : `/search?q=${encodeURIComponent(g)}`);
@@ -844,7 +844,7 @@ export function ItemPage() {
           )}
           {item.type === 'audiobook' && item.series?.name && (
             <Link className="detail-series tp-series" to={seriesLink(item)}>
-              <Icon name="book" size={14} /> {item.series.index != null ? `Book ${item.series.index} of ` : ''}{item.series.name}
+              <Icon name="book" size={14} /> {item.series.index != null ? `${tr('web.itemDetail.bookOf', { index: item.series.index })} ` : ''}{item.series.name}
             </Link>
           )}
           {(item.type === 'artist' || item.type === 'album' || item.type === 'track') && <MusicBrainzLinks item={item} />}
@@ -866,7 +866,7 @@ export function ItemPage() {
               <div className="tp-pills">
                 {resumable && isVideo(item) && (
                   <button className="btn btn-glass on-media btn-lg" onClick={() => navigate(playLink(item, { fromStart: true }))} data-nav>
-                    <Icon name="refresh" size={18} /> Start over
+                    <Icon name="refresh" size={18} /> {tr('web.livePlayer.startOver')}
                   </button>
                 )}
                 {(item.trailerUrl || localTrailer) && (
@@ -898,7 +898,7 @@ export function ItemPage() {
             ) : null}
             <div className="tp-acts" role="group" aria-label={tr('item.actions')}>
               {canWatchlist(item) && <WatchlistButton item={item} variant="hero" />}
-              {canWatched && iconAct('watched', item.userData.played ? 'checkCircle' : 'check', tr(`item.mark${item.userData.played ? 'Unwatched' : 'Watched'}${watchedLabel}` as MessageKey), tr('item.watched'), togglePlayed, { active: item.userData.played, pressed: item.userData.played })}
+              {canWatched && iconAct('watched', item.userData.played ? 'checkCircle' : 'check', tr(`item.mark${item.userData.played ? tr('web.library.unwatched') : tr('item.watched')}${watchedLabel}` as MessageKey), tr('item.watched'), togglePlayed, { active: item.userData.played, pressed: item.userData.played })}
               <RateButton item={item} onRate={(r) => void rate(r)} onNotInterested={() => void notInterested()} />
               {!phone && iconAct('fav', item.userData.favorite ? 'heartFill' : 'heart', item.userData.favorite ? tr('item.removeFavourite') : tr('item.addFavourite'), tr('item.favourite'), toggleFav, { pressed: item.userData.favorite, fav: item.userData.favorite })}
               {!phone && canDownload && (isVideo(item) ? (
@@ -934,7 +934,7 @@ export function ItemPage() {
           {resumable && (
             <div className="tp-progress">
               <ProgressBar value={pct} label={tr('item.watched')} />
-              <span className="tabular">{formatDuration((item.durationMs ?? 0) - item.userData.positionMs)} left</span>
+              <span className="tabular">{tr('web.itemDetail.timeLeft', { value: formatDuration((item.durationMs ?? 0) - item.userData.positionMs) })}</span>
             </div>
           )}
 
@@ -1015,7 +1015,7 @@ export function ItemPage() {
         <SubtitleSearchModal open={modal === 'subs'} onClose={() => setModal(null)} item={item} onUpdated={(i) => res.setData((d) => (d ? { ...d, ...i, userData: i.userData ?? d.userData } : i))} />
       )}
       {canReport && <ReportIssueDialog item={item} open={modal === 'report'} onClose={() => setModal(null)} />}
-      <Modal open={modal === 'trailer'} onClose={() => setModal(null)} size="xl" className="trailer-modal" title={`${item.title} — Trailer`}>
+      <Modal open={modal === 'trailer'} onClose={() => setModal(null)} size="xl" className="trailer-modal" title={tr('roulette.trailerOf', { title: item.title })}>
         {item.trailerUrl && /youtube\.com|youtu\.be/.test(item.trailerUrl) ? (
           <iframe className="trailer-frame" src={youtubeEmbed(item.trailerUrl)} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={tr('common.trailer')} />
         ) : (

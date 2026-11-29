@@ -12,6 +12,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { Icon } from './Icon';
 import { Badge, Img, Spinner } from './ui';
+import { t as tr } from '../i18n';
 import '../styles/sources.css';
 
 /** Whether this viewer gets external sources at all. */
@@ -67,19 +68,19 @@ export function StreamPicker({ item, query }: { item?: Item; query?: { imdbId: s
     }
   };
   if (!open) {
-    return <button className="btn btn-glass" onClick={() => setOpen(true)}><Icon name="globe" size={16} /> More sources</button>;
+    return <button className="btn btn-glass" onClick={() => setOpen(true)}><Icon name="globe" size={16} /> {tr('web.sources.moreSources')}</button>;
   }
   return (
-    <section className="stream-picker" aria-label="Sources">
+    <section className="stream-picker" aria-label={tr('web.sources.sources')}>
       <div className="stream-picker-head">
-        <strong>Sources</strong>
-        <button className="btn-icon" onClick={() => setOpen(false)} aria-label="Close sources"><Icon name="x" size={16} /></button>
+        <strong>{tr('web.sources.sources')}</strong>
+        <button className="btn-icon" onClick={() => setOpen(false)} aria-label={tr('web.sources.closeSources')}><Icon name="x" size={16} /></button>
       </div>
       {!data ? <Spinner size={20} /> : (
         <ul>
           {data.local && item && (
             <li className="sp-local">
-              <button onClick={() => navigate(`/play/${item.id}`)}><Icon name="play" size={14} /> <strong>Your library</strong><span className="muted small">Original file</span></button>
+              <button onClick={() => navigate(`/play/${item.id}`)}><Icon name="play" size={14} /> <strong>{tr('web.sources.yourLibrary')}</strong><span className="muted small">{tr('web.sources.originalFile')}</span></button>
             </li>
           )}
           {data.streams.map((s) => (
@@ -92,14 +93,14 @@ export function StreamPicker({ item, query }: { item?: Item; query?: { imdbId: s
                   {s.hdr.map((h) => <Badge key={h} tone="quality">{h}</Badge>)}
                   {s.audio.slice(0, 2).map((a) => <Badge key={a} tone="muted">{a}</Badge>)}
                   {fmtSize(s.sizeBytes) && <Badge tone="muted">{fmtSize(s.sizeBytes)}</Badge>}
-                  {s.needsResolve && <Badge tone={s.cached ? 'success' : 'muted'}>{s.cached ? 'Cached' : 'Needs resolving'}</Badge>}
+                  {s.needsResolve && <Badge tone={s.cached ? 'success' : 'muted'}>{s.cached ? tr('web.sources.cached') : tr('web.sources.needsResolving')}</Badge>}
                 </span>
                 <span className="muted small sp-provider">{s.providerName}{speeds[s.token] ? ` · ${speeds[s.token]}` : ''}</span>
               </button>
-              <button className="btn btn-ghost btn-sm sp-speed" onClick={() => void test(s)} disabled={!!busy} title="Measure how fast this stream downloads">Speed</button>
+              <button className="btn btn-ghost btn-sm sp-speed" onClick={() => void test(s)} disabled={!!busy} title={tr('web.sources.measureHowFastThis')}>{tr('player.speed')}</button>
             </li>
           ))}
-          {!data.streams.length && <li className="muted small">No other sources found.</li>}
+          {!data.streams.length && <li className="muted small">{tr('web.sources.noOtherSourcesFound')}</li>}
           {data.errors.map((e) => <li key={e.provider} className="muted small">{e.provider}: {e.message}</li>)}
         </ul>
       )}
@@ -118,7 +119,7 @@ export function SourceCatalogs() {
   }, [available]);
   if (!available || !rows.length) return null;
   return (
-    <section className="source-catalogs" aria-label="From your sources">
+    <section className="source-catalogs" aria-label={tr('web.sources.fromYourSources')}>
       {rows.map((r) => (
         <div key={r.id} className="source-row">
           <h2 className="section-title">{r.title}</h2>
@@ -160,7 +161,7 @@ export default function SourcePlayerPage() {
   return (
     <div className="source-player">
       <div className="source-player-top">
-        <button className="btn-icon btn-icon-lg" onClick={() => navigate(-1)} aria-label="Back"><Icon name="arrowLeft" size={26} /></button>
+        <button className="btn-icon btn-icon-lg" onClick={() => navigate(-1)} aria-label={tr('player.back')}><Icon name="arrowLeft" size={26} /></button>
         <strong>{sp.get('t')}</strong>
       </div>
       {ok ? (
@@ -171,7 +172,7 @@ export default function SourcePlayerPage() {
             <track key={s} src={`${s}${token ? `?token=${encodeURIComponent(token)}` : ''}`} kind="subtitles" default={i === 0} />
           ))}
         </video>
-      ) : <p className="form-error">That stream link is not valid.</p>}
+      ) : <p className="form-error">{tr('web.sources.thatStreamLinkIs')}</p>}
     </div>
   );
 }

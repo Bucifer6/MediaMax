@@ -14,6 +14,7 @@ import { Icon } from './Icon';
 import { Button, Chip, Field, Modal, StarRating, Switch, useConfirm } from './ui';
 import { cleanRules, isEmptyRules, newPresetId, removePreset, ruleChips, rulesKey, rulesSummary, serializeRulesPrefs, setActivePreset, upsertPreset } from '../player/djRules';
 import { djRulesPrefs, type DjRulePreset, type DjRules, type DjRulesPrefs } from '../player/djTypes';
+import { t as tr } from '../i18n';
 import '../styles/yourdj.css';
 
 const OPEN_EVENT = 'vibe:play-rules';
@@ -78,11 +79,11 @@ export function EnforcedChips({ rules, names }: { rules: DjRules; names?: (s: Dj
   const chips = ruleChips(rules, names);
   if (!chips.length) return null;
   return (
-    <div className="rules-enforced" role="group" aria-label="Set by your admin">
-      <div className="rules-enforced-head"><Icon name="lock" size={14} /> Set by your admin <span>Always applies</span></div>
+    <div className="rules-enforced" role="group" aria-label={tr('web.playRules.setByYourAdmin')}>
+      <div className="rules-enforced-head"><Icon name="lock" size={14} /> {tr('web.playRules.setByYourAdmin')} <span>{tr('web.playRules.alwaysApplies')}</span></div>
       <div className="rules-chips">
         {chips.map((c) => (
-          <span key={`${c.field}:${c.value ?? ''}`} className="chip chip-sm chip-locked" title="Set by your admin"><Icon name="lock" size={12} /> {c.label}</span>
+          <span key={`${c.field}:${c.value ?? ''}`} className="chip chip-sm chip-locked" title={tr('web.playRules.setByYourAdmin')}><Icon name="lock" size={12} /> {c.label}</span>
         ))}
       </div>
     </div>
@@ -114,7 +115,7 @@ function PlayRulesSheet({ create, onClose }: { create: boolean; onClose: () => v
     setEditing(null);
   };
   const remove = async (p: DjRulePreset) => {
-    if (!(await confirm({ title: `Delete "${p.name}"?`, message: 'Mixes and Your DJ will stop using these rules.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirm({ title: tr('web.playRules.deleteName', { name: p.name }), get message() { return tr('web.playRules.mixesAndYourDj'); }, get confirmLabel() { return tr('item.delete'); }, danger: true }))) return;
     void setPrefs(removePreset(prefs, p.id));
     setEditing(null);
   };
@@ -135,14 +136,14 @@ function PlayRulesSheet({ create, onClose }: { create: boolean; onClose: () => v
     );
   }
   return (
-    <Modal open variant="sheet" size="md" title="Play rules" onClose={onClose} className="rules-sheet"
-      footer={<Button variant="primary" icon="plus" onClick={() => setEditing({ id: '', name: '', rules: {} })}>New preset</Button>}>
-      <p className="rules-lede">Choose what Your DJ, Mix and Endless may play. Requests and “Switch it up” stay within these rules too.</p>
+    <Modal open variant="sheet" size="md" title={tr('settings.radioHost.playRules')} onClose={onClose} className="rules-sheet"
+      footer={<Button variant="primary" icon="plus" onClick={() => setEditing({ id: '', name: '', rules: {} })}>{tr('web.playRules.newPreset')}</Button>}>
+      <p className="rules-lede">{tr('web.playRules.chooseWhatYourDj')}</p>
       <EnforcedChips rules={enforced} names={sources.name} />
-      <div className="rules-list" role="radiogroup" aria-label="Rules in use">
+      <div className="rules-list" role="radiogroup" aria-label={tr('web.playRules.rulesInUse')}>
         <button type="button" role="radio" aria-checked={!prefs.activePresetId} className={`rules-option ${!prefs.activePresetId ? 'active' : ''}`} onClick={() => choose(null)}>
           <span className="rules-radio" aria-hidden />
-          <span className="rules-option-text"><strong>Everything</strong><small>{isEmptyRules(enforced) ? 'Your whole music library' : 'Your library, within your admin’s limits'}</small></span>
+          <span className="rules-option-text"><strong>{tr('web.playRules.everything')}</strong><small>{isEmptyRules(enforced) ? tr('web.playRules.yourWholeMusicLibrary') : tr('web.playRules.yourLibraryWithinYour')}</small></span>
         </button>
         {prefs.presets.map((p) => (
           <div key={p.id} className={`rules-option ${prefs.activePresetId === p.id ? 'active' : ''}`}>
@@ -150,11 +151,11 @@ function PlayRulesSheet({ create, onClose }: { create: boolean; onClose: () => v
               <span className="rules-radio" aria-hidden />
               <span className="rules-option-text"><strong>{p.name}</strong><small>{rulesSummary(p.rules, 3)}</small></span>
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(p)} aria-label={`Edit ${p.name}`}><Icon name="edit" size={15} /> Edit</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(p)} aria-label={tr('settings.profiles.editNamed', { name: p.name })}><Icon name="edit" size={15} /> {tr('common.edit')}</button>
           </div>
         ))}
       </div>
-      {!prefs.presets.length && <p className="rules-empty">No presets yet. Make one for a mood (“Focus: ambient, no vocals over 100 BPM”) or a listener (“Kids: clean only”).</p>}
+      {!prefs.presets.length && <p className="rules-empty">{tr('web.playRules.noPresetsYetMake')}</p>}
     </Modal>
   );
 }
@@ -189,37 +190,37 @@ function PresetEditor({ preset, isNew, isActive, enforced, sources, onCancel, on
   const preview = ruleChips(cleanRules(r), sources.name);
 
   return (
-    <Modal open variant="sheet" size="md" title={isNew ? 'New preset' : `Edit “${preset.name}”`} onClose={onClose} className="rules-sheet rules-editor"
+    <Modal open variant="sheet" size="md" title={isNew ? tr('web.playRules.newPreset') : tr('web.playRules.edit', { name: preset.name })} onClose={onClose} className="rules-sheet rules-editor"
       footer={(
         <>
-          {onDelete && <Button variant="ghost" icon="trash" className="rules-delete" onClick={onDelete}>Delete</Button>}
+          {onDelete && <Button variant="ghost" icon="trash" className="rules-delete" onClick={onDelete}>{tr('item.delete')}</Button>}
           <span className="rules-foot-gap" />
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <Button variant="ghost" onClick={onCancel}>{tr('player.cancel')}</Button>
           <Button variant="primary" disabled={!valid || (!isNew && !changed)} onClick={() => onSave({ id: preset.id, name: name.trim(), rules: cleanRules(r) }, isNew || isActive)}>
-            {isNew ? 'Save and use' : 'Save'}
+            {isNew ? tr('web.playRules.saveAndUse') : tr('settings.audio.save')}
           </Button>
         </>
       )}>
       <EnforcedChips rules={enforced} names={sources.name} />
-      <Field label="Name">
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Focus, Kids, Sunday morning" maxLength={60} autoFocus />
+      <Field label={tr('settings.profiles.name')}>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('web.playRules.eGFocusKids')} maxLength={60} autoFocus />
       </Field>
 
       <fieldset className="rules-group">
-        <legend>Genres</legend>
-        <TagInput label="Only these genres" placeholder="Any genre" values={r.includeGenres ?? []} onChange={(v) => set({ includeGenres: v })} suggestions={genres} />
-        <TagInput label="Never these genres" placeholder="None excluded" values={r.excludeGenres ?? []} onChange={(v) => set({ excludeGenres: v })} suggestions={genres} tone="exclude" />
+        <legend>{tr('roulette.genres')}</legend>
+        <TagInput label={tr('web.playRules.onlyTheseGenres')} placeholder={tr('web.playRules.anyGenre')} values={r.includeGenres ?? []} onChange={(v) => set({ includeGenres: v })} suggestions={genres} />
+        <TagInput label={tr('web.playRules.neverTheseGenres')} placeholder={tr('web.playRules.noneExcluded')} values={r.excludeGenres ?? []} onChange={(v) => set({ excludeGenres: v })} suggestions={genres} tone="exclude" />
       </fieldset>
 
       <fieldset className="rules-group">
-        <legend>Artists</legend>
-        <ArtistTagInput label="Only these artists" placeholder="Any artist" values={r.includeArtists ?? []} onChange={(v) => set({ includeArtists: v })} />
-        <ArtistTagInput label="Never these artists" placeholder="None excluded" values={r.excludeArtists ?? []} onChange={(v) => set({ excludeArtists: v })} tone="exclude" />
+        <legend>{tr('web.playRules.artists')}</legend>
+        <ArtistTagInput label={tr('web.playRules.onlyTheseArtists')} placeholder={tr('web.playRules.anyArtist')} values={r.includeArtists ?? []} onChange={(v) => set({ includeArtists: v })} />
+        <ArtistTagInput label={tr('web.playRules.neverTheseArtists')} placeholder={tr('web.playRules.noneExcluded')} values={r.excludeArtists ?? []} onChange={(v) => set({ excludeArtists: v })} tone="exclude" />
       </fieldset>
 
       {(sources.music.length > 1 || sources.playlists.length > 0) && (
         <fieldset className="rules-group">
-          <legend>Only from</legend>
+          <legend>{tr('web.playRules.onlyFrom')}</legend>
           <div className="rules-chips">
             {sources.music.length > 1 && sources.music.map((l) => {
               const s: DjOrderSource = { type: 'library', id: l.id };
@@ -230,55 +231,55 @@ function PresetEditor({ preset, isNew, isActive, enforced, sources, onCancel, on
               return <Chip key={p.id} size="sm" icon="playlist" active={hasSource(s)} onClick={() => toggleSource(s)}>{p.title}</Chip>;
             })}
           </div>
-          <p className="field-hint">None selected = your whole library.</p>
+          <p className="field-hint">{tr('web.playRules.noneSelectedYourWhole')}</p>
         </fieldset>
       )}
 
       <fieldset className="rules-group rules-grid">
-        <legend>Sound</legend>
-        <Field label="Released" hint="Year range">
+        <legend>{tr('web.playRules.sound')}</legend>
+        <Field label={tr('item.released')} hint={tr('web.playRules.yearRange')}>
           <span className="rules-range">
-            <input className="input" type="number" inputMode="numeric" placeholder="From" min={1900} max={2100} value={r.yearMin ?? ''} onChange={(e) => set({ yearMin: numIn(e.target.value) })} aria-label="From year" />
+            <input className="input" type="number" inputMode="numeric" placeholder={tr('admin.branding.from')} min={1900} max={2100} value={r.yearMin ?? ''} onChange={(e) => set({ yearMin: numIn(e.target.value) })} aria-label={tr('web.playRules.fromYear')} />
             <span aria-hidden>–</span>
-            <input className="input" type="number" inputMode="numeric" placeholder="To" min={1900} max={2100} value={r.yearMax ?? ''} onChange={(e) => set({ yearMax: numIn(e.target.value) })} aria-label="To year" />
+            <input className="input" type="number" inputMode="numeric" placeholder={tr('admin.branding.to')} min={1900} max={2100} value={r.yearMax ?? ''} onChange={(e) => set({ yearMax: numIn(e.target.value) })} aria-label={tr('web.playRules.toYear')} />
           </span>
         </Field>
-        <Field label="Tempo" hint="BPM, from the track analysis">
+        <Field label={tr('web.dj.tempo')} hint={tr('web.playRules.bpmFromTheTrack')}>
           <span className="rules-range">
-            <input className="input" type="number" inputMode="numeric" placeholder="Min" min={40} max={220} value={r.bpmMin ?? ''} onChange={(e) => set({ bpmMin: numIn(e.target.value) })} aria-label="Minimum BPM" />
+            <input className="input" type="number" inputMode="numeric" placeholder={tr('web.playRules.min')} min={40} max={220} value={r.bpmMin ?? ''} onChange={(e) => set({ bpmMin: numIn(e.target.value) })} aria-label={tr('web.playRules.minimumBpm')} />
             <span aria-hidden>–</span>
-            <input className="input" type="number" inputMode="numeric" placeholder="Max" min={40} max={220} value={r.bpmMax ?? ''} onChange={(e) => set({ bpmMax: numIn(e.target.value) })} aria-label="Maximum BPM" />
+            <input className="input" type="number" inputMode="numeric" placeholder={tr('web.playRules.max')} min={40} max={220} value={r.bpmMax ?? ''} onChange={(e) => set({ bpmMax: numIn(e.target.value) })} aria-label={tr('web.playRules.maximumBpm')} />
           </span>
         </Field>
-        <Field label={`Energy · ${energyPct(r.energyMin, 0)}–${energyPct(r.energyMax, 1)} %`} hint="Calm to high-energy">
+        <Field label={tr('web.playRules.energyEnergyminEnergymax', { energyMin: energyPct(r.energyMin, 0), energyMax: energyPct(r.energyMax, 1) })} hint={tr('web.playRules.calmToHighEnergy')}>
           <span className="rules-range rules-sliders">
-            <input className="range" type="range" min={0} max={100} step={5} value={energyPct(r.energyMin, 0)} onChange={(e) => set({ energyMin: Math.min(Number(e.target.value), energyPct(r.energyMax, 1)) / 100 })} aria-label="Minimum energy" />
-            <input className="range" type="range" min={0} max={100} step={5} value={energyPct(r.energyMax, 1)} onChange={(e) => set({ energyMax: Math.max(Number(e.target.value), energyPct(r.energyMin, 0)) / 100 })} aria-label="Maximum energy" />
+            <input className="range" type="range" min={0} max={100} step={5} value={energyPct(r.energyMin, 0)} onChange={(e) => set({ energyMin: Math.min(Number(e.target.value), energyPct(r.energyMax, 1)) / 100 })} aria-label={tr('web.playRules.minimumEnergy')} />
+            <input className="range" type="range" min={0} max={100} step={5} value={energyPct(r.energyMax, 1)} onChange={(e) => set({ energyMax: Math.max(Number(e.target.value), energyPct(r.energyMin, 0)) / 100 })} aria-label={tr('web.playRules.maximumEnergy')} />
           </span>
         </Field>
-        <Field label="Longest song">
+        <Field label={tr('web.playRules.longestSong')}>
           <select className="select" value={r.maxDurationSec ?? ''} onChange={(e) => set({ maxDurationSec: numIn(e.target.value) })}>
-            <option value="">Any length</option>
-            {[180, 240, 300, 360, 480, 600].map((s) => <option key={s} value={s}>{s / 60} minutes</option>)}
+            <option value="">{tr('roulette.anyLength')}</option>
+            {[180, 240, 300, 360, 480, 600].map((s) => <option key={s} value={s}>{tr('web.playRules.minutes', { count: s / 60 })}</option>)}
           </select>
         </Field>
       </fieldset>
 
       <fieldset className="rules-group">
-        <legend>Taste</legend>
-        <Field label="Only songs you rated at least" hint={r.minRating ? 'Unrated songs are left out.' : 'Any rating (or none).'}>
+        <legend>{tr('web.playRules.taste')}</legend>
+        <Field label={tr('web.playRules.onlySongsYouRated')} hint={r.minRating ? tr('web.playRules.unratedSongsAreLeft') : tr('web.playRules.anyRatingOrNone')}>
           <span className="rules-rating">
             <StarRating value={r.minRating ?? null} onChange={(v) => set({ minRating: v || undefined })} size={22} />
-            {r.minRating ? <button type="button" className="btn btn-ghost btn-xs" onClick={() => set({ minRating: undefined })}>Clear</button> : null}
+            {r.minRating ? <button type="button" className="btn btn-ghost btn-xs" onClick={() => set({ minRating: undefined })}>{tr('admin.users.clear')}</button> : null}
           </span>
         </Field>
-        <Switch checked={!!r.cleanOnly} onChange={(v) => set({ cleanOnly: v || undefined })} label="Clean only" hint="Leave out songs tagged explicit." />
+        <Switch checked={!!r.cleanOnly} onChange={(v) => set({ cleanOnly: v || undefined })} label={tr('web.playRules.cleanOnly')} hint={tr('web.playRules.leaveOutSongsTagged')} />
       </fieldset>
 
       <div className="rules-preview" aria-live="polite">
-        <span className="t-eyebrow">This preset</span>
+        <span className="t-eyebrow">{tr('web.playRules.thisPreset')}</span>
         <div className="rules-chips">
-          {preview.length ? preview.map((c) => <span key={`${c.field}:${c.value ?? ''}`} className="chip chip-sm">{c.label}</span>) : <span className="rules-none">No limits yet: everything plays.</span>}
+          {preview.length ? preview.map((c) => <span key={`${c.field}:${c.value ?? ''}`} className="chip chip-sm">{c.label}</span>) : <span className="rules-none">{tr('web.playRules.noLimitsYetEverything')}</span>}
         </div>
       </div>
     </Modal>
@@ -329,7 +330,7 @@ function TagInput({ label, placeholder, values, onChange, suggestions, tone, onQ
         {values.map((v) => (
           <span key={v} className={`chip chip-sm ${tone === 'exclude' ? 'chip-exclude' : 'active'}`}>
             {tone === 'exclude' && <Icon name="ban" size={12} />}{v}
-            <button type="button" className="chip-remove" onClick={() => onChange(values.filter((x) => x !== v))} aria-label={`Remove ${v}`}><Icon name="x" size={12} /></button>
+            <button type="button" className="chip-remove" onClick={() => onChange(values.filter((x) => x !== v))} aria-label={tr('web.playRules.removeValue', { value: v })}><Icon name="x" size={12} /></button>
           </span>
         ))}
         <input

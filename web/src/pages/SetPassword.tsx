@@ -8,6 +8,7 @@ import { Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { LightField } from '../components/LightField';
 import { BrandLogo } from '../components/BrandLogo';
+import { t as tr } from '../i18n';
 
 /** Public page for a one-time set-password link: /set-password/:token (accounts moved over from Emby, Jellyfin or Plex). Works while signed out. */
 export default function SetPasswordPage() {
@@ -55,37 +56,37 @@ export default function SetPasswordPage() {
         ) : preview.error || !p ? (
           <div className="login-card glass fade-in">
             <span className="totp-icon"><Icon name="alert" size={30} /></span>
-            <h2>Can’t open this link</h2>
-            <p className="muted">{preview.error ?? 'Something went wrong.'}</p>
-            <button className="btn btn-primary btn-block" onClick={preview.reload}><Icon name="refresh" size={16} /> Try again</button>
+            <h2>{tr('web.setPassword.cantOpenThisLink')}</h2>
+            <p className="muted">{preview.error ?? tr('web.invite.somethingWentWrong')}</p>
+            <button className="btn btn-primary btn-block" onClick={preview.reload}><Icon name="refresh" size={16} /> {tr('web.discover.tryAgain')}</button>
           </div>
         ) : !p.valid ? (
           <div className="login-card glass fade-in">
             <span className="totp-icon"><Icon name="alert" size={30} /></span>
-            <h2>Link unavailable</h2>
-            <p className="muted">{p.message ?? 'This link is not valid.'}</p>
-            <p className="muted">Ask your server administrator for a new link.</p>
-            <Link className="btn btn-glass btn-block" to="/login">Go to sign in</Link>
+            <h2>{tr('web.setPassword.linkUnavailable')}</h2>
+            <p className="muted">{p.message ?? tr('web.setPassword.thisLinkIsNot')}</p>
+            <p className="muted">{tr('web.setPassword.askYourServerAdministrator')}</p>
+            <Link className="btn btn-glass btn-block" to="/login">{tr('web.invite.goToSignIn')}</Link>
           </div>
         ) : (
           <form className="login-card glass fade-in" onSubmit={submit}>
             <span className="totp-icon"><Icon name="key" size={30} /></span>
-            <h2>Welcome to {serverName}</h2>
-            <p className="muted">Your account <strong>{p.username}</strong> is ready. Choose a password to finish setting it up.</p>
+            <h2>{tr('web.setPassword.welcomeTo')} {serverName}</h2>
+            <p className="muted">{tr('web.setPassword.yourAccount')} <strong>{p.username}</strong> {tr('web.setPassword.isReadyChooseA')}</p>
             <input type="text" name="username" value={p.username ?? ''} autoComplete="username" readOnly hidden />
             <label className="field">
-              <span className="field-label">New password</span>
+              <span className="field-label">{tr('settings.newPassword')}</span>
               <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} required aria-invalid={tooShort} autoFocus />
-              <small className={`field-hint ${tooShort ? 'error' : ''}`}>At least 8 characters.</small>
+              <small className={`field-hint ${tooShort ? 'error' : ''}`}>{tr('web.invite.atLeast8Characters')}</small>
             </label>
             <label className="field">
-              <span className="field-label">Confirm password</span>
+              <span className="field-label">{tr('web.setupWizard.confirmPassword')}</span>
               <input className="input" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required aria-invalid={mismatch} />
-              {mismatch && <small className="field-hint error">Passwords don’t match.</small>}
+              {mismatch && <small className="field-hint error">{tr('web.setupWizard.passwordsDontMatch')}</small>}
             </label>
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="btn btn-primary btn-lg btn-block" disabled={!canSubmit}>
-              {busy ? <Spinner size={18} /> : 'Set password and sign in'}
+              {busy ? <Spinner size={18} /> : tr('web.setPassword.setPasswordAndSign')}
             </button>
           </form>
         )}

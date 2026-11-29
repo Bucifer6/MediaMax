@@ -21,6 +21,7 @@ import { Confetti } from '../components/decide/Confetti';
 import { dragHint, dragTransform, flyOut, joinUrl, keyVote, normalizeCode, swipeVote } from '../utils/decide';
 import { formatDuration } from '../utils/format';
 import { playLink } from '../utils/items';
+import { t as tr } from '../i18n';
 import '../styles/decide.css';
 
 const HOST_KEY = (id: string) => `mm.matchHost.${id}`;
@@ -55,7 +56,7 @@ function JoinByCode({ code }: { code: string }) {
   useEffect(() => {
     decideApi.joinMatch(normalizeCode(code)).then((s) => navigate(`/match/${s.id}`, { replace: true })).catch((e) => setError(errorMessage(e)));
   }, [code, navigate]);
-  if (error) return <div className="page"><EmptyState icon="alert" title="Couldn't join" message={error} action={<Link to="/match" className="btn btn-primary">Back</Link>} /></div>;
+  if (error) return <div className="page"><EmptyState icon="alert" title={tr('web.match.couldntJoin')} message={error} action={<Link to="/match" className="btn btn-primary">{tr('player.back')}</Link>} /></div>;
   return <PageLoader />;
 }
 
@@ -106,23 +107,23 @@ function MatchStart() {
     <div className="page match-start">
       <header className="page-header">
         <div className="page-header-text">
-          <span className="page-header-eyebrow">Help me decide</span>
-          <h1 className="page-header-title">Movie Match</h1>
-          <p className="page-header-sub">Everyone swipes the same picks on their phone. When you all say yes, it's a match.</p>
+          <span className="page-header-eyebrow">{tr('roulette.eyebrow')}</span>
+          <h1 className="page-header-title">{tr('nav.movieMatch')}</h1>
+          <p className="page-header-sub">{tr('web.match.everyoneSwipesTheSame')}</p>
         </div>
       </header>
       <div className="match-start-grid">
         <section className="card-surface match-form">
-          <h2>Start a session</h2>
-          <div className="segmented" role="tablist" aria-label="What to match">
+          <h2>{tr('web.match.startASession')}</h2>
+          <div className="segmented" role="tablist" aria-label={tr('web.match.whatToMatch')}>
             {(['movies', 'shows', 'both'] as const).map((k) => (
               <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'active' : ''} onClick={() => { setKind(k); setLibIds([]); }}>
-                {k === 'movies' ? 'Movies' : k === 'shows' ? 'Shows' : 'Both'}
+                {k === 'movies' ? tr('admin.branding.movies') : k === 'shows' ? tr('web.requests.shows') : tr('web.match.both')}
               </button>
             ))}
           </div>
           {libs.length > 1 && (
-            <div className="match-chips" role="group" aria-label="Libraries">
+            <div className="match-chips" role="group" aria-label={tr('nav.libraries')}>
               {libs.map((l) => {
                 const on = libIds.includes(l.id);
                 return <button key={l.id} className={`chip ${on ? 'active' : ''}`} aria-pressed={on} onClick={() => setLibIds(on ? libIds.filter((x) => x !== l.id) : [...libIds, l.id])}>{l.name}</button>;
@@ -131,7 +132,7 @@ function MatchStart() {
           )}
           {allGenres.length > 0 && (
             <details className="match-genres">
-              <summary>Genres{genres.length ? ` · ${genres.length}` : ' · any'}</summary>
+              <summary>{tr('roulette.genres')}{genres.length ? ` · ${genres.length}` : ` ${tr('web.match.any')}`}</summary>
               <div className="match-chips">
                 {allGenres.map((g) => {
                   const on = genres.includes(g);
@@ -141,29 +142,29 @@ function MatchStart() {
             </details>
           )}
           <label className="field-inline">
-            <span>Max runtime</span>
+            <span>{tr('web.match.maxRuntime')}</span>
             <select className="select" value={maxRuntime ?? ''} onChange={(e) => setMaxRuntime(e.target.value ? Number(e.target.value) : null)}>
-              <option value="">Any length</option>
-              {[90, 105, 120, 150].map((m) => <option key={m} value={m}>Under {formatDuration(m * 60000)}</option>)}
+              <option value="">{tr('roulette.anyLength')}</option>
+              {[90, 105, 120, 150].map((m) => <option key={m} value={m}>{tr('web.match.under')} {formatDuration(m * 60000)}</option>)}
             </select>
           </label>
           <label className="field-inline">
-            <span>It's a match when</span>
+            <span>{tr('web.match.itsAMatchWhen')}</span>
             <select className="select" value={rule} onChange={(e) => setRule(e.target.value as MatchRule)}>
-              <option value="all">Everyone says yes</option>
-              <option value="majority">Most people say yes</option>
+              <option value="all">{tr('web.match.everyoneSaysYes')}</option>
+              <option value="majority">{tr('web.match.mostPeopleSayYes')}</option>
             </select>
           </label>
-          <Switch checked={unwatched} onChange={setUnwatched} label="Only things nobody in the group has seen" />
-          <p className="muted small">The strictest profile in the group sets the age rating — kids profiles only ever see what they're allowed to.</p>
-          <button className="btn btn-primary btn-lg" onClick={start} disabled={busy} data-nav><Icon name="play" size={18} /> Start matching</button>
+          <Switch checked={unwatched} onChange={setUnwatched} label={tr('web.match.onlyThingsNobodyIn')} />
+          <p className="muted small">{tr('web.match.theStrictestProfileIn')}</p>
+          <button className="btn btn-primary btn-lg" onClick={start} disabled={busy} data-nav><Icon name="play" size={18} /> {tr('web.match.startMatching')}</button>
         </section>
         <section className="card-surface match-form">
-          <h2>Join a session</h2>
-          <p className="muted">Scan the QR code on the TV, or type the code.</p>
-          <input className="input match-code-input" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="CODE" aria-label="Session code" autoCapitalize="characters" autoComplete="off" inputMode="text"
+          <h2>{tr('web.match.joinASession')}</h2>
+          <p className="muted">{tr('web.match.scanTheQrCode')}</p>
+          <input className="input match-code-input" value={code} onChange={(e) => setCode(normalizeCode(e.target.value))} placeholder="CODE" aria-label={tr('web.match.sessionCode')} autoCapitalize="characters" autoComplete="off" inputMode="text"
             onKeyDown={(e) => e.key === 'Enter' && code.length === 6 && join()} />
-          <button className="btn btn-lg" onClick={join} disabled={busy || code.length !== 6}><Icon name="together" size={18} /> Join</button>
+          <button className="btn btn-lg" onClick={join} disabled={busy || code.length !== 6}><Icon name="together" size={18} /> {tr('player.join')}</button>
         </section>
       </div>
     </div>
@@ -228,7 +229,7 @@ function MatchSession({ id }: { id: string }) {
   useServerEvent((ev: ServerEvent) => {
     if (ev.type === 'match.state' && ev.session.id === id) setState(ev.session);
     else if (ev.type === 'match.found' && ev.sessionId === id) setFound(ev.match);
-    else if (ev.type === 'match.ended' && ev.sessionId === id) setEnded(ev.reason === 'host' ? 'The host ended the session.' : 'This session timed out.');
+    else if (ev.type === 'match.ended' && ev.sessionId === id) setEnded(ev.reason === 'host' ? tr('web.match.theHostEndedThe') : tr('web.match.thisSessionTimedOut'));
     // The TV that hosts the session starts a match when someone taps "Play on…".
     else if (ev.type === 'remote.command' && ev.action === 'playItem' && ev.itemId && hostDevice) navigate(playLink({ id: ev.itemId }, { fromStart: true }));
   });
@@ -259,7 +260,7 @@ function MatchSession({ id }: { id: string }) {
   const playOnHost = async (m: MatchResult) => {
     try {
       const r = await decideApi.playOnHost(id, m.itemId);
-      toast.success(`Starting on ${r.deviceName}`);
+      toast.success(tr('web.match.startingOnDevicename', { deviceName: r.deviceName }));
       setFound(null);
     } catch (e) {
       toast.error(e);
@@ -268,7 +269,7 @@ function MatchSession({ id }: { id: string }) {
 
   const leave = async () => {
     if (host) {
-      if (!(await confirm({ title: 'End this session?', message: 'Everyone will see the results and the session closes.', confirmLabel: 'End session', danger: true }))) return;
+      if (!(await confirm({ get title() { return tr('web.match.endThisSession'); }, get message() { return tr('web.match.everyoneWillSeeThe'); }, get confirmLabel() { return tr('web.match.endSession'); }, danger: true }))) return;
       await decideApi.end(id).catch(() => undefined);
     } else await decideApi.leave(id).catch(() => undefined);
     navigate('/match');
@@ -278,7 +279,7 @@ function MatchSession({ id }: { id: string }) {
     const results = lastMatches.current;
     return (
       <div className="page match-ended">
-        <EmptyState icon="together" title={ended ? 'Session over' : "Can't open this session"} message={ended ?? error} action={<Link to="/match" className="btn btn-primary">New session</Link>} />
+        <EmptyState icon="together" title={ended ? tr('web.match.sessionOver') : tr('web.match.cantOpenThisSession')} message={ended ?? error} action={<Link to="/match" className="btn btn-primary">{tr('web.match.newSession')}</Link>} />
         {results.length > 0 && <ResultsList results={results} onPlayHere={(m) => navigate(playLink({ id: m.itemId }, { fromStart: true }))} />}
       </div>
     );
@@ -292,28 +293,28 @@ function MatchSession({ id }: { id: string }) {
     <div className={`page match-session ${isTv() ? 'is-tv' : ''}`}>
       <aside className="match-lobby card-surface">
         <div className="match-code-block">
-          <small className="eyebrow">Join with code</small>
-          <div className="match-code" aria-label={`Code ${state.code.split('').join(' ')}`}>{state.code}</div>
-          <div className="match-qr"><QrCode value={link} size={isTv() ? 200 : 140} label="Scan to join" /></div>
+          <small className="eyebrow">{tr('web.match.joinWithCode')}</small>
+          <div className="match-code" aria-label={tr('web.match.codeCode', { code: state.code.split('').join(' ') })}>{state.code}</div>
+          <div className="match-qr"><QrCode value={link} size={isTv() ? 200 : 140} label={tr('web.match.scanToJoin')} /></div>
           <small className="muted match-link">{link.replace(/^https?:\/\//, '')}</small>
         </div>
-        <ul className="match-members" aria-label="Who's matching">
+        <ul className="match-members" aria-label={tr('web.match.whosMatching')}>
           {state.members.map((m) => (
             <li key={m.userId} className={`match-member ${m.online ? 'online' : 'offline'}`}>
               <Avatar name={m.displayName} url={m.avatarUrl} size={isTv() ? 48 : 36} />
-              <span className="match-member-name">{m.displayName}{m.isHost && <small className="muted"> · host</small>}</span>
-              <small className={`match-member-status ${m.done ? 'done' : ''}`}>{!m.online ? 'away' : m.done ? 'done' : `swiping… ${m.voted}/${state.deckSize}`}</small>
+              <span className="match-member-name">{m.displayName}{m.isHost && <small className="muted"> {tr('web.match.host')}</small>}</span>
+              <small className={`match-member-status ${m.done ? 'done' : ''}`}>{!m.online ? 'away' : m.done ? 'done' : tr('web.match.swiping', { voted: m.voted, deckSize: state.deckSize })}</small>
             </li>
           ))}
         </ul>
-        <p className="muted small">{state.members.length < 2 ? 'Waiting for someone to join…' : `${doneCount} of ${state.members.length} done · ${state.settings.rule === 'all' ? 'everyone must say yes' : 'majority wins'}`}</p>
-        <button className="btn btn-ghost btn-sm" onClick={leave}><Icon name={host ? 'x' : 'logout'} size={14} /> {host ? 'End session' : 'Leave'}</button>
+        <p className="muted small">{state.members.length < 2 ? tr('web.match.waitingForSomeoneTo') : tr('web.match.ofDone', { doneCount, members: state.members.length, value: state.settings.rule === 'all' ? tr('web.match.everyoneMustSayYes') : tr('web.match.majorityWins') })}</p>
+        <button className="btn btn-ghost btn-sm" onClick={leave}><Icon name={host ? 'x' : 'logout'} size={14} /> {host ? tr('web.match.endSession') : tr('web.match.leave')}</button>
       </aside>
 
       <main className="match-main">
         <div className="segmented match-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'swipe'} className={tab === 'swipe' ? 'active' : ''} onClick={() => setTab('swipe')}>Swipe</button>
-          <button role="tab" aria-selected={tab === 'results'} className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>Matches{state.matches.length ? ` · ${state.matches.length}` : ''}</button>
+          <button role="tab" aria-selected={tab === 'swipe'} className={tab === 'swipe' ? 'active' : ''} onClick={() => setTab('swipe')}>{tr('web.match.swipe')}</button>
+          <button role="tab" aria-selected={tab === 'results'} className={tab === 'results' ? 'active' : ''} onClick={() => setTab('results')}>{tr('web.match.matches')}{state.matches.length ? ` · ${state.matches.length}` : ''}</button>
         </div>
         {tab === 'swipe' ? (
           <SwipeDeck cards={cards} onVote={vote} done={state.myCursor >= state.deckSize && !cards.length} onMore={() => decideApi.extend(id).then(setState).catch(toast.error)} />
@@ -435,15 +436,15 @@ function SwipeDeck({ cards, onVote, done, onMore }: { cards: Item[]; onVote: (it
   if (!top) {
     return (
       <div className="match-deck-empty">
-        <EmptyState icon={done ? 'checkCircle' : 'together'} title={done ? "You're through the deck" : 'Loading cards…'} message={done ? 'Waiting for the others. Want more cards?' : undefined}
-          action={done ? <button className="btn btn-primary" onClick={onMore}><Icon name="plus" size={16} /> More cards</button> : undefined} />
+        <EmptyState icon={done ? 'checkCircle' : 'together'} title={done ? tr('web.match.youreThroughTheDeck') : tr('web.match.loadingCards')} message={done ? tr('web.match.waitingForTheOthers') : undefined}
+          action={done ? <button className="btn btn-primary" onClick={onMore}><Icon name="plus" size={16} /> {tr('web.match.moreCards')}</button> : undefined} />
       </div>
     );
   }
 
   return (
     <div className="match-deck-wrap">
-      <div className="match-deck" ref={deckRef} tabIndex={0} data-own-arrows="all" aria-label={`${top.title}. Right arrow: yes. Left arrow: no. Up arrow: super like.`}>
+      <div className="match-deck" ref={deckRef} tabIndex={0} data-own-arrows="all" aria-label={tr('web.match.deckAria', { title: top.title })}>
         {cards.slice(1, 3).reverse().map((c, i, arr) => (
           <div key={c.id} className="match-card under" style={{ transform: `scale(${1 - (arr.length - i) * 0.04}) translateY(${(arr.length - i) * 10}px)` }}>
             <Img src={c.posterUrl} width={420} alt="" />
@@ -451,9 +452,9 @@ function SwipeDeck({ cards, onVote, done, onMore }: { cards: Item[]; onVote: (it
         ))}
         <div key={top.id} ref={cardRef} className="match-card top" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <Img src={top.posterUrl} width={480} alt="" fallback={<span className="match-card-fallback">{top.title}</span>} />
-          <span className="match-stamp yes" style={{ opacity: hint.vote === 'yes' ? hint.strength : 0 }}>YES</span>
-          <span className="match-stamp no" style={{ opacity: hint.vote === 'no' ? hint.strength : 0 }}>NOPE</span>
-          <span className="match-stamp super" style={{ opacity: hint.vote === 'super' ? hint.strength : 0 }}>SUPER</span>
+          <span className="match-stamp yes" style={{ opacity: hint.vote === 'yes' ? hint.strength : 0 }}>{tr('web.match.yes3')}</span>
+          <span className="match-stamp no" style={{ opacity: hint.vote === 'no' ? hint.strength : 0 }}>{tr('web.match.nope')}</span>
+          <span className="match-stamp super" style={{ opacity: hint.vote === 'super' ? hint.strength : 0 }}>{tr('web.match.super')}</span>
           <div className="match-card-info">
             <strong>{top.title}</strong>
             <small>{[top.year, top.contentRating, top.durationMs ? formatDuration(top.durationMs) : top.type === 'show' ? `${top.childCount} seasons` : null, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</small>
@@ -462,9 +463,9 @@ function SwipeDeck({ cards, onVote, done, onMore }: { cards: Item[]; onVote: (it
         </div>
       </div>
       <div className="match-buttons">
-        <button className="match-btn no" onClick={() => fling('no')} aria-label="No" title="No (←)"><Icon name="x" size={30} /></button>
-        <button className="match-btn super" onClick={() => fling('super')} aria-label="Super like" title="Super like (↑)"><Icon name="starFill" size={26} /></button>
-        <button className="match-btn yes" onClick={() => fling('yes')} aria-label="Yes" title="Yes (→)"><Icon name="heartFill" size={28} /></button>
+        <button className="match-btn no" onClick={() => fling('no')} aria-label={tr('web.match.no')} title={tr('web.match.no2')}><Icon name="x" size={30} /></button>
+        <button className="match-btn super" onClick={() => fling('super')} aria-label={tr('web.match.superLike')} title={tr('web.match.superLike2')}><Icon name="starFill" size={26} /></button>
+        <button className="match-btn yes" onClick={() => fling('yes')} aria-label={tr('web.match.yes')} title={tr('web.match.yes2')}><Icon name="heartFill" size={28} /></button>
       </div>
     </div>
   );
@@ -474,7 +475,7 @@ function SwipeDeck({ cards, onVote, done, onMore }: { cards: Item[]; onVote: (it
 
 function ResultsList({ results, hostName, onPlayOnHost, onPlayHere }: { results: MatchResult[]; hostName?: string | null; onPlayOnHost?: (m: MatchResult) => void; onPlayHere: (m: MatchResult) => void }) {
   const max = useMemo(() => Math.max(1, ...results.map((r) => r.enthusiasm)), [results]);
-  if (!results.length) return <EmptyState icon="heart" title="No matches yet" message="Keep swiping — matches show up here, most loved first." />;
+  if (!results.length) return <EmptyState icon="heart" title={tr('web.match.noMatchesYet')} message={tr('web.match.keepSwipingMatchesShow')} />;
   return (
     <ol className="match-results">
       {results.map((m, i) => (
@@ -483,14 +484,14 @@ function ResultsList({ results, hostName, onPlayOnHost, onPlayHere }: { results:
           <Link to={`/item/${m.itemId}`} className="match-result-poster"><Img src={m.posterUrl} width={90} alt="" /></Link>
           <div className="match-result-body">
             <strong>{m.title}</strong> {m.year && <span className="muted">({m.year})</span>}
-            <div className="match-enthusiasm" aria-label={`${m.yes} yes, ${m.superLikes} super likes`}>
+            <div className="match-enthusiasm" aria-label={tr('web.match.yesYesSuperlikesSuper', { yes: m.yes, superLikes: m.superLikes })}>
               <span style={{ width: `${Math.max(8, (m.enthusiasm / max) * 100)}%` }} />
             </div>
-            <small className="muted">{m.superLikes ? `${m.superLikes} super like${m.superLikes > 1 ? 's' : ''} · ` : ''}{m.yes} yes{m.no ? ` · ${m.no} no` : ''}</small>
+            <small className="muted">{m.superLikes ? `${tr('web.match.superLike3', { count: m.superLikes })} ` : ''}{tr('web.match.yesN', { value: m.yes })}{m.no ? ` ${tr('web.match.no3', { no: m.no })}` : ''}</small>
           </div>
           <div className="match-result-actions">
             {hostName && onPlayOnHost && <button className="btn btn-primary btn-sm" onClick={() => onPlayOnHost(m)}><Icon name="cast" size={14} /> {hostName}</button>}
-            <button className="btn btn-sm" onClick={() => onPlayHere(m)}><Icon name="play" size={14} /> Play</button>
+            <button className="btn btn-sm" onClick={() => onPlayHere(m)}><Icon name="play" size={14} /> {tr('common.play')}</button>
           </div>
         </li>
       ))}
@@ -510,17 +511,17 @@ function MatchReveal({ match, hostName, onPlayOnHost, onPlayHere, onKeepSwiping 
       {match.backdropUrl && <div className="match-reveal-bg" style={{ backgroundImage: `url("${mediaUrl(match.backdropUrl, 1280)}")` }} />}
       <Confetti fireKey={match.itemId} />
       <div className="match-reveal-body">
-        <h2 id="match-reveal-title" className="match-reveal-title">It's a match!</h2>
+        <h2 id="match-reveal-title" className="match-reveal-title">{tr('web.match.itsAMatch')}</h2>
         <div className="match-reveal-poster"><Img src={match.posterUrl} width={300} alt="" /></div>
         <p className="match-reveal-name">{match.title}{match.year ? ` (${match.year})` : ''}</p>
         <div className="row-gap match-reveal-actions">
           {hostName ? (
-            <button className="btn btn-primary btn-lg" onClick={onPlayOnHost}><Icon name="cast" size={18} /> Play on {hostName}</button>
+            <button className="btn btn-primary btn-lg" onClick={onPlayOnHost}><Icon name="cast" size={18} /> {tr('web.match.playOnHostname', { hostName })}</button>
           ) : (
-            <button className="btn btn-primary btn-lg" onClick={onPlayHere}><Icon name="play" size={18} /> Play now</button>
+            <button className="btn btn-primary btn-lg" onClick={onPlayHere}><Icon name="play" size={18} /> {tr('player.playNow')}</button>
           )}
-          {hostName && <button className="btn btn-glass btn-lg" onClick={onPlayHere}><Icon name="play" size={18} /> Play here</button>}
-          <button className="btn btn-ghost btn-lg" onClick={onKeepSwiping}>Keep swiping</button>
+          {hostName && <button className="btn btn-glass btn-lg" onClick={onPlayHere}><Icon name="play" size={18} /> {tr('web.match.playHere')}</button>}
+          <button className="btn btn-ghost btn-lg" onClick={onKeepSwiping}>{tr('web.match.keepSwiping')}</button>
         </div>
       </div>
     </div>

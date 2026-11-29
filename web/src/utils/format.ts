@@ -1,4 +1,4 @@
-import { formatLocale, onLocaleChange } from '../i18n';
+import { formatLocale, onLocaleChange, t as tr } from '../i18n';
 
 export function formatDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return '';
@@ -66,12 +66,24 @@ export function formatDateTime(iso: string | null | undefined): string {
   return formatDate(iso, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Month names in the interface language, January first. */
+export function monthNames(month: 'long' | 'short' | 'narrow' = 'long'): string[] {
+  const f = new Intl.DateTimeFormat(formatLocale(), { month, timeZone: 'UTC' });
+  return Array.from({ length: 12 }, (_, i) => f.format(new Date(Date.UTC(2024, i, 1))));
+}
+
+/** Weekday names in the interface language, Sunday first (the order of Date#getDay). */
+export function weekdayNames(weekday: 'long' | 'short' | 'narrow' = 'long'): string[] {
+  const f = new Intl.DateTimeFormat(formatLocale(), { weekday, timeZone: 'UTC' });
+  return Array.from({ length: 7 }, (_, i) => f.format(new Date(Date.UTC(2024, 0, 7 + i))));
+}
+
+/** "5 minutes ago" / "in 2 days" in the interface language. */
 export function relativeTime(iso: string | null | undefined): string {
-  if (!iso) return 'never';
-  const diff = Date.now() - new Date(iso).getTime();
+  if (!iso) return tr('format.never');
+  const diff = new Date(iso).getTime() - Date.now();
   const abs = Math.abs(diff);
-  const fut = diff < 0;
-  const units: [number, string][] = [
+  const units: [number, Intl.RelativeTimeFormatUnit][] = [
     [86400000 * 365, 'year'],
     [86400000 * 30, 'month'],
     [86400000 * 7, 'week'],
@@ -79,14 +91,10 @@ export function relativeTime(iso: string | null | undefined): string {
     [3600000, 'hour'],
     [60000, 'minute'],
   ];
-  for (const [ms, name] of units) {
-    if (abs >= ms) {
-      const n = Math.floor(abs / ms);
-      const label = `${n} ${name}${n > 1 ? 's' : ''}`;
-      return fut ? `in ${label}` : `${label} ago`;
-    }
+  for (const [ms, unit] of units) {
+    if (abs >= ms) return new Intl.RelativeTimeFormat(formatLocale(), { numeric: 'auto' }).format(Math.trunc(diff / ms), unit);
   }
-  return fut ? 'soon' : 'just now';
+  return diff > 0 ? tr('format.soon') : tr('format.justNow');
 }
 
 export function formatBytes(n: number | null | undefined): string {
@@ -115,7 +123,7 @@ export function formatUptime(seconds: number): string {
 }
 
 export function languageName(code: string | null | undefined): string {
-  if (!code) return 'Unknown';
+  if (!code) return tr('admin.storage.unknown');
   try {
     const dn = new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' });
     return dn.of(code) ?? code;

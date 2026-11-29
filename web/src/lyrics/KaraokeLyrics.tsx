@@ -15,6 +15,7 @@ import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
 import { lyricStateAt, wordFills, type LrcLine } from './lrc';
 import { asLrcLines, useLyricsClock } from './useLyrics';
+import { t as tr } from '../i18n';
 
 /** Word spans of a line (the text the fills apply to). */
 function lineWords(line: LrcLine): string[] {
@@ -70,7 +71,7 @@ export function KaraokeLyrics({ lyrics, offsetMs, mode = 'list', onSeek, classNa
   }, [cur, mode]);
 
   if (lyrics === undefined) return <div className="lyrics-empty"><Spinner size={24} /></div>;
-  if (!lyrics || !lines.length) return <div className="lyrics-empty muted"><Icon name="lyrics" size={28} /><p>No lyrics for this track.</p></div>;
+  if (!lyrics || !lines.length) return <div className="lyrics-empty muted"><Icon name="lyrics" size={28} /><p>{tr('web.karaokeLyrics.noLyricsForThis')}</p></div>;
 
   if (mode === 'karaoke') {
     if (!synced) {

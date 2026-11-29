@@ -21,6 +21,7 @@ import { activeLiveCues } from './subtitles/live';
 import { rememberChannel } from '../livetv/recent';
 import '../styles/epg.css';
 import type { TextCue } from './subtitles/types';
+import { t as tr } from '../i18n';
 
 export default function LivePlayer() {
   const { channelId = '' } = useParams();
@@ -151,7 +152,7 @@ export default function LivePlayer() {
         contentType: castContentType(pi.mimeType, pi.isHls),
         live: !catchup,
         kind: 'generic',
-        title: catchup ? catchupTitle ?? pi.title : prog?.title ?? pi.title ?? ch?.name ?? 'Live TV',
+        title: catchup ? catchupTitle ?? pi.title : prog?.title ?? pi.title ?? ch?.name ?? tr('nav.liveTv'),
         subtitle: ch?.name ?? pi.subtitle,
         imageUrl: absoluteUrl(prog?.iconUrl ?? ch?.logoUrl ?? pi.posterUrl, base),
       });
@@ -470,7 +471,7 @@ export default function LivePlayer() {
     if (!nowProg) return;
     try {
       await api.dvr.record({ channelId, programId: nowProg.id });
-      toast.success(`Recording ${nowProg.title}`);
+      toast.success(tr('web.livePlayer.recordingTitle', { title: nowProg.title }));
       setSchedule((s) => s.map((p) => (p.id === nowProg.id ? { ...p, recordingId: 'pending' } : p)));
     } catch (e) {
       toast.error(e);
@@ -488,35 +489,35 @@ export default function LivePlayer() {
         <div className="cast-overlay">
           <div className="cast-overlay-body" role="status">
             <Icon name="cast" size={40} />
-            <small>Casting to</small>
-            <strong>{cast.deviceName ?? 'your Cast device'}</strong>
+            <small>{tr('player.castingTo')}</small>
+            <strong>{cast.deviceName ?? tr('web.livePlayer.yourCastDevice')}</strong>
             <span className="muted">{channel?.name ?? ''}</span>
-            <button className="btn btn-glass btn-sm" onClick={cast.disconnect}><Icon name="x" size={14} /> Stop casting</button>
+            <button className="btn btn-glass btn-sm" onClick={cast.disconnect}><Icon name="x" size={14} /> {tr('player.stopCasting')}</button>
           </div>
         </div>
       )}
       {error && (
         <div className="player-error">
           <Icon name="alert" size={40} />
-          <h2>Channel unavailable</h2>
+          <h2>{tr('web.livePlayer.channelUnavailable')}</h2>
           <p>{error}</p>
           <div className="row-gap">
-            <button className="btn btn-primary" onClick={() => play(false)}><Icon name="refresh" size={16} /> Retry</button>
-            <button className="btn" onClick={() => play(true)}>Retry as HLS</button>
-            <button className="btn btn-ghost" onClick={exit}>Exit</button>
+            <button className="btn btn-primary" onClick={() => play(false)}><Icon name="refresh" size={16} /> {tr('settings.retry')}</button>
+            <button className="btn" onClick={() => play(true)}>{tr('web.livePlayer.retryAsHls')}</button>
+            <button className="btn btn-ghost" onClick={exit}>{tr('player.exit')}</button>
           </div>
         </div>
       )}
 
       <div className="player-top">
-        <button className="btn-icon btn-icon-lg" onClick={exit} aria-label="Back"><Icon name="arrowLeft" size={26} /></button>
+        <button className="btn-icon btn-icon-lg" onClick={exit} aria-label={tr('player.back')}><Icon name="arrowLeft" size={26} /></button>
         <span className="live-ch-logo"><Img src={channel?.logoUrl} width={120} fallback={<Icon name="tv" />} /></span>
         <div className="player-titles">
-          <div className="player-title">{channel ? `${channel.number != null ? channel.number + ' · ' : ''}${channel.name}` : 'Live TV'}</div>
-          <div className="player-subtitle">{catchup ? `Catch-up · ${catchupTitle ?? formatTime(catchup)}` : nowProg?.title ?? ''}</div>
+          <div className="player-title">{channel ? `${channel.number != null ? channel.number + ' · ' : ''}${channel.name}` : tr('nav.liveTv')}</div>
+          <div className="player-subtitle">{catchup ? tr('web.livePlayer.catchUp2', { value: catchupTitle ?? formatTime(catchup) }) : nowProg?.title ?? ''}</div>
         </div>
-        {catchup ? <span className="badge badge-accent">CATCH-UP</span> : <span className="live-pill"><span className="live-dot" /> LIVE</span>}
-        {info && <span className={`badge player-method method-${info.method}`}>{info.isHls ? 'HLS' : 'MPEG-TS'}</span>}
+        {catchup ? <span className="badge badge-accent">{tr('web.livePlayer.catchUp')}</span> : <span className="live-pill"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}
+        {info && <span className={`badge player-method method-${info.method}`}>{info.isHls ? tr('web.livePlayer.hls') : tr('web.livePlayer.mpegTs')}</span>}
       </div>
 
       {zapCh && (
@@ -538,7 +539,7 @@ export default function LivePlayer() {
 
       {showList && (
         <aside className="live-list" onClick={(e) => e.stopPropagation()}>
-          <div className="queue-head"><h3>Channels</h3><button className="btn-icon" onClick={() => setShowList(false)} aria-label="Close the channel list"><Icon name="x" /></button></div>
+          <div className="queue-head"><h3>{tr('admin.overview.channels')}</h3><button className="btn-icon" onClick={() => setShowList(false)} aria-label={tr('web.livePlayer.closeTheChannelList')}><Icon name="x" /></button></div>
           <ul>
             {lineup.map((c) => (
               <li key={c.id}>
@@ -567,59 +568,59 @@ export default function LivePlayer() {
         ) : nowProg ? (
           <div className="live-now">
             <div className="live-now-text">
-              <span className="live-now-kicker"><span className="live-pill small"><span className="live-dot" /> LIVE</span> {Math.max(1, Math.round((new Date(nowProg.end).getTime() - now) / 60000))} min left</span>
+              <span className="live-now-kicker"><span className="live-pill small"><span className="live-dot" /> {tr('web.livePlayer.live')}</span> {Math.max(1, Math.round((new Date(nowProg.end).getTime() - now) / 60000))} {tr('web.peekCard.minLeft')}</span>
               <strong>{nowProg.title}</strong>
               {(nowProg.subtitle || nowProg.episodeNum) && <span className="live-now-sub">{[nowProg.episodeNum, nowProg.subtitle].filter(Boolean).join(' · ')}</span>}
             </div>
             <div className="live-now-bar">
               <span className="tabular">{formatTime(nowProg.start)}</span>
-              <ProgressBar value={programProgress(nowProg.start, nowProg.end, now)} label="Programme progress" />
+              <ProgressBar value={programProgress(nowProg.start, nowProg.end, now)} label={tr('web.livePlayer.programmeProgress')} />
               <span className="tabular">{formatTime(nowProg.end)}</span>
             </div>
             {nextProg && (
-              <button className="live-next" onClick={() => navigate(`/livetv/guide?program=${encodeURIComponent(nextProg.id)}`)} title="Open in the guide: record or remind">
-                <span className="live-next-label">Next · {formatTime(nextProg.start)}</span> <span className="live-next-title">{nextProg.title}</span>
+              <button className="live-next" onClick={() => navigate(`/livetv/guide?program=${encodeURIComponent(nextProg.id)}`)} title={tr('web.livePlayer.openInTheGuide')}>
+                <span className="live-next-label">{tr('web.livePlayer.next')} {formatTime(nextProg.start)}</span> <span className="live-next-title">{nextProg.title}</span>
               </button>
             )}
           </div>
         ) : null}
         <div className="player-controls">
           <div className="pc-left">
-            <button className="btn-icon btn-icon-lg" onClick={togglePlay} aria-label={paused ? 'Play' : 'Pause'}><Icon name={paused ? 'play' : 'pause'} size={30} /></button>
-            <button className="btn-icon" onClick={() => startZap(-1)} aria-label="Channel up" title="Channel up (↑)"><Icon name="chevronUp" size={24} /></button>
-            <button className="btn-icon" onClick={() => startZap(1)} aria-label="Channel down" title="Channel down (↓)"><Icon name="chevronDown" size={24} /></button>
+            <button className="btn-icon btn-icon-lg" onClick={togglePlay} aria-label={paused ? tr('common.play') : tr('player.pause')}><Icon name={paused ? 'play' : 'pause'} size={30} /></button>
+            <button className="btn-icon" onClick={() => startZap(-1)} aria-label={tr('web.livePlayer.channelUp')} title={tr('web.livePlayer.channelUp2')}><Icon name="chevronUp" size={24} /></button>
+            <button className="btn-icon" onClick={() => startZap(1)} aria-label={tr('web.livePlayer.channelDown')} title={tr('web.livePlayer.channelDown2')}><Icon name="chevronDown" size={24} /></button>
             <VolumeControl volume={volume} muted={muted} onVolume={setVolume} onMute={setMuted} />
           </div>
           <div className="pc-right">
             {!catchup && channel?.hasArchive && nowProg && (
-              <button className="btn btn-glass btn-sm" onClick={() => navigate(catchupLink(channelId, nowProg))}><Icon name="rewind10" size={16} /> Start over</button>
+              <button className="btn btn-glass btn-sm" onClick={() => navigate(catchupLink(channelId, nowProg))}><Icon name="rewind10" size={16} /> {tr('web.livePlayer.startOver')}</button>
             )}
-            {catchup && <button className="btn btn-glass btn-sm" onClick={() => navigate(`/watch/live/${channelId}`, { replace: true })}><span className="live-dot" /> Go live</button>}
+            {catchup && <button className="btn btn-glass btn-sm" onClick={() => navigate(`/watch/live/${channelId}`, { replace: true })}><span className="live-dot" /> {tr('web.livePlayer.goLive')}</button>}
             {canDvr && nowProg && !catchup && (
               <button className="btn btn-glass btn-sm" onClick={recordNow} disabled={!!nowProg.recordingId}>
-                <Icon name="record" size={12} className="text-danger" /> {nowProg.recordingId ? 'Recording' : 'Record'}
+                <Icon name="record" size={12} className="text-danger" /> {nowProg.recordingId ? tr('web.livePlayer.recording') : tr('web.livePlayer.record')}
               </button>
             )}
             {ccCount > 0 && (
-              <button className={`btn-icon ${ccOn ? 'active' : ''}`} onClick={() => setCcOn((x) => !x)} aria-label={ccOn ? 'Turn captions off' : 'Turn captions on'} aria-pressed={ccOn} title="Captions (C)"><Icon name="subtitles" size={22} /></button>
+              <button className={`btn-icon ${ccOn ? 'active' : ''}`} onClick={() => setCcOn((x) => !x)} aria-label={ccOn ? tr('web.livePlayer.turnCaptionsOff') : tr('web.livePlayer.turnCaptionsOn')} aria-pressed={ccOn} title={tr('web.livePlayer.captionsC')}><Icon name="subtitles" size={22} /></button>
             )}
-            <button className={`btn-icon ${showList ? 'active' : ''}`} onClick={() => setShowList((s) => !s)} aria-label="Channel list" aria-expanded={showList} title="Channels (L)"><Icon name="list" size={22} /></button>
-            <button className="btn-icon" onClick={() => navigate('/livetv/guide')} aria-label="Guide" title="Guide"><Icon name="guide" size={22} /></button>
-            {!catchup && <button className="btn-icon" onClick={() => navigate(`/watch/multiview?ch=${encodeURIComponent(channelId)}`)} aria-label="Multiview" title="Multiview"><Icon name="grid" size={22} /></button>}
+            <button className={`btn-icon ${showList ? 'active' : ''}`} onClick={() => setShowList((s) => !s)} aria-label={tr('web.sourceForm.channelList')} aria-expanded={showList} title={tr('web.livePlayer.channelsL')}><Icon name="list" size={22} /></button>
+            <button className="btn-icon" onClick={() => navigate('/livetv/guide')} aria-label={tr('nav.guide')} title={tr('nav.guide')}><Icon name="guide" size={22} /></button>
+            {!catchup && <button className="btn-icon" onClick={() => navigate(`/watch/multiview?ch=${encodeURIComponent(channelId)}`)} aria-label={tr('web.livePlayer.multiview')} title={tr('web.livePlayer.multiview')}><Icon name="grid" size={22} /></button>}
             {(cast.available || cast.connected) && (
               <button
                 className={`btn-icon ${cast.connected ? 'active' : ''}`}
                 onClick={cast.toggle}
-                aria-label={cast.connected ? `Stop casting to ${cast.deviceName ?? 'device'}` : 'Cast to a device'}
-                title={cast.connected ? `Casting to ${cast.deviceName ?? 'device'}` : 'Cast'}
+                aria-label={cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? 'device' }) : tr('web.livePlayer.castToADevice')}
+                title={cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? 'device' }) : tr('web.livePlayer.cast')}
               >
                 <Icon name="cast" size={22} />
               </button>
             )}
             {!casting && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled && (
-              <button className="btn-icon" onClick={() => void videoRef.current?.requestPictureInPicture().catch(() => {})} aria-label="Picture in picture" title="Picture in picture"><Icon name="pip" size={22} /></button>
+              <button className="btn-icon" onClick={() => void videoRef.current?.requestPictureInPicture().catch(() => {})} aria-label={tr('player.pip')} title={tr('player.pip')}><Icon name="pip" size={22} /></button>
             )}
-            <button className="btn-icon" onClick={toggleFs} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"} title="Fullscreen (F)"><Icon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={22} /></button>
+            <button className="btn-icon" onClick={toggleFs} aria-label={fullscreen ? tr('web.livePlayer.exitFullscreen') : tr('player.fullscreen')} title={tr('web.livePlayer.fullscreenF')}><Icon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={22} /></button>
           </div>
         </div>
       </div>

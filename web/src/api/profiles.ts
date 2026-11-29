@@ -1,5 +1,6 @@
 import type { AccountProfile, AuthResponse, BuiltinAvatar, CreateProfileRequest, Profile, ProfileSettings, SwitchProfileRequest, UpdateProfileRequest } from '@mediamax/shared';
 import { http, request, upload } from './client';
+import { t as tr } from '../i18n';
 
 const enc = encodeURIComponent;
 
@@ -24,14 +25,14 @@ export const profilesApi = {
 
 /** Content-rating choices offered for profile limits (US film + TV, UK). */
 export const RATING_CHOICES: { value: string; label: string }[] = [
-  { value: 'TV-Y', label: 'TV-Y · all children' },
-  { value: 'TV-Y7', label: 'TV-Y7 · 7+' },
-  { value: 'G', label: 'G · general audiences' },
-  { value: 'PG', label: 'PG · parental guidance' },
+  { value: 'TV-Y', get label() { return tr('web.profiles.tvYAllChildren'); } },
+  { value: 'TV-Y7', get label() { return tr('web.profiles.tvY77'); } },
+  { value: 'G', get label() { return tr('web.profiles.gGeneralAudiences'); } },
+  { value: 'PG', get label() { return tr('web.profiles.pgParentalGuidance'); } },
   { value: '12A', label: '12A / 12' },
-  { value: 'PG-13', label: 'PG-13 · 13+' },
-  { value: 'TV-14', label: 'TV-14 · 14+' },
+  { value: 'PG-13', get label() { return tr('web.profiles.pg1313'); } },
+  { value: 'TV-14', get label() { return tr('web.profiles.tv1414'); } },
   { value: '15', label: '15' },
   { value: 'R', label: 'R · 17+' },
-  { value: 'TV-MA', label: 'TV-MA · mature' },
+  { value: 'TV-MA', get label() { return tr('web.profiles.tvMaMature'); } },
 ];

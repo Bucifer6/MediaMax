@@ -77,7 +77,7 @@ export function AudioSettingsCard() {
       {caps && (
         <dl className="kv">
           <dt>{tr('settings.audio.speakers')}</dt><dd>{caps.maxAudioChannels >= 8 ? '7.1' : caps.maxAudioChannels >= 6 ? '5.1' : tr('settings.audio.stereo')} ({tr('settings.audio.channelsReported', { count: caps.maxAudioChannels })})</dd>
-          <dt>{tr('settings.audio.surroundFormats')}</dt><dd>{[caps.audioCodecs.includes('eac3') && 'Dolby Digital Plus', caps.audioCodecs.includes('ac3') && 'Dolby Digital', caps.atmos && 'Dolby Atmos'].filter(Boolean).join(', ') || 'None — surround tracks are converted to AAC by the server'}</dd>
+          <dt>{tr('settings.audio.surroundFormats')}</dt><dd>{[caps.audioCodecs.includes('eac3') && 'Dolby Digital Plus', caps.audioCodecs.includes('ac3') && 'Dolby Digital', caps.atmos && 'Dolby Atmos'].filter(Boolean).join(', ') || tr('web.audioSettings.noneSurroundTracksAre')}</dd>
           <dt>{tr('settings.audio.effects')}</dt><dd>{caps.webAudioFx ? tr('settings.audio.appliedInThisBrowser') : tr('settings.audio.appliedByTheServer')}</dd>
         </dl>
       )}

@@ -38,7 +38,7 @@ export function DownloadRulesSettings() {
                 <div>
                   <Link to={`/item/${r.showId}`}><strong>{r.showTitle}</strong></Link>
                   {r.chargingOnly && <> <Badge>{tr('settings.downloadRules.chargingOnly')}</Badge></>}
-                  <div className="muted">{ruleSummary(r)}{r.lastSyncAt ? ` · checked ${relativeTime(r.lastSyncAt)}` : ' · not checked yet'}</div>
+                  <div className="muted">{ruleSummary(r)}{r.lastSyncAt ? ` ${tr('web.downloadRules.checked', { value: relativeTime(r.lastSyncAt) })}` : ` ${tr('web.downloadRules.notCheckedYet')}`}</div>
                 </div>
                 <button className="btn btn-ghost btn-sm" onClick={() => remove(r)}>{tr('item.remove')}</button>
               </li>

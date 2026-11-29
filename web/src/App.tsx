@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, type ReactNode } from 'react';
 import type React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './state/app';
-import { syncLocale } from './i18n';
+import { syncLocale, t as tr } from './i18n';
 import { ToastProvider } from './state/toast';
 import { ServerMessages } from './components/ServerMessages';
 import { ConfirmProvider, PageLoader } from './components/ui';
@@ -99,9 +99,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
         <div className="fullscreen-center">
           <div className="empty-state">
             <div className="empty-icon"><Icon name="alert" size={34} /></div>
-            <h3>Something broke</h3>
+            <h3>{tr('web.app.somethingBroke')}</h3>
             <p className="muted">{this.state.error.message}</p>
-            <button className="btn btn-primary" onClick={() => location.reload()}>Reload</button>
+            <button className="btn btn-primary" onClick={() => location.reload()}>{tr('admin.activity.reload')}</button>
           </div>
         </div>
       );
@@ -127,10 +127,10 @@ function Offline() {
       <div className="empty-state">
         <BrandLogo height={40} />
         <div className="empty-icon" style={{ marginTop: 24 }}><Icon name="server" size={34} /></div>
-        <h3>Can't reach the server</h3>
-        <p className="muted">{branding.serverName || PRODUCT_NAME} isn't responding right now. Check that the server is running and you're on the right network.</p>
+        <h3>{tr('web.app.cantReachTheServer')}</h3>
+        <p className="muted">{branding.serverName || PRODUCT_NAME} {tr('web.app.isntRespondingRightNow')}</p>
         <button className="btn btn-primary" onClick={retryBoot}>
-          <Icon name="refresh" size={16} /> Retry
+          <Icon name="refresh" size={16} /> {tr('settings.retry')}
         </button>
       </div>
     </div>

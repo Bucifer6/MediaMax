@@ -1,4 +1,5 @@
 import type { DownloadRule, Platform } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 export interface DeviceRules {
   deviceId: string;
@@ -21,9 +22,9 @@ export function groupRulesByDevice(rules: DownloadRule[]): DeviceRules[] {
 }
 
 export function deleteAfterText(h: number | null): string {
-  if (h == null) return 'keeps watched episodes';
-  if (h === 0) return 'deletes watched episodes right away';
-  return h < 48 ? `deletes watched episodes after ${h} h` : `deletes watched episodes after ${Math.round(h / 24)} days`;
+  if (h == null) return tr('web.downloadRules.keepsWatchedEpisodes');
+  if (h === 0) return tr('web.downloadRules.deletesWatchedEpisodesRight');
+  return h < 48 ? tr('web.downloadRules.deletesWatchedEpisodesAfter', { value: h }) : tr('web.downloadRules.deletesWatchedEpisodesAfter2', { value: Math.round(h / 24) });
 }
 
 /** "Next 3 unwatched · Wi-Fi only · 720p · deletes watched episodes after 24 h". */

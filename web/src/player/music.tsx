@@ -20,6 +20,7 @@ import { askState, createHostVoice, GAP_FADE_MS, RadioHost, talkWindowMs, type H
 import { appendTracks, sessionHistory, switchAck, switchQueue, yourDjReducer, type YourDjAction, type YourDjState } from './yourDj';
 import { djRulesPrefs, radioHostPrefs, yourDjCommentary, type DjBreak, type DjSession } from './djTypes';
 import { PlayRulesHost } from '../components/PlayRules';
+import { t as tx } from '../i18n';
 
 type Repeat = 'off' | 'all' | 'one';
 
@@ -629,7 +630,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
           return;
         }
         const ok = await loadDeck(d, current, index, startMs, (msg) => {
-          toast.error(`Can't play "${current.title}": ${msg}`);
+          toast.error(tx('web.music.cantPlayTitleMsg', { title: current.title, msg }));
           setPlaying(false);
         });
         if (!ok || cancelled) return;
@@ -643,7 +644,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setMediaSession(current, d.info);
       } catch (e) {
         if (!cancelled) {
-          toast.error(`Playback failed: ${errorMessage(e)}`);
+          toast.error(tx('web.music.playbackFailedValue', { value: errorMessage(e) }));
           setPlaying(false);
         }
       } finally {
@@ -1353,7 +1354,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     releaseDeck(out.standby);
     setLoading(true);
     castTrackRef.current(cur, pos)
-      .catch((e) => toast.error(`Cast failed: ${errorMessage(e)}`))
+      .catch((e) => toast.error(tx('web.music.castFailedValue', { value: errorMessage(e) })))
       .finally(() => setLoading(false));
   }, [out, cancelHandover, stopSession, releaseDeck, toast]);
 
@@ -1516,7 +1517,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         sleepFactorRef.current = 1;
         applyMaster();
       }, 300);
-      toast.show('Sleep timer: playback paused');
+      toast.show(tx('web.music.sleepTimerPlaybackPaused'));
     };
     const iv = window.setInterval(() => {
       const st = stateRef.current;
@@ -1550,7 +1551,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const radioReq = useRef<DjMixRequest>({});
   const startRadio = useCallback(async (seedId: string, title: string) => {
     out?.prime(wantGraph());
-    const label = `Radio based on ${title}`;
+    const label = tx('web.miniPlayer.radioBasedOnTitle', { title });
     try {
       radioReq.current = { harmonic: true, curve: 'steady' };
       const presetId = stateRef.current.activePresetId ?? undefined;
@@ -1559,7 +1560,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       if (mix.request) radioReq.current = { ...mix.request, harmonic: true, curve: 'steady', presetId };
       const tracks = mix.tracks.map((t) => t.item).filter(isAudio);
       if (!tracks.length) {
-        toast.show('Not enough music to build a radio from this yet');
+        toast.show(tx('web.music.notEnoughMusicTo'));
         return;
       }
       const st = stateRef.current;
@@ -1626,7 +1627,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         start = 0;
       } else tracks = (src.items ?? []).filter(isAudio);
       if (!tracks.length) {
-        toast.show('Nothing to mix here yet');
+        toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
       setRadio(null);
@@ -1717,7 +1718,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       const session = await api.dj.session(presetId ? { presetId } : {});
       const tracks = session.items.filter(isAudio);
       if (!tracks.length) {
-        toast.show(session.note || 'Your DJ needs a few more songs in your library to build a set.');
+        toast.show(session.note || tx('web.music.yourDjNeedsA'));
         return;
       }
       seedAnalyses(session.analyses);
@@ -1726,7 +1727,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setShuffleState(false);
       setRepeat('off');
       mixSourceRef.current = null;
-      setMixSession({ label: 'Your DJ' });
+      setMixSession({ get label() { return tx('home.yourDj'); } });
       setEndless(true);
       dispatchDj({ type: 'start', session: { ...session, items: tracks } });
       introduce({ ...session, items: tracks }, false);
@@ -1736,7 +1737,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => setIndex(0), 0);
     } catch (e) {
       console.debug('[your dj] start failed', e);
-      toast.show("Your DJ isn't available right now. Try again in a moment.");
+      toast.show(tx('web.music.yourDjIsntAvailable'));
     } finally {
       setYourDjStarting(false);
     }
@@ -1795,7 +1796,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       console.debug('[your dj] request failed', e);
       // Never an error: a gentle line, and the set carries on.
-      dispatchDj({ type: 'request', result: { ok: false, message: "I couldn't line that up just now, so I'll keep this going." } });
+      dispatchDj({ type: 'request', result: { ok: false, message: tx('web.music.iCouldntLineThat') } });
     }
   }, [out, dispatchDj, turnTo]);
 
@@ -1834,7 +1835,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         if (yourDjRef.current?.sessionId !== dj.sessionId) return;
         const tracks = session.items.filter(isAudio);
         if (!tracks.length) {
-          dispatchDj({ type: 'request', result: { ok: false, message: session.note || 'Nothing in your library fits those rules yet, so I kept the current songs.' } });
+          dispatchDj({ type: 'request', result: { ok: false, message: session.note || tx('web.music.nothingInYourLibrary') } });
           return;
         }
         seedAnalyses(session.analyses);
@@ -2070,7 +2071,7 @@ export function usePlayItem() {
         if (item.type === 'show' || item.type === 'season') {
           const ep = await findNextEpisode(item);
           if (ep) navigate(playLink(ep));
-          else toast.show('No episodes to play');
+          else toast.show(tx('web.music.noEpisodesToPlay'));
           return;
         }
         if (item.type === 'podcastepisode') {
@@ -2080,13 +2081,13 @@ export function usePlayItem() {
         if (item.type === 'podcast') {
           const ep = await api.items.next(item.id).catch(() => null);
           if (ep) music.playQueue([ep]);
-          else toast.show('No episodes to play');
+          else toast.show(tx('web.music.noEpisodesToPlay'));
           return;
         }
         if (item.type === 'audiobook') {
           const parts = (await api.items.children(item.id, { sort: 'index', limit: 1000 })).items.filter(isAudio);
           if (!parts.length) {
-            toast.show('Nothing to play');
+            toast.show(tx('web.music.nothingToPlay'));
             return;
           }
           const resumeAt = opts.fromStart ? null : await api.items.next(item.id).catch(() => null);
@@ -2112,7 +2113,7 @@ export function usePlayItem() {
             }
           }
           if (!tracks.length) {
-            toast.show('Nothing to play');
+            toast.show(tx('web.music.nothingToPlay'));
             return;
           }
           if (opts.shuffle) tracks = shuffled(tracks);
@@ -2157,7 +2158,7 @@ export function usePlayAsMix() {
       if (opts.shuffle && (item.type === 'album' || item.type === 'playlist')) return music.playAsMix({ label, source: { type: item.type, id: item.id } });
       const tracks = await tracksFor(item);
       if (!tracks.length) {
-        toast.show('Nothing to mix here yet');
+        toast.show(tx('web.music.nothingToMixHere'));
         return;
       }
       return music.playAsMix({ label, items: tracks });

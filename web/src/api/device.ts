@@ -1,4 +1,5 @@
 import type { DeviceInfo, Platform } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 const DEVICE_KEY = 'mm.deviceId';
 export const APP_VERSION = '0.1.0';
@@ -26,12 +27,12 @@ export function getDeviceId(): string {
 
 function browserName(): string {
   const ua = navigator.userAgent;
-  if (/Edg\//.test(ua)) return 'Edge';
-  if (/OPR\//.test(ua)) return 'Opera';
-  if (/Firefox\//.test(ua)) return 'Firefox';
-  if (/Chrome\//.test(ua)) return 'Chrome';
-  if (/Safari\//.test(ua)) return 'Safari';
-  return 'Browser';
+  if (/Edg\//.test(ua)) return tr('web.device.edge');
+  if (/OPR\//.test(ua)) return tr('web.device.opera');
+  if (/Firefox\//.test(ua)) return tr('web.device.firefox');
+  if (/Chrome\//.test(ua)) return tr('web.device.chrome');
+  if (/Safari\//.test(ua)) return tr('web.device.safari');
+  return tr('web.device.browser');
 }
 
 function osName(): string {

@@ -9,13 +9,14 @@ import { LightField } from '../components/LightField';
 import { Field, Spinner } from '../components/ui';
 import { LibraryForm } from '../components/LibraryForm';
 import { SourceForm } from '../components/SourceForm';
+import { t as tr } from '../i18n';
 
 const STEPS: { label: string; icon: IconName }[] = [
-  { label: 'Welcome', icon: 'sparkles' },
-  { label: 'Admin account', icon: 'user' },
-  { label: 'Library', icon: 'film' },
-  { label: 'Live TV', icon: 'tv' },
-  { label: 'Done', icon: 'check' },
+  { get label() { return tr('web.setupWizard.welcome'); }, icon: 'sparkles' },
+  { get label() { return tr('web.setupWizard.adminAccount'); }, icon: 'user' },
+  { get label() { return tr('roulette.library'); }, icon: 'film' },
+  { get label() { return tr('nav.liveTv'); }, icon: 'tv' },
+  { get label() { return tr('common.done'); }, icon: 'check' },
 ];
 
 export function SetupWizard() {
@@ -32,8 +33,8 @@ export function SetupWizard() {
 
   const createAdmin = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) return setError('Use at least 8 characters for the password.');
-    if (password !== confirm) return setError('Passwords don’t match.');
+    if (password.length < 8) return setError(tr('web.setupWizard.useAtLeast8'));
+    if (password !== confirm) return setError(tr('web.setupWizard.passwordsDontMatch'));
     setBusy(true);
     setError(null);
     try {
@@ -59,7 +60,7 @@ export function SetupWizard() {
       <LightField />
       <div className="setup-brand"><BrandLogo height={40} /></div>
       <div className="setup-card">
-        <ol className="setup-steps" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+        <ol className="setup-steps" aria-label={tr('web.setupWizard.stepValueOfLength', { value: step + 1, length: STEPS.length })}>
           {STEPS.map((s, i) => (
             <li key={s.label} className={i === step ? 'active' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
               <span className="step-dot">{i < step ? <Icon name="check" size={14} /> : <Icon name={s.icon} size={14} />}</span>
@@ -70,14 +71,14 @@ export function SetupWizard() {
 
         {step === 0 && (
           <div className="setup-body fade-in">
-            <h1>Welcome to Vibe</h1>
-            <p className="muted">Movies, shows, music, photos, live TV, IPTV and DVR — all on your own server, styled your way. Let's get you set up in under a minute.</p>
-            <Field label="Server name" hint="Shown on every device and the login screen. You can change it any time in Branding.">
+            <h1>{tr('web.setupWizard.welcomeToVibe')}</h1>
+            <p className="muted">{tr('web.setupWizard.moviesShowsMusicPhotos')}</p>
+            <Field label={tr('admin.branding.serverName')} hint={tr('web.setupWizard.shownOnEveryDevice')}>
               <input className="input input-lg" value={serverName} onChange={(e) => setServerName(e.target.value)} autoFocus />
             </Field>
             <div className="form-actions">
               <button className="btn btn-primary btn-lg" onClick={() => setStep(1)} disabled={!serverName.trim()}>
-                Get started <Icon name="chevronRight" size={18} />
+                {tr('web.setupWizard.getStarted')} <Icon name="chevronRight" size={18} />
               </button>
             </div>
           </div>
@@ -85,31 +86,31 @@ export function SetupWizard() {
 
         {step === 1 && (
           <form className="setup-body fade-in" onSubmit={createAdmin}>
-            <h1>Create your admin account</h1>
-            <p className="muted">This account manages the server, users and branding.</p>
-            <Field label="Username">
+            <h1>{tr('web.setupWizard.createYourAdminAccount')}</h1>
+            <p className="muted">{tr('web.setupWizard.thisAccountManagesThe')}</p>
+            <Field label={tr('settings.security.username')}>
               <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
             </Field>
             <div className="form-row">
-              <Field label="Password">
+              <Field label={tr('settings.password')}>
                 <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
               </Field>
-              <Field label="Confirm password">
+              <Field label={tr('web.setupWizard.confirmPassword')}>
                 <input className="input" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
               </Field>
             </div>
             {error && <p className="form-error">{error}</p>}
             <div className="form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => setStep(0)}>Back</button>
-              <button className="btn btn-primary btn-lg" disabled={busy}>{busy ? <Spinner size={18} /> : 'Create account'}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => setStep(0)}>{tr('player.back')}</button>
+              <button className="btn btn-primary btn-lg" disabled={busy}>{busy ? <Spinner size={18} /> : tr('web.invite.createAccount')}</button>
             </div>
           </form>
         )}
 
         {step === 2 && (
           <div className="setup-body fade-in">
-            <h1>Add your first library</h1>
-            <p className="muted">Point Vibe at a folder of movies, shows, music or photos. You can add more later.</p>
+            <h1>{tr('web.setupWizard.addYourFirstLibrary')}</h1>
+            <p className="muted">{tr('web.setupWizard.pointVibeAtA')}</p>
             {added.length > 0 && (
               <div className="added-list">
                 {added.map((a) => (
@@ -117,20 +118,20 @@ export function SetupWizard() {
                 ))}
               </div>
             )}
-            <LibraryForm key={added.length} onSaved={(l) => setAdded((a) => [...a, l.name])} submitLabel={added.length ? 'Add another' : 'Add library'} />
+            <LibraryForm key={added.length} onSaved={(l) => setAdded((a) => [...a, l.name])} submitLabel={added.length ? tr('web.setupWizard.addAnother') : tr('home.addLibrary')} />
             <div className="form-actions setup-skip">
-              <button className="btn btn-ghost" onClick={() => setStep(3)}>{added.length ? 'Continue' : 'Skip for now'} <Icon name="chevronRight" size={16} /></button>
+              <button className="btn btn-ghost" onClick={() => setStep(3)}>{added.length ? tr('item.continue') : tr('web.setupWizard.skipForNow')} <Icon name="chevronRight" size={16} /></button>
             </div>
           </div>
         )}
 
         {step === 3 && (
           <div className="setup-body fade-in">
-            <h1>Live TV & IPTV</h1>
-            <p className="muted">Connect an Xtream Codes account, an M3U playlist or an HDHomeRun tuner to get live channels, a full TV guide, catch-up and DVR.</p>
+            <h1>{tr('web.setupWizard.liveTvIptv')}</h1>
+            <p className="muted">{tr('web.setupWizard.connectAnXtreamCodes')}</p>
             <SourceForm compact onSaved={() => setStep(4)} />
             <div className="form-actions setup-skip">
-              <button className="btn btn-ghost" onClick={() => setStep(4)}>Skip for now <Icon name="chevronRight" size={16} /></button>
+              <button className="btn btn-ghost" onClick={() => setStep(4)}>{tr('web.setupWizard.skipForNow')} <Icon name="chevronRight" size={16} /></button>
             </div>
           </div>
         )}
@@ -138,11 +139,11 @@ export function SetupWizard() {
         {step === 4 && (
           <div className="setup-body fade-in center">
             <div className="link-done-icon"><Icon name="checkCircle" size={64} /></div>
-            <h1>You're all set</h1>
-            <p className="muted">Libraries are scanning in the background. Head to <strong>Admin → Branding</strong> to make {serverName} truly yours — logos, colours, fonts, home rows and more.</p>
+            <h1>{tr('web.setupWizard.youreAllSet')}</h1>
+            <p className="muted">{tr('web.setupWizard.librariesAreScanningIn')} <strong>{tr('web.setupWizard.adminBranding')}</strong> {tr('web.setupWizard.toMakeServernameTruly', { serverName })}</p>
             <div className="form-actions" style={{ justifyContent: 'center' }}>
               <button className="btn btn-primary btn-lg" onClick={finish}>
-                Enter {serverName} <Icon name="chevronRight" size={18} />
+                {tr('web.setupWizard.enter')} {serverName} <Icon name="chevronRight" size={18} />
               </button>
             </div>
           </div>

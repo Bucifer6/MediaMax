@@ -18,6 +18,7 @@ import { Icon } from '../components/Icon';
 import { Img } from '../components/ui';
 import { OptionList, Popover } from './controls';
 import { fadeFactor, marathonPlayLink, setStillWatchingPrefs, sleepMsLeft, stillWatchingDue, stillWatchingPrefs, type SleepChoice } from '../utils/decide';
+import { t as tr } from '../i18n';
 import '../styles/decide.css';
 
 const SLEEP_KEY = 'mm.sleepTimer';
@@ -129,7 +130,7 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
       if (baseVolume.current == null) baseVolume.current = v.volume;
       v.volume = Math.max(0, baseVolume.current * f);
     }
-    if (left <= 0) stop('Sleep timer — good night.');
+    if (left <= 0) stop(tr('web.marathon.sleepGoodNight'));
   });
   useEffect(() => {
     if (!sleep || sleep.choice.kind !== 'minutes' || stopped) return;
@@ -151,10 +152,10 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
   useEffect(() => {
     if (!ended || !item || handledEnd.current === item.id || stopped) return;
     handledEnd.current = item.id;
-    if (sleep?.choice.kind === 'end') return stop('Sleep timer — good night.');
+    if (sleep?.choice.kind === 'end') return stop(tr('web.marathon.sleepGoodNight'));
     if (sleep?.choice.kind === 'items') {
       const left = (sleep.itemsLeft ?? sleep.choice.count) - 1;
-      if (left <= 0) return stop('Sleep timer — good night.');
+      if (left <= 0) return stop(tr('web.marathon.sleepGoodNight'));
       setSleep({ ...sleep, itemsLeft: left });
     }
     if (!marathonId) return;
@@ -162,12 +163,12 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
     saveLocal();
     decideApi.marathonNext(marathonId, { finishedItemId: item.id, itemsSinceInput: local.current.itemsSinceInput, msSinceInput: Date.now() - local.current.lastInputAt })
       .then((r) => {
-        if (!r.item) return stop('That’s everything that matches — marathon complete.');
+        if (!r.item) return stop(tr('web.marathon.complete'));
         setNext(r.item);
         if (r.stillWatchingCheck && sw.current.enabled) setAsking({ reason: 'boundary', left: ANSWER_S });
         else setCountdown(COUNTDOWN_S);
       })
-      .catch(() => stop('Marathon ended.'));
+      .catch(() => stop(tr('web.marathon.ended')));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ended, item?.id]);
 
@@ -186,7 +187,7 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
 
   useEffect(() => {
     if (!asking) return;
-    if (asking.left <= 0) return stop('Paused — nobody was watching. Your place is saved.');
+    if (asking.left <= 0) return stop(tr('web.marathon.nobodyWatching'));
     const t = window.setTimeout(() => setAsking((a) => (a ? { ...a, left: a.left - 1 } : a)), 1000);
     return () => window.clearTimeout(t);
   }, [asking, stop]);
@@ -203,13 +204,13 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
   const sleepLeft = sleep?.choice.kind === 'minutes' ? sleepMsLeft(sleep.choice, sleep.startedAt, Date.now(), null) : null;
   const sleepButton = (
     <div className="pc-menu sleep-menu">
-      <button className={`btn-icon ${sleep ? 'active' : ''}`} onClick={() => setMenuOpen((o) => !o)} aria-label="Sleep timer" title="Sleep timer">
+      <button className={`btn-icon ${sleep ? 'active' : ''}`} onClick={() => setMenuOpen((o) => !o)} aria-label={tr('web.marathon.sleepTimer')} title={tr('web.marathon.sleepTimer')}>
         <Icon name="clock" size={22} />
         {sleepLeft != null && <span className="sleep-badge">{Math.ceil(sleepLeft / 60000)}m</span>}
       </button>
       <Popover open={menuOpen} onClose={() => setMenuOpen(false)}>
         <OptionList<string>
-          title="Sleep timer"
+          title={tr('web.marathon.sleepTimer')}
           value={sleepValue}
           onSelect={(v) => {
             setMenuOpen(false);
@@ -220,18 +221,18 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
             setSleep({ choice: { kind: 'items', count: n }, startedAt: Date.now(), itemsLeft: n });
           }}
           options={[
-            { label: 'Off', value: 'off' },
-            { label: '30 minutes', value: 'm30' },
-            { label: '60 minutes', value: 'm60' },
-            { label: '90 minutes', value: 'm90' },
-            { label: item?.type === 'episode' ? 'End of this episode' : 'End of this film', value: 'end' },
-            ...(marathonId ? [2, 3, 4].map((n) => ({ label: `After ${n} ${item?.type === 'episode' ? 'episodes' : 'films'}`, value: `i${n}` })) : []),
+            { get label() { return tr('player.off'); }, value: 'off' },
+            { get label() { return tr('web.marathon.30Minutes'); }, value: 'm30' },
+            { get label() { return tr('web.marathon.60Minutes'); }, value: 'm60' },
+            { get label() { return tr('web.marathon.90Minutes'); }, value: 'm90' },
+            { label: item?.type === 'episode' ? tr('web.marathon.endOfThisEpisode') : tr('web.marathon.endOfThisFilm'), value: 'end' },
+            ...(marathonId ? [2, 3, 4].map((n) => ({ label: tr('web.marathon.afterNType', { n, type: item?.type === 'episode' ? 'episodes' : 'films' }), value: `i${n}` })) : []),
           ]}
         />
-        <p className="sleep-note muted">Sound fades out over the last 30 seconds.</p>
+        <p className="sleep-note muted">{tr('web.marathon.soundFadesOutOver')}</p>
         <button className="option option-action" onClick={() => { const next = { ...sw.current, enabled: !swOn }; sw.current = next; setStillWatchingPrefs(next); setSwOn(next.enabled); }}>
           <span className="option-check">{swOn && <Icon name="check" size={16} />}</span>
-          <span className="option-label">Ask "Are you still watching?"<small className="muted"> after {sw.current.afterItems} titles or {Math.round(sw.current.afterMinutes / 60)} h without input</small></span>
+          <span className="option-label">{tr('web.marathon.askAreYouStill')}<small className="muted"> {tr('web.marathon.afterTitlesOrHours', { titles: sw.current.afterItems, hours: Math.round(sw.current.afterMinutes / 60) })}</small></span>
         </button>
       </Popover>
     </div>
@@ -244,11 +245,11 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
     overlay = (
       <div className="still-watching" role="dialog" aria-modal="true" aria-labelledby="sw-title">
         <div className="still-watching-box">
-          <h2 id="sw-title">Are you still watching?</h2>
-          <p className="muted">We'll pause in {asking.left} s so nothing streams all night.</p>
+          <h2 id="sw-title">{tr('web.marathon.areYouStillWatching')}</h2>
+          <p className="muted">{tr('web.marathon.wellPauseIn')} {asking.left} {tr('web.marathon.sSoNothingStreams')}</p>
           <div className="row-gap">
-            <button className="btn btn-primary btn-lg" autoFocus onClick={stillHere}><Icon name="play" size={18} /> Keep watching</button>
-            <button className="btn btn-glass btn-lg" onClick={() => stop('Stopped. Your place is saved.')}>Stop</button>
+            <button className="btn btn-primary btn-lg" autoFocus onClick={stillHere}><Icon name="play" size={18} /> {tr('web.marathon.keepWatching')}</button>
+            <button className="btn btn-glass btn-lg" onClick={() => stop(tr('web.marathon.stoppedSaved'))}>{tr('settings.downloadRules.stop')}</button>
           </div>
         </div>
       </div>
@@ -264,12 +265,12 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
           </svg>
         </div>
         <div className="upnext-body">
-          <small><Icon name="shuffle" size={12} /> Random marathon · next in {countdown}s</small>
+          <small><Icon name="shuffle" size={12} /> {tr('web.marathon.randomMarathonNextIn', { countdown })}</small>
           <strong>{next.type === 'episode' ? next.grandparentTitle : next.title}</strong>
           {next.type === 'episode' && <span className="muted">S{next.parentIndex} · E{next.index} — {next.title}</span>}
           <div className="row-gap">
-            <button className="btn btn-primary btn-sm" onClick={goNext} autoFocus><Icon name="play" size={14} /> Play now</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setCountdown(null); if (marathonId) void decideApi.endMarathon(marathonId).catch(() => undefined); }}>Cancel</button>
+            <button className="btn btn-primary btn-sm" onClick={goNext} autoFocus><Icon name="play" size={14} /> {tr('player.playNow')}</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => { setCountdown(null); if (marathonId) void decideApi.endMarathon(marathonId).catch(() => undefined); }}>{tr('player.cancel')}</button>
           </div>
         </div>
       </div>

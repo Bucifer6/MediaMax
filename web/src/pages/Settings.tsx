@@ -110,7 +110,7 @@ function Profile() {
         </div>
       </div>
       <Field label={tr('settings.displayName')} hint={user.parentUserId ? tr('settings.theAccountOwnerCan') : undefined}><input className="input" value={name} onChange={(e) => setName(e.target.value)} disabled={!!user.parentUserId} /></Field>
-      <div className="form-actions"><button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner size={18} /> : 'Save'}</button></div>
+      <div className="form-actions"><button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner size={18} /> : tr('settings.audio.save')}</button></div>
     </form>
   );
 }
@@ -218,7 +218,6 @@ function VisualEffects() {
 
 type Mode = 'default' | 'dark' | 'light' | 'custom';
 
-/** Settings → Display: theme mode, density, trailer previews and visual effects. */
 /** Interface language for this profile (on every device it signs in to); "Same as this device" follows the device. */
 function LanguageCard() {
   const { prefs, save } = usePrefs();
@@ -236,6 +235,7 @@ function LanguageCard() {
   );
 }
 
+/** Settings → Display: theme mode, density, trailer previews and visual effects. */
 function Display() {
   const { branding } = useApp();
   const { prefs, save } = usePrefs();
@@ -466,7 +466,7 @@ function SubtitleSettings() {
       <h2>{tr('settings.subtitles')} <HelpLink slug="subtitles" label={tr('settings.subtitles')} /></h2>
       <div className={`subtitle-preview ${style.position === 'raised' ? 'raised' : ''}`} aria-label={tr('settings.subtitlePreview')} role="img">
         <span className="subtitle-preview-label">{tr('player.preview')}</span>
-        <span className="subtitle-preview-text" style={subtitlePreviewStyle(style, 22)}>{'I never said she stole my money.\nSomeone else did.'}</span>
+        <span className="subtitle-preview-text" style={subtitlePreviewStyle(style, 22)}>{tr('web.settings.iNeverSaidShe')}</span>
       </div>
       <div className="subtitle-fields">
         {(Object.keys(SUBTITLE_OPTIONS) as SubtitlePresetField[]).map((field) => (
@@ -660,7 +660,7 @@ function Devices() {
               <Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={22} />
               <div>
                 <strong>{d.deviceName}</strong> {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}
-                <div className="muted">{d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''} · active {relativeTime(d.lastSeenAt)}</div>
+                <div className="muted">{d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''} {tr('web.settings.active')} {relativeTime(d.lastSeenAt)}</div>
               </div>
               {!d.current && <button className="btn btn-ghost btn-sm" onClick={() => revoke(d)}>{tr('settings.signOut')}</button>}
             </li>

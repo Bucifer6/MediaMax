@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * Visual effects level ("lite mode") for the Lumen design.
  *
@@ -37,11 +38,11 @@ export function setFxPref(p: FxPref) {
 let slowFrames = false;
 export function autoLiteReason(): string | null {
   const root = document.documentElement;
-  if (root.classList.contains('tv')) return 'TV mode';
+  if (root.classList.contains('tv')) return tr('web.fx.tvMode');
   const nav = navigator as Navigator & { deviceMemory?: number };
-  if (nav.hardwareConcurrency && nav.hardwareConcurrency <= 4) return `${nav.hardwareConcurrency} processor cores`;
-  if (nav.deviceMemory && nav.deviceMemory <= 2) return `${nav.deviceMemory} GB memory`;
-  if (slowFrames) return 'slow frame rate';
+  if (nav.hardwareConcurrency && nav.hardwareConcurrency <= 4) return tr('web.fx.processorCores', { hardwareConcurrency: nav.hardwareConcurrency });
+  if (nav.deviceMemory && nav.deviceMemory <= 2) return tr('web.fx.gbMemory', { deviceMemory: nav.deviceMemory });
+  if (slowFrames) return tr('web.fx.slowFrameRate');
   return null;
 }
 

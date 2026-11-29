@@ -148,7 +148,7 @@ export function TwoFactorCard() {
             <ol>
               <li>{tr('settings.security.scanTheQrCode')}</li>
               <li>
-                Can’t scan it? Enter this key manually:
+                {tr('web.securitySettings.cantScanItEnter')}
                 <div className="secret-row">
                   <code className="secret-code">{groupSecret(setup.secret)}</code>
                   <CopyButton text={setup.secret} what={tr('settings.security.keyCopied')} className="btn-icon" label="" />
@@ -243,13 +243,13 @@ export function ApiKeysCard() {
   return (
     <div className="settings-card">
       <h2>{tr('settings.security.apiKeys')}</h2>
-      <p className="muted">{tr('settings.security.forHomeAssistantScripts')} <code>X-Api-Key</code> ({tr('settings.security.or')} <code>?api_key=</code>).</p>
+      <p className="muted">{tr('settings.security.forHomeAssistantScripts')} <code>{'X-Api-Key'}</code> ({tr('settings.security.or')} <code>{'?api_key='}</code>).</p>
       {created && (
         <div className="key-reveal" role="status">
           <p><Icon name="alert" size={16} /> <strong>{tr('settings.security.copyThisKeyNow')}</strong> {tr('settings.security.forYourSecurityIt')}</p>
           <div className="secret-row">
             <code className="secret-code mono">{created.key}</code>
-            <CopyButton text={created.key} what="API key copied" />
+            <CopyButton text={created.key} what={tr('web.securitySettings.apiKeyCopied')} />
           </div>
           <button className="btn btn-ghost btn-sm" onClick={() => setCreated(null)}>{tr('common.done')}</button>
         </div>

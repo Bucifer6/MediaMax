@@ -24,6 +24,7 @@ import { Sidebar, type SidebarModel } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
 import { useLibraryOrder, useSidebarCollapsed, useSidebarGroups } from './shell/shellPrefs';
 import type { PaletteContext } from './CommandPalette';
+import { t as tr } from '../i18n';
 
 // The command palette is only downloaded the first time it's opened.
 const CommandPalette = lazy(() => import('./CommandPalette'));
@@ -149,16 +150,16 @@ export function Layout() {
   const paletteCtx: PaletteContext = { local: orderedLocal, iptv, liveTv, dvr, manager, showRequests, showIssues, discover: features.requests && !kidsNoRequests, hasProfiles };
   const model: SidebarModel = {
     libraries: orderedLocal, iptv, liveTv, dvr, music: features.music, djPlaying,
-    showRequests, requestsLabel: manager ? 'Requests' : 'My requests', pending,
+    showRequests, requestsLabel: manager ? tr('admin.branding.requests') : tr('web.requests.myRequests'), pending,
     discover: features.requests && !kidsNoRequests,
-    showIssues, issuesLabel: manager ? 'Issues' : 'My issues', openIssues: manager ? openIssues : 0,
+    showIssues, issuesLabel: manager ? tr('web.requests.issues') : tr('web.issues.myIssues'), openIssues: manager ? openIssues : 0,
     isAdmin: !!user?.isAdmin, serverLabel, footerText: branding.footerText, supportUrl: branding.supportUrl, wsOpen,
   };
 
   return (
     <div className={`app-shell ${drawer ? 'drawer-open' : ''} ${collapsed ? 'sidebar-collapsed' : ''} ${music.current ? 'has-mini' : ''}`}>
       <AmbientLight />
-      <a href="#main" className="skip-link">Skip to content</a>
+      <a href="#main" className="skip-link">{tr('web.layout.skipToContent')}</a>
       <Sidebar
         model={model}
         collapsed={collapsed}
@@ -182,28 +183,28 @@ export function Layout() {
       <AmbientMode />
       <MiniPlayer />
       <RendererBar />
-      <nav className="bottom-nav tabbar" aria-label="Quick navigation">
+      <nav className="bottom-nav tabbar" aria-label={tr('web.layout.quickNavigation')}>
         <NavLink to="/" end className="bn-item">
           <Icon name="home" />
-          <span>Home</span>
+          <span>{tr('nav.home')}</span>
         </NavLink>
         <NavLink to="/search" className="bn-item">
           <Icon name="search" />
-          <span>Search</span>
+          <span>{tr('nav.search')}</span>
         </NavLink>
         {liveTv && (
           <NavLink to="/livetv" className="bn-item">
             <Icon name="tv" />
-            <span>Live</span>
+            <span>{tr('nav.live')}</span>
           </NavLink>
         )}
         <NavLink to="/my-list" className="bn-item">
           <Icon name="plus" />
-          <span>My List</span>
+          <span>{tr('nav.myList')}</span>
         </NavLink>
-        <button className={`bn-item ${drawer ? 'active' : ''}`} onClick={() => setDrawer((d) => !d)} aria-expanded={drawer} aria-label="More: libraries and pages">
+        <button className={`bn-item ${drawer ? 'active' : ''}`} onClick={() => setDrawer((d) => !d)} aria-expanded={drawer} aria-label={tr('web.layout.moreLibrariesAndPages')}>
           <Icon name="grid" />
-          <span>More</span>
+          <span>{tr('nav.more')}</span>
         </button>
       </nav>
       {palette.loaded && (

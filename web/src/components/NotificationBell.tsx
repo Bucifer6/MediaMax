@@ -6,6 +6,7 @@ import { useServerEvent } from '../hooks';
 import { Icon } from './Icon';
 import { Img } from './ui';
 import { relativeTime } from '../utils/format';
+import { t as tr } from '../i18n';
 
 /** Top-bar bell: unread count, a dropdown of recent notifications, live updates over the WebSocket. */
 export function NotificationBell() {
@@ -68,15 +69,15 @@ export function NotificationBell() {
 
   return (
     <div className="notif" ref={ref}>
-      <button className={`btn-icon notif-btn ${open ? 'active' : ''}`} onClick={toggle} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={open} aria-haspopup="dialog">
+      <button className={`btn-icon notif-btn ${open ? 'active' : ''}`} onClick={toggle} aria-label={unread ? tr('web.notificationBell.notificationsUnread', { unread }) : tr('admin.serverSettings.notifications')} aria-expanded={open} aria-haspopup="dialog">
         <Icon name="bell" size={20} />
         {unread > 0 && <span className="notif-count">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="notif-panel" role="dialog" aria-label="Notifications">
+        <div className="notif-panel" role="dialog" aria-label={tr('admin.serverSettings.notifications')}>
           <header className="notif-head">
-            <strong>Notifications</strong>
-            {unread > 0 && <button className="btn btn-sm" onClick={markAll}>Mark all read</button>}
+            <strong>{tr('admin.serverSettings.notifications')}</strong>
+            {unread > 0 && <button className="btn btn-sm" onClick={markAll}>{tr('web.notificationBell.markAllRead')}</button>}
           </header>
           {items.length ? (
             <ul className="notif-list">
@@ -89,7 +90,7 @@ export function NotificationBell() {
                       {n.body && <span className="notif-body">{n.body}</span>}
                       <span className="notif-time">{relativeTime(n.createdAt)}</span>
                     </span>
-                    {!n.readAt && <span className="notif-dot" aria-label="Unread" />}
+                    {!n.readAt && <span className="notif-dot" aria-label={tr('web.notificationBell.unread')} />}
                   </Link>
                 </li>
               ))}
@@ -97,12 +98,12 @@ export function NotificationBell() {
           ) : (
             <div className="notif-empty">
               <Icon name="bell" size={26} />
-              <p>No notifications yet</p>
-              <small className="muted">You'll hear here when new episodes of shows you watch arrive.</small>
+              <p>{tr('web.notificationBell.noNotificationsYet')}</p>
+              <small className="muted">{tr('web.notificationBell.youllHearHereWhen')}</small>
             </div>
           )}
           <footer className="notif-foot">
-            <Link to="/calendar" onClick={() => setOpen(false)}><Icon name="calendar" size={14} /> Open calendar</Link>
+            <Link to="/calendar" onClick={() => setOpen(false)}><Icon name="calendar" size={14} /> {tr('web.notificationBell.openCalendar')}</Link>
           </footer>
         </div>
       )}

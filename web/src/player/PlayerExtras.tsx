@@ -39,7 +39,7 @@ export function EpisodesDrawer({ item, onClose, onPlay }: { item: Item; onClose:
               <span className="ed-still"><Img src={e.thumbUrl ?? e.backdropUrl} width={240} alt="" /></span>
               <span className="ed-text">
                 <span className="ed-title">{e.index ?? '?'}. {e.title}</span>
-                {e.durationMs ? <span className="muted small">{formatClock(e.durationMs)}{e.userData.played ? ' · Watched' : ''}</span> : null}
+                {e.durationMs ? <span className="muted small">{formatClock(e.durationMs)}{e.userData.played ? ` ${tr('web.playerExtras.watched')}` : ''}</span> : null}
               </span>
             </button>
           </li>

@@ -24,6 +24,7 @@ import { LibassRenderer, libassSupported } from './assRenderer';
 import type { ParsedText, TextCue } from './types';
 import { prepareText, prepareTimed } from './prepare';
 import type { SyncMap } from '../playerPrefs';
+import { t as tr } from '../../i18n';
 
 export type RendererKind = 'text' | 'libass' | 'ass-fallback' | 'pgs';
 
@@ -72,7 +73,7 @@ async function fetchTrack(url: string, binary: boolean, signal: AbortSignal): Pr
   const u = `${url}${url.includes('?') ? '&' : '?'}partial=1`;
   const res = await fetch(u, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal });
   if (!res.ok) {
-    let msg = `Subtitle download failed (${res.status})`;
+    let msg = tr('web.subtitleOverlay.subtitleDownloadFailed', { status: res.status });
     try {
       msg = ((await res.json()) as { message?: string }).message ?? msg;
     } catch {

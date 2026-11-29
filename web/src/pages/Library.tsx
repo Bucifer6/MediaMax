@@ -16,18 +16,19 @@ import { ListenBrainzRow } from '../components/ListenBrainz';
 import { LibraryDecideButtons } from '../components/decide/DecideBar';
 import { peekHandlers } from '../components/Peek';
 import { useMusicActions } from '../player/music';
+import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 const PAGE = 60;
 const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
 const SORTS: { value: ItemSort; label: string }[] = [
-  { value: 'title', label: 'Title' },
-  { value: 'addedAt', label: 'Date added' },
-  { value: 'releaseDate', label: 'Release date' },
-  { value: 'year', label: 'Year' },
-  { value: 'rating', label: 'Rating' },
-  { value: 'lastPlayed', label: 'Last played' },
-  { value: 'random', label: 'Random' },
+  { value: 'title', get label() { return tr('admin.branding.title'); } },
+  { value: 'addedAt', get label() { return tr('web.library.dateAdded'); } },
+  { value: 'releaseDate', get label() { return tr('web.library.releaseDate'); } },
+  { value: 'year', get label() { return tr('web.library.year'); } },
+  { value: 'rating', get label() { return tr('roulette.rating'); } },
+  { value: 'lastPlayed', get label() { return tr('item.lastPlayed'); } },
+  { value: 'random', get label() { return tr('web.library.random'); } },
 ];
 type View = 'grid' | 'list' | 'az';
 /** Parameters remembered per library (per device): the view, sort and filters. `letter` and `series` are not. */
@@ -97,11 +98,11 @@ function ListRow({ item }: { item: Item }) {
         <span className="lib-list-side">
           {item.communityRating != null && <span className="lib-list-rating"><Icon name="starFill" size={12} /> {item.communityRating.toFixed(1)}</span>}
           {item.durationMs && item.type !== 'show' ? <span className="tabular">{formatDuration(item.durationMs)}</span> : null}
-          {item.userData?.favorite && <Icon name="heartFill" size={14} className="lib-list-fav" aria-label="Favourite" />}
+          {item.userData?.favorite && <Icon name="heartFill" size={14} className="lib-list-fav" aria-label={tr('item.favourite')} />}
           {played ? (
-            <span className="lib-list-watched" title="Watched"><Icon name="check" size={13} /><span className="sr-only">Watched</span></span>
+            <span className="lib-list-watched" title={tr('item.watched')}><Icon name="check" size={13} /><span className="sr-only">{tr('item.watched')}</span></span>
           ) : unplayed != null && unplayed > 0 ? (
-            <span className="lib-list-count" title={`${unplayed} unwatched`}>{unplayed}</span>
+            <span className="lib-list-count" title={tr('web.library.unplayedUnwatched', { unplayed })}>{unplayed}</span>
           ) : null}
         </span>
       </Link>
@@ -245,20 +246,20 @@ export function LibraryPage() {
     try {
       await api.libraries.scan(libraryId);
       setScanProgress(0);
-      toast.success('Scan started');
+      toast.success(tr('web.library.scanStarted'));
     } catch (e) {
       toast.error(e);
     }
   };
 
   if (!library && libraries.length) {
-    return <div className="page"><EmptyState icon="alert" title="Library not found" /></div>;
+    return <div className="page"><EmptyState icon="alert" title={tr('web.library.libraryNotFound')} /></div>;
   }
 
   const listen = isMusic || library?.type === 'audiobooks' || library?.type === 'podcasts';
   const filtered = !!(genre || year || played || fav || letter || series);
   const scanning = scanProgress != null || !!library?.scanning;
-  const countLabel = loading && !items.length ? 'Loading…' : `${total.toLocaleString()} ${nounFor(library, artists, total)}${filtered ? ' match' : ''}`;
+  const countLabel = loading && !items.length ? tr('admin.overview.loading') : `${total.toLocaleString()} ${nounFor(library, artists, total)}${filtered ? ' match' : ''}`;
   const showJump = sort === 'title' && !seriesOrder && order === 'asc';
   const skeletons = loading ? Array.from({ length: items.length ? 6 : 18 }).map((_, i) => <CardSkeleton key={`s${i}`} shape={shape} />) : null;
 
@@ -275,15 +276,15 @@ export function LibraryPage() {
     body = (
       <EmptyState
         icon="filter"
-        title={filtered ? 'No matches' : 'Nothing here yet'}
-        message={filtered ? 'Try clearing some filters.' : 'This library is empty. Items appear here once a scan finds them.'}
-        action={filtered ? <Button icon="x" onClick={clearFilters}>Clear filters</Button> : undefined}
+        title={filtered ? tr('web.library.noMatches') : tr('home.nothingYet')}
+        message={filtered ? tr('web.library.tryClearingSomeFilters') : tr('web.library.thisLibraryIsEmpty')}
+        action={filtered ? <Button icon="x" onClick={clearFilters}>{tr('web.library.clearFilters')}</Button> : undefined}
       />
     );
   } else if (view === 'list') {
     body = (
       <>
-        <ul className="lib-list" aria-label={`${library?.name ?? 'Library'} titles`}>
+        <ul className="lib-list" aria-label={tr('web.library.nameTitles', { name: library?.name ?? tr('roulette.library') })}>
           {items.map((it) => <ListRow key={it.id} item={it} />)}
         </ul>
         {loading && <div className="lib-list-loading">{Array.from({ length: items.length ? 3 : 10 }).map((_, i) => <div key={i} className="skeleton lib-list-skeleton" />)}</div>}
@@ -315,31 +316,31 @@ export function LibraryPage() {
     <div className="page library-page">
       <header className="page-header lib-header">
         <div className="page-header-text">
-          <span className="page-header-eyebrow">Library</span>
+          <span className="page-header-eyebrow">{tr('roulette.library')}</span>
           <h1 className="page-header-title">
             {library && <Icon name={libraryIcon(library.type)} size={26} />}
-            {library?.name ?? 'Library'}
+            {library?.name ?? tr('roulette.library')}
             {library && isIptvLibrary(library.type) && <Badge tone="accent">IPTV</Badge>}
           </h1>
           <p className="page-header-sub" aria-live="polite">
             <span className="tabular">{countLabel}</span>
-            {scanning && <span className="lib-scanning"><Icon name="refresh" size={13} className="spin" /> Scanning{scanProgress != null ? ` ${Math.round(scanProgress)}%` : '…'}</span>}
+            {scanning && <span className="lib-scanning"><Icon name="refresh" size={13} className="spin" /> {tr('nav.scanning')}{scanProgress != null ? ` ${Math.round(scanProgress)}%` : '…'}</span>}
           </p>
         </div>
         <div className="page-header-actions">
           <LibraryDecideButtons library={library} genre={genre} />
           {isMusic && library && (
-            <Button variant="secondary" icon="music" title="Play this library as one continuous mix, in a smart order (tempo, key, energy)"
+            <Button variant="secondary" icon="music" title={tr('web.library.playThisLibraryAs')}
               onClick={() => void music.playAsMix(genre ? { label: genre, source: { type: 'genre', id: genre, libraryId: library.id } } : { label: library.name, source: { type: 'library', id: library.id } })}>
-              Mix
+              {tr('item.mix')}
             </Button>
           )}
           {isMusic && library && (
-            <IconButton icon="filter" label="Play rules for mixes and Your DJ" onClick={() => openPlayRules()} />
+            <IconButton icon="filter" label={tr('web.library.playRulesForMixes')} onClick={() => openPlayRules()} />
           )}
           {user?.isAdmin && (
-            <Button variant="ghost" icon="refresh" onClick={scan} disabled={scanProgress != null} title="Scan this library for new files">
-              {scanProgress != null ? `Scanning ${Math.round(scanProgress)}%` : 'Scan'}
+            <Button variant="ghost" icon="refresh" onClick={scan} disabled={scanProgress != null} title={tr('web.library.scanThisLibraryFor')}>
+              {scanProgress != null ? tr('web.library.scanning', { value: Math.round(scanProgress) }) : tr('admin.libraries.scan')}
             </Button>
           )}
         </div>
@@ -347,48 +348,48 @@ export function LibraryPage() {
 
       {isMusic && djAvailable && !genre && !series && <YourDjCard compact />}
 
-      <div className="lib-toolbar" role="toolbar" aria-label="View, sort and filter">
+      <div className="lib-toolbar" role="toolbar" aria-label={tr('web.library.viewSortAndFilter')}>
         <div className="lib-filters">
           {isMusic && (
             <Segmented
-              label="Show"
+              label={tr('hero.show')}
               value={artists ? 'artists' : 'albums'}
               onChange={(v) => set('view', v === 'artists' ? 'artists' : null)}
-              options={[{ value: 'albums', label: 'Albums' }, { value: 'artists', label: 'Artists' }]}
+              options={[{ value: 'albums', get label() { return tr('web.library.albums'); } }, { value: 'artists', get label() { return tr('web.playRules.artists'); } }]}
             />
           )}
           {series && (
-            <Chip active icon="book" onRemove={() => set('series', null)} title="Show the whole library">
-              Series: {series}
+            <Chip active icon="book" onRemove={() => set('series', null)} title={tr('web.library.showTheWholeLibrary')}>
+              {tr('web.library.seriesSeries', { series })}
             </Chip>
           )}
           {!isPhotos && (
             <>
-              <Chip active={played === 'unplayed'} onClick={() => set('played', played === 'unplayed' ? null : 'unplayed')}>{listen ? 'Unplayed' : 'Unwatched'}</Chip>
-              <Chip active={played === 'played'} onClick={() => set('played', played === 'played' ? null : 'played')}>{listen ? 'Played' : 'Watched'}</Chip>
+              <Chip active={played === 'unplayed'} onClick={() => set('played', played === 'unplayed' ? null : 'unplayed')}>{listen ? tr('web.library.unplayed') : tr('web.library.unwatched')}</Chip>
+              <Chip active={played === 'played'} onClick={() => set('played', played === 'played' ? null : 'played')}>{listen ? tr('item.played') : tr('item.watched')}</Chip>
             </>
           )}
-          <Chip active={fav} icon={fav ? 'heartFill' : 'heart'} onClick={() => set('fav', fav ? null : '1')}>Favourites</Chip>
+          <Chip active={fav} icon={fav ? 'heartFill' : 'heart'} onClick={() => set('fav', fav ? null : '1')}>{tr('home.row.favorites')}</Chip>
           <label className={`chip chip-select ${genre ? 'active' : ''}`}>
-            <span className="sr-only">Genre</span>
+            <span className="sr-only">{tr('admin.branding.genre')}</span>
             <select value={genre} onChange={(e) => set('genre', e.target.value || null)}>
-              <option value="">Genre</option>
+              <option value="">{tr('admin.branding.genre')}</option>
               {(genres.data ?? []).map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
             <Icon name="chevronDown" size={14} />
           </label>
           <label className={`chip chip-select ${year ? 'active' : ''}`}>
-            <span className="sr-only">Year</span>
+            <span className="sr-only">{tr('web.library.year')}</span>
             <select value={year} onChange={(e) => set('year', e.target.value || null)}>
-              <option value="">Year</option>
+              <option value="">{tr('web.library.year')}</option>
               {years.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
             <Icon name="chevronDown" size={14} />
           </label>
-          {letter && <Chip active onRemove={() => set('letter', null)} title="Show every letter">Starts with {letter}</Chip>}
+          {letter && <Chip active onRemove={() => set('letter', null)} title={tr('web.library.showEveryLetter')}>{tr('web.library.startsWithLetter', { letter })}</Chip>}
           {filtered && (
             <button type="button" className="btn btn-ghost btn-sm lib-clear" onClick={clearFilters}>
-              Clear all
+              {tr('web.library.clearAll')}
             </button>
           )}
         </div>
@@ -397,9 +398,9 @@ export function LibraryPage() {
             <div className="lib-sort">
               <label className="chip chip-select chip-plain">
                 <Icon name="sort" size={14} />
-                <span className="sr-only">Sort by</span>
+                <span className="sr-only">{tr('web.library.sortBy')}</span>
                 <select value={seriesOrder ? '' : sort} onChange={(e) => set('sort', e.target.value || null)}>
-                  {series && <option value="">Series order</option>}
+                  {series && <option value="">{tr('web.library.seriesOrder')}</option>}
                   {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
                 <Icon name="chevronDown" size={14} />
@@ -409,8 +410,8 @@ export function LibraryPage() {
                 className="btn-icon btn-icon-sm"
                 disabled={seriesOrder}
                 onClick={() => set('order', order === 'asc' ? 'desc' : 'asc')}
-                aria-label={order === 'asc' ? 'Ascending, switch to descending' : 'Descending, switch to ascending'}
-                title={order === 'asc' ? 'Ascending' : 'Descending'}
+                aria-label={order === 'asc' ? tr('web.library.ascendingSwitchToDescending') : tr('web.library.descendingSwitchToAscending')}
+                title={order === 'asc' ? tr('web.library.ascending') : tr('web.library.descending')}
               >
                 <Icon name={order === 'asc' ? 'chevronUp' : 'chevronDown'} size={16} />
               </button>
@@ -418,14 +419,14 @@ export function LibraryPage() {
           )}
           {!isPhotos && (
             <Segmented
-              label="View"
+              label={tr('web.requests.view')}
               className="lib-view-toggle"
               value={view}
               onChange={(v) => set('layout', v === 'grid' ? null : v)}
               options={[
-                { value: 'grid', label: 'Posters', icon: 'grid', iconOnly: true },
-                { value: 'list', label: 'List', icon: 'list', iconOnly: true },
-                { value: 'az', label: 'A–Z', title: 'A–Z index' },
+                { value: 'grid', get label() { return tr('web.library.posters'); }, icon: 'grid', iconOnly: true },
+                { value: 'list', get label() { return tr('web.library.list'); }, icon: 'list', iconOnly: true },
+                { value: 'az', label: 'A–Z', get title() { return tr('web.library.aZIndex'); } },
               ]}
             />
           )}
@@ -440,8 +441,8 @@ export function LibraryPage() {
           <div ref={sentinel} className="sentinel" />
         </div>
         {showJump && (
-          <nav className="jumpbar" aria-label="Jump to letter">
-            <button className={!letter ? 'active' : ''} onClick={() => set('letter', null)} title="All letters" aria-label="All letters" aria-pressed={!letter}>•</button>
+          <nav className="jumpbar" aria-label={tr('web.library.jumpToLetter')}>
+            <button className={!letter ? 'active' : ''} onClick={() => set('letter', null)} title={tr('web.library.allLetters')} aria-label={tr('web.library.allLetters')} aria-pressed={!letter}>•</button>
             {LETTERS.map((l) => (
               <button key={l} className={letter === l ? 'active' : ''} aria-pressed={letter === l} onClick={() => set('letter', letter === l ? null : l)}>
                 {l}

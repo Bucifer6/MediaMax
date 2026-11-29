@@ -1,11 +1,12 @@
 import type { AudioDecisionInfo, AudioStream } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 /** "7.1", "5.1", "2.0", "Mono" from the layout or channel count. */
 export function channelText(a: Pick<AudioStream, 'channels' | 'channelLayout'>): string {
   const m = /^(\d\.\d)/.exec(a.channelLayout ?? '');
   if (m) return m[1];
   if (a.channels >= 6) return `${a.channels - 1}.1`;
-  if (a.channels === 1) return 'Mono';
+  if (a.channels === 1) return tr('web.audioBadge.mono');
   return `${a.channels}.0`;
 }
 
@@ -24,11 +25,11 @@ export const audioSummary = (a: AudioStream) => `${audioFormat(a)} · ${channelT
 export function AudioBadges({ stream, channels = true }: { stream: AudioStream; channels?: boolean }) {
   const a = stream;
   const out: { key: string; cls: string; text: string; title: string }[] = [];
-  if (a.atmos) out.push({ key: 'atmos', cls: 'badge-audio-atmos', text: 'Dolby Atmos', title: a.codec === 'truehd' ? 'Dolby TrueHD with Atmos' : 'Dolby Digital Plus with Atmos (JOC)' });
-  if (a.dtsX) out.push({ key: 'dtsx', cls: 'badge-audio-dts', text: 'DTS:X', title: 'DTS:X (DTS-HD MA core)' });
-  else if (a.dtsHdMa) out.push({ key: 'dtsma', cls: 'badge-audio-dts', text: 'DTS-HD MA', title: 'DTS-HD Master Audio (lossless)' });
-  if (a.codec === 'truehd') out.push({ key: 'thd', cls: 'badge-audio-dolby', text: 'TrueHD', title: 'Dolby TrueHD (lossless)' });
-  if (channels && a.channels > 2) out.push({ key: 'ch', cls: 'badge-audio-ch', text: channelText(a), title: `${a.channels} channels${a.channelLayout ? ` (${a.channelLayout})` : ''}` });
+  if (a.atmos) out.push({ key: 'atmos', cls: 'badge-audio-atmos', text: 'Dolby Atmos', title: a.codec === 'truehd' ? tr('web.audioBadge.dolbyTruehdWithAtmos') : tr('web.audioBadge.dolbyDigitalPlusWith') });
+  if (a.dtsX) out.push({ key: 'dtsx', cls: 'badge-audio-dts', text: tr('web.audioBadge.dtsX'), title: tr('web.audioBadge.dtsXDtsHd') });
+  else if (a.dtsHdMa) out.push({ key: 'dtsma', cls: 'badge-audio-dts', text: tr('web.audioBadge.dtsHdMa'), title: tr('web.audioBadge.dtsHdMasterAudio') });
+  if (a.codec === 'truehd') out.push({ key: 'thd', cls: 'badge-audio-dolby', text: 'TrueHD', title: tr('web.audioBadge.dolbyTruehdLossless') });
+  if (channels && a.channels > 2) out.push({ key: 'ch', cls: 'badge-audio-ch', text: channelText(a), title: tr('web.audioBadge.channels', { channels: a.channels, value: a.channelLayout ? ` (${a.channelLayout})` : '' }) });
   if (!out.length) return null;
   return (
     <span className="audio-badges">
@@ -40,7 +41,7 @@ export function AudioBadges({ stream, channels = true }: { stream: AudioStream; 
 /** "TrueHD Atmos 7.1 → E-AC-3 5.1 (device can't play TrueHD)" for the stats overlay. */
 export function audioDecisionText(d: AudioDecisionInfo): string {
   if (d.delivery === 'direct' || (d.delivery === 'copy' && d.output === d.source)) {
-    return `${d.source} (${d.delivery === 'direct' ? 'direct' : 'passed through'}${d.objects === 'kept' ? ', objects kept' : d.objects === 'lost' ? ', played as channels' : ''})`;
+    return `${d.source} (${d.delivery === 'direct' ? 'direct' : tr('web.audioBadge.passedThrough')}${d.objects === 'kept' ? tr('web.audioBadge.objectsKept') : d.objects === 'lost' ? tr('web.audioBadge.playedAsChannels') : ''})`;
   }
   const why = d.reason ? d.reason.replace(/^.*?: /, '') : null;
   return `${d.source} → ${d.output}${why ? ` (${why})` : ''}`;

@@ -13,6 +13,7 @@ import { LightField } from '../components/LightField';
 import { isCalm } from '../theme/fx';
 import { mediaUrl } from '../api/client';
 import { safeNext } from '../utils/safeNext';
+import { t as tr } from '../i18n';
 
 export function PinPad({ length = 4, onComplete, error, busy }: { length?: number; onComplete: (pin: string) => void; error?: string | null; busy?: boolean }) {
   const [pin, setPin] = useState('');
@@ -48,7 +49,7 @@ export function PinPad({ length = 4, onComplete, error, busy }: { length?: numbe
         ))}
         <span />
         <button className="pin-key" onClick={() => press('0')} disabled={busy}>0</button>
-        <button className="pin-key pin-del" onClick={() => setPin((p) => p.slice(0, -1))} aria-label="Delete" disabled={busy}>
+        <button className="pin-key pin-del" onClick={() => setPin((p) => p.slice(0, -1))} aria-label={tr('item.delete')} disabled={busy}>
           <Icon name="arrowLeft" />
         </button>
       </div>
@@ -71,7 +72,7 @@ export function TotpStep({ onSubmit, onBack, initialError }: { onSubmit: (code: 
     try {
       await onSubmit(value.trim());
     } catch (e) {
-      setError(e instanceof ApiRequestError && e.code === 'totp_invalid' ? (recovery ? 'That recovery code is not valid.' : 'That code is not valid. Check the time on your phone and try again.') : errorMessage(e));
+      setError(e instanceof ApiRequestError && e.code === 'totp_invalid' ? (recovery ? tr('web.login.thatRecoveryCodeIs') : tr('web.login.thatCodeIsNot')) : errorMessage(e));
       setCode('');
       window.setTimeout(() => input.current?.focus(), 0);
     } finally {
@@ -80,14 +81,14 @@ export function TotpStep({ onSubmit, onBack, initialError }: { onSubmit: (code: 
   };
   return (
     <form className="login-card glass fade-in" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(); }}>
-      <button type="button" className="btn-icon login-back" onClick={onBack} aria-label="Back">
+      <button type="button" className="btn-icon login-back" onClick={onBack} aria-label={tr('player.back')}>
         <Icon name="arrowLeft" />
       </button>
       <span className="totp-icon"><Icon name="shield" size={30} /></span>
-      <h2>Two-factor authentication</h2>
-      <p className="muted">{recovery ? 'Enter one of the recovery codes you saved when you turned on two-factor.' : 'Enter the 6-digit code from your authenticator app.'}</p>
+      <h2>{tr('settings.security.twoFactorAuthentication')}</h2>
+      <p className="muted">{recovery ? tr('web.login.enterOneOfThe') : tr('web.login.enterThe6Digit')}</p>
       <label className="field">
-        <span className="field-label">{recovery ? 'Recovery code' : 'Authentication code'}</span>
+        <span className="field-label">{recovery ? tr('web.login.recoveryCode') : tr('web.login.authenticationCode')}</span>
         {recovery ? (
           <input key="rec" ref={input} className="input code-input" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="xxxxx-xxxxx" autoFocus />
         ) : (
@@ -113,10 +114,10 @@ export function TotpStep({ onSubmit, onBack, initialError }: { onSubmit: (code: 
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="btn btn-primary btn-lg btn-block" disabled={busy || !ready}>
-        {busy ? <Spinner size={18} /> : 'Verify'}
+        {busy ? <Spinner size={18} /> : tr('web.login.verify')}
       </button>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setRecovery((r) => !r); setCode(''); setError(null); }}>
-        {recovery ? 'Use an authenticator code' : 'Use a recovery code'}
+        {recovery ? tr('web.login.useAnAuthenticatorCode') : tr('web.login.useARecoveryCode')}
       </button>
     </form>
   );
@@ -137,10 +138,13 @@ function oidcStartUrl(): string {
   return `${API_BASE}/auth/oidc/start?${q.toString()}`;
 }
 
+/** The SSO button text: the admin's own label, or the built-in default in the viewer's language. */
+const ssoLabel = (label: string | null | undefined) => (!label || label === 'Sign in with SSO' ? tr('admin.serverSettings.signInWithSso') : label);
+
 function SsoButton({ label }: { label: string }) {
   return (
     <a className="btn btn-glass btn-lg btn-block sso-btn" href={oidcStartUrl()}>
-      <Icon name="key" size={18} /> {label || 'Sign in with SSO'}
+      <Icon name="key" size={18} /> {ssoLabel(label)}
     </a>
   );
 }
@@ -186,7 +190,7 @@ export function Login() {
         })
         .catch((e) => {
           setToken(null);
-          setError(`Single sign-on failed: ${errorMessage(e)}`);
+          setError(tr('web.login.singleSignOnFailed', { value: errorMessage(e) }));
           setMode('password');
         })
         .finally(() => setSsoPending(false));
@@ -249,7 +253,7 @@ export function Login() {
     } catch (e) {
       const id = selected.id;
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.auth.profileLogin(id, pin, code) });
-      else setError(errorMessage(e) || 'Incorrect PIN');
+      else setError(errorMessage(e) || tr('web.login.incorrectPin'));
     } finally {
       setBusy(false);
     }
@@ -288,14 +292,14 @@ export function Login() {
           <TotpStep onSubmit={async (code) => login(await totp.retry(code))} onBack={() => { setTotp(null); setPassword(''); }} />
         ) : mode === 'profiles' ? (
           <div className="profiles fade-in">
-            <h1>Who's watching?</h1>
+            <h1>{tr('web.login.whosWatching')}</h1>
             <div className={`profile-grid ${chosen ? 'choosing' : ''}`}>
               {profiles.map((p, i) => (
-                <button key={p.id} className={`profile ${chosen === p.id ? 'chosen' : ''}`} style={{ '--i': i } as React.CSSProperties} onClick={() => pickProfile(p)} disabled={busy} aria-disabled={!!chosen || undefined} aria-label={`${p.displayName}${p.hasPin ? ', PIN protected' : p.requiresPassword ? ', password required' : ''}`}>
+                <button key={p.id} className={`profile ${chosen === p.id ? 'chosen' : ''}`} style={{ '--i': i } as React.CSSProperties} onClick={() => pickProfile(p)} disabled={busy} aria-disabled={!!chosen || undefined} aria-label={`${p.displayName}${p.hasPin ? tr('web.profilePicker.pinProtected2') : p.requiresPassword ? tr('web.login.passwordRequired') : ''}`}>
                   <span className="pp-art">
                     <Avatar name={p.displayName} url={p.avatarUrl} size={124} />
                     {(p.hasPin || p.requiresPassword) && (
-                      <span className="profile-lock" title={p.hasPin ? 'PIN' : 'Password'}>
+                      <span className="profile-lock" title={p.hasPin ? tr('web.login.pin') : tr('settings.password')}>
                         <Icon name={p.hasPin ? 'lock' : 'key'} size={14} />
                       </span>
                     )}
@@ -307,46 +311,46 @@ export function Login() {
             {error && <p className="form-error">{error}</p>}
             <div className="row-gap profile-alt">
               <button className="btn btn-ghost" onClick={() => { setSelected(null); setUsername(''); setMode('password'); }}>
-                <Icon name="user" size={16} /> Sign in with a username
+                <Icon name="user" size={16} /> {tr('web.login.signInWithA')}
               </button>
-              {oidc && <a className="btn btn-ghost" href={oidcStartUrl()}><Icon name="key" size={16} /> {oidc.buttonLabel || 'Sign in with SSO'}</a>}
+              {oidc && <a className="btn btn-ghost" href={oidcStartUrl()}><Icon name="key" size={16} /> {ssoLabel(oidc.buttonLabel)}</a>}
             </div>
           </div>
         ) : mode === 'pin' && selected ? (
           <div className="login-card glass fade-in">
-            <button className="btn-icon login-back" onClick={() => setMode('profiles')} aria-label="Back">
+            <button className="btn-icon login-back" onClick={() => setMode('profiles')} aria-label={tr('player.back')}>
               <Icon name="arrowLeft" />
             </button>
             <Avatar name={selected.displayName} url={selected.avatarUrl} size={84} />
             <h2>{selected.displayName}</h2>
-            <p className="muted">Enter your PIN</p>
+            <p className="muted">{tr('web.login.enterYourPin')}</p>
             <PinPad length={selected.pinLength ?? 4} onComplete={submitPin} error={error} busy={busy} />
           </div>
         ) : (
           <form className="login-card glass fade-in" onSubmit={submitPassword}>
             {profiles.length > 0 && (
-              <button type="button" className="btn-icon login-back" onClick={() => setMode('profiles')} aria-label="Back to profiles">
+              <button type="button" className="btn-icon login-back" onClick={() => setMode('profiles')} aria-label={tr('web.login.backToProfiles')}>
                 <Icon name="arrowLeft" />
               </button>
             )}
             {selected ? <Avatar name={selected.displayName} url={selected.avatarUrl} size={72} /> : null}
-            <h2>{selected ? `Welcome back, ${selected.displayName}` : 'Sign in'}</h2>
+            <h2>{selected ? tr('web.login.welcomeBack', { displayName: selected.displayName }) : tr('admin.branding.signIn')}</h2>
             {branding.loginMessage && <p className="login-message">{branding.loginMessage}</p>}
             <label className="field">
-              <span className="field-label">Username</span>
+              <span className="field-label">{tr('settings.security.username')}</span>
               <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus={!selected} required />
             </label>
             <label className="field">
-              <span className="field-label">Password</span>
+              <span className="field-label">{tr('settings.password')}</span>
               <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus={!!selected} />
             </label>
             {error && <p className="form-error">{error}</p>}
             <button className="btn btn-primary btn-lg btn-block" disabled={busy || !username}>
-              {busy ? <Spinner size={18} /> : 'Sign in'}
+              {busy ? <Spinner size={18} /> : tr('admin.branding.signIn')}
             </button>
             {oidc && !selected && (
               <>
-                <div className="login-or"><span>or</span></div>
+                <div className="login-or"><span>{tr('settings.security.or')}</span></div>
                 <SsoButton label={oidc.buttonLabel} />
               </>
             )}
