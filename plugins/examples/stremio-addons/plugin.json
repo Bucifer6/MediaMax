@@ -1,0 +1,24 @@
+{
+  "id": "io.mediamax.stremio-addons",
+  "name": "Stremio add-ons",
+  "version": "1.0.0",
+  "description": "Use Stremio add-ons as sources: their catalogs as rows, their streams in the stream picker (under your library copy) and their subtitles as a subtitle provider. Nothing is set up by default: add the manifest URLs of add-ons you trust. Torrent streams need a resolver plugin such as Debrid sources. Users only see external sources when an admin allows them (Users → External sources).",
+  "author": "Vibe",
+  "homepage": "https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md",
+  "main": "index.js",
+  "minServerVersion": "0.7.2",
+  "capabilities": [
+    "sources",
+    "subtitles",
+    "network"
+  ],
+  "settings": [
+    {
+      "key": "manifests",
+      "label": "Add-on manifest URLs",
+      "type": "text",
+      "required": true,
+      "help": "One https://…/manifest.json per line (up to 10)."
+    }
+  ]
+}

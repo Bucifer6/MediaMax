@@ -47,10 +47,43 @@ class MediaMaxMediaModule : Module() {
     // Apple TV only; Android switches HDR itself from the stream. AsyncFunction like iOS (index.ts types them as Promises).
     AsyncFunction("matchDisplay") { frameRate: Double, _: String ->
       val activity = appContext.currentActivity ?: return@AsyncFunction false
-      DisplayMatch.match(activity, frameRate)
+      DisplayMatch.match(activity, frameRate) != null
     }
     AsyncFunction("resetDisplay") {
       appContext.currentActivity?.let { DisplayMatch.reset(it) }
+    }
+    // Android TV: refresh rate and, when asked, the resolution nearest the video's (the TV upscales). Resolves the
+    // chosen mode ({ width, height, refreshRate }) for the on-screen banner, or null when nothing fits.
+    AsyncFunction("matchDisplayMode") { frameRate: Double, videoWidth: Int, videoHeight: Int, matchResolution: Boolean ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction null
+      DisplayMatch.match(activity, frameRate, videoWidth, videoHeight, matchResolution)?.let {
+        mapOf("width" to it.physicalWidth, "height" to it.physicalHeight, "refreshRate" to it.refreshRate.toDouble())
+      }
+    }
+    // keep = "Start" mode: leave the switched mode on after playback (no second blank screen for the next episode).
+    AsyncFunction("resetDisplayMode") { keep: Boolean ->
+      appContext.currentActivity?.let { DisplayMatch.reset(it, keep) }
+    }
+
+    // Android TV home screen "Play Next" row (WatchNext.kt): replaces Vibe's entries with this list.
+    AsyncFunction("syncWatchNext") { entries: List<Map<String, Any?>> ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction 0
+      WatchNext.sync(ctx, entries.mapNotNull { e ->
+        val id = e["itemId"] as? String ?: return@mapNotNull null
+        WatchNext.Entry(
+          itemId = id,
+          title = e["title"] as? String ?: return@mapNotNull null,
+          episodeTitle = e["episodeTitle"] as? String,
+          season = (e["season"] as? Number)?.toInt(),
+          episode = (e["episode"] as? Number)?.toInt(),
+          posterUri = e["posterUri"] as? String,
+          positionMs = (e["positionMs"] as? Number)?.toLong() ?: 0L,
+          durationMs = (e["durationMs"] as? Number)?.toLong() ?: 0L,
+          lastWatched = (e["lastWatched"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+          kind = e["kind"] as? String ?: "continue",
+          deepLink = e["deepLink"] as? String ?: return@mapNotNull null,
+        )
+      })
     }
 
     // "Open in external player" (ExternalPlayer.kt): resolves when the player returns, with its position if it sends one.

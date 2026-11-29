@@ -19,9 +19,13 @@ import { DEVICE_VOICE, radioHostPrefs, wantsDeviceVoice, withHostPatch } from '@
 import { yourDjCommentary } from '@/player/yourDj';
 import { useMusic } from '@/state/music';
 import { EXTERNAL_PLAYERS, externalPlayerLabel } from '@/player/external';
-import { externalPlayerSupported, frameRateMatchingSupported, setExternalPlayer, setMatchFrameRate, useExternalPlayer, useMatchFrameRate } from '@/player/deviceSettings';
+import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSupported, setExternalPlayer, setMatchFrameRate, setDisplayMode, setPlayerEngine, useDisplayMode, useExternalPlayer, useMatchFrameRate, usePlayerEngine } from '@/player/deviceSettings';
+import { mpvAvailable } from '../../modules/mediamax-player';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
+
+const ENGINE_LABEL = { auto: 'Automatic', exo: 'ExoPlayer', mpv: 'mpv' } as const;
+const HWDEC_LABEL = { 'auto-safe': 'Automatic (safe)', 'hw-copy': 'Hardware (copy)', 'hw-direct': 'Hardware (direct)', sw: 'Software' } as const;
 
 const TRICKPLAY_MODES: { key: TrickplayMode; label: string; description: string }[] = [
   { key: 'always', label: 'Always', description: 'Load preview images when a video starts (data saver kicks in on slow connections)' },
@@ -75,7 +79,7 @@ const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[
   { key: 'full', label: 'Full', description: 'Intros, plus a little between songs' },
 ];
 
-type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
+type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -97,6 +101,8 @@ export default function PlaybackSettings() {
   const trickMode = useTrickplayMode();
   const ext = useExternalPlayer();
   const matchFrameRate = useMatchFrameRate();
+  const engine = usePlayerEngine();
+  const displayMode = useDisplayMode();
   const m = useMusic();
   const [rulesOpen, setRulesOpen] = useState(false);
   const { active: activeRules, prefs: rulePrefs } = useRulePresets();
@@ -149,8 +155,20 @@ export default function PlaybackSettings() {
             <SettingRow icon="shield-checkmark-outline" label="Parental guide when a title starts" toggle={!!p.parentalGuideOverlay} onToggle={(v) => set({ parentalGuideOverlay: v })} />
             <SettingRow icon="film-outline" label="Cinema mode (trailers before movies)" toggle={p.cinemaMode !== false} onToggle={(v) => set({ cinemaMode: v })} />
             <SettingRow icon="images-outline" label="Scrub previews" value={TRICKPLAY_MODES.find((m) => m.key === trickMode)?.label} onPress={() => setSheet('trickplay')} />
+            {playerEngineSupported ? (
+              <>
+                <SettingRow icon="hardware-chip-outline" label="Player engine" value={engine.player === 'vibe' ? `Vibe · ${ENGINE_LABEL[engine.engine]}` : 'Standard'} onPress={() => setSheet('engine')} />
+                {engine.player === 'vibe' ? <SettingRow icon="speedometer-outline" label="Hardware decoding" value={HWDEC_LABEL[engine.hwdec]} onPress={() => setSheet('hwdec')} /> : null}
+              </>
+            ) : null}
             {frameRateMatchingSupported ? (
               <SettingRow icon="tv-outline" label="Match frame rate" toggle={matchFrameRate} onToggle={(v) => void setMatchFrameRate(v)} />
+            ) : null}
+            {frameRateMatchingSupported && matchFrameRate ? (
+              <>
+                <SettingRow icon="scan-outline" label="Also match resolution" toggle={displayMode.matchResolution} onToggle={(v) => void setDisplayMode({ ...displayMode, matchResolution: v })} />
+                <SettingRow icon="repeat-outline" label="After playback" value={displayMode.afr === 'start' ? 'Keep the mode' : 'Switch back'} onPress={() => void setDisplayMode({ ...displayMode, afr: displayMode.afr === 'start' ? 'start-stop' : 'start' })} />
+              </>
             ) : null}
           </SettingSection>
           {externalPlayerSupported ? (
@@ -266,6 +284,25 @@ export default function PlaybackSettings() {
       <OptionSheet visible={sheet === 'commentary'} title="DJ commentary" options={COMMENTARY.map((c) => ({ key: c.key, label: c.label, description: c.description, selected: c.key === commentary }))} onSelect={(k) => set({ yourDj: { commentary: k as YourDjCommentary } })} onClose={() => setSheet(null)} />
       <PlayRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <OptionSheet visible={sheet === 'rg'} title="Volume levelling" options={RG_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.replayGain ?? 'auto') }))} onSelect={(k) => set({ replayGain: k })} onClose={() => setSheet(null)} />
+      <OptionSheet
+        visible={sheet === 'engine'}
+        title="Player engine"
+        options={[
+          { key: 'default', label: 'Standard', description: 'The usual player (full controls)', selected: engine.player === 'default' },
+          { key: 'auto', label: 'Vibe · Automatic', description: mpvAvailable() ? 'ExoPlayer, moving to mpv when a file needs it' : 'ExoPlayer', selected: engine.player === 'vibe' && engine.engine === 'auto' },
+          { key: 'exo', label: 'Vibe · ExoPlayer', description: 'Best for HDR / Dolby Vision passthrough', selected: engine.player === 'vibe' && engine.engine === 'exo' },
+          ...(mpvAvailable() ? [{ key: 'mpv', label: 'Vibe · mpv', description: 'Plays almost anything; draws ASS and PGS subtitles itself', selected: engine.player === 'vibe' && engine.engine === 'mpv' }] : []),
+        ]}
+        onSelect={(k) => { setSheet(null); void setPlayerEngine(k === 'default' ? { ...engine, player: 'default' } : { ...engine, player: 'vibe', engine: k as 'auto' | 'exo' | 'mpv' }); }}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'hwdec'}
+        title="Hardware decoding (mpv)"
+        options={(['auto-safe', 'hw-copy', 'hw-direct', 'sw'] as const).map((k) => ({ key: k, label: HWDEC_LABEL[k], selected: engine.hwdec === k }))}
+        onSelect={(k) => { setSheet(null); void setPlayerEngine({ ...engine, hwdec: k as typeof engine.hwdec }); }}
+        onClose={() => setSheet(null)}
+      />
       <OptionSheet visible={sheet === 'subMode'} title="Subtitles" options={SUB_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === p.subtitleMode }))} onSelect={(k) => set({ subtitleMode: k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'audioLang'} title="Audio language" options={langOptions(p.audioLanguage, true)} onSelect={(k) => set({ audioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'audioLang2'} title="Second audio language" options={langOptions(p.secondaryAudioLanguage ?? null, true)} onSelect={(k) => set({ secondaryAudioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />

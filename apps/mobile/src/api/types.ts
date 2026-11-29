@@ -186,7 +186,9 @@ export type HomeRowType =
   /** "Coming soon": next airing episodes of shows in the viewer's libraries (needs TMDB). */
   | 'upcoming'
   /** "Random spotlight": random movies/shows from chosen libraries (e.g. "Random Movie", "Kids Spotlight"). Add several. */
-  | 'spotlight';
+  | 'spotlight'
+  /** A public MDBList list: the titles from it that are in the viewer's libraries (needs an MDBList key). */
+  | 'mdblist';
 
 export interface HomeRowConfig {
   id: string;
@@ -1985,6 +1987,8 @@ export type ServerEvent =
   | { type: 'session.message'; from: string; header: string | null; text: string; timeoutMs: number }
   | { type: 'syncplay.state'; room: SyncPlayRoom }
   | { type: 'syncplay.command'; room: string; action: 'play' | 'pause' | 'seek' | 'load'; positionMs: number; itemId?: string; at: number; by: string }
+  /** Reply to syncplay.ping: the client's own send time back with the server's clock (offset estimation). */
+  | { type: 'syncplay.pong'; sentAt: number; serverAt: number }
   | { type: 'error'; message: string }
   /** A command from another of your devices (apply it to the local player). */
   | { type: 'remote.command'; fromDeviceName: string; action: RemoteAction; itemId?: string; channelId?: string; positionMs?: number; volume?: number; trackIndex?: number | null }
@@ -2009,6 +2013,10 @@ export type ClientEvent =
   | { type: 'syncplay.join'; room: string }
   | { type: 'syncplay.leave'; room: string }
   | { type: 'syncplay.command'; room: string; action: 'play' | 'pause' | 'seek' | 'load'; positionMs: number; itemId?: string }
+  /** Clock calibration: the server answers with syncplay.pong. */
+  | { type: 'syncplay.ping'; sentAt: number }
+  /** This member's player started / stopped buffering: the room waits for everyone. */
+  | { type: 'syncplay.buffering'; room: string; buffering: boolean }
   /** Control another of your own devices ("Play on…"). */
   | { type: 'remote.command'; targetDeviceId: string; action: RemoteAction; itemId?: string; channelId?: string; positionMs?: number; volume?: number; trackIndex?: number | null }
   /** Players report what they're doing so other devices can show and control it. Send on change and every ~10 s while playing. */
@@ -2063,11 +2071,15 @@ export interface SyncPlayRoom {
   /** Short code friends type to join. */
   code: string;
   ownerId: string;
-  members: { userId: string; displayName: string }[];
+  /** `buffering`: this member's player is waiting for data (the room holds until everyone is ready). */
+  members: { userId: string; displayName: string; buffering?: boolean }[];
   itemId: string | null;
   state: 'playing' | 'paused';
   positionMs: number;
+  /** Server clock (ms) of the last change; with `positionMs` gives the room's position (see syncClock.ts). */
   updatedAt: number;
+  /** Someone is buffering: the room's clock is held at `positionMs` until they are ready. */
+  waiting?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2510,7 +2522,7 @@ export interface PluginManifest {
   /** HTML page (relative path) shown inside the admin dashboard. */
   adminPage?: string;
   /** Capabilities the plugin declares, shown to the admin before install. */
-  capabilities?: ('routes' | 'events' | 'tasks' | 'metadata' | 'subtitles' | 'adminPage' | 'network')[];
+  capabilities?: ('routes' | 'events' | 'tasks' | 'metadata' | 'subtitles' | 'adminPage' | 'network' | 'sources')[];
 }
 
 export type PluginStatus = 'active' | 'disabled' | 'error' | 'incompatible';
@@ -6033,4 +6045,257 @@ export interface AutoSyncResponse {
   score: number;
   /** Score before the fix, for comparison. */
   scoreBefore: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tracking, ratings & discovery integrations (0.8, phase 2)           */
+/* ------------------------------------------------------------------ */
+
+export interface TraktStatus {
+  /** Pull watched history, resume points, watchlist and ratings from Trakt (every 6 h). Off until the viewer turns it on. */
+  pull?: boolean;
+  /** Send My List and rating changes to Trakt (scrobbling covers playback only). Off until the viewer turns it on. */
+  push?: boolean;
+  lastPullAt?: string | null;
+  lastPull?: TrackingSyncResult | null;
+}
+
+/** What a pull from Trakt / SIMKL changed in the library (only titles you have). */
+export interface TrackingSyncResult {
+  watched: number;
+  resumed: number;
+  watchlist: number;
+  rated: number;
+  /** Titles on the service that aren't in your libraries (not counted above). */
+  notInLibrary: number;
+}
+
+/** Trakt community comment (GET /items/:id/comments). */
+export interface TraktComment {
+  id: number;
+  comment: string;
+  spoiler: boolean;
+  review: boolean;
+  likes: number;
+  createdAt: string;
+  user: string;
+  /** The writer's own rating of the title (1–10), when given. */
+  rating: number | null;
+}
+
+export interface SimklStatus {
+  /** The admin has set a SIMKL client id. */
+  available: boolean;
+  connected: boolean;
+  /** Send plays and My List changes to SIMKL. */
+  push: boolean;
+  /** Pull watched state and plan-to-watch from SIMKL. */
+  pull: boolean;
+  lastPullAt: string | null;
+  lastPull: TrackingSyncResult | null;
+}
+
+export interface SimklPin {
+  userCode: string;
+  verificationUrl: string;
+  expiresAt: string;
+  intervalSeconds: number;
+}
+
+export interface ItemRatings {
+  /** From MDBList (0–100 unless noted). */
+  trakt?: number;
+  /** Rotten Tomatoes audience score. */
+  audience?: number;
+  /** Letterboxd, 0–5. */
+  letterboxd?: number;
+  /** MyAnimeList, 0–10. */
+  mal?: number;
+}
+
+/** A production company or TV network with its logo (TMDB), linking to Discover. */
+export interface ItemCompany {
+  id: string;
+  name: string;
+  kind: 'studio' | 'network';
+  logoUrl: string | null;
+}
+
+export interface Item {
+  /** Studios (movies) or networks (shows) with logos, from TMDB. */
+  companies?: ItemCompany[];
+  /** Poster with rating badges from the admin's poster service (RPDB / Top Posters), when configured. */
+  ratingPosterUrl?: string | null;
+}
+
+/** GET /items/:id/episode-ratings (shows). */
+export interface EpisodeRatings {
+  source: 'imdb' | 'tmdb';
+  seasons: { season: number; episodes: { episode: number; title: string | null; rating: number | null; itemId: string | null }[] }[];
+}
+
+export interface MdbListSettings {
+  /** Write-only MDBList API key (free tier: 1,000 requests a day). */
+  apiKey: string | null;
+  /** Add IMDb, TMDB, Trakt, Rotten Tomatoes, Metacritic, Letterboxd and MyAnimeList ratings to movies and shows. */
+  ratings: boolean;
+}
+
+/** Posters with rating badges from a poster service; the server fetches and caches them (the key never reaches clients). */
+export interface RatingPosterSettings {
+  /** URL with {imdb} and/or {tmdb} (and {type} = movie|tv), e.g. https://api.ratingposterdb.com/KEY/imdb/poster-default/{imdb}.jpg. null = off. */
+  urlTemplate: string | null;
+  home: boolean;
+  search: boolean;
+  detail: boolean;
+}
+
+export interface ServerSettings {
+  /** SIMKL app (client id from simkl.com/settings/developer). */
+  simkl?: { clientId: string | null };
+  mdblist?: MdbListSettings;
+  ratingPosters?: RatingPosterSettings;
+}
+
+export interface SystemInfo {
+  /** Where clients show rating posters (from ServerSettings.ratingPosters); absent = nowhere. */
+  ratingPosterScreens?: { home: boolean; search: boolean; detail: boolean };
+}
+
+export interface HomeRowConfig {
+  /** mdblist: the list's URL (https://mdblist.com/lists/<user>/<list>) or numeric id. */
+  mdblistList?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Player parity (0.8, phase 3)                                        */
+/* ------------------------------------------------------------------ */
+
+export interface UserPreferences {
+  /** Movies: show "You might also like" from this share of the runtime on (80–100 %, default 96; 100 = never). */
+  postPlayThreshold?: number;
+  /** TV: show the ambient cinema slideshow after this many idle minutes (0 = off, default 0). */
+  ambientMinutes?: number;
+  /** TV: expand the focused poster and play its trailer in the background (muted unless `trailerSound`). Default off. */
+  focusTrailers?: boolean;
+  trailerSound?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bring your own sources (0.8, phase 4): plugin catalogs, streams, resolvers */
+/* ------------------------------------------------------------------ */
+
+/** What a stream-source plugin is asked for: a movie, or one episode of a show. */
+export interface SourceQuery {
+  type: 'movie' | 'episode';
+  imdbId: string | null;
+  tmdbId: string | null;
+  title: string;
+  year: number | null;
+  season?: number;
+  episode?: number;
+}
+
+/** A playable stream offered by a plugin (shown under the library copy in the stream picker). */
+export interface SourceStream {
+  /** Opaque token: the stream is played or resolved through the server, never by its raw URL. */
+  token: string;
+  provider: string;
+  providerName: string;
+  /** Display name, e.g. "Torrentio 4K" or the release name. */
+  name: string;
+  description: string | null;
+  quality: '2160p' | '1440p' | '1080p' | '720p' | '480p' | 'sd' | null;
+  hdr: string[];
+  audio: string[];
+  sizeBytes: number | null;
+  /** Ready to play right away (a debrid cache hit, a direct link). */
+  cached: boolean;
+  /** Needs a resolver plugin first (magnet / NZB → link). */
+  needsResolve: boolean;
+  /** Streams of the same group continue across episodes (Stremio bingeGroup). */
+  bingeGroup: string | null;
+  subtitles: { url: string; language: string | null }[];
+}
+
+export interface SourceStreamsResponse {
+  /** The library's own copy, always offered first. */
+  local: { itemId: string } | null;
+  streams: SourceStream[];
+  /** Providers that failed or timed out (the rest still answer). */
+  errors: { provider: string; message: string }[];
+}
+
+/** A row from a catalog plugin (Discover / Home): titles that may or may not be in the library. */
+export interface SourceCatalogRow {
+  id: string;
+  provider: string;
+  title: string;
+  type: 'movie' | 'show';
+  items: SourceCatalogItem[];
+}
+
+export interface SourceCatalogItem {
+  /** Provider's id (e.g. "tt0133093"). */
+  id: string;
+  type: 'movie' | 'show';
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  imdbId: string | null;
+  tmdbId: string | null;
+  /** The library's copy, when there is one. */
+  libraryItemId: string | null;
+}
+
+/** POST /sources/resolve → where the player should load the stream (a server URL). */
+export interface SourcePlay {
+  url: string;
+  mimeType: string;
+  subtitles: { url: string; language: string | null }[];
+}
+
+export interface User {
+  /** May use streams and catalogs from source plugins (admin-set; never for Kids profiles). Default false. */
+  allowExternalSources?: boolean;
+}
+
+export interface CreateUserRequest {
+  allowExternalSources?: boolean;
+}
+
+export interface SystemInfo {
+  /** Source plugins (catalogs / streams) are installed: clients show the stream picker to users allowed to use them. */
+  externalSources?: boolean;
+}
+
+export interface UserPreferences {
+  /** Stream picker: 'manual' (always ask), 'first' (best stream), 'regex' (first whose name contains one of the `|`-separated words in `sourceAutoplayRegex`, matched as plain text). */
+  sourceAutoplay?: 'manual' | 'first' | 'regex';
+  sourceAutoplayRegex?: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Native player (0.8, phase 5)                                         */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackInfo {
+  /** The source video's size (for TV resolution matching). */
+  videoWidth?: number | null;
+  videoHeight?: number | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform & distribution (0.8, phase 6)                               */
+/* ------------------------------------------------------------------ */
+
+/** GET /apps/latest: the newest app build on the server's release channel (sideloaded Android builds update in-app). */
+export interface AppUpdateInfo {
+  version: string;
+  prerelease: boolean;
+  /** Direct download of the APK (GitHub release asset). */
+  url: string;
+  sizeBytes: number | null;
+  notes: string;
+  releaseUrl: string;
 }

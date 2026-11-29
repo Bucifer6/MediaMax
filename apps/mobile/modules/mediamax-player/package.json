@@ -1,0 +1,9 @@
+{
+  "name": "mediamax-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vibe's own video player view for Android / Android TV: a Media3 (ExoPlayer) engine and an optional libmpv engine with automatic fallback",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT"
+}

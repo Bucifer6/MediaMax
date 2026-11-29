@@ -1,0 +1,112 @@
+import { Readable } from 'node:stream';
+import type { FastifyInstance } from 'fastify';
+import type { SourceQuery } from '@mediamax/shared';
+import { requireUser } from '../http.js';
+import { badRequest, HttpError } from '../util/errors.js';
+import { safeFetch } from '../util/net.js';
+import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, takeBudget } from '../services/sources.js';
+
+/** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
+const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
+
+/**
+ * Bring your own sources (services/sources.ts): catalogs and streams from source plugins, played through this
+ * server. Every route checks that the user may use external sources (admin switch, never Kids profiles).
+ */
+export default async function sourceRoutes(app: FastifyInstance) {
+  app.get('/sources/catalogs', async (req) => catalogRows(requireUser(req).user));
+
+  /** Streams for a library item (?itemId=) or by ids (?type=movie|episode&imdbId=&tmdbId=&season=&episode=&title=). */
+  app.get<{ Querystring: Record<string, string | undefined> }>('/sources/streams', async (req) => {
+    const { user } = requireUser(req);
+    const q = req.query;
+    let query: SourceQuery;
+    let localId: string | null = null;
+    if (q.itemId) {
+      query = queryForItem(user, q.itemId);
+      localId = q.itemId;
+    } else {
+      const imdbId = q.imdbId && /^tt\d{5,10}$/.test(q.imdbId) ? q.imdbId : null;
+      const tmdbId = q.tmdbId && /^\d{1,10}$/.test(q.tmdbId) ? q.tmdbId : null;
+      if (!imdbId && !tmdbId) throw badRequest('itemId, imdbId or tmdbId is required');
+      const type = q.type === 'episode' ? 'episode' : 'movie';
+      const n = (v: string | undefined) => (v && /^\d{1,4}$/.test(v) ? Number(v) : undefined);
+      if (type === 'episode' && (n(q.season) == null || n(q.episode) == null)) throw badRequest('season and episode are required for an episode');
+      query = { type, imdbId, tmdbId, title: String(q.title ?? '').slice(0, 200), year: n(q.year) ?? null, season: n(q.season), episode: n(q.episode) };
+    }
+    const res = await findStreams(user, query, localId);
+    const auto = autoPick(res.streams, user.preferences.sourceAutoplay, user.preferences.sourceAutoplayRegex);
+    return { ...res, autoPlayToken: auto?.token ?? null };
+  });
+
+  /** Resolve a stream (debrid, magnet…) and get the URL the player loads. */
+  app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
+    const { user } = requireUser(req);
+    if (typeof req.body?.token !== 'string') throw badRequest('token is required');
+    takeBudget(user.id, 'resolve');
+    return playFor(user, req.body.token);
+  });
+
+  /**
+   * The stream itself, proxied with Range support and the provider's headers. Remote URLs go through the SSRF guard
+   * (no private / LAN addresses, re-checked on every redirect) unless the plugin declared home-network URLs.
+   */
+  app.get<{ Params: { token: string } }>('/sources/play/:token', async (req, reply) => {
+    const { user } = requireUser(req);
+    const ctrl = new AbortController();
+    req.raw.on('close', () => ctrl.abort());
+    const r = await resolveToken(user, req.params.token);
+    const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
+    const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
+    if (range) headers.Range = range;
+    const res = r.allowPrivate ? await fetch(r.url, { headers, signal: ctrl.signal, redirect: 'follow' }) : await safeFetch(r.url, { headers, signal: ctrl.signal });
+    if (!res.ok && res.status !== 206) {
+      await res.body?.cancel().catch(() => undefined);
+      if (res.status === 416) return reply.status(416).header('Content-Range', res.headers.get('content-range') ?? 'bytes */*').send();
+      throw new HttpError(502, `The source answered HTTP ${res.status}`, 'source_failed');
+    }
+    reply.status(res.status);
+    for (const h of ['content-length', 'content-range', 'accept-ranges']) {
+      const v = res.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    const type = res.headers.get('content-type') ?? '';
+    reply.header('Content-Type', MEDIA_TYPE.test(type) ? type : 'application/octet-stream');
+    reply.header('Content-Security-Policy', "sandbox; default-src 'none'");
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'no-store');
+    if (req.method === 'HEAD') {
+      await res.body?.cancel().catch(() => undefined);
+      return reply.send();
+    }
+    return reply.send(res.body ? Readable.fromWeb(res.body as never) : '');
+  });
+
+  /** Stream speed test: reads up to 8 MB (or 10 s) of the stream and reports the throughput. */
+  app.post<{ Body: { token?: string } }>('/sources/speedtest', async (req) => {
+    const { user } = requireUser(req);
+    if (typeof req.body?.token !== 'string') throw badRequest('token is required');
+    takeBudget(user.id, 'speedtest');
+    const r = await resolveToken(user, req.body.token);
+    const limit = 8 * 1024 * 1024;
+    const headers = { 'User-Agent': 'Vibe', ...r.headers, Range: `bytes=0-${limit - 1}` };
+    const started = Date.now();
+    const signal = AbortSignal.timeout(10000);
+    const res = r.allowPrivate ? await fetch(r.url, { headers, signal }) : await safeFetch(r.url, { headers, signal });
+    if (!res.ok && res.status !== 206) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new HttpError(502, `The source answered HTTP ${res.status}`, 'source_failed');
+    }
+    let bytes = 0;
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        bytes += chunk.byteLength;
+        if (bytes >= limit) break;
+      }
+    } catch {
+      /* timed out: measure what arrived */
+    }
+    const secs = Math.max(0.05, (Date.now() - started) / 1000);
+    return { bytes, seconds: Math.round(secs * 100) / 100, mbps: Math.round(((bytes * 8) / secs / 1e6) * 10) / 10 };
+  });
+}

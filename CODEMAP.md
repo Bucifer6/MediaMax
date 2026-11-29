@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-28 (branch claude/phase1-subtitles-skip)
+Updated: 2026-11-28 (branch claude/phase6-platform)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -55,24 +55,73 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   on a forced re-scan and re-reads markers before writing. The parental-guide URL is admin-set and fetched without following
   redirects (admin-trusted; it is not checked against private addresses). IntroDB submissions are one un-retried POST.
 
+### Tracking & ratings (`server/src/services/tracking.ts`, `trakt.ts`, `simkl.ts`, `mdblist.ts`, `episodeRatings.ts`)
+- Does: two-way Trakt / SIMKL (scrobble + push of plays, My List, ratings; pull imports), Trakt comments, MDBList ratings and
+  list rows, episode ratings grid. Routes in `routes/extras.ts`; tasks `tracking-sync` (6 h) and `mdblist-ratings` (daily) in `tasks.ts`.
+- Owns data: `trakt_accounts` (+ `pull` and `push`, both off until the viewer turns them on; `last_pull*`), `simkl_accounts`; writes `user_data` / `watchlist` only through `tracking.ts`.
+- Watch out: imports write the database directly (never via setPlayed / setWatchlist / setRating) so they aren't pushed back;
+  pushes listen to `items.played`, `watchlist.changed`, `rating.changed` (emitted in `items.ts`). Imports only add.
+  `buildHome` is synchronous, so MDBList rows read a 6 h in-memory cache that loads in the background (first load shows nothing).
+  Studio logos are written to `items.extra.companies` by `metadata/index.ts applyMeta`; rating posters are computed in
+  `rowToItem` (only when a screen uses them) and registered as images; `images.ts` logs remote-image failures by host only.
+
+### Bring your own sources (`server/src/services/sources.ts`, `routes/sources.ts`, `plugins.ts` ctx.sources)
+- Does: plugin stream / catalog / resolver providers; per-user tokens; the play proxy; speed test; keyword auto-play.
+- Key files: `services/sources.ts` (registry, permission, tokens, sorting), `routes/sources.ts` (API + proxy),
+  `plugins/sdk/index.d.ts` (contract), examples `plugins/examples/{stremio-addons,debrid-sources,external-mediaserver}`.
+  Web: `components/Sources.tsx` (picker, Discover rows, `/watch/source` player); mobile: `screens/detail/Sources.tsx`, `app/source-player.tsx`.
+- Owns data: `users.allow_external_sources`; tokens are in memory (lost on restart, 6 h TTL).
+- Watch out: never return a provider's URL or headers to a client. Remote URLs must go through `safeFetch`; only providers
+  that set `allowPrivateUrls` (admin's own servers) may reach the LAN. Never build a RegExp from user input (auto-play words
+  are plain text). Plugin unload calls `unregisterSources`.
+
 ### Subtitles (`server/src/services/subtitles.ts`, `autosync.ts`, `subtitleProviders/`)
 - Does: extraction/conversion and serving of tracks; online search/download; AutoSync (`autosync.ts`, pure alignment + route glue).
 - Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md.
 
+### Watch together (`server/src/services/syncplay.ts`, `web/src/player/syncplay.ts`, `apps/mobile/src/state/syncplay.tsx`)
+- Does: rooms over the WebSocket; ping/pong clock offset, buffering wait (room `waiting`), drift correction by rate.
+- Key files: `shared/src/syncClock.ts` (synced copies: offset, expected position, drift bands) — test `server/test/syncplay.test.ts`.
+- Watch out: rooms are in memory only. Buffering is tracked per socket (a user may have two devices); a hold is released
+  after 15 s at most. Rooms play at 1× (the speed control is off while in one); drift goes through `setRate`, which both
+  players apply on top of the chosen speed. Own commands update the local room clock at once (no drift yank before the echo).
+
 ### Web player (`web/src/player/`)
 - Key files: `VideoPlayer.tsx` (the player), `subtitles/SubtitleOverlay.tsx` + `textRenderer.ts` (our own subtitle renderer),
   `subtitles/prepare.ts` (SDH + AutoSync map applied to parsed cues), `SegmentTools.tsx` (parental guide card, admin segment marking),
-  `subtitleStyle.ts` (style presets / preview). Spoiler blur: `components/Cards.tsx`, `pages/Home.tsx`, `pages/ItemDetail.tsx`
+  `subtitleStyle.ts` (style presets / preview), `PlayerExtras.tsx` (episodes drawer, pause overlay, clock, post-play, letterbox
+  hook), `letterbox.ts` (picture modes, black-bar detection; test `web/test/letterbox.test.ts`). TV ambient mode: `tv/Ambient.tsx`
+  (mounted in `components/Layout.tsx`); focus trailers: `components/Cards.tsx` PosterCard `focusTrailer`. Spoiler blur: `components/Cards.tsx`, `pages/Home.tsx`, `pages/ItemDetail.tsx`
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 
 ### Mobile/TV app (`apps/mobile/`)
-- Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay), `src/player/ParentalGuide.tsx`, `app/settings/playback.tsx`,
+- Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay; speed / fit / rotation lock / episodes sheet / pause
+  overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,
+  `src/player/ExternalPlayerScreen.tsx` + `modules/mediamax-media/.../ExternalPlayer.kt` (subtitle extras, auto-next), `app/settings/playback.tsx`,
   `src/components/MediaCard.tsx` + `Row.tsx` (spoiler blur), `src/screens/detail/ShowDetail.tsx`.
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
+### Native player engine (`apps/mobile/modules/mediamax-player/`)
+- Does: Vibe's own Android player view: ExoPlayer engine, optional libmpv engine (`VIBE_MPV=0` leaves it out), automatic
+  switch to mpv when ExoPlayer can't play a file. Opt-in per device (Settings → Playback → Player engine).
+- Key files: `android/src/main/.../MediaMaxPlayerView.kt` (engine host, JS events), `ExoEngine.kt`, `src/mpv/.../MpvEngine.kt`
+  (+ `src/nompv/` stub), `index.ts` (JS view), `src/player/VibeEngineScreen.tsx` (screen), design notes in `docs/NATIVE_PLAYER.md`.
+- Watch out: Android only (iOS has no module: `nativePlayerAvailable` is false). Media3 version must match expo-video's
+  (1.9.x). libmpv is GPL-3.0 (like the bundled FFmpeg decoder). Only CI can compile it (no Android SDK on the dev PC).
+
+### Platform & distribution
+- Android TV Play Next: `apps/mobile/modules/mediamax-media/.../WatchNext.kt` (androidx.tvprovider) ← `src/player/watchNext.ts`
+  (+ pure `watchNextEntries.ts`), called from the TV/phone Home screen after each Home load.
+- App updates: server `services/updates.ts latestAppBuild` + `GET /apps/latest` (routes/system.ts); app `components/AppUpdate.tsx`.
+- Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `ios-ipa` (unsigned, AltStore source via
+  `scripts/altstore-source.mjs`), `webos` (`tv/webos-version.mjs`, `tv/webosbrew-manifest.mjs`).
+- New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
+- Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
+  `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
+
 ### Other areas (not yet mapped in detail)
-`server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, trakt.ts, syncplay.ts, smarthome/ …
+`server/src/services/`: livetv/, dvr.ts, music/, dj/, ai/, arr/, metadata/, plugins.ts, syncplay.ts, smarthome/ …
 `web/src/`: admin/, pages/, components/, tv/ · `plugins/` (SDK + examples) · `tv/` (Tizen/webOS packaging) · `docker/`, `packaging/`.
 
 ## Change -> retest
@@ -80,10 +129,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 |---|---|---|
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts` |
+| `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
+| `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
+| `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 
 ## Shared things
-- Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`).
+- Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,
+  `MEDIAMAX_MDBLIST_API_BASE`, `MEDIAMAX_TRAKT_API_BASE`, `MEDIAMAX_SIMKL_API_BASE`).
 - Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).

@@ -26,7 +26,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { isSea } from 'node:sea';
-import type { UpdateInstallKind, UpdateRelease, UpdateStatus } from '@mediamax/shared';
+import type { UpdateInstallKind, UpdateRelease, UpdateStatus, AppUpdateInfo } from '@mediamax/shared';
 import { config } from '../config.js';
 import { getKv, getSettings, setKv } from './settings.js';
 import { events } from './events.js';
@@ -513,3 +513,64 @@ export function resetUpdateState() {
   progress = null;
   setKv(KV_KEY, EMPTY);
 }
+
+/* ------------------------------ app builds ------------------------------ */
+
+/** Release asset names of the Android apps: vibe-android-phone-<version>.apk / vibe-android-tv-<version>.apk. */
+export function pickAppAsset(list: Asset[], flavor: 'phone' | 'tv', version: string): Asset | null {
+  const want = `vibe-android-${flavor}-${version.replace(/^v/i, '')}.apk`.toLowerCase();
+  return list.find((a) => a.name.toLowerCase() === want) ?? null;
+}
+
+const appCache = new Map<string, { at: number; info: AppUpdateInfo | null }>();
+const APP_CACHE_MS = 3600000;
+
+/**
+ * The newest Android app build in the releases (stable, or beta = pre-releases too). Cached an hour per channel so a
+ * houseful of TVs checking at start-up asks GitHub once. null when no release carries that build.
+ */
+let releasesInFlight: Promise<GhRelease[]> | null = null;
+let releasesFailedAt = 0;
+const FAILURE_BACKOFF_MS = 10 * 60000;
+
+/** One GitHub request at a time, and none for 10 minutes after a failure (unauthenticated limit: 60 an hour). */
+async function fetchReleases(): Promise<GhRelease[]> {
+  if (Date.now() - releasesFailedAt < FAILURE_BACKOFF_MS) throw new HttpError(503, 'Update check is resting after a failed attempt', 'update_check_failed');
+  releasesInFlight ??= (async () => {
+    try {
+      const res = await fetch(`${apiBase()}/repos/${updateRepo()}/releases?per_page=20`, { headers: headers(), signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new HttpError(502, res.status === 404 ? 'No releases found' : `GitHub answered HTTP ${res.status}`, 'update_check_failed');
+      return (await res.json()) as GhRelease[];
+    } catch (e) {
+      releasesFailedAt = Date.now();
+      throw e instanceof HttpError ? e : new HttpError(502, 'GitHub could not be reached', 'update_check_failed');
+    } finally {
+      releasesInFlight = null;
+    }
+  })();
+  return releasesInFlight;
+}
+
+export async function latestAppBuild(flavor: 'phone' | 'tv', beta: boolean): Promise<AppUpdateInfo | null> {
+  // The admin turned update checks off (Admin → Updates): the server doesn't contact GitHub for anyone.
+  if (!getSettings().updates.autoCheck) return null;
+  const key = `${flavor}:${beta}`;
+  const hit = appCache.get(key);
+  if (hit && Date.now() - hit.at < APP_CACHE_MS) return hit.info;
+  const list = (await fetchReleases()).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (beta || !r.prerelease));
+  list.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
+  let info: AppUpdateInfo | null = null;
+  for (const r of list) {
+    const asset = pickAppAsset(r.assets ?? [], flavor, r.tag_name);
+    if (!asset) continue;
+    const rel = toRelease(r);
+    info = { version: rel.version, prerelease: rel.prerelease, url: asset.browser_download_url, sizeBytes: asset.size ?? null, notes: rel.notes.slice(0, 4000), releaseUrl: rel.url };
+    break;
+  }
+  appCache.set(key, { at: Date.now(), info });
+  return info;
+}
+export const clearAppBuildCache = () => {
+  appCache.clear();
+  releasesFailedAt = 0;
+};

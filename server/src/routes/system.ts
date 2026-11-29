@@ -1,10 +1,11 @@
 import fs from 'node:fs';
+import { hasSourcePlugins } from '../services/sources.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { requireAdmin, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import { getSettings, updateSettings, serverId, publicSettings } from '../services/settings.js';
 import { getBranding, updateBranding } from '../services/branding.js';
 import { createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
@@ -26,7 +27,13 @@ export default async function systemRoutes(app: FastifyInstance) {
   app.get('/system/info', async (_req, reply): Promise<SystemInfo> => {
     noCache(reply);
     return { id: serverId(), name: getBranding().serverName, version: config.version, setupRequired: userCount() === 0, publicUrl: getSettings().publicUrl, features: getBranding().features,
-      oidc: oidcEnabled() ? { enabled: true, buttonLabel: getSettings().oidc.buttonLabel || 'Sign in with SSO' } : null };
+      oidc: oidcEnabled() ? { enabled: true, buttonLabel: getSettings().oidc.buttonLabel || 'Sign in with SSO' } : null,
+      ...(() => {
+        // Where clients swap in rating posters (only when a poster service is configured).
+        const rp = getSettings().ratingPosters;
+        return rp?.urlTemplate ? { ratingPosterScreens: { home: !!rp.home, search: !!rp.search, detail: !!rp.detail } } : {};
+      })(),
+      ...(hasSourcePlugins() ? { externalSources: true } : {}) };
   });
 
   app.post<{ Body: SetupRequest }>('/setup', async (req) => {
@@ -156,6 +163,11 @@ export default async function systemRoutes(app: FastifyInstance) {
   });
 
   /* Server updates (Admin → Updates) */
+  /** The newest Android app build (sideloaded phones / TVs check this at start-up; Settings shows "Update available"). */
+  app.get<{ Querystring: { flavor?: string; channel?: string } }>('/apps/latest', async (req) => {
+    requireUser(req);
+    return { build: await updates.latestAppBuild(req.query.flavor === 'tv' ? 'tv' : 'phone', req.query.channel === 'beta') };
+  });
   app.get('/admin/updates', async (req) => {
     requireAdmin(req);
     return updates.updateStatus();

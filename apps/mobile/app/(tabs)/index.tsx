@@ -1,4 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { syncWatchNext } from '@/player/watchNext';
 import { router } from 'expo-router';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
@@ -17,7 +18,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
-import { useCapabilities, useSession } from '@/state/session';
+import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
 
@@ -60,6 +61,11 @@ export default function HomeScreen() {
   const t = useTheme();
   const caps = useCapabilities();
   const { data, error, loading, refresh, refreshing } = useQuery('home', (api) => api.home(), { staleMs: 15000 });
+  const api = useApi();
+  // Android TV: mirror Continue watching / Next up on the system home screen's "Play Next" row.
+  useEffect(() => {
+    if (data?.rows) syncWatchNext(data.rows, api.baseUrl);
+  }, [data, api]);
 
   // Live-refresh when playback state changes elsewhere (continue watching etc.).
   // Debounced: progress reports during playback can emit many events.

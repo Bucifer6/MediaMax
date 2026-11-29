@@ -22,6 +22,8 @@ dependencies {
   // (patched, see patches/expo-video+*.patch) then decodes DTS / DTS-HD / TrueHD / MP2 … in software when MediaCodec
   // and HDMI passthrough can't, and MediaMaxMedia reports those codecs so the server stops transcoding them.
   // Keep the version on expo-video's Media3 minor (1.9.x). Build without it: VIBE_FFMPEG=0.
+  // Android TV / Google TV home screen "Play Next" row (WatchNext.kt).
+  implementation 'androidx.tvprovider:tvprovider:1.1.0'
   if (System.getenv('VIBE_FFMPEG') != '0') {
     implementation 'org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1'
   }

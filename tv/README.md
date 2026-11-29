@@ -42,7 +42,9 @@ Without options the wrappers use the stock Vibe artwork in `tv/shared/brand/` (a
    ares-setup-device            # add the TV
    ares-install -d <tv> uk.burdujeni82.kinora_0.1.0_all.ipk
    ```
-3. Store release: submit the `.ipk` through the LG Seller Lounge. Change `id` in `tv/webos/appinfo.json` to your own reverse-DNS id.
+3. Releases attach a ready `vibe-webos-<version>.ipk` and a Homebrew Channel manifest (`vibe-webos.manifest.json`, made by
+   `tv/webosbrew-manifest.mjs`) for TVs with the Homebrew Channel.
+4. Store release: submit the `.ipk` through the LG Seller Lounge. Change `id` in `tv/webos/appinfo.json` to your own reverse-DNS id.
 
 ## Hisense VIDAA
 
