@@ -128,7 +128,7 @@ export default function LiveScreen() {
           </View>
         }
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
         <Chip label="All channels" selected={cat === 'all'} onPress={() => setCat('all')} hasTVPreferredFocus />
         <Chip label="Favourites" icon="star" selected={cat === 'fav'} onPress={() => setCat('fav')} />
         {hasRadio ? <Chip label="Radio" icon="radio-outline" selected={cat === 'radio'} onPress={() => setCat('radio')} /> : null}

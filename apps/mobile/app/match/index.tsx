@@ -58,9 +58,13 @@ export default function MatchStartScreen() {
             <Chip label="Everyone says yes" selected={rule === 'all'} onPress={() => setRule('all')} />
             <Chip label="Majority wins" selected={rule === 'majority'} onPress={() => setRule('majority')} />
           </View>
-          <Chip label="Only things nobody has seen" icon="eye-off-outline" selected={unwatched} onPress={() => setUnwatched((v) => !v)} />
+          {/* In a row like the other chips: on its own it stretched across the whole screen. */}
+          <View style={{ flexDirection: 'row' }}>
+            <Chip label="Only things nobody has seen" icon="eye-off-outline" selected={unwatched} onPress={() => setUnwatched((v) => !v)} />
+          </View>
           <T variant="small" tone="muted">The strictest profile in the group sets the age rating.</T>
-          <Button label="Start matching" icon="play" loading={busy} onPress={() => run(() => d.createMatch({ kind, rule, unwatchedByAll: unwatched, maxRuntimeMin: maxRuntime }))} />
+          {/* The TV usually hosts (phones join with its code): start there rather than on the greyed-out Join. */}
+          <Button label="Start matching" icon="play" loading={busy} hasTVPreferredFocus={t.isTV} onPress={() => run(() => d.createMatch({ kind, rule, unwatchedByAll: unwatched, maxRuntimeMin: maxRuntime }))} />
         </View>
       </ScrollView>
     </Screen>
