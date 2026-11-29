@@ -92,9 +92,10 @@ function byLanguage<T extends SubtitleChoice>(tracks: T[], langs: string[]): T |
  * The subtitle track to start with (null = off). Modes follow Emby's:
  *  - always:  full subtitles in a preferred language, else the default track, else the first
  *  - forced:  forced subtitles in a preferred language, else any forced track
- *  - auto ("Smart"): when the audio isn't in the first subtitle language (a foreign-language film), full subtitles in a
- *             preferred language other than the audio's own; otherwise only forced subtitles in the audio's language
- *             (foreign dialogue). The file's "default" flag is ignored. Unknown audio counts as your own language.
+ *  - auto ("Smart"): with a subtitle language chosen, subtitles are always on: that language, then the second one,
+ *             then English (forced tracks only when no full one exists). With no language chosen (None), English
+ *             subtitles come on only when the audio isn't English; otherwise only a forced track shows (English
+ *             first). The file's "default" flag is ignored. Unknown audio counts as English.
  *  - default: the file's flags: forced subtitles (preferred language first), full subtitles in a preferred language
  *             for foreign audio, else the track the file marks as default
  */
@@ -117,12 +118,16 @@ export function pickSubtitle<T extends SubtitleChoice>(tracks: T[], prefs: Subti
     return tracks.find((t) => t.default) ?? null;
   }
   // Smart.
-  if (langs.length && audio && !sameLanguage(langs[0], audio)) {
-    const foreign = byLanguage(full, langs.filter((l) => !sameLanguage(l, audio)));
-    if (foreign) return foreign;
+  if (langs.length) {
+    // A chosen language: always on, in that language (then the second one), else English.
+    return byLanguage(full, [...langs, 'en']) ?? byLanguage(forced, [...langs, 'en']) ?? null;
   }
-  if (audio) return byLanguage(forced, [audio]) ?? null;
-  return byLanguage(forced, langs) ?? (langs.length ? null : forced[0] ?? null);
+  // No language chosen: English only for non-English audio, otherwise just forced subtitles (English first).
+  if (audio && !sameLanguage(audio, 'en')) {
+    const english = byLanguage(full, ['en']) ?? byLanguage(forced, ['en']);
+    if (english) return english;
+  }
+  return byLanguage(forced, ['en', ...(audio ? [audio] : [])]) ?? forced[0] ?? null;
 }
 
 /** The subtitle list to offer: only the preferred languages when asked (all of them when none match). */

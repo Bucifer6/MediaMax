@@ -5,7 +5,7 @@ version: 0.8.0
 
 **Watching**
 
-- **Smart subtitles**: the new default. Subtitles come on in your language when a film or episode is in a language you don't read, and stay off when it's already in yours. Forced subtitles for foreign dialogue still show. Choose it, or Default, Always, Only forced or None, in **Settings → Playback**.
+- **Smart subtitles**: the new default. Pick your subtitle language and it comes on for every movie and episode, falling back to English when a title doesn't have it. With the language set to None, English subtitles only come on when the audio isn't English, and forced subtitles for foreign dialogue still show. Choose it, or Default, Always, Only forced or None, in **Settings → Playback**.
 - **Two languages each for audio and subtitles**, plus an **Original language** audio choice that follows each title.
 - **Skip intros, recaps, previews and credits automatically**, one switch per segment. Admins can turn on community skip times (IntroDB, AniSkip).
 - **Subtitle AutoSync**: subtitles that drift out of time are lined up with the film without restarting it. Subtitles for the hard of hearing can have their [sound descriptions] removed, and HDR films dim the subtitles so they don't glare.

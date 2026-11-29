@@ -16,7 +16,7 @@ To choose automatically every time, set **Settings → Playback**:
 
 - **Preferred subtitle language**.
 - **Subtitles**:
-  - *Smart* (the default): subtitles in your language come on when the audio is in another language. When the audio is already in your first subtitle language, only forced subtitles show (signs or foreign dialogue).
+  - *Smart* (the default): subtitles in your preferred subtitle language come on for every movie and episode. If a title has none in that language, your second subtitle language is used, then English. If your preferred subtitle language is *None*, English subtitles only come on when the audio isn't English, and otherwise only forced subtitles show (signs or foreign dialogue).
   - *Default*: whatever the file marks as its default or forced subtitles.
   - *Always*: subtitles in your language every time.
   - *Only forced*: only the lines meant for everyone, such as signs or foreign dialogue.

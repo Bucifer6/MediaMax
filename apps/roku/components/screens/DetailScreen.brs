@@ -109,15 +109,71 @@ sub chooseDefaultTracks()
         end for
         m.subtitleIndex = subs[0].index
     else
-        ' auto: forced tracks only (signs / foreign dialogue).
-        for each s in subs
-            if getOr(s, "forced", false) = true
-                m.subtitleIndex = s.index
-                return
+        ' Smart: the chosen language (then the second one, then English) on everything. With no language chosen,
+        ' English only when the audio is not English, otherwise just a forced track (English first).
+        langs = []
+        if isNonEmptyString(subLang) then langs.Push(subLang)
+        second = getOr(prefs, "secondarySubtitleLanguage", "")
+        if isNonEmptyString(second) then langs.Push(second)
+        if langs.Count() > 0
+            langs.Push("en")
+            pick = subByLang(subs, langs, false)
+            if pick = invalid then pick = subByLang(subs, langs, true)
+        else
+            pick = invalid
+            playing = playingAudioLang(media, m.audioIndex)
+            if isNonEmptyString(playing) and not sameLang(playing, "en")
+                pick = subByLang(subs, ["en"], false)
+                if pick = invalid then pick = subByLang(subs, ["en"], true)
             end if
-        end for
+            if pick = invalid then pick = subByLang(subs, ["en", playing], true)
+            if pick = invalid
+                for each s in subs
+                    if getOr(s, "forced", false) = true
+                        pick = s
+                        exit for
+                    end if
+                end for
+            end if
+        end if
+        if pick <> invalid then m.subtitleIndex = pick.index
     end if
 end sub
+
+' ISO 639-1 and -2 codes for the same language ("en" / "eng", "ro" / "rum" / "ron").
+function sameLang(a as dynamic, b as dynamic) as boolean
+    if not isNonEmptyString(a) or not isNonEmptyString(b) then return false
+    a = LCase(a)
+    b = LCase(b)
+    if a = b then return true
+    alias = { eng: "en", rum: "ro", ron: "ro", fre: "fr", fra: "fr", ger: "de", deu: "de", spa: "es", ita: "it", por: "pt", dut: "nl", nld: "nl", swe: "sv", nor: "no", nob: "no", dan: "da", fin: "fi", pol: "pl", rus: "ru", tur: "tr", ara: "ar", hin: "hi", jpn: "ja", kor: "ko", chi: "zh", zho: "zh" }
+    if alias.DoesExist(a) then a = alias[a]
+    if alias.DoesExist(b) then b = alias[b]
+    return a = b
+end function
+
+' The first subtitle track (full or forced) in the given languages, in order.
+function subByLang(subs as object, langs as object, forced as boolean) as dynamic
+    for each l in langs
+        for each s in subs
+            if (getOr(s, "forced", false) = true) = forced and sameLang(getOr(s, "language", ""), l) then return s
+        end for
+    end for
+    return invalid
+end function
+
+' The language of the audio track that will play: the chosen one, else the default, else the first.
+function playingAudioLang(media as dynamic, index as dynamic) as string
+    streams = getOr(media, "audioStreams", [])
+    if streams.Count() = 0 then return ""
+    for each a in streams
+        if index <> invalid and a.index = index then return getOr(a, "language", "")
+    end for
+    for each a in streams
+        if getOr(a, "default", false) = true then return getOr(a, "language", "")
+    end for
+    return getOr(streams[0], "language", "")
+end function
 
 function findStream(list as dynamic, index as dynamic) as dynamic
     if list = invalid or index = invalid then return invalid

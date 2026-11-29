@@ -37,7 +37,7 @@ const SKIP_SEGMENTS: [SkipType, string][] = [['intro', 'intros'], ['recap', 'rec
 
 const LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
 const SUB_MODES: { key: UserPreferences['subtitleMode']; label: string; description: string }[] = [
-  { key: 'auto', label: 'Smart', description: 'In your language when the audio is in another one; otherwise only forced subtitles' },
+  { key: 'auto', label: 'Smart', description: 'Your subtitle language on everything, else English. With None: English only for non-English audio, plus forced subtitles' },
   { key: 'default', label: 'Default', description: 'The subtitles the file marks as default or forced' },
   { key: 'always', label: 'Always', description: 'Show subtitles in your language' },
   { key: 'forced', label: 'Only forced', description: 'Only foreign-language parts' },

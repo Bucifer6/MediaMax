@@ -4,7 +4,7 @@ sub init()
     m.bitrates = [0, 40000, 20000, 12000, 8000, 4000, 2000]
     m.bitrateLabels = ["Original (no limit)", "40 Mbps (4K)", "20 Mbps (1080p high)", "12 Mbps (1080p)", "8 Mbps (1080p low)", "4 Mbps (720p)", "2 Mbps (480p)"]
     m.subModes = ["off", "auto", "always"]
-    m.subLabels = ["Off", "Forced only", "Always"]
+    m.subLabels = ["Off", "Smart", "Always"]
     screenInit(m.list)
     m.list.observeField("itemSelected", "onSelected")
     build()
