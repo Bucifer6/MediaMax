@@ -610,7 +610,18 @@ export function listCategories(user: User, sourceId?: string): ChannelCategory[]
     `SELECT cat.*, (SELECT COUNT(*) FROM channels c WHERE c.category_id = cat.id AND c.hidden = 0) n FROM channel_categories cat JOIN live_sources s ON s.id = cat.source_id
      WHERE s.enabled = 1 AND cat.kind = 'live' ${sourceId ? 'AND cat.source_id = ?' : ''} ${user.isAdmin ? '' : 'AND cat.hidden = 0'} ORDER BY s.name, cat.sort_order, cat.name`,
     ...(sourceId ? [sourceId] : []));
-  return rows.map((r) => ({ id: r.id, sourceId: r.source_id, name: r.name, channelCount: r.n, hidden: !!r.hidden, sortOrder: r.sort_order }));
+  const list = rows.map((r) => ({ id: r.id, sourceId: r.source_id, name: r.name, channelCount: r.n, hidden: !!r.hidden, sortOrder: r.sort_order }));
+  if (sourceId || !failoverMode()) return list;
+  // Fallback mode shows each channel once across sources, so categories with the same name ("HD" on both
+  // HDHomeRuns) are one category too: the first source's entry stands for all of them (see channelWhere).
+  const byName = new Map<string, ChannelCategory>();
+  for (const c of list) {
+    const k = c.name.trim().toLowerCase();
+    const seen = byName.get(k);
+    if (!seen) byName.set(k, { ...c });
+    else seen.channelCount = Math.max(seen.channelCount, c.channelCount);
+  }
+  return [...byName.values()];
 }
 
 export function updateCategory(id: string, patch: { hidden?: boolean; sortOrder?: number; name?: string }): ChannelCategory {
@@ -631,7 +642,11 @@ function channelWhere(user: User, q: ChannelQuery & { favorite?: boolean | strin
   const params: any[] = [];
   if (!user.isAdmin) where.push('c.hidden = 0', 'COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0');
   if (q.sourceId) where.push('c.source_id = ?'), params.push(q.sourceId);
-  if (q.categoryId) where.push('c.category_id = ?'), params.push(q.categoryId);
+  if (q.categoryId && !q.sourceId && failoverMode()) {
+    // A category merged by name across sources (listCategories): channels from any source's category of that name.
+    where.push(`c.category_id IN (SELECT x.id FROM channel_categories x WHERE lower(trim(x.name)) = (SELECT lower(trim(y.name)) FROM channel_categories y WHERE y.id = ?))`);
+    params.push(q.categoryId);
+  } else if (q.categoryId) where.push('c.category_id = ?'), params.push(q.categoryId);
   if (q.search) where.push('c.name LIKE ?'), params.push(`%${q.search}%`);
   if (String(q.favorite) === 'true') where.push('EXISTS (SELECT 1 FROM channel_favorites f WHERE f.channel_id = c.id AND f.user_id = ?)'), params.push(user.id);
   if (q.kind === 'radio' || q.kind === 'tv') where.push(`${RADIO_SQL('c')} ${q.kind === 'radio' ? '<>' : '='} 0`);

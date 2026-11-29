@@ -41,6 +41,9 @@ export default function SearchScreen() {
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
+  // A recent search was picked on TV: its button goes away as the results arrive, and Android would move focus to
+  // the top bar (Home), so the first result takes it.
+  const [focusResults, setFocusResults] = useState(false);
   const [program, setProgram] = useState<{ p: Program; c: Channel | null } | null>(null);
   // "Ask": natural-language search (the server understands English and Romanian; an AI model makes it smarter).
   const [askOn, setAskOn] = useState(false);
@@ -102,7 +105,7 @@ export default function SearchScreen() {
     <Screen padTop={!t.isTV}>
       <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, gap: t.space.sm }}>
         {!t.isTV ? <T variant="title">Search</T> : null}
-        <Input value={q} onChangeText={setQ} placeholder={asking ? 'Ask: “a funny film under 90 minutes”…' : 'Movies, shows, music, channels…'} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
+        <Input value={q} onChangeText={(v) => { setFocusResults(false); setQ(v); }} placeholder={asking ? 'Ask: “a funny film under 90 minutes”…' : 'Movies, shows, music, channels…'} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
           Keyboard.dismiss();
           if (asking) setAskQ(q.trim());
         }} clearButtonMode="while-editing" hasTVPreferredFocus />
@@ -117,7 +120,7 @@ export default function SearchScreen() {
         ) : null}
       </View>
       {asking ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
           <AskResults q={askQ} onPick={(e) => {
             setQ(e);
             setAskQ(e);
@@ -125,22 +128,22 @@ export default function SearchScreen() {
         </ScrollView>
       ) : (
       <>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingTop: t.space.sm }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" focusable={false}>
         {loading && !results ? <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.xl }} /> : null}
         {!q && recent.length ? (
           <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
             <T variant="heading">Recent searches</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
               {recent.map((r) => (
-                <Chip key={r} label={r} icon="time-outline" onPress={() => setQ(r)} />
+                <Chip key={r} label={r} icon="time-outline" onPress={() => { setFocusResults(t.isTV); setQ(r); }} />
               ))}
             </View>
           </View>
         ) : null}
         {!q && !recent.length ? <EmptyState icon="search" title="Find anything" message="Search across every library you can access, plus live TV channels and the programme guide." /> : null}
         {empty ? <EmptyState icon="sad-outline" title="No results" message={`Nothing matched “${q.trim()}”.`} /> : null}
-        {groups.map((g) => (
-          <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} />
+        {groups.map((g, gi) => (
+          <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} firstPreferred={focusResults && gi === 0} />
         ))}
         {caps.liveTv && results?.channels.length ? <ChannelRow title="Channels" channels={results.channels} /> : null}
         {caps.liveTv && results?.programs.length ? (
@@ -188,8 +191,8 @@ export default function SearchScreen() {
 }
 
 /** ItemRow where tracks start music playback instead of opening a page. */
-function ItemRowWithPress({ title, items, variant, onTrack }: { title: string; items: Item[]; variant?: 'poster' | 'landscape' | 'square'; onTrack?: (i: Item) => void }) {
-  if (!onTrack) return <ItemRow title={title} items={items} variant={variant} />;
+function ItemRowWithPress({ title, items, variant, onTrack, firstPreferred }: { title: string; items: Item[]; variant?: 'poster' | 'landscape' | 'square'; onTrack?: (i: Item) => void; firstPreferred?: boolean }) {
+  if (!onTrack) return <ItemRow title={title} items={items} variant={variant} firstPreferred={firstPreferred} />;
   return <TrackRow title={title} items={items} onTrack={onTrack} />;
 }
 

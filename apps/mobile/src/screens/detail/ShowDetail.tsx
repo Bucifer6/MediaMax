@@ -89,7 +89,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const play = next ? () => playItem(next.id, { startMs: nextP > 0.01 && nextP < 0.95 ? next.userData.positionMs : 0 }) : undefined;
 
   const seasonChips = seasonList.length > 1 ? (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
       {seasonList.map((s) => (
         <Chip key={s.id} label={s.title || `Season ${s.index}`} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
       ))}

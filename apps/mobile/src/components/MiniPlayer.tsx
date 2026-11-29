@@ -37,7 +37,7 @@ export function MiniPlayer() {
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm }}>
-        <Focusable onPress={() => router.push('/music')} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+        <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/music')} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-notes" />}
           </View>
@@ -101,7 +101,7 @@ function DjMiniPlayer() {
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm }}>
-        <Focusable onPress={() => router.push('/dj' as never)} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+        <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/dj' as never)} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface, alignItems: 'center', justifyContent: 'center' }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="disc-outline" />}
           </View>

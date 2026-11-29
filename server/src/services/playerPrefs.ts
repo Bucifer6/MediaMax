@@ -102,13 +102,17 @@ export function pickSubtitle<T extends SubtitleChoice>(tracks: T[], prefs: Subti
   const full = tracks.filter((t) => !t.forced);
   if (mode === 'forced') return byLanguage(forced, langs) ?? forced[0] ?? null;
   if (mode === 'always') return byLanguage(full, langs) ?? byLanguage(tracks, langs) ?? tracks.find((t) => t.default) ?? tracks[0];
-  const forcedPick = byLanguage(forced, langs) ?? (langs.length ? undefined : forced[0]);
+  // Forced subtitles carry the foreign-language bits of one soundtrack, so with no languages chosen only a forced
+  // track in the audio's language (or one with no language) is right: a file's Spanish forced track flagged
+  // default must not come up over English audio.
+  const forAudio = (t: T) => !t.language || !lang2(audioLanguage) || sameLanguage(t.language, audioLanguage);
+  const forcedPick = byLanguage(forced, langs) ?? (langs.length ? undefined : forced.find(forAudio));
   if (forcedPick) return forcedPick;
   if (langs.length && lang2(audioLanguage) && !langs.some((l) => sameLanguage(l, audioLanguage))) {
     const foreign = byLanguage(full, langs);
     if (foreign) return foreign;
   }
-  return tracks.find((t) => t.default) ?? null;
+  return tracks.find((t) => t.default && (!t.forced || forAudio(t))) ?? null;
 }
 
 /** The subtitle list to offer: only the preferred languages when asked (all of them when none match). */

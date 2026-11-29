@@ -57,6 +57,15 @@ test('subtitle choice by mode, with secondary language and foreign-audio auto', 
   assert.equal(pp.pickSubtitle(noForced, { subtitleMode: 'auto', subtitleLanguage: 'en' }, 'eng')?.index, 12, 'own-language audio → the default track');
   assert.deepEqual(pp.visibleSubtitles(tracks, { showOnlyPreferredSubtitles: true, subtitleLanguage: 'en', secondarySubtitleLanguage: 'es' }).map((t) => t.index), [10, 11, 13]);
   assert.equal(pp.visibleSubtitles(tracks, { showOnlyPreferredSubtitles: true, subtitleLanguage: 'ko' }).length, 4, 'never filters down to nothing');
+  // Seen on a Fire TV: English audio, no subtitle language set, and the file's Spanish forced track flagged default.
+  const film = [
+    { index: 2, language: 'spa', default: true, forced: true },
+    { index: 3, language: 'fre', default: false, forced: true },
+    { index: 4, language: 'eng', default: false, forced: false },
+  ];
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'auto' }, 'eng'), null, 'no Spanish forced subtitles over English audio');
+  assert.equal(pp.pickSubtitle([...film, { index: 5, language: 'eng', default: false, forced: true }], { subtitleMode: 'auto' }, 'eng')?.index, 5, 'the English forced track is used');
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'auto' }, 'spa')?.index, 2, 'Spanish audio keeps its forced track');
 });
 
 test('auto-skip: per segment, legacy skipIntros when unset, credits off by default', () => {
