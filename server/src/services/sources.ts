@@ -4,6 +4,7 @@ import { db, type Row } from '../db.js';
 import { badRequest, forbidden, HttpError, notFound } from '../util/errors.js';
 import { parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
+import { safeFetch } from '../util/net.js';
 import { accessClause, assertCanSee } from './items.js';
 
 const log = logger('sources');
@@ -115,7 +116,10 @@ interface Held {
   resolvedPrivate?: boolean;
 }
 const TOKEN_TTL_MS = 6 * 3600000;
-/** Caps: a user looping the stream list can't grow memory (oldest tokens go first; Map keeps insertion order). */
+/**
+ * Caps: a user looping the stream list can't grow memory. The least recently used tokens go first (Map keeps insertion
+ * order and take() moves a used token to the end), so a stream that is playing is never evicted.
+ */
 const MAX_TOKENS_PER_USER = 600;
 const MAX_TOKENS = 20000;
 const held = new Map<string, Held>();
@@ -145,6 +149,15 @@ function take(userId: string, token: string): Held {
   }
   // Sliding lifetime: a long film keeps playing past the 6 h mark.
   h.at = Date.now();
+  // Most recently used last, for the caps above.
+  const mine = perUser.get(userId);
+  const i = mine ? mine.lastIndexOf(token) : -1;
+  if (mine && i >= 0 && i !== mine.length - 1) {
+    mine.splice(i, 1);
+    mine.push(token);
+  }
+  held.delete(token);
+  held.set(token, h);
   return h;
 }
 
@@ -193,7 +206,8 @@ function clean(s: ProviderStream): ProviderStream | null {
   for (const [k, v] of Object.entries(s.headers ?? {}).slice(0, 20)) {
     // Allowlist: what streaming hosts actually need (auth, referer / origin, their own X- headers). Never Range (the
     // player's own), hop-by-hop or proxy headers; no control characters.
-    if (/^(authorization|cookie|referer|origin|user-agent|accept|accept-language|x-[\w-]{1,60})$/i.test(k) && typeof v === 'string' && v.length < 2000 && !/[\r\n\0]/.test(v)) headers[k] = v;
+    // Nor the forwarding headers a provider could use to spoof the client's address.
+    if (/^(authorization|cookie|referer|origin|user-agent|accept|accept-language|x-[\w-]{1,60})$/i.test(k) && !/^x-(forwarded(-[\w-]*)?|real-ip|client-ip|originating-ip)$/i.test(k) && typeof v === 'string' && v.length < 2000 && !/[\r\n\0]/.test(v)) headers[k] = v;
   }
   const subtitles = (s.subtitles ?? []).filter((x) => typeof x?.url === 'string' && /^https:\/\//i.test(x.url) && x.url.length < 2000).slice(0, 20)
     .map((x) => ({ url: x.url, language: typeof x.language === 'string' ? x.language.slice(0, 8) : null }));
@@ -274,15 +288,28 @@ export interface ResolvedStream {
   allowPrivate: boolean;
 }
 
+/** Resolver runs in progress, per token: parallel requests (play, speed test, resolve) share one. */
+const resolving = new Map<string, Promise<ResolvedStream>>();
+
 /** Token → a direct URL (through a resolver when needed). Used by the play proxy. */
 export async function resolveToken(user: User, token: string): Promise<ResolvedStream> {
   assertExternalSources(user);
   const h = take(user.id, token);
   const providerPrivate = !!streamProviders.get(h.provider)?.allowPrivateUrls;
   if (h.stream.url) return { url: h.stream.url, headers: h.stream.headers ?? {}, allowPrivate: h.resolvedPrivate ?? providerPrivate };
+  const pending = resolving.get(token);
+  if (pending) return pending;
   const input = h.stream.resolve!;
   const r = [...resolvers.values()].find((x) => x.kinds.includes(input.kind));
   if (!r) throw new HttpError(409, 'No resolver plugin can open this stream (install one, e.g. a debrid plugin)', 'no_resolver');
+  // Every resolver run is rationed, whichever route asked for it (it can add torrents to the admin's debrid account).
+  takeBudget(user.id, 'resolve');
+  const run = runResolver(h, r, input).finally(() => resolving.delete(token));
+  resolving.set(token, run);
+  return run;
+}
+
+async function runResolver(h: Held, r: Resolver, input: NonNullable<ProviderStream['resolve']>): Promise<ResolvedStream> {
   let out: { url: string; headers?: Record<string, string> } | null;
   try {
     out = await withTimeout((signal) => Promise.resolve(r.resolve({ ...input, signal } as typeof input)), 60000, r.name);
@@ -303,7 +330,53 @@ export async function playFor(user: User, token: string): Promise<SourcePlay> {
   const ext = (new URL(r.url).pathname.match(/\.(\w{2,4})$/)?.[1] ?? '').toLowerCase();
   if (ext === 'm3u8') throw new HttpError(422, 'HLS playlists from source plugins are not supported yet', 'unsupported_stream');
   const mimeType = ext === 'mkv' ? 'video/x-matroska' : ext === 'webm' ? 'video/webm' : 'video/mp4';
-  return { url: `/api/v1/sources/play/${encodeURIComponent(token)}`, mimeType, subtitles: (h.stream.subtitles ?? []).filter((x) => /^https:\/\//i.test(x.url)).map((x) => ({ url: x.url, language: x.language ?? null })) };
+  // Subtitles go through the server too (same origin for the player's <track>, SRT converted to WebVTT).
+  const subtitles = (h.stream.subtitles ?? []).map((x, i) => ({ x, i })).filter(({ x }) => /^https:\/\//i.test(x.url))
+    .map(({ x, i }) => ({ url: `/api/v1/sources/subtitle/${encodeURIComponent(token)}/${i}`, language: x.language ?? null }));
+  return { url: `/api/v1/sources/play/${encodeURIComponent(token)}`, mimeType, subtitles };
+}
+
+const SUBTITLE_MAX_BYTES = 2 * 1024 * 1024;
+
+/** A stream's subtitle as WebVTT, fetched through the SSRF guard (15 s, 2 MB at most). */
+export async function sourceSubtitle(user: User, token: string, index: number): Promise<string> {
+  assertExternalSources(user);
+  const h = take(user.id, token);
+  const sub = (h.stream.subtitles ?? [])[index];
+  if (!sub || !/^https:\/\//i.test(sub.url)) throw notFound('Subtitle not found');
+  let text: string;
+  try {
+    const res = await safeFetch(sub.url, { headers: { 'User-Agent': 'Vibe', Accept: 'text/vtt, application/x-subrip, text/plain, */*' }, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new HttpError(502, `The subtitle host answered HTTP ${res.status}`, 'source_failed');
+    }
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      bytes += chunk.byteLength;
+      if (bytes > SUBTITLE_MAX_BYTES) throw new HttpError(502, 'The subtitle is too large', 'source_failed');
+      chunks.push(chunk);
+    }
+    text = Buffer.concat(chunks).toString('utf8');
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(502, `The subtitle could not be downloaded: ${safeMessage(e)}`, 'source_failed');
+  }
+  return toWebVtt(text);
+}
+
+/** SRT (or WebVTT, returned as is) → WebVTT: header, no cue numbers, "." before the milliseconds. */
+export function toWebVtt(text: string): string {
+  const t = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  if (/^WEBVTT/.test(t)) return t;
+  const cues = t.split(/\n{2,}/).map((b) => b.trim()).filter((b) => b.includes('-->')).map((b) => {
+    const lines = b.split('\n');
+    if (!lines[0].includes('-->')) lines.shift();
+    lines[0] = lines[0].replace(/(\d+:\d{2}:\d{2}),(\d{1,3})/g, '$1.$2');
+    return lines.join('\n');
+  });
+  return `WEBVTT\n\n${cues.join('\n\n')}\n`;
 }
 
 /* -------------------------------- catalogs --------------------------------- */

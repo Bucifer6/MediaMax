@@ -13,8 +13,9 @@ const log = logger('simkl');
 /**
  * SIMKL (simkl.com): two-way watch tracking for movies, shows and anime.
  *  - Sign-in: the PIN flow (the viewer enters a code at simkl.com/pin); only the admin's client id is needed.
- *  - Push (on by default): plays marked watched go to SIMKL history; My List additions go to "Plan to watch".
+ *  - Push (on by default): plays finished or marked watched go to SIMKL history; My List additions go to "Plan to watch".
  *  - Pull (on by default, every 6 h and on "Sync now"): watched titles, watched episodes and Plan to watch → My List.
+ *    The 6-hourly pull first asks /sync/activities and skips accounts with nothing new.
  * Requests are made by the server; nothing is sent until a viewer connects their own account.
  */
 
@@ -116,16 +117,36 @@ const sids = (i: SIds | undefined): OutsideIds => ({ imdb: i?.imdb ?? null, tmdb
 
 const running = new Set<string>();
 
+/**
+ * The account's last /sync/activities "all" time after a pull that saw it (kept in memory: after a restart the first
+ * scheduled pull is a full one again). Imports only add, so a pull of just the changes since then is enough.
+ */
+const lastActivity = new Map<string, string>();
+
+/** "Sync now": always pulls everything. */
 export async function pullFromSimkl(userId: string): Promise<TrackingSyncResult> {
+  return (await pull(userId, false))!;
+}
+
+/**
+ * One account's pull. `incremental` (the scheduled sync) checks /sync/activities first: nothing changed since the
+ * last pull → no pull at all (null); otherwise only items changed since then are fetched.
+ */
+async function pull(userId: string, incremental: boolean): Promise<TrackingSyncResult | null> {
   const acc = db.get('SELECT * FROM simkl_accounts WHERE user_id = ?', userId);
   if (!acc) throw badRequest('Connect SIMKL first');
   if (running.has(userId)) throw new HttpError(409, 'A SIMKL sync is already running', 'busy');
   running.add(userId);
   try {
+    // A failed activities check just means a full pull, as before.
+    const activity = await call<{ all?: string } | null>('GET', '/sync/activities', acc.access_token).then((r) => (typeof r?.all === 'string' ? r.all : null), () => null);
+    const prev = lastActivity.get(userId);
+    if (incremental && activity && prev === activity) return null;
+    const since = incremental && activity && prev ? `&date_from=${encodeURIComponent(prev)}` : '';
     const [m, s, a] = await Promise.all([
-      call<{ movies?: SEntry[] } | null>('GET', '/sync/all-items/movies?episode_watched_at=yes', acc.access_token),
-      call<{ shows?: SEntry[] } | null>('GET', '/sync/all-items/shows?episode_watched_at=yes', acc.access_token),
-      call<{ anime?: SEntry[] } | null>('GET', '/sync/all-items/anime?episode_watched_at=yes', acc.access_token),
+      call<{ movies?: SEntry[] } | null>('GET', `/sync/all-items/movies?episode_watched_at=yes${since}`, acc.access_token),
+      call<{ shows?: SEntry[] } | null>('GET', `/sync/all-items/shows?episode_watched_at=yes${since}`, acc.access_token),
+      call<{ anime?: SEntry[] } | null>('GET', `/sync/all-items/anime?episode_watched_at=yes${since}`, acc.access_token),
     ]);
     const user = getUser(userId);
     const result = runImport(user, (imp, index) => {
@@ -154,6 +175,7 @@ export async function pullFromSimkl(userId: string): Promise<TrackingSyncResult>
       }
     });
     db.run('UPDATE simkl_accounts SET last_pull_at = ?, last_pull = ? WHERE user_id = ?', new Date().toISOString(), JSON.stringify(result), userId);
+    if (activity) lastActivity.set(userId, activity);
     return result;
   } finally {
     running.delete(userId);
@@ -165,8 +187,7 @@ export async function pullAllSimkl(): Promise<number> {
   let n = 0;
   for (const r of db.all<{ user_id: string }>('SELECT user_id FROM simkl_accounts WHERE pull = 1')) {
     try {
-      await pullFromSimkl(r.user_id);
-      n++;
+      if (await pull(r.user_id, true)) n++;
     } catch (e) {
       log.warn(`SIMKL sync failed for ${r.user_id}: ${(e as Error).message}`);
     }
@@ -217,11 +238,28 @@ async function push(userId: string, path: string, parts: ({ movies?: unknown[]; 
   }
 }
 
+/**
+ * Plays sent to SIMKL history lately: finishing a film and then marking it watched (or two devices finishing it) emits
+ * twice, but SIMKL should get one play.
+ */
+const recentHistory = new Map<string, number>();
+const HISTORY_DEDUPE_MS = 30 * 60_000;
+
+function pushHistory(userId: string, itemIds: string[]) {
+  const now = Date.now();
+  for (const [k, t] of recentHistory) if (now - t > HISTORY_DEDUPE_MS) recentHistory.delete(k);
+  const fresh = itemIds.slice(0, 200).filter((id) => !recentHistory.has(`${userId}:${id}`));
+  if (!fresh.length) return;
+  for (const id of fresh) recentHistory.set(`${userId}:${id}`, now);
+  const at = new Date(now).toISOString();
+  void push(userId, '/sync/history', fresh.map((id) => simklEntry(id, { watched_at: at })));
+}
+
 export function initSimkl() {
-  bus.on('items.played', ({ user, itemIds }: { user: User; itemIds: string[] }) => {
-    const at = new Date().toISOString();
-    void push(user.id, '/sync/history', itemIds.slice(0, 200).map((id) => simklEntry(id, { watched_at: at })));
-  });
+  // Marked watched by hand, and playback that reached the end (reportProgress).
+  bus.on('items.played', ({ user, itemIds }: { user: User; itemIds: string[] }) => pushHistory(user.id, itemIds));
+  bus.on('playback.scrobble', ({ user, itemId }: { user: User; itemId: string }) => pushHistory(user.id, [itemId]));
+  // Removals stay local: tracking.ts remembers them so the next pull doesn't put the title back.
   bus.on('watchlist.changed', ({ user, itemId, on }: { user: User; itemId: string; on: boolean }) => {
     if (on) void push(user.id, '/sync/add-to-list', [simklEntry(itemId, { to: 'plantowatch' })]);
   });

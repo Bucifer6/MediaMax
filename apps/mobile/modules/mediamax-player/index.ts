@@ -17,8 +17,11 @@ export interface NativePlayerSource {
   headers?: Record<string, string>;
   startMs?: number;
   title?: string;
-  /** Sidecar subtitles (mpv loads any format; ExoPlayer side-loads WebVTT / SRT). */
-  subtitles?: { uri: string; language?: string | null; title?: string | null; mimeType?: string | null }[];
+  /**
+   * Sidecar subtitles. ExoPlayer side-loads `uri` (WebVTT / SRT; skipped when `image`); mpv loads `rawUri` (the
+   * original format: ASS, PGS …) when set, else `uri`. Keep this stable: toggling display is `subtitlesVisible`.
+   */
+  subtitles?: { uri: string; rawUri?: string | null; image?: boolean; language?: string | null; title?: string | null; mimeType?: string | null }[];
 }
 
 export interface NativePlayerStatus {
@@ -35,6 +38,8 @@ export interface NativePlayerViewProps extends ViewProps {
   /** Move to mpv when ExoPlayer fails on the file (default true). */
   autoSwitch?: boolean;
   paused?: boolean;
+  /** Show the side-loaded subtitles (default true); changes without reloading the stream. */
+  subtitlesVisible?: boolean;
   rate?: number;
   volume?: number;
   onStatus?: (e: { nativeEvent: NativePlayerStatus }) => void;

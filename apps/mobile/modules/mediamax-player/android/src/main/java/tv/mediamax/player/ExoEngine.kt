@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -40,6 +41,8 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
     .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
     .build()
 
+  private var unsupportedReported = false
+
   private val playerListener = object : Player.Listener {
     override fun onPlaybackStateChanged(state: Int) {
       report()
@@ -53,6 +56,17 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
       // Media3 groups its codes: 3xxx parsing (container / manifest), 4xxx decoding; 2xxx is I/O.
       val recoverable = error.errorCode in 3000..3999 || error.errorCode in 4000..4999
       listener.failed(error.message ?: "Playback failed (${error.errorCodeName})", recoverable)
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+      // Media3 silently deselects tracks no renderer can decode (VC-1, WMV, MPEG-2 on many devices…), which plays as
+      // a black picture or silence instead of an error. Treat a video / audio type with no playable track as a
+      // decoding failure so "auto" moves to mpv (or the screen offers the standard player).
+      if (unsupportedReported) return
+      val missing = listOf(C.TRACK_TYPE_VIDEO to "video", C.TRACK_TYPE_AUDIO to "audio")
+        .firstOrNull { (type, _) -> tracks.containsType(type) && !tracks.isTypeSupported(type) } ?: return
+      unsupportedReported = true
+      listener.failed("This device can't decode the ${missing.second} of this file", true)
     }
   }
 
@@ -73,13 +87,16 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
 
   override fun load(source: PlayerSource) {
     http.setDefaultRequestProperties(source.headers)
-    val subs = source.subtitles.map { s ->
+    // Only text tracks, from the server's WebVTT / SRT url (never the raw ASS file, which isn't WebVTT).
+    val subs = source.subtitles.filter { !it.image }.map { s ->
       MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.uri))
         .setMimeType(s.mimeType ?: if (s.uri.contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
         .setLanguage(s.language)
         .setLabel(s.title)
+        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
     }
+    unsupportedReported = false
     val item = MediaItem.Builder().setUri(source.uri).setSubtitleConfigurations(subs).build()
     player.setMediaItem(item, source.startMs.coerceAtLeast(0))
     player.prepare()
@@ -98,6 +115,10 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
 
   override fun setVolume(volume: Double) {
     player.volume = volume.toFloat().coerceIn(0f, 1f)
+  }
+
+  override fun setSubtitlesVisible(visible: Boolean) {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !visible).build()
   }
 
   override fun positionMs(): Long = player.currentPosition.coerceAtLeast(0)

@@ -48,7 +48,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_VIBE_STORE": "0"
+        "EXPO_PUBLIC_VIBE_STORE": "1"
       }
     },
     "tvos": {
@@ -88,7 +88,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_VIBE_STORE": "0"
+        "EXPO_PUBLIC_VIBE_STORE": "1"
       }
     },
     "firetv": {

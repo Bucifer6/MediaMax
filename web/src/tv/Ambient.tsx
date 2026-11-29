@@ -11,6 +11,7 @@ import { useApp } from '../state/app';
 import { Img } from '../components/ui';
 import { isTvMode } from '../player/NowPlaying';
 import { useMusic } from '../player/music';
+import { setAmbientWake } from './spatial';
 
 const SLIDE_MS = 12000;
 
@@ -25,6 +26,7 @@ export function AmbientMode() {
   const timer = useRef(0);
   /** The slideshow is really on screen (on, with slides): only then is a waking key swallowed. */
   const shownRef = useRef(false);
+  const wakeRef = useRef<((e: Event) => void) | null>(null);
   const blocked = !isTvMode() || !minutes || location.pathname.startsWith('/play') || location.pathname.startsWith('/live') || !!music.playing;
 
   // Idle timer: any input restarts it (and wakes the screen).
@@ -47,14 +49,25 @@ export function AmbientMode() {
       setOn(false);
       arm();
     };
+    wakeRef.current = wake;
     const evs = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
     evs.forEach((t) => window.addEventListener(t, wake, { capture: true }));
     arm();
     return () => {
       window.clearTimeout(timer.current);
       evs.forEach((t) => window.removeEventListener(t, wake, { capture: true }));
+      wakeRef.current = null;
     };
   }, [blocked, minutes]);
+
+  // The TV key handler (tv/spatial.ts) runs before this component's listener and stops Back / media keys, so while
+  // the slideshow shows it hands every key to this wake instead of acting on the page behind it.
+  const shown = on && slides.length > 0;
+  useEffect(() => {
+    if (!shown) return;
+    setAmbientWake((e) => wakeRef.current?.(e));
+    return () => setAmbientWake(null);
+  }, [shown]);
 
   useEffect(() => {
     if (!on) return;
@@ -64,8 +77,8 @@ export function AmbientMode() {
     return () => window.clearInterval(t);
   }, [on]);
 
-  shownRef.current = on && slides.length > 0;
-  if (!on || !slides.length) return null;
+  shownRef.current = shown;
+  if (!shown) return null;
   const cur = slides[i % slides.length];
   return (
     <div className="ambient" aria-hidden="true">

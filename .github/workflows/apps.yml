@@ -34,6 +34,8 @@ jobs:
         working-directory: apps/mobile
     env:
       EXPO_TV: ${{ matrix.tv && '1' || '0' }}
+      # TV sticks and boxes are all ARM: leaving x86_64 out of the TV APK saves ~50 MB of libmpv.
+      ANDROID_ABIS: ${{ matrix.tv && 'arm64-v8a,armeabi-v7a' || 'arm64-v8a,armeabi-v7a,x86_64' }}
       CI: '1'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -57,7 +59,7 @@ jobs:
         run: npx expo prebuild --platform android --clean
       - name: Build the release APK
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures="$ANDROID_ABIS"
       - name: Show the APK
         run: ls -la android/app/build/outputs/apk/release/
       - uses: actions/upload-artifact@v7

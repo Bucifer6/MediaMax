@@ -761,7 +761,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!syncOn || !vodItemId) return;
     return sync.register({
       itemId: vodItemId,
-      getPositionMs: () => posRef.current,
+      // Live from the player, not posRef: that follows timeUpdate (every 0.5 s, plus a render), and a position up to
+      // half a second stale makes the drift correction keep hunting. Casting / still loading: the last known one.
+      getPositionMs: () => (castingRef.current || player.status !== 'readyToPlay' ? posRef.current : player.currentTime * 1000 + offsetRef.current),
       isPaused: () => (castingRef.current ? !playingRef.current : !player.playing),
       apply: (a, p, by) => applyRef.current(a, p, by),
       // Watch-together drift correction (a rate within ±5 % of normal) and buffering reports.

@@ -171,8 +171,19 @@ export function stripSdh(text: string): string {
   return out.join('\n');
 }
 
-const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
+const RTL = /[֐-ࣿיִ-﷿ﹰ-ﻼ]/;
+// Strong left-to-right letters (Latin, Greek, Cyrillic, Armenian, Indic, Thai, CJK, Hangul …); enough to find a line's base direction.
+const LTR = /[A-Za-zÀ-ɏͰ-֏ऀ-෿฀-࿿Ⴀ-ᇿḀ-῿぀-鿿가-힯]/;
 const RLM = '‏';
+
+/** True when the line's first strong directional letter is right-to-left (so "I met דוד yesterday." stays LTR). */
+function startsRtl(line: string): boolean {
+  for (const ch of line) {
+    if (RTL.test(ch)) return true;
+    if (LTR.test(ch)) return false;
+  }
+  return false;
+}
 
 /**
  * Right-to-left lines (Arabic, Hebrew, Persian …): subtitle files written for players without bidi support often
@@ -182,7 +193,7 @@ const RLM = '‏';
 export function fixRtl(text: string): string {
   return text
     .split('\n')
-    .map((l) => (RTL.test(l) && !l.startsWith(RLM) ? `${RLM}${l}${RLM}` : l))
+    .map((l) => (startsRtl(l) && !l.startsWith(RLM) ? `${RLM}${l}${RLM}` : l))
     .join('\n');
 }
 

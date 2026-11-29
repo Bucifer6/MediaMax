@@ -43,8 +43,9 @@ internal object WatchNext {
         while (c.moveToNext()) {
           val id = c.getLong(0)
           val key = c.getString(1) ?: continue
-          if (c.getInt(2) == 0) removed.add(key)
-          existing[key] = id
+          // Kept out of `existing` so they are never deleted below: the row is what remembers the removal, and
+          // deleting it (signed out, or the item left Vibe's lists for a while) would let the program come back.
+          if (c.getInt(2) == 0) removed.add(key) else existing[key] = id
         }
       }
     } catch (_: Exception) {
@@ -52,10 +53,7 @@ internal object WatchNext {
     }
     var written = 0
     for (e in entries.take(30)) {
-      if (e.itemId in removed) {
-        existing.remove(e.itemId)
-        continue
-      }
+      if (e.itemId in removed) continue
       val builder = WatchNextProgram.Builder()
         .setType(if (e.season != null) TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE else TvContractCompat.WatchNextPrograms.TYPE_MOVIE)
         .setWatchNextType(if (e.kind == "next") TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
@@ -92,5 +90,6 @@ internal object WatchNext {
     return written
   }
 
+  /** Takes every Vibe program off the row; programs the viewer removed stay (hidden) so they are never put back. */
   fun clear(context: Context) = sync(context, emptyList())
 }

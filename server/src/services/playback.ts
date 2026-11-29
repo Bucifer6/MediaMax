@@ -747,6 +747,24 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
 
 /* -------------------------------- start ----------------------------- */
 
+/**
+ * Crowd segments (IntroDB / AniSkip) for a play start. After a lookup runs out of time (the service is down or slow),
+ * starts wait only briefly for a minute: answers already cached still arrive, and a down service doesn't add its full
+ * wait to every play. The slow lookup keeps running in the background either way. Never rejects.
+ */
+const CROWD_WAIT_MS = 1200;
+const CROWD_SLOW_WAIT_MS = 150;
+const CROWD_SLOW_FOR_MS = 60_000;
+let crowdSlowUntil = 0;
+
+async function crowdMarkers(itemId: string, local: Marker[]): Promise<Marker[]> {
+  const wait = Date.now() < crowdSlowUntil ? CROWD_SLOW_WAIT_MS : CROWD_WAIT_MS;
+  const started = Date.now();
+  const out = await markersForPlayback(itemId, local, wait).catch(() => local);
+  if (wait === CROWD_WAIT_MS && Date.now() - started >= CROWD_WAIT_MS - 50) crowdSlowUntil = Date.now() + CROWD_SLOW_FOR_MS;
+  return out;
+}
+
 export async function startPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, hints?: ClientHints): Promise<PlaybackInfo> {
   assertCanSee(ctx.user, itemId);
   assertCanStartSession(ctx, remoteAddr);
@@ -766,8 +784,10 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   }
   const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
   const next = item.type === 'episode' || item.type === 'track' ? nextItem(ctx.user, itemId) : null;
-  // Crowd segments (IntroDB / AniSkip) fill the types the file has no marker for; never holds playback up long.
-  const markers: Marker[] = preview ? item.markers ?? [] : await markersForPlayback(itemId, item.markers ?? []);
+  // Crowd segments (IntroDB / AniSkip) fill the types the file has no marker for. The lookup runs alongside the
+  // encoder start and is awaited only for the reply: an await here, between the capacity check above and
+  // registerSession below, would let two plays both pass the check and would delay every start.
+  const markersP: Promise<Marker[]> = preview ? Promise.resolve(item.markers ?? []) : crowdMarkers(itemId, item.markers ?? []);
   const subtitleText = item.type === 'episode'
     ? `${item.grandparentTitle ?? ''} · S${item.parentIndex ?? 0}E${item.index ?? 0}`
     : item.type === 'track' ? [item.grandparentTitle, item.parentTitle].filter(Boolean).join(' — ') : item.year ? String(item.year) : null;
@@ -830,6 +850,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}": ${decision.reasons.join('; ')}`);
   }
   const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats);
+  const markers = await markersP;
   return {
     sessionId: session.id,
     itemId,

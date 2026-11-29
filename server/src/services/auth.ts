@@ -245,8 +245,8 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   const ownerAdmin = !!owner.is_admin;
   u.allowLiveTv = u.allowLiveTv && (ownerAdmin || !!owner.allow_live_tv) && (!u.isKids || profileSettings().kidsLiveTv);
   u.allowDownloads = u.allowDownloads && (ownerAdmin || !!owner.allow_downloads);
-  // Never on Kids profiles; otherwise only what the account owner may use.
-  u.allowExternalSources = !u.isKids && !!u.allowExternalSources && (ownerAdmin || !!owner.allow_external_sources);
+  // Never on Kids profiles; other profiles inherit the account owner's switch (profiles have no switch of their own).
+  u.allowExternalSources = !u.isKids && (ownerAdmin || !!owner.allow_external_sources);
   u.allowTranscode = ownerAdmin || !!owner.allow_transcode;
   u.allowDvr = !u.isKids && (ownerAdmin || !!owner.allow_dvr) && !!r.allow_dvr;
   u.allowRemote = ownerAdmin || owner.allow_remote === undefined || !!owner.allow_remote;

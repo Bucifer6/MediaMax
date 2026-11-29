@@ -8,8 +8,8 @@
  * full feature set (Settings → Playback → Player engine switches back).
  */
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
 import type { DeviceProfile, PlaybackInfo } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -21,6 +21,7 @@ import { formatClock } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
 import { pickSubtitle } from './playerPrefs';
+import { matchDisplayFor } from './remoteKeys';
 
 const REPORT_MS = 10_000;
 
@@ -52,6 +53,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   const [engine, setEngine] = useState<string | null>(null);
   const [subsOn, setSubsOn] = useState(true);
   const [controls, setControls] = useState(true);
+  const [active, setActive] = useState(AppState.currentState !== 'background');
   const posRef = useRef(0);
   const infoRef = useRef<PlaybackInfo | null>(null);
   const mpv = mpvAvailable() && setting.engine !== 'exo';
@@ -90,14 +92,28 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
 
+  // Home / another app: pause (the native view keeps playing otherwise) and stop reporting until we're back.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'background') {
+        setPaused(true);
+        setActive(false);
+      } else if (s === 'active') setActive(true);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Frame-rate / resolution matching (Settings › Playback), as the standard player does.
+  useEffect(() => (Platform.isTV ? matchDisplayFor(info) : undefined), [info?.sessionId]);
+
   // Progress reports (resume point, watched state, the server's session list).
   useEffect(() => {
-    if (!info) return;
+    if (!info || !active) return;
     const t = setInterval(() => {
       api.sessionProgress(info.sessionId, { positionMs: Math.round(posRef.current), durationMs: info.durationMs ?? undefined, state: paused ? 'paused' : 'playing', sessionId: info.sessionId }).catch(() => undefined);
     }, REPORT_MS);
     return () => clearInterval(t);
-  }, [info, paused, api]);
+  }, [info, paused, api, active]);
 
   // Controls fade after a few seconds.
   useEffect(() => {
@@ -117,19 +133,35 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     return true;
   });
 
+  // The viewer's subtitle choice. ExoPlayer gets the server's WebVTT (`url`), mpv the original format (`rawUrl`).
+  // Stable per session: the on / off button only flips `subtitlesVisible`, so it never reloads the stream.
+  const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}) : null;
+  const source = useMemo(() => {
+    if (!info) return null;
+    const subs = pick
+      ? [{ uri: api.withAuthQuery(pick.url), rawUri: pick.rawUrl ? api.withAuthQuery(pick.rawUrl) : null, image: !!pick.isImage, language: pick.language, title: pick.title }]
+      : [];
+    return { uri: api.withAuthQuery(info.url), startMs: Math.max(0, (info.startMs ?? 0) - (info.streamStartMs ?? 0)), title: info.title, subtitles: subs };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info, pick?.url, pick?.rawUrl, api]);
+
   if (error) {
+    // Hand the same title to the standard player (server transcoding, full feature set) from where we were.
+    const standard = () => {
+      const at = posRef.current || startMs || info?.startMs;
+      const from = at != null ? { start: String(Math.round(at)) } : { nointro: '1' }; // no start: the server's resume point
+      router.replace({ pathname: '/player/[id]', params: { id: itemId, engine: 'standard', ...from, ...(mediaId ? { media: mediaId } : {}) } } as never);
+    };
     return (
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
         <T color="#fff" center>{error}</T>
-        <Button label="Back" onPress={() => router.back()} hasTVPreferredFocus />
+        <Button label="Play with the standard player" onPress={standard} hasTVPreferredFocus />
+        <Button label="Back" onPress={() => router.back()} />
       </View>
     );
   }
-  if (!info || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} label="Starting the player…" />;
+  if (!info || !source || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} label="Starting the player…" />;
 
-  // The viewer's subtitle choice; with mpv every format works, ExoPlayer only gets text ones.
-  const pick = pickSubtitle(info.subtitles, user?.preferences ?? {});
-  const subs = subsOn && pick ? [{ uri: api.withAuthQuery(pick.rawUrl ?? pick.url), language: pick.language, title: pick.title }] : [];
   const offset = info.streamStartMs ?? 0;
 
   return (
@@ -138,7 +170,8 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
       <NativePlayerView
         ref={ref}
         style={StyleSheet.absoluteFill}
-        source={{ uri: api.withAuthQuery(info.url), startMs: Math.max(0, (info.startMs ?? 0) - offset), title: info.title, subtitles: subs }}
+        source={source}
+        subtitlesVisible={subsOn}
         engine={setting.engine}
         hwdec={setting.hwdec}
         autoSwitch

@@ -3,7 +3,7 @@ import { db, type Row } from '../db.js';
 import { parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { getSettings } from './settings.js';
-import { baseUrl, providerFetch } from './metadata/http.js';
+import { baseUrl, providerFetch, type ProviderError } from './metadata/http.js';
 
 const log = logger('mdblist');
 
@@ -76,6 +76,9 @@ export async function refreshAllMdbRatings(onProgress?: (p: number) => void, max
     } catch (e) {
       log.debug(`MDBList ratings for ${rows[i].id}: ${(e as Error).message}`);
       if (/daily request limit/.test((e as Error).message)) break;
+      // A rejected key fails every title the same way: stop here instead of spending the day's run on it.
+      const status = (e as ProviderError).status;
+      if (status === 401 || status === 403) throw new Error(`MDBList rejected the API key (HTTP ${status}): check it in Settings`);
     }
     onProgress?.((i + 1) / rows.length);
   }

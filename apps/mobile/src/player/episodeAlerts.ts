@@ -65,6 +65,9 @@ export async function clearPlanned() {
   if (!N) return;
   const list = await N.getAllScheduledNotificationsAsync();
   await Promise.all(list.filter((n) => n.identifier.startsWith('vibe-ep-')).map((n) => N.cancelScheduledNotificationAsync(n.identifier)));
+  // Nothing is planned any more: the next plan must run, not wait out the 6-hour throttle. (planEpisodeAlerts
+  // calls this too and stamps LAST_KEY after scheduling.)
+  await setJSON(LAST_KEY, 0);
 }
 
 export async function planEpisodeAlerts(api: MediaMaxClient, force = false) {
@@ -87,16 +90,29 @@ export async function planEpisodeAlerts(api: MediaMaxClient, force = false) {
   await setJSON(LAST_KEY, Date.now());
 }
 
-/** Re-plan whenever the app comes back to the foreground. Returns the unsubscribe. */
-export function watchEpisodeAlerts(api: MediaMaxClient): () => void {
+/** The alert tap that started the app is handled once per process, not again on every profile switch. */
+let launchHandled = false;
+
+/** Re-plan whenever the app comes back to the foreground (`force`: now, e.g. another profile). Returns the unsubscribe. */
+export function watchEpisodeAlerts(api: MediaMaxClient, force = false): () => void {
   const N = notifications();
   if (!N) return () => undefined;
-  void planEpisodeAlerts(api).catch(() => undefined);
+  void planEpisodeAlerts(api, force).catch(() => undefined);
   const sub = AppState.addEventListener('change', (s) => {
     if (s === 'active') void planEpisodeAlerts(api).catch(() => undefined);
   });
   // Tapping an alert opens the show (also when the tap started the app).
-  void N.getLastNotificationResponseAsync().then((r) => r && openUrl(r.notification.request.content.data?.url)).catch(() => undefined);
+  if (!launchHandled) {
+    launchHandled = true;
+    void N.getLastNotificationResponseAsync()
+      .then((r) => {
+        if (!r) return;
+        openUrl(r.notification.request.content.data?.url);
+        // Also forget it natively, so a JS reload (or a later read) does not open the same show again.
+        void N.clearLastNotificationResponseAsync().catch(() => undefined);
+      })
+      .catch(() => undefined);
+  }
   const tap = N.addNotificationResponseReceivedListener((r) => openUrl(r.notification.request.content.data?.url));
   return () => {
     sub.remove();

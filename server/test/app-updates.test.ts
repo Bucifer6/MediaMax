@@ -6,7 +6,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 let calls = 0;
-const asset = (name: string) => ({ name, browser_download_url: `https://dl/${name}`, size: 1234 });
+const DL = 'https://github.com/Bucifer6/MediaMax/releases/download/v';
+const asset = (name: string, url = `${DL}/${name}`) => ({ name, browser_download_url: url, size: 1234 });
 const gh = http.createServer((req, res) => {
   calls++;
   res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -34,7 +35,7 @@ test('stable skips pre-releases, drafts and releases without the build; beta tak
   updateSettings({ updates: { autoCheck: true, autoInstall: false, includePrereleases: false } });
   const stable = await latestAppBuild('tv', false);
   assert.equal(stable?.version, '0.8.0');
-  assert.equal(stable?.url, 'https://dl/vibe-android-tv-0.8.0.apk');
+  assert.equal(stable?.url, `${DL}/vibe-android-tv-0.8.0.apk`);
   assert.equal(stable?.prerelease, false);
   const beta = await latestAppBuild('tv', true);
   assert.equal(beta?.version, '0.9.0-beta.1');
@@ -43,4 +44,6 @@ test('stable skips pre-releases, drafts and releases without the build; beta tak
   await latestAppBuild('tv', false);
   assert.equal(calls, before, 'cached');
   assert.equal(pickAppAsset([asset('vibe-android-tv-1.0.0.apk')], 'phone', '1.0.0'), null);
+  assert.equal(pickAppAsset([asset('vibe-android-tv-1.0.0.apk', 'https://evil.example/vibe-android-tv-1.0.0.apk')], 'tv', '1.0.0'), null, 'only this repository release downloads');
+  assert.equal(pickAppAsset([asset('vibe-android-tv-1.0.0.apk', 'https://github.com/someone/else/releases/download/v1/vibe-android-tv-1.0.0.apk')], 'tv', '1.0.0'), null);
 });

@@ -80,6 +80,18 @@ function updateWaiting(room: SyncPlayRoom) {
   broadcastRoom(room);
 }
 
+/**
+ * Ends a hold at once (pause, a new title). Its timer must not fire later (it would forget devices that are buffering
+ * by then), and the caller tells members the room is no longer waiting. Returns whether the room was waiting.
+ */
+function endHold(room: SyncPlayRoom): boolean {
+  clearTimeout(holdTimers.get(room.id));
+  holdTimers.delete(room.id);
+  const was = !!room.waiting;
+  room.waiting = false;
+  return was;
+}
+
 export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
   switch (ev.type) {
     case 'syncplay.ping': {
@@ -140,7 +152,7 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
       if (ev.action === 'play') room.state = 'playing';
       if (ev.action === 'pause') room.state = 'paused';
       // Pausing or a new title ends any hold; players then report buffering afresh and decide when the room moves on.
-      if (ev.action === 'pause' || ev.action === 'load') room.waiting = false;
+      const released = ev.action === 'pause' || ev.action === 'load' ? endHold(room) : false;
       if (ev.action === 'load') {
         room.itemId = ev.itemId ?? room.itemId;
         room.state = 'paused';
@@ -148,6 +160,7 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
       const by = displayName(c.userId);
       for (const s of memberSockets.get(room.id) ?? []) s.send({ type: 'syncplay.command', room: room.id, action: ev.action, positionMs: room.positionMs, itemId: room.itemId ?? undefined, at: room.updatedAt, by });
       updateWaiting(room);
+      if (released && !room.waiting) broadcastRoom(room);
       break;
     }
   }

@@ -611,6 +611,7 @@ export default function VideoPlayer() {
     setEpisodesOpen(false);
     setPostPlayDismissed(false);
     setSyncMaps({});
+    setAutoRef(null);
     setMarkersOverride(null);
     const sy = loadSync(itemId);
     setSubDelayMs(sy.sub);
@@ -1072,7 +1073,7 @@ export default function VideoPlayer() {
   useEffect(() => {
     if (sync.room && rate !== 1) setRate(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sync.room?.id]);
+  }, [sync.room?.id, rate]);
 
   const exit = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -1332,9 +1333,11 @@ export default function VideoPlayer() {
           goNext();
           break;
         case '>':
+          if (sync.room) break; // watch together plays at 1× (see below)
           setRate((r) => SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(r) + 1)] ?? r);
           break;
         case '<':
+          if (sync.room) break;
           setRate((r) => SPEEDS[Math.max(0, SPEEDS.indexOf(r) - 1)] ?? r);
           break;
         case 'Escape':
@@ -1798,13 +1801,14 @@ export default function VideoPlayer() {
                 {activeSubTrack && item && info?.mediaId && (() => {
                   const refs = textSubs.filter((s) => s.index !== activeSubTrack.index && !s.external && !s.isImage);
                   if (!refs.length || activeSubTrack.isImage) return null;
+                  const ref = refs.some((r) => r.index === autoRef) ? autoRef! : refs[0].index;
                   return (
                     <div className="sync-row sync-auto">
                       <span className="sync-label">AutoSync<small>{syncMaps[activeSubTrack.index] ? 'applied' : 'match an embedded track'}</small></span>
-                      <select className="select select-sm" value={autoRef ?? refs[0].index} onChange={(e) => setAutoRef(Number(e.target.value))} aria-label="Reference track">
+                      <select className="select select-sm" value={ref} onChange={(e) => setAutoRef(Number(e.target.value))} aria-label="Reference track">
                         {refs.map((r) => <option key={r.index} value={r.index}>{r.title || languageName(r.language)}</option>)}
                       </select>
-                      <button className="btn btn-glass btn-sm" disabled={autoBusy} onClick={() => void runAutoSync(autoRef ?? refs[0].index)}>{autoBusy ? 'Syncing…' : 'Sync'}</button>
+                      <button className="btn btn-glass btn-sm" disabled={autoBusy} onClick={() => void runAutoSync(ref)}>{autoBusy ? 'Syncing…' : 'Sync'}</button>
                       {syncMaps[activeSubTrack.index] && <button className="btn btn-ghost btn-sm" onClick={() => setSyncMaps((m) => ({ ...m, [activeSubTrack.index]: null }))}>Undo</button>}
                     </div>
                   );

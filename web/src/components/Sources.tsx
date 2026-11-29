@@ -166,7 +166,10 @@ export default function SourcePlayerPage() {
       {ok ? (
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <video src={src} controls autoPlay playsInline>
-          {sp.getAll('s').filter((s) => /^https:\/\//.test(s)).map((s, i) => <track key={s} src={s} kind="subtitles" default={i === 0} />)}
+          {/* The server's subtitle route (same origin, WebVTT), like the stream itself. */}
+          {sp.getAll('s').filter((s) => /^\/api\/v1\/sources\/subtitle\/[\w-]+\/\d+$/.test(s)).map((s, i) => (
+            <track key={s} src={`${s}${token ? `?token=${encodeURIComponent(token)}` : ''}`} kind="subtitles" default={i === 0} />
+          ))}
         </video>
       ) : <p className="form-error">That stream link is not valid.</p>}
     </div>

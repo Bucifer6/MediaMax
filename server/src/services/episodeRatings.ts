@@ -10,6 +10,25 @@ import * as tmdb from './metadata/tmdb.js';
 const log = logger('episode-ratings');
 
 /**
+ * OMDb's 1,000 requests a day are shared with metadata refreshes, and any show page can ask for a grid: the grid gets
+ * its own smaller daily budget. A season already looked up today is served from the provider cache and isn't counted
+ * again. When a show's seasons don't fit in what is left, the grid uses TMDB's scores instead.
+ */
+const OMDB_GRID_DAILY = 200;
+const omdbGrid = { day: '', used: 0, seen: new Set<string>() };
+
+/** Reserve OMDb lookups for these seasons; false (nothing reserved) when today's budget can't cover them. */
+export function reserveOmdbGrid(keys: string[], now = new Date()): boolean {
+  const day = now.toISOString().slice(0, 10);
+  if (omdbGrid.day !== day) Object.assign(omdbGrid, { day, used: 0, seen: new Set<string>() });
+  const fresh = keys.filter((k) => !omdbGrid.seen.has(k));
+  if (omdbGrid.used + fresh.length > OMDB_GRID_DAILY) return false;
+  omdbGrid.used += fresh.length;
+  for (const k of fresh) omdbGrid.seen.add(k);
+  return true;
+}
+
+/**
  * Season × episode ratings for a show's detail page (the colour-coded grid). IMDb ratings through OMDb when the admin
  * enabled it (one cached request per season), else TMDB's episode scores. Episodes in the library link to their
  * items; ratings for ones that aren't there are still shown. Seasons 1+ only (specials skipped).
@@ -25,11 +44,12 @@ export async function episodeRatings(showId: string): Promise<EpisodeRatings> {
   const seasonNumbers = [...new Set(local.map((x) => x.parent_idx))].sort((a, b) => a - b);
 
   const omdb = getMetadataSettings().providers.omdb;
-  if (omdb?.enabled && omdb.apiKey && ids.imdb) {
+  const omdbSeasons = seasonNumbers.slice(0, 20);
+  if (omdb?.enabled && omdb.apiKey && ids.imdb && reserveOmdbGrid(omdbSeasons.map((s) => `${ids.imdb}:${s}`))) {
     try {
-      // Only the seasons in the library (OMDb's 1,000 requests a day are shared with metadata refreshes).
+      // Only the seasons in the library, within the grid's daily OMDb budget (above).
       const seasons: EpisodeRatings['seasons'] = [];
-      for (const s of seasonNumbers.slice(0, 20)) {
+      for (const s of omdbSeasons) {
         const j = await omdbLookup(omdb, { i: ids.imdb, Season: String(s) });
         const eps = (j?.Episodes ?? []) as { Episode?: string; Title?: string; imdbRating?: string }[];
         if (!eps.length) continue;

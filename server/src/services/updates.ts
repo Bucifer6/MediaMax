@@ -210,10 +210,18 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 export function pickWindowsAssets(list: Asset[], version: string): { setup: Asset; sums: Asset } | null {
   const setup = list.find((a) => a.name === `vibe-${version}-windows-x64-setup.exe`);
   const sums = list.find((a) => a.name === 'SHA256SUMS.txt');
-  // An overridden API base (tests, a GitHub Enterprise mirror) may also serve the downloads.
-  const custom = process.env.MEDIAMAX_UPDATE_API ? apiBase() + '/' : null;
-  const ok = (a?: Asset) => !!a && (/^https:\/\/github\.com\//i.test(a.browser_download_url) || (!!custom && a.browser_download_url.startsWith(custom)));
+  const ok = (a?: Asset) => !!a && trustedDownloadUrl(a.browser_download_url);
   return setup && sums && ok(setup) && ok(sums) ? { setup, sums } : null;
+}
+
+/**
+ * A release download the server trusts: this repository's GitHub release downloads only, or the overridden API base
+ * (tests, a GitHub Enterprise mirror).
+ */
+export function trustedDownloadUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false;
+  const custom = process.env.MEDIAMAX_UPDATE_API ? apiBase() + '/' : null;
+  return url.toLowerCase().startsWith(`https://github.com/${updateRepo()}/releases/download/`.toLowerCase()) || (!!custom && url.startsWith(custom));
 }
 
 /** The checksum listed for `file` in a sha256sum-style file ("<hex>  <name>" or "<hex> *<name>"). */
@@ -519,7 +527,8 @@ export function resetUpdateState() {
 /** Release asset names of the Android apps: vibe-android-phone-<version>.apk / vibe-android-tv-<version>.apk. */
 export function pickAppAsset(list: Asset[], flavor: 'phone' | 'tv', version: string): Asset | null {
   const want = `vibe-android-${flavor}-${version.replace(/^v/i, '')}.apk`.toLowerCase();
-  return list.find((a) => a.name.toLowerCase() === want) ?? null;
+  // The app installs what this URL serves: never a link from outside this repository's releases.
+  return list.find((a) => a.name.toLowerCase() === want && trustedDownloadUrl(a.browser_download_url)) ?? null;
 }
 
 const appCache = new Map<string, { at: number; info: AppUpdateInfo | null }>();

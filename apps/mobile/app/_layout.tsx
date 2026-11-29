@@ -4,7 +4,7 @@ import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CarBridge } from '@/car/CarBridge';
@@ -34,15 +34,26 @@ export default function RootLayout() {
 }
 
 function ThemedApp() {
-  const { branding, user, api } = useSession();
+  const { branding, user, api, status } = useSession();
+  /** The profile alerts were last planned for: another profile signing in re-plans at once (not after 6 hours). */
+  const plannedFor = useRef<string | null>(null);
   // New-episode alerts (opt-in per device): re-planned from the server's calendar when the app comes to the front.
   useEffect(() => {
-    if (api && user) return watchEpisodeAlerts(api);
-    // Signed out or picking a profile: nothing of the previous profile stays on the home screen or in alerts.
+    if (api && user) {
+      const switched = plannedFor.current !== null && plannedFor.current !== user.id;
+      plannedFor.current = user.id;
+      if (switched) clearWatchNext();
+      return watchEpisodeAlerts(api, switched);
+    }
+    // Only when really signed out: `user` is also null while the session boots (every cold start) or reconnects,
+    // and clearing then would drop the planned alerts and the home screen's Play Next row for no reason.
+    if (status !== 'signed-out' && status !== 'no-server') return undefined;
+    plannedFor.current = null;
+    // Signed out: nothing of the previous profile stays on the home screen or in alerts.
     clearWatchNext();
     void clearPlanned().catch(() => undefined);
     return undefined;
-  }, [api, user?.id]);
+  }, [api, user?.id, status]);
   const theme = useMemo(() => resolveTheme(branding, user?.preferences?.themeId), [branding, user?.preferences?.themeId]);
   return (
     <ThemeProvider theme={theme}>

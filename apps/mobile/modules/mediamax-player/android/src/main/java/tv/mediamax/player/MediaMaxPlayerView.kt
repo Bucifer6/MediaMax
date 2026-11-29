@@ -29,6 +29,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   private var paused = false
   private var rate = 1.0
   private var volume = 1.0
+  private var subsVisible = true
   private var switched = false
   private val main = Handler(Looper.getMainLooper())
   private val ticker = object : Runnable {
@@ -60,11 +61,20 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     val headers = (map["headers"] as? Map<String, Any?>).orEmpty().mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
     @Suppress("UNCHECKED_CAST")
     val subs = (map["subtitles"] as? List<Map<String, Any?>>).orEmpty().mapNotNull { s ->
-      (s["uri"] as? String)?.let { SubtitleSource(it, s["language"] as? String, s["title"] as? String, s["mimeType"] as? String) }
+      (s["uri"] as? String)?.let {
+        SubtitleSource(it, s["language"] as? String, s["title"] as? String, s["mimeType"] as? String, s["rawUri"] as? String, s["image"] == true)
+      }
     }
     val next = PlayerSource(uri, headers, (map["startMs"] as? Number)?.toLong() ?: 0L, map["title"] as? String, subs)
-    if (next == source) return
+    val prev = source
+    if (next == prev) return
     source = next
+    val running = engine
+    if (prev != null && running != null && next.copy(subtitles = prev.subtitles) == prev) {
+      // Only the subtitle files changed: reload them on the engine that's playing (keeping an mpv switch), from here.
+      start(running.name, next.copy(startMs = running.positionMs().takeIf { it > 0 } ?: next.startMs))
+      return
+    }
     switched = false
     start(chooseEngine(), next)
   }
@@ -101,12 +111,18 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     engine?.setVolume(v)
   }
 
+  fun setSubtitlesVisible(v: Boolean) {
+    subsVisible = v
+    engine?.setSubtitlesVisible(v)
+  }
+
   fun seekTo(ms: Long) {
     engine?.seekTo(ms)
   }
 
   fun release() {
     main.removeCallbacks(ticker)
+    keepScreenOn = false
     engine?.release()
     engine = null
     host.removeAllViews()
@@ -132,6 +148,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     e.setRate(rate)
     e.setVolume(volume)
     e.load(s)
+    e.setSubtitlesVisible(subsVisible)
     if (paused) e.setPaused(true)
     onEngine(mapOf("engine" to e.name, "mpvAvailable" to MpvSupport.available))
   }
@@ -139,14 +156,18 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   // ----- engine events -----
   private val listener = object : EngineListener {
     override fun statusChanged(status: PlayerStatus) {
+      // Keep the TV's screensaver / the phone's screen timeout away while the video plays (main thread).
+      keepScreenOn = status.state == "playing" || status.state == "loading"
       onStatus(mapOf("state" to status.state, "positionMs" to status.positionMs, "durationMs" to status.durationMs, "buffering" to status.buffering))
     }
 
     override fun failed(message: String, recoverable: Boolean) {
       val e = engine
       val s = source
-      // ExoPlayer can't decode or parse this file: try mpv once, from where we were.
-      if (recoverable && autoSwitch && !switched && e?.name == "exo" && MpvSupport.available && s != null) {
+      // ExoPlayer can't decode or parse this file: try mpv once, from where we were. Only when the viewer chose
+      // "auto", and not for HTTPS when mpv has no CA bundle to verify the server with.
+      val mpvCanPlay = s != null && MpvSupport.available && (!s.uri.startsWith("https:", ignoreCase = true) || MpvSupport.httpsReady(context))
+      if (recoverable && autoSwitch && wantEngine == "auto" && !switched && e?.name == "exo" && mpvCanPlay && s != null) {
         switched = true
         val at = e.positionMs()
         main.post { start("mpv", s.copy(startMs = if (at > 0) at else s.startMs)) }

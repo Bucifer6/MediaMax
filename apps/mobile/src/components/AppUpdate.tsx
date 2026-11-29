@@ -13,8 +13,27 @@ import { getJSON, setJSON } from '@/api/storage';
 import { compareVersions, versionCodeOf } from '@/utils/versions';
 
 const CHANNEL_KEY = 'mm.app.updateChannel';
-/** Store builds (Google Play / Amazon, EXPO_PUBLIC_VIBE_STORE=1 at build time) update through the store. */
+/**
+ * Store builds (Google Play / Amazon) and every EAS build set EXPO_PUBLIC_VIBE_STORE=1 at build time: they update
+ * through the store, and an EAS-signed app could never install the GitHub release APKs (another signing key).
+ */
 const fromStore = () => process.env.EXPO_PUBLIC_VIBE_STORE === '1';
+/** The GitHub repository whose releases carry the APKs (a fork's release workflow sets its own). */
+const UPDATE_REPO = process.env.EXPO_PUBLIC_VIBE_UPDATE_REPO || 'Bucifer6/MediaMax';
+
+/**
+ * Only the APK the release workflow publishes for this flavour and version, from the repository's own releases:
+ * the URL comes from the connected server, and a rogue or compromised server must not hand out any other APK.
+ * (Not hash-checked: Android's installer gets the file through the browser download, so the app never holds it;
+ * the installer still refuses an APK signed with another key.)
+ */
+export function isExpectedApkUrl(url: string, version: string, flavor: 'tv' | 'phone'): boolean {
+  const v = version.replace(/^v/i, '');
+  // No "/" or other URL syntax in the version: it must not walk out of the release's folder.
+  if (!/^[0-9A-Za-z.+-]+$/.test(v) || v.includes('..')) return false;
+  const want = `https://github.com/${UPDATE_REPO}/releases/download/v${v}/vibe-android-${flavor}-${v}.apk`;
+  return url.toLowerCase() === want.toLowerCase();
+}
 
 export function AppUpdateRows() {
   const api = useApi();
@@ -40,7 +59,7 @@ export function AppUpdateRows() {
   }, [api, channel]);
   if (Platform.OS !== 'android' || fromStore()) return null;
   const code = build ? versionCodeOf(build.version) : undefined;
-  const newer = !!build && /^https:\/\/\S+\.apk(\?\S*)?$/i.test(build.url) && (code && currentCode ? code > currentCode : compareVersions(build.version, current) > 0);
+  const newer = !!build && isExpectedApkUrl(build.url, build.version, Platform.isTV ? 'tv' : 'phone') && (code && currentCode ? code > currentCode : compareVersions(build.version, current) > 0);
   const download = async () => {
     try {
       await Linking.openURL(build!.url);

@@ -8,10 +8,53 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import dev.jdtech.mpv.MPVLib
+import java.io.File
 
 /** Built with libmpv (VIBE_MPV not 0); libmpv itself needs Android 8.0 (API 26) or newer. */
 internal object MpvSupport {
   val available: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+  private const val BEGIN = "-----BEGIN CERTIFICATE-----"
+  private const val END = "-----END CERTIFICATE-----"
+  private var caTried = false
+  private var ca: File? = null
+
+  /**
+   * libmpv's TLS stack has no access to Android's trust store, so with tls-verify on every HTTPS server fails unless
+   * mpv gets a CA bundle file. Built once per process from the system CA certificates (one PEM per file; the
+   * updatable Conscrypt copy on Android 14+, else /system). Null when they can't be read: HTTPS then stays on ExoPlayer.
+   */
+  @Synchronized
+  fun caFile(context: Context): File? {
+    if (caTried) return ca
+    caTried = true
+    ca = try {
+      val certs = listOf("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
+        .firstNotNullOfOrNull { d -> File(d).listFiles()?.filter { it.isFile }?.takeIf { it.isNotEmpty() } }
+      if (certs == null) null else {
+        val out = File(context.cacheDir, "mpv-cacert.pem")
+        var n = 0
+        out.bufferedWriter().use { w ->
+          for (f in certs) {
+            val t = try { f.readText() } catch (ignored: Throwable) { continue }
+            val b = t.indexOf(BEGIN)
+            val e = if (b >= 0) t.indexOf(END, b) else -1
+            if (e < 0) continue
+            w.write(t, b, e + END.length - b)
+            w.newLine()
+            n++
+          }
+        }
+        if (n > 0) out else null
+      }
+    } catch (ignored: Throwable) {
+      null
+    }
+    return ca
+  }
+
+  /** mpv can verify HTTPS servers (a CA bundle is available). */
+  fun httpsReady(context: Context): Boolean = available && caFile(context) != null
 }
 
 /**
@@ -36,6 +79,9 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
   private var paused = false
   private var buffering = true
   private var ended = false
+  private var subsVisible = true
+  /** Sidecar subtitles to add once the file is loaded (sub-add fails before that). */
+  private var pendingSubs: List<SubtitleSource> = emptyList()
 
   private val holder = object : SurfaceHolder.Callback {
     override fun surfaceCreated(h: SurfaceHolder) {
@@ -69,7 +115,7 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
     mpv.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
     mpv.setOptionString("ao", "audiotrack,opensles")
     mpv.setOptionString("tls-verify", "yes")
-    mpv.setOptionString("tls-ca-file", "")
+    MpvSupport.caFile(context)?.let { mpv.setOptionString("tls-ca-file", it.absolutePath) }
     mpv.setOptionString("input-default-bindings", "no")
     mpv.setOptionString("cache", "yes")
     mpv.setOptionString("demuxer-max-bytes", "${64 * 1024 * 1024}")
@@ -91,10 +137,18 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
     mpv.setOptionString("http-header-fields", source.headers.entries.joinToString(",") { "${it.key}: ${it.value.replace(",", "\\,")}" })
     if (source.startMs > 0) mpv.setOptionString("start", "${source.startMs / 1000.0}")
     source.title?.let { mpv.setOptionString("force-media-title", it) }
+    pendingSubs = source.subtitles
     mpv.command(arrayOf("loadfile", source.uri))
-    for (s in source.subtitles) {
-      mpv.command(arrayOf("sub-add", s.uri, "auto", s.title ?: "", s.language ?: ""))
+  }
+
+  private fun addSubtitles() {
+    val subs = pendingSubs
+    pendingSubs = emptyList()
+    for (s in subs) {
+      // The original format (ASS with libass styling, PGS …) when the server has it; else its WebVTT / SRT.
+      mpv.command(arrayOf("sub-add", s.rawUri ?: s.uri, "select", s.title ?: "", s.language ?: ""))
     }
+    mpv.setPropertyBoolean("sub-visibility", subsVisible)
   }
 
   override fun load(source: PlayerSource) {
@@ -118,6 +172,11 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
 
   override fun setVolume(volume: Double) {
     if (!released) mpv.setPropertyInt("volume", (volume.coerceIn(0.0, 1.0) * 100).toInt())
+  }
+
+  override fun setSubtitlesVisible(visible: Boolean) {
+    subsVisible = visible
+    if (!released) mpv.setPropertyBoolean("sub-visibility", visible)
   }
 
   override fun positionMs(): Long = (position * 1000).toLong()
@@ -181,6 +240,7 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
       if (released) return@post
       when (eventId) {
         MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART, MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+          if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) addSubtitles()
           buffering = false
           report()
         }

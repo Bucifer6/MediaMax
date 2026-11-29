@@ -12,6 +12,8 @@ internal interface PlayerEngine {
   fun seekTo(ms: Long)
   fun setRate(rate: Double)
   fun setVolume(volume: Double)
+  /** Show / hide the side-loaded subtitles without reloading the stream. */
+  fun setSubtitlesVisible(visible: Boolean)
   fun positionMs(): Long
   fun durationMs(): Long
   fun release()
@@ -31,7 +33,10 @@ internal interface EngineListener {
   fun ended()
 }
 
-/** A stream: URL, request headers, where to start, and sidecar subtitle files (mpv loads them; ExoPlayer side-loads WebVTT). */
+/**
+ * A stream: URL, request headers, where to start, and sidecar subtitle files. ExoPlayer side-loads `uri` (the server's
+ * WebVTT / SRT, skipped for bitmap tracks); mpv loads `rawUri` (the original format: ASS, PGS …) when there is one.
+ */
 internal data class PlayerSource(
   val uri: String,
   val headers: Map<String, String>,
@@ -40,7 +45,14 @@ internal data class PlayerSource(
   val subtitles: List<SubtitleSource>,
 )
 
-internal data class SubtitleSource(val uri: String, val language: String?, val title: String?, val mimeType: String?)
+internal data class SubtitleSource(
+  val uri: String,
+  val language: String?,
+  val title: String?,
+  val mimeType: String?,
+  val rawUri: String? = null,
+  val image: Boolean = false,
+)
 
 /** Hardware decoding: auto-safe (MediaCodec where known-good), hw-copy, hw-direct (zero-copy), sw (software only). */
 internal enum class HwDec(val mpv: String) {

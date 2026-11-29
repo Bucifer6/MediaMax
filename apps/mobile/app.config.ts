@@ -220,6 +220,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ['./plugins/withMediaMaxCar', { isTV, siri: !isTV && (brand.siri === true || env('SIRI') === '1') }],
       // Android TV icon: our own plugin (drawable-nodpi), not config-tv's androidTVIcon (see plugins/withTVIcon.js).
       ['./plugins/withTVIcon', { isTV, icon: tvIcon }],
+      // Default Android ABIs without 32-bit x86 (libmpv's prebuilt .so files are ~50 MB per ABI); see the plugin.
+      './plugins/withMediaMaxPlayer',
       [
         '@react-native-tvos/config-tv',
         {

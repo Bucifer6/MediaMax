@@ -4,10 +4,33 @@ import type { SourceQuery } from '@mediamax/shared';
 import { requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
-import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, takeBudget } from '../services/sources.js';
+import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream } from '../services/sources.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
 const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
+
+/**
+ * Opens the source: through the SSRF guard unless the plugin declared home-network URLs. Gives up when no response
+ * headers arrive within 15 s; once they have, the body streams for as long as `signal` allows.
+ */
+async function fetchSource(r: ResolvedStream, headers: Record<string, string>, signal: AbortSignal, ms = 15000): Promise<Response> {
+  const ctrl = new AbortController();
+  if (signal.aborted) ctrl.abort(signal.reason);
+  else signal.addEventListener('abort', () => ctrl.abort(signal.reason), { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, ms);
+  try {
+    return r.allowPrivate ? await fetch(r.url, { headers, signal: ctrl.signal, redirect: 'follow' }) : await safeFetch(r.url, { headers, signal: ctrl.signal });
+  } catch (e) {
+    if (timedOut) throw new HttpError(504, 'The source did not answer in time', 'source_timeout');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Bring your own sources (services/sources.ts): catalogs and streams from source plugins, played through this
@@ -43,7 +66,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
     const { user } = requireUser(req);
     if (typeof req.body?.token !== 'string') throw badRequest('token is required');
-    takeBudget(user.id, 'resolve');
+    // Rationed in resolveToken (every route that runs a resolver is).
     return playFor(user, req.body.token);
   });
 
@@ -59,7 +82,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
     const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
     if (range) headers.Range = range;
-    const res = r.allowPrivate ? await fetch(r.url, { headers, signal: ctrl.signal, redirect: 'follow' }) : await safeFetch(r.url, { headers, signal: ctrl.signal });
+    const res = await fetchSource(r, headers, ctrl.signal);
     if (!res.ok && res.status !== 206) {
       await res.body?.cancel().catch(() => undefined);
       if (res.status === 416) return reply.status(416).header('Content-Range', res.headers.get('content-range') ?? 'bytes */*').send();
@@ -82,6 +105,18 @@ export default async function sourceRoutes(app: FastifyInstance) {
     return reply.send(res.body ? Readable.fromWeb(res.body as never) : '');
   });
 
+  /** A stream's subtitle, fetched by the server and served as WebVTT from this origin (the player's <track>). */
+  app.get<{ Params: { token: string; index: string } }>('/sources/subtitle/:token/:index', async (req, reply) => {
+    const { user } = requireUser(req);
+    if (!/^\d{1,2}$/.test(req.params.index)) throw badRequest('Invalid subtitle');
+    const vtt = await sourceSubtitle(user, req.params.token, Number(req.params.index));
+    reply.header('Content-Type', 'text/vtt; charset=utf-8');
+    reply.header('Content-Security-Policy', "sandbox; default-src 'none'");
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'private, no-store');
+    return reply.send(vtt);
+  });
+
   /** Stream speed test: reads up to 8 MB (or 10 s) of the stream and reports the throughput. */
   app.post<{ Body: { token?: string } }>('/sources/speedtest', async (req) => {
     const { user } = requireUser(req);
@@ -92,7 +127,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const headers = { 'User-Agent': 'Vibe', ...r.headers, Range: `bytes=0-${limit - 1}` };
     const started = Date.now();
     const signal = AbortSignal.timeout(10000);
-    const res = r.allowPrivate ? await fetch(r.url, { headers, signal }) : await safeFetch(r.url, { headers, signal });
+    const res = await fetchSource(r, headers, signal);
     if (!res.ok && res.status !== 206) {
       await res.body?.cancel().catch(() => undefined);
       throw new HttpError(502, `The source answered HTTP ${res.status}`, 'source_failed');

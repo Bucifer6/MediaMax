@@ -344,9 +344,13 @@ jobs:
         working-directory: apps/mobile
     env:
       EXPO_TV: ${{ matrix.tv && '1' || '0' }}
+      # TV sticks and boxes are all ARM: leaving x86_64 out of the TV APK saves ~50 MB of libmpv.
+      ANDROID_ABIS: ${{ matrix.tv && 'arm64-v8a,armeabi-v7a' || 'arm64-v8a,armeabi-v7a,x86_64' }}
       CI: '1'
       NODE_OPTIONS: --max-old-space-size=6144
       VIBE_APP_VERSION: ${{ needs.version.outputs.version }}
+      # The in-app updater only accepts APKs from this repository's releases (AppUpdate.tsx).
+      EXPO_PUBLIC_VIBE_UPDATE_REPO: ${{ github.repository }}
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
     steps:
       - name: Signing key
@@ -390,7 +394,7 @@ jobs:
         run: |
           trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 \
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures="$ANDROID_ABIS" \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -506,6 +510,10 @@ jobs:
         run: |
           cat *.sha256 > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      # Before publishing: fail_on_unmatched_files is off (the apps are optional), so this is what stops a release
+      # going out without the server builds.
+      - name: The server builds are all attached
+        run: ls release/*.exe release/*.zip release/*.tar.gz release/SHA256SUMS.txt
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.version }}
@@ -547,8 +555,6 @@ jobs:
             release/SHA256SUMS.txt
           # The apps are optional (no signing key → no APKs; pre-releases → no webOS package): never fail on them.
           fail_on_unmatched_files: false
-      - name: The server builds are all attached
-        run: ls release/*.exe release/*.zip release/*.tar.gz release/SHA256SUMS.txt
 
   docker:
     name: Docker image (amd64 + arm64)

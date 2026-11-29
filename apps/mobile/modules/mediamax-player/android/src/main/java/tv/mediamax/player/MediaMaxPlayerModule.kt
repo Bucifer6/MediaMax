@@ -19,6 +19,7 @@ class MediaMaxPlayerModule : Module() {
       Prop("autoSwitch") { view: MediaMaxPlayerView, on: Boolean -> view.setAutoSwitch(on) }
       Prop("paused") { view: MediaMaxPlayerView, paused: Boolean -> view.setPaused(paused) }
       Prop("rate") { view: MediaMaxPlayerView, rate: Double -> view.setRate(rate) }
+      Prop("subtitlesVisible") { view: MediaMaxPlayerView, on: Boolean -> view.setSubtitlesVisible(on) }
       Prop("volume") { view: MediaMaxPlayerView, volume: Double -> view.setVolume(volume) }
 
       AsyncFunction("seekTo") { view: MediaMaxPlayerView, ms: Double -> view.seekTo(ms.toLong()) }

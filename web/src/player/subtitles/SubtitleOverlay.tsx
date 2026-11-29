@@ -110,7 +110,9 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
 
   const format = p.track?.format ?? (p.track ? 'vtt' : null);
   const url = p.track ? p.track.rawUrl ?? p.track.url : null;
-  const useLibass = format === 'ass' && !assFailed && wantLibass(p.style, p.tv);
+  // libass takes one constant offset: an AutoSync frame-rate or per-part fix needs the text renderer, which re-times cues.
+  const syncNeedsText = !!p.syncMap && (p.syncMap.ratio !== 1 || p.syncMap.groups.length > 0);
+  const useLibass = format === 'ass' && !assFailed && !syncNeedsText && wantLibass(p.style, p.tv);
   const textOpts: TextRenderOptions = { style: p.style, tv: p.tv, assMode: p.style.assStyles === 'user' ? 'user' : 'file', hdrColor: p.hdrColor ?? null };
   // The track as fetched; what is drawn is this with the viewer's SDH / AutoSync preferences applied.
   const rawText = useRef<ParsedText | null>(null);
@@ -243,8 +245,8 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
   }, [effectiveKind]);
 
   // libass (jassub) — bound to the video element; recreated when the element changes.
-  // libass takes one constant offset, so only AutoSync's constant delay reaches it (rate / group fixes need text mode).
-  const libassOffset = (p.streamStartMs - p.delayMs - (p.syncMap && p.syncMap.ratio === 1 ? p.syncMap.offsetMs : 0)) / 1000;
+  // libass takes one constant offset, so only AutoSync's constant delay reaches it (rate / group fixes switch to text mode above).
+  const libassOffset = (p.streamStartMs - p.delayMs - (p.syncMap && !syncNeedsText ? p.syncMap.offsetMs : 0)) / 1000;
   useEffect(() => {
     if (effectiveKind !== 'libass' || !p.video || assContent == null) return;
     const r = new LibassRenderer({
