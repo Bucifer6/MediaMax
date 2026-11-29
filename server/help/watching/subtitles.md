@@ -15,7 +15,12 @@ In the player, open the **Subtitles** menu and choose a track, or press <kbd>C</
 To choose automatically every time, set **Settings → Playback**:
 
 - **Preferred subtitle language**.
-- **Subtitles**: *Off*, *Auto (when audio is foreign)*, *Always on*, or *Forced only* (only the lines meant for everyone, such as signs or foreign dialogue).
+- **Subtitles**:
+  - *Smart* (the default): subtitles in your language come on when the audio is in another language. When the audio is already in your first subtitle language, only forced subtitles show (signs or foreign dialogue).
+  - *Default*: whatever the file marks as its default or forced subtitles.
+  - *Always*: subtitles in your language every time.
+  - *Only forced*: only the lines meant for everyone, such as signs or foreign dialogue.
+  - *None*: no subtitles unless you turn them on.
 
 ## Changing how they look
 

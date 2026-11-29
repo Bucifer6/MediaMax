@@ -6,11 +6,18 @@ import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { compareVersions } from '../utils/versions';
 
 const HIDDEN_ON = /^\/(play|watch|login|profiles|invite)\b/;
 
+/** True when release notes for `notesVersion` haven't been dismissed yet (`seen` is the last dismissed server version). */
+export function notesAreNew(notesVersion: string, seen: string | null | undefined): boolean {
+  return !seen || compareVersions(notesVersion, seen) > 0;
+}
+
 /**
- * "What's new in <product> <version>": shown once per user (and profile) after the server version changes.
+ * "What's new in <product> <version>": shown once per user (and profile) when the server has release notes newer
+ * than the version they last dismissed. An update without new notes (a patch release) shows nothing.
  * The dismissed version is stored in the user's preferences (`whatsNewSeen`), so it follows them across devices.
  */
 export function WhatsNew() {
@@ -19,15 +26,18 @@ export function WhatsNew() {
   const [notes, setNotes] = useState<HelpWhatsNew | null>(null);
   const [closing, setClosing] = useState(false);
   const version = system?.version;
-  const due = !!user && !!version && user.preferences.whatsNewSeen !== version;
+  const seen = user?.preferences.whatsNewSeen;
+  // Cheap first check: nothing changed since the last dismissal, so don't even ask for the notes.
+  const maybeDue = !!user && !!version && seen !== version;
 
   useEffect(() => {
-    if (!due) return;
+    if (!maybeDue) return;
     let alive = true;
     helpApi.whatsNew().then((n) => alive && setNotes(n), () => undefined);
     return () => { alive = false; };
-  }, [due]);
+  }, [maybeDue]);
 
+  const due = maybeDue && !!notes && notesAreNew(notes.version, seen);
   if (!due || !notes || !user || HIDDEN_ON.test(loc.pathname) || closing) return null;
 
   const dismiss = async () => {

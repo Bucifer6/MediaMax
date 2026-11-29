@@ -130,6 +130,7 @@ function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPrefere
   for (const [k, original] of [['audioLanguage', true], ['secondaryAudioLanguage', true], ['subtitleLanguage', false], ['secondarySubtitleLanguage', false]] as const) {
     if (k in patch) prefs[k] = languagePref(patch[k], original);
   }
+  if (!['off', 'auto', 'default', 'always', 'forced'].includes(prefs.subtitleMode as string)) prefs.subtitleMode = 'auto';
   // Per-segment auto-skip: merged key by key, only booleans kept.
   if (prefs.autoSkip !== undefined) {
     const merged: AutoSkipPrefs = {};

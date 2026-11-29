@@ -1,15 +1,34 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 0.5.0
+version: 0.8.0
 ---
 
-- **Automix**: music now flows like a DJ set. Songs blend into each other on the beat, with smooth transition effects, and albums meant to play without gaps stay gapless. Turn it on or off, and pick Smooth, Energetic or Minimal transitions, from the Automix button on the player.
-- **Mix anything**: press **Mix** on an album, artist, playlist or music library to hear it as one continuous mix in a smart order. **Endless** keeps it going with similar songs from your library.
-- **Your DJ**: one tap on Home starts a personal set from your own library, in themed blocks like On Repeat, Throwbacks and Forgotten favourites. Each song says why it was picked. Press **Switch it up** to change direction, or type a request.
-- **Radio Host**: like listening to the radio, without the ads. Turn it on in **Settings → Playback** and a host introduces songs, shares a music fact, the time or the weather now and then. The music dips while it talks and never under the vocals, with captions on screen.
-- **Play rules**: limit what the DJ plays by genre, artist, decade, tempo and more, and save rule sets like "Focus" or "Workout". Admins can set rules a profile can't change.
-- **AI your way**: admins can connect a local AI, free services or paid ones in order of preference, for smarter requests and host talk. If one stops working, Vibe quietly moves to the next. With nothing connected, everything still works using built-in lines and your device's voice.
-- **Better beat and key detection**: tempo and key are more accurate, and your library is re-checked gradually in the background.
-- **Advanced DJ**: the full two-deck DJ booth is still here; switch it on under **Settings → Playback**.
+**Watching**
+
+- **Smart subtitles**: the new default. Subtitles come on in your language when a film or episode is in a language you don't read, and stay off when it's already in yours. Forced subtitles for foreign dialogue still show. Choose it, or Default, Always, Only forced or None, in **Settings → Playback**.
+- **Two languages each for audio and subtitles**, plus an **Original language** audio choice that follows each title.
+- **Skip intros, recaps, previews and credits automatically**, one switch per segment. Admins can turn on community skip times (IntroDB, AniSkip).
+- **Subtitle AutoSync**: subtitles that drift out of time are lined up with the film without restarting it. Subtitles for the hard of hearing can have their [sound descriptions] removed, and HDR films dim the subtitles so they don't glare.
+- **Player**: picture modes with automatic black-bar removal, an episodes list inside the player, pause info, a clock with the end time, and suggestions near the end of a movie. On phones, swipe for brightness and volume.
+- **Spoiler blur** for unwatched episodes, and an optional parental guide card when a title starts.
+- **Continue watching** now only lists a movie once you've watched at least 10% of it.
+
+**Your lists and ratings**
+
+- **Trakt and SIMKL**, both ways: your history, resume points, My List and ratings, with Trakt comments on detail pages.
+- **More ratings** from IMDb, Rotten Tomatoes, Metacritic, Letterboxd and more, an episode ratings grid for each show, and studio logos that lead to more of their titles.
+- **Roulette**: **Shuffle play** now starts with the title the wheel landed on.
+
+**TV and apps**
+
+- **TV**: an ambient slideshow when idle, trailers on the focused poster, and Continue watching in the Android TV **Play Next** row.
+- **Watch together** stays in sync better and waits for anyone who is buffering.
+- **Apps update themselves** when installed outside a store, and phones can alert you when a new episode arrives.
+- **Live TV**: radio stations, channel surfing and a backup tuner when one is busy.
+
+**For admins**
+
+- **Bring your own sources**: plugins can add streams and catalogs, with a per-user switch. Examples are included.
+- **Windows**: a setup program with a tray app, an optional service mode, and updates from **Admin → Updates**.
 
 See [What is {{product}}?](help:welcome) for a tour.

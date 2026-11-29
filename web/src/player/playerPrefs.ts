@@ -70,7 +70,8 @@ export interface SubtitleChoice {
 }
 
 export interface SubtitlePrefs {
-  subtitleMode?: 'off' | 'auto' | 'always' | 'forced';
+  /** 'auto' is shown as "Smart" (the stored key predates the name); 'default' follows the file's own flags. */
+  subtitleMode?: 'off' | 'auto' | 'default' | 'always' | 'forced';
   subtitleLanguage?: string | null;
   secondarySubtitleLanguage?: string | null;
   showOnlyPreferredSubtitles?: boolean;
@@ -88,11 +89,14 @@ function byLanguage<T extends SubtitleChoice>(tracks: T[], langs: string[]): T |
 }
 
 /**
- * The subtitle track to start with (null = off).
- *  - always: full subtitles in a preferred language, else the default track, else the first
- *  - forced: forced subtitles in a preferred language, else any forced track
- *  - auto:   forced subtitles (preferred language first); when the audio isn't in a preferred subtitle language (a
- *            foreign-language film), full subtitles in a preferred language; else the file's default track
+ * The subtitle track to start with (null = off). Modes follow Emby's:
+ *  - always:  full subtitles in a preferred language, else the default track, else the first
+ *  - forced:  forced subtitles in a preferred language, else any forced track
+ *  - auto ("Smart"): when the audio isn't in the first subtitle language (a foreign-language film), full subtitles in a
+ *             preferred language other than the audio's own; otherwise only forced subtitles in the audio's language
+ *             (foreign dialogue). The file's "default" flag is ignored. Unknown audio counts as your own language.
+ *  - default: the file's flags: forced subtitles (preferred language first), full subtitles in a preferred language
+ *             for foreign audio, else the track the file marks as default
  */
 export function pickSubtitle<T extends SubtitleChoice>(tracks: T[], prefs: SubtitlePrefs, audioLanguage?: string | null): T | null {
   const mode = prefs.subtitleMode ?? 'auto';
@@ -102,13 +106,23 @@ export function pickSubtitle<T extends SubtitleChoice>(tracks: T[], prefs: Subti
   const full = tracks.filter((t) => !t.forced);
   if (mode === 'forced') return byLanguage(forced, langs) ?? forced[0] ?? null;
   if (mode === 'always') return byLanguage(full, langs) ?? byLanguage(tracks, langs) ?? tracks.find((t) => t.default) ?? tracks[0];
-  const forcedPick = byLanguage(forced, langs) ?? (langs.length ? undefined : forced[0]);
-  if (forcedPick) return forcedPick;
-  if (langs.length && lang2(audioLanguage) && !langs.some((l) => sameLanguage(l, audioLanguage))) {
-    const foreign = byLanguage(full, langs);
+  const audio = lang2(audioLanguage);
+  if (mode === 'default') {
+    const forcedPick = byLanguage(forced, langs) ?? (langs.length ? undefined : forced[0]);
+    if (forcedPick) return forcedPick;
+    if (langs.length && audio && !langs.some((l) => sameLanguage(l, audio))) {
+      const foreign = byLanguage(full, langs);
+      if (foreign) return foreign;
+    }
+    return tracks.find((t) => t.default) ?? null;
+  }
+  // Smart.
+  if (langs.length && audio && !sameLanguage(langs[0], audio)) {
+    const foreign = byLanguage(full, langs.filter((l) => !sameLanguage(l, audio)));
     if (foreign) return foreign;
   }
-  return tracks.find((t) => t.default) ?? null;
+  if (audio) return byLanguage(forced, [audio]) ?? null;
+  return byLanguage(forced, langs) ?? (langs.length ? null : forced[0] ?? null);
 }
 
 /** The subtitle list to offer: only the preferred languages when asked (all of them when none match). */

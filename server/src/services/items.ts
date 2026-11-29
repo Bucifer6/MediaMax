@@ -737,8 +737,15 @@ export function listContainers(user: User, type: 'collection' | 'playlist'): Ite
 
 /* ------------------------------- home ------------------------------ */
 
+/** A movie joins Continue watching only once this share of it is watched (its resume point is kept either way). */
+export const MOVIE_CONTINUE_MIN = 0.1;
+
 export function continueWatching(user: User, limit = 20): Item[] {
-  return selectItems(user, "ud.position_ms > 0 AND i.type IN ('movie','episode','video','bookpart','podcastepisode')", [], `ORDER BY ud.last_played_at DESC LIMIT ${toInt(limit, 20, 1, 100)}`);
+  // Movies with an unknown length are kept (nothing to measure against).
+  return selectItems(user,
+    `ud.position_ms > 0 AND i.type IN ('movie','episode','video','bookpart','podcastepisode')
+     AND (i.type <> 'movie' OR COALESCE(i.duration_ms, 0) <= 0 OR ud.position_ms >= i.duration_ms * ${MOVIE_CONTINUE_MIN})`,
+    [], `ORDER BY ud.last_played_at DESC LIMIT ${toInt(limit, 20, 1, 100)}`);
 }
 
 export function nextUp(user: User, limit = 20): Item[] {

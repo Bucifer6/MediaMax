@@ -244,7 +244,7 @@ export default function RoulettePage() {
           <button className="btn btn-primary btn-lg roulette-spin" onClick={() => spin()} disabled={spinning} data-nav>
             <Icon name="shuffle" size={20} /> {result ? 'Spin again' : 'Spin'}
           </button>
-          <button className="btn btn-lg" onClick={() => shufflePlay()} disabled={spinning} title="Play random titles back to back until you stop" data-nav>
+          <button className="btn btn-lg" onClick={() => shufflePlay(revealed ? playTarget : null)} disabled={spinning} title="Play random titles back to back until you stop" data-nav>
             <Icon name="play" size={18} /> Shuffle play
           </button>
         </div>

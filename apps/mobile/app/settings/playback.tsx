@@ -37,10 +37,11 @@ const SKIP_SEGMENTS: [SkipType, string][] = [['intro', 'intros'], ['recap', 'rec
 
 const LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
 const SUB_MODES: { key: UserPreferences['subtitleMode']; label: string; description: string }[] = [
-  { key: 'off', label: 'Off', description: 'Never show subtitles automatically' },
-  { key: 'auto', label: 'Automatic', description: 'Forced or default tracks only' },
+  { key: 'auto', label: 'Smart', description: 'In your language when the audio is in another one; otherwise only forced subtitles' },
+  { key: 'default', label: 'Default', description: 'The subtitles the file marks as default or forced' },
   { key: 'always', label: 'Always', description: 'Show subtitles in your language' },
-  { key: 'forced', label: 'Forced only', description: 'Only foreign-language parts' },
+  { key: 'forced', label: 'Only forced', description: 'Only foreign-language parts' },
+  { key: 'off', label: 'None', description: 'Never show subtitles automatically' },
 ];
 
 const RG_MODES: { key: NonNullable<UserPreferences['replayGain']>; label: string; description: string }[] = [

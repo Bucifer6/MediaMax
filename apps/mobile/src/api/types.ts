@@ -365,7 +365,8 @@ export interface ReplayGain {
 export interface UserPreferences {
   audioLanguage: string | null;
   subtitleLanguage: string | null;
-  subtitleMode: 'off' | 'auto' | 'always' | 'forced';
+  /** 'auto' is shown as "Smart"; 'default' follows the file's own default/forced flags. */
+  subtitleMode: 'off' | 'auto' | 'default' | 'always' | 'forced';
   autoplayNext: boolean;
   skipIntros: boolean;
   /** Max streaming bitrate in kbps; null = original. */

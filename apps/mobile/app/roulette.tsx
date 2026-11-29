@@ -131,7 +131,7 @@ export default function RouletteScreen() {
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: t.space.sm, flexWrap: 'wrap', paddingHorizontal: t.space.gutter }}>
           <Button label={res ? 'Spin again' : 'Spin'} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} />
-          <Button label="Shuffle play" icon="play" size="lg" variant="secondary" onPress={() => marathon()} />
+          <Button label="Shuffle play" icon="play" size="lg" variant="secondary" onPress={() => marathon(revealed ? target?.id : undefined)} />
         </View>
         {res && !pick && !spinning && <T tone="muted" center>Nothing matches — try loosening the filters.</T>}
 

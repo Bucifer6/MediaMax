@@ -318,3 +318,17 @@ test('re-watching a watched film part-way keeps it watched and offers it in Cont
   assert.equal(ud.positionMs, 40000);
   assert.ok(items.continueWatching(viewer).some((i) => i.id === 'm-pg'));
 });
+
+test('a movie joins Continue Watching only after 10% of it; episodes at any point', () => {
+  const viewer = auth.getUser(admin.id);
+  const inRow = (id: string) => items.continueWatching(viewer).some((i) => i.id === id);
+  db.run('UPDATE items SET duration_ms = ? WHERE id = ?', 6_000_000, 'm-nr');
+  const ud = items.reportProgress(viewer, 'm-nr', 300_000, 6_000_000, 'stopped');
+  assert.equal(ud.positionMs, 300_000, 'the resume point is kept');
+  assert.equal(inRow('m-nr'), false, '5% in: not yet');
+  items.reportProgress(viewer, 'm-nr', 600_000, 6_000_000, 'stopped');
+  assert.equal(inRow('m-nr'), true, '10% in');
+  db.run('UPDATE items SET duration_ms = ? WHERE id = ?', 3_000_000, 'e-a2');
+  items.reportProgress(viewer, 'e-a2', 60_000, 3_000_000, 'stopped');
+  assert.equal(inRow('e-a2'), true, 'episodes are not held back');
+});

@@ -354,10 +354,11 @@ function Playback() {
       <div className="form-row">
         <Field label="Subtitles">
           <select className="select" value={prefs.subtitleMode} onChange={(e) => save({ subtitleMode: e.target.value as UserPreferences['subtitleMode'] })}>
-            <option value="off">Off</option>
-            <option value="auto">Auto (when audio is foreign)</option>
-            <option value="always">Always on</option>
-            <option value="forced">Forced only</option>
+            <option value="auto">Smart (only when the audio is in another language)</option>
+            <option value="default">Default (as the file sets them)</option>
+            <option value="always">Always</option>
+            <option value="forced">Only forced</option>
+            <option value="off">None</option>
           </select>
         </Field>
         <Field label="Streaming quality">
