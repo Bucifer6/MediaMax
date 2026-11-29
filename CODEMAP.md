@@ -39,14 +39,18 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: dependency-free translator (`{name}` placeholders, Intl.PluralRules plural forms, English then key fallback),
   `LOCALES`, `resolveLocale` (profile choice → device languages → English). Catalogues: `en.ts` (source, typed keys) + `ro.ts`.
 - Copies (sync-types): `server/src/services/i18n/`, `web/src/i18n/` (+ own `index.ts`: `t()`, `syncLocale`, `formatLocale`),
-  `apps/mobile/src/i18n/` (not wired up yet).
-- Preference: `UserPreferences.uiLanguage` (validated in `auth.ts mergePrefs`); web Settings → Display → Language.
+  `apps/mobile/src/i18n/` (+ own `index.ts`: `t()`, `rowTitle`, `getLocale`, `syncLocale`; no stored language, follows the profile).
+- Preference: `UserPreferences.uiLanguage` (validated in `auth.ts mergePrefs`); web Settings → Display → Language,
+  phone/TV Settings → Language. Signed out, web keeps the last language used on the device (localStorage `vibe.uiLanguage`).
 - Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
   function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
-  Built-in Home rows carry `titleKey` + `titleVars` (items.ts TITLE_KEYS; web `rowTitle()`); an admin's own title has none.
-  Translated so far: sidebar, Home (rows, hero, decide links), item page, video player + extras, Roulette, What's New,
-  all of Settings (profile, profiles, security, devices, display, themes, playback, subtitles and their style options,
-  audio, device capabilities, music, Radio Host, downloads, Trakt / SIMKL / Last.fm / ListenBrainz, link a device).
+  Built-in Home rows carry `titleKey` + `titleVars` (`BUILTIN_ROW_TITLE_KEYS` in the shared core; web `rowTitle()`,
+  Branding editor `configuredRowTitle()`); an admin's own title has none. Dates, relative times and month/weekday names
+  use Intl with the interface language (web `utils/format.ts` `relativeTime`, `monthNames`, `weekdayNames`; mobile
+  `utils/format.ts` `weekdayNames`). Counts use real plural messages, never a trailing "s".
+  Translated: every web viewer and admin screen and the whole phone/TV app (Romanian complete apart from brand and
+  technical names). Not translated: the Roku app, and text the server writes itself (activity log, AI engine status,
+  Wrapped personality, DJ commentary).
   Language names come from Intl.DisplayNames, not the catalogue. Files that use `t` as a variable import the translator as `tr`.
 
 ### Preferences & users (`server/src/services/auth.ts`)
