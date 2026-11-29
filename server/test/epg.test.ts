@@ -278,6 +278,8 @@ test('normalisation strips prefixes, quality tags, +1 and punctuation', () => {
   assert.equal(normalizeName('ITV +1').plus, 1);
   assert.equal(normalizeName('UK: BBC One HD').country, 'gb');
   assert.equal(n('5USA'), '5usa');
+  // HDHomeRun cuts names at 15 characters: "Happy Channel HD" → "Happy Channel H".
+  assert.equal(n('Happy Channel H'), n('Happy.Channel.HD.ro'));
   assert.ok(Math.abs(jaroWinkler('MARTHA', 'MARHTA') - 0.961) < 0.001);
 });
 

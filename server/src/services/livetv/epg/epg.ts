@@ -5,7 +5,8 @@
  * HDHomeRun tuners, plus two kinds managed by a live source: each URL in its `epgUrl` field, and the provider's own
  * guide (Xtream xmltv.php / M3U url-tvg). Every guide's programmes are stored under the key
  * `<epgSourceId>:<guideChannelId>`; channels point at one key (`channels.guide_key`), chosen by:
- *   manual match > highest-priority automatic match whose guide has data > other automatic matches.
+ *   manual match > highest-priority automatic match whose guide has programmes still to come > one with any
+ *   programmes > other automatic matches.
  * Matches below the auto threshold are kept as suggestions for review. A per-channel time shift is served
  * from shifted copies (`sh:` rows) keyed `<key>#<minutes>`, so every reader (guide, DVR, search) sees it.
  */
@@ -954,6 +955,11 @@ export function resolveMatches(channelIds?: string[]) {
     return !g.liveIds || g.liveIds.includes(liveId);
   };
   const progCount = (gid: string, ch: string) => db.get<{ programmes: number }>('SELECT programmes FROM epg_channels WHERE epg_source_id = ? AND id = ?', gid, ch)?.programmes;
+  // A guide can list a channel and hold only old programmes for it (a tuner's own guide that matched by number,
+  // a stale file): that guide would win on priority/confidence and the channel would show no programme. Prefer a
+  // guide with programmes from now on.
+  const nowIso = new Date().toISOString();
+  const hasUpcoming = (gid: string, ch: string) => !!db.get('SELECT 1 FROM programs WHERE epg_channel_id = ? AND end > ? LIMIT 1', guideKey(gid, ch), nowIso);
   const rows = channelIds?.length
     ? db.all(`SELECT * FROM channels WHERE id IN (${channelIds.map(() => '?').join(',')})`, ...channelIds)
     : db.all('SELECT * FROM channels');
@@ -982,7 +988,10 @@ export function resolveMatches(channelIds?: string[]) {
         const list = (cands.get(r.id) ?? []).filter((c) => applies(c.epg_source_id, r.source_id));
         const prio = (c: Row) => guides.get(c.epg_source_id)!.priority;
         const autos = list.filter((c) => c.confidence >= AUTO_THRESHOLD).sort((a, b) => prio(b) - prio(a) || b.confidence - a.confidence);
-        const pick = autos.find((c) => (progCount(c.epg_source_id, c.guide_channel_id) ?? 0) > 0) ?? autos[0];
+        const pick =
+          autos.find((c) => hasUpcoming(c.epg_source_id, c.guide_channel_id)) ??
+          autos.find((c) => (progCount(c.epg_source_id, c.guide_channel_id) ?? 0) > 0) ??
+          autos[0];
         if (pick) {
           res = { status: 'auto', src: pick.epg_source_id, ch: pick.guide_channel_id, conf: pick.confidence, method: pick.method, offset: 0, key: null };
           autoOffset = pick.offset_minutes ?? 0;
