@@ -162,12 +162,12 @@ export default function PodcastsScreen() {
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(900) : 720, gap: t.space.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm }}>
             <View style={{ flex: 1 }}>
-              <Input value={q} onChangeText={setQ} placeholder={tr('web.podcasts.searchPodcastsOrPaste')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void search()} />
+              <Input value={q} onChangeText={setQ} placeholder={tr('web.podcasts.searchPodcastsOrPaste')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void search()} hasTVPreferredFocus={!q.trim()} />
             </View>
             {isUrl(q) ? (
               <Button label={tr('web.podcasts.subscribe')} icon="add" onPress={() => void subscribe(q.trim())} loading={busy === `sub:${q.trim()}`} hasTVPreferredFocus />
             ) : (
-              <Button label={tr('nav.search')} icon="search" onPress={() => void search()} loading={searching} disabled={!q.trim()} hasTVPreferredFocus />
+              <Button label={tr('nav.search')} icon="search" onPress={() => void search()} loading={searching} disabled={!q.trim()} />
             )}
           </View>
 

@@ -4,7 +4,8 @@
  * with Play, Spin again, Not this one and Marathon (random titles back to back).
  */
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Easing, ScrollView, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, Easing, PixelRatio, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { RouletteFilters, RouletteMood, RouletteSpinResponse } from '@/api/types';
 import { decide } from '@/api/decide';
@@ -63,6 +64,11 @@ export default function RouletteScreen() {
       const target = strip.length;
       strip.push({ id: r.pick.id, path: r.pick.posterUrl });
       for (let i = 0; i < 3; i++) strip.push({ id: decoys[i % decoys.length].id, path: decoys[i % decoys.length].posterUrl });
+      // Load the posters before the reel moves: otherwise most of the spin was grey placeholders, each poster only
+      // starting to load as it flew past (seen on a Fire TV). Never wait more than 1.5 s.
+      const px = PixelRatio.getPixelSizeForLayoutSize(cardW);
+      const uris = [...new Set(strip.map((c) => c.path).filter((p): p is string => !!p))].map((p) => api.image(p, px)).filter((u): u is string => !!u);
+      if (uris.length) await Promise.race([Image.prefetch(uris, 'memory-disk').catch(() => false), new Promise((r) => setTimeout(r, 1500))]);
       setOrder(strip);
       const finalX = -(target * (cardW + GAP) + cardW / 2 - width / 2);
       x.setValue(0);
