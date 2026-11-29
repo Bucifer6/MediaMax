@@ -134,7 +134,15 @@ export async function safeFetch(url: string, init: RequestInit = {}, maxRedirect
     const res = await guardedRequest(u, req);
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       await res.body?.cancel().catch(() => undefined);
-      current = new URL(res.headers.get('location')!, current).toString();
+      const next = new URL(res.headers.get('location')!, current);
+      // Credentials never follow a redirect to another origin (like fetch): auth, cookies and custom X- headers
+      // (provider tokens such as X-Emby-Token / X-Plex-Token) stay with the host they were meant for.
+      if (next.origin !== new URL(current).origin) {
+        const hs = new Headers(req.headers ?? {});
+        for (const k of [...hs.keys()]) if (/^(authorization|proxy-authorization|cookie|x-.*)$/i.test(k)) hs.delete(k);
+        req = { ...req, headers: hs };
+      }
+      current = next.toString();
       // Like fetch: a 303 (or a 301/302 answering a POST) continues as a GET without the body.
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && (req.method ?? 'GET').toUpperCase() === 'POST')) {
         const hs = new Headers(req.headers ?? {});

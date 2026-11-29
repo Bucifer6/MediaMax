@@ -12,6 +12,8 @@ import { badRequest, conflict, HttpError, notFound } from '../util/errors.js';
 import { extractTarGz, flattenSingleRoot } from '../util/tar.js';
 import { logActivity } from './activity.js';
 import type { SubtitleProvider } from './subtitleProviders/types.js';
+import { sourcesContext } from './sources.js';
+import { safeFetch } from '../util/net.js';
 
 const log = logger('plugins');
 export const pluginsDir = () => {
@@ -76,6 +78,10 @@ export interface PluginContext {
   tasks: { register(task: PluginTask): void };
   metadata: { registerProvider(p: MetadataProvider): void };
   subtitles: { registerProvider(p: PluginSubtitleProvider): void };
+  /** Bring your own sources (services/sources.ts). */
+  sources: ReturnType<typeof sourcesContext>['api'];
+  /** Fetch for URLs that come from remote content: private / LAN addresses are refused, on every redirect too. */
+  net: { safeFetch(url: string, init?: RequestInit): Promise<Response> };
   library: {
     getItem(id: string): Item | null;
     search(query: string, limit?: number): Item[];
@@ -91,6 +97,8 @@ interface Loaded {
   providers: MetadataProvider[];
   subtitleProviders: SubtitleProvider[];
   settingsCbs: ((all: Record<string, unknown>) => void)[];
+  /** Removes this plugin's source providers (disable / reload / failed activation). */
+  unregisterSources?: () => void;
   deactivate?: () => unknown;
 }
 
@@ -208,6 +216,12 @@ function makeContext(m: PluginManifest, dir: string, l: Loaded): PluginContext {
         });
       },
     },
+    sources: (() => {
+      const sc = sourcesContext(m.id);
+      l.unregisterSources = sc.unregister;
+      return sc.api;
+    })(),
+    net: { safeFetch: (url, init) => safeFetch(url, init ?? {}) },
     library: {
       getItem: (id) => {
         const u = systemUser();
@@ -267,6 +281,7 @@ async function activate(id: string): Promise<void> {
     log.info(`Plugin ${manifest.name} ${manifest.version} activated`);
   } catch (e) {
     for (const { event, fn } of l.listeners) bus.off(event, fn);
+    l.unregisterSources?.();
     errors.set(id, (e as Error).message);
     log.error(`Plugin ${id} failed to activate`, e);
   }
@@ -277,6 +292,7 @@ async function deactivate(id: string) {
   if (!l) return;
   loaded.delete(id);
   for (const { event, fn } of l.listeners) bus.off(event, fn);
+  l.unregisterSources?.();
   try {
     await Promise.race([Promise.resolve(l.deactivate?.()), new Promise((r) => setTimeout(r, 5000))]);
   } catch (e) {

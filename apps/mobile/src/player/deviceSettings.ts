@@ -8,8 +8,10 @@ import { Platform } from 'react-native';
 import { getJSON, setJSON } from '@/api/storage';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { EXTERNAL_DEFAULT, normalizeExternalSetting, type ExternalPlayerSetting } from './external';
+import { nativePlayerAvailable, type HwDecMode, type PlayerEngineName } from '../../modules/mediamax-player';
 
 const EXTERNAL_KEY = 'mm.player.external';
+const ENGINE_KEY = 'mm.player.engine';
 const FRAME_RATE_KEY = 'mm.player.matchFrameRate';
 
 /** The native build can launch external players (Android with a MediaMaxMedia build that has openExternalPlayer). */
@@ -54,3 +56,44 @@ export const useExternalPlayer = external.use;
 export const getMatchFrameRate = frameRate.get;
 export const setMatchFrameRate = frameRate.set;
 export const useMatchFrameRate = frameRate.use;
+
+/**
+ * Player engine (Android): 'default' keeps the standard player; 'vibe' uses Vibe's own player view with the chosen
+ * engine (auto = ExoPlayer, moving to mpv when ExoPlayer can't play the file) and hardware-decoding mode.
+ */
+export interface PlayerEngineSetting {
+  player: 'default' | 'vibe';
+  engine: PlayerEngineName;
+  hwdec: HwDecMode;
+}
+export const ENGINE_DEFAULT: PlayerEngineSetting = { player: 'default', engine: 'auto', hwdec: 'auto-safe' };
+export const playerEngineSupported = nativePlayerAvailable;
+export function normalizeEngineSetting(v: unknown): PlayerEngineSetting {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<PlayerEngineSetting>;
+  return {
+    player: o.player === 'vibe' && nativePlayerAvailable ? 'vibe' : 'default',
+    engine: o.engine === 'exo' || o.engine === 'mpv' ? o.engine : 'auto',
+    hwdec: o.hwdec === 'hw-copy' || o.hwdec === 'hw-direct' || o.hwdec === 'sw' ? o.hwdec : 'auto-safe',
+  };
+}
+const engine = store<PlayerEngineSetting>(ENGINE_KEY, ENGINE_DEFAULT, normalizeEngineSetting);
+export const getPlayerEngine = engine.get;
+export const setPlayerEngine = engine.set;
+export const usePlayerEngine = engine.use;
+
+/**
+ * Android TV display switching: also match the resolution (the TV's upscaler handles e.g. 1080p on a 4K panel), and
+ * when to switch back — 'start-stop' after playback ends, 'start' keeps the mode (no second blank for the next video).
+ */
+export interface DisplayModeSetting {
+  matchResolution: boolean;
+  afr: 'start' | 'start-stop';
+}
+const DISPLAY_KEY = 'mm.player.displayMode';
+const display = store<DisplayModeSetting>(DISPLAY_KEY, { matchResolution: false, afr: 'start-stop' }, (v) => {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<DisplayModeSetting>;
+  return { matchResolution: o.matchResolution === true, afr: o.afr === 'start' ? 'start' : 'start-stop' };
+});
+export const getDisplayMode = display.get;
+export const setDisplayMode = display.set;
+export const useDisplayMode = display.use;

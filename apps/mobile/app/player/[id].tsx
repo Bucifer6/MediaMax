@@ -2,13 +2,14 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { VideoPlayerScreen, type IntroChain } from '@/player/VideoPlayerScreen';
 import { ExternalPlayerScreen } from '@/player/ExternalPlayerScreen';
-import { externalPlayerSupported, getExternalPlayer } from '@/player/deviceSettings';
+import { externalPlayerSupported, getExternalPlayer, usePlayerEngine } from '@/player/deviceSettings';
+import { VibeEngineScreen } from '@/player/VibeEngineScreen';
 import { EXTERNAL_DEFAULT, type ExternalPlayerSetting } from '@/player/external';
 import { Loading } from '@/components/States';
 import { useDownloads } from '@/state/downloads';
 import { useApi, useSession } from '@/state/session';
 
-type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string };
+type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string };
 
 /**
  * Video player route. Cinema mode: a movie started from the beginning first plays the server's intros
@@ -18,7 +19,7 @@ type Params = { id: string; start?: string; then?: string; intros?: string; noin
  * downloads still play here).
  */
 export default function PlayerRoute() {
-  const { id, start, then, intros, nointro, media, thenMedia, marathon } = useLocalSearchParams<Params>();
+  const { id, start, then, intros, nointro, media, thenMedia, marathon, engine: engineParam } = useLocalSearchParams<Params>();
   const api = useApi();
   const { user } = useSession();
   const downloaded = useDownloads().get(id)?.state === 'done';
@@ -29,6 +30,10 @@ export default function PlayerRoute() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const external = !!ext?.enabled && !then && !downloaded && !playHere;
+  // Settings › Playback › Player engine = Vibe (Android): our own player view (ExoPlayer / mpv) for streamed titles.
+  const engine = usePlayerEngine();
+  // engine=standard: the Vibe engine failed on this title and the viewer chose the standard player for this play.
+  const vibeEngine = engine.player === 'vibe' && engineParam !== 'standard' && !external && !then && !downloaded && !marathon;
   const wantsIntros = !!ext && !external && !playHere && !then && !nointro && start == null && user?.preferences.cinemaMode !== false;
   const [checked, setChecked] = useState(() => !!ext && !wantsIntros);
 
@@ -65,6 +70,9 @@ export default function PlayerRoute() {
   }
   if (!checked) {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;
+  }
+  if (vibeEngine && !intros) {
+    return <VibeEngineScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} />;
   }
 
   let chain: IntroChain | undefined;

@@ -96,6 +96,22 @@ function appleTVLayers(size: string): { front: string; back: string } | undefine
   return front && back ? { front, back } : undefined;
 }
 
+/** The release's version (VIBE_APP_VERSION, e.g. "0.8.0" or "0.8.0-beta.2"), or none outside release builds. */
+const releaseVersion = (process.env.VIBE_APP_VERSION || '').replace(/^v/i, '') || undefined;
+/** App version shown by the OS: three numbers (iOS requires it); betas are told apart by the version / build code. */
+const appVersion = releaseVersion?.match(/^\d+\.\d+\.\d+/)?.[0];
+/**
+ * Version / build code from a release version: (major·10000 + minor·100 + patch)·100 + 0–98 for pre-release n, 99 for
+ * the final. So 0.8.0 → 80099, 0.8.1-beta.1 → 80101 (above 0.8.0), 0.8.1 → 80199. In-app updates compare these.
+ */
+export function versionCodeOf(version: string | undefined): number | undefined {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-[a-z]*\.?(\d+)?)?/i.exec(version ?? '');
+  if (!m) return undefined;
+  const base = (Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])) * 100;
+  const pre = /^\d+\.\d+\.\d+-/.test(version ?? '');
+  return base + (pre ? Math.min(98, Number(m[4] ?? 0)) : 99);
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const brand = readBrand();
   const appName = brand.appName ?? DEFAULTS.appName;
@@ -133,12 +149,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     name: appName,
     slug: brand.slug ?? DEFAULTS.slug,
     scheme: schemes,
-    version: brand.version ?? '0.1.0',
+    // Release builds pass the release's version (VIBE_APP_VERSION); in-app updates compare against it.
+    version: appVersion ?? brand.version ?? '0.1.0',
     orientation: isTV ? 'landscape' : 'default',
     icon,
     userInterfaceStyle: 'automatic',
     backgroundColor: splashBg,
     ios: {
+      ...(releaseVersion ? { buildNumber: String(versionCodeOf(releaseVersion)) } : {}),
       bundleIdentifier: bundleId,
       supportsTablet: true,
       infoPlist: {
@@ -151,6 +169,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: androidPackage,
+      // CI test builds (no release version) count up with the workflow run, so each one installs as a newer version:
+      // the Fire TV launcher only redraws a sideloaded app's tile when the version changes. Release codes start at 80099.
+      versionCode: versionCodeOf(releaseVersion) ?? (Number(process.env.VIBE_BUILD_NUMBER) || undefined),
       adaptiveIcon: {
         backgroundColor: splashBg,
         foregroundImage: asset('android-icon-foreground.png', './assets/android-icon-foreground.png'),
@@ -158,7 +179,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         monochromeImage: asset('android-icon-monochrome.png', './assets/android-icon-monochrome.png'),
       },
       predictiveBackGestureEnabled: false,
-      permissions: ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK'],
+      permissions: [
+        'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK',
+        // Android TV home screen "Play Next" row (WatchNext.kt).
+        ...(isTV ? ['com.android.providers.tv.permission.WRITE_EPG_DATA'] : []),
+      ],
     },
     web: { favicon: './assets/favicon.png' },
     plugins: [
@@ -197,6 +222,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ['./plugins/withMediaMaxCar', { isTV, siri: !isTV && (brand.siri === true || env('SIRI') === '1') }],
       // Android TV icon: our own plugin (drawable-nodpi), not config-tv's androidTVIcon (see plugins/withTVIcon.js).
       ['./plugins/withTVIcon', { isTV, icon: tvIcon }],
+      // Default Android ABIs without 32-bit x86 (libmpv's prebuilt .so files are ~50 MB per ABI); see the plugin.
+      './plugins/withMediaMaxPlayer',
       [
         '@react-native-tvos/config-tv',
         {

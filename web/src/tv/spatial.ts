@@ -306,6 +306,16 @@ export function handleRemoteKey(key: string, text?: string): boolean {
   return false;
 }
 
+/** Wakes the ambient slideshow (tv/Ambient.tsx); set only while it is on screen. */
+let ambientWake: ((e: KeyboardEvent) => void) | null = null;
+/**
+ * Ambient mode registers its wake here while the slideshow shows: this listener runs before any other, so a key
+ * then only dismisses the slideshow (no focus move, no Back navigation or exit behind it).
+ */
+export function setAmbientWake(fn: ((e: KeyboardEvent) => void) | null) {
+  ambientWake = fn;
+}
+
 export function installTvMode() {
   document.documentElement.classList.add('tv');
   vidaa = isVidaaUa(navigator.userAgent);
@@ -328,6 +338,14 @@ export function installTvMode() {
   window.addEventListener('keydown', (e) => {
     const target = e.target as Element | null;
     const inPlayer = !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell');
+
+    // The ambient slideshow is showing: the key only wakes the screen.
+    if (ambientWake) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ambientWake(e);
+      return;
+    }
 
     // Back key.
     if (isBack(e.keyCode) && !(e.keyCode === 8 && isTextInput(target)) && !(e.keyCode === 27 && !e.isTrusted)) {

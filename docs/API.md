@@ -259,6 +259,11 @@ the hardware path) and `toneMap`.
 ## WebSocket
 `GET /api/v1/ws?token=` — server sends `ServerEvent` JSON frames, client may send `ClientEvent`.
 SyncPlay (watch together): `syncplay.create` → server replies `syncplay.state` with a `code`; friends send `syncplay.join` with the room id or code; any member's `syncplay.command` is broadcast to everyone in the room.
+Clock: `syncplay.ping { sentAt }` → `syncplay.pong { sentAt, serverAt }` (clients estimate the server offset from the shortest
+round trips, `syncClock.ts`). Buffering: `syncplay.buffering { room, buffering }` marks the member; while anyone buffers during
+playback the room has `waiting: true` and its clock is held (`positionMs` frozen), and it restarts for everyone when all are
+ready or the buffering member leaves. Clients keep in step every 2 s: drift under 120 ms is left alone, up to 2.5 s is closed
+with a playback rate within ±5 %, beyond that they seek.
 Phone remote: `remote.key` (`up`/`down`/`left`/`right`/`ok`/`back`/`home`/`playPause`/`rewind`/`forward`/`info`/`text`/`backspace`/`submit`) is delivered only to a TV the sending device is QR-paired with. `remote.command` also reaches a paired TV of another user, limited to transport/track actions (`setAudioTrack`, `setSubtitleTrack` with `trackIndex`, `skipSegment`) and `playItem` for titles that user may watch. Paired phones receive `pair.targets` (with the TV's `remote.state`); TVs receive `pair.request` for another account's phone; both sides get `pair.updated`.
 
 ## Phone ↔ TV pairing, second screen, song ID
@@ -403,6 +408,26 @@ When Settings → DLNA is on, the server announces itself over SSDP and serves U
 ## Trakt
 * `GET /trakt` → `TraktStatus` · `POST /trakt/connect` → `TraktDeviceCode` (show `userCode` + `verificationUrl`; poll `GET /trakt` until `connected`) · `PATCH /trakt` `{ scrobble }` · `DELETE /trakt`.
 * Admin sets `ServerSettings.trakt.clientId/clientSecret` (create an app at trakt.tv/oauth/applications). Playback start/pause/stop and "mark watched" are scrobbled automatically.
+* Two-way (opt-in, both off by default): `PATCH /trakt` also takes `{ pull, push }`; `POST /trakt/sync` → `TrackingSyncResult` pulls watched movies/episodes, resume points
+  (`/sync/playback`), the watchlist (→ My List) and ratings now (also every 6 h, task `tracking-sync`). Imports only add — never
+  un-watch, remove or overwrite the viewer's own rating — and are never pushed back. With `push` on, My List and rating changes are sent
+  (`/sync/watchlist`, `/sync/watchlist/remove`, `/sync/ratings`, `/sync/ratings/remove`).
+* `GET /items/:id/comments?sort=likes|newest` → `TraktComment[]` (movie, show or episode; needs only the app's client id; cached 6 h).
+
+## SIMKL
+* `GET /simkl` → `SimklStatus` · `POST /simkl/connect` → `SimklPin` (show `userCode` at `verificationUrl`; poll `GET /simkl`) ·
+  `PATCH /simkl` `{ push?, pull? }` · `DELETE /simkl/connect` (cancel a pending PIN) · `POST /simkl/sync` → `TrackingSyncResult` · `DELETE /simkl`. Admin sets `ServerSettings.simkl.clientId`.
+  Push: plays → `/sync/history`, My List additions → `/sync/add-to-list` (plantowatch). Pull: `/sync/all-items/{movies,shows,anime}`.
+
+## Ratings, logos & posters
+* `Item.ratings` may carry MDBList sources (`trakt`, `audience`, `letterboxd`, `mal` plus imdb / rottenTomatoes / metacritic / tmdb)
+  when `ServerSettings.mdblist` has a key and `ratings` on (daily task `mdblist-ratings`, ≤900 titles/day, refreshed monthly).
+* Home row type `mdblist` (`HomeRowConfig.mdblistList` = list URL, `user/slug` or numeric id): the list's titles in the viewer's libraries.
+* `Item.companies` (`ItemCompany[]`: studios for movies, networks for shows, TMDB ids + logos) → link to `/discover?list=studio-<id>` / `network-<id>`.
+* `Item.ratingPosterUrl` when `ServerSettings.ratingPosters.urlTemplate` is set (`{imdb}`, `{tmdb}`, `{type}`; write-only): a proxied
+  `/api/v1/images/<id>`, so the poster service's key never reaches clients. `SystemInfo.ratingPosterScreens` says where to use it.
+* `GET /items/:id/episode-ratings` (shows) → `EpisodeRatings`: IMDb per episode through OMDb when enabled (one cached request per
+  season), else TMDB scores for the seasons in the library.
 
 ## Lyrics
 * `GET /items/:id/lyrics` → `Lyrics`. 404 when none. Sources, first synced hit wins (a plain hit keeps looking for a synced one):
@@ -997,3 +1022,24 @@ Every route needs a signed-in user; items are filtered with the viewer's (for Ma
 - **Marathon:** `POST /marathon` (`CreateMarathonRequest`: roulette filters, optional `showId`, `stillWatching: {enabled, afterItems, afterMinutes}`) → `MarathonNextResponse {marathon, item, stillWatchingCheck}`. `POST /marathon/:id/next {finishedItemId?, skippedItemId?, itemsSinceInput?, msSinceInput?}` → the next pick (never repeats, never disliked; `item: null` when exhausted) and whether to ask "Are you still watching?" first. `GET /marathon/:id`, `DELETE /marathon/:id`. Marathons are private to the user, kept in memory for 12 h.
 - **Movie Match:** `POST /match` (`CreateMatchRequest`: `kind: movies|shows|both`, `libraryIds`, `genres`, `maxRuntimeMin`, `unwatchedByAll` (default true), `rule: all|majority`) → `MatchSessionState` (with `code`). `POST /match/join {code}`, `GET /match/:id`, `GET /match/:id/deck?offset&limit` → `{cards, total, myVotes}`, `POST /match/:id/vote {itemId, vote: yes|no|super}` → `{state, match}`, `POST /match/:id/extend`, `GET /match/:id/results`, `POST /match/:id/leave`, `POST /match/:id/end` (host), `POST /match/:id/play {itemId}` (a matched title → `remote.command playItem` to the device that started the session). Only members can read a session (403 otherwise).
 - **WebSocket events:** `match.state {session}` on every change (joins, votes, members going on/offline), `match.found {sessionId, match}` to every member at once, `match.ended {sessionId, reason: host|expired}`.
+
+## Bring your own sources (source plugins)
+Only for users with `allowExternalSources` (admin-set in Users; never Kids profiles; admins always). `SystemInfo.externalSources`
+says whether any source plugin is installed.
+* `GET /sources/streams?itemId=` (or `?type=movie|episode&imdbId=&tmdbId=&season=&episode=&title=`) → `SourceStreamsResponse` +
+  `autoPlayToken` (from the viewer's `sourceAutoplay`: `manual` / `first` / `regex` = first stream containing one of the
+  `|`-separated words in `sourceAutoplayRegex`, plain text). Streams carry an opaque `token` bound to the user (6 h); URLs and
+  headers never leave the server. Providers have 10 s; failures are listed in `errors`.
+* `POST /sources/resolve { token }` → `SourcePlay` (`url` = `/api/v1/sources/play/<token>`, mime type, https subtitles); runs the
+  resolver plugin when the stream needs one (60 s; failures are 502 with the resolver's message), 409 `no_resolver` when none
+  can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in 10 minutes.
+* `GET /sources/play/:token` (add `?token=` for `<video>`): the stream with Range support and the provider's headers. Remote URLs
+  are SSRF-guarded (private / LAN addresses refused, also after redirects) unless the provider / resolver set `allowPrivateUrls`.
+* `POST /sources/speedtest { token }` → `{ bytes, seconds, mbps }` (reads ≤8 MB or 10 s; 6 per user per 10 minutes).
+  The play proxy only serves media content types (else `application/octet-stream`) with `Content-Security-Policy: sandbox`.
+* `GET /sources/catalogs` → `SourceCatalogRow[]`; `libraryItemId` links titles the viewer can see in the library.
+
+## App updates (sideloaded Android builds)
+* `GET /apps/latest?flavor=phone|tv&channel=stable|beta` → `{ build: AppUpdateInfo | null }`: the newest release (stable, or with
+  pre-releases) that carries `vibe-android-<flavor>-<version>.apk`, from the server's update repository
+  (`MEDIAMAX_UPDATE_REPO`). Cached an hour per channel. The app compares `version` with its own and offers the download.

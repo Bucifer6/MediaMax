@@ -30,6 +30,11 @@ const GROUP_GAP = 8_000;
 const GROUP_MIN_CUES = 8;
 const GROUP_RANGE = 3_000;
 const FPS = [23.976, 24, 25, 29.97, 30];
+/**
+ * Cues ending later than this are dropped when the video's length is unknown. The occupancy arrays are sized by the
+ * last cue (one int per 10 ms), so a single broken or hostile cue at 200:00:00 would otherwise allocate ~580 MB.
+ */
+const MAX_END_MS = 6 * 3600_000 + MAX_OFFSET;
 /** Rate ratios: 1 first so ties keep the plain shift. */
 const RATIOS = [1, ...FPS.flatMap((a) => FPS.filter((b) => b !== a).map((b) => a / b)).filter((r) => Math.abs(r - 1) > 0.0005)];
 
@@ -96,9 +101,14 @@ function bestOffset(ref: Occupancy, spans: Span[], ratio: number, lo: number, hi
   return best;
 }
 
-/** The time map that lines `subject` up with `reference`, with the fit before and after (0–1 of the reference). */
-export function alignSpans(reference: Span[], subject: Span[]): AutoSyncResponse {
+/**
+ * The time map that lines `subject` up with `reference`, with the fit before and after (0–1 of the reference).
+ * Cues ending after `maxEndMs` (the video's length plus the offset search) are ignored.
+ */
+export function alignSpans(reference: Span[], subject: Span[], maxEndMs = MAX_END_MS): AutoSyncResponse {
   const identity: SubtitleSyncMap = { ratio: 1, offsetMs: 0, groups: [] };
+  reference = reference.filter((s) => s[1] <= maxEndMs);
+  subject = subject.filter((s) => s[1] <= maxEndMs);
   if (!reference.length || !subject.length) return { map: identity, score: 0, scoreBefore: 0 };
   const end = Math.max(reference[reference.length - 1][1], subject[subject.length - 1][1] * 1.05) + MAX_OFFSET;
   const ref = new Occupancy(reference, end);
@@ -159,7 +169,7 @@ async function spansOf(mediaId: string, index: number): Promise<Span[]> {
 
 /** POST /items/:id/subtitles/autosync */
 export async function autoSync(itemId: string, req: AutoSyncRequest): Promise<AutoSyncResponse> {
-  const media = db.get<{ id: string; subs: string }>('SELECT id, subs FROM media WHERE id = ? AND item_id = ?', String(req?.mediaId ?? ''), itemId);
+  const media = db.get<{ id: string; subs: string; duration_ms: number | null }>('SELECT id, subs, duration_ms FROM media WHERE id = ? AND item_id = ?', String(req?.mediaId ?? ''), itemId);
   if (!media) throw notFound('Media not found');
   const subs = parseJson<{ index: number; codec: string }[]>(media.subs, []);
   const subject = subs.find((s) => s.index === Number(req.subtitleIndex));
@@ -171,6 +181,10 @@ export async function autoSync(itemId: string, req: AutoSyncRequest): Promise<Au
     if (!f || isImageFormat(f)) throw badRequest('AutoSync needs text subtitles on both sides');
   }
   const [refSpans, subSpans] = await Promise.all([spansOf(media.id, reference.index), spansOf(media.id, subject.index)]);
-  if (refSpans.length < 10 || subSpans.length < 10) throw badRequest('Not enough subtitle lines to compare');
-  return alignSpans(refSpans, subSpans);
+  // Nothing can sensibly be timed past the end of the video plus the widest shift we search.
+  const maxEnd = media.duration_ms && media.duration_ms > 0 ? media.duration_ms + MAX_OFFSET : MAX_END_MS;
+  const ref = refSpans.filter((s) => s[1] <= maxEnd);
+  const sub = subSpans.filter((s) => s[1] <= maxEnd);
+  if (ref.length < 10 || sub.length < 10) throw badRequest('Not enough subtitle lines to compare');
+  return alignSpans(ref, sub, maxEnd);
 }

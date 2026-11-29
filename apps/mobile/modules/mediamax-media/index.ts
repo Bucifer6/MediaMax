@@ -42,6 +42,22 @@ export interface NativeMediaCapabilities {
   ffmpegVersion?: string | null;
 }
 
+export interface WatchNextEntry {
+  itemId: string;
+  title: string;
+  episodeTitle?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  /** An image URL the launcher can load (Vibe's artwork URLs are public: no token). */
+  posterUri?: string | null;
+  positionMs: number;
+  durationMs: number;
+  lastWatched: number;
+  kind: 'continue' | 'next';
+  /** Opens the player, e.g. kinora://player/<id>. */
+  deepLink: string;
+}
+
 export interface ExternalPlayerOptions {
   url: string;
   title?: string;
@@ -50,6 +66,8 @@ export interface ExternalPlayerOptions {
   /** null / omitted = Android's chooser. */
   packageName?: string | null;
   mimeType?: string;
+  /** Sidecar subtitle files (WebVTT / SRT URLs with token) handed to the player; the first is switched on. */
+  subtitles?: { url: string; name: string }[];
 }
 
 export interface ExternalPlayerResult {
@@ -79,6 +97,12 @@ export declare class MediaMaxMediaNativeModule extends NativeModule<MediaEvents>
    */
   matchDisplay(frameRate: number, range: 'sdr' | 'hdr10' | 'hlg' | 'dolbyvision'): Promise<boolean>;
   resetDisplay(): Promise<void>;
+  /** Android TV: also match the resolution (optional); resolves the mode chosen. Missing on older builds. */
+  matchDisplayMode?(frameRate: number, videoWidth: number, videoHeight: number, matchResolution: boolean): Promise<{ width: number; height: number; refreshRate: number } | null>;
+  /** Android TV: keep = leave the switched mode on (AFR "Start" mode). */
+  resetDisplayMode?(keep: boolean): Promise<void>;
+  /** Android TV: publish Continue watching / Next up to the home screen's "Play Next" row (replaces Vibe's entries). */
+  syncWatchNext?(entries: WatchNextEntry[]): Promise<number>;
   /** Android: open the stream in another player app; resolves when that player returns. Missing on older builds. */
   openExternalPlayer?(options: ExternalPlayerOptions): Promise<ExternalPlayerResult>;
   /** Android: which of these packages are installed. */

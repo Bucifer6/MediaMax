@@ -327,10 +327,175 @@ jobs:
           path: release/vibe-*
           if-no-files-found: error
 
+  # Android phone and TV apps for sideloading (Fire TV, Android TV boxes) and in-app updates. Only with a stable
+  # signing key (repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+  # ANDROID_KEY_PASSWORD): an APK signed with CI's throwaway debug key could never update an installed app.
+  android-apps:
+    name: Android app (${{ matrix.tv && 'TV' || 'phone' }})
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tv: [false, true]
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_TV: ${{ matrix.tv && '1' || '0' }}
+      # TV sticks and boxes are all ARM: leaving x86_64 out of the TV APK saves ~50 MB of libmpv.
+      ANDROID_ABIS: ${{ matrix.tv && 'arm64-v8a,armeabi-v7a' || 'arm64-v8a,armeabi-v7a,x86_64' }}
+      CI: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
+      VIBE_APP_VERSION: ${{ needs.version.outputs.version }}
+      # The in-app updater only accepts APKs from this repository's releases (AppUpdate.tsx).
+      EXPO_PUBLIC_VIBE_UPDATE_REPO: ${{ github.repository }}
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+    steps:
+      - name: Signing key
+        working-directory: .
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::No Android signing secrets (ANDROID_KEYSTORE_BASE64 / _PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD): the Android apps are not attached to this release."
+          fi
+      - uses: actions/checkout@v7
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v6
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        if: env.HAS_KEY == 'true'
+      - name: Install dependencies
+        if: env.HAS_KEY == 'true'
+        run: npm ci
+      - name: Switch to the TV flavour of React Native
+        if: env.HAS_KEY == 'true' && matrix.tv
+        run: node scripts/tv-deps.mjs on --install
+      - name: Generate the native project
+        if: env.HAS_KEY == 'true'
+        run: npx expo prebuild --platform android --clean
+      - name: Build and sign the APK
+        if: env.HAS_KEY == 'true'
+        working-directory: apps/mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures="$ANDROID_ABIS" \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Name the APK for the release
+        if: env.HAS_KEY == 'true'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          f="vibe-android-${{ matrix.tv && 'tv' || 'phone' }}-$VIBE_APP_VERSION.apk"
+          cp android/app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/out/$f"
+          (cd "$GITHUB_WORKSPACE/out" && sha256sum "$f" > "$f.sha256" && cat "$f.sha256")
+      - uses: actions/upload-artifact@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          name: vibe-android-${{ matrix.tv && 'tv' || 'phone' }}
+          path: out/*
+
+  # iPhone / iPad: an unsigned .ipa for AltStore / SideStore (they sign it on the device with the viewer's Apple ID),
+  # plus the AltStore source (apps.json) that lists it.
+  ios-ipa:
+    name: iPhone / iPad (.ipa for AltStore / SideStore)
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      CI: '1'
+      VIBE_APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate the native project (and install pods)
+        run: npx expo prebuild --platform ios --clean
+      - name: Build for devices (unsigned)
+        run: |
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          set -o pipefail
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+      - name: Package the .ipa and the AltStore source
+        run: |
+          app=$(find build/Build/Products -maxdepth 2 -name '*.app' -path '*iphoneos*' | head -1)
+          mkdir -p Payload "$GITHUB_WORKSPACE/out"
+          cp -R "$app" Payload/
+          f="vibe-ios-$VIBE_APP_VERSION.ipa"
+          zip -qr "$GITHUB_WORKSPACE/out/$f" Payload
+          cd "$GITHUB_WORKSPACE"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "apps/mobile/$app/Info.plist")
+          node scripts/altstore-source.mjs "out/$f" "https://github.com/${{ github.repository }}/releases/download/v$VIBE_APP_VERSION/$f" "$VIBE_APP_VERSION" "$bundle" > out/vibe-altstore.json
+          (cd out && shasum -a 256 "$f" > "$f.sha256")
+          cat out/vibe-altstore.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vibe-ios
+          path: out/*
+
+  # LG webOS: the packaged app plus a Homebrew Channel repository manifest (sideloading without the CLI).
+  webos:
+    name: LG webOS package
+    needs: version
+    # webOS versions are three numbers: a beta and its final release would share one, so only releases get a package.
+    if: needs.version.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build and package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          node tv/build.mjs
+          node tv/webos-version.mjs "$VERSION"
+          npx --yes -p @webos-tools/cli@3.2.6 ares-package tv/dist/webos -o out
+          ipk=$(ls out/*.ipk)
+          mv "$ipk" "out/vibe-webos-$VERSION.ipk"
+          node tv/webosbrew-manifest.mjs "out/vibe-webos-$VERSION.ipk" \
+            "https://github.com/${{ github.repository }}/releases/download/v$VERSION/vibe-webos-$VERSION.ipk" > "out/vibe-webos.manifest.json"
+          cp tv/dist/webos/largeIcon.png out/vibe-webos-icon.png 2>/dev/null || cp tv/dist/webos/icon.png out/vibe-webos-icon.png
+          (cd out && sha256sum "vibe-webos-$VERSION.ipk" > "vibe-webos-$VERSION.ipk.sha256")
+          cat out/vibe-webos.manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vibe-webos
+          path: out/*
+
   github-release:
     name: GitHub Release
-    needs: [version, binaries, docker]
-    if: needs.version.outputs.publish == 'true'
+    needs: [version, binaries, docker, android-apps, webos, ios-ipa]
+    # The apps are optional (no signing key → none attached): only the server builds must have succeeded.
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -345,6 +510,10 @@ jobs:
         run: |
           cat *.sha256 > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      # Before publishing: fail_on_unmatched_files is off (the apps are optional), so this is what stops a release
+      # going out without the server builds.
+      - name: The server builds are all attached
+        run: ls release/*.exe release/*.zip release/*.tar.gz release/SHA256SUMS.txt
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.version }}
@@ -363,6 +532,10 @@ jobs:
             | Windows 10/11, Server 2019+ (x64): portable zip | `vibe-${{ needs.version.outputs.version }}-windows-x64.zip` |
             | Linux x64 (glibc 2.28+) | `vibe-${{ needs.version.outputs.version }}-linux-x64.tar.gz` |
             | Linux arm64 (Raspberry Pi 4/5 64-bit, ARM servers) | `vibe-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
+            | Android phones / tablets (sideload; updates itself) | `vibe-android-phone-${{ needs.version.outputs.version }}.apk` (when attached) |
+            | Android TV / Google TV / Fire TV (sideload; updates itself) | `vibe-android-tv-${{ needs.version.outputs.version }}.apk` (when attached) |
+            | iPhone / iPad via AltStore / SideStore (add the source `vibe-altstore.json`) | `vibe-ios-${{ needs.version.outputs.version }}.ipa` |
+            | LG webOS (developer mode / Homebrew Channel) | `vibe-webos-${{ needs.version.outputs.version }}.ipk`, repository manifest `vibe-webos.manifest.json` |
             | Docker / NAS (amd64, arm64) | `docker pull ghcr.io/${{ github.repository_owner }}/vibe:${{ needs.version.outputs.version }}` (lower-case the owner; `…/kinora` is still published too) |
 
             Each download includes FFmpeg. The Windows installer runs Vibe as a tray app (starts when you sign in) or as a
@@ -373,8 +546,15 @@ jobs:
             release/*.exe
             release/*.zip
             release/*.tar.gz
+            release/*.apk
+            release/*.ipa
+            release/*.ipk
+            release/vibe-altstore.json
+            release/vibe-webos.manifest.json
+            release/vibe-webos-icon.png
             release/SHA256SUMS.txt
-          fail_on_unmatched_files: true
+          # The apps are optional (no signing key → no APKs; pre-releases → no webOS package): never fail on them.
+          fail_on_unmatched_files: false
 
   docker:
     name: Docker image (amd64 + arm64)

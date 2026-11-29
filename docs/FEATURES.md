@@ -96,6 +96,20 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | HDR subtitle comfort (dimmed colour / controls while HDR plays), SDH stripping, RTL punctuation fix, free-form subtitle styling | ❌ | ❌ | ❌ | ✅ |
 | Primary + secondary audio / subtitle languages and an "Original language" audio choice | 🟡 | 🟡 | ❌ | ✅ |
 | Spoiler blur for unwatched episodes and Next up; parental guide card at playback start | ❌ | ❌ | ❌ | ✅ |
+| Two-way Trakt sync (history, resume points, watchlist, ratings) + Trakt comments on detail pages | 🟡 | Plugin | 🟡 | ✅ |
+| SIMKL two-way tracking (movies, shows, anime) | ❌ | Plugin | ❌ | ✅ |
+| MDBList ratings (IMDb, RT critics + audience, Metacritic, Trakt, Letterboxd, MAL) and MDBList Home rows | ❌ | Plugin | ❌ | ✅ |
+| Player: picture modes (fit / fill / zoom / stretch) and automatic black-bar removal (web/TV), in-player episodes list, pause info, clock with end time, end-of-movie suggestions | 🟡 | 🟡 | 🟡 | ✅ |
+| Phone player: brightness / volume swipes, speed, rotation lock, picture fit | 🟡 | 🟡 | 🟡 | ✅ |
+| TV ambient slideshow when idle; trailers on the focused poster | ❌ | ❌ | 🟡 | ✅ |
+| Watch together with clock-offset sync, waiting for buffering members and gentle drift correction | ✅ | 🟡 | ❌ | ✅ |
+| External players get the subtitle files and go on to the next episode | ❌ | 🟡 | ❌ | ✅ |
+| Bring-your-own-sources plugin API (stream / catalog / resolver providers) with per-user permission, server-side proxy and SSRF guard | ❌ | Plugin | ❌ | ✅ |
+| Example source plugins: Stremio add-ons (catalogs, streams, subtitles), debrid resolver (Real-Debrid, TorBox, Premiumize), Jellyfin / Emby / Plex copies | ❌ | Plugin | ❌ | ✅ |
+| Android TV / Google TV home screen "Play Next" row (Continue watching + Next up, opening the player) | ✅ | ✅ | ✅ | ✅ |
+| Sideloaded Android apps update themselves (stable / beta); AltStore / SideStore source for iPhone; webOS Homebrew Channel manifest | ❌ | ❌ | ❌ | ✅ |
+| New-episode alerts on phones (local, from the server's calendar; no push service) | 🟡 | ❌ | ✅ | ✅ |
+| Season × episode ratings grid, studio / network logos linking to Discover, rating-badge posters (RPDB / Top Posters) | ❌ | ❌ | ❌ | ✅ |
 | Skip recaps, previews and ad breaks (comskip / `.edl` markers) | 🟡 | 🟡 (plugins) | 🟡 | ✅ |
 | Cinema mode (trailers + pre-roll before a movie) | ✅ (Pass) | ✅ (plugin) | ✅ | ✅ |
 | Remote control: "Play on…" another device | ✅ | ✅ | ✅ | ✅ |

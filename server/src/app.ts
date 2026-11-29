@@ -21,6 +21,7 @@ import playbackRoutes from './routes/playback.js';
 import liveRoutes from './routes/livetv.js';
 import wsRoutes from './routes/ws.js';
 import extraRoutes from './routes/extras.js';
+import sourceRoutes from './routes/sources.js';
 import dlnaRoutes from './routes/dlna.js';
 import pluginRoutes from './routes/plugins.js';
 import subsonicRoutes from './routes/subsonic.js';
@@ -158,7 +159,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (err instanceof HttpError) return reply.status(err.statusCode).send({ error: err.code, message: err.message, statusCode: err.statusCode });
     if (err.validation) return reply.status(400).send({ error: 'bad_request', message: err.message, statusCode: 400 });
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
-    if (status >= 500) log.error(`${req.method} ${req.url.replace(/([?&](token|api_key|password)=)[^&]+/gi, '$1***')} failed`, err);
+    if (status >= 500) log.error(`${req.method} ${req.url.replace(/([?&](token|api_key|password)=)[^&]+/gi, '$1***').replace(/(\/sources\/play\/)[^/?]+/, '$1***')} failed`, err);
     return reply.status(status).send({ error: status >= 500 ? 'internal_error' : 'error', message: status >= 500 ? 'Something went wrong on the server' : err.message, statusCode: status });
   });
 
@@ -172,6 +173,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register(liveRoutes);
     await api.register(wsRoutes);
     await api.register(extraRoutes);
+    await api.register(sourceRoutes);
     await api.register(pluginRoutes);
     await api.register(djRoutes);
     await api.register(securityRoutes);
