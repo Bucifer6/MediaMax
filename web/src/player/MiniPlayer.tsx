@@ -17,6 +17,7 @@ import { useKaraoke } from './karaoke';
 import { KaraokeControls, useNowPlaying } from './NowPlaying';
 import { HostCaption } from './HostCaptions';
 import { reasonLabel } from './yourDj';
+import { t as tr } from '../i18n';
 
 /** Index of the chapter containing `ms`. */
 export function chapterAt(chapters: Chapter[], ms: number): number {
@@ -35,7 +36,7 @@ export function ChapterList({ chapters, positionMs, onSeek }: { chapters: Chapte
         <li key={`${c.startMs}-${i}`}>
           <button className={`chapter-item ${i === cur ? 'current' : ''}`} onClick={() => onSeek(c.startMs)} aria-current={i === cur ? 'true' : undefined}>
             <span className="chapter-num">{i + 1}</span>
-            <span className="chapter-title">{c.title || `Chapter ${i + 1}`}</span>
+            <span className="chapter-title">{c.title || tr('web.itemDetail.chapter', { value: i + 1 })}</span>
             <small>{formatClock(c.startMs)}</small>
           </button>
         </li>
@@ -63,11 +64,11 @@ function KaraokeButton() {
   }, [open]);
   return (
     <div className="karaoke-pop-wrap hide-sm" ref={ref}>
-      <button className={`btn-icon ${k.enabled ? 'active' : ''}`} onClick={() => setOpen((o) => !o)} aria-label="Karaoke and vocals" title="Karaoke / vocals" aria-expanded={open}>
+      <button className={`btn-icon ${k.enabled ? 'active' : ''}`} onClick={() => setOpen((o) => !o)} aria-label={tr('web.nowPlayingScreen.karaokeAndVocals')} title={tr('web.nowPlayingScreen.karaokeVocals')} aria-expanded={open}>
         <Icon name="sparkles" />
       </button>
       {open && (
-        <div className="karaoke-pop" role="dialog" aria-label="Karaoke">
+        <div className="karaoke-pop" role="dialog" aria-label={tr('settings.karaoke')}>
           <KaraokeControls compact />
         </div>
       )}
@@ -79,7 +80,7 @@ type Panel = null | 'queue' | 'chapters' | 'lyrics' | 'bookmarks';
 
 function sleepLabel(s: SleepTimer, now: number): string {
   if (s.mode === 'time') return `${Math.max(1, Math.ceil((s.endsAt - now) / 60000))}m`;
-  return s.mode === 'chapter' ? 'Ch.' : 'End';
+  return s.mode === 'chapter' ? tr('web.miniPlayer.ch') : tr('web.itemModals.end');
 }
 
 /** Sleep timer button + menu. */
@@ -90,12 +91,12 @@ export function SleepTimerButton() {
   const t = m.current;
   const partWord = t?.type === 'bookpart' ? 'part' : t?.type === 'podcastepisode' ? 'episode' : 'track';
   const items: MenuItem[] = [
-    { label: 'Off', checked: !m.sleep, onClick: () => m.setSleep(null) },
-    ...[15, 30, 45, 60].map((n) => ({ label: `${n} minutes`, checked: m.sleep?.mode === 'time' && m.sleep.minutes === n, onClick: () => m.setSleep({ minutes: n }) })),
-    { label: 'End of chapter', checked: m.sleep?.mode === 'chapter', disabled: !m.chapters.length, onClick: () => m.setSleep('chapter') },
-    { label: `End of ${partWord}`, checked: m.sleep?.mode === 'part', onClick: () => m.setSleep('part') },
+    { get label() { return tr('player.off'); }, checked: !m.sleep, onClick: () => m.setSleep(null) },
+    ...[15, 30, 45, 60].map((n) => ({ label: tr('web.miniPlayer.nMinutes', { n }), checked: m.sleep?.mode === 'time' && m.sleep.minutes === n, onClick: () => m.setSleep({ minutes: n }) })),
+    { get label() { return tr('web.miniPlayer.endOfChapter'); }, checked: m.sleep?.mode === 'chapter', disabled: !m.chapters.length, onClick: () => m.setSleep('chapter') },
+    { label: tr('web.miniPlayer.endOfPartword', { partWord }), checked: m.sleep?.mode === 'part', onClick: () => m.setSleep('part') },
   ];
-  const desc = !m.sleep ? 'Sleep timer' : m.sleep.mode === 'time' ? `Sleep timer: ${sleepLabel(m.sleep, now)} left` : m.sleep.mode === 'chapter' ? 'Sleep timer: end of chapter' : `Sleep timer: end of ${partWord}`;
+  const desc = !m.sleep ? tr('web.marathon.sleepTimer') : m.sleep.mode === 'time' ? tr('web.miniPlayer.sleepTimerLeft', { value: sleepLabel(m.sleep, now) }) : m.sleep.mode === 'chapter' ? tr('web.miniPlayer.sleepTimerEndOf') : tr('web.miniPlayer.sleepTimerEndOf2', { partWord });
   return (
     <Dropdown
       className="sleep-dropdown"
@@ -114,9 +115,9 @@ export function SleepTimerButton() {
 export function radioMenuItems(t: Item, start: (seedId: string, title: string) => void): MenuItem[] {
   if (t.type !== 'track') return [];
   return [
-    { label: 'Start radio', icon: 'antenna', onClick: () => start(t.id, t.title) },
-    ...(t.parentId ? [{ label: 'Album radio', icon: 'antenna' as const, onClick: () => start(t.parentId!, t.parentTitle ?? 'this album') }] : []),
-    ...(t.grandparentId ? [{ label: 'Artist radio', icon: 'antenna' as const, onClick: () => start(t.grandparentId!, t.grandparentTitle ?? 'this artist') }] : []),
+    { get label() { return tr('web.miniPlayer.startRadio'); }, icon: 'antenna', onClick: () => start(t.id, t.title) },
+    ...(t.parentId ? [{ get label() { return tr('web.miniPlayer.albumRadio'); }, icon: 'antenna' as const, onClick: () => start(t.parentId!, t.parentTitle ?? 'this album') }] : []),
+    ...(t.grandparentId ? [{ get label() { return tr('web.miniPlayer.artistRadio'); }, icon: 'antenna' as const, onClick: () => start(t.grandparentId!, t.grandparentTitle ?? 'this artist') }] : []),
   ];
 }
 
@@ -127,15 +128,15 @@ function TrackMenu({ t }: { t: Item }) {
   const items: MenuItem[] = [
     ...radioMenuItems(t, (id, title) => void m.startRadio(id, title)),
     ...(t.type === 'track' ? [{ divider: true, label: '' }] : []),
-    ...(t.parentId ? [{ label: t.type === 'track' ? 'Go to album' : 'Go to book', icon: 'music' as const, onClick: () => navigate(`/item/${t.parentId}`) }] : []),
-    ...(t.grandparentId ? [{ label: 'Go to artist', icon: 'user' as const, onClick: () => navigate(`/item/${t.grandparentId}`) }] : []),
+    ...(t.parentId ? [{ label: t.type === 'track' ? tr('web.miniPlayer.goToAlbum') : tr('web.nowPlayingScreen.goToBook'), icon: 'music' as const, onClick: () => navigate(`/item/${t.parentId}`) }] : []),
+    ...(t.grandparentId ? [{ get label() { return tr('web.nowPlayingScreen.goToArtist'); }, icon: 'user' as const, onClick: () => navigate(`/item/${t.grandparentId}`) }] : []),
   ];
   if (!items.length) return null;
   return (
     <Dropdown
       className="track-menu"
       trigger={({ onClick, open }) => (
-        <button className="btn-icon" onClick={onClick} aria-label="More options" title="More" aria-expanded={open} aria-haspopup="menu">
+        <button className="btn-icon" onClick={onClick} aria-label={tr('web.nowPlayingScreen.moreOptions')} title={tr('nav.more')} aria-expanded={open} aria-haspopup="menu">
           <Icon name="more" />
         </button>
       )}
@@ -162,46 +163,46 @@ export function MiniPlayer() {
     const rest = m.queue.slice(m.index, m.index + 200).map((q) => q.id);
     await remote.start(r, { itemId: t.id, startMs: Math.round(m.positionMs), queueItemIds: rest.length > 1 ? rest : undefined });
     m.pause();
-    toast.show(`Playing on ${r.name}`);
+    toast.show(tr('player.playingOn', { name: r.name }));
   };
   const artist = t.grandparentTitle ?? t.parentTitle ?? m.info?.subtitle ?? '';
   return (
     <>
       <HostCaption variant="mini" />
-      <div className="miniplayer" role="region" aria-label="Music player">
+      <div className="miniplayer" role="region" aria-label={tr('web.miniPlayer.musicPlayer')}>
         <SeekBar className="mini-seek" positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
         <div className="mini-left">
-          <button className="mini-art" onClick={() => np.show()} aria-label="Open the full-screen player" title="Full-screen player">
+          <button className="mini-art" onClick={() => np.show()} aria-label={tr('web.miniPlayer.openTheFullScreen')} title={tr('web.miniPlayer.fullScreenPlayer')}>
             <Img src={art} width={96} fallback={<Icon name={t.type === 'bookpart' ? 'book' : t.type === 'podcastepisode' ? 'podcast' : 'music'} />} />
             <span className="mini-art-expand"><Icon name="fullscreen" size={18} /></span>
           </button>
           <div className="mini-text">
             <div className="mini-title"><Link to={t.parentId ? `/item/${t.parentId}` : `/item/${t.id}`}>{t.title}</Link></div>
             <div className="mini-sub">
-              {m.casting ? <span className="mini-casting"><Icon name="cast" size={13} /> Casting to {m.cast.deviceName ?? 'device'}</span> : artist}
+              {m.casting ? <span className="mini-casting"><Icon name="cast" size={13} /> {tr('player.castingTo')} {m.cast.deviceName ?? 'device'}</span> : artist}
               {m.radio && !m.casting && <span className="mini-radio" title={m.radio.label}><Icon name="antenna" size={12} /> {m.radio.label}</span>}
               {m.yourDj && !m.blend && !m.casting && reasonLabel(m.yourDj, t.id) && <span className="mini-radio mini-reason" title={reasonLabel(m.yourDj, t.id)!}><Icon name="sparkles" size={12} /> {reasonLabel(m.yourDj, t.id)}</span>}
-              {m.blend && !m.casting && <span className="mini-radio" role="status" title={`${m.blend.label} · ${Math.round(m.blend.progress * 100)} %`}><Icon name="layers" size={12} /> Mixing into {m.blend.into.title}</span>}
+              {m.blend && !m.casting && <span className="mini-radio" role="status" title={`${m.blend.label} · ${Math.round(m.blend.progress * 100)} %`}><Icon name="layers" size={12} /> {tr('web.miniPlayer.mixingIntoTitle', { title: m.blend.into.title })}</span>}
             </div>
           </div>
         </div>
         <div className="mini-center">
-          <button className={`btn-icon ${m.shuffle ? 'active' : ''} hide-sm`} onClick={() => m.setShuffle(!m.shuffle)} aria-label="Shuffle">
+          <button className={`btn-icon ${m.shuffle ? 'active' : ''} hide-sm`} onClick={() => m.setShuffle(!m.shuffle)} aria-label={tr('item.shuffle')}>
             <Icon name="shuffle" size={18} />
           </button>
-          <button className="btn-icon" onClick={m.prev} aria-label="Previous">
+          <button className="btn-icon" onClick={m.prev} aria-label={tr('web.nowPlayingScreen.previous')}>
             <Icon name="prev" />
           </button>
-          <button className="btn-icon btn-play-round" onClick={m.toggle} aria-label={m.playing ? 'Pause' : 'Play'}>
+          <button className="btn-icon btn-play-round" onClick={m.toggle} aria-label={m.playing ? tr('player.pause') : tr('common.play')}>
             {m.loading ? <Spinner size={20} /> : <Icon name={m.playing ? 'pause' : 'play'} size={22} />}
           </button>
-          <button className="btn-icon" onClick={m.next} aria-label="Next">
+          <button className="btn-icon" onClick={m.next} aria-label={tr('player.next')}>
             <Icon name="next" />
           </button>
           <button
             className={`btn-icon ${m.repeat !== 'off' ? 'active' : ''} hide-sm`}
             onClick={() => m.setRepeat(m.repeat === 'off' ? 'all' : m.repeat === 'all' ? 'one' : 'off')}
-            aria-label={`Repeat ${m.repeat}`}
+            aria-label={tr('web.miniPlayer.repeatRepeat', { repeat: m.repeat })}
           >
             <Icon name="repeat" size={18} />
             {m.repeat === 'one' && <span className="repeat-one">1</span>}
@@ -215,55 +216,55 @@ export function MiniPlayer() {
             <VolumeControl volume={m.volume} muted={m.muted} onVolume={m.setVolume} onMute={m.setMuted} />
           </span>
           {m.chapters.length > 0 && (
-            <button className={`btn-icon ${panel === 'chapters' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'chapters' ? null : 'chapters'))} aria-label="Chapters" title="Chapters">
+            <button className={`btn-icon ${panel === 'chapters' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'chapters' ? null : 'chapters'))} aria-label={tr('item.chapters')} title={tr('item.chapters')}>
               <Icon name="chapters" />
             </button>
           )}
           {(t.type === 'bookpart' || t.type === 'podcastepisode') && (
-            <button className={`btn-icon ${panel === 'bookmarks' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'bookmarks' ? null : 'bookmarks'))} aria-label="Bookmarks" title="Bookmarks">
+            <button className={`btn-icon ${panel === 'bookmarks' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'bookmarks' ? null : 'bookmarks'))} aria-label={tr('web.nowPlayingScreen.bookmarks')} title={tr('web.nowPlayingScreen.bookmarks')}>
               <Icon name="flag" />
             </button>
           )}
           <SleepTimerButton />
           {t.type === 'track' && (
-            <button className={`btn-icon ${panel === 'lyrics' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'lyrics' ? null : 'lyrics'))} aria-label="Lyrics" title="Lyrics">
+            <button className={`btn-icon ${panel === 'lyrics' ? 'active' : ''}`} onClick={() => setPanel((p) => (p === 'lyrics' ? null : 'lyrics'))} aria-label={tr('settings.lyrics')} title={tr('settings.lyrics')}>
               <Icon name="lyrics" />
             </button>
           )}
           {t.type === 'track' && <KaraokeButton />}
           <CastMenu cast={m.cast} media="audio" size={20} onPlayTo={playToRenderer} />
           <TrackMenu t={t} />
-          <button className={`btn-icon ${queueOpen ? 'active' : ''}`} onClick={() => setQueueOpen((o) => !o)} aria-label="Queue">
+          <button className={`btn-icon ${queueOpen ? 'active' : ''}`} onClick={() => setQueueOpen((o) => !o)} aria-label={tr('admin.aiSettings.queue')}>
             <Icon name="queue" />
           </button>
-          <button className="btn-icon hide-sm" onClick={m.clear} aria-label="Close player">
+          <button className="btn-icon hide-sm" onClick={m.clear} aria-label={tr('web.miniPlayer.closePlayer')}>
             <Icon name="x" size={18} />
           </button>
         </div>
       </div>
       {panel === 'chapters' && m.chapters.length > 0 && (
-        <aside className="queue-panel" aria-label="Chapters">
+        <aside className="queue-panel" aria-label={tr('item.chapters')}>
           <div className="queue-head">
-            <h3>Chapters</h3>
-            <button className="btn-icon" onClick={() => setPanel(null)} aria-label="Close chapters"><Icon name="x" size={18} /></button>
+            <h3>{tr('item.chapters')}</h3>
+            <button className="btn-icon" onClick={() => setPanel(null)} aria-label={tr('web.miniPlayer.closeChapters')}><Icon name="x" size={18} /></button>
           </div>
           <ChapterList chapters={m.chapters} positionMs={m.positionMs} onSeek={m.seek} />
         </aside>
       )}
       {panel === 'bookmarks' && (t.type === 'bookpart' || t.type === 'podcastepisode') && (
-        <aside className="queue-panel" aria-label="Bookmarks">
+        <aside className="queue-panel" aria-label={tr('web.nowPlayingScreen.bookmarks')}>
           <div className="queue-head">
-            <h3>Bookmarks</h3>
-            <button className="btn-icon" onClick={() => setPanel(null)} aria-label="Close bookmarks"><Icon name="x" size={18} /></button>
+            <h3>{tr('web.nowPlayingScreen.bookmarks')}</h3>
+            <button className="btn-icon" onClick={() => setPanel(null)} aria-label={tr('web.miniPlayer.closeBookmarks')}><Icon name="x" size={18} /></button>
           </div>
           <PlayerBookmarks />
         </aside>
       )}
       {panel === 'lyrics' && t.type === 'track' && (
-        <aside className="queue-panel lyrics-panel" aria-label="Lyrics">
+        <aside className="queue-panel lyrics-panel" aria-label={tr('settings.lyrics')}>
           <div className="queue-head">
-            <h3>Lyrics</h3>
-            <button className="btn-icon" onClick={() => setPanel(null)} aria-label="Close lyrics"><Icon name="x" size={18} /></button>
+            <h3>{tr('settings.lyrics')}</h3>
+            <button className="btn-icon" onClick={() => setPanel(null)} aria-label={tr('web.miniPlayer.closeLyrics')}><Icon name="x" size={18} /></button>
           </div>
           <LyricsView itemId={t.id} onSeek={m.seek} />
         </aside>
@@ -273,21 +274,21 @@ export function MiniPlayer() {
           <div className="now-playing-card">
             <span className="queue-art"><Img src={art} width={96} fallback={<Icon name="music" size={18} />} /></span>
             <span className="queue-text">
-              <small className="now-playing-kicker">Now playing</small>
+              <small className="now-playing-kicker">{tr('web.phoneRemote.nowPlaying')}</small>
               <span>{t.title}</span>
               <small>{artist}</small>
             </span>
             {t.type === 'track' && (
-              <button className="btn btn-sm" onClick={() => void m.startRadio(t.id, t.title)} title={`Radio based on ${t.title}`}>
-                <Icon name="antenna" size={14} /> Start radio
+              <button className="btn btn-sm" onClick={() => void m.startRadio(t.id, t.title)} title={tr('web.miniPlayer.radioBasedOnTitle', { title: t.title })}>
+                <Icon name="antenna" size={14} /> {tr('web.miniPlayer.startRadio')}
               </button>
             )}
           </div>
           <div className="queue-head">
-            <h3>{m.radio ? m.radio.label : 'Up next'}</h3>
+            <h3>{m.radio ? m.radio.label : tr('item.upNext')}</h3>
             <div>
-              <button className="btn btn-ghost btn-sm" onClick={m.clear}>Clear</button>
-              <button className="btn-icon" onClick={() => setQueueOpen(false)} aria-label="Close queue">
+              <button className="btn btn-ghost btn-sm" onClick={m.clear}>{tr('admin.users.clear')}</button>
+              <button className="btn-icon" onClick={() => setQueueOpen(false)} aria-label={tr('web.miniPlayer.closeQueue')}>
                 <Icon name="x" size={18} />
               </button>
             </div>
@@ -306,7 +307,7 @@ export function MiniPlayer() {
                   </span>
                   <small className="queue-dur">{formatDuration(q.durationMs)}</small>
                 </button>
-                <button className="btn-icon" onClick={() => m.removeAt(i)} aria-label="Remove from queue">
+                <button className="btn-icon" onClick={() => m.removeAt(i)} aria-label={tr('web.miniPlayer.removeFromQueue')}>
                   <Icon name="x" size={14} />
                 </button>
               </li>

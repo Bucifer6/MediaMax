@@ -9,6 +9,7 @@ import { Badge, ErrorState, Field, Skeleton, Spinner, Switch } from '../componen
 import { Icon } from '../components/Icon';
 import { relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 function StatusRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (<><dt>{label}</dt><dd>{children}</dd></>);
@@ -17,16 +18,16 @@ function StatusRow({ label, children }: { label: string; children: React.ReactNo
 function UpnpStatus({ st }: { st: RemoteAccessStatus }) {
   const u = st.upnp;
   const tone = !u.enabled ? 'muted' : u.mapped ? 'success' : u.error ? 'danger' : 'warning';
-  const label = !u.enabled ? 'Off' : u.mapped ? 'Port forwarded' : u.error ? 'Not working' : 'Waiting';
+  const label = !u.enabled ? tr('player.off') : u.mapped ? tr('admin.remoteAccess.portForwarded') : u.error ? tr('admin.remoteAccess.notWorking') : tr('admin.remoteAccess.waiting');
   return (
     <dl className="kv-list">
       <StatusRow label="UPnP"><Badge tone={tone}>{label}</Badge></StatusRow>
-      <StatusRow label="Router">{u.router ?? <span className="muted">Not found</span>}</StatusRow>
-      <StatusRow label="External address">
-        {u.externalIp ? <code>{u.externalIp}{u.externalPort ? `:${u.externalPort}` : ''}</code> : <span className="muted">Unknown</span>}
+      <StatusRow label={tr('admin.remoteAccess.router')}>{u.router ?? <span className="muted">{tr('admin.serverImport.notFound')}</span>}</StatusRow>
+      <StatusRow label={tr('admin.remoteAccess.externalAddress')}>
+        {u.externalIp ? <code>{u.externalIp}{u.externalPort ? `:${u.externalPort}` : ''}</code> : <span className="muted">{tr('admin.storage.unknown')}</span>}
       </StatusRow>
-      {u.error && <StatusRow label="Error"><span className="form-error">{u.error}</span></StatusRow>}
-      <StatusRow label="Last checked">{u.lastCheckedAt ? relativeTime(u.lastCheckedAt) : <span className="muted">Never</span>}</StatusRow>
+      {u.error && <StatusRow label={tr('admin.remoteAccess.error')}><span className="form-error">{u.error}</span></StatusRow>}
+      <StatusRow label={tr('admin.updates.lastChecked')}>{u.lastCheckedAt ? relativeTime(u.lastCheckedAt) : <span className="muted">{tr('settings.never')}</span>}</StatusRow>
     </dl>
   );
 }
@@ -64,7 +65,7 @@ export function RemoteAccessAdmin() {
     setSaving(true);
     try {
       settings.setData(await api.admin.saveSettingsPatch({ publicUrl: publicUrl.trim().replace(/\/+$/, '') || null, remoteAccess: ra }));
-      toast.success('Remote access settings saved');
+      toast.success(tr('admin.remoteAccess.remoteAccessSettingsSaved'));
       void refreshSystem();
       // Give the server a moment to apply the UPnP change, then show the new status.
       window.setTimeout(() => void refresh(), 800);
@@ -79,22 +80,22 @@ export function RemoteAccessAdmin() {
   return (
     <div>
       <AdminHeader help="admin-network"
-        title="Remote access"
-        subtitle="Reach your server from outside your home network."
+        title={tr('admin.remoteAccess.remoteAccess')}
+        subtitle={tr('admin.remoteAccess.reachYourServerFrom')}
         actions={
           <>
-            <button className="btn" onClick={refresh} disabled={refreshing}><Icon name="refresh" size={16} className={refreshing ? 'spin' : ''} /> Refresh</button>
-            <button className="btn btn-primary" onClick={save} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : 'Save changes'}</button>
+            <button className="btn" onClick={refresh} disabled={refreshing}><Icon name="refresh" size={16} className={refreshing ? 'spin' : ''} /> {tr('admin.guideAdmin.refresh')}</button>
+            <button className="btn btn-primary" onClick={save} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : tr('admin.remoteAccess.saveChanges')}</button>
           </>
         }
       />
       <div className="settings-card">
-        <h2>Status</h2>
+        <h2>{tr('admin.guideAdmin.status')}</h2>
         {status.loading && !st ? <Skeleton h={140} /> : status.error ? <ErrorState message={status.error} onRetry={status.reload} /> : st ? (
           <div className="remote-grid">
             <dl className="kv-list">
-              <StatusRow label="Local address"><code>{st.lanAddress}:{st.port}</code></StatusRow>
-              <StatusRow label="Public URL">{st.publicUrl ? <a href={st.publicUrl} target="_blank" rel="noreferrer" className="link-strong">{st.publicUrl} <Icon name="external" size={12} /></a> : <span className="muted">Not set</span>}</StatusRow>
+              <StatusRow label={tr('admin.remoteAccess.localAddress')}><code>{st.lanAddress}:{st.port}</code></StatusRow>
+              <StatusRow label={tr('admin.serverSettings.publicUrl')}>{st.publicUrl ? <a href={st.publicUrl} target="_blank" rel="noreferrer" className="link-strong">{st.publicUrl} <Icon name="external" size={12} /></a> : <span className="muted">{tr('admin.remoteAccess.notSet')}</span>}</StatusRow>
             </dl>
             <UpnpStatus st={st} />
           </div>
@@ -102,15 +103,15 @@ export function RemoteAccessAdmin() {
       </div>
 
       <div className="settings-card">
-        <h2>Settings</h2>
+        <h2>{tr('nav.settings')}</h2>
         {!saved ? (settings.error ? <p className="form-error">{settings.error}</p> : <Skeleton h={160} />) : (
           <div className="form-grid">
-            <Field label="Public URL" hint="The address people use from outside, e.g. your reverse proxy’s HTTPS address. Used for invite links, apps, casting and webhooks.">
+            <Field label={tr('admin.serverSettings.publicUrl')} hint={tr('admin.remoteAccess.theAddressPeopleUse')}>
               <input className="input" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://media.example.com" spellCheck={false} autoCapitalize="none" />
             </Field>
-            <Switch checked={ra.upnp} onChange={(v) => setRa({ ...ra, upnp: v })} label="Forward a port automatically (UPnP)" hint="Asks your router to open a port to Vibe. Many routers have UPnP off by default." />
-            <Field label="External port" hint={`Leave empty to use the same port as the server${st ? ` (${st.port})` : ''}.`}>
-              <input className="input" type="number" min={1} max={65535} value={ra.externalPort ?? ''} placeholder={st ? String(st.port) : 'Same as server'} disabled={!ra.upnp}
+            <Switch checked={ra.upnp} onChange={(v) => setRa({ ...ra, upnp: v })} label={tr('admin.remoteAccess.forwardAPortAutomatically')} hint={tr('admin.remoteAccess.asksYourRouterTo')} />
+            <Field label={tr('admin.remoteAccess.externalPort')} hint={tr('admin.remoteAccess.leaveEmptyToUse', { value: st ? ` (${st.port})` : '' })}>
+              <input className="input" type="number" min={1} max={65535} value={ra.externalPort ?? ''} placeholder={st ? String(st.port) : tr('admin.remoteAccess.sameAsServer')} disabled={!ra.upnp}
                 onChange={(e) => setRa({ ...ra, externalPort: e.target.value === '' ? null : Math.min(65535, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })} />
             </Field>
           </div>
@@ -118,14 +119,12 @@ export function RemoteAccessAdmin() {
       </div>
 
       <div className="settings-card guidance">
-        <h2><Icon name="shield" size={18} /> Use HTTPS</h2>
-        <p>UPnP exposes Vibe over plain HTTP, so passwords and streams travel unencrypted. For anything beyond a quick test, put Vibe behind a reverse proxy that handles HTTPS, then set the Public URL above to its address. With <a href="https://caddyserver.com" target="_blank" rel="noreferrer" className="link-strong">Caddy <Icon name="external" size={12} /></a> this is a two-line config and certificates are automatic:</p>
-        <pre className="code-block"><code>{`media.example.com {
-  reverse_proxy 127.0.0.1:${st?.port ?? 8484}
-}`}</code></pre>
-        <p className="muted">Point a DNS record for your domain at your home IP and forward ports 80 and 443 to the machine running Caddy (instead of using UPnP). Turning on two-factor authentication for admin accounts is strongly recommended once the server is reachable from the internet.</p>
-        <h2><Icon name="server" size={18} /> Running in Docker?</h2>
-        <p className="muted">UPnP discovery needs to reach your router, which only works with host networking (<code>network_mode: host</code> in docker-compose, or <code>--network host</code>). With the default bridge network the router won’t be found — forward the port on your router manually instead.</p>
+        <h2><Icon name="shield" size={18} /> {tr('admin.remoteAccess.useHttps')}</h2>
+        <p>{tr('admin.remoteAccess.upnpExposesVibeOver')} <a href="https://caddyserver.com" target="_blank" rel="noreferrer" className="link-strong">Caddy <Icon name="external" size={12} /></a> {tr('admin.remoteAccess.thisIsATwo')}</p>
+        <pre className="code-block"><code>{tr('admin.remoteAccess.mediaExampleCom', { value: st?.port ?? 8484 })}</code></pre>
+        <p className="muted">{tr('admin.remoteAccess.pointADnsRecord')}</p>
+        <h2><Icon name="server" size={18} /> {tr('admin.remoteAccess.runningInDocker')}</h2>
+        <p className="muted">{tr('admin.remoteAccess.upnpDiscoveryNeedsTo')}<code>{'network_mode: host'}</code> {tr('admin.remoteAccess.inDockerComposeOr')} <code>{'--network host'}</code>{tr('admin.remoteAccess.withTheDefaultBridge')}</p>
       </div>
     </div>
   );

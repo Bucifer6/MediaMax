@@ -16,6 +16,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { SyncPlayRoom } from '@/api/types';
 import { useCapabilities, useSession } from './session';
 import { clockOffset, driftCorrection, expectedPosition, type ClockSample } from '../player/syncClock';
+import { t as tr } from '@/i18n';
 
 export type SyncAction = 'play' | 'pause' | 'seek' | 'load';
 type ApplyAction = 'play' | 'pause' | 'seek';
@@ -351,7 +352,7 @@ export function SyncPlayProvider({ children }: { children: React.ReactNode }) {
     const timer = setTimeout(() => {
       if (pendingRef.current) {
         setPending(null);
-        setError(socketRef.current?.connected ? 'No answer from the server' : 'Not connected to the server');
+        setError(socketRef.current?.connected ? tr('app.syncplay.noAnswerFromThe') : tr('app.syncplay.notConnectedToThe'));
       }
     }, 10000);
     return () => clearTimeout(timer);

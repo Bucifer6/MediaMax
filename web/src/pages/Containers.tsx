@@ -8,6 +8,7 @@ import { PosterCard, CardSkeleton } from '../components/Cards';
 import { EmptyState, ErrorState, Modal, Field, PageHeader } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { SmartListModal } from '../components/SmartListModal';
+import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 export default function ContainersPage({ kind }: { kind: 'playlists' | 'collections' }) {
@@ -29,7 +30,7 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       setTitle('');
       setOverview('');
       res.reload();
-      toast.success('Created');
+      toast.success(tr('admin.serverImport.created'));
     } catch (e) {
       toast.error(e);
     }
@@ -38,15 +39,15 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
   return (
     <div className="page containers-page">
       <PageHeader
-        title={kind === 'playlists' ? 'Playlists' : 'Collections'}
-        subtitle={res.data?.length ? <span className="tabular">{res.data.length} {kind === 'playlists' ? (res.data.length === 1 ? 'playlist' : 'playlists') : res.data.length === 1 ? 'collection' : 'collections'}</span> : kind === 'playlists' ? 'Your mixes of movies, episodes and songs' : 'Related titles, grouped'}
+        title={kind === 'playlists' ? tr('nav.playlists') : tr('nav.collections')}
+        subtitle={res.data?.length ? <span className="tabular">{res.data.length} {kind === 'playlists' ? (res.data.length === 1 ? 'playlist' : 'playlists') : res.data.length === 1 ? 'collection' : 'collections'}</span> : kind === 'playlists' ? tr('web.containers.yourMixesOfMovies') : tr('web.containers.relatedTitlesGrouped')}
         actions={canCreate && (
           <>
             <button className="btn btn-ghost" onClick={() => setSmart(true)}>
-              <Icon name="wand" size={16} /> New smart {kind === 'playlists' ? 'playlist' : 'collection'}
+              <Icon name="wand" size={16} /> {tr('web.containers.newSmart')} {kind === 'playlists' ? 'playlist' : 'collection'}
             </button>
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
-              <Icon name="plus" size={16} /> New {kind === 'playlists' ? 'playlist' : 'collection'}
+              <Icon name="plus" size={16} /> {tr('web.cards.new')} {kind === 'playlists' ? 'playlist' : 'collection'}
             </button>
           </>
         )}
@@ -58,15 +59,15 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       ) : !res.data?.length ? (
         <EmptyState
           icon={kind === 'playlists' ? 'playlist' : 'collection'}
-          title={`No ${kind} yet`}
-          message={kind === 'playlists' ? 'Build playlists from any movie, episode or song using the + button on its page.' : 'Collections group related titles, like a film franchise.'}
+          title={tr('web.containers.noKindYet', { kind })}
+          message={kind === 'playlists' ? tr('web.containers.buildPlaylistsFromAny') : tr('web.containers.collectionsGroupRelatedTitles')}
         />
       ) : (
         <div className={`grid grid-${kind === 'playlists' ? 'square' : 'poster'}`}>
           {res.data.map((i) => (
             <div key={i.id} className="grid-cell">
               <PosterCard item={i} width="100%" shape={kind === 'playlists' ? 'square' : 'poster'} />
-              {i.smart && <span className="smart-chip" title="Smart list: updates automatically"><Icon name="wand" size={12} /> Smart</span>}
+              {i.smart && <span className="smart-chip" title={tr('web.containers.smartListUpdatesAutomatically')}><Icon name="wand" size={12} /> {tr('item.smart')}</span>}
             </div>
           ))}
         </div>
@@ -82,13 +83,13 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       <Modal
         open={creating}
         onClose={() => setCreating(false)}
-        title={`New ${kind === 'playlists' ? 'playlist' : 'collection'}`}
+        title={tr('web.containers.newValue', { value: kind === 'playlists' ? 'playlist' : 'collection' })}
         size="sm"
-        footer={<><button className="btn btn-ghost" onClick={() => setCreating(false)}>Cancel</button><button className="btn btn-primary" disabled={!title.trim()} onClick={create}>Create</button></>}
+        footer={<><button className="btn btn-ghost" onClick={() => setCreating(false)}>{tr('player.cancel')}</button><button className="btn btn-primary" disabled={!title.trim()} onClick={create}>{tr('admin.serverImport.create')}</button></>}
       >
         <div className="form-grid">
-          <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
-          {kind === 'collections' && <Field label="Description"><textarea className="textarea" rows={3} value={overview} onChange={(e) => setOverview(e.target.value)} /></Field>}
+          <Field label={tr('admin.branding.title')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
+          {kind === 'collections' && <Field label={tr('web.smartListModal.description')}><textarea className="textarea" rows={3} value={overview} onChange={(e) => setOverview(e.target.value)} /></Field>}
         </div>
       </Modal>
     </div>

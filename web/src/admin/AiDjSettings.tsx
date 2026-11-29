@@ -8,12 +8,13 @@ import { getToken } from '../api/client';
 import { useToast } from '../state/toast';
 import { Field, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 
 export { GROUP_LABEL, LLM_PRESETS, TTS_PRESETS, llmFromPreset, ttsFromPreset, moveItem, healthTone } from './aiChain';
 export type { LlmPreset, TtsPreset, ProviderGroup } from './aiChain';
 
-const LLM_KIND_LABEL: Record<AiLlmKind, string> = { openai: 'OpenAI-compatible', ollama: 'Ollama (native)', anthropic: 'Anthropic', gemini: 'Gemini' };
-const TTS_KIND_LABEL: Record<AiTtsKind, string> = { piper: 'Piper', kokoro: 'Kokoro', openai: 'OpenAI-compatible', elevenlabs: 'ElevenLabs' };
+const LLM_KIND_LABEL: Record<AiLlmKind, string> = { get openai() { return tr('admin.aiDjSettings.openaiCompatible'); }, get ollama() { return tr('admin.aiDjSettings.ollamaNative'); }, get anthropic() { return tr('admin.aiChain.anthropic'); }, gemini: 'Gemini' };
+const TTS_KIND_LABEL: Record<AiTtsKind, string> = { get piper() { return tr('admin.aiDjSettings.piper'); }, get kokoro() { return tr('admin.aiDjSettings.kokoro'); }, get openai() { return tr('admin.aiDjSettings.openaiCompatible'); }, elevenlabs: 'ElevenLabs' };
 
 type AnyProvider = AiLlmProvider | AiTtsProvider;
 
@@ -41,11 +42,11 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
     setTesting(p.id);
     try {
       const r = await aiApi.testProvider(kind, p.id);
-      if (!r.ok) toast.show(`${p.name}: ${r.error ?? 'no reply'}`, 'error');
+      if (!r.ok) toast.show(`${p.name}: ${r.error ?? tr('admin.aiDjSettings.noReply')}`, 'error');
       else if (kind === 'tts' && r.sample) {
         await new Audio(`${r.sample}?token=${encodeURIComponent(getToken() ?? '')}`).play().catch(() => {});
-        toast.success(`${p.name} answered in ${r.ms} ms`);
-      } else toast.success(`${p.name} answered in ${r.ms} ms${r.sample ? `: “${r.sample}”` : ''}`);
+        toast.success(tr('admin.aiDjSettings.nameAnsweredInMs', { name: p.name, ms: r.ms }));
+      } else toast.success(tr('admin.aiDjSettings.answeredInMs', { name: p.name, ms: r.ms, value: r.sample ? `: “${r.sample}”` : '' }));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -61,7 +62,7 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
 
   return (
     <div className="ai-chain">
-      {list.length === 0 && <p className="muted">{kind === 'llm' ? 'No language model: every feature uses its built-in rules and template lines.' : 'No server voice: each device speaks with its own voice.'}</p>}
+      {list.length === 0 && <p className="muted">{kind === 'llm' ? tr('admin.aiDjSettings.noLanguageModelEvery') : tr('admin.aiDjSettings.noServerVoiceEach')}</p>}
       <ol className="ai-chain-list">
         {list.map((p, i) => {
           const h = health.find((x) => x.id === p.id && x.kind === kind);
@@ -74,23 +75,23 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
               <div className="ai-chain-row">
                 <span className="ai-chain-grip" aria-hidden><Icon name="drag" size={16} /></span>
                 <span className="ai-chain-pos">{i + 1}</span>
-                <span className={`ai-dot ai-dot-${tone}`} title={tone === 'ok' ? 'Working' : tone === 'cooling' ? `Cooling down until ${new Date(h!.cooldownUntil!).toLocaleTimeString()}` : tone === 'error' ? `Last error: ${h?.lastError}` : p.enabled ? 'Not used yet' : 'Off'} />
+                <span className={`ai-dot ai-dot-${tone}`} title={tone === 'ok' ? tr('admin.aiDjSettings.working') : tone === 'cooling' ? tr('admin.aiDjSettings.coolingDownUntil', { toLocaleTimeString: new Date(h!.cooldownUntil!).toLocaleTimeString() }) : tone === 'error' ? tr('admin.aiDjSettings.lastError', { lastError: h?.lastError }) : p.enabled ? tr('admin.aiDjSettings.notUsedYet') : tr('player.off')} />
                 <button className="ai-chain-name" onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}>
                   <strong>{p.name}</strong>
                   <span className="muted"> · {kind === 'llm' ? LLM_KIND_LABEL[(p as AiLlmProvider).kind] : TTS_KIND_LABEL[tp.kind]}{p.model ? ` · ${p.model}` : ''}</span>
-                  {p.paid && <span className="ai-tag ai-tag-cheap">paid</span>}
+                  {p.paid && <span className="ai-tag ai-tag-cheap">{tr('admin.aiDjSettings.paid')}</span>}
                 </button>
-                <span className="ai-chain-stats muted">{h ? `${h.calls24h} calls / 24 h` : ''}</span>
-                <Switch checked={p.enabled} onChange={(v) => set(i, { enabled: v })} label={<span className="sr-only">Enabled</span>} />
-                <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i - 1))} disabled={i === 0} aria-label="Move up"><Icon name="chevronUp" size={16} /></button>
-                <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i + 1))} disabled={i === list.length - 1} aria-label="Move down"><Icon name="chevronDown" size={16} /></button>
+                <span className="ai-chain-stats muted">{h ? tr('admin.aiDjSettings.calls24H', { calls24h: h.calls24h }) : ''}</span>
+                <Switch checked={p.enabled} onChange={(v) => set(i, { enabled: v })} label={<span className="sr-only">{tr('admin.branding.enabled')}</span>} />
+                <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i - 1))} disabled={i === 0} aria-label={tr('admin.branding.moveUp')}><Icon name="chevronUp" size={16} /></button>
+                <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i + 1))} disabled={i === list.length - 1} aria-label={tr('admin.branding.moveDown')}><Icon name="chevronDown" size={16} /></button>
               </div>
               {tone === 'error' || tone === 'cooling' ? <p className="ai-chain-error">{h?.lastError}{h?.lastErrorAt ? ` · ${new Date(h.lastErrorAt).toLocaleString()}` : ''}</p> : null}
               {isOpen && (
                 <div className="ai-chain-body form-grid">
                   <div className="form-row">
-                    <Field label="Name"><input className="input" value={p.name} maxLength={80} onChange={(e) => set(i, { name: e.target.value })} /></Field>
-                    <Field label="API type">
+                    <Field label={tr('settings.profiles.name')}><input className="input" value={p.name} maxLength={80} onChange={(e) => set(i, { name: e.target.value })} /></Field>
+                    <Field label={tr('admin.aiDjSettings.apiType')}>
                       {kind === 'llm' ? (
                         <select className="input" value={(p as AiLlmProvider).kind} onChange={(e) => set(i, { kind: e.target.value as AiLlmKind })}>
                           {(Object.keys(LLM_KIND_LABEL) as AiLlmKind[]).map((k) => <option key={k} value={k}>{LLM_KIND_LABEL[k]}</option>)}
@@ -103,36 +104,36 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
                     </Field>
                   </div>
                   <div className="form-row">
-                    <Field label={kind === 'tts' && tp.kind === 'piper' ? 'Piper HTTP server URL (empty = run the program)' : 'API URL'}><input className="input mono" value={p.url} onChange={(e) => set(i, { url: e.target.value })} /></Field>
-                    {!(kind === 'tts' && tp.kind === 'piper') && <Field label="Model"><input className="input mono" value={p.model ?? ''} onChange={(e) => set(i, { model: e.target.value })} /></Field>}
-                    {kind === 'tts' && tp.kind !== 'piper' && <Field label={tp.kind === 'elevenlabs' ? 'Voice id' : 'Voice'}><input className="input mono" value={tp.voice ?? ''} onChange={(e) => set(i, { voice: e.target.value })} /></Field>}
+                    <Field label={kind === 'tts' && tp.kind === 'piper' ? tr('admin.aiDjSettings.piperHttpServerUrl') : tr('settings.listenbrainz.apiUrl')}><input className="input mono" value={p.url} onChange={(e) => set(i, { url: e.target.value })} /></Field>
+                    {!(kind === 'tts' && tp.kind === 'piper') && <Field label={tr('admin.aiSettings.model')}><input className="input mono" value={p.model ?? ''} onChange={(e) => set(i, { model: e.target.value })} /></Field>}
+                    {kind === 'tts' && tp.kind !== 'piper' && <Field label={tp.kind === 'elevenlabs' ? tr('admin.aiDjSettings.voiceId') : tr('settings.radioHost.voice')}><input className="input mono" value={tp.voice ?? ''} onChange={(e) => set(i, { voice: e.target.value })} /></Field>}
                   </div>
                   {kind === 'tts' && tp.kind === 'piper' && !tp.url && (
                     <div className="form-row">
-                      <Field label="piper program" hint="piper on the server's PATH, or the VIBE_PIPER environment variable. Programs can't be chosen here, for security."><input className="input mono" value="piper" readOnly disabled /></Field>
-                      <Field label="Voice model (.onnx)"><input className="input mono" value={tp.voiceModel ?? ''} onChange={(e) => set(i, { voiceModel: e.target.value || null })} /></Field>
-                      <Field label="Speaker #"><input className="input" type="number" min={0} value={tp.speaker ?? ''} onChange={(e) => set(i, { speaker: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
+                      <Field label={tr('admin.aiDjSettings.piperProgram')} hint={tr('admin.aiDjSettings.piperOnTheServers')}><input className="input mono" value="piper" readOnly disabled /></Field>
+                      <Field label={tr('admin.aiDjSettings.voiceModelOnnx')}><input className="input mono" value={tp.voiceModel ?? ''} onChange={(e) => set(i, { voiceModel: e.target.value || null })} /></Field>
+                      <Field label={tr('admin.aiDjSettings.speaker')}><input className="input" type="number" min={0} value={tp.speaker ?? ''} onChange={(e) => set(i, { speaker: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
                     </div>
                   )}
                   {!(kind === 'tts' && tp.kind === 'piper') && (
                     <div className="form-row">
-                      <Field label="API key" hint={p.hasKey ? 'A key is stored on the server (never shown). Type a new one to replace it.' : 'Only for hosted services. Stored on the server; never shown again.'}>
-                        <input className="input mono" type="password" autoComplete="off" value={p.apiKey ?? ''} placeholder={p.hasKey ? 'Stored — type to replace' : 'Not needed for local servers'} onChange={(e) => set(i, { apiKey: e.target.value || undefined })} />
+                      <Field label={tr('settings.security.apiKey')} hint={p.hasKey ? tr('admin.aiDjSettings.aKeyIsStored') : tr('admin.aiDjSettings.onlyForHostedServices')}>
+                        <input className="input mono" type="password" autoComplete="off" value={p.apiKey ?? ''} placeholder={p.hasKey ? tr('admin.aiDjSettings.storedTypeToReplace') : tr('admin.aiDjSettings.notNeededForLocal')} onChange={(e) => set(i, { apiKey: e.target.value || undefined })} />
                       </Field>
-                      {p.hasKey && <div className="ai-chain-keyrm"><button className="btn btn-sm" onClick={() => set(i, { apiKey: '', hasKey: false })}><Icon name="trash" size={14} /> Remove stored key</button></div>}
+                      {p.hasKey && <div className="ai-chain-keyrm"><button className="btn btn-sm" onClick={() => set(i, { apiKey: '', hasKey: false })}><Icon name="trash" size={14} /> {tr('admin.aiDjSettings.removeStoredKey')}</button></div>}
                     </div>
                   )}
                   <div className="form-row">
-                    <Switch checked={!!p.paid} onChange={(v) => set(i, { paid: v })} label="Paid service" hint="Shown as paid; give it a daily cap so a busy evening can't run up a bill." />
-                    <Field label="Daily cap (calls, this provider)" hint="Over the cap the next provider is used until midnight UTC. Empty = no cap.">
-                      <input className="input" type="number" min={0} value={p.dailyCap ?? ''} placeholder="No cap" onChange={(e) => set(i, { dailyCap: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })} />
+                    <Switch checked={!!p.paid} onChange={(v) => set(i, { paid: v })} label={tr('admin.aiDjSettings.paidService')} hint={tr('admin.aiDjSettings.shownAsPaidGive')} />
+                    <Field label={tr('admin.aiDjSettings.dailyCapCallsThis')} hint={tr('admin.aiDjSettings.overTheCapThe')}>
+                      <input className="input" type="number" min={0} value={p.dailyCap ?? ''} placeholder={tr('admin.aiDjSettings.noCap')} onChange={(e) => set(i, { dailyCap: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })} />
                     </Field>
                   </div>
                   <div className="row-gap">
-                    <button className="btn btn-sm" onClick={() => void test(p)} disabled={!!testing || !savedIds.has(p.id)} title={savedIds.has(p.id) ? '' : 'Save first'}>
-                      {testing === p.id ? <Spinner size={14} /> : <Icon name={kind === 'llm' ? 'zap' : 'volume'} size={14} />} Test{savedIds.has(p.id) ? '' : ' (save first)'}
+                    <button className="btn btn-sm" onClick={() => void test(p)} disabled={!!testing || !savedIds.has(p.id)} title={savedIds.has(p.id) ? '' : tr('admin.aiDjSettings.saveFirst')}>
+                      {testing === p.id ? <Spinner size={14} /> : <Icon name={kind === 'llm' ? 'zap' : 'volume'} size={14} />} {tr('admin.serverSettings.test')}{savedIds.has(p.id) ? '' : ` ${tr('admin.aiDjSettings.saveFirst2')}`}
                     </button>
-                    <button className="btn btn-sm btn-ghost" onClick={() => onChange(list.filter((_, j) => j !== i))}><Icon name="trash" size={14} /> Remove</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => onChange(list.filter((_, j) => j !== i))}><Icon name="trash" size={14} /> {tr('item.remove')}</button>
                   </div>
                 </div>
               )}
@@ -163,10 +164,10 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
               </div>
             );
           })}
-          <div><button className="btn btn-sm btn-ghost" onClick={() => setAdding(false)}>Cancel</button></div>
+          <div><button className="btn btn-sm btn-ghost" onClick={() => setAdding(false)}>{tr('player.cancel')}</button></div>
         </div>
       ) : (
-        <div><button className="btn btn-sm" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add {kind === 'llm' ? 'a language model' : 'a voice'}</button></div>
+        <div><button className="btn btn-sm" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> {tr('admin.guideAdmin.add')} {kind === 'llm' ? tr('admin.aiDjSettings.aLanguageModel') : tr('admin.aiDjSettings.aVoice')}</button></div>
       )}
     </div>
   );
@@ -182,10 +183,10 @@ export function AiDjSettingsPanel({ value, onChange }: { value: AiDjSettings; on
     setTesting(kind);
     try {
       const r = await api.dj.aiTest(kind);
-      if (kind === 'llm') toast.success(`The model answered in ${r.ms} ms${r.usage?.max ? ` · ${r.usage.used}/${r.usage.max} calls today` : ''}`);
+      if (kind === 'llm') toast.success(tr('admin.aiDjSettings.theModelAnsweredIn', { ms: r.ms, value: r.usage?.max ? ` ${tr('admin.aiDjSettings.callsToday', { used: r.usage.used, max: r.usage.max })}` : '' }));
       else if (r.audioUrl) {
         await new Audio(`${r.audioUrl}?token=${encodeURIComponent(getToken() ?? '')}`).play();
-        toast.success('Playing a test line');
+        toast.success(tr('admin.aiDjSettings.playingATestLine'));
       }
     } catch (e) {
       toast.error(e);
@@ -197,28 +198,26 @@ export function AiDjSettingsPanel({ value, onChange }: { value: AiDjSettings; on
   return (
     <div className="form-grid">
       <p className="muted">
-        The AI DJ turns requests like “chilled 90s house for a Sunday morning” into a mix, runs Your DJ sets and the optional Radio Host, and talks between songs.
-        It works for free out of the box with built-in understanding, template lines and each device's voice.
+        {tr('admin.aiDjSettings.theAiDjTurns')}
       </p>
-      <Switch checked={v.enabled} onChange={(x) => onChange({ ...v, enabled: x })} label="Enable the AI DJ" hint="Shows “Ask the DJ”, Your DJ, the Radio Host and the DJ voice in every app." />
+      <Switch checked={v.enabled} onChange={(x) => onChange({ ...v, enabled: x })} label={tr('admin.aiDjSettings.enableTheAiDj')} hint={tr('admin.aiDjSettings.showsAskTheDj')} />
       <div className="form-row">
-        <Field label="Host name"><input className="input" value={v.hostName} maxLength={40} onChange={(e) => onChange({ ...v, hostName: e.target.value || 'Max' })} /></Field>
-        <Field label="How often the host talks (advanced DJ page)">
+        <Field label={tr('admin.aiDjSettings.hostName')}><input className="input" value={v.hostName} maxLength={40} onChange={(e) => onChange({ ...v, hostName: e.target.value || 'Max' })} /></Field>
+        <Field label={tr('admin.aiDjSettings.howOftenTheHost')}>
           <select className="input" value={v.chattiness} onChange={(e) => onChange({ ...v, chattiness: e.target.value as AiDjSettings['chattiness'] })}>
-            <option value="rare">Now and then (every 4th song)</option>
-            <option value="normal">Regularly (every 2nd song)</option>
-            <option value="chatty">Between every song</option>
+            <option value="rare">{tr('admin.aiDjSettings.nowAndThenEvery')}</option>
+            <option value="normal">{tr('admin.aiDjSettings.regularlyEvery2ndSong')}</option>
+            <option value="chatty">{tr('admin.aiDjSettings.betweenEverySong')}</option>
           </select>
         </Field>
       </div>
-      <h3 className="section-title">Language models and voices</h3>
+      <h3 className="section-title">{tr('admin.aiDjSettings.languageModelsAndVoices')}</h3>
       <p className="field-hint">
-        Both are ordered fallback chains shared by every AI feature, set up in <Link to="/admin/ai">Admin → AI</Link>. If one fails or runs out of quota the next one is used quietly;
-        listeners never see an error.
+        {tr('admin.aiDjSettings.bothAreOrderedFallback')} <Link to="/admin/ai">{tr('admin.aiDjSettings.adminAi')}</Link>. {tr('admin.aiDjSettings.fallbackQuiet')}
       </p>
       <div className="row-gap">
-        <button className="btn" onClick={() => void test('llm')} disabled={!!testing}>{testing === 'llm' ? <Spinner size={16} /> : <Icon name="zap" size={16} />} Test the model chain</button>
-        <button className="btn" onClick={() => void test('tts')} disabled={!!testing}>{testing === 'tts' ? <Spinner size={16} /> : <Icon name="volume" size={16} />} Test the voice chain</button>
+        <button className="btn" onClick={() => void test('llm')} disabled={!!testing}>{testing === 'llm' ? <Spinner size={16} /> : <Icon name="zap" size={16} />} {tr('admin.aiDjSettings.testTheModelChain')}</button>
+        <button className="btn" onClick={() => void test('tts')} disabled={!!testing}>{testing === 'tts' ? <Spinner size={16} /> : <Icon name="volume" size={16} />} {tr('admin.aiDjSettings.testTheVoiceChain')}</button>
       </div>
     </div>
   );

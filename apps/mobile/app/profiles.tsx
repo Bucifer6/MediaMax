@@ -18,12 +18,13 @@ import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
+import { t as tr } from '@/i18n';
 
 /** "Add profile": a tile like the others with a plus. */
 function AddTile({ size, onPress }: { size: number; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Focusable onPress={onPress} ring={false} focusScale={t.isTV ? 1.12 : 1} style={{ alignItems: 'center', gap: t.space.sm, width: size + 24 }} accessibilityLabel="Add profile">
+    <Focusable onPress={onPress} ring={false} focusScale={t.isTV ? 1.12 : 1} style={{ alignItems: 'center', gap: t.space.sm, width: size + 24 }} accessibilityLabel={tr('settings.profiles.addProfile')}>
       {({ focused }) => (
         <>
           <View style={{ borderRadius: size * 0.3, borderWidth: t.s(4), borderColor: focused ? t.colors.primary : 'transparent', padding: 2 }}>
@@ -31,7 +32,7 @@ function AddTile({ size, onPress }: { size: number; onPress: () => void }) {
               <Icon name="add" size={size * 0.4} color={t.colors.textMuted} />
             </View>
           </View>
-          <T weight={focused ? '800' : '600'} tone={focused ? 'default' : 'muted'} center>Add profile</T>
+          <T weight={focused ? '800' : '600'} tone={focused ? 'default' : 'muted'} center>{tr('settings.profiles.addProfile')}</T>
         </>
       )}
     </Focusable>
@@ -42,7 +43,7 @@ function ProfileTile({ p, size, focusFirst, busy, editing, onPress }: { p: Accou
   const t = useTheme();
   return (
     <Focusable onPress={onPress} hasTVPreferredFocus={focusFirst} ring={false} focusScale={t.isTV ? 1.12 : 1} style={{ alignItems: 'center', gap: t.space.sm, width: size + 24 }}
-      accessibilityLabel={`${p.displayName}${p.isKids ? ', kids' : ''}${p.hasPin ? ', PIN protected' : ''}`}>
+      accessibilityLabel={`${p.displayName}${p.isKids ? tr('app.profiles.kids') : ''}${p.hasPin ? tr('web.profilePicker.pinProtected2') : ''}`}>
       {({ focused }) => (
         <>
           <View style={{ borderRadius: size * 0.3, borderWidth: t.s(4), borderColor: focused ? t.colors.primary : 'transparent', padding: 2 }}>
@@ -70,7 +71,7 @@ function ProfileTile({ p, size, focusFirst, busy, editing, onPress }: { p: Accou
             ) : null}
             {p.isKids ? (
               <View style={{ position: 'absolute', bottom: -6, alignSelf: 'center', backgroundColor: '#ffd166', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 }}>
-                <T variant="caption" color="#1b1b2f" weight="800">KIDS</T>
+                <T variant="caption" color="#1b1b2f" weight="800">{tr('app.profiles.kidsBadge')}</T>
               </View>
             ) : null}
           </View>
@@ -102,7 +103,7 @@ export default function ProfilesScreen() {
     setError(null);
     api.accountProfiles().then(setList).catch((e) => {
       setLoadFailed(true);
-      setError(e instanceof Error ? e.message : 'Could not load profiles');
+      setError(e instanceof Error ? e.message : tr('app.profiles.couldNotLoadProfiles'));
     });
   }, [api]);
   // Reloaded whenever the screen shows again (after adding or editing a profile).
@@ -149,7 +150,7 @@ export default function ProfilesScreen() {
     } catch (e) {
       setPin('');
       if (e instanceof ApiError && e.code === 'pin_required') setPinFor(p);
-      else setError(e instanceof ApiError ? (e.status === 401 ? 'Incorrect PIN' : e.message) : 'Could not switch profile');
+      else setError(e instanceof ApiError ? (e.status === 401 ? tr('web.login.incorrectPin') : e.message) : tr('app.profiles.couldNotSwitchProfile'));
     } finally {
       setBusyId(null);
     }
@@ -162,22 +163,22 @@ export default function ProfilesScreen() {
         <ActivityIndicator color={t.colors.primary} size="large" />
       ) : !list && loadFailed ? (
         <View style={{ alignItems: 'center', gap: t.space.md }}>
-          <T variant="heading" center>Could not load profiles</T>
+          <T variant="heading" center>{tr('app.profiles.couldNotLoadProfiles')}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
-            <Button label="Retry" icon="refresh" onPress={loadProfiles} hasTVPreferredFocus />
-            <Button label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+            <Button label={tr('settings.retry')} icon="refresh" onPress={loadProfiles} hasTVPreferredFocus />
+            <Button label={tr('settings.signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
           </View>
         </View>
       ) : pinFor ? (
         <View style={{ alignItems: 'center', gap: t.space.lg }}>
-          <T variant="heading" center>{pinFor.isOwner && user?.isKids ? `Enter ${pinFor.displayName}'s PIN to leave the kids profile` : `Enter the PIN for ${pinFor.displayName}`}</T>
+          <T variant="heading" center>{pinFor.isOwner && user?.isKids ? tr('app.profiles.enterSPinTo', { displayName: pinFor.displayName }) : tr('app.profiles.enterThePinFor', { displayName: pinFor.displayName })}</T>
           <PinPad value={pin} onChange={setPin} length={pinFor.pinLength ?? 4} onComplete={(v) => void enter(pinFor, v)} error={!!error} />
           {busyId ? <ActivityIndicator color={t.colors.primary} /> : null}
-          <Button label="Back" variant="ghost" icon="arrow-back" onPress={() => { setPinFor(null); setPin(''); setError(null); }} />
+          <Button label={tr('player.back')} variant="ghost" icon="arrow-back" onPress={() => { setPinFor(null); setPin(''); setError(null); }} />
         </View>
       ) : (
         <>
-          <T variant="title" center>{managing ? 'Manage profiles' : "Who's watching?"}</T>
+          <T variant="title" center>{managing ? tr('web.profilePicker.manageProfiles') : tr('web.login.whosWatching')}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.isTV ? t.s(40) : 18, maxWidth: t.isTV ? t.s(1400) : 640 }}>
             {(list ?? []).map((p, i) => (
               <ProfileTile
@@ -194,9 +195,9 @@ export default function ProfilesScreen() {
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
             {managing || (isOwner && (list?.length ?? 0) > 1) ? (
-              <Button label={managing ? 'Done' : 'Manage profiles'} variant="secondary" icon={managing ? 'checkmark' : 'pencil'} onPress={() => setManaging((m) => !m)} />
+              <Button label={managing ? tr('common.done') : tr('web.profilePicker.manageProfiles')} variant="secondary" icon={managing ? 'checkmark' : 'pencil'} onPress={() => setManaging((m) => !m)} />
             ) : null}
-            <Button label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+            <Button label={tr('settings.signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
           </View>
         </>
       )}

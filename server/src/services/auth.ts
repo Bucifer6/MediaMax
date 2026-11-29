@@ -19,6 +19,7 @@ import { imageUrl, registerImage } from './images.js';
 import { defaultPermissions, defaultQuotas, normalizePermissions, normalizeQuotas, storedPermissions, storedQuotas } from './requestPerms.js';
 import { builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
 import { isHexColor } from './playerPrefs.js';
+import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 
@@ -130,6 +131,9 @@ function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPrefere
   for (const [k, original] of [['audioLanguage', true], ['secondaryAudioLanguage', true], ['subtitleLanguage', false], ['secondarySubtitleLanguage', false]] as const) {
     if (k in patch) prefs[k] = languagePref(patch[k], original);
   }
+  if (!['off', 'auto', 'default', 'always', 'forced'].includes(prefs.subtitleMode as string)) prefs.subtitleMode = 'auto';
+  // Interface language: a supported code, or null for "the device's language".
+  if (prefs.uiLanguage !== undefined && !isLocale(prefs.uiLanguage)) prefs.uiLanguage = null;
   // Per-segment auto-skip: merged key by key, only booleans kept.
   if (prefs.autoSkip !== undefined) {
     const merged: AutoSkipPrefs = {};

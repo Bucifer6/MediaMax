@@ -4,6 +4,7 @@ import { isTypingTarget } from '../hooks';
 import { REMOTE_HELP } from '../tv/spatial';
 import { Modal } from './ui';
 import { Icon } from './Icon';
+import { t as tr } from '../i18n';
 
 const OPEN_EVENT = 'mm:shortcuts';
 /** Open the shortcuts dialog from anywhere (e.g. the Help Centre's "Keyboard shortcuts" button). */
@@ -14,62 +15,62 @@ interface Group { title: string; rows: Row[] }
 
 /* Gathered from the key handlers: components/Layout.tsx (/), player/VideoPlayer.tsx, player/LivePlayer.tsx, player/Multiview.tsx. */
 const GLOBAL: Group = {
-  title: 'Everywhere',
-  rows: [
-    [['/'], 'Search and commands'],
-    [['Ctrl', 'K'], 'Search and commands (⌘K on a Mac)'],
-    [['['], 'Collapse or expand the sidebar'],
-    [['?'], 'Show this list'],
-    [['Esc'], 'Close a dialog or menu'],
-  ],
+  get title() { return tr('web.shortcuts.everywhere'); },
+  get rows(): Row[] { return [
+    [['/'], tr('web.shortcuts.k.searchCommands')],
+    [['Ctrl', 'K'], tr('web.shortcuts.k.searchCommandsMac')],
+    [['['], tr('web.shortcuts.k.sidebar')],
+    [['?'], tr('web.shortcuts.k.showList')],
+    [['Esc'], tr('web.shortcuts.k.closeDialog')],
+  ]; },
 };
 
 const VIDEO: Group = {
-  title: 'Video player',
-  rows: [
-    [['Space', 'K'], 'Play / pause'],
-    [['←', 'J'], 'Back 10 seconds (Shift: 30)'],
-    [['→', 'L'], 'Forward 10 seconds (Shift: 30)'],
-    [['↑', '↓'], 'Volume up / down'],
-    [['0', '…', '9'], 'Jump to 0–90 %'],
-    [['F'], 'Fullscreen'],
-    [['M'], 'Mute'],
-    [['P'], 'Picture-in-picture'],
-    [['C'], 'Next subtitle track'],
-    [['A'], 'Next audio track'],
-    [['G', 'H'], 'Subtitles 0.1 s earlier / later'],
-    [['<', '>'], 'Slower / faster'],
-    [['N'], 'Next episode'],
-    [['I'], 'Stats for nerds'],
-    [['Esc'], 'Close a menu, or leave the player'],
-  ],
+  get title() { return tr('web.shortcuts.videoPlayer'); },
+  get rows(): Row[] { return [
+    [['Space', 'K'], tr('web.shortcuts.k.playPause')],
+    [['←', 'J'], tr('web.shortcuts.k.back10')],
+    [['→', 'L'], tr('web.shortcuts.k.fwd10')],
+    [['↑', '↓'], tr('web.shortcuts.k.volume')],
+    [['0', '…', '9'], tr('web.shortcuts.k.jump')],
+    [['F'], tr('web.shortcuts.k.fullscreen')],
+    [['M'], tr('web.shortcuts.k.mute')],
+    [['P'], tr('web.shortcuts.k.pip')],
+    [['C'], tr('web.shortcuts.k.nextSub')],
+    [['A'], tr('web.shortcuts.k.nextAudio')],
+    [['G', 'H'], tr('web.shortcuts.k.subDelay')],
+    [['<', '>'], tr('web.shortcuts.k.speed')],
+    [['N'], tr('web.shortcuts.k.nextEpisode')],
+    [['I'], tr('web.shortcuts.k.stats')],
+    [['Esc'], tr('web.shortcuts.k.closeMenuLeave')],
+  ]; },
 };
 
 const LIVE: Group = {
-  title: 'Live TV player',
-  rows: [
-    [['↑', '↓'], 'Previous / next channel (also Page Up / Page Down)'],
-    [['0', '…', '9'], 'Type a channel number'],
-    [['Enter'], 'Switch to the channel now'],
-    [['Space', 'K'], 'Play / pause'],
-    [['←', '→'], 'Catch-up: back / forward 10 seconds'],
-    [['L', 'I'], 'Channel list'],
-    [['G'], 'TV guide'],
-    [['C'], 'Captions on / off'],
-    [['F'], 'Fullscreen'],
-    [['M'], 'Mute'],
-    [['Esc'], 'Close the list, or leave'],
-  ],
+  get title() { return tr('web.shortcuts.liveTvPlayer'); },
+  get rows(): Row[] { return [
+    [['↑', '↓'], tr('web.shortcuts.k.prevNextChannel')],
+    [['0', '…', '9'], tr('web.shortcuts.k.typeChannel')],
+    [['Enter'], tr('web.shortcuts.k.switchNow')],
+    [['Space', 'K'], tr('web.shortcuts.k.playPause')],
+    [['←', '→'], tr('web.shortcuts.k.catchUp')],
+    [['L', 'I'], tr('web.shortcuts.k.channelList')],
+    [['G'], tr('web.shortcuts.k.tvGuide')],
+    [['C'], tr('web.shortcuts.k.captions')],
+    [['F'], tr('web.shortcuts.k.fullscreen')],
+    [['M'], tr('web.shortcuts.k.mute')],
+    [['Esc'], tr('web.shortcuts.k.closeListLeave')],
+  ]; },
 };
 
 const MULTIVIEW: Group = {
-  title: 'Multiview',
-  rows: [
-    [['1', '…', '4'], 'Give a tile the sound'],
-    [['Tab'], 'Next tile (Shift: previous)'],
-    [['F'], 'Fullscreen'],
-    [['Esc'], 'Leave multiview'],
-  ],
+  get title() { return tr('web.livePlayer.multiview'); },
+  get rows(): Row[] { return [
+    [['1', '…', '4'], tr('web.shortcuts.k.tileSound')],
+    [['Tab'], tr('web.shortcuts.k.nextTile')],
+    [['F'], tr('web.shortcuts.k.fullscreen')],
+    [['Esc'], tr('web.shortcuts.k.leaveMultiview')],
+  ]; },
 };
 
 function groupsFor(path: string): Group[] {
@@ -103,10 +104,10 @@ export function ShortcutsHost() {
   // In a fullscreen player the dialog must live inside the fullscreen element to be visible.
   const container = document.fullscreenElement ?? undefined;
   return (
-    <Modal open onClose={() => setOpen(false)} title={tv ? 'Remote control' : 'Keyboard shortcuts'} size="lg" className="shortcuts-modal" container={container}>
+    <Modal open onClose={() => setOpen(false)} title={tv ? tr('settings.deviceCaps.remoteControl') : tr('web.help.keyboardShortcuts')} size="lg" className="shortcuts-modal" container={container}>
       {tv ? (
         <>
-          <p className="muted">Arrow keys move the highlight, <kbd>OK</kbd> selects, <kbd>Back</kbd> goes back.</p>
+          <p className="muted">{tr('web.shortcuts.arrowKeysMoveThe')} <kbd>OK</kbd> {tr('web.shortcuts.selects')} <kbd>{tr('player.back')}</kbd> {tr('web.shortcuts.goesBack')}</p>
           <dl className="shortcut-list">
             {REMOTE_HELP.map((k) => <Fragment key={k.keys}><dt>{k.keys}</dt><dd>{k.action}</dd></Fragment>)}
           </dl>
@@ -129,7 +130,7 @@ export function ShortcutsHost() {
         </div>
       )}
       <p className="shortcuts-foot muted small">
-        <Link to={tv ? '/help/remote-buttons' : '/help/playing-videos'} onClick={() => setOpen(false)}><Icon name="help" size={14} /> {tv ? 'Remote control buttons' : 'More in the Help Centre'}</Link>
+        <Link to={tv ? '/help/remote-buttons' : '/help/playing-videos'} onClick={() => setOpen(false)}><Icon name="help" size={14} /> {tv ? tr('settings.deviceCaps.remoteControlButtons') : tr('web.shortcuts.moreInTheHelp')}</Link>
       </p>
     </Modal>
   );

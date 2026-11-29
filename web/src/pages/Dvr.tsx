@@ -6,22 +6,22 @@ import { useToast } from '../state/toast';
 import { useAsync, useServerEvent } from '../hooks';
 import { Badge, Button, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, Switch, Tabs, useConfirm } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { formatBytes, formatTime, relativeTime } from '../utils/format';
+import { formatBytes, formatTime, relativeTime, weekdayNames } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
+import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
 type Tab = 'upcoming' | 'completed' | 'rules';
 
-const STATUS_LABEL: Record<string, string> = { scheduled: 'Scheduled', recording: 'Recording', completed: 'Recorded', failed: 'Failed', cancelled: 'Cancelled' };
+const STATUS_LABEL: Record<string, string> = { get scheduled() { return tr('admin.backups.scheduled'); }, get recording() { return tr('web.livePlayer.recording'); }, get completed() { return tr('web.dvr.recorded'); }, get failed() { return tr('admin.serverImport.failed'); }, get cancelled() { return tr('web.dvr.cancelled'); } };
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function ruleChips(r: RecordingRule): string[] {
-  const parts = [r.channelId ? 'One channel' : 'Any channel', r.newOnly ? 'New episodes only' : 'All airings'];
-  if (r.daysOfWeek?.length) parts.push(r.daysOfWeek.map((d) => DAYS[d]).join(', '));
+  const parts = [r.channelId ? tr('web.dvr.oneChannel') : tr('web.dvr.anyChannel'), r.newOnly ? tr('web.dvr.newEpisodesOnly') : tr('web.dvr.allAirings')];
+  if (r.daysOfWeek?.length) parts.push(r.daysOfWeek.map((d) => weekdayNames('short')[d]).join(', '));
   if (r.timeFrom && r.timeTo) parts.push(`${r.timeFrom}–${r.timeTo}`);
-  if (r.skipRepeats) parts.push('Skip repeats');
-  parts.push(r.keepLatest ? `Keep latest ${r.keepLatest}` : 'Keep all', `Priority ${r.priority}`, `Padding −${r.paddingBeforeMin}/+${r.paddingAfterMin} min`);
+  if (r.skipRepeats) parts.push(tr('web.dvr.skipRepeats'));
+  parts.push(r.keepLatest ? tr('web.dvr.keepLatestN', { value: r.keepLatest }) : tr('web.dvr.keepAll'), tr('web.dvr.priorityN', { value: r.priority }), tr('web.dvr.paddingMin', { before: r.paddingBeforeMin, after: r.paddingAfterMin }));
   return parts;
 }
 
@@ -47,37 +47,37 @@ function RecordingRow({ r, onDelete, onPriority }: { r: Recording; onDelete: (r:
         </div>
         <div className="rec-sub">
           <span>{r.channelName}</span>
-          {r.ruleId && <><span aria-hidden="true">·</span><Icon name="layers" size={12} /> <span>Series</span></>}
+          {r.ruleId && <><span aria-hidden="true">·</span><Icon name="layers" size={12} /> <span>{tr('roulette.series')}</span></>}
           {r.sizeBytes ? <><span aria-hidden="true">·</span><span>{formatBytes(r.sizeBytes)}</span></> : null}
-          {r.status === 'scheduled' && r.priority !== 50 && <><span aria-hidden="true">·</span><span>Priority {r.priority}</span></>}
+          {r.status === 'scheduled' && r.priority !== 50 && <><span aria-hidden="true">·</span><span>{tr('web.dvr.priorityPriority', { priority: r.priority })}</span></>}
         </div>
         {conflict && (
           <div className="rec-conflict" role="note">
-            <Icon name="alert" size={14} /> Won't record: every tuner / provider connection is booked by higher-priority recordings.
-            <button className="btn btn-xs" onClick={() => onPriority(r, 100)} disabled={r.priority >= 100}>Make top priority</button>
+            <Icon name="alert" size={14} /> {tr('web.dvr.wontRecordEveryTuner')}
+            <button className="btn btn-xs" onClick={() => onPriority(r, 100)} disabled={r.priority >= 100}>{tr('web.dvr.makeTopPriority')}</button>
           </div>
         )}
         {r.error && <div className="rec-error">{r.error}</div>}
         {!!r.gapSeconds && r.gapSeconds > 0 && (
-          <div className="rec-note"><Icon name="alert" size={12} /> Recording was interrupted for ~{formatGap(r.gapSeconds)} (server restart); the parts were joined.</div>
+          <div className="rec-note"><Icon name="alert" size={12} /> {tr('web.dvr.recordingWasInterruptedFor')}{formatGap(r.gapSeconds)} {tr('web.dvr.serverRestartTheParts')}</div>
         )}
         {!!r.leftoverParts?.length && (
           <div className="rec-note">
-            {r.leftoverParts.length === 1 ? 'A part recorded before the interruption' : `${r.leftoverParts.length} parts recorded before the interruption`} could not be joined and {r.leftoverParts.length === 1 ? 'is' : 'are'} kept separately (deleted with this recording):{' '}
+            {r.leftoverParts.length === 1 ? tr('web.dvr.aPartRecordedBefore') : tr('web.dvr.partsRecordedBeforeThe', { leftoverParts: r.leftoverParts.length })} {tr('web.dvr.couldNotBeJoined')} {r.leftoverParts.length === 1 ? 'is' : 'are'} {tr('web.dvr.keptSeparatelyDeletedWith')}{' '}
             {r.leftoverParts.map((p) => <code key={p.name}>{p.name}{p.sizeBytes ? ` (${formatBytes(p.sizeBytes)})` : ''}</code>)}
           </div>
         )}
         {r.description && <p className="rec-desc">{r.description}</p>}
       </div>
-      <Badge tone={tone} className="rec-status">{conflict ? 'Conflict' : STATUS_LABEL[r.status] ?? r.status}</Badge>
+      <Badge tone={tone} className="rec-status">{conflict ? tr('web.dvr.conflict') : STATUS_LABEL[r.status] ?? r.status}</Badge>
       <div className="rec-actions">
         {r.itemId && (
-          <Link to={`/play/${r.itemId}`} className="btn btn-primary btn-sm"><Icon name="play" size={14} /> Play</Link>
+          <Link to={`/play/${r.itemId}`} className="btn btn-primary btn-sm"><Icon name="play" size={14} /> {tr('common.play')}</Link>
         )}
         {r.status === 'recording' && (
-          <Link to={`/watch/live/${r.channelId}`} className="btn btn-sm"><Icon name="tv" size={14} /> Watch live</Link>
+          <Link to={`/watch/live/${r.channelId}`} className="btn btn-sm"><Icon name="tv" size={14} /> {tr('web.dvr.watchLive')}</Link>
         )}
-        <button className="btn-icon btn-icon-sm" onClick={() => onDelete(r)} aria-label={active ? `Cancel recording ${r.title}` : `Delete recording ${r.title}`} title={active ? 'Cancel' : 'Delete'}>
+        <button className="btn-icon btn-icon-sm" onClick={() => onDelete(r)} aria-label={active ? tr('web.dvr.cancelRecording2', { title: r.title }) : tr('web.dvr.deleteRecording', { title: r.title })} title={active ? tr('player.cancel') : tr('item.delete')}>
           <Icon name={active ? 'x' : 'trash'} size={16} />
         </button>
       </div>
@@ -94,7 +94,7 @@ function byDay(list: Recording[]): [string, Recording[]][] {
     const d = new Date(r.start);
     d.setHours(0, 0, 0, 0);
     const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
-    const key = r.status === 'recording' ? 'Recording now' : diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+    const key = r.status === 'recording' ? tr('web.dvr.recordingNow') : diff === 0 ? tr('web.dvr.today') : diff === 1 ? tr('web.dvr.tomorrow') : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
     if (!out.has(key)) out.set(key, []);
     out.get(key)!.push(r);
   }
@@ -127,7 +127,7 @@ export default function DvrPage() {
 
   const del = async (r: Recording) => {
     const active = r.status === 'scheduled' || r.status === 'recording';
-    if (!(await confirm({ title: active ? 'Cancel this recording?' : 'Delete this recording?', message: r.title, confirmLabel: active ? 'Cancel recording' : 'Delete', danger: true }))) return;
+    if (!(await confirm({ title: active ? tr('web.dvr.cancelThisRecording') : tr('web.dvr.deleteThisRecording'), message: r.title, confirmLabel: active ? tr('web.dvr.cancelRecording') : tr('item.delete'), danger: true }))) return;
     try {
       await api.dvr.removeRecording(r.id);
       recs.setData((l) => (l ?? []).filter((x) => x.id !== r.id));
@@ -171,7 +171,7 @@ export default function DvrPage() {
         rules.setData((l) => [...(l ?? []), r]);
       }
       setEditRule(null);
-      toast.success('Series rule saved');
+      toast.success(tr('web.dvr.seriesRuleSaved'));
       recs.reload();
     } catch (e) {
       toast.error(e);
@@ -187,7 +187,7 @@ export default function DvrPage() {
     }
   };
   const deleteRule = async (r: RecordingRule) => {
-    if (!(await confirm({ title: `Delete series rule "${r.titleMatch}"?`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirm({ title: tr('web.dvr.deleteSeriesRuleTitlematch', { titleMatch: r.titleMatch }), get confirmLabel() { return tr('item.delete'); }, danger: true }))) return;
     try {
       await api.dvr.removeRule(r.id);
       rules.setData((l) => (l ?? []).filter((x) => x.id !== r.id));
@@ -203,26 +203,26 @@ export default function DvrPage() {
   return (
     <div className="page dvr-page">
       <PageHeader
-        title={<>Recordings <HelpLink slug="recordings" label="Recordings" /></>}
+        title={<>{tr('nav.recordings')} <HelpLink slug="recordings" label={tr('nav.recordings')} /></>}
         actions={(
           <>
-            <Link to="/livetv/guide" className="btn"><Icon name="guide" size={16} /> Schedule from guide</Link>
-            <Button variant="ghost" icon="plus" onClick={newRule}>Series rule</Button>
+            <Link to="/livetv/guide" className="btn"><Icon name="guide" size={16} /> {tr('web.dvr.scheduleFromGuide')}</Link>
+            <Button variant="ghost" icon="plus" onClick={newRule}>{tr('web.dvr.seriesRule')}</Button>
           </>
         )}
       />
       {recs.data && (recordingNow > 0 || conflicts.length > 0) && (
-        <div className="dvr-summary" aria-label="Status">
-          {recordingNow > 0 && <span className="dvr-stat is-live"><span className="live-dot" aria-hidden="true" /> Recording now <strong>{recordingNow}</strong></span>}
-          {conflicts.length > 0 && <span className="dvr-stat is-warn"><Icon name="alert" size={14} /> Conflicts <strong>{conflicts.length}</strong></span>}
+        <div className="dvr-summary" aria-label={tr('admin.guideAdmin.status')}>
+          {recordingNow > 0 && <span className="dvr-stat is-live"><span className="live-dot" aria-hidden="true" /> {tr('web.dvr.recordingNow')} <strong>{recordingNow}</strong></span>}
+          {conflicts.length > 0 && <span className="dvr-stat is-warn"><Icon name="alert" size={14} /> {tr('web.dvr.conflicts')} <strong>{conflicts.length}</strong></span>}
         </div>
       )}
       {conflicts.length > 0 && tab === 'upcoming' && (
         <div className="dvr-conflicts" role="alert">
           <Icon name="alert" size={20} />
           <div>
-            <strong>{conflicts.length === 1 ? '1 recording won’t happen' : `${conflicts.length} recordings won’t happen`}</strong>
-            <p>Every tuner or provider connection is already booked at {conflicts.length === 1 ? 'that time' : 'those times'}. Make {conflicts.length === 1 ? 'it' : 'one'} top priority below, or cancel something else.</p>
+            <strong>{conflicts.length === 1 ? tr('web.dvr.1RecordingWontHappen') : tr('web.dvr.recordingsWontHappen', { conflicts: conflicts.length })}</strong>
+            <p>{tr('web.dvr.everyTunerOrProvider')} {conflicts.length === 1 ? tr('web.dvr.thatTime') : tr('web.dvr.thoseTimes')}. {tr('web.dvr.makeTopPriorityBelow', { count: conflicts.length })}</p>
           </div>
         </div>
       )}
@@ -230,9 +230,9 @@ export default function DvrPage() {
         value={tab}
         onChange={setTab}
         tabs={[
-          { value: 'upcoming', label: <>Scheduled {upcoming.length > 0 && <span className="tab-count">{upcoming.length}</span>}</> },
-          { value: 'completed', label: <>Recorded {done.length > 0 && <span className="tab-count">{done.length}</span>}</> },
-          { value: 'rules', label: <>Series rules {rules.data?.length ? <span className="tab-count">{rules.data.length}</span> : null}</> },
+          { value: 'upcoming', label: <>{tr('admin.backups.scheduled')} {upcoming.length > 0 && <span className="tab-count">{upcoming.length}</span>}</> },
+          { value: 'completed', label: <>{tr('web.dvr.recorded')} {done.length > 0 && <span className="tab-count">{done.length}</span>}</> },
+          { value: 'rules', label: <>{tr('web.dvr.seriesRules')} {rules.data?.length ? <span className="tab-count">{rules.data.length}</span> : null}</> },
         ]}
       />
       <div className="dvr-body">
@@ -242,7 +242,7 @@ export default function DvrPage() {
           ) : recs.error ? (
             <ErrorState message={recs.error} onRetry={recs.reload} />
           ) : (tab === 'upcoming' ? upcoming : done).length === 0 ? (
-            <EmptyState icon="recordOutline" title={tab === 'upcoming' ? 'Nothing scheduled' : 'No recordings yet'} message="Open the guide, pick a programme and choose Record." action={<Link to="/livetv/guide" className="btn"><Icon name="guide" size={16} /> Open the guide</Link>} />
+            <EmptyState icon="recordOutline" title={tab === 'upcoming' ? tr('web.dvr.nothingScheduled') : tr('web.dvr.noRecordingsYet')} message={tr('web.dvr.openTheGuidePick')} action={<Link to="/livetv/guide" className="btn"><Icon name="guide" size={16} /> {tr('web.dvr.openTheGuide')}</Link>} />
           ) : tab === 'upcoming' ? (
             byDay(upcoming).map(([day, list]) => (
               <section key={day} className="dvr-day" aria-label={day}>
@@ -256,20 +256,20 @@ export default function DvrPage() {
         ) : rules.loading && !rules.data ? (
           <Skeleton h={120} r={14} />
         ) : !rules.data?.length ? (
-          <EmptyState icon="layers" title="No series rules" message="Rules automatically record every airing whose title matches." action={<Button variant="primary" icon="plus" onClick={newRule}>New rule</Button>} />
+          <EmptyState icon="layers" title={tr('web.dvr.noSeriesRules')} message={tr('web.dvr.rulesAutomaticallyRecordEvery')} action={<Button variant="primary" icon="plus" onClick={newRule}>{tr('web.dvr.newRule')}</Button>} />
         ) : (
           <ul className="rec-list">
             {rules.data.map((r) => (
               <li key={r.id} className={`rec-row rule-row ${r.enabled ? '' : 'is-off'}`}>
                 <span className="rule-icon" aria-hidden="true"><Icon name="layers" size={20} /></span>
                 <div className="rec-info">
-                  <div className="rec-title"><span>“{r.titleMatch}”</span>{!r.enabled && <Badge tone="muted">Paused</Badge>}</div>
+                  <div className="rec-title"><span>“{r.titleMatch}”</span>{!r.enabled && <Badge tone="muted">{tr('player.paused')}</Badge>}</div>
                   <div className="rule-chips">{ruleChips(r).map((c) => <Badge key={c} tone="outline">{c}</Badge>)}</div>
                 </div>
-                <input type="checkbox" className="switch" checked={r.enabled} onChange={() => toggleRule(r)} aria-label={`Rule “${r.titleMatch}” enabled`} />
+                <input type="checkbox" className="switch" checked={r.enabled} onChange={() => toggleRule(r)} aria-label={tr('web.dvr.ruleTitlematchEnabled', { titleMatch: r.titleMatch })} />
                 <div className="rec-actions">
-                  <button className="btn-icon btn-icon-sm" onClick={() => setEditRule(r)} aria-label={`Edit rule “${r.titleMatch}”`} title="Edit"><Icon name="edit" size={16} /></button>
-                  <button className="btn-icon btn-icon-sm" onClick={() => deleteRule(r)} aria-label={`Delete rule “${r.titleMatch}”`} title="Delete"><Icon name="trash" size={16} /></button>
+                  <button className="btn-icon btn-icon-sm" onClick={() => setEditRule(r)} aria-label={tr('web.dvr.editRuleTitlematch', { titleMatch: r.titleMatch })} title={tr('common.edit')}><Icon name="edit" size={16} /></button>
+                  <button className="btn-icon btn-icon-sm" onClick={() => deleteRule(r)} aria-label={tr('web.dvr.deleteRuleTitlematch', { titleMatch: r.titleMatch })} title={tr('item.delete')}><Icon name="trash" size={16} /></button>
                 </div>
               </li>
             ))}
@@ -279,20 +279,20 @@ export default function DvrPage() {
       <Modal
         open={!!editRule}
         onClose={() => setEditRule(null)}
-        title={editRule?.id ? 'Edit series rule' : 'New series rule'}
-        footer={<><button className="btn btn-ghost" onClick={() => setEditRule(null)}>Cancel</button><button className="btn btn-primary" onClick={saveRule} disabled={!editRule?.titleMatch?.trim()}>Save</button></>}
+        title={editRule?.id ? tr('web.dvr.editSeriesRule') : tr('web.dvr.newSeriesRule')}
+        footer={<><button className="btn btn-ghost" onClick={() => setEditRule(null)}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={saveRule} disabled={!editRule?.titleMatch?.trim()}>{tr('settings.audio.save')}</button></>}
       >
         {editRule && (
           <div className="form-grid">
-            <Field label="Title contains"><input className="input" value={editRule.titleMatch ?? ''} onChange={(e) => setEditRule({ ...editRule, titleMatch: e.target.value })} autoFocus /></Field>
+            <Field label={tr('web.dvr.titleContains')}><input className="input" value={editRule.titleMatch ?? ''} onChange={(e) => setEditRule({ ...editRule, titleMatch: e.target.value })} autoFocus /></Field>
             <div className="form-row form-row-3">
-              <Field label="Start early (min)"><input className="input" type="number" min={0} value={editRule.paddingBeforeMin ?? 0} onChange={(e) => setEditRule({ ...editRule, paddingBeforeMin: Number(e.target.value) })} /></Field>
-              <Field label="End late (min)"><input className="input" type="number" min={0} value={editRule.paddingAfterMin ?? 0} onChange={(e) => setEditRule({ ...editRule, paddingAfterMin: Number(e.target.value) })} /></Field>
-              <Field label="Keep latest" hint="Blank = keep all"><input className="input" type="number" min={1} value={editRule.keepLatest ?? ''} onChange={(e) => setEditRule({ ...editRule, keepLatest: e.target.value ? Number(e.target.value) : null })} /></Field>
+              <Field label={tr('web.dvr.startEarlyMin')}><input className="input" type="number" min={0} value={editRule.paddingBeforeMin ?? 0} onChange={(e) => setEditRule({ ...editRule, paddingBeforeMin: Number(e.target.value) })} /></Field>
+              <Field label={tr('web.dvr.endLateMin')}><input className="input" type="number" min={0} value={editRule.paddingAfterMin ?? 0} onChange={(e) => setEditRule({ ...editRule, paddingAfterMin: Number(e.target.value) })} /></Field>
+              <Field label={tr('web.dvr.keepLatest')} hint={tr('web.dvr.blankKeepAll')}><input className="input" type="number" min={1} value={editRule.keepLatest ?? ''} onChange={(e) => setEditRule({ ...editRule, keepLatest: e.target.value ? Number(e.target.value) : null })} /></Field>
             </div>
-            <Field label="Days" hint="None selected = every day">
-              <div className="chip-row" style={{ display: "flex", flexWrap: "wrap", gap: 6 }} role="group" aria-label="Days of the week">
-                {DAYS.map((d, i) => {
+            <Field label={tr('web.dvr.days')} hint={tr('web.dvr.noneSelectedEveryDay')}>
+              <div className="chip-row" style={{ display: "flex", flexWrap: "wrap", gap: 6 }} role="group" aria-label={tr('web.dvr.daysOfTheWeek')}>
+                {weekdayNames('short').map((d, i) => {
                   const on = editRule.daysOfWeek?.includes(i) ?? false;
                   return (
                     <button key={d} type="button" className={`chip${on ? ' active' : ''}`} aria-pressed={on}
@@ -304,13 +304,13 @@ export default function DvrPage() {
               </div>
             </Field>
             <div className="form-row form-row-3">
-              <Field label="From" hint="Optional time window"><input className="input" type="time" value={editRule.timeFrom ?? ''} onChange={(e) => setEditRule({ ...editRule, timeFrom: e.target.value || null })} /></Field>
-              <Field label="To"><input className="input" type="time" value={editRule.timeTo ?? ''} onChange={(e) => setEditRule({ ...editRule, timeTo: e.target.value || null })} /></Field>
-              <Field label="Priority" hint="0–99; wins tuner conflicts"><input className="input" type="number" min={0} max={99} value={editRule.priority ?? 50} onChange={(e) => setEditRule({ ...editRule, priority: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.branding.from')} hint={tr('web.dvr.optionalTimeWindow')}><input className="input" type="time" value={editRule.timeFrom ?? ''} onChange={(e) => setEditRule({ ...editRule, timeFrom: e.target.value || null })} /></Field>
+              <Field label={tr('admin.branding.to')}><input className="input" type="time" value={editRule.timeTo ?? ''} onChange={(e) => setEditRule({ ...editRule, timeTo: e.target.value || null })} /></Field>
+              <Field label={tr('admin.guideAdmin.priority')} hint={tr('web.dvr.099WinsTuner')}><input className="input" type="number" min={0} max={99} value={editRule.priority ?? 50} onChange={(e) => setEditRule({ ...editRule, priority: Number(e.target.value) })} /></Field>
             </div>
-            <Switch checked={editRule.newOnly ?? true} onChange={(v) => setEditRule({ ...editRule, newOnly: v })} label="New episodes only" />
-            <Switch checked={editRule.skipRepeats ?? true} onChange={(v) => setEditRule({ ...editRule, skipRepeats: v })} label="Skip episodes already recorded" />
-            <Switch checked={editRule.enabled ?? true} onChange={(v) => setEditRule({ ...editRule, enabled: v })} label="Enabled" />
+            <Switch checked={editRule.newOnly ?? true} onChange={(v) => setEditRule({ ...editRule, newOnly: v })} label={tr('web.dvr.newEpisodesOnly')} />
+            <Switch checked={editRule.skipRepeats ?? true} onChange={(v) => setEditRule({ ...editRule, skipRepeats: v })} label={tr('web.dvr.skipEpisodesAlreadyRecorded')} />
+            <Switch checked={editRule.enabled ?? true} onChange={(v) => setEditRule({ ...editRule, enabled: v })} label={tr('admin.branding.enabled')} />
           </div>
         )}
       </Modal>

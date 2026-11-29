@@ -11,6 +11,7 @@ import { getBranding, updateBranding } from '../services/branding.js';
 import { createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
 import { listSessions, transcodeCount } from '../services/playback.js';
 import { listTasks, runTask } from '../services/tasks.js';
+import { reqT } from '../services/translate.js';
 import { listActivity, logActivity } from '../services/activity.js';
 import { sendWebhook } from '../services/webhooks.js';
 import { syncDlna } from '../services/dlna.js';
@@ -214,7 +215,7 @@ export default async function systemRoutes(app: FastifyInstance) {
 
   app.get('/tasks', async (req) => {
     requireAdmin(req);
-    return listTasks();
+    return listTasks(reqT(req));
   });
   app.post<{ Params: { id: string } }>('/tasks/:id/run', async (req) => {
     requireAdmin(req);

@@ -17,27 +17,28 @@ import { Icon } from '../components/Icon';
 import { AdminHeader } from './AdminRoutes';
 import { NotificationAgentsPanel } from './NotificationAgents';
 import { QuotaEditor, DEFAULT_QUOTAS } from './RequestPermissionsEditor';
+import { t as tr } from '../i18n';
 
 const TABS = ['general', 'transcoding', 'cinema', 'segments', 'ratings', 'aidj', 'karaoke', 'dvr', 'requests', 'notifications', 'arr', 'sso', 'trickplay', 'subtitles', 'trakt', 'lastfm', 'dlna', 'webhooks', 'metadata'] as const;
 type Tab = (typeof TABS)[number];
 const asTab = (t: string | null): Tab => (TABS as readonly string[]).includes(t ?? '') ? (t as Tab) : 'general';
 const HW: { value: HwAccel; label: string }[] = [
-  { value: 'none', label: 'None (CPU)' },
-  { value: 'vaapi', label: 'VA-API (Intel/AMD, Linux)' },
-  { value: 'qsv', label: 'Intel Quick Sync (Linux/Windows)' },
-  { value: 'nvenc', label: 'NVIDIA NVENC (Linux/Windows)' },
-  { value: 'amf', label: 'AMD AMF (Windows)' },
-  { value: 'videotoolbox', label: 'Apple VideoToolbox' },
-  { value: 'v4l2m2m', label: 'V4L2 M2M (Raspberry Pi / ARM)' },
-  { value: 'rkmpp', label: 'Rockchip MPP (RK3588, ffmpeg-rockchip)' },
+  { value: 'none', get label() { return tr('admin.serverSettings.noneCpu'); } },
+  { value: 'vaapi', get label() { return tr('admin.serverSettings.vaApiIntelAmd'); } },
+  { value: 'qsv', get label() { return tr('admin.serverSettings.intelQuickSyncLinux'); } },
+  { value: 'nvenc', get label() { return tr('admin.serverSettings.nvidiaNvencLinuxWindows'); } },
+  { value: 'amf', get label() { return tr('admin.serverSettings.amdAmfWindows'); } },
+  { value: 'videotoolbox', get label() { return tr('admin.serverSettings.appleVideotoolbox'); } },
+  { value: 'v4l2m2m', get label() { return tr('admin.serverSettings.v4l2M2mRaspberryPi'); } },
+  { value: 'rkmpp', get label() { return tr('admin.serverSettings.rockchipMppRk3588Ffmpeg'); } },
 ];
 /** Select value for the preferred codec order (H.264 always last). */
 const codecOrderValue = (c: TranscodeVideoCodec[] | undefined) => [...(c ?? ['hevc', 'h264']).filter((x) => x !== 'h264'), 'h264'].join(',');
 const CODEC_ORDERS: { value: string; label: string }[] = [
-  { value: 'hevc,h264', label: 'HEVC, then H.264' },
-  { value: 'av1,hevc,h264', label: 'AV1, then HEVC, then H.264' },
-  { value: 'hevc,av1,h264', label: 'HEVC, then AV1, then H.264' },
-  { value: 'h264', label: 'H.264 only' },
+  { value: 'hevc,h264', get label() { return tr('admin.serverSettings.hevcThenH264'); } },
+  { value: 'av1,hevc,h264', get label() { return tr('admin.serverSettings.av1ThenHevcThen'); } },
+  { value: 'hevc,av1,h264', get label() { return tr('admin.serverSettings.hevcThenAv1Then'); } },
+  { value: 'h264', get label() { return tr('admin.serverSettings.h264Only'); } },
 ];
 const EVENTS: WebhookEvent[] = ['playback.start', 'playback.pause', 'playback.resume', 'playback.stop', 'playback.scrobble', 'library.new', 'user.login', 'recording.completed', 'recording.failed', 'request.created', 'request.approved', 'request.declined', 'request.available', 'request.failed', 'issue.created', 'issue.resolved'];
 const TRICKPLAY_DEFAULTS: ServerSettings['trickplay'] = { enabled: false, intervalSeconds: 10, width: 320 };
@@ -88,8 +89,8 @@ export function ServerSettingsAdmin() {
   };
   useEffect(load, []);
 
-  if (error) return <div><AdminHeader title="Server settings" /><ErrorState message={error} onRetry={load} /></div>;
-  if (!s) return <div><AdminHeader title="Server settings" /><Skeleton h={400} /></div>;
+  if (error) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><ErrorState message={error} onRetry={load} /></div>;
+  if (!s) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
 
   const set = (p: Partial<ServerSettings>) => { setS({ ...s, ...p }); setDirty(true); };
   const setT = (p: Partial<ServerSettings['transcoding']>) => set({ transcoding: { ...s.transcoding, ...p } });
@@ -118,7 +119,7 @@ export function ServerSettingsAdmin() {
     try {
       setS(await api.admin.saveSettings(s));
       setDirty(false);
-      if (!quiet) toast.success('Settings saved');
+      if (!quiet) toast.success(tr('admin.serverSettings.settingsSaved'));
       void refreshSystem();
       return true;
     } catch (e) {
@@ -133,7 +134,7 @@ export function ServerSettingsAdmin() {
     try {
       if (dirty && !(await save(true))) return;
       await api.admin.runTask('trickplay');
-      toast.success('Generating scrub previews — follow progress in Scheduled tasks');
+      toast.success(tr('admin.serverSettings.generatingScrubPreviewsFollow'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -144,8 +145,8 @@ export function ServerSettingsAdmin() {
     setTesting(w.id);
     try {
       const r = await api.admin.testWebhook(w.url);
-      if (r.ok) toast.success(`Webhook responded${r.status ? ` (${r.status})` : ''}`);
-      else toast.show(`Webhook test failed: ${r.error ?? r.message ?? (r.status ? `HTTP ${r.status}` : 'no response')}`, 'error');
+      if (r.ok) toast.success(tr('admin.serverSettings.webhookResponded', { value: r.status ? ` (${r.status})` : '' }));
+      else toast.show(tr('admin.serverSettings.webhookTestFailed', { value: r.error ?? r.message ?? (r.status ? `HTTP ${r.status}` : tr('admin.serverSettings.noResponse')) }), 'error');
     } catch (e) {
       toast.error(e);
     } finally {
@@ -155,117 +156,117 @@ export function ServerSettingsAdmin() {
 
   return (
     <div>
-      <AdminHeader help={SETTINGS_HELP[tab] ?? 'admin-setup'} title="Server settings" actions={<button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : 'Save changes'}</button>} />
+      <AdminHeader help={SETTINGS_HELP[tab] ?? 'admin-setup'} title={tr('admin.serverSettings.serverSettings')} actions={<button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : tr('admin.remoteAccess.saveChanges')}</button>} />
       <Tabs<Tab> variant="pills" className="server-tabs" value={tab} onChange={setTab} tabs={[
-        { value: 'general', label: 'General' },
-        { value: 'metadata', label: 'Metadata' },
-        { value: 'transcoding', label: 'Transcoding' },
-        { value: 'cinema', label: 'Cinema mode' },
-        { value: 'segments', label: 'Skip segments' },
-        { value: 'ratings', label: 'Ratings & posters' },
-        { value: 'aidj', label: 'AI DJ' },
-        { value: 'karaoke', label: 'Karaoke & lyrics' },
-        { value: 'dvr', label: 'DVR' },
-        { value: 'requests', label: 'Requests' },
-        { value: 'notifications', label: 'Notifications' },
-        { value: 'arr', label: 'Media automation (*arr)' },
-        { value: 'sso', label: 'SSO' },
-        { value: 'trickplay', label: 'Trickplay' },
-        { value: 'subtitles', label: 'Subtitles' },
+        { value: 'general', get label() { return tr('admin.serverSettings.general'); } },
+        { value: 'metadata', get label() { return tr('admin.serverSettings.metadata'); } },
+        { value: 'transcoding', get label() { return tr('player.method.transcode'); } },
+        { value: 'cinema', get label() { return tr('admin.serverSettings.cinemaMode'); } },
+        { value: 'segments', get label() { return tr('admin.serverSettings.skipSegments'); } },
+        { value: 'ratings', get label() { return tr('admin.serverSettings.ratingsPosters'); } },
+        { value: 'aidj', get label() { return tr('admin.serverSettings.aiDj'); } },
+        { value: 'karaoke', get label() { return tr('admin.serverSettings.karaokeLyrics'); } },
+        { value: 'dvr', get label() { return tr('admin.branding.dvr'); } },
+        { value: 'requests', get label() { return tr('admin.branding.requests'); } },
+        { value: 'notifications', get label() { return tr('admin.serverSettings.notifications'); } },
+        { value: 'arr', get label() { return tr('admin.serverSettings.mediaAutomationArr'); } },
+        { value: 'sso', get label() { return tr('admin.serverSettings.sso'); } },
+        { value: 'trickplay', get label() { return tr('admin.serverSettings.trickplay'); } },
+        { value: 'subtitles', get label() { return tr('settings.subtitles'); } },
         { value: 'trakt', label: 'Trakt' },
         { value: 'lastfm', label: 'Last.fm' },
-        { value: 'dlna', label: 'DLNA' },
-        { value: 'webhooks', label: 'Webhooks' },
+        { value: 'dlna', get label() { return tr('admin.serverSettings.dlna'); } },
+        { value: 'webhooks', get label() { return tr('admin.serverSettings.webhooks'); } },
       ]} />
       <div className="settings-card">
         {tab === 'general' && (
           <div className="form-grid">
             <div className="form-row">
-              <Field label="Server name"><input className="input" value={s.serverName} onChange={(e) => set({ serverName: e.target.value })} /></Field>
-              <Field label="Public URL" hint="Used for links, remote apps and webhooks."><input className="input" value={s.publicUrl ?? ''} onChange={(e) => set({ publicUrl: e.target.value || null })} placeholder="https://media.example.com" /></Field>
+              <Field label={tr('admin.branding.serverName')}><input className="input" value={s.serverName} onChange={(e) => set({ serverName: e.target.value })} /></Field>
+              <Field label={tr('admin.serverSettings.publicUrl')} hint={tr('admin.serverSettings.usedForLinksRemote')}><input className="input" value={s.publicUrl ?? ''} onChange={(e) => set({ publicUrl: e.target.value || null })} placeholder="https://media.example.com" /></Field>
             </div>
             <div className="form-row">
-              <Field label="TMDB API key" hint="Enables posters, backdrops, cast and descriptions."><input className="input mono" value={s.tmdbApiKey ?? ''} onChange={(e) => set({ tmdbApiKey: e.target.value || null })} autoComplete="off" /></Field>
-              <Field label="Metadata language"><input className="input" value={s.metadataLanguage} onChange={(e) => set({ metadataLanguage: e.target.value })} placeholder="en-US" /></Field>
+              <Field label={tr('admin.serverSettings.tmdbApiKey')} hint={tr('admin.serverSettings.enablesPostersBackdropsCast')}><input className="input mono" value={s.tmdbApiKey ?? ''} onChange={(e) => set({ tmdbApiKey: e.target.value || null })} autoComplete="off" /></Field>
+              <Field label={tr('admin.serverSettings.metadataLanguage')}><input className="input" value={s.metadataLanguage} onChange={(e) => set({ metadataLanguage: e.target.value })} placeholder="en-US" /></Field>
             </div>
             <div className="form-row form-row-3">
-              <Field label="Library scan interval (min)"><input className="input" type="number" min={0} value={s.scanIntervalMinutes} onChange={(e) => set({ scanIntervalMinutes: Number(e.target.value) })} /></Field>
-              <Field label="EPG refresh (hours)"><input className="input" type="number" min={1} value={s.epgRefreshHours} onChange={(e) => set({ epgRefreshHours: Number(e.target.value) })} /></Field>
-              <Field label="Session timeout (days)"><input className="input" type="number" min={1} value={s.sessionTimeoutDays} onChange={(e) => set({ sessionTimeoutDays: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.libraryScanIntervalMin')}><input className="input" type="number" min={0} value={s.scanIntervalMinutes} onChange={(e) => set({ scanIntervalMinutes: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.epgRefreshHours')}><input className="input" type="number" min={1} value={s.epgRefreshHours} onChange={(e) => set({ epgRefreshHours: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.sessionTimeoutDays')}><input className="input" type="number" min={1} value={s.sessionTimeoutDays} onChange={(e) => set({ sessionTimeoutDays: Number(e.target.value) })} /></Field>
             </div>
-            <Field label="Live TV sources with the same channels" hint="E.g. two HDHomeRuns on one aerial. Fallback lists each channel once and tunes the next source when the first one's tuners are all busy. Separate lists every source's channels.">
+            <Field label={tr('admin.serverSettings.liveTvSourcesWith')} hint={tr('admin.serverSettings.eGTwoHdhomeruns')}>
               <select className="select" value={s.liveTvSourceMode ?? 'failover'} onChange={(e) => set({ liveTvSourceMode: e.target.value as 'failover' | 'separate' })}>
-                <option value="failover">Fallback: one channel list, backup tuners</option>
-                <option value="separate">Separate: list each source's channels</option>
+                <option value="failover">{tr('admin.serverSettings.fallbackOneChannelList')}</option>
+                <option value="separate">{tr('admin.serverSettings.separateListEachSources')}</option>
               </select>
             </Field>
-            <Switch checked={s.signInScreen?.showUsers ?? true} onChange={(v) => set({ signInScreen: { showUsers: v, homeNetworkOnly: s.signInScreen?.homeNetworkOnly ?? true } })} label="List users on the sign-in screen" hint="Only users with “Show on sign-in screen” (Users → Edit) are ever listed; everyone else signs in with their username." />
-            <Switch checked={s.signInScreen?.homeNetworkOnly ?? true} disabled={!(s.signInScreen?.showUsers ?? true)} onChange={(v) => set({ signInScreen: { showUsers: s.signInScreen?.showUsers ?? true, homeNetworkOnly: v } })} label="Only on the home network" hint="Devices outside your local network never see user names before signing in." />
-            <Switch checked={s.allowPasswordlessProfiles} onChange={(v) => set({ allowPasswordlessProfiles: v })} label="Allow passwordless profiles" hint="Profiles without a password can be entered from the profile picker (optionally with a PIN)." />
-            <Switch checked={!!s.blockUnratedForRestricted} onChange={(v) => set({ blockUnratedForRestricted: v })} label="Hide unrated titles from users with a rating limit" hint="Parental controls: titles with no content rating are hidden from anyone who has a maximum content rating set." />
+            <Switch checked={s.signInScreen?.showUsers ?? true} onChange={(v) => set({ signInScreen: { showUsers: v, homeNetworkOnly: s.signInScreen?.homeNetworkOnly ?? true } })} label={tr('admin.serverSettings.listUsersOnThe')} hint={tr('admin.serverSettings.onlyUsersWithShow')} />
+            <Switch checked={s.signInScreen?.homeNetworkOnly ?? true} disabled={!(s.signInScreen?.showUsers ?? true)} onChange={(v) => set({ signInScreen: { showUsers: s.signInScreen?.showUsers ?? true, homeNetworkOnly: v } })} label={tr('admin.serverSettings.onlyOnTheHome')} hint={tr('admin.serverSettings.devicesOutsideYourLocal')} />
+            <Switch checked={s.allowPasswordlessProfiles} onChange={(v) => set({ allowPasswordlessProfiles: v })} label={tr('admin.serverSettings.allowPasswordlessProfiles')} hint={tr('admin.serverSettings.profilesWithoutAPassword')} />
+            <Switch checked={!!s.blockUnratedForRestricted} onChange={(v) => set({ blockUnratedForRestricted: v })} label={tr('admin.serverSettings.hideUnratedTitlesFrom')} hint={tr('admin.serverSettings.parentalControlsTitlesWith')} />
           </div>
         )}
         {tab === 'transcoding' && (
           <div className="form-grid">
-            <Switch checked={s.transcoding.enabled} onChange={(v) => setT({ enabled: v })} label="Enable transcoding" hint="When off, clients must direct play or remux." />
+            <Switch checked={s.transcoding.enabled} onChange={(v) => setT({ enabled: v })} label={tr('admin.serverSettings.enableTranscoding')} hint={tr('admin.serverSettings.whenOffClientsMust')} />
             <div className="form-row">
-              <Field label="Hardware acceleration">
+              <Field label={tr('admin.serverSettings.hardwareAcceleration')}>
                 <select className="select" value={s.transcoding.hwAccel} onChange={(e) => setT({ hwAccel: e.target.value as HwAccel })}>
                   {HW.map((h) => <option key={h.value} value={h.value}>{h.label}</option>)}
                 </select>
               </Field>
               {(s.transcoding.hwAccel === 'vaapi' || s.transcoding.hwAccel === 'qsv') && (
-                <Field label="Render device (Linux)"><input className="input mono" value={s.transcoding.vaapiDevice} onChange={(e) => setT({ vaapiDevice: e.target.value })} placeholder="/dev/dri/renderD128" /></Field>
+                <Field label={tr('admin.serverSettings.renderDeviceLinux')}><input className="input mono" value={s.transcoding.vaapiDevice} onChange={(e) => setT({ vaapiDevice: e.target.value })} placeholder="/dev/dri/renderD128" /></Field>
               )}
               {(s.transcoding.hwAccel === 'nvenc' || s.transcoding.hwAccel === 'amf' || s.transcoding.hwAccel === 'qsv') && (
-                <Field label="GPU index" hint="NVIDIA, and QSV/AMF on Windows. 0 = first GPU."><input className="input" type="number" min={0} max={15} value={s.transcoding.gpuIndex ?? 0} onChange={(e) => setT({ gpuIndex: Number(e.target.value) })} /></Field>
+                <Field label={tr('admin.serverSettings.gpuIndex')} hint={tr('admin.serverSettings.nvidiaAndQsvAmf')}><input className="input" type="number" min={0} max={15} value={s.transcoding.gpuIndex ?? 0} onChange={(e) => setT({ gpuIndex: Number(e.target.value) })} /></Field>
               )}
               {s.transcoding.hwAccel === 'qsv' && (
-                <Field label="Quick Sync on Windows" hint="D3D11 for most GPUs. DXVA2 for 6th–10th gen Intel graphics, where D3D11 fails. Hardware detection picks this for you.">
+                <Field label={tr('admin.serverSettings.quickSyncOnWindows')} hint={tr('admin.serverSettings.d3d11ForMostGpus')}>
                   <select className="input" value={s.transcoding.qsvApi ?? 'd3d11'} onChange={(e) => setT({ qsvApi: e.target.value as 'd3d11' | 'dxva2' })}>
-                    <option value="d3d11">D3D11 (default)</option>
-                    <option value="dxva2">DXVA2 (older Intel)</option>
+                    <option value="d3d11">{tr('admin.serverSettings.d3d11Default')}</option>
+                    <option value="dxva2">{tr('admin.serverSettings.dxva2OlderIntel')}</option>
                   </select>
                 </Field>
               )}
             </div>
             <HardwareDetect value={s.transcoding} onUse={setT} />
             <div className="form-row">
-              <Field label="Preferred output codecs" hint="HEVC/AV1 are only encoded with a hardware encoder, for clients that can play them (at ~65% of the H.264 bitrate). H.264 is always the fallback.">
+              <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>
                 <select className="select" value={codecOrderValue(s.transcoding.preferredCodecs)} onChange={(e) => setT({ preferredCodecs: e.target.value.split(',') as TranscodeVideoCodec[] })}>
                   {CODEC_ORDERS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </Field>
             </div>
-            <Switch checked={s.transcoding.allowHevcEncoding ?? true} onChange={(v) => setT({ allowHevcEncoding: v })} label="Allow HEVC encoding" hint="Uses fMP4 HLS segments; supported by Safari, Chrome/Edge with HEVC decoding, and the mobile apps." />
-            <Switch checked={s.transcoding.allowAv1Encoding ?? false} onChange={(v) => setT({ allowAv1Encoding: v })} label="Allow AV1 encoding" hint="Needs an AV1 hardware encoder (Intel Arc, NVIDIA RTX 40, AMD RX 7000) and an AV1-capable client." />
+            <Switch checked={s.transcoding.allowHevcEncoding ?? true} onChange={(v) => setT({ allowHevcEncoding: v })} label={tr('admin.serverSettings.allowHevcEncoding')} hint={tr('admin.serverSettings.usesFmp4HlsSegments')} />
+            <Switch checked={s.transcoding.allowAv1Encoding ?? false} onChange={(v) => setT({ allowAv1Encoding: v })} label={tr('admin.serverSettings.allowAv1Encoding')} hint={tr('admin.serverSettings.needsAnAv1Hardware')} />
             <div className="form-row form-row-3">
-              <Field label="Max concurrent transcodes"><input className="input" type="number" min={1} value={s.transcoding.maxConcurrent} onChange={(e) => setT({ maxConcurrent: Number(e.target.value) })} /></Field>
-              <Field label="Default bitrate (kbps)"><input className="input" type="number" min={500} step={500} value={s.transcoding.defaultBitrate} onChange={(e) => setT({ defaultBitrate: Number(e.target.value) })} /></Field>
-              <Field label="Encoder preset">
+              <Field label={tr('admin.serverSettings.maxConcurrentTranscodes')}><input className="input" type="number" min={1} value={s.transcoding.maxConcurrent} onChange={(e) => setT({ maxConcurrent: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.defaultBitrateKbps')}><input className="input" type="number" min={500} step={500} value={s.transcoding.defaultBitrate} onChange={(e) => setT({ defaultBitrate: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.encoderPreset')}>
                 <select className="select" value={s.transcoding.preset} onChange={(e) => setT({ preset: e.target.value as ServerSettings['transcoding']['preset'] })}>
                   {PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </Field>
             </div>
             <div className="form-row">
-              <Field label="Threads" hint="0 = automatic"><input className="input" type="number" min={0} value={s.transcoding.threads} onChange={(e) => setT({ threads: Number(e.target.value) })} /></Field>
-              <Field label="HLS segment length (s)"><input className="input" type="number" min={1} max={10} value={s.transcoding.segmentSeconds} onChange={(e) => setT({ segmentSeconds: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.threads')} hint={tr('admin.serverSettings.0Automatic')}><input className="input" type="number" min={0} value={s.transcoding.threads} onChange={(e) => setT({ threads: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.hlsSegmentLengthS')}><input className="input" type="number" min={1} max={10} value={s.transcoding.segmentSeconds} onChange={(e) => setT({ segmentSeconds: Number(e.target.value) })} /></Field>
             </div>
-            <Switch checked={s.transcoding.toneMapHdr} onChange={(v) => setT({ toneMapHdr: v })} label="Tone-map HDR to SDR" hint="Keeps colours correct on non-HDR screens when transcoding." />
-            <Switch checked={s.transcoding.hardwareToneMapping ?? true} onChange={(v) => setT({ hardwareToneMapping: v })} disabled={!s.transcoding.toneMapHdr} label="Tone-map on the GPU when possible" hint="VA-API, Quick Sync, CUDA or OpenCL tone-mapping; falls back to the CPU automatically." />
-            <h3 className="section-title">Adaptive streaming</h3>
+            <Switch checked={s.transcoding.toneMapHdr} onChange={(v) => setT({ toneMapHdr: v })} label={tr('admin.serverSettings.toneMapHdrTo')} hint={tr('admin.serverSettings.keepsColoursCorrectOn')} />
+            <Switch checked={s.transcoding.hardwareToneMapping ?? true} onChange={(v) => setT({ hardwareToneMapping: v })} disabled={!s.transcoding.toneMapHdr} label={tr('admin.serverSettings.toneMapOnThe')} hint={tr('admin.serverSettings.vaApiQuickSync')} />
+            <h3 className="section-title">{tr('admin.serverSettings.adaptiveStreaming')}</h3>
             <Switch
               checked={st.adaptive}
               onChange={(v) => setSt({ adaptive: v })}
-              label="Offer quality levels (renditions) for transcodes"
-              hint="Players on Auto quality get a 1080p/720p/480p/360p ladder and switch with the connection. Only the level being watched is encoded; with a single hardware encoder session, switches restart the encoder at the new bitrate."
+              label={tr('admin.serverSettings.offerQualityLevelsRenditions')}
+              hint={tr('admin.serverSettings.playersOnAutoQuality')}
             />
             <div className="form-row">
-              <Field label="Remote bitrate limit (kbps)" hint="For clients outside your network. Empty = no limit. Local clients are never limited unless they measure a slower connection.">
-                <input className="input" type="number" min={0} step={500} value={st.remoteMaxBitrate ?? ''} placeholder="No limit" onChange={(e) => setSt({ remoteMaxBitrate: e.target.value ? Number(e.target.value) : null })} />
+              <Field label={tr('admin.serverSettings.remoteBitrateLimitKbps')} hint={tr('admin.serverSettings.forClientsOutsideYour')}>
+                <input className="input" type="number" min={0} step={500} value={st.remoteMaxBitrate ?? ''} placeholder={tr('admin.serverSettings.noLimit')} onChange={(e) => setSt({ remoteMaxBitrate: e.target.value ? Number(e.target.value) : null })} />
               </Field>
-              <Field label="Stop idle quality levels after (s)">
+              <Field label={tr('admin.serverSettings.stopIdleQualityLevels')}>
                 <input className="input" type="number" min={5} max={300} value={st.renditionIdleSeconds} onChange={(e) => setSt({ renditionIdleSeconds: Number(e.target.value) })} />
               </Field>
             </div>
@@ -277,20 +278,20 @@ export function ServerSettingsAdmin() {
         {tab === 'cinema' && (
           <div className="form-grid">
             <p className="muted">
-              Before a movie starts from the beginning, play trailers for other movies in your libraries (from their local <code>Trailers</code> folders or
-              <code>-trailer</code> files), then one short pre-roll clip, like at the cinema. Viewers can skip straight to the movie, and turn it off in their playback settings.
+              {tr('admin.serverSettings.beforeAMovieStarts')} <code>{tr('admin.serverSettings.trailers')}</code> {tr('admin.serverSettings.foldersOr')}
+              <code>{'-trailer'}</code> {tr('admin.serverSettings.filesThenOneShort')}
             </p>
-            <Switch checked={s.cinema.enabled} onChange={(v) => set({ cinema: { ...s.cinema, enabled: v } })} label="Enable cinema mode" />
+            <Switch checked={s.cinema.enabled} onChange={(v) => set({ cinema: { ...s.cinema, enabled: v } })} label={tr('admin.serverSettings.enableCinemaMode')} />
             <div className="form-row">
-              <Field label="Trailers before a movie"><input className="input" type="number" min={0} max={5} value={s.cinema.trailers} onChange={(e) => set({ cinema: { ...s.cinema, trailers: Number(e.target.value) } })} /></Field>
-              <Field label="Pre-roll library" hint="A Videos library of short intro clips; one is picked at random. Hide it from users under Users → library access.">
+              <Field label={tr('admin.serverSettings.trailersBeforeAMovie')}><input className="input" type="number" min={0} max={5} value={s.cinema.trailers} onChange={(e) => set({ cinema: { ...s.cinema, trailers: Number(e.target.value) } })} /></Field>
+              <Field label={tr('admin.serverSettings.preRollLibrary')} hint={tr('admin.serverSettings.aVideosLibraryOf')}>
                 <select className="input" value={s.cinema.prerollLibraryId ?? ''} onChange={(e) => set({ cinema: { ...s.cinema, prerollLibraryId: e.target.value || null } })}>
-                  <option value="">None</option>
+                  <option value="">{tr('settings.subtitles.off')}</option>
                   {(libs.data ?? []).filter((l) => l.type === 'videos' || l.type === 'movies').map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                 </select>
               </Field>
             </div>
-            <Switch checked={s.cinema.unwatchedOnly} onChange={(v) => set({ cinema: { ...s.cinema, unwatchedOnly: v } })} label="Only trailers for movies the viewer hasn't seen" />
+            <Switch checked={s.cinema.unwatchedOnly} onChange={(v) => set({ cinema: { ...s.cinema, unwatchedOnly: v } })} label={tr('admin.serverSettings.onlyTrailersForMovies')} />
           </div>
         )}
         {tab === 'segments' && (() => {
@@ -299,16 +300,14 @@ export function ServerSettingsAdmin() {
           return (
             <div className="form-grid">
               <p className="muted">
-                Crowdsourced intro, recap and credits timestamps fill in what the file's own markers (audio fingerprinting, chapters, .edl) don't have,
-                so a single episode or a movie gets a Skip button straight away. The server looks them up with the title's public IMDb or MyAnimeList id;
-                nothing about your viewers is sent. Answers are cached for a week.
+                {tr('admin.serverSettings.crowdsourcedIntroRecapAnd')}
               </p>
-              <Switch checked={seg.introDb} onChange={(v) => setSeg({ introDb: v })} label="IntroDB" hint="Movies and TV by IMDb id (api.introdb.app)." />
-              <Switch checked={seg.aniSkip} onChange={(v) => setSeg({ aniSkip: v })} label="AniSkip" hint={'Anime openings and endings by MyAnimeList id: add <uniqueid type="mal"> to the show (or season) NFO.'} />
-              <Field label="IntroDB API key" hint={<>Optional. Lets admins send their own timestamps (player → Sync &amp; delay → Mark segment) back to IntroDB. Create one in your <Ext href="https://introdb.app">introdb.app</Ext> account.</>}>
-                <input className="input mono" type="password" value={seg.introDbApiKey ?? ''} onChange={(e) => setSeg({ introDbApiKey: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} placeholder="idb_…" />
+              <Switch checked={seg.introDb} onChange={(v) => setSeg({ introDb: v })} label="IntroDB" hint={tr('admin.serverSettings.moviesAndTvBy')} />
+              <Switch checked={seg.aniSkip} onChange={(v) => setSeg({ aniSkip: v })} label="AniSkip" hint={tr('admin.serverSettings.animeOpeningsAndEndings')} />
+              <Field label={tr('admin.serverSettings.introdbApiKey')} hint={<>{tr('admin.serverSettings.optionalLetsAdminsSend')} <Ext href="https://introdb.app">introdb.app</Ext> {tr('admin.serverSettings.account')}</>}>
+                <input className="input mono" type="password" value={seg.introDbApiKey ?? ''} onChange={(e) => setSeg({ introDbApiKey: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} placeholder={'idb_…'} />
               </Field>
-              <Field label="Parental guide source" hint="Optional URL with {imdb}, answering like imdbapi.dev's /titles/{id}/parentsGuide. Without it the start-of-title card shows the content rating only.">
+              <Field label={tr('admin.serverSettings.parentalGuideSource')} hint={tr('admin.serverSettings.optionalUrlWithAnswering')}>
                 <input className="input mono" value={seg.parentalGuideUrl ?? ''} onChange={(e) => setSeg({ parentalGuideUrl: e.target.value.trim() || null })} placeholder="https://…/titles/{imdb}/parentsGuide" spellCheck={false} />
               </Field>
             </div>
@@ -316,17 +315,17 @@ export function ServerSettingsAdmin() {
         })()}
         {tab === 'dvr' && (
           <div className="form-grid">
-            <Field label="Recordings folder"><input className="input mono" value={s.dvr.recordingsPath} onChange={(e) => setD({ recordingsPath: e.target.value })} /></Field>
+            <Field label={tr('admin.serverSettings.recordingsFolder')}><input className="input mono" value={s.dvr.recordingsPath} onChange={(e) => setD({ recordingsPath: e.target.value })} /></Field>
             <div className="form-row">
-              <Field label="Default start padding (min)"><input className="input" type="number" min={0} value={s.dvr.paddingBeforeMin} onChange={(e) => setD({ paddingBeforeMin: Number(e.target.value) })} /></Field>
-              <Field label="Default end padding (min)"><input className="input" type="number" min={0} value={s.dvr.paddingAfterMin} onChange={(e) => setD({ paddingAfterMin: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.defaultStartPaddingMin')}><input className="input" type="number" min={0} value={s.dvr.paddingBeforeMin} onChange={(e) => setD({ paddingBeforeMin: Number(e.target.value) })} /></Field>
+              <Field label={tr('admin.serverSettings.defaultEndPaddingMin')}><input className="input" type="number" min={0} value={s.dvr.paddingAfterMin} onChange={(e) => setD({ paddingAfterMin: Number(e.target.value) })} /></Field>
             </div>
-            <Switch checked={!!s.dvr.commercialDetection} onChange={(v) => setD({ commercialDetection: v })} label="Detect commercials"
-              hint="Runs comskip on finished recordings and adds “Skip ad break” markers. comskip must be installed on the server. Any video with a .edl file next to it gets markers too." />
+            <Switch checked={!!s.dvr.commercialDetection} onChange={(v) => setD({ commercialDetection: v })} label={tr('admin.serverSettings.detectCommercials')}
+              hint={tr('admin.serverSettings.runsComskipOnFinished')} />
             {s.dvr.commercialDetection && (
               <div className="form-row">
-                <Field label="comskip program" hint="comskip on the server's PATH, or the VIBE_COMSKIP environment variable. Programs can't be chosen here, for security."><input className="input mono" value="comskip" readOnly disabled /></Field>
-                <Field label="comskip.ini (optional)"><input className="input mono" placeholder="Built-in EDL-only settings" value={s.dvr.comskipIni ?? ''} onChange={(e) => setD({ comskipIni: e.target.value || null })} /></Field>
+                <Field label={tr('admin.serverSettings.comskipProgram')} hint={tr('admin.serverSettings.comskipOnTheServers')}><input className="input mono" value="comskip" readOnly disabled /></Field>
+                <Field label={tr('admin.serverSettings.comskipIniOptional')}><input className="input mono" placeholder={tr('admin.serverSettings.builtInEdlOnly')} value={s.dvr.comskipIni ?? ''} onChange={(e) => setD({ comskipIni: e.target.value || null })} /></Field>
               </div>
             )}
           </div>
@@ -334,40 +333,38 @@ export function ServerSettingsAdmin() {
         {tab === 'requests' && (
           <div className="form-grid">
             <p className="muted">
-              People can request movies, shows, music and books from the <strong>Discover</strong> page. Approved requests are sent to Radarr (movies),
-              Sonarr (shows), Lidarr (music) or Readarr (books) and marked available once the title shows up in a library. Movies and shows need a
-              TMDB API key (General tab){s.tmdbApiKey ? '' : ' — none is set yet'}; music and books use Lidarr’s and Readarr’s own search.
+              {tr('admin.serverSettings.peopleCanRequestMovies')} <strong>{tr('nav.discover')}</strong> {tr('admin.serverSettings.pageApprovedRequestsAre')}{s.tmdbApiKey ? '' : ` ${tr('admin.serverSettings.noneIsSetYet')}`}{tr('admin.serverSettings.musicAndBooksUse')}
             </p>
-            <Switch checked={rq.enabled} onChange={(v) => setRq({ enabled: v })} label="Enable requests" hint="The Discover tab also has to be on in Branding → Features." />
+            <Switch checked={rq.enabled} onChange={(v) => setRq({ enabled: v })} label={tr('admin.serverSettings.enableRequests')} hint={tr('admin.serverSettings.theDiscoverTabAlso')} />
             <div className="callout-info" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
               <Icon name="users" size={18} />
               <p style={{ margin: 0 }}>
-                Who can request what — movies, shows, 4K, music, books — and whose requests are approved automatically is set per user in{' '}
-                <Link className="link-strong" to="/admin/users">Users</Link> (with bulk edit and default permissions for new users). Users with “Manage requests” can approve requests without being admins.
-                {rq.autoApproveUserIds.length > 0 && <> {rq.autoApproveUserIds.length} user{rq.autoApproveUserIds.length === 1 ? ' was' : 's were'} auto-approved by the old setting and keep{rq.autoApproveUserIds.length === 1 ? 's' : ''} that until edited.</>}
+                {tr('admin.serverSettings.whoCanRequestWhat')}{' '}
+                <Link className="link-strong" to="/admin/users">{tr('admin.serverSettings.users')}</Link> {tr('admin.serverSettings.withBulkEditAnd')}
+                {rq.autoApproveUserIds.length > 0 && <> {tr('admin.serverSettings.legacyAutoApprove', { count: rq.autoApproveUserIds.length })}</>}
               </p>
             </div>
             <fieldset className="settings-fieldset">
-              <legend className="field-label">Default quota</legend>
-              <small className="field-hint">For users without their own quota (set in Users). Admins are never limited.</small>
+              <legend className="field-label">{tr('admin.serverSettings.defaultQuota')}</legend>
+              <small className="field-hint">{tr('admin.serverSettings.forUsersWithoutTheir')}</small>
               <QuotaEditor value={rq.defaultQuotas ?? (rq.weeklyLimit ? { movie: { limit: rq.weeklyLimit, days: 7 }, show: { limit: rq.weeklyLimit, days: 7 }, music: { limit: rq.weeklyLimit, days: 7 }, book: { limit: rq.weeklyLimit, days: 7 } } : DEFAULT_QUOTAS)} onChange={(q) => setRq({ defaultQuotas: q })} />
             </fieldset>
-            <Switch checked={rq.quotaExemptManagers !== false} onChange={(v) => setRq({ quotaExemptManagers: v })} label="Request managers have no quota" />
-            <Switch checked={!!rq.quotaExemptAutoApprove} onChange={(v) => setRq({ quotaExemptAutoApprove: v })} label="No quota for auto-approved kinds" hint="Users with “Auto” for movies (say) aren't counted against the movie quota." />
+            <Switch checked={rq.quotaExemptManagers !== false} onChange={(v) => setRq({ quotaExemptManagers: v })} label={tr('admin.serverSettings.requestManagersHaveNo')} />
+            <Switch checked={!!rq.quotaExemptAutoApprove} onChange={(v) => setRq({ quotaExemptAutoApprove: v })} label={tr('admin.serverSettings.noQuotaForAuto')} hint={tr('admin.serverSettings.usersWithAutoFor')} />
             <div className="form-row">
-              <Field label="Auto-approve highly rated titles" hint="Approve any movie/show request rated at least this on TMDB (0 = off). Permissions and quotas still apply.">
+              <Field label={tr('admin.serverSettings.autoApproveHighlyRated')} hint={tr('admin.serverSettings.approveAnyMovieShow')}>
                 <input className="input" type="number" min={0} max={10} step={0.1} value={rq.autoApproveMinRating ?? 0} onChange={(e) => setRq({ autoApproveMinRating: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })} />
               </Field>
             </div>
-            <Switch checked={!!rq.hideAvailable} onChange={(v) => setRq({ hideAvailable: v })} label="Hide titles already in the library on Discover by default" />
-            <p className="muted" style={{ margin: 0 }}>Blacklisted titles are managed on the <Link className="link-strong" to="/requests">Requests</Link> page; notifications in the <button type="button" className="link-strong" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit' }} onClick={() => setTab('notifications')}>Notifications</button> tab.</p>
+            <Switch checked={!!rq.hideAvailable} onChange={(v) => setRq({ hideAvailable: v })} label={tr('admin.serverSettings.hideTitlesAlreadyIn')} />
+            <p className="muted" style={{ margin: 0 }}>{tr('admin.serverSettings.blacklistedTitlesAreManaged')} <Link className="link-strong" to="/requests">{tr('admin.branding.requests')}</Link> {tr('admin.serverSettings.pageNotificationsInThe')} <button type="button" className="link-strong" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit' }} onClick={() => setTab('notifications')}>{tr('admin.serverSettings.notifications')}</button> {tr('admin.serverSettings.tab')}</p>
             <div className="arr-card">
               <div className="arr-head">
-                <strong><Icon name="download" size={18} /> Where requests go</strong>
-                <button type="button" className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setTab('arr')}><Icon name="settings" size={14} /> Manage instances</button>
+                <strong><Icon name="download" size={18} /> {tr('admin.serverSettings.whereRequestsGo')}</strong>
+                <button type="button" className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => setTab('arr')}><Icon name="settings" size={14} /> {tr('admin.serverSettings.manageInstances')}</button>
               </div>
               {(s.arr ?? []).filter((a) => a.kind !== 'bazarr').length === 0 ? (
-                <p className="muted" style={{ margin: 0 }}>No Radarr, Sonarr, Lidarr or Readarr yet. Approved requests stay “approved” until one is added in <strong>Media automation (*arr)</strong>.</p>
+                <p className="muted" style={{ margin: 0 }}>{tr('admin.serverSettings.noRadarrSonarrLidarr')} <strong>{tr('admin.serverSettings.mediaAutomationArr')}</strong>.</p>
               ) : (
                 <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
                   {(['radarr', 'sonarr', 'lidarr', 'readarr'] as const).map((k) => {
@@ -376,7 +373,7 @@ export function ServerSettingsAdmin() {
                     const uhd = list.find((a) => a.is4k);
                     return (
                       <li key={k}>
-                        <Icon name={ARR_ICON[k]} size={13} /> {k === 'radarr' ? 'Movies' : k === 'sonarr' ? 'Shows' : k === 'lidarr' ? 'Music' : 'Books'}: {main ? <strong>{main.name}</strong> : `no ${ARR_NAME[k]}`}{uhd && uhd !== main ? <> · 4K: <strong>{uhd.name}</strong></> : null}
+                        <Icon name={ARR_ICON[k]} size={13} /> {k === 'radarr' ? tr('admin.branding.movies') : k === 'sonarr' ? tr('web.requests.shows') : k === 'lidarr' ? tr('settings.music') : tr('admin.serverSettings.books')}: {main ? <strong>{main.name}</strong> : tr('admin.serverSettings.no', { value: ARR_NAME[k] })}{uhd && uhd !== main ? <> · 4K: <strong>{uhd.name}</strong></> : null}
                       </li>
                     );
                   })}
@@ -389,23 +386,23 @@ export function ServerSettingsAdmin() {
         {tab === 'arr' && <ArrSettingsPanel value={s.arr ?? []} onChange={(arr) => set({ arr })} publicUrl={s.publicUrl} />}
         {tab === 'trickplay' && (
           <div className="form-grid">
-            <p className="muted">Trickplay thumbnails show a preview of the picture while you hover or drag the seek bar. They’re built in the background from keyframes and take a little disk space per title.</p>
-            <Switch checked={tp.enabled} onChange={(v) => setTp({ enabled: v })} label="Generate scrub previews" hint="New and existing movies and episodes get thumbnails during the scheduled task." />
+            <p className="muted">{tr('admin.serverSettings.trickplayThumbnailsShowA')}</p>
+            <Switch checked={tp.enabled} onChange={(v) => setTp({ enabled: v })} label={tr('admin.serverSettings.generateScrubPreviews')} hint={tr('admin.serverSettings.newAndExistingMovies')} />
             <div className="form-row">
-              <Field label="Interval (seconds)" hint="Time between thumbnails. Lower = smoother previews, more disk.">
+              <Field label={tr('admin.serverSettings.intervalSeconds')} hint={tr('admin.serverSettings.timeBetweenThumbnailsLower')}>
                 <input className="input" type="number" min={2} max={60} value={tp.intervalSeconds} onChange={(e) => setTp({ intervalSeconds: Number(e.target.value) })} />
               </Field>
-              <Field label="Thumbnail width (px)" hint="120–480. 320 looks good on most screens.">
+              <Field label={tr('admin.serverSettings.thumbnailWidthPx')} hint={tr('admin.serverSettings.120480320Looks')}>
                 <input className="input" type="number" min={120} max={480} step={10} value={tp.width} onChange={(e) => setTp({ width: Number(e.target.value) })} />
               </Field>
             </div>
             <div className="settings-inline-action">
               <div>
-                <strong>Generate now</strong>
-                <p className="muted">Runs the “Generate scrub previews” task right away{dirty ? ' (saves your changes first)' : ''}.</p>
+                <strong>{tr('admin.serverSettings.generateNow')}</strong>
+                <p className="muted">{tr('admin.serverSettings.runsTheGenerateScrub')}{dirty ? ` ${tr('admin.serverSettings.savesYourChangesFirst')}` : ''}.</p>
               </div>
-              <button className="btn" onClick={runTrickplay} disabled={runningTp || saving || !tp.enabled} title={tp.enabled ? undefined : 'Enable scrub previews first'}>
-                {runningTp ? <Spinner size={16} /> : <Icon name="play" size={16} />} Run now
+              <button className="btn" onClick={runTrickplay} disabled={runningTp || saving || !tp.enabled} title={tp.enabled ? undefined : tr('admin.serverSettings.enableScrubPreviewsFirst')}>
+                {runningTp ? <Spinner size={16} /> : <Icon name="play" size={16} />} {tr('admin.serverSettings.runNow')}
               </button>
             </div>
           </div>
@@ -413,21 +410,20 @@ export function ServerSettingsAdmin() {
         {tab === 'subtitles' && (
           <div className="form-grid">
             <p className="muted">
-              Lets everyone search and download subtitles from the player and the item page. OpenSubtitles, Subs.ro and subtitle plugins
-              are searched together; set them up below.
+              {tr('admin.serverSettings.letsEveryoneSearchAnd')}
             </p>
-            <h3 className="section-title">OpenSubtitles</h3>
+            <h3 className="section-title">{tr('admin.serverSettings.opensubtitles')}</h3>
             <p className="muted">
-              Create a free API consumer at <Ext href="https://www.opensubtitles.com/consumers">opensubtitles.com/consumers</Ext> and paste its key below.
+              {tr('admin.serverSettings.createAFreeApi')} <Ext href="https://www.opensubtitles.com/consumers">{'opensubtitles.com/consumers'}</Ext> {tr('admin.serverSettings.andPasteItsKey')}
             </p>
-            <Field label="API key">
+            <Field label={tr('settings.security.apiKey')}>
               <input className="input mono" value={os.apiKey ?? ''} onChange={(e) => setOs({ apiKey: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} />
             </Field>
             <div className="form-row">
-              <Field label="Username" hint="Optional. An account raises the daily download limit.">
+              <Field label={tr('settings.security.username')} hint={tr('admin.serverSettings.optionalAnAccountRaises')}>
                 <input className="input" value={os.username ?? ''} onChange={(e) => setOs({ username: e.target.value || null })} autoComplete="off" />
               </Field>
-              <Field label="Password">
+              <Field label={tr('settings.password')}>
                 <input className="input" type="password" value={os.password ?? ''} onChange={(e) => setOs({ password: e.target.value || null })} autoComplete="new-password" />
               </Field>
             </div>
@@ -437,21 +433,21 @@ export function ServerSettingsAdmin() {
         {tab === 'trakt' && (
           <div className="form-grid">
             <div className="howto">
-              <strong><Icon name="info" size={16} /> How to set up Trakt</strong>
+              <strong><Icon name="info" size={16} /> {tr('admin.serverSettings.howToSetUp')}</strong>
               <ol>
-                <li>Sign in at <Ext href="https://trakt.tv/oauth/applications">trakt.tv/oauth/applications</Ext> and choose <em>New application</em>.</li>
-                <li>Give it a name (e.g. “{s.serverName || 'Vibe'}”) and set the <em>Redirect URI</em> to <code>urn:ietf:wg:oauth:2.0:oob</code>.</li>
-                <li>Save, then copy the <em>Client ID</em> and <em>Client Secret</em> here.</li>
-                <li>Each user connects their own account in <em>Settings → Connected services</em>.</li>
+                <li>{tr('admin.serverSettings.signInAt')} <Ext href="https://trakt.tv/oauth/applications">{'trakt.tv/oauth/applications'}</Ext> {tr('admin.arrSettings.andChoose')} <em>{tr('admin.serverSettings.newApplication')}</em>.</li>
+                <li>{tr('admin.serverSettings.giveItAName')}{s.serverName || 'Vibe'}{tr('admin.serverSettings.andSetThe')} <em>{tr('admin.serverSettings.redirectUri')}</em> {tr('admin.serverSettings.to')} <code>{'urn:ietf:wg:oauth:2.0:oob'}</code>.</li>
+                <li>{tr('admin.serverSettings.saveThenCopyThe')} <em>{tr('admin.serverSettings.clientId')}</em> {tr('admin.network.and')} <em>{tr('admin.serverSettings.clientSecret2')}</em> {tr('admin.serverSettings.here')}</li>
+                <li>{tr('admin.serverSettings.eachUserConnectsTheir')} <em>{tr('admin.serverSettings.settingsConnectedServices')}</em>.</li>
               </ol>
             </div>
             <div className="form-row">
-              <Field label="Client ID"><input className="input mono" value={tk.clientId ?? ''} onChange={(e) => setTk({ clientId: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
-              <Field label="Client secret"><input className="input mono" type="password" value={tk.clientSecret ?? ''} onChange={(e) => setTk({ clientSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientId')}><input className="input mono" value={tk.clientId ?? ''} onChange={(e) => setTk({ clientId: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientSecret')}><input className="input mono" type="password" value={tk.clientSecret ?? ''} onChange={(e) => setTk({ clientSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
             </div>
             <h3>SIMKL</h3>
-            <p className="muted">Create an app at <Ext href="https://simkl.com/settings/developer/">simkl.com/settings/developer</Ext> (redirect URI <code>urn:ietf:wg:oauth:2.0:oob</code>) and paste its Client ID. Users then connect their own SIMKL account in Settings → Connected services.</p>
-            <Field label="SIMKL client ID"><input className="input mono" value={s.simkl?.clientId ?? ''} onChange={(e) => set({ simkl: { clientId: e.target.value.trim() || null } })} autoComplete="off" spellCheck={false} /></Field>
+            <p className="muted">{tr('admin.serverSettings.createAnAppAt')} <Ext href="https://simkl.com/settings/developer/">{'simkl.com/settings/developer'}</Ext> {tr('admin.serverSettings.redirectUri2')} <code>{'urn:ietf:wg:oauth:2.0:oob'}</code>{tr('admin.serverSettings.andPasteItsClient')}</p>
+            <Field label={tr('admin.serverSettings.simklClientId')}><input className="input mono" value={s.simkl?.clientId ?? ''} onChange={(e) => set({ simkl: { clientId: e.target.value.trim() || null } })} autoComplete="off" spellCheck={false} /></Field>
           </div>
         )}
         {tab === 'ratings' && (() => {
@@ -459,19 +455,19 @@ export function ServerSettingsAdmin() {
           const rp = { urlTemplate: null, home: false, search: false, detail: false, ...(s.ratingPosters ?? {}) };
           return (
             <div className="form-grid">
-              <h3>MDBList</h3>
-              <p className="muted">Ratings from IMDb, Rotten Tomatoes (critics and audience), Metacritic, Trakt, Letterboxd and MyAnimeList on movie and show pages, and MDBList lists as Home rows (Branding → Home rows). Free key at <Ext href="https://mdblist.com/preferences/">mdblist.com/preferences</Ext> (1,000 requests a day; the daily task uses at most 900).</p>
-              <Field label="MDBList API key"><input className="input mono" type="password" value={mdb.apiKey ?? ''} onChange={(e) => set({ mdblist: { ...mdb, apiKey: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
-              <Switch checked={mdb.ratings} onChange={(v) => set({ mdblist: { ...mdb, ratings: v } })} label="Add MDBList ratings to movies and shows" hint="The “Fetch MDBList ratings” task runs daily (Admin → Tasks)." />
-              <h3>Rating posters</h3>
-              <p className="muted">Posters with rating badges from a poster service such as RPDB or Top Posters. The server fetches and caches them, so the key in the URL never reaches viewers' devices.</p>
-              <Field label="Poster URL" hint="Use {imdb} or {tmdb} (and {type} = movie / tv), e.g. https://api.ratingposterdb.com/KEY/imdb/poster-default/{imdb}.jpg">
+              <h3>{tr('admin.serverSettings.mdblist')}</h3>
+              <p className="muted">{tr('admin.serverSettings.ratingsFromImdbRotten')} <Ext href="https://mdblist.com/preferences/">{'mdblist.com/preferences'}</Ext> {tr('admin.serverSettings.1000RequestsA')}</p>
+              <Field label={tr('admin.serverSettings.mdblistApiKey')}><input className="input mono" type="password" value={mdb.apiKey ?? ''} onChange={(e) => set({ mdblist: { ...mdb, apiKey: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
+              <Switch checked={mdb.ratings} onChange={(v) => set({ mdblist: { ...mdb, ratings: v } })} label={tr('admin.serverSettings.addMdblistRatingsTo')} hint={tr('admin.serverSettings.theFetchMdblistRatings')} />
+              <h3>{tr('admin.serverSettings.ratingPosters')}</h3>
+              <p className="muted">{tr('admin.serverSettings.postersWithRatingBadges')}</p>
+              <Field label={tr('admin.serverSettings.posterUrl')} hint={tr('admin.serverSettings.useOrAndMovie')}>
                 <input className="input mono" type="password" value={rp.urlTemplate ?? ''} onChange={(e) => set({ ratingPosters: { ...rp, urlTemplate: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} />
               </Field>
               <div className="switch-group">
-                <Switch checked={rp.home} onChange={(v) => set({ ratingPosters: { ...rp, home: v } })} label="Home rows" />
-                <Switch checked={rp.search} onChange={(v) => set({ ratingPosters: { ...rp, search: v } })} label="Search results" />
-                <Switch checked={rp.detail} onChange={(v) => set({ ratingPosters: { ...rp, detail: v } })} label="Detail pages" />
+                <Switch checked={rp.home} onChange={(v) => set({ ratingPosters: { ...rp, home: v } })} label={tr('admin.branding.homeRows')} />
+                <Switch checked={rp.search} onChange={(v) => set({ ratingPosters: { ...rp, search: v } })} label={tr('admin.serverSettings.searchResults')} />
+                <Switch checked={rp.detail} onChange={(v) => set({ ratingPosters: { ...rp, detail: v } })} label={tr('admin.serverSettings.detailPages')} />
               </div>
             </div>
           );
@@ -479,89 +475,89 @@ export function ServerSettingsAdmin() {
         {tab === 'lastfm' && (
           <div className="form-grid">
             <div className="howto">
-              <strong><Icon name="info" size={16} /> How to set up Last.fm</strong>
+              <strong><Icon name="info" size={16} /> {tr('admin.serverSettings.howToSetUp2')}</strong>
               <ol>
-                <li>Create an API account at <Ext href="https://www.last.fm/api/account/create">last.fm/api/account/create</Ext> (the callback URL can be left empty).</li>
-                <li>Copy the <em>API key</em> and <em>Shared secret</em> here and save.</li>
-                <li>Each user connects their own Last.fm account in <em>Settings → Connected services</em>; music they play is scrobbled.</li>
+                <li>{tr('admin.serverSettings.createAnApiAccount')} <Ext href="https://www.last.fm/api/account/create">{'last.fm/api/account/create'}</Ext> {tr('admin.serverSettings.theCallbackUrlCan')}</li>
+                <li>{tr('admin.serverSettings.copyThe')} <em>{tr('settings.security.apiKey')}</em> {tr('admin.network.and')} <em>{tr('admin.serverSettings.sharedSecret')}</em> {tr('admin.serverSettings.hereAndSave')}</li>
+                <li>{tr('admin.serverSettings.eachUserConnectsTheir2')} <em>{tr('admin.serverSettings.settingsConnectedServices')}</em>{tr('admin.serverSettings.musicTheyPlayIs')}</li>
               </ol>
             </div>
             <div className="form-row">
-              <Field label="API key"><input className="input mono" value={lf.apiKey ?? ''} onChange={(e) => setLf({ apiKey: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
-              <Field label="Shared secret"><input className="input mono" type="password" value={lf.sharedSecret ?? ''} onChange={(e) => setLf({ sharedSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
+              <Field label={tr('settings.security.apiKey')}><input className="input mono" value={lf.apiKey ?? ''} onChange={(e) => setLf({ apiKey: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.sharedSecret')}><input className="input mono" type="password" value={lf.sharedSecret ?? ''} onChange={(e) => setLf({ sharedSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
             </div>
           </div>
         )}
         {tab === 'sso' && (
           <div className="form-grid">
-            <p className="muted">Let people sign in with an OpenID Connect provider such as Authentik, Keycloak, Authelia, Google or Microsoft Entra. Password and PIN sign-in keep working.</p>
-            <Switch checked={oi.enabled} onChange={(v) => setOi({ enabled: v })} label="Enable single sign-on" hint="Shows a sign-in button on the login screen." />
+            <p className="muted">{tr('admin.serverSettings.letPeopleSignIn')}</p>
+            <Switch checked={oi.enabled} onChange={(v) => setOi({ enabled: v })} label={tr('admin.serverSettings.enableSingleSignOn')} hint={tr('admin.serverSettings.showsASignIn')} />
             <div className="howto">
-              <strong><Icon name="info" size={16} /> Redirect URI to register with your provider</strong>
+              <strong><Icon name="info" size={16} /> {tr('admin.serverSettings.redirectUriToRegister')}</strong>
               <div className="copy-row">
                 <code className="mono">{callbackUrl}</code>
-                <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(callbackUrl); toast.success('Copied'); }}><Icon name="copy" size={14} /> Copy</button>
+                <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(callbackUrl); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
               </div>
-              {!s.publicUrl && <p className="muted" style={{ marginTop: 8 }}>Set a Public URL on the General tab if people reach the server at a different address.</p>}
+              {!s.publicUrl && <p className="muted" style={{ marginTop: 8 }}>{tr('admin.serverSettings.setAPublicUrl')}</p>}
             </div>
-            <Field label="Issuer URL" hint="The provider’s issuer; Vibe reads /.well-known/openid-configuration from it.">
+            <Field label={tr('admin.serverSettings.issuerUrl')} hint={tr('admin.serverSettings.theProvidersIssuerVibe')}>
               <input className="input mono" value={oi.issuer ?? ''} onChange={(e) => setOi({ issuer: e.target.value.trim() || null })} placeholder="https://auth.example.com/application/o/vibe/" spellCheck={false} />
             </Field>
             <div className="form-row">
-              <Field label="Client ID"><input className="input mono" value={oi.clientId ?? ''} onChange={(e) => setOi({ clientId: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
-              <Field label="Client secret"><input className="input mono" type="password" value={oi.clientSecret ?? ''} onChange={(e) => setOi({ clientSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientId')}><input className="input mono" value={oi.clientId ?? ''} onChange={(e) => setOi({ clientId: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientSecret')}><input className="input mono" type="password" value={oi.clientSecret ?? ''} onChange={(e) => setOi({ clientSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
             </div>
-            <Field label="Button label"><input className="input" value={oi.buttonLabel} onChange={(e) => setOi({ buttonLabel: e.target.value })} placeholder="Sign in with SSO" /></Field>
-            <Switch checked={oi.autoCreateUsers} onChange={(v) => setOi({ autoCreateUsers: v })} label="Create accounts on first sign-in" hint="When off, only people who already have a Vibe account can use SSO." />
+            <Field label={tr('admin.serverSettings.buttonLabel')}><input className="input" value={oi.buttonLabel} onChange={(e) => setOi({ buttonLabel: e.target.value })} placeholder={tr('admin.serverSettings.signInWithSso')} /></Field>
+            <Switch checked={oi.autoCreateUsers} onChange={(v) => setOi({ autoCreateUsers: v })} label={tr('admin.serverSettings.createAccountsOnFirst')} hint={tr('admin.serverSettings.whenOffOnlyPeople')} />
             <div className="form-row form-row-3">
-              <Field label="Groups claim" hint="Usually “groups”."><input className="input mono" value={oi.groupsClaim} onChange={(e) => setOi({ groupsClaim: e.target.value })} placeholder="groups" spellCheck={false} /></Field>
-              <Field label="Admin group" hint="Members become administrators."><input className="input" value={oi.adminGroup ?? ''} onChange={(e) => setOi({ adminGroup: e.target.value.trim() || null })} placeholder="vibe-admins" /></Field>
-              <Field label="Allowed group" hint="If set, only members may sign in."><input className="input" value={oi.allowedGroup ?? ''} onChange={(e) => setOi({ allowedGroup: e.target.value.trim() || null })} placeholder="vibe-users" /></Field>
+              <Field label={tr('admin.serverSettings.groupsClaim')} hint={tr('admin.serverSettings.usuallyGroups')}><input className="input mono" value={oi.groupsClaim} onChange={(e) => setOi({ groupsClaim: e.target.value })} placeholder="groups" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.adminGroup')} hint={tr('admin.serverSettings.membersBecomeAdministrators')}><input className="input" value={oi.adminGroup ?? ''} onChange={(e) => setOi({ adminGroup: e.target.value.trim() || null })} placeholder="vibe-admins" /></Field>
+              <Field label={tr('admin.serverSettings.allowedGroup')} hint={tr('admin.serverSettings.ifSetOnlyMembers')}><input className="input" value={oi.allowedGroup ?? ''} onChange={(e) => setOi({ allowedGroup: e.target.value.trim() || null })} placeholder="vibe-users" /></Field>
             </div>
           </div>
         )}
         {tab === 'dlna' && (
           <div className="form-grid">
             <p className="muted">
-              Share your libraries with smart TVs, game consoles, VLC and other DLNA / UPnP players on your <strong>local network</strong>. They find the server automatically — no app needed.
+              {tr('admin.serverSettings.shareYourLibrariesWith')} <strong>{tr('admin.serverSettings.localNetwork')}</strong>. {tr('admin.serverSettings.findAutomatically')}
             </p>
-            <Switch checked={dl.enabled} onChange={(v) => setDl({ enabled: v })} label="Enable DLNA server" />
+            <Switch checked={dl.enabled} onChange={(v) => setDl({ enabled: v })} label={tr('admin.serverSettings.enableDlnaServer')} />
             <div className="form-row">
-              <Field label="Friendly name" hint="What TVs show in their source list.">
+              <Field label={tr('admin.serverSettings.friendlyName')} hint={tr('admin.serverSettings.whatTvsShowIn')}>
                 <input className="input" value={dl.friendlyName ?? ''} onChange={(e) => setDl({ friendlyName: e.target.value || null })} placeholder={s.serverName || 'Vibe'} />
               </Field>
-              <Field label="Browse as user" hint="Required. DLNA has no login, so it serves exactly what this user may see — library access and rating limits apply.">
+              <Field label={tr('admin.serverSettings.browseAsUser')} hint={tr('admin.serverSettings.requiredDlnaHasNo')}>
                 <select className="select" value={dl.userId ?? ''} onChange={(e) => setDl({ userId: e.target.value || null })}>
-                  <option value="">Choose a user… (DLNA serves nothing until set)</option>
+                  <option value="">{tr('admin.serverSettings.chooseAUserDlna')}</option>
                   {(users.data ?? []).filter((u) => !u.disabled || u.id === dl.userId).map((u) => (
-                    <option key={u.id} value={u.id}>{u.displayName || u.username}{u.isAdmin ? ' (admin)' : ''}{u.maxContentRating ? ` · up to ${u.maxContentRating}` : ''}</option>
+                    <option key={u.id} value={u.id}>{u.displayName || u.username}{u.isAdmin ? ` ${tr('admin.serverSettings.admin')}` : ''}{u.maxContentRating ? ` ${tr('admin.serverSettings.upTo', { maxContentRating: u.maxContentRating })}` : ''}</option>
                   ))}
                 </select>
               </Field>
             </div>
             <div className="callout-warning">
               <Icon name="alert" size={18} />
-              <p>DLNA has <strong>no sign-in</strong>: anyone on your network can browse and play everything the chosen user can see. Pick a user whose library access and rating limit suit the whole household (for example a family profile), and only enable this on a network you trust. DLNA never leaves your LAN.</p>
+              <p>{tr('admin.serverSettings.dlnaHas')} <strong>{tr('admin.serverSettings.noSignIn')}</strong>{tr('admin.serverSettings.anyoneOnYourNetwork')}</p>
             </div>
           </div>
         )}
         {tab === 'webhooks' && (
           <div className="form-grid">
-            <p className="muted">Vibe POSTs a JSON payload to each URL when the selected events happen.</p>
+            <p className="muted">{tr('admin.serverSettings.vibePostsAJson')}</p>
             {s.webhooks.map((w, i) => (
               <div key={w.id} className="webhook-card">
                 <div className="webhook-head">
                   <input className="input mono" value={w.url} onChange={(e) => setHook(i, { url: e.target.value })} placeholder="https://example.com/hook" />
-                  <input type="checkbox" className="switch" checked={w.enabled} onChange={(e) => setHook(i, { enabled: e.target.checked })} aria-label="Enabled" />
-                  <button className="btn btn-sm" onClick={() => test(w)} disabled={!w.url || testing === w.id}>{testing === w.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} Test</button>
-                  <button className="btn-icon" onClick={() => set({ webhooks: s.webhooks.filter((_, j) => j !== i) })} aria-label="Remove"><Icon name="trash" size={16} /></button>
+                  <input type="checkbox" className="switch" checked={w.enabled} onChange={(e) => setHook(i, { enabled: e.target.checked })} aria-label={tr('admin.branding.enabled')} />
+                  <button className="btn btn-sm" onClick={() => test(w)} disabled={!w.url || testing === w.id}>{testing === w.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
+                  <button className="btn-icon" onClick={() => set({ webhooks: s.webhooks.filter((_, j) => j !== i) })} aria-label={tr('item.remove')}><Icon name="trash" size={16} /></button>
                 </div>
                 <div className="row-gap">
-                  <select className="select" value={w.format ?? 'mediamax'} onChange={(e) => setHook(i, { format: e.target.value as Webhook['format'] })} aria-label="Payload format">
-                    <option value="mediamax">Vibe JSON</option>
-                    <option value="home-assistant">Home Assistant (flat JSON)</option>
+                  <select className="select" value={w.format ?? 'mediamax'} onChange={(e) => setHook(i, { format: e.target.value as Webhook['format'] })} aria-label={tr('admin.serverSettings.payloadFormat')}>
+                    <option value="mediamax">{tr('admin.serverSettings.vibeJson')}</option>
+                    <option value="home-assistant">{tr('admin.serverSettings.homeAssistantFlatJson')}</option>
                   </select>
-                  {w.format === 'home-assistant' && <span className="muted">Flat payload for HA’s webhook trigger — see Admin → Smart home.</span>}
+                  {w.format === 'home-assistant' && <span className="muted">{tr('admin.serverSettings.flatPayloadForHas')}</span>}
                 </div>
                 <div className="event-chips">
                   {EVENTS.map((ev) => (
@@ -573,7 +569,7 @@ export function ServerSettingsAdmin() {
               </div>
             ))}
             <button className="btn" onClick={() => set({ webhooks: [...s.webhooks, { id: Math.random().toString(36).slice(2, 10), url: '', events: ['playback.start', 'playback.stop'], enabled: true }] })}>
-              <Icon name="plus" size={16} /> Add webhook
+              <Icon name="plus" size={16} /> {tr('admin.serverSettings.addWebhook')}
             </button>
           </div>
         )}

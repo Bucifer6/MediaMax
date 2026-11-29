@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type React from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from './Icon';
+import { t } from '../i18n';
 
 /**
  * Mouse drag-to-scroll with momentum for a horizontal row (touch and trackpads already have native momentum).
@@ -101,7 +102,7 @@ function onRowKey(e: React.KeyboardEvent<HTMLDivElement>) {
  * A titled horizontal row of cards. Header: title (a link when `link` is set), optional subtitle, ‹ › page buttons and
  * "See all". Scroller: snap, native momentum, mouse drag, ←/→ between cards.
  */
-export function Row({ title, link, children, className, subtitle, id, actions, linkLabel = 'See all' }: { title: ReactNode; link?: string; children: ReactNode; className?: string; subtitle?: ReactNode; id?: string; actions?: ReactNode; linkLabel?: string }) {
+export function Row({ title, link, children, className, subtitle, id, actions, linkLabel = t('row.seeAll') }: { title: ReactNode; link?: string; children: ReactNode; className?: string; subtitle?: ReactNode; id?: string; actions?: ReactNode; linkLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
@@ -146,10 +147,10 @@ export function Row({ title, link, children, className, subtitle, id, actions, l
           {actions}
           {(canLeft || canRight) && (
             <>
-              <button className="row-arrow" onClick={() => scroll(-1)} aria-label="Scroll left" disabled={!canLeft}>
+              <button className="row-arrow" onClick={() => scroll(-1)} aria-label={t('row.scrollLeft')} disabled={!canLeft}>
                 <Icon name="chevronLeft" size={18} />
               </button>
-              <button className="row-arrow" onClick={() => scroll(1)} aria-label="Scroll right" disabled={!canRight}>
+              <button className="row-arrow" onClick={() => scroll(1)} aria-label={t('row.scrollRight')} disabled={!canRight}>
                 <Icon name="chevronRight" size={18} />
               </button>
             </>

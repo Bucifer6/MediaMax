@@ -6,6 +6,7 @@ import { BrandLogo } from '../BrandLogo';
 import { libraryIcon } from '../../utils/items';
 import { useApp } from '../../state/app';
 import { advancedDjEnabled } from '../../player/djAccess';
+import { t } from '../../i18n';
 
 /** One sidebar destination. Collapsed (icon rail) the label becomes the tooltip. */
 export function NavItem({ to, icon, label, end, badge, title }: { to: string; icon: IconName; label: string; end?: boolean; badge?: ReactNode; title?: string }) {
@@ -56,7 +57,7 @@ function LibraryEditor({ libraries, onSave, onReset, onDone }: { libraries: Libr
     onSave(next);
   };
   return (
-    <div className="nav-edit" role="group" aria-label="Reorder libraries">
+    <div className="nav-edit" role="group" aria-label={t('nav.reorderList')}>
       <ol className="nav-edit-list">
         {ids.map((id, i) => {
           const l = byId.get(id);
@@ -65,10 +66,10 @@ function LibraryEditor({ libraries, onSave, onReset, onDone }: { libraries: Libr
             <li key={id} className="nav-edit-row">
               <span className="nav-icon"><Icon name={libraryIcon(l.type)} size={18} /></span>
               <span className="nav-label">{l.name}</span>
-              <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${l.name} up`}>
+              <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t('nav.moveUp', { name: l.name })}>
                 <Icon name="chevronUp" size={16} />
               </button>
-              <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, 1)} disabled={i === ids.length - 1} aria-label={`Move ${l.name} down`}>
+              <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, 1)} disabled={i === ids.length - 1} aria-label={t('nav.moveDown', { name: l.name })}>
                 <Icon name="chevronDown" size={16} />
               </button>
             </li>
@@ -76,8 +77,8 @@ function LibraryEditor({ libraries, onSave, onReset, onDone }: { libraries: Libr
         })}
       </ol>
       <div className="nav-edit-actions">
-        <button type="button" className="btn btn-xs btn-ghost" onClick={() => { onReset(); onDone(); }}>Reset</button>
-        <button type="button" className="btn btn-xs btn-primary" onClick={onDone}>Done</button>
+        <button type="button" className="btn btn-xs btn-ghost" onClick={() => { onReset(); onDone(); }}>{t('common.reset')}</button>
+        <button type="button" className="btn btn-xs btn-primary" onClick={onDone}>{t('common.done')}</button>
       </div>
     </div>
   );
@@ -104,7 +105,7 @@ export interface SidebarModel {
   wsOpen: boolean;
 }
 
-const count = (n: number, what: string) => (n > 0 ? <span className="nav-count" aria-label={`${n} ${what}`}>{n > 99 ? '99+' : n}</span> : undefined);
+const count = (n: number, key: 'nav.pending' | 'nav.open') => (n > 0 ? <span className="nav-count" aria-label={t(key, { count: n })}>{n > 99 ? '99+' : n}</span> : undefined);
 
 /**
  * The Vibe sidebar: 248 px with labels, or a 72 px icon rail when collapsed (desktop), an off-canvas drawer under
@@ -123,30 +124,30 @@ export function Sidebar({
   const [editing, setEditing] = useState(false);
   const hasLive = m.liveTv || m.iptv.length > 0;
   return (
-    <aside className="sidebar rail" aria-label="Main navigation">
+    <aside className="sidebar rail" aria-label={t('nav.main')}>
       <div className="sidebar-head">
-        <Link to="/" className="sidebar-brand rail-brand" aria-label={`${m.serverLabel} home`} title={m.serverLabel}>
+        <Link to="/" className="sidebar-brand rail-brand" aria-label={t('nav.serverHome', { name: m.serverLabel })} title={m.serverLabel}>
           <span className="brand-full"><BrandLogo height={26} /></span>
           <span className="brand-compact"><BrandLogo height={28} wide={false} /></span>
         </Link>
       </div>
       <nav className="sidebar-nav rail-nav">
         <div className="nav-section">
-          <NavItem to="/" end icon="home" label="Home" />
-          <NavItem to="/search" icon="search" label="Search" />
-          <NavItem to="/my-list" icon="plus" label="My List" />
+          <NavItem to="/" end icon="home" label={t('nav.home')} />
+          <NavItem to="/search" icon="search" label={t('nav.search')} />
+          <NavItem to="/my-list" icon="plus" label={t('nav.myList')} />
         </div>
 
         {m.libraries.length > 0 && (
           <div className="nav-section">
             <SectionLabel
               action={m.libraries.length > 1 && !collapsed && (
-                <button type="button" className="nav-section-action" onClick={() => setEditing((e) => !e)} aria-pressed={editing} title="Reorder your libraries">
-                  {editing ? 'Done' : 'Edit'}
+                <button type="button" className="nav-section-action" onClick={() => setEditing((e) => !e)} aria-pressed={editing} title={t('nav.reorderLibraries')}>
+                  {editing ? t('common.done') : t('common.edit')}
                 </button>
               )}
             >
-              Libraries
+              {t('nav.libraries')}
             </SectionLabel>
             {editing && !collapsed ? (
               <LibraryEditor libraries={m.libraries} onSave={onSaveOrder} onReset={onResetOrder} onDone={() => setEditing(false)} />
@@ -157,7 +158,7 @@ export function Sidebar({
                   to={`/library/${l.id}`}
                   icon={libraryIcon(l.type)}
                   label={l.name}
-                  badge={l.scanning ? <span className="nav-dot pulse" title="Scanning" /> : undefined}
+                  badge={l.scanning ? <span className="nav-dot pulse" title={t('nav.scanning')} /> : undefined}
                 />
               ))
             )}
@@ -166,10 +167,10 @@ export function Sidebar({
 
         {hasLive && (
           <div className="nav-section">
-            <SectionLabel>Live</SectionLabel>
-            {m.liveTv && <NavItem to="/livetv" end icon="tv" label="Live TV" />}
-            {m.liveTv && <NavItem to="/livetv/guide" icon="guide" label="Guide" />}
-            {m.liveTv && m.dvr && <NavItem to="/dvr" icon="recordOutline" label="Recordings" />}
+            <SectionLabel>{t('nav.live')}</SectionLabel>
+            {m.liveTv && <NavItem to="/livetv" end icon="tv" label={t('nav.liveTv')} />}
+            {m.liveTv && <NavItem to="/livetv/guide" icon="guide" label={t('nav.guide')} />}
+            {m.liveTv && m.dvr && <NavItem to="/dvr" icon="recordOutline" label={t('nav.recordings')} />}
             {m.iptv.map((l) => (
               <NavItem key={l.id} to={`/library/${l.id}`} icon={libraryIcon(l.type)} label={l.name} badge={<span className="nav-tag">IPTV</span>} />
             ))}
@@ -177,37 +178,37 @@ export function Sidebar({
         )}
 
         <div className="nav-section">
-          <SectionLabel>Listen & discover</SectionLabel>
-          {m.music && (advancedDj || m.djPlaying) && <NavItem to="/dj" icon="music" label="DJ" badge={m.djPlaying ? <span className="live-dot nav-live" aria-label="Mix playing" /> : undefined} />}
-          <NavItem to="/podcasts" icon="podcast" label="Podcasts" />
-          {m.showRequests && <NavItem to="/requests" icon="inbox" label={m.requestsLabel} badge={count(m.pending, 'pending')} />}
-          {m.discover && <NavItem to="/discover" icon="compass" label="Discover" />}
-          <NavGroup id="more" label="More" icon="grid" open={!!groups.more} onToggle={onToggleGroup}>
-            <NavItem to="/calendar" icon="calendar" label="Calendar" />
-            <NavItem to="/playlists" icon="playlist" label="Playlists" />
-            <NavItem to="/collections" icon="collection" label="Collections" />
-            <NavItem to="/roulette" icon="shuffle" label="Roulette" />
-            <NavItem to="/match" icon="together" label="Movie Match" />
-            {m.showIssues && <NavItem to="/issues" icon="flag" label={m.issuesLabel} badge={count(m.openIssues, 'open')} />}
+          <SectionLabel>{t('nav.listenDiscover')}</SectionLabel>
+          {m.music && (advancedDj || m.djPlaying) && <NavItem to="/dj" icon="music" label={t('nav.dj')} badge={m.djPlaying ? <span className="live-dot nav-live" aria-label={t('nav.mixPlaying')} /> : undefined} />}
+          <NavItem to="/podcasts" icon="podcast" label={t('nav.podcasts')} />
+          {m.showRequests && <NavItem to="/requests" icon="inbox" label={m.requestsLabel} badge={count(m.pending, 'nav.pending')} />}
+          {m.discover && <NavItem to="/discover" icon="compass" label={t('nav.discover')} />}
+          <NavGroup id="more" label={t('nav.more')} icon="grid" open={!!groups.more} onToggle={onToggleGroup}>
+            <NavItem to="/calendar" icon="calendar" label={t('nav.calendar')} />
+            <NavItem to="/playlists" icon="playlist" label={t('nav.playlists')} />
+            <NavItem to="/collections" icon="collection" label={t('nav.collections')} />
+            <NavItem to="/roulette" icon="shuffle" label={t('nav.roulette')} />
+            <NavItem to="/match" icon="together" label={t('nav.movieMatch')} />
+            {m.showIssues && <NavItem to="/issues" icon="flag" label={m.issuesLabel} badge={count(m.openIssues, 'nav.open')} />}
           </NavGroup>
         </div>
       </nav>
       <div className="sidebar-foot">
-        <NavItem to="/settings" icon="settings" label="Settings" />
-        {m.isAdmin && <NavItem to="/admin" icon="shield" label="Admin" />}
-        <NavItem to="/help" icon="help" label="Help" />
+        <NavItem to="/settings" icon="settings" label={t('nav.settings')} />
+        {m.isAdmin && <NavItem to="/admin" icon="shield" label={t('nav.admin')} />}
+        <NavItem to="/help" icon="help" label={t('nav.help')} />
         <div className="sidebar-meta">
           {m.footerText && <p className="footer-text">{m.footerText}</p>}
           {m.supportUrl && (
             <a href={m.supportUrl} target="_blank" rel="noreferrer" className="footer-link">
-              <Icon name="info" size={13} /> Contact support
+              <Icon name="info" size={13} /> {t('nav.contactSupport')}
             </a>
           )}
           <div className="sidebar-meta-row">
-            <span className={`ws-status ${m.wsOpen ? 'on' : ''}`} title={m.wsOpen ? 'Live updates connected' : 'Live updates disconnected'}>
-              <span className="ws-dot" /> <span className="ws-label">{m.wsOpen ? 'Connected' : 'Offline'}</span>
+            <span className={`ws-status ${m.wsOpen ? 'on' : ''}`} title={m.wsOpen ? t('nav.liveUpdatesOn') : t('nav.liveUpdatesOff')}>
+              <span className="ws-dot" /> <span className="ws-label">{m.wsOpen ? t('nav.connected') : t('nav.offline')}</span>
             </span>
-            <button type="button" className="btn-icon btn-icon-sm sidebar-collapse" onClick={onToggleCollapsed} aria-pressed={collapsed} aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-keyshortcuts="[" title={collapsed ? 'Expand the sidebar  [' : 'Collapse the sidebar  ['} data-nav>
+            <button type="button" className="btn-icon btn-icon-sm sidebar-collapse" onClick={onToggleCollapsed} aria-pressed={collapsed} aria-label={collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')} aria-keyshortcuts="[" title={`${collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}  [`} data-nav>
               <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={18} />
             </button>
           </div>

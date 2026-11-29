@@ -1,4 +1,10 @@
-import type { RequestStatus } from '@mediamax/shared';
+import type { IssueStatus, RequestStatus } from '@mediamax/shared';
+import { t as tr } from '../i18n';
+
+/** A request's status as a word in the interface language. */
+export const requestStatusLabel = (s: RequestStatus) => tr(`status.request.${s}`);
+/** An issue's status as a word in the interface language. */
+export const issueStatusLabel = (s: IssueStatus) => tr(`status.issue.${s}`);
 
 export const REQUEST_STATUS_TONE: Record<RequestStatus, 'primary' | 'success' | 'warning' | 'danger' | 'accent' | 'muted'> = {
   pending: 'warning',

@@ -11,6 +11,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { webBrowser } from '@/utils/browser';
+import { t as tr } from '@/i18n';
 
 const POLL_MS = 3000;
 /** Give up polling after this long without a connection. */
@@ -33,7 +34,7 @@ export default function LastfmScreen() {
       setStatus(await api.lastfm());
       setLoadError(null);
     } catch (e) {
-      setLoadError(msg(e, 'Could not load Last.fm status'));
+      setLoadError(msg(e, tr('app.lastfm.couldNotLoad')));
     }
   }, [api]);
   useEffect(() => {
@@ -47,7 +48,7 @@ export default function LastfmScreen() {
     const timer = setInterval(async () => {
       if (Date.now() - started > POLL_LIMIT_MS) {
         setAuthUrl(null);
-        setError('Timed out waiting for Last.fm. Try connecting again.');
+        setError(tr('app.lastfm.timedOutWaitingFor'));
         return;
       }
       try {
@@ -87,13 +88,13 @@ export default function LastfmScreen() {
           if (s.connected) setAuthUrl(null);
         }
       }
-    }, 'Could not start the Last.fm sign-in');
+    }, tr('app.lastfm.couldNotStartSignIn'));
   const setScrobble = (v: boolean) =>
     run(async () => {
       setStatus((s) => (s ? { ...s, scrobble: v } : s));
       setStatus(await api.lastfmSetScrobble(v));
-    }, 'Could not save');
-  const disconnect = () => run(async () => setStatus(await api.lastfmDisconnect()), 'Could not disconnect');
+    }, tr('common.couldNotSave'));
+  const disconnect = () => run(async () => setStatus(await api.lastfmDisconnect()), tr('common.couldNotDisconnect'));
 
   const body = () => {
     if (loadError && !status) return <ErrorState error={loadError} onRetry={load} />;
@@ -103,14 +104,14 @@ export default function LastfmScreen() {
         <View style={{ alignItems: 'center', gap: t.space.md, padding: t.space.xl }}>
           <Icon name="construct-outline" size={t.isTV ? t.s(48) : 40} color={t.colors.textMuted} />
           <T variant="heading" center>
-            Last.fm isn’t set up on this server
+            {tr('app.lastfm.lastFmIsntSet')}
           </T>
           <T tone="muted" center style={{ maxWidth: t.isTV ? t.s(640) : 420 }}>
             {user?.isAdmin
-              ? 'Create an API account at last.fm/api/account/create, then enter its API key and shared secret in the web dashboard under Server settings → Last.fm.'
-              : 'Ask your server admin to add a Last.fm API account in the server settings. Once that’s done you can connect here.'}
+              ? tr('app.lastfm.createAnApiAccount')
+              : tr('app.lastfm.askYourServerAdmin')}
           </T>
-          <Button label="Check again" icon="refresh" variant="secondary" onPress={load} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
+          <Button label={tr('admin.subtitleSettings.checkAgain')} icon="refresh" variant="secondary" onPress={load} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
         </View>
       );
     if (status.connected)
@@ -119,18 +120,18 @@ export default function LastfmScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, marginBottom: t.space.lg }}>
             <Icon name="checkmark-circle" color={t.colors.success} size={t.isTV ? t.s(36) : 30} />
             <View style={{ flex: 1 }}>
-              <T variant="heading">Connected</T>
-              <T tone="muted">{status.username ? `Signed in as ${status.username}` : 'Your Last.fm account is linked'}</T>
+              <T variant="heading">{tr('nav.connected')}</T>
+              <T tone="muted">{status.username ? tr('app.lastfm.signedInAs', { username: status.username }) : tr('app.lastfm.yourLastFmAccount')}</T>
             </View>
           </View>
-          <SettingSection title="Sync">
-            <SettingRow icon="radio-outline" label="Scrobble what I listen to" toggle={status.scrobble} onToggle={(v) => void setScrobble(v)} hasTVPreferredFocus />
+          <SettingSection title={tr('player.sync')}>
+            <SettingRow icon="radio-outline" label={tr('app.lastfm.scrobbleWhatIListen')} toggle={status.scrobble} onToggle={(v) => void setScrobble(v)} hasTVPreferredFocus />
           </SettingSection>
           <T variant="small" tone="muted" style={{ marginBottom: t.space.lg, paddingHorizontal: t.space.sm }}>
-            “Now playing” is sent when a track starts; it is scrobbled after half its length or 4 minutes.
+            {tr('app.lastfm.nowPlayingIsSent')}
           </T>
           <SettingSection>
-            <SettingRow icon="unlink-outline" label="Disconnect Last.fm" destructive chevron={false} onPress={() => void disconnect()} />
+            <SettingRow icon="unlink-outline" label={tr('app.lastfm.disconnectLastFm')} destructive chevron={false} onPress={() => void disconnect()} />
           </SettingSection>
         </>
       );
@@ -140,7 +141,7 @@ export default function LastfmScreen() {
           {t.isTV ? (
             <>
               <T tone="muted" center>
-                On your phone or computer, open this address and approve Vibe:
+                {tr('app.lastfm.onYourPhoneOr')}
               </T>
               <T variant="heading" tone="primary" center selectable style={{ maxWidth: t.s(900) }}>
                 {authUrl}
@@ -148,16 +149,16 @@ export default function LastfmScreen() {
             </>
           ) : (
             <T tone="muted" center>
-              Approve Vibe on Last.fm in the browser, then come back here.
+              {tr('app.lastfm.approveVibeOnLast')}
             </T>
           )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
             <ActivityIndicator color={t.colors.primary} />
-            <T tone="muted">Waiting for Last.fm…</T>
+            <T tone="muted">{tr('settings.waitingForLastFm')}</T>
           </View>
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            {!t.isTV ? <Button label="Open Last.fm again" icon="open-outline" onPress={() => void (webBrowser()?.openBrowserAsync(authUrl) ?? Linking.openURL(authUrl))} /> : null}
-            <Button label="Cancel" variant="secondary" onPress={() => setAuthUrl(null)} hasTVPreferredFocus />
+            {!t.isTV ? <Button label={tr('settings.openLastFmAgain')} icon="open-outline" onPress={() => void (webBrowser()?.openBrowserAsync(authUrl) ?? Linking.openURL(authUrl))} /> : null}
+            <Button label={tr('player.cancel')} variant="secondary" onPress={() => setAuthUrl(null)} hasTVPreferredFocus />
           </View>
         </View>
       );
@@ -165,19 +166,19 @@ export default function LastfmScreen() {
       <View style={{ alignItems: 'center', gap: t.space.md, padding: t.space.xl }}>
         <Icon name="musical-notes-outline" size={t.isTV ? t.s(56) : 48} color={t.colors.primary} />
         <T variant="heading" center>
-          Connect your Last.fm account
+          {tr('app.lastfm.connectYourLastFm')}
         </T>
         <T tone="muted" center style={{ maxWidth: t.isTV ? t.s(640) : 420 }}>
-          Scrobble the music you play here to your Last.fm profile.{t.isTV ? ' You’ll approve it from your phone or computer.' : ''}
+          {tr('app.lastfm.scrobbleTheMusicYou')}{t.isTV ? ` ${tr('app.lastfm.youllApproveItFrom')}` : ''}
         </T>
-        <Button label="Connect Last.fm" icon="link" onPress={connect} loading={busy} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
+        <Button label={tr('settings.connectLastFm')} icon="link" onPress={connect} loading={busy} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
       </View>
     );
   };
 
   return (
     <Screen>
-      <ScreenHeader title="Last.fm" subtitle="Connected services" />
+      <ScreenHeader title="Last.fm" subtitle={tr('settings.connectedServices')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? (

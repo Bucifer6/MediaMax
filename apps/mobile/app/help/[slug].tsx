@@ -12,6 +12,7 @@ import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { helpSlugOf, parseHelpMarkdown, type Block, type Span } from '@/utils/helpMarkdown';
+import { t as tr } from '@/i18n';
 
 function Spans({ spans, variant, weight }: { spans: Span[]; variant?: 'body' | 'heading' | 'title' | 'small'; weight?: '700' | '800' }) {
   const t = useTheme();
@@ -79,7 +80,7 @@ function BlockView({ b, first }: { b: Block; first: boolean }) {
   })();
   if (!t.isTV && !href) return body;
   return (
-    <Focusable onPress={() => follow(href)} hasTVPreferredFocus={first} focusScale={1} style={{ borderRadius: t.radius, paddingHorizontal: t.isTV ? t.space.sm : 0, paddingVertical: t.isTV ? 2 : 0 }} accessibilityLabel={href ? 'Open linked article' : undefined}>
+    <Focusable onPress={() => follow(href)} hasTVPreferredFocus={first} focusScale={1} style={{ borderRadius: t.radius, paddingHorizontal: t.isTV ? t.space.sm : 0, paddingVertical: t.isTV ? 2 : 0 }} accessibilityLabel={href ? tr('app.slug.openLinkedArticle') : undefined}>
       {body}
     </Focusable>
   );
@@ -93,7 +94,7 @@ export default function HelpArticleScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={data?.title ?? 'Help'} subtitle={data?.sectionTitle} />
+      <ScreenHeader title={data?.title ?? tr('nav.help')} subtitle={data?.sectionTitle} />
       {loading && !data ? (
         <Loading />
       ) : error && !data ? (
@@ -104,7 +105,7 @@ export default function HelpArticleScreen() {
             {blocks.map((b, i) => <BlockView key={i} b={b} first={i === 0} />)}
             {data?.related.length ? (
               <View style={{ gap: t.space.sm, paddingTop: t.space.lg }}>
-                <T variant="heading">Related</T>
+                <T variant="heading">{tr('app.slug.related')}</T>
                 {data.related.map((r) => (
                   <Focusable key={r.slug} onPress={() => router.push(`/help/${r.slug}` as never)} style={{ padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
                     <T weight="700">{r.title}</T>

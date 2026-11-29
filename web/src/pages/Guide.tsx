@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { ProgramModal, ProgramPanel } from '../components/ProgramModal';
 import { formatTime } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
+import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
 const HOURS = 12;
@@ -30,14 +31,14 @@ const GuideRow = memo(function GuideRow({ channel: c, list, start, end, now, px:
   const navigate = useNavigate();
   return (
     <div className="guide-row" data-channel-number={c.number ?? undefined}>
-      <button className="guide-channel" onClick={() => navigate(`/watch/live/${c.id}`)} title={`Watch ${c.name}`} aria-label={`Watch ${c.number != null ? `${c.number} ` : ''}${c.name}`}>
+      <button className="guide-channel" onClick={() => navigate(`/watch/live/${c.id}`)} title={tr('web.guide.watchName', { name: c.name })} aria-label={tr('web.guide.watch', { value: c.number != null ? `${c.number} ` : '', name: c.name })}>
         <span className="gc-num">{c.number ?? ''}</span>
         <span className="gc-logo"><Img src={c.logoUrl} width={120} alt="" fallback={<span className="ch-logo-text">{c.name.slice(0, 4)}</span>} /></span>
         <span className="gc-name">{c.name}</span>
-        {c.favorite && <Icon name="starFill" size={12} className="gc-fav" title="Favourite" />}
+        {c.favorite && <Icon name="starFill" size={12} className="gc-fav" title={tr('item.favourite')} />}
       </button>
       <div className="guide-programs" style={{ width }}>
-        {list.length === 0 && <div className="guide-empty">No information</div>}
+        {list.length === 0 && <div className="guide-empty">{tr('web.guide.noInformation')}</div>}
         {list.map((p) => {
           const s = Date.parse(p.start);
           const e = Date.parse(p.end);
@@ -53,16 +54,16 @@ const GuideRow = memo(function GuideRow({ channel: c, list, start, end, now, px:
               className={`guide-prog ${live ? 'live' : ''} ${past ? 'past' : ''} ${p.recordingId ? 'rec' : ''} ${w < 60 ? 'tiny' : ''} ${selectedId === p.id ? 'selected' : ''}`}
               style={{ left, width: Math.max(2, w - 4) }}
               onClick={(ev) => onSelect(p, c, ev.currentTarget)}
-              aria-label={`${p.title}, ${formatTime(p.start)} to ${formatTime(p.end)}${live ? `, on now, ${minsLeft} minutes left` : ''}${p.recordingId ? ', recording' : ''}`}
+              aria-label={tr('web.guide.to', { title: p.title, value: formatTime(p.start), value2: formatTime(p.end), value3: live ? tr('web.guide.onNowMinutesLeft', { minsLeft }) : '', value4: p.recordingId ? tr('web.guide.recording') : '' })}
               title={`${p.title} · ${formatTime(p.start)}–${formatTime(p.end)}`}
             >
               <span className="gp-inner">
                 <span className="gp-title">
                   {p.recordingId && <Icon name="record" size={10} className="gp-rec" />}
-                  {p.isNew && <span className="gp-new">NEW</span>}
+                  {p.isNew && <span className="gp-new">{tr('web.programModal.new')}</span>}
                   <span className="gp-name">{p.title}</span>
                 </span>
-                <span className="gp-time">{formatTime(p.start)} – {formatTime(p.end)}{live && <span className="gp-left"> · {minsLeft} min left</span>}</span>
+                <span className="gp-time">{formatTime(p.start)} – {formatTime(p.end)}{live && <span className="gp-left"> {tr('web.guide.minsleftMinLeft', { minsLeft })}</span>}</span>
               </span>
               {live && <span className="gp-progress" style={{ width: `${((now - s) / (e - s)) * 100}%` }} />}
             </button>
@@ -197,7 +198,7 @@ export default function GuidePage() {
     today.setHours(0, 0, 0, 0);
     for (let i = -3; i <= 7; i++) {
       const d = new Date(today.getTime() + i * 86400000);
-      out.push({ label: i === 0 ? 'Today' : i === -1 ? 'Yesterday' : i === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }), t: d.getTime() });
+      out.push({ label: i === 0 ? tr('web.calendar.today') : i === -1 ? tr('web.cards.yesterday') : i === 1 ? tr('web.cards.tomorrow') : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }), t: d.getTime() });
     }
     return out;
   }, []);
@@ -236,27 +237,27 @@ export default function GuidePage() {
     <div className={`page guide-page ${selected && wide ? 'has-panel' : ''}`}>
       <PageHeader
         className="guide-header"
-        title={<>Guide <HelpLink slug="live-tv" label="TV guide" /></>}
+        title={<>{tr('nav.guide')} <HelpLink slug="live-tv" label={tr('admin.guideAdmin.tvGuide')} /></>}
         actions={(
           <>
             <select className="select" value={dayOf(start)} onChange={(e) => {
               const d = Number(e.target.value);
               setStart(d === dayOf(Date.now()) ? floorHalfHour(Date.now() - HALF) : d + 6 * 3600000);
-            }} aria-label="Day">
+            }} aria-label={tr('web.guide.day')}>
               {days.map((d) => <option key={d.t} value={d.t}>{d.label}</option>)}
             </select>
-            <div className="guide-nav" role="group" aria-label="Time">
-              <button className="btn-icon btn-icon-sm" onClick={() => setStart((s) => s - 6 * 3600000)} aria-label="Earlier" title="Earlier"><Icon name="chevronLeft" size={18} /></button>
-              <button className={`btn btn-sm ${atNow ? 'btn-ghost is-now' : ''}`} onClick={() => setStart(floorHalfHour(Date.now() - HALF))}>Now</button>
-              <button className="btn-icon btn-icon-sm" onClick={() => setStart((s) => s + 6 * 3600000)} aria-label="Later" title="Later"><Icon name="chevronRight" size={18} /></button>
+            <div className="guide-nav" role="group" aria-label={tr('admin.aiSettings.time')}>
+              <button className="btn-icon btn-icon-sm" onClick={() => setStart((s) => s - 6 * 3600000)} aria-label={tr('web.lyricsEditor.earlier')} title={tr('web.lyricsEditor.earlier')}><Icon name="chevronLeft" size={18} /></button>
+              <button className={`btn btn-sm ${atNow ? 'btn-ghost is-now' : ''}`} onClick={() => setStart(floorHalfHour(Date.now() - HALF))}>{tr('admin.guideAdmin.now')}</button>
+              <button className="btn-icon btn-icon-sm" onClick={() => setStart((s) => s + 6 * 3600000)} aria-label={tr('web.lyricsEditor.later')} title={tr('web.lyricsEditor.later')}><Icon name="chevronRight" size={18} /></button>
             </div>
-            <Link to="/livetv" className="btn btn-sm btn-ghost"><Icon name="tv" size={16} /> Channels</Link>
+            <Link to="/livetv" className="btn btn-sm btn-ghost"><Icon name="tv" size={16} /> {tr('admin.overview.channels')}</Link>
           </>
         )}
       />
-      <div className="chip-scroller guide-filters" role="group" aria-label="Filter channels">
-        <Chip active={!categoryId && !fav} onClick={() => filter('', false)}>All channels</Chip>
-        <Chip active={fav} icon={fav ? 'starFill' : 'star'} onClick={() => filter('', !fav)}>Favourites</Chip>
+      <div className="chip-scroller guide-filters" role="group" aria-label={tr('web.liveTv.filterChannels')}>
+        <Chip active={!categoryId && !fav} onClick={() => filter('', false)}>{tr('web.guide.allChannels')}</Chip>
+        <Chip active={fav} icon={fav ? 'starFill' : 'star'} onClick={() => filter('', !fav)}>{tr('home.row.favorites')}</Chip>
         <span className="chip-sep" aria-hidden="true" />
         {visibleCats.map((c) => (
           <Chip key={c.id} active={categoryId === c.id} onClick={() => filter(categoryId === c.id ? '' : c.id, false)}>{c.name}</Chip>
@@ -267,7 +268,7 @@ export default function GuidePage() {
         {error && !channels.length ? (
           <ErrorState message={error} onRetry={() => load(0)} />
         ) : !loading && !channels.length ? (
-          <EmptyState icon="guide" title={fav ? 'No favourite channels yet' : 'No guide data'} message={fav ? 'Open any programme and choose “Add channel to favourites”.' : 'Add a Live TV source with an EPG to fill the guide.'} action={<Link className="btn" to="/livetv">Browse channels</Link>} />
+          <EmptyState icon="guide" title={fav ? tr('web.guide.noFavouriteChannelsYet') : tr('web.guide.noGuideData')} message={fav ? tr('web.guide.openAnyProgrammeAnd') : tr('web.guide.addALiveTv')} action={<Link className="btn" to="/livetv">{tr('web.guide.browseChannels')}</Link>} />
         ) : (
           <div className="guide-grid" ref={scroller} onScroll={onScroll} style={{ ['--px' as string]: `${PX}px`, ['--ch-w' as string]: `${CH_W}px`, ['--row-h' as string]: `${ROW_H}px` }}>
             <div className="guide-inner" style={{ width: width + CH_W }}>
@@ -296,7 +297,7 @@ export default function GuidePage() {
           <ProgramPanel program={selected.p} channel={selected.c} onClose={close} onChanged={replaceProgram} onChannelChanged={replaceChannel} returnFocus={selected.el} />
         )}
       </div>
-      {typed && <div className="guide-typed" role="status" aria-live="polite">Channel {typed}</div>}
+      {typed && <div className="guide-typed" role="status" aria-live="polite">{tr('web.guide.channelTyped', { typed })}</div>}
       {selected && !wide && <ProgramModal program={selected.p} channel={selected.c} onClose={close} onChanged={replaceProgram} onChannelChanged={replaceChannel} />}
     </div>
   );

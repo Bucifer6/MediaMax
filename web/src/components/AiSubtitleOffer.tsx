@@ -5,6 +5,7 @@ import { aiApi } from '../api/ai';
 import { useToast } from '../state/toast';
 import { Icon } from './Icon';
 import { Spinner } from './ui';
+import { t as tr } from '../i18n';
 
 /**
  * Admin-only, in the subtitle search dialog: the provider of last resort. Queues speech-to-text (+ translation)
@@ -25,7 +26,7 @@ export function AiSubtitleOffer({ itemId, languages }: { itemId: string; languag
     try {
       const jobs = await Promise.all(langs.map((l) => aiApi.queueSubtitle(itemId, l)));
       setQueued(jobs);
-      toast.success(`Queued ${jobs.length > 1 ? `${jobs.length} subtitles` : 'the subtitle'} for generation`);
+      toast.success(tr('web.aiSubtitleOffer.queuedForGeneration', { value: jobs.length > 1 ? tr('web.aiSubtitleOffer.subtitles', { jobs: jobs.length }) : tr('web.aiSubtitleOffer.theSubtitle') }));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -36,17 +37,17 @@ export function AiSubtitleOffer({ itemId, languages }: { itemId: string; languag
     <div className="subsearch-ai">
       <Icon name="sparkles" size={18} />
       <div>
-        <strong>Nothing suitable?</strong>{' '}
+        <strong>{tr('web.aiSubtitleOffer.nothingSuitable')}</strong>{' '}
         <span className="muted">
           {enabled
-            ? <>Generate it from the dialogue with speech-to-text{langs.some((l) => l !== 'en') ? ', translated by the AI model' : ''}. It is labelled “Auto-generated (AI)” and runs in the background (<Link to="/admin/ai">Admin → AI</Link>).</>
-            : <>Automatic subtitles can be switched on in <Link to="/admin/ai">Admin → AI</Link>.</>}
+            ? <>{tr('web.aiSubtitleOffer.generateItFromThe')}{langs.some((l) => l !== 'en') ? tr('web.aiSubtitleOffer.translatedByTheAi') : ''}. {tr('web.aiSubtitleOffer.labelledRunsInBackground')} (<Link to="/admin/ai">{tr('admin.aiDjSettings.adminAi')}</Link>).</>
+            : <>{tr('web.aiSubtitleOffer.automaticSubtitlesCanBe')} <Link to="/admin/ai">{tr('admin.aiDjSettings.adminAi')}</Link>.</>}
         </span>
         {queued.length > 0 && <div className="muted">{queued.map((j) => `${j.language.toUpperCase()}: ${j.status}`).join(' · ')}</div>}
       </div>
       {enabled && (
         <button className="btn btn-sm" onClick={() => void generate()} disabled={busy || !langs.length}>
-          {busy ? <Spinner size={14} /> : <Icon name="wand" size={14} />} Generate with AI
+          {busy ? <Spinner size={14} /> : <Icon name="wand" size={14} />} {tr('web.aiSubtitleOffer.generateWithAi')}
         </button>
       )}
     </div>

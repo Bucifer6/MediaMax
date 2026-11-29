@@ -27,6 +27,7 @@ import {
 import { buildEcho, buildStrip, echoDelaySec, restStrip, scheduleTransition, type EchoBus, type FxStrip } from './djStrip';
 import keylockWorkletUrl from './djKeylock.worklet.ts?worker&url';
 import type { DjTransitionPreference } from '@mediamax/shared';
+import { t as tx } from '../i18n';
 
 /** DJ mixer settings (kept per browser by the DJ page). */
 export interface DjOptions {
@@ -324,7 +325,7 @@ export class DjEngine {
     this.status = 'loading';
     this.error = null;
     this.emit();
-    if (!this.queue.length) return this.fail('The mix is empty');
+    if (!this.queue.length) return this.fail(tx('web.djEngine.mixEmpty'));
     try {
       await this.load(this.decks[0], 0, this.queue[0].analysis?.cueInMs ?? 0);
       this.setGain(0, 1);
@@ -632,7 +633,7 @@ export class DjEngine {
     const isLive = d === this.decks[this.live];
     if (isLive && !this.transitioning) {
       const next = this.queue[this.index + 1];
-      if (!next) return this.fail(`Can't play "${t.item.title}": ${msg}`);
+      if (!next) return this.fail(tx('web.djEngine.cantPlay', { title: t.item.title, error: msg }));
       d.audio.pause();
       this.onEnded(d);
       return;
@@ -782,7 +783,7 @@ export class DjEngine {
     this.fadeLen = Math.max(300, (tr?.crossfadeMs ?? 5000) / outRate);
     const fx = tr?.fx ?? 'none';
     const { kSwap, kCut } = tr ? transitionPoints(tr, outRate) : { kSwap: 0.5, kCut: 0.75 };
-    this.fx = { fx, kSwap, kCut, label: tr ? transitionLabel(tr) : 'Crossfade' };
+    this.fx = { fx, kSwap, kCut, label: tr ? transitionLabel(tr) : tx('web.djMixer.crossfade') };
     // Every control the style uses, scheduled on the audio clock (smooth regardless of timer jitter).
     if (this.ctx && incoming.gain && outgoing.gain) {
       scheduleTransition(this.ctx, { outGain: outgoing.gain.gain, inGain: incoming.gain.gain, out: outgoing.strip, in: incoming.strip, echo: this.echo },

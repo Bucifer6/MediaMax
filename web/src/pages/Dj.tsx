@@ -13,20 +13,21 @@ import { Badge, Field, Img, PageHeader, Spinner, Switch } from '../components/ui
 import { formatClock, formatDuration } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
 import { advancedDjEnabled } from '../player/djAccess';
+import { t as tr } from '../i18n';
 import '../styles/dj.css';
 
 const CURVES: { value: DjEnergyCurve; label: string; hint: string }[] = [
-  { value: 'steady', label: 'Steady', hint: 'Holds the vibe of the first track' },
-  { value: 'build', label: 'Build', hint: 'Starts mellow and climbs' },
-  { value: 'peak', label: 'Peak time', hint: 'Builds to a peak, then eases off' },
-  { value: 'wave', label: 'Waves', hint: 'Rises and falls in cycles' },
-  { value: 'chill', label: 'Chill', hint: 'Low energy throughout' },
+  { value: 'steady', get label() { return tr('web.dj.steady'); }, get hint() { return tr('web.dj.holdsTheVibeOf'); } },
+  { value: 'build', get label() { return tr('web.dj.build'); }, get hint() { return tr('web.dj.startsMellowAndClimbs'); } },
+  { value: 'peak', get label() { return tr('web.dj.peakTime'); }, get hint() { return tr('web.dj.buildsToAPeak'); } },
+  { value: 'wave', get label() { return tr('web.dj.waves'); }, get hint() { return tr('web.dj.risesAndFallsIn'); } },
+  { value: 'chill', get label() { return tr('web.dj.chill'); }, get hint() { return tr('web.dj.lowEnergyThroughout'); } },
 ];
 const LENGTHS: { value: number | 'continuous'; label: string }[] = [
-  { value: 30, label: '30 min' },
-  { value: 60, label: '1 hour' },
-  { value: 90, label: '90 min' },
-  { value: 'continuous', label: 'Non-stop' },
+  { value: 30, get label() { return tr('web.dj.30Min'); } },
+  { value: 60, get label() { return tr('web.dj.1Hour'); } },
+  { value: 90, get label() { return tr('web.dj.90Min'); } },
+  { value: 'continuous', get label() { return tr('web.dj.nonStop'); } },
 ];
 
 function useDj(): DjState {
@@ -35,26 +36,26 @@ function useDj(): DjState {
   return s;
 }
 
-const KEY_LABEL: Record<string, string> = { perfect: 'Same key', compatible: 'Harmonic', energy: 'Energy boost', clash: 'Key change', unknown: 'Key ?' };
-const PHRASE_LABEL: Record<DjPhraseType, string> = { intro: 'Intro', verse: 'Verse', buildup: 'Build', drop: 'Drop', breakdown: 'Breakdown', outro: 'Outro' };
+const KEY_LABEL: Record<string, string> = { get perfect() { return tr('web.dj.sameKey'); }, get compatible() { return tr('web.dj.harmonic'); }, get energy() { return tr('web.dj.energyBoost'); }, get clash() { return tr('web.dj.keyChange'); }, get unknown() { return tr('web.dj.key'); } };
+const PHRASE_LABEL: Record<DjPhraseType, string> = { get intro() { return tr('web.segmentTools.intro'); }, get verse() { return tr('web.dj.verse'); }, get buildup() { return tr('web.dj.build'); }, get drop() { return tr('web.dj.drop'); }, get breakdown() { return tr('web.dj.breakdown'); }, get outro() { return tr('web.dj.outro'); } };
 const TRANSITIONS: { value: DjTransitionPreference; label: string; hint: string }[] = [
-  { value: 'auto', label: 'Auto', hint: 'Picks per pair of songs' },
-  { value: 'smooth', label: 'Smooth', hint: 'Long blends and filter fades' },
-  { value: 'energetic', label: 'Energetic', hint: 'Bass swaps and echo-outs' },
-  { value: 'minimal', label: 'Minimal', hint: 'Short, plain crossfades' },
+  { value: 'auto', get label() { return tr('player.auto'); }, get hint() { return tr('web.dj.picksPerPairOf'); } },
+  { value: 'smooth', get label() { return tr('settings.smooth'); }, get hint() { return tr('web.dj.longBlendsAndFilter'); } },
+  { value: 'energetic', get label() { return tr('settings.energetic'); }, get hint() { return tr('web.dj.bassSwapsAndEcho'); } },
+  { value: 'minimal', get label() { return tr('settings.minimal'); }, get hint() { return tr('web.dj.shortPlainCrossfades'); } },
 ];
 
 /** Song structure under a deck's progress bar: one coloured block per phrase, mix-out marker on top. */
 function PhraseStrip({ phrases, durationMs }: { phrases: DjPhrase[]; durationMs: number }) {
   if (!phrases.length || durationMs <= 0) return null;
   return (
-    <div className="dj-phrases" aria-label="Song structure">
+    <div className="dj-phrases" aria-label={tr('web.dj.songStructure')}>
       {phrases.map((p, i) => (
         <i
           key={i}
           className={`dj-phrase dj-phrase-${p.type}`}
           style={{ left: `${(p.startMs / durationMs) * 100}%`, width: `${(Math.max(0, Math.min(durationMs, p.endMs) - p.startMs) / durationMs) * 100}%`, opacity: 0.45 + 0.55 * p.energy }}
-          title={`${PHRASE_LABEL[p.type]} · ${p.bars} bars`}
+          title={tr('web.dj.typeBarsBars', { type: PHRASE_LABEL[p.type], bars: p.bars })}
         >
           {i === 0 || phrases[i - 1].type !== p.type ? <span>{PHRASE_LABEL[p.type]}</span> : null}
         </i>
@@ -67,9 +68,9 @@ function Meta({ t }: { t: DjMixTrack }) {
   const a = t.analysis;
   return (
     <span className="dj-meta">
-      {a?.bpm ? <span title="Tempo">{Math.round(a.bpm)} BPM</span> : <span className="muted">— BPM</span>}
+      {a?.bpm ? <span title={tr('web.dj.tempo')}>{Math.round(a.bpm)} BPM</span> : <span className="muted">{tr('web.dj.bpm')}</span>}
       {a?.camelot ? <span className="dj-key" title={a.key ?? ''}>{a.camelot}</span> : null}
-      {a ? <span className="dj-energy" title={`Energy ${Math.round(a.energy * 100)}%`}><i style={{ width: `${Math.round(a.energy * 100)}%` }} /></span> : null}
+      {a ? <span className="dj-energy" title={tr('web.dj.energyRound', { round: Math.round(a.energy * 100) })}><i style={{ width: `${Math.round(a.energy * 100)}%` }} /></span> : null}
     </span>
   );
 }
@@ -79,7 +80,7 @@ function Deck({ d, side, live, mixOutMs }: { d: DeckState; side: 'A' | 'B'; live
   const dur = d.durationMs || t?.analysis?.durationMs || 0;
   return (
     <div className={`dj-deck ${live ? 'live' : ''} ${t ? '' : 'empty'}`} style={{ ['--deck-gain' as string]: d.gain }}>
-      <div className="dj-deck-label">Deck {side}{live && <span className="live-dot" />}</div>
+      <div className="dj-deck-label">{tr('web.dj.deck')} {side}{live && <span className="live-dot" />}</div>
       {t ? (
         <>
           <div className="dj-deck-main">
@@ -88,18 +89,18 @@ function Deck({ d, side, live, mixOutMs }: { d: DeckState; side: 'A' | 'B'; live
               <strong className="dj-title">{t.item.title}</strong>
               <span className="muted">{t.item.grandparentTitle}</span>
               <Meta t={t} />
-              {Math.abs(d.rate - 1) > 0.001 && <span className="dj-rate">{d.rate > 1 ? '+' : ''}{((d.rate - 1) * 100).toFixed(1)}% tempo</span>}
+              {Math.abs(d.rate - 1) > 0.001 && <span className="dj-rate">{d.rate > 1 ? '+' : ''}{((d.rate - 1) * 100).toFixed(1)}{tr('web.dj.tempo2')}</span>}
             </div>
           </div>
-          <div className="dj-progress" aria-label={`${formatClock(d.positionMs)} of ${formatClock(dur)}`}>
+          <div className="dj-progress" aria-label={tr('web.dj.of', { value: formatClock(d.positionMs), value2: formatClock(dur) })}>
             <i style={{ width: `${dur ? Math.min(100, (d.positionMs / dur) * 100) : 0}%` }} />
-            {live && mixOutMs != null && dur > 0 && <b className="dj-mixmark" style={{ left: `${Math.min(100, (mixOutMs / dur) * 100)}%` }} title="Mix point" />}
+            {live && mixOutMs != null && dur > 0 && <b className="dj-mixmark" style={{ left: `${Math.min(100, (mixOutMs / dur) * 100)}%` }} title={tr('web.dj.mixPoint')} />}
           </div>
           {t.analysis?.phrases?.length ? <PhraseStrip phrases={t.analysis.phrases} durationMs={dur} /> : null}
           <div className="dj-times muted"><span>{formatClock(d.positionMs)}</span>{d.loading ? <Spinner size={14} /> : null}<span>{formatClock(dur)}</span></div>
         </>
       ) : (
-        <div className="dj-deck-idle muted">Waiting for the next track…</div>
+        <div className="dj-deck-idle muted">{tr('web.dj.waitingForTheNext')}</div>
       )}
     </div>
   );
@@ -119,8 +120,8 @@ function AskTheDj({ onAsk, ai, nowArtist }: { onAsk: (prompt: string) => Promise
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const examples = [
-    'Chilled Sunday morning', '90s party bangers, all night', 'Workout, fast, 45 minutes', 'Late-night jazz',
-    ...(nowArtist ? [`Something like ${nowArtist}`] : ['Feel-good songs from my favourites']),
+    tr('web.dj.example1'), tr('web.dj.example2'), tr('web.dj.example3'), tr('web.dj.example4'),
+    ...(nowArtist ? [tr('web.dj.somethingLike', { artist: nowArtist })] : [tr('web.dj.example5')]),
   ];
   const ask = async (p: string) => {
     if (!p.trim() || busy) return;
@@ -134,15 +135,15 @@ function AskTheDj({ onAsk, ai, nowArtist }: { onAsk: (prompt: string) => Promise
   return (
     <section className="dj-ask">
       <div className="dj-ask-head">
-        <span className="dj-ai-badge"><Icon name="sparkles" size={14} /> AI DJ</span>
-        <h2>What do you feel like?</h2>
-        <p className="muted">Describe it in your own words — a mood, an era, an artist, how long. {ai.hostName} builds the mix{ai.llm ? '' : ' (built-in understanding; an admin can connect a free AI model for more)'}.</p>
+        <span className="dj-ai-badge"><Icon name="sparkles" size={14} /> {tr('admin.serverSettings.aiDj')}</span>
+        <h2>{tr('web.dj.whatDoYouFeel')}</h2>
+        <p className="muted">{tr('web.dj.describeItInYour')} {ai.hostName} {tr('web.dj.buildsTheMix')}{ai.llm ? '' : ` ${tr('web.dj.builtInUnderstandingAn')}`}.</p>
       </div>
       <form className="dj-ask-form" onSubmit={(e) => { e.preventDefault(); void ask(prompt); }}>
-        <input className="input input-lg" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="e.g. chilled 90s house for a Sunday morning" maxLength={500} aria-label="Describe your mix" />
-        <button className="btn btn-primary btn-lg" disabled={!prompt.trim() || busy}>{busy ? <Spinner size={18} /> : <Icon name="play" size={18} />} Play it</button>
+        <input className="input input-lg" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={tr('web.dj.eGChilled90s')} maxLength={500} aria-label={tr('web.dj.describeYourMix')} />
+        <button className="btn btn-primary btn-lg" disabled={!prompt.trim() || busy}>{busy ? <Spinner size={18} /> : <Icon name="play" size={18} />} {tr('web.dj.playIt')}</button>
       </form>
-      <div className="chip-row" aria-label="Examples">
+      <div className="chip-row" aria-label={tr('web.dj.examples')}>
         {examples.map((x) => <button key={x} className="chip" onClick={() => void ask(x)} disabled={busy}>{x}</button>)}
       </div>
     </section>
@@ -188,16 +189,16 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
   return (
     <div className="dj-setup">
       <section>
-        <h2 className="section-title">Start from</h2>
+        <h2 className="section-title">{tr('web.dj.startFrom')}</h2>
         {picked ? (
           <div className="dj-seed">
             <Img src={picked.posterUrl} alt="" className="dj-seed-art" width={96} />
             <div><strong>{picked.title}</strong><div className="muted">{picked.type}{picked.grandparentTitle || picked.parentTitle ? ` · ${picked.grandparentTitle ?? picked.parentTitle}` : ''}</div></div>
-            <button className="btn btn-ghost btn-sm" onClick={() => setPicked(null)}>Change</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setPicked(null)}>{tr('admin.guideAdmin.change')}</button>
           </div>
         ) : (
           <>
-            <input className="input" placeholder="A song, album, artist or playlist — or leave empty to start from your favourites" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input" placeholder={tr('web.dj.aSongAlbumArtist')} value={q} onChange={(e) => setQ(e.target.value)} />
             {!!results.data?.length && (
               <ul className="dj-results">
                 {results.data.map((i) => (
@@ -209,8 +210,8 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
         )}
       </section>
       <section>
-        <h2 className="section-title">Energy</h2>
-        <div className="dj-curves" role="radiogroup" aria-label="Energy curve">
+        <h2 className="section-title">{tr('web.dj.energy')}</h2>
+        <div className="dj-curves" role="radiogroup" aria-label={tr('web.dj.energyCurve')}>
           {CURVES.map((c) => (
             <button key={c.value} role="radio" aria-checked={curve === c.value} className={`dj-curve ${curve === c.value ? 'active' : ''}`} onClick={() => setCurve(c.value)}>
               <CurveIcon curve={c.value} />
@@ -222,14 +223,14 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
       </section>
       <section className="dj-options">
         <div className="field">
-          <span className="field-label" id="dj-length">Length</span>
+          <span className="field-label" id="dj-length">{tr('web.dj.length')}</span>
           <div className="chip-row" role="radiogroup" aria-labelledby="dj-length">
             {LENGTHS.map((l) => <button key={String(l.value)} role="radio" aria-checked={length === l.value} className={`chip ${length === l.value ? 'active' : ''}`} onClick={() => setLength(l.value)}>{l.label}</button>)}
           </div>
         </div>
         {!!allGenres.data?.length && (
           <div className="field">
-            <span className="field-label" id="dj-genres">Genres <small className="muted">· none selected = your whole music library</small></span>
+            <span className="field-label" id="dj-genres">{tr('roulette.genres')} <small className="muted">{tr('web.dj.noneSelectedYourWhole')}</small></span>
             <div className="chip-row" role="group" aria-labelledby="dj-genres">
               {allGenres.data.slice(0, 40).map((g) => {
                 const on = genres.includes(g);
@@ -239,14 +240,14 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
           </div>
         )}
         <div className="form-row">
-          <Field label="Min BPM"><input className="input" type="number" min={50} max={220} placeholder="Any" value={bpmMin} onChange={(e) => setBpmMin(e.target.value)} /></Field>
-          <Field label="Max BPM"><input className="input" type="number" min={50} max={220} placeholder="Any" value={bpmMax} onChange={(e) => setBpmMax(e.target.value)} /></Field>
+          <Field label={tr('web.dj.minBpm')}><input className="input" type="number" min={50} max={220} placeholder={tr('web.dj.any')} value={bpmMin} onChange={(e) => setBpmMin(e.target.value)} /></Field>
+          <Field label={tr('web.dj.maxBpm')}><input className="input" type="number" min={50} max={220} placeholder={tr('web.dj.any')} value={bpmMax} onChange={(e) => setBpmMax(e.target.value)} /></Field>
         </div>
-        <Switch checked={harmonic} onChange={setHarmonic} label="Harmonic mixing" hint="Prefer songs in compatible keys (Camelot wheel) so blends sound musical." />
+        <Switch checked={harmonic} onChange={setHarmonic} label={tr('web.dj.harmonicMixing')} hint={tr('web.dj.preferSongsInCompatible')} />
       </section>
       <MixerSettings />
       <button className="btn btn-primary btn-lg dj-start" onClick={() => void start()} disabled={busy}>
-        {busy ? <Spinner size={18} /> : <Icon name="play" size={18} />} Start the mix
+        {busy ? <Spinner size={18} /> : <Icon name="play" size={18} />} {tr('web.dj.startTheMix')}
       </button>
     </div>
   );
@@ -262,39 +263,39 @@ function MixerSettings() {
     setO(engine.getOptions());
   };
   const keyLockHint = !support.native && !support.worklet
-    ? 'This browser can\'t change tempo without changing pitch, so tracks play at their own tempo (plain crossfades).'
+    ? tr('web.dj.thisBrowserCantChange')
     : o.keyLock === 'worklet' || (!support.native && support.worklet)
-      ? 'Vibe\'s own WSOLA time-stretch (AudioWorklet).'
-      : 'The browser\'s built-in pitch-preserving playback.';
+      ? tr('web.dj.vibesOwnWsolaTime')
+      : tr('web.dj.theBrowsersBuiltIn');
   return (
     <section className="dj-options dj-mixer-settings">
       <div className="field">
-        <span className="field-label" id="dj-transitions">Transitions</span>
+        <span className="field-label" id="dj-transitions">{tr('web.dj.transitions')}</span>
         <div className="chip-row" role="radiogroup" aria-labelledby="dj-transitions">
           {TRANSITIONS.map((x) => (
             <button key={x.value} role="radio" aria-checked={o.transitions === x.value} className={`chip ${o.transitions === x.value ? 'active' : ''}`} title={x.hint} onClick={() => set({ transitions: x.value })}>{x.label}</button>
           ))}
         </div>
-        <small className="muted">{TRANSITIONS.find((x) => x.value === o.transitions)?.hint}. Mixes start on phrase boundaries (outro → intro) when the songs have been analysed.</small>
+        <small className="muted">{TRANSITIONS.find((x) => x.value === o.transitions)?.hint}. {tr('web.dj.phraseNote')}</small>
       </div>
       <div className="form-row">
-        <Field label="Tempo matching (key lock)" hint={keyLockHint}>
+        <Field label={tr('web.dj.tempoMatchingKeyLock')} hint={keyLockHint}>
           <select className="input" value={o.keyLock} onChange={(e) => set({ keyLock: e.target.value as KeyLockMode })}>
-            <option value="auto">Automatic</option>
-            <option value="native" disabled={!support.native}>Browser time-stretch</option>
-            <option value="worklet" disabled={!support.worklet}>WSOLA (AudioWorklet)</option>
-            <option value="off">Off — never change tempo</option>
+            <option value="auto">{tr('settings.automatic')}</option>
+            <option value="native" disabled={!support.native}>{tr('web.dj.browserTimeStretch')}</option>
+            <option value="worklet" disabled={!support.worklet}>{tr('web.dj.wsolaAudioworklet')}</option>
+            <option value="off">{tr('web.dj.offNeverChangeTempo')}</option>
           </select>
         </Field>
-        <Field label="Largest tempo change" hint="Songs further apart (after half/double time) are not beat-matched.">
+        <Field label={tr('web.dj.largestTempoChange')} hint={tr('web.dj.songsFurtherApartAfter')}>
           <select className="input" value={o.maxStretchPct} onChange={(e) => set({ maxStretchPct: Number(e.target.value) })}>
-            {[4, 6, 8, 10, 12, 16].map((n) => <option key={n} value={n}>±{n}%{n === 8 ? ' (default)' : ''}</option>)}
+            {[4, 6, 8, 10, 12, 16].map((n) => <option key={n} value={n}>±{n}%{n === 8 ? ` ${tr('web.dj.default')}` : ''}</option>)}
           </select>
         </Field>
-        <Field label="After a transition">
+        <Field label={tr('web.dj.afterATransition')}>
           <select className="input" value={o.afterTransition === 'stay' ? 'stay' : String(o.glideBars)} onChange={(e) => (e.target.value === 'stay' ? set({ afterTransition: 'stay' }) : set({ afterTransition: 'glide', glideBars: Number(e.target.value) }))}>
-            {[4, 8, 16, 32].map((n) => <option key={n} value={n}>Glide back to its own tempo over {n} bars</option>)}
-            <option value="stay">Stay at the matched tempo</option>
+            {[4, 8, 16, 32].map((n) => <option key={n} value={n}>{tr('web.dj.glideBackToIts', { n })}</option>)}
+            <option value="stay">{tr('web.dj.stayAtTheMatched')}</option>
           </select>
         </Field>
       </div>
@@ -359,14 +360,14 @@ export default function DjPage() {
   const nowArtist = music.current?.grandparentTitle ?? null;
   const love = () => {
     const it = engine.love();
-    if (it) toast.success(`♥ ${it.title} — added to favourites`);
+    if (it) toast.success(tr('web.dj.titleAddedToFavourites', { title: it.title }));
   };
 
   const saveAsPlaylist = async () => {
     try {
       const date = new Date().toLocaleDateString([], { day: 'numeric', month: 'short' });
-      const pl = await api.playlists.create({ title: `DJ mix · ${date}`, itemIds: engine.allTrackIds() });
-      toast.success('Saved as a playlist');
+      const pl = await api.playlists.create({ title: tr('web.dj.djMixDate', { date }), itemIds: engine.allTrackIds() });
+      toast.success(tr('web.dj.savedAsAPlaylist'));
       navigate(`/item/${pl.id}`);
     } catch (e) {
       toast.error(e);
@@ -378,35 +379,35 @@ export default function DjPage() {
   return (
     <div className="page dj-page">
       <PageHeader
-        title={<>DJ <HelpLink slug="dj-mode" label="DJ mode" /></>}
-        subtitle={active ? undefined : 'Beat-matched mixes from your own music library'}
+        title={<>DJ <HelpLink slug="dj-mode" label={tr('web.dj.djMode')} /></>}
+        subtitle={active ? undefined : tr('web.dj.beatMatchedMixesFrom')}
         actions={active ? (
           <>
-            <button className="btn" onClick={() => void saveAsPlaylist()}><Icon name="playlist" size={16} /> Save as playlist</button>
-            <button className="btn btn-ghost" onClick={() => engine.stop()}><Icon name="x" size={16} /> End mix</button>
+            <button className="btn" onClick={() => void saveAsPlaylist()}><Icon name="playlist" size={16} /> {tr('settings.listenbrainz.saveAsPlaylist')}</button>
+            <button className="btn btn-ghost" onClick={() => engine.stop()}><Icon name="x" size={16} /> {tr('web.dj.endMix')}</button>
           </>
         ) : undefined}
       />
 
       {analysed < 1 && status.data && (
         <p className="dj-analysis-note muted">
-          <Icon name="info" size={14} /> {status.data.analyzed} of {status.data.total} tracks analysed for tempo and key. Unanalysed tracks still play, with simple crossfades.
-          {user?.isAdmin && !status.data.running && <button className="btn btn-sm btn-ghost" onClick={() => void api.dj.analyze().then(() => toast.success('Analysis started — see Admin → Tasks'))}>Analyse now</button>}
+          <Icon name="info" size={14} /> {tr('admin.aiSettings.xOfY', { value: status.data.analyzed, total: status.data.total })} {tr('web.dj.tracksAnalysedForTempo')}
+          {user?.isAdmin && !status.data.running && <button className="btn btn-sm btn-ghost" onClick={() => void api.dj.analyze().then(() => toast.success(tr('web.dj.analysisStartedSeeAdmin')))}>{tr('web.dj.analyseNow')}</button>}
         </p>
       )}
 
       {!active ? (
         <>
-          {s.status === 'ended' && <p className="muted">That mix has finished. Start another below.</p>}
+          {s.status === 'ended' && <p className="muted">{tr('web.dj.thatMixHasFinished')}</p>}
           {s.status === 'error' && <p className="form-error">{s.error}</p>}
           {!advanced && (
             <p className="dj-analysis-note muted">
-              <Icon name="info" size={14} /> Every album and playlist can already play as a continuous mix: turn on Automix in the player, or press Mix. The AI DJ appears here when Advanced DJ is on in <Link to="/settings/playback">Settings → Playback</Link>.
+              <Icon name="info" size={14} /> {tr('web.dj.everyAlbumAndPlaylist')} <Link to="/settings/playback">{tr('web.dj.settingsPlayback')}</Link>.
             </p>
           )}
           {ai?.enabled && <AskTheDj ai={ai} nowArtist={nowArtist} onAsk={(prompt) => start({ prompt }, false)} />}
-          {ai?.enabled && <div className="dj-voice"><Switch checked={voice} onChange={setVoice} label={`DJ voice — ${ai.hostName} talks between songs`} hint={ai.serverVoice ? 'Uses the server\'s DJ voice.' : 'Uses your browser\'s built-in voice.'} /></div>}
-          {ai?.enabled && <h2 className="section-title dj-or">Or set it up yourself</h2>}
+          {ai?.enabled && <div className="dj-voice"><Switch checked={voice} onChange={setVoice} label={tr('web.dj.djVoiceHostnameTalks', { hostName: ai.hostName })} hint={ai.serverVoice ? tr('web.dj.usesTheServersDj') : tr('web.dj.usesYourBrowsersBuilt')} /></div>}
+          {ai?.enabled && <h2 className="section-title dj-or">{tr('web.dj.orSetItUp')}</h2>}
           <Setup onStart={start} seed={seed.data ?? null} />
         </>
       ) : (
@@ -418,31 +419,31 @@ export default function DjPage() {
           <div className="dj-decks">
             <Deck d={s.decks[0]} side="A" live={s.live === 0} mixOutMs={s.live === 0 ? next?.transition?.mixOutMs ?? null : null} />
             <div className="dj-mixer">
-              <div className="dj-fader" aria-label="Crossfader" role="meter" aria-valuemin={-1} aria-valuemax={1} aria-valuenow={s.crossfader}>
+              <div className="dj-fader" aria-label={tr('web.dj.crossfader')} role="meter" aria-valuemin={-1} aria-valuemax={1} aria-valuenow={s.crossfader}>
                 <i style={{ left: `${((s.crossfader + 1) / 2) * 100}%` }} />
               </div>
               <div className="dj-controls">
                 {s.status === 'paused' ? (
-                  <button className="btn btn-primary btn-icon-lg" onClick={() => void engine.resume()} aria-label="Resume"><Icon name="play" size={26} /></button>
+                  <button className="btn btn-primary btn-icon-lg" onClick={() => void engine.resume()} aria-label={tr('common.resume')}><Icon name="play" size={26} /></button>
                 ) : (
-                  <button className="btn btn-primary btn-icon-lg" onClick={() => engine.pause()} aria-label="Pause" disabled={s.status === 'loading'}><Icon name="pause" size={26} /></button>
+                  <button className="btn btn-primary btn-icon-lg" onClick={() => engine.pause()} aria-label={tr('player.pause')} disabled={s.status === 'loading'}><Icon name="pause" size={26} /></button>
                 )}
-                <button className="btn" onClick={() => engine.mixNow()} disabled={!next || s.transitioning} title="Start the next transition now (on the next bar)"><Icon name="shuffle" size={16} /> Mix now</button>
-                <button className="btn btn-ghost" onClick={() => engine.skipNext()} disabled={!next || s.transitioning} title="Skip the upcoming track (the DJ learns from skips)"><Icon name="next" size={16} /> Skip next</button>
-                <button className="btn btn-ghost" onClick={love} title="Love this track (adds it to favourites and steers future mixes)"><Icon name="heart" size={16} /> Love</button>
-                {ai?.enabled && <button className={`btn btn-ghost ${voice ? 'active' : ''}`} aria-pressed={voice} onClick={() => setVoice(!voice)} title="DJ voice"><Icon name={voice ? 'volume' : 'mute'} size={16} /> Voice</button>}
+                <button className="btn" onClick={() => engine.mixNow()} disabled={!next || s.transitioning} title={tr('web.dj.startTheNextTransition')}><Icon name="shuffle" size={16} /> {tr('web.dj.mixNow')}</button>
+                <button className="btn btn-ghost" onClick={() => engine.skipNext()} disabled={!next || s.transitioning} title={tr('web.dj.skipTheUpcomingTrack')}><Icon name="next" size={16} /> {tr('web.dj.skipNext')}</button>
+                <button className="btn btn-ghost" onClick={love} title={tr('web.dj.loveThisTrackAdds')}><Icon name="heart" size={16} /> {tr('web.dj.love')}</button>
+                {ai?.enabled && <button className={`btn btn-ghost ${voice ? 'active' : ''}`} aria-pressed={voice} onClick={() => setVoice(!voice)} title={tr('web.dj.djVoice')}><Icon name={voice ? 'volume' : 'mute'} size={16} /> {tr('settings.radioHost.voice')}</button>}
               </div>
               {s.transition && <Badge tone="accent">{s.transition.label}… {Math.round(s.transition.progress * 100)}%</Badge>}
-              <small className="muted dj-keylock" title="Tempo matching with key lock">{s.keyLock === 'native' ? 'Key lock: browser' : s.keyLock === 'worklet' ? 'Key lock: WSOLA' : 'No tempo matching'}</small>
+              <small className="muted dj-keylock" title={tr('web.dj.tempoMatchingWithKey')}>{s.keyLock === 'native' ? tr('web.dj.keyLockBrowser') : s.keyLock === 'worklet' ? tr('web.dj.keyLockWsola') : tr('web.dj.noTempoMatching')}</small>
             </div>
             <Deck d={s.decks[1]} side="B" live={s.live === 1} mixOutMs={s.live === 1 ? next?.transition?.mixOutMs ?? null : null} />
           </div>
 
           <section className="dj-queue">
-            <h2 className="section-title">Up next {s.continuous && <small className="muted">· non-stop {s.fetching ? '· picking more…' : ''}</small>}</h2>
+            <h2 className="section-title">{tr('item.upNext')} {s.continuous && <small className="muted">{tr('web.dj.nonStop2')} {s.fetching ? tr('web.dj.pickingMore') : ''}</small>}</h2>
             <EnergyStrip tracks={s.queue} index={s.index} />
             {upcoming.length === 0 ? (
-              <p className="muted">{s.continuous ? 'Choosing the next tracks…' : 'This is the last track of the mix.'}</p>
+              <p className="muted">{s.continuous ? tr('web.dj.choosingTheNextTracks') : tr('web.dj.thisIsTheLast')}</p>
             ) : (
               <ol className="dj-list">
                 {upcoming.map((t, i) => (
@@ -450,10 +451,10 @@ export default function DjPage() {
                     {t.transition && (
                       <div className="dj-transition">
                         <span className={`dj-style dj-style-${t.transition.style} dj-fx-${t.transition.fx ?? 'none'}`} title={t.transition.reason}>{transitionLabel(t.transition)}</span>
-                        {t.transition.outPhrase && t.transition.inPhrase && <span title={t.transition.phraseAligned ? 'On phrase boundaries' : 'On the bar'}>{PHRASE_LABEL[t.transition.outPhrase]} → {PHRASE_LABEL[t.transition.inPhrase]}</span>}
-                        {t.transition.style === 'blend' && Math.abs(t.transition.tempoRatio - 1) > 0.001 && <span>{t.transition.tempoRatio > 1 ? '+' : ''}{((t.transition.tempoRatio - 1) * 100).toFixed(1)}% tempo, key locked</span>}
+                        {t.transition.outPhrase && t.transition.inPhrase && <span title={t.transition.phraseAligned ? tr('web.dj.onPhraseBoundaries') : tr('web.dj.onTheBar')}>{PHRASE_LABEL[t.transition.outPhrase]} → {PHRASE_LABEL[t.transition.inPhrase]}</span>}
+                        {t.transition.style === 'blend' && Math.abs(t.transition.tempoRatio - 1) > 0.001 && <span>{t.transition.tempoRatio > 1 ? '+' : ''}{((t.transition.tempoRatio - 1) * 100).toFixed(1)}{tr('web.dj.tempoKeyLocked')}</span>}
                         <span>{KEY_LABEL[t.transition.keyMatch]}</span>
-                        {t.transition.bpmDelta != null && <span>{t.transition.bpmDelta < 0.05 ? 'Same tempo' : `Δ ${t.transition.bpmDelta}% tempo`}</span>}
+                        {t.transition.bpmDelta != null && <span>{t.transition.bpmDelta < 0.05 ? tr('web.dj.sameTempo') : tr('web.dj.tempo3', { bpmDelta: t.transition.bpmDelta })}</span>}
                         <span>{(t.transition.crossfadeMs / 1000).toFixed(0)} s</span>
                       </div>
                     )}
@@ -462,13 +463,13 @@ export default function DjPage() {
                       <div className="dj-row-info"><strong>{t.item.title}</strong><span className="muted">{t.item.grandparentTitle}</span></div>
                       <Meta t={t} />
                       <span className="muted dj-row-dur">{formatDuration(t.item.durationMs)}</span>
-                      {i > 0 && <button className="btn-icon" aria-label={`Remove ${t.item.title}`} onClick={() => engine.removeAt(s.index + 1 + i)}><Icon name="x" size={14} /></button>}
+                      {i > 0 && <button className="btn-icon" aria-label={tr('web.dj.removeTitle', { title: t.item.title })} onClick={() => engine.removeAt(s.index + 1 + i)}><Icon name="x" size={14} /></button>}
                     </div>
                   </li>
                 ))}
               </ol>
             )}
-            {live.track && <p className="muted dj-now">Now: {live.track.item.title} · {live.track.item.grandparentTitle}</p>}
+            {live.track && <p className="muted dj-now">{tr('web.dj.now')} {live.track.item.title} · {live.track.item.grandparentTitle}</p>}
           </section>
         </div>
       )}
@@ -479,9 +480,9 @@ export default function DjPage() {
 function EnergyStrip({ tracks, index }: { tracks: DjMixTrack[]; index: number }) {
   if (tracks.length < 2) return null;
   return (
-    <div className="dj-strip" aria-label="Energy of the mix">
+    <div className="dj-strip" aria-label={tr('web.dj.energyOfTheMix')}>
       {tracks.map((t, i) => (
-        <i key={`${t.item.id}-${i}`} className={i < index ? 'past' : i === index ? 'now' : ''} style={{ height: `${Math.round(15 + (t.analysis?.energy ?? 0.4) * 85)}%` }} title={`${t.item.title}${t.analysis?.bpm ? ` · ${Math.round(t.analysis.bpm)} BPM` : ''}${t.analysis?.camelot ? ` · ${t.analysis.camelot}` : ''}`} />
+        <i key={`${t.item.id}-${i}`} className={i < index ? 'past' : i === index ? 'now' : ''} style={{ height: `${Math.round(15 + (t.analysis?.energy ?? 0.4) * 85)}%` }} title={`${t.item.title}${t.analysis?.bpm ? tr('web.dj.bpm2', { value: Math.round(t.analysis.bpm) }) : ''}${t.analysis?.camelot ? ` · ${t.analysis.camelot}` : ''}`} />
       ))}
     </div>
   );

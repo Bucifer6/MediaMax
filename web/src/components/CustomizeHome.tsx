@@ -5,23 +5,24 @@ import { useToast } from '../state/toast';
 import { api } from '../api/endpoints';
 import { Icon } from './Icon';
 import { Button, Modal } from './ui';
+import { t as tr } from '../i18n';
 
 /** Row titles when a config has none (mirrors DEFAULT_TITLES in server/src/services/items.ts). */
 const TYPE_TITLES: Record<string, string> = {
-  hero: 'Featured', continue: 'Continue Watching', nextup: 'Next Up', recent: 'Recently Added', favorites: 'Favourites', 'live-now': 'On Now',
-  'favorite-channels': 'Favourite Channels', recordings: 'Recordings', collection: 'Collection', genre: 'Genre', playlist: 'Playlist',
-  'library-recent': 'Recently Added', recommended: 'Recommended for you', because: 'Because you watched…', top10: 'Top 10',
-  trending: 'Popular right now', watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
+  get hero() { return tr('home.row.hero'); }, get continue() { return tr('home.row.continue'); }, get nextup() { return tr('home.row.nextup'); }, get recent() { return tr('home.row.recent'); }, get favorites() { return tr('home.row.favorites'); }, get 'live-now'() { return tr('home.row.liveNow'); },
+  get 'favorite-channels'() { return tr('home.row.favoriteChannels'); }, get recordings() { return tr('nav.recordings'); }, get collection() { return tr('admin.branding.collection'); }, get genre() { return tr('admin.branding.genre'); }, get playlist() { return tr('admin.branding.playlist'); },
+  get 'library-recent'() { return tr('home.row.recent'); }, get recommended() { return tr('home.row.recommended'); }, get because() { return tr('admin.branding.becauseYouWatched'); }, get top10() { return tr('web.customizeHome.top10'); },
+  get trending() { return tr('home.row.trending'); }, get watchlist() { return tr('nav.myList'); }, get upcoming() { return tr('home.row.upcoming'); }, get spotlight() { return tr('home.row.spotlight'); },
 };
 
 interface Entry { id: string; title: string; hidden: boolean }
 
 /** A human title for a row id that isn't on screen (hidden rows): from the server's row config and the libraries. */
 function titleFor(id: string, configs: HomeRowConfig[], libName: (id: string) => string | undefined): string {
-  if (id === 'your-dj') return 'Your DJ';
+  if (id === 'your-dj') return tr('home.yourDj');
   const [base, lib] = id.split(':');
   const cfg = configs.find((c) => c.id === base);
-  if (lib) return `Recently Added in ${libName(lib) ?? 'a library'}`;
+  if (lib) return tr('web.customizeHome.recentlyAddedIn', { value: libName(lib) ?? tr('web.customizeHome.aLibrary') });
   if (!cfg) return id;
   return cfg.title || cfg.genre || TYPE_TITLES[cfg.type] || id;
 }
@@ -82,39 +83,39 @@ export function CustomizeHome({ open, onClose, rows, onSaved }: { open: boolean;
     <Modal
       open={open}
       onClose={onClose}
-      title="Customize Home"
+      title={tr('home.customizeHome')}
       size="sm"
       footer={
         <>
           <Button variant="ghost" onClick={() => void persist({ hidden: [], order: [] })} disabled={busy} className="ch-reset">
-            Reset to default
+            {tr('settings.resetToDefault')}
           </Button>
           <span className="spacer" />
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{tr('player.cancel')}</Button>
           <Button variant="primary" loading={busy} onClick={() => void persist({ hidden: list.filter((e) => e.hidden).map((e) => e.id), order: list.map((e) => e.id) })}>
-            Save
+            {tr('settings.audio.save')}
           </Button>
         </>
       }
     >
-      <p className="muted ch-intro">Choose which rows appear on your Home and in what order. Only your profile is affected.</p>
+      <p className="muted ch-intro">{tr('web.customizeHome.chooseWhichRowsAppear')}</p>
       <ol className="ch-list">
         {list.map((e, i) => (
           <li key={e.id} className={`ch-row ${e.hidden ? 'is-hidden' : ''}`}>
             <label className="ch-toggle">
-              <input type="checkbox" className="switch" checked={!e.hidden} onChange={() => toggle(i)} aria-label={`Show ${e.title}`} />
+              <input type="checkbox" className="switch" checked={!e.hidden} onChange={() => toggle(i)} aria-label={tr('hero.showTitle', { title: e.title })} />
               <span className="ch-title">{e.title}</span>
             </label>
-            <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${e.title} up`}>
+            <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label={tr('web.customizeHome.moveTitleUp', { title: e.title })}>
               <Icon name="chevronUp" size={16} />
             </button>
-            <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Move ${e.title} down`}>
+            <button type="button" className="btn-icon btn-icon-sm" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={tr('web.customizeHome.moveTitleDown', { title: e.title })}>
               <Icon name="chevronDown" size={16} />
             </button>
           </li>
         ))}
       </ol>
-      {!list.length && <p className="muted">There are no rows to arrange yet.</p>}
+      {!list.length && <p className="muted">{tr('web.customizeHome.thereAreNoRows')}</p>}
     </Modal>
   );
 }

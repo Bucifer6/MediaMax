@@ -10,15 +10,16 @@ import { useKaraoke } from './karaoke';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
 import { useApp } from '../state/app';
+import { t as tr } from '../i18n';
 
 /** The overlay itself (visualiser, lyrics editor…) is a separate chunk, loaded the first time it opens. */
 const NowPlaying = lazy(() => import('./NowPlayingScreen'));
 
 export const VIEWS: { id: NowPlayingView; label: string; icon: 'music' | 'lyrics' | 'activity' | 'sparkles' }[] = [
-  { id: 'cover', label: 'Cover', icon: 'music' },
-  { id: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
-  { id: 'visualizer', label: 'Visualiser', icon: 'activity' },
-  { id: 'karaoke', label: 'Karaoke', icon: 'sparkles' },
+  { id: 'cover', get label() { return tr('settings.cover'); }, icon: 'music' },
+  { id: 'lyrics', get label() { return tr('settings.lyrics'); }, icon: 'lyrics' },
+  { id: 'visualizer', get label() { return tr('settings.visualiser'); }, icon: 'activity' },
+  { id: 'karaoke', get label() { return tr('settings.karaoke'); }, icon: 'sparkles' },
 ];
 
 export const isTvMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
@@ -119,41 +120,41 @@ export function KaraokeControls({ compact = false }: { compact?: boolean }) {
   const k = useKaraoke();
   const m = useMusic();
   const pct = k.preparing && k.preparing.total ? Math.round((k.preparing.done / k.preparing.total) * 100) : null;
-  const phase: Record<string, string> = { waiting: 'Waiting for the server', 'runtime-download': 'Downloading the AI runtime', 'model-download': 'Downloading the AI model', decoding: 'Decoding the track', 'loading-model': 'Loading the AI model', separating: 'Separating vocals', saving: 'Saving stems' };
+  const phase: Record<string, string> = { waiting: tr('web.nowPlaying.waitingForTheServer'), 'runtime-download': tr('web.nowPlaying.downloadingTheAiRuntime'), 'model-download': tr('web.nowPlaying.downloadingTheAiModel'), decoding: tr('web.nowPlaying.decodingTheTrack'), 'loading-model': tr('web.nowPlaying.loadingTheAiModel'), separating: tr('web.nowPlaying.separatingVocals'), saving: tr('web.nowPlaying.savingStems') };
   const canPrepare = !!k.status?.canPrepare && m.current?.type === 'track';
   const onServer = k.status?.engine === 'server';
   const p = k.preparing;
-  const where = p?.where === 'server' ? (p.phase === 'waiting' && p.position && p.position > 1 ? ` (${p.position - 1} ahead)` : p.backend && p.phase === 'separating' ? ` on the server (${backendLabel(p.backend)})` : '') : '';
+  const where = p?.where === 'server' ? (p.phase === 'waiting' && p.position && p.position > 1 ? ` (${tr('web.nowPlaying.aheadInQueue', { count: p.position - 1 })})` : p.backend && p.phase === 'separating' ? ` ${tr('web.nowPlaying.onTheServer', { value: backendLabel(p.backend) })}` : '') : '';
   return (
     <div className={`karaoke-controls ${compact ? 'compact' : ''}`}>
       <label className="karaoke-toggle">
         <input type="checkbox" className="switch" checked={k.enabled} onChange={(e) => k.setEnabled(e.target.checked)} />
-        <span>Karaoke</span>
+        <span>{tr('settings.karaoke')}</span>
       </label>
-      <label className="karaoke-vocals" title="Vocal level">
+      <label className="karaoke-vocals" title={tr('web.nowPlaying.vocalLevel')}>
         <Icon name="audio" size={16} />
-        <span className="karaoke-vocals-label">Vocals</span>
-        <input type="range" min={0} max={100} step={5} value={k.vocalLevel} aria-label="Vocal level" onChange={(e) => {
+        <span className="karaoke-vocals-label">{tr('web.nowPlaying.vocals')}</span>
+        <input type="range" min={0} max={100} step={5} value={k.vocalLevel} aria-label={tr('web.nowPlaying.vocalLevel')} onChange={(e) => {
           if (!k.enabled) k.setEnabled(true);
           k.setVocalLevel(Number(e.target.value));
         }} />
         <output>{k.vocalLevel}%</output>
       </label>
       {k.enabled && (
-        <span className={`karaoke-mode badge ${k.mode === 'ai' ? 'badge-success' : 'badge-muted'}`} title={k.mode === 'ai' ? 'AI-separated stems (server mix)' : 'Quick vocal reduction (centre channel)'}>
-          {k.mode === 'ai' ? 'AI stems' : 'Quick'}
+        <span className={`karaoke-mode badge ${k.mode === 'ai' ? 'badge-success' : 'badge-muted'}`} title={k.mode === 'ai' ? tr('web.nowPlaying.aiSeparatedStemsServer') : tr('web.nowPlaying.quickVocalReductionCentre')}>
+          {k.mode === 'ai' ? tr('web.nowPlaying.aiStems') : tr('admin.serverImport.quick')}
         </span>
       )}
-      {k.enabled && k.mode === 'quick' && k.quickUnavailable && <small className="muted">Quick mode needs Web Audio on this device.</small>}
+      {k.enabled && k.mode === 'quick' && k.quickUnavailable && <small className="muted">{tr('web.nowPlaying.quickModeNeedsWeb')}</small>}
       {k.preparing ? (
         <span className="karaoke-progress" role="status">
           <Spinner size={14} /> {phase[k.preparing.phase]}{where}{pct != null ? ` · ${pct}%` : ''}
-          <button className="btn btn-sm btn-ghost" onClick={k.cancelPrepare}>Cancel</button>
+          <button className="btn btn-sm btn-ghost" onClick={k.cancelPrepare}>{tr('player.cancel')}</button>
         </span>
       ) : (
         k.enabled && k.mode === 'quick' && canPrepare && (
-          <button className="btn btn-sm" onClick={() => void k.prepare()} title={onServer ? 'Separate the vocals with the AI model on the server; afterwards every device can play the karaoke version' : 'Separate the vocals with the AI model in this browser; afterwards every device can play the karaoke version'}>
-            <Icon name="wand" size={14} /> Prepare (AI)
+          <button className="btn btn-sm" onClick={() => void k.prepare()} title={onServer ? tr('web.nowPlaying.separateTheVocalsWith') : tr('web.nowPlaying.separateTheVocalsWith2')}>
+            <Icon name="wand" size={14} /> {tr('admin.karaokeSettings.prepareAi')}
           </button>
         )
       )}

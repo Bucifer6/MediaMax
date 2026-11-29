@@ -23,6 +23,7 @@ import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatClock, progressFraction } from '@/utils/format';
 import { localTrailer, openTrailer } from '@/utils/trailer';
+import { t as tr } from '@/i18n';
 
 /** Played / favourite toggles and the star rating, with optimistic updates. */
 export function useUserDataActions(item: Item | undefined, onChange: (ud: UserItemData) => void) {
@@ -70,7 +71,7 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
   const stars = rating == null ? 0 : Math.round(rating / 2);
   const size = t.isTV ? t.s(30) : 26;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.isTV ? t.s(4) : 2 }} accessibilityRole="adjustable" accessibilityLabel={`Your rating: ${stars} of 5 stars`}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.isTV ? t.s(4) : 2 }} accessibilityRole="adjustable" accessibilityLabel={tr('app.common.yourRatingOf5', { stars })}>
       {[1, 2, 3, 4, 5].map((n) => (
         <Focusable
           key={n}
@@ -78,7 +79,7 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
           ringRadius={999}
           focusScale={t.isTV ? 1.2 : 1}
           accessibilityRole="button"
-          accessibilityLabel={n === stars ? 'Clear rating' : `Rate ${n} star${n > 1 ? 's' : ''}`}
+          accessibilityLabel={n === stars ? tr('app.common.clearRating') : tr('app.common.rateStar', { count: n })}
           hitSlop={4}
           style={{ padding: t.isTV ? t.s(6) : 4, borderRadius: 999 }}
         >
@@ -87,7 +88,7 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
       ))}
       {label ? (
         <T variant="small" tone="muted" style={{ marginLeft: t.space.sm }}>
-          {stars ? `Your rating · ${stars}/5` : 'Rate this'}
+          {stars ? tr('app.common.yourRating5', { stars }) : tr('app.common.rateThis')}
         </T>
       ) : null}
     </View>
@@ -186,7 +187,7 @@ export function ResumeInfo({ item }: { item: Item }) {
     <View style={{ gap: 6, width: t.isTV ? t.s(320) : '100%' }}>
       <ProgressBar value={p} />
       <T variant="caption" tone="muted">
-        {formatClock((item.durationMs ?? 0) - item.userData.positionMs)} left
+        {tr('web.itemDetail.timeLeft', { value: formatClock((item.durationMs ?? 0) - item.userData.positionMs) })}
       </T>
     </View>
   );
@@ -277,9 +278,9 @@ export function ActionBar({
       return setPickQuality(true);
     }
     if (rec?.state === 'done') {
-      Alert.alert('Remove download?', item.title, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => downloads.remove(item.id) },
+      Alert.alert(tr('app.downloads.removeDownload'), item.title, [
+        { text: tr('player.cancel'), style: 'cancel' },
+        { text: tr('item.remove'), style: 'destructive', onPress: () => downloads.remove(item.id) },
       ]);
       return;
     }
@@ -304,37 +305,37 @@ export function ActionBar({
   const dlIcon = rec?.state === 'done' ? 'checkmark-circle' : rec?.state === 'downloading' || rec?.state === 'queued' ? 'close-circle-outline' : 'arrow-down-circle-outline';
   const dlLabel = groupRecs
     ? rec?.state === 'downloading'
-      ? `Downloading ${groupDone} of ${groupTotal}`
+      ? tr('app.common.downloadingGroup', { done: groupDone, total: groupTotal })
       : rec?.state === 'done'
-        ? 'Downloaded'
+        ? tr('admin.downloads.downloaded')
         : groupDone
-          ? `${groupDone} of ${groupTotal} downloaded`
+          ? tr('app.common.groupDownloaded', { done: groupDone, total: groupTotal })
           : undefined
-    : rec?.state === 'downloading' ? (rec.total ? `${Math.round(rec.progress * 100)}%` : 'Downloading') : rec?.state === 'queued' ? 'Queued' : rec?.state === 'done' ? 'Downloaded' : undefined;
+    : rec?.state === 'downloading' ? (rec.total ? `${Math.round(rec.progress * 100)}%` : tr('admin.updates.downloading')) : rec?.state === 'queued' ? tr('app.common.queued') : rec?.state === 'done' ? tr('admin.downloads.downloaded') : undefined;
 
   return (
     <View style={{ gap: t.space.md }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }}>
-        {onPlay ? <Button label={playLabel ?? 'Play'} icon="play" onPress={onPlay} size="lg" hasTVPreferredFocus /> : null}
-        {onRestart ? <Button label={t.isTV ? 'From start' : undefined} icon="refresh" variant="secondary" size="lg" onPress={onRestart} accessibilityLabel="Play from start" /> : null}
-        <Button icon={item.userData.played ? 'checkmark-done-circle' : 'checkmark-circle-outline'} variant="secondary" size="lg" onPress={togglePlayed} accessibilityLabel={item.userData.played ? 'Mark unwatched' : 'Mark watched'} />
+        {onPlay ? <Button label={playLabel ?? tr('common.play')} icon="play" onPress={onPlay} size="lg" hasTVPreferredFocus /> : null}
+        {onRestart ? <Button label={t.isTV ? tr('app.common.fromStart') : undefined} icon="refresh" variant="secondary" size="lg" onPress={onRestart} accessibilityLabel={tr('app.common.playFromStart')} /> : null}
+        <Button icon={item.userData.played ? 'checkmark-done-circle' : 'checkmark-circle-outline'} variant="secondary" size="lg" onPress={togglePlayed} accessibilityLabel={item.userData.played ? tr('item.markUnwatched') : tr('item.markWatched')} />
         {toggleWatchlist ? (
-          <Button icon={item.userData.inWatchlist ? 'checkmark' : 'add'} label={t.isTV ? 'My List' : undefined} variant="secondary" size="lg" onPress={toggleWatchlist} accessibilityLabel={item.userData.inWatchlist ? 'Remove from My List' : 'Add to My List'} />
+          <Button icon={item.userData.inWatchlist ? 'checkmark' : 'add'} label={t.isTV ? tr('nav.myList') : undefined} variant="secondary" size="lg" onPress={toggleWatchlist} accessibilityLabel={item.userData.inWatchlist ? tr('web.cards.removeFromMyList') : tr('web.cards.addToMyList')} />
         ) : null}
-        <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" size="lg" onPress={toggleFavorite} accessibilityLabel={item.userData.favorite ? 'Remove favourite' : 'Add favourite'} />
-        {canDownload ? <Button icon={dlIcon} label={dlLabel} variant="secondary" size="lg" onPress={onDownload} loading={busy} accessibilityLabel="Download" /> : null}
-        {item.trailerUrl || trailer ? <Button icon="film-outline" label={t.isTV ? 'Trailer' : undefined} variant="secondary" size="lg" onPress={() => void openTrailer({ trailerUrl: item.trailerUrl, local: trailer, tv: t.isTV })} accessibilityLabel="Play trailer" /> : null}
-        {playlistItems ? <Button icon="list-outline" label={t.isTV ? 'Playlist' : undefined} variant="secondary" size="lg" onPress={() => setPlaylistSheet(true)} accessibilityLabel="Add to playlist" /> : null}
-        {canPlayOn ? <Button icon="phone-portrait-outline" label={t.isTV ? 'Play on…' : undefined} variant="secondary" size="lg" onPress={() => setPlayOnSheet(true)} accessibilityLabel="Play on another device" /> : null}
+        <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" size="lg" onPress={toggleFavorite} accessibilityLabel={item.userData.favorite ? tr('app.live.removeFavourite') : tr('app.live.addFavourite')} />
+        {canDownload ? <Button icon={dlIcon} label={dlLabel} variant="secondary" size="lg" onPress={onDownload} loading={busy} accessibilityLabel={tr('item.download')} /> : null}
+        {item.trailerUrl || trailer ? <Button icon="film-outline" label={t.isTV ? tr('common.trailer') : undefined} variant="secondary" size="lg" onPress={() => void openTrailer({ trailerUrl: item.trailerUrl, local: trailer, tv: t.isTV })} accessibilityLabel={tr('app.common.playTrailer')} /> : null}
+        {playlistItems ? <Button icon="list-outline" label={t.isTV ? tr('admin.branding.playlist') : undefined} variant="secondary" size="lg" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tr('item.addToPlaylist')} /> : null}
+        {canPlayOn ? <Button icon="phone-portrait-outline" label={t.isTV ? tr('app.music.playOn') : undefined} variant="secondary" size="lg" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tr('app.music.playOnAnotherDevice')} /> : null}
         {extra}
         {canDownload ? (
           <OptionSheet
             visible={pickQuality}
-            title="Download quality"
+            title={tr('app.settings.downloadQuality')}
             options={DOWNLOAD_QUALITIES.map((q) => ({
               key: q.key,
-              label: q.key === downloads.defaultQuality ? `${q.label} (default)` : q.label,
-              description: q.key === 'original' && iosConverts ? 'This format does not play offline on iOS — 1080p will be used' : q.description,
+              label: q.key === downloads.defaultQuality ? tr('app.common.default', { label: q.label }) : q.label,
+              description: q.key === 'original' && iosConverts ? tr('app.common.thisFormatDoesNot') : q.description,
               selected: q.key === downloads.defaultQuality,
             }))}
             onSelect={(k) => void start(k)}
@@ -348,11 +349,11 @@ export function ActionBar({
           {toggleNotInterested ? (
             <Button
               icon={item.userData.notInterested ? 'eye-outline' : 'eye-off-outline'}
-              label={item.userData.notInterested ? 'Show in recommendations' : 'Not interested'}
+              label={item.userData.notInterested ? tr('item.showInRecs') : tr('item.notInterested')}
               variant="ghost"
               size="sm"
               onPress={toggleNotInterested}
-              accessibilityLabel={item.userData.notInterested ? 'Show in recommendations again' : 'Not interested: hide from recommendations'}
+              accessibilityLabel={item.userData.notInterested ? tr('app.common.showInRecommendationsAgain') : tr('app.common.notInterestedHideFrom')}
             />
           ) : null}
         </View>
@@ -371,7 +372,7 @@ export function CastRow({ people }: { people: Person[] | undefined }) {
   const size = t.isTV ? t.s(96) : 72;
   return (
     <View style={{ marginBottom: t.space.lg }}>
-      <RowHeader title="Cast & Crew" />
+      <RowHeader title={tr('app.common.castCrew')} />
       <FlatList
         horizontal
         data={people.slice(0, 30)}

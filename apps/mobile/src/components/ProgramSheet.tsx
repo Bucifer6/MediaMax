@@ -11,6 +11,7 @@ import { Button } from './Button';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function ProgramSheet({
   program,
@@ -48,7 +49,7 @@ export function ProgramSheet({
       await fn();
       setMsg(success);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Failed');
+      setMsg(e instanceof Error ? e.message : tr('admin.serverImport.failed'));
     } finally {
       setBusy(null);
     }
@@ -97,8 +98,8 @@ export function ProgramSheet({
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                   {program.isNew ? <Badge label="NEW" color={t.colors.success} /> : null}
                   {program.category ? <Badge label={program.category} color={t.colors.textMuted} /> : null}
-                  {program.recordingId ? <Badge label="● REC" color={t.colors.danger} /> : null}
-                  {airing ? <Badge label="ON NOW" color={t.colors.primary} /> : null}
+                  {program.recordingId ? <Badge label={tr('app.guide.rec')} color={t.colors.danger} /> : null}
+                  {airing ? <Badge label={tr('app.programSheet.onNow')} color={t.colors.primary} /> : null}
                 </View>
               </View>
             </View>
@@ -106,14 +107,14 @@ export function ProgramSheet({
             {program.description ? <T tone="muted">{program.description}</T> : null}
             {msg ? <T tone="accent" weight="700">{msg}</T> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-              {airing && channel ? <Button label="Watch live" icon="play" onPress={() => go(() => playChannel(channel))} hasTVPreferredFocus /> : null}
+              {airing && channel ? <Button label={tr('web.dvr.watchLive')} icon="play" onPress={() => go(() => playChannel(channel))} hasTVPreferredFocus /> : null}
               {(airing || past) && archiveOk && channel ? (
-                <Button label={airing ? 'Start over' : 'Watch (catch-up)'} icon={airing ? 'refresh' : 'time-outline'} variant={airing ? 'secondary' : 'primary'} onPress={() => go(() => playChannel(channel, { catchupStart: program.start, durationMin }))} hasTVPreferredFocus={!airing} />
+                <Button label={airing ? tr('web.livePlayer.startOver') : tr('app.programSheet.watchCatchUp')} icon={airing ? 'refresh' : 'time-outline'} variant={airing ? 'secondary' : 'primary'} onPress={() => go(() => playChannel(channel, { catchupStart: program.start, durationMin }))} hasTVPreferredFocus={!airing} />
               ) : null}
-              {caps.dvr && (future || airing) && !program.recordingId ? <Button label="Record" icon="radio-button-on" variant="secondary" onPress={record} loading={busy === 'rec'} hasTVPreferredFocus={future} /> : null}
-              {caps.dvr && program.recordingId ? <Button label="Cancel recording" icon="close-circle-outline" variant="secondary" onPress={cancel} loading={busy === 'cancel'} /> : null}
-              {caps.dvr && (future || airing) ? <Button label="Record series" icon="repeat" variant="secondary" onPress={series} loading={busy === 'series'} /> : null}
-              <Button label="Close" variant="ghost" onPress={onClose} hasTVPreferredFocus={past && !archiveOk} />
+              {caps.dvr && (future || airing) && !program.recordingId ? <Button label={tr('web.livePlayer.record')} icon="radio-button-on" variant="secondary" onPress={record} loading={busy === 'rec'} hasTVPreferredFocus={future} /> : null}
+              {caps.dvr && program.recordingId ? <Button label={tr('web.dvr.cancelRecording')} icon="close-circle-outline" variant="secondary" onPress={cancel} loading={busy === 'cancel'} /> : null}
+              {caps.dvr && (future || airing) ? <Button label={tr('web.programModal.recordSeries')} icon="repeat" variant="secondary" onPress={series} loading={busy === 'series'} /> : null}
+              <Button label={tr('player.close')} variant="ghost" onPress={onClose} hasTVPreferredFocus={past && !archiveOk} />
             </View>
           </ScrollView>
         </View>

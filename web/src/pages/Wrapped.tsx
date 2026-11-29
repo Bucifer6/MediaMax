@@ -9,23 +9,21 @@ import { ErrorState, Img, Skeleton } from '../components/ui';
 import { BarChart, CountUp, HBars, formatMinutes } from '../components/Charts';
 import { pairApi } from '../remote/api';
 import { useToast } from '../state/toast';
+import { formatLocale, t as tr } from '../i18n';
+import { monthNames, weekdayNames } from '../utils/format';
 
 const WrappedStory = lazy(() => import('../wrapped/WrappedStory').then((m) => ({ default: m.WrappedStory })));
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const DAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function hourLabel(h: number, short = false) {
   const d = new Date(2000, 0, 1, h);
-  return d.toLocaleTimeString(undefined, short ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleTimeString(formatLocale(), short ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
 }
 
 function TopList({ title, icon, entries, unit }: { title: string; icon: IconName; entries: StatsTopEntry[]; unit: 'time' | 'plays' }) {
   if (!entries.length) return null;
   const [first, ...rest] = entries;
-  const metric = (e: StatsTopEntry) => (unit === 'plays' ? `${e.plays.toLocaleString()} play${e.plays === 1 ? '' : 's'}` : formatMinutes(e.minutes));
+  const metric = (e: StatsTopEntry) => (unit === 'plays' ? tr('web.cards.playsCount', { count: e.plays }) : formatMinutes(e.minutes));
   const wrap = (e: StatsTopEntry, body: ReactNode, cls: string) =>
     e.itemId ? <Link to={`/item/${e.itemId}`} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
   return (
@@ -88,18 +86,18 @@ function WrappedBody({ s, name, self }: { s: UserStats; name: string; self: bool
   const peakDay = peakIndex(s.minutesByWeekday);
   const peakHour = peakIndex(s.minutesByHour);
   const minorStats: { icon: IconName; label: string; value: string }[] = [
-    { icon: 'film', label: 'Movies', value: s.moviesWatched.toLocaleString() },
-    { icon: 'shows', label: 'Episodes', value: s.episodesWatched.toLocaleString() },
-    { icon: 'music', label: 'Tracks', value: s.tracksPlayed.toLocaleString() },
-    { icon: 'tv', label: 'Live TV', value: formatMinutes(s.liveTvMinutes) },
+    { icon: 'film', get label() { return tr('admin.branding.movies'); }, value: s.moviesWatched.toLocaleString() },
+    { icon: 'shows', get label() { return tr('item.episodes'); }, value: s.episodesWatched.toLocaleString() },
+    { icon: 'music', get label() { return tr('admin.overview.tracks'); }, value: s.tracksPlayed.toLocaleString() },
+    { icon: 'tv', get label() { return tr('nav.liveTv'); }, value: formatMinutes(s.liveTvMinutes) },
   ];
-  const who = self ? 'You' : name;
+  const who = self ? tr('admin.users.you') : name;
   return (
     <>
       <div className="wr-bigs">
-        <BigStat icon="clock" value={hours} decimals={hours < 10 ? 1 : 0} unit="hrs" label={`${who} spent watching & listening`} />
-        <BigStat icon="play" value={s.totalPlays} unit="plays" label="Things pressed play on" />
-        <BigStat icon="zap" value={s.longestStreakDays} unit={s.longestStreakDays === 1 ? 'day' : 'days'} label="Longest streak in a row" />
+        <BigStat icon="clock" value={hours} decimals={hours < 10 ? 1 : 0} unit={tr('web.wrapped.hrs')} label={tr('web.wrapped.whoSpentWatchingListening', { who })} />
+        <BigStat icon="play" value={s.totalPlays} unit={tr('web.wrapped.playsUnit', { count: s.totalPlays })} label={tr('web.wrapped.thingsPressedPlayOn')} />
+        <BigStat icon="zap" value={s.longestStreakDays} unit={tr('web.wrapped.daysUnit', { count: s.longestStreakDays })} label={tr('web.wrapped.longestStreakInA')} />
       </div>
 
       <div className="wr-minor">
@@ -113,7 +111,7 @@ function WrappedBody({ s, name, self }: { s: UserStats; name: string; self: bool
       </div>
 
       {s.highlights.length > 0 && (
-        <section className="wr-highlights" aria-label="Highlights">
+        <section className="wr-highlights" aria-label={tr('web.wrapped.highlights')}>
           {s.highlights.map((h, i) => (
             <p key={i} className="wr-highlight" style={{ animationDelay: `${i * 90}ms` }}>
               <Icon name="sparkles" size={18} />
@@ -124,39 +122,39 @@ function WrappedBody({ s, name, self }: { s: UserStats; name: string; self: bool
       )}
 
       <div className="wr-grid">
-        <TopList title="Top shows" icon="shows" entries={s.topShows} unit="time" />
-        <TopList title="Top movies" icon="film" entries={s.topMovies} unit="time" />
-        <TopList title="Top artists" icon="music" entries={s.topArtists} unit="plays" />
-        <TopList title="Top channels" icon="tv" entries={s.topChannels} unit="time" />
+        <TopList title={tr('web.wrapped.topShows')} icon="shows" entries={s.topShows} unit="time" />
+        <TopList title={tr('web.wrapped.topMovies')} icon="film" entries={s.topMovies} unit="time" />
+        <TopList title={tr('web.wrapped.topArtists')} icon="music" entries={s.topArtists} unit="plays" />
+        <TopList title={tr('web.wrapped.topChannels')} icon="tv" entries={s.topChannels} unit="time" />
       </div>
 
       <div className="wr-grid">
         {s.topGenres.length > 0 && (
           <section className="wr-card">
-            <h2 className="wr-card-title"><Icon name="layers" size={18} /> Top genres</h2>
+            <h2 className="wr-card-title"><Icon name="layers" size={18} /> {tr('web.wrapped.topGenres')}</h2>
             <HBars rows={s.topGenres.slice(0, 8).map((g) => ({ label: g.genre, value: g.minutes, key: g.genre }))} format={formatMinutes} />
           </section>
         )}
         {s.year != null && s.minutesByMonth.length === 12 && (
           <section className="wr-card">
-            <h2 className="wr-card-title"><Icon name="calendar" size={18} /> Month by month</h2>
-            {peakMonth >= 0 && <p className="wr-chart-note">{MONTHS_LONG[peakMonth]} was {self ? 'your' : 'their'} biggest month.</p>}
-            <BarChart title="Minutes by month" values={s.minutesByMonth} labels={MONTHS_LONG} axisLabels={MONTHS.map((m) => m[0])} format={formatMinutes} />
+            <h2 className="wr-card-title"><Icon name="calendar" size={18} /> {tr('web.wrapped.monthByMonth')}</h2>
+            {peakMonth >= 0 && <p className="wr-chart-note">{tr(self ? 'web.wrapped.peakMonthSelf' : 'web.wrapped.peakMonthOther', { month: monthNames('long')[peakMonth] })}</p>}
+            <BarChart title={tr('web.wrapped.minutesByMonth')} values={s.minutesByMonth} labels={monthNames('long')} axisLabels={monthNames('narrow').map((m) => m.toUpperCase())} format={formatMinutes} />
           </section>
         )}
         {s.minutesByWeekday.length === 7 && (
           <section className="wr-card">
-            <h2 className="wr-card-title"><Icon name="calendar" size={18} /> Favourite day</h2>
-            {peakDay >= 0 && <p className="wr-chart-note">{DAYS_LONG[peakDay]}s were made for watching.</p>}
-            <BarChart title="Minutes by weekday" values={s.minutesByWeekday} labels={DAYS_LONG} axisLabels={DAYS} format={formatMinutes} />
+            <h2 className="wr-card-title"><Icon name="calendar" size={18} /> {tr('web.wrapped.favouriteDay')}</h2>
+            {peakDay >= 0 && <p className="wr-chart-note">{tr('web.wrapped.peakDay', { day: weekdayNames('long')[peakDay] })}</p>}
+            <BarChart title={tr('web.wrapped.minutesByWeekday')} values={s.minutesByWeekday} labels={weekdayNames('long')} axisLabels={weekdayNames('short')} format={formatMinutes} />
           </section>
         )}
         {s.minutesByHour.length === 24 && (
           <section className="wr-card">
-            <h2 className="wr-card-title"><Icon name="clock" size={18} /> Time of day</h2>
-            {peakHour >= 0 && <p className="wr-chart-note">Peak time: {hourLabel(peakHour)}{peakHour >= 22 || peakHour < 4 ? ' — a true night owl.' : peakHour < 9 ? ' — an early bird!' : '.'}</p>}
+            <h2 className="wr-card-title"><Icon name="clock" size={18} /> {tr('web.wrapped.timeOfDay')}</h2>
+            {peakHour >= 0 && <p className="wr-chart-note">{tr('web.wrapped.peakTime')} {hourLabel(peakHour)}{peakHour >= 22 || peakHour < 4 ? ` ${tr('web.wrapped.aTrueNightOwl')}` : peakHour < 9 ? ` ${tr('web.wrapped.anEarlyBird')}` : '.'}</p>}
             <BarChart
-              title="Minutes by hour"
+              title={tr('web.wrapped.minutesByHour')}
               values={s.minutesByHour}
               labels={s.minutesByHour.map((_, h) => hourLabel(h))}
               axisLabels={s.minutesByHour.map((_, h) => (h % 6 === 0 ? hourLabel(h, true) : null))}
@@ -184,12 +182,12 @@ export default function WrappedPage() {
   );
   const other = useAsync(async () => (userId ? (await api.users.list()).find((u) => u.id === userId) ?? null : null), [userId]);
   const self = !userId || userId === user?.id;
-  const name = self ? user?.displayName || user?.username || 'You' : other.data?.displayName || other.data?.username || 'This user';
+  const name = self ? user?.displayName || user?.username || tr('web.wrapped.you') : other.data?.displayName || other.data?.username || tr('web.wrapped.thisUser');
 
   const years = Array.from({ length: 6 }, (_, i) => now - i);
   const s = res.data;
   const empty = !!s && s.totalPlays === 0 && s.totalMinutes === 0;
-  const period = year == null ? 'all time' : String(year);
+  const period = year == null ? tr('web.wrapped.allTimeLower') : String(year);
   // The animated story (your own Wrapped only): opened from the hero, or straight away with ?story=1.
   const toast = useToast();
   const [story, setStory] = useState<import('@mediamax/shared').WrappedStory | null>(null);
@@ -220,21 +218,23 @@ export default function WrappedPage() {
       <header className="wr-hero">
         <div className="wr-hero-glow" aria-hidden="true" />
         <div className="wr-hero-inner">
-          <span className="wr-eyebrow"><Icon name="sparkles" size={14} /> {branding.serverName} Wrapped</span>
+          <span className="wr-eyebrow"><Icon name="sparkles" size={14} /> {branding.serverName} {tr('web.wrapped.wrapped')}</span>
           <h1>
-            {self ? 'Your' : `${name}’s`} {year == null ? <>story <em>so far</em></> : <><em>{year}</em> in review</>}
+            {year == null
+              ? <>{self ? tr('web.wrapped.storyYour') : tr('web.wrapped.storyOf', { name })} <em>{tr('web.wrapped.soFar')}</em></>
+              : <>{self ? tr('web.wrapped.yearYour') : tr('web.wrapped.yearOf', { name })} <em>{year}</em> {tr('web.wrapped.inReview')}</>}
           </h1>
           {self && !userId && s && !empty && (
             <button className="btn btn-primary btn-lg wr-story-cta" onClick={() => void openStory()} disabled={storyBusy} autoFocus={document.documentElement.classList.contains('tv')}>
-              <Icon name="play" size={18} /> {storyBusy ? 'Loading your story…' : 'Play your story'}
+              <Icon name="play" size={18} /> {storyBusy ? tr('web.wrapped.loadingYourStory') : tr('web.wrapped.playYourStory')}
             </button>
           )}
-          {!self && userId && <p className="wr-sub">Viewing as an administrator · <Link to="/admin/stats">Back to statistics</Link></p>}
-          <div className="wr-years" role="radiogroup" aria-label="Period">
+          {!self && userId && <p className="wr-sub">{tr('web.wrapped.viewingAsAnAdministrator')} <Link to="/admin/stats">{tr('web.wrapped.backToStatistics')}</Link></p>}
+          <div className="wr-years" role="radiogroup" aria-label={tr('web.wrapped.period')}>
             {years.map((y) => (
               <button key={y} role="radio" aria-checked={year === y} className={`wr-year ${year === y ? 'active' : ''}`} onClick={() => setYear(y)}>{y}</button>
             ))}
-            <button role="radio" aria-checked={year == null} className={`wr-year ${year == null ? 'active' : ''}`} onClick={() => setYear(null)}>All time</button>
+            <button role="radio" aria-checked={year == null} className={`wr-year ${year == null ? 'active' : ''}`} onClick={() => setYear(null)}>{tr('web.wrapped.allTime')}</button>
           </div>
         </div>
       </header>
@@ -248,15 +248,15 @@ export default function WrappedPage() {
       ) : empty ? (
         <div className="wr-empty">
           <div className="wr-empty-icon"><Icon name="play" size={36} /></div>
-          <h2>Nothing played {year == null ? 'yet' : `in ${year}`}</h2>
+          <h2>{tr('web.wrapped.nothingPlayed')} {year == null ? tr('web.wrapped.yet') : tr('web.wrapped.in', { year })}</h2>
           <p className="muted">
             {self
               ? year === now
-                ? 'Your story starts with the first thing you watch or listen to. Come back once you’ve pressed play a few times.'
-                : `There’s no watch history for ${period}. Try another year.`
-              : `${name} hasn’t played anything in ${period}.`}
+                ? tr('web.wrapped.yourStoryStartsWith')
+                : tr('web.wrapped.theresNoWatchHistory', { period })
+              : tr('web.wrapped.hasntPlayedAnythingIn', { name, period })}
           </p>
-          {self && <Link to="/" className="btn btn-primary"><Icon name="home" size={16} /> Find something to watch</Link>}
+          {self && <Link to="/" className="btn btn-primary"><Icon name="home" size={16} /> {tr('web.wrapped.findSomethingToWatch')}</Link>}
         </div>
       ) : (
         <div className={`wr-body ${res.loading ? 'is-loading' : ''}`} aria-busy={res.loading}>

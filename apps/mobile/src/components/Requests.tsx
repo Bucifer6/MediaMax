@@ -14,16 +14,17 @@ import { Img } from './Img';
 import { Input } from './Input';
 import { Sheet } from './Sheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 type Tone = 'primary' | 'accent' | 'success' | 'warning' | 'danger';
 
 export const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: Tone; icon: IconName }> = {
-  pending: { label: 'Pending', tone: 'warning', icon: 'time-outline' },
-  approved: { label: 'Approved', tone: 'primary', icon: 'checkmark-circle-outline' },
-  processing: { label: 'Downloading', tone: 'accent', icon: 'cloud-download-outline' },
-  available: { label: 'Available', tone: 'success', icon: 'checkmark-done-circle-outline' },
-  declined: { label: 'Declined', tone: 'danger', icon: 'close-circle-outline' },
-  failed: { label: 'Failed', tone: 'danger', icon: 'alert-circle-outline' },
+  pending: { get label() { return tr('web.discoverCards.pending'); }, tone: 'warning', icon: 'time-outline' },
+  approved: { get label() { return tr('admin.notificationAgents.approved'); }, tone: 'primary', icon: 'checkmark-circle-outline' },
+  processing: { get label() { return tr('admin.updates.downloading'); }, tone: 'accent', icon: 'cloud-download-outline' },
+  available: { get label() { return tr('web.discoverCards.available'); }, tone: 'success', icon: 'checkmark-done-circle-outline' },
+  declined: { get label() { return tr('web.requests.declined'); }, tone: 'danger', icon: 'close-circle-outline' },
+  failed: { get label() { return tr('admin.serverImport.failed'); }, tone: 'danger', icon: 'alert-circle-outline' },
 };
 
 function useToneColor() {
@@ -53,11 +54,11 @@ export function RequestStatusChip({ status }: { status: RequestStatus }) {
 
 /** The badge a Discover result shows, if any. */
 export function discoverBadge(r: DiscoverResult): { label: string; tone: Tone; icon: IconName } | null {
-  if (r.availableItemId || r.requestStatus === 'available') return { label: 'In library', tone: 'success', icon: 'checkmark-circle' };
-  if (r.requestStatus === 'pending') return { label: 'Pending', tone: 'warning', icon: 'time' };
-  if (r.requestStatus === 'approved' || r.requestStatus === 'processing') return { label: 'Requested', tone: 'primary', icon: 'checkmark' };
-  if (r.requestStatus === 'declined') return { label: 'Declined', tone: 'danger', icon: 'close' };
-  if (r.requestStatus === 'failed') return { label: 'Failed', tone: 'danger', icon: 'alert' };
+  if (r.availableItemId || r.requestStatus === 'available') return { label: tr('web.discoverCards.inLibrary'), tone: 'success', icon: 'checkmark-circle' };
+  if (r.requestStatus === 'pending') return { label: tr('web.discoverCards.pending'), tone: 'warning', icon: 'time' };
+  if (r.requestStatus === 'approved' || r.requestStatus === 'processing') return { label: tr('settings.listenbrainz.requested'), tone: 'primary', icon: 'checkmark' };
+  if (r.requestStatus === 'declined') return { label: tr('web.requests.declined'), tone: 'danger', icon: 'close' };
+  if (r.requestStatus === 'failed') return { label: tr('admin.serverImport.failed'), tone: 'danger', icon: 'alert' };
   return null;
 }
 
@@ -75,13 +76,13 @@ export function requestPermission(opts: RequestOptions | null, r: DiscoverResult
 export function describeRequestError(e: unknown): { title: string; message: string; icon: IconName } {
   const message = e instanceof Error ? e.message : String(e);
   if (e instanceof ApiError) {
-    if (e.status === 429) return { title: 'Request quota reached', message, icon: 'hourglass-outline' };
-    if (e.status === 409) return { title: /library/i.test(message) ? 'Already in the library' : 'Already requested', message, icon: 'copy-outline' };
-    if (e.status === 400) return { title: "Requests aren't set up", message, icon: 'construct-outline' };
-    if (e.status === 403) return { title: /permission|allowed|blacklist/i.test(message) ? 'Not allowed' : 'Requests are turned off', message, icon: 'lock-closed-outline' };
-    if (e.status === 0) return { title: 'Server unreachable', message, icon: 'cloud-offline-outline' };
+    if (e.status === 429) return { title: tr('app.requests.requestQuotaReached'), message, icon: 'hourglass-outline' };
+    if (e.status === 409) return { title: /library/i.test(message) ? tr('app.requests.alreadyInTheLibrary') : tr('app.requests.alreadyRequested'), message, icon: 'copy-outline' };
+    if (e.status === 400) return { title: tr('app.requests.requestsArentSetUp'), message, icon: 'construct-outline' };
+    if (e.status === 403) return { title: /permission|allowed|blacklist/i.test(message) ? tr('app.requests.notAllowed') : tr('web.discover.requestsAreTurnedOff'), message, icon: 'lock-closed-outline' };
+    if (e.status === 0) return { title: tr('web.client.serverUnreachable'), message, icon: 'cloud-offline-outline' };
   }
-  return { title: 'Something went wrong', message, icon: 'alert-circle-outline' };
+  return { title: tr('web.subtitleSearch.somethingWentWrong'), message, icon: 'alert-circle-outline' };
 }
 
 export function ErrorBanner({ error }: { error: unknown }) {
@@ -243,12 +244,12 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
             <Icon name="checkmark-circle" color={t.colors.success} />
             <T tone="success" weight="700" style={{ flex: 1 }}>
-              {done.status === 'pending' ? 'Requested — waiting for approval' : `Requested · ${REQUEST_STATUS[done.status].label}`}
+              {done.status === 'pending' ? tr('app.requests.requestedWaitingForApproval') : tr('app.requests.requested', { label: REQUEST_STATUS[done.status].label })}
             </T>
           </View>
           <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-            <Button label="Done" onPress={onClose} hasTVPreferredFocus />
-            <Button label="My requests" icon="list" variant="secondary" onPress={onOpenRequests} />
+            <Button label={tr('common.done')} onPress={onClose} hasTVPreferredFocus />
+            <Button label={tr('web.requests.myRequests')} icon="list" variant="secondary" onPress={onOpenRequests} />
           </View>
         </View>
       ) : requestable ? (
@@ -256,23 +257,23 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
           {isShow ? (
             <View style={{ gap: t.space.sm }}>
               <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-                Seasons
+                {tr('web.requests.seasons')}
               </T>
               <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-                <Chip label="All seasons" icon="layers-outline" selected={allSeasons} onPress={() => setAllSeasons(true)} hasTVPreferredFocus />
-                <Chip label="Choose seasons" icon="options-outline" selected={!allSeasons} onPress={() => setAllSeasons(false)} />
+                <Chip label={tr('web.requests.allSeasons')} icon="layers-outline" selected={allSeasons} onPress={() => setAllSeasons(true)} hasTVPreferredFocus />
+                <Chip label={tr('app.requests.chooseSeasons')} icon="options-outline" selected={!allSeasons} onPress={() => setAllSeasons(false)} />
               </View>
               {!allSeasons ? (
                 <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap' }}>
                   {Array.from({ length: maxSeason }, (_, i) => i + 1).filter((n) => !takenSeasons.has(n)).map((n) => (
                     <Chip key={n} label={`S${n}`} selected={seasons.includes(n)} onPress={() => toggleSeason(n)} />
                   ))}
-                  {!tv && maxSeason < 60 ? <Chip label="More" icon="add" onPress={() => setMaxSeason((m) => Math.min(60, m + 10))} /> : null}
+                  {!tv && maxSeason < 60 ? <Chip label={tr('nav.more')} icon="add" onPress={() => setMaxSeason((m) => Math.min(60, m + 10))} /> : null}
                 </View>
               ) : null}
               {!allSeasons && !seasons.length ? (
                 <T variant="small" tone="muted">
-                  Pick at least one season.
+                  {tr('app.requests.pickAtLeastOne')}
                 </T>
               ) : null}
             </View>
@@ -280,24 +281,24 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
           {quota && !quota.exempt && quota.limit > 0 ? (
             <T variant="small" tone={overQuota ? 'danger' : 'muted'}>
               {overQuota
-                ? `Quota reached: ${quota.remaining ?? 0} of ${quota.limit} ${isShow ? 'seasons' : 'requests'} left in ${quota.days} days.`
-                : `${quota.remaining} of ${quota.limit} ${isShow ? 'seasons' : 'requests'} left in the last ${quota.days} days.`}
+                ? tr('app.requests.quotaReachedOfLeft', { value: quota.remaining ?? 0, limit: quota.limit, value2: isShow ? 'seasons' : 'requests', days: quota.days })
+                : tr('app.requests.ofLeftInThe', { remaining: quota.remaining, limit: quota.limit, value: isShow ? 'seasons' : 'requests', days: quota.days })}
             </T>
           ) : null}
-          {level === 'auto' ? <T variant="small" tone="muted">Approved automatically.</T> : null}
-          <Input label="Note (optional)" value={note} onChangeText={setNote} placeholder="Anything the admin should know" maxLength={500} returnKeyType="done" onSubmitEditing={() => void send()} />
+          {level === 'auto' ? <T variant="small" tone="muted">{tr('web.discoverCards.approvedAutomatically')}</T> : null}
+          <Input label={tr('web.bookmarks.noteOptional')} value={note} onChangeText={setNote} placeholder={tr('app.requests.anythingTheAdminShould')} maxLength={500} returnKeyType="done" onSubmitEditing={() => void send()} />
           {error ? <ErrorBanner error={error} /> : null}
           <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-            <Button label="Request" icon="add-circle-outline" onPress={() => void send()} loading={busy} disabled={!canSend} hasTVPreferredFocus={!isShow} />
-            <Button label="Cancel" variant="secondary" onPress={onClose} />
+            <Button label={tr('web.yourDjPanel.request')} icon="add-circle-outline" onPress={() => void send()} loading={busy} disabled={!canSend} hasTVPreferredFocus={!isShow} />
+            <Button label={tr('player.cancel')} variant="secondary" onPress={onClose} />
           </View>
         </>
       ) : (
         <View style={{ gap: t.space.md }}>
-          <T tone="muted">{level === 'none' ? "You don't have permission to request this kind of title." : result.blacklisted ? "This title can't be requested on this server." : 'This title has already been requested.'}</T>
+          <T tone="muted">{level === 'none' ? tr('app.requests.youDontHavePermission') : result.blacklisted ? tr('app.requests.thisTitleCantBe') : tr('app.requests.thisTitleHasAlready')}</T>
           <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-            <Button label="My requests" icon="list" onPress={onOpenRequests} hasTVPreferredFocus />
-            <Button label="Close" variant="secondary" onPress={onClose} />
+            <Button label={tr('web.requests.myRequests')} icon="list" onPress={onOpenRequests} hasTVPreferredFocus />
+            <Button label={tr('player.close')} variant="secondary" onPress={onClose} />
           </View>
         </View>
       )}

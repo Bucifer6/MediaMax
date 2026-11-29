@@ -1,6 +1,7 @@
 import type { HelpArticle, HelpIndex, HelpSearchResponse, HelpWhatsNew } from '@mediamax/shared';
 import { API_BASE, ApiRequestError, getToken, http } from './client';
 import { deviceHeaders } from './device';
+import { t as tr } from '../i18n';
 
 export const helpApi = {
   index: () => http.get<HelpIndex>('/help'),
@@ -14,7 +15,7 @@ export async function downloadDiagnostics(): Promise<void> {
   const token = getToken();
   const res = await fetch(`${API_BASE}/admin/diagnostics.zip`, { headers: { ...deviceHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+    let message = tr('web.help.requestFailed', { status: res.status });
     try {
       message = ((await res.json()) as { message?: string }).message ?? message;
     } catch {

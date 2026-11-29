@@ -19,6 +19,7 @@ import type { SheetOption } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 /** "Are you still watching?" settings for this app session (toggled from the sleep sheet). */
 export const STILL = { enabled: true, afterItems: 2, afterMinutes: 240 };
@@ -145,11 +146,11 @@ export function useMarathon(opts: {
   }, [marathonId, itemId, api, exit, stop]);
 
   const sleepOptions: SheetOption<string>[] = [
-    { key: 'off', label: 'Off', selected: !sleep },
-    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: `${m} minutes`, selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
-    { key: 'end', label: opts.itemType === 'episode' ? 'End of this episode' : 'End of this film', selected: sleep?.kind === 'end' },
-    ...(marathonId ? [2, 3].map((n) => ({ key: `i${n}`, label: `After ${n} titles`, selected: sleep?.kind === 'items' && sleep.left === n })) : []),
-    { key: 'sw', label: 'Ask "Are you still watching?"', description: `After ${STILL.afterItems} titles or ${STILL.afterMinutes / 60} h without input`, selected: STILL.enabled },
+    { key: 'off', label: tr('player.off'), selected: !sleep },
+    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: tr('app.music.minutes', { value: m }), selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
+    { key: 'end', label: opts.itemType === 'episode' ? tr('web.marathon.endOfThisEpisode') : tr('web.marathon.endOfThisFilm'), selected: sleep?.kind === 'end' },
+    ...(marathonId ? [2, 3].map((n) => ({ key: `i${n}`, label: tr('app.marathon.afterTitles', { value: n }), selected: sleep?.kind === 'items' && sleep.left === n })) : []),
+    { key: 'sw', label: tr('web.marathon.askAreYouStill'), description: tr('app.marathon.afterTitlesOrH', { afterItems: STILL.afterItems, value: STILL.afterMinutes / 60 }), selected: STILL.enabled },
   ];
   const selectSleep = (k: string) => {
     if (k === 'sw') {
@@ -188,10 +189,10 @@ function StillWatching({ visible, seconds, onYes, onNo }: { visible: boolean; se
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onYes} supportedOrientations={['portrait', 'landscape']}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center', padding: t.space.gutter }}>
         <View style={{ backgroundColor: 'rgba(20,20,28,0.96)', borderRadius: t.radius * 1.5, padding: t.space.lg, gap: t.space.md, maxWidth: 420, width: '100%' }}>
-          <T variant="title" color="#fff" center>Are you still watching?</T>
-          <T tone="muted" center>We'll pause in {seconds} s so nothing streams all night.</T>
-          <Button label="Keep watching" icon="play" block onPress={onYes} hasTVPreferredFocus />
-          <Button label="Stop" variant="secondary" block onPress={onNo} />
+          <T variant="title" color="#fff" center>{tr('web.marathon.areYouStillWatching')}</T>
+          <T tone="muted" center>{tr('web.marathon.wellPauseIn')} {seconds} {tr('web.marathon.sSoNothingStreams')}</T>
+          <Button label={tr('web.marathon.keepWatching')} icon="play" block onPress={onYes} hasTVPreferredFocus />
+          <Button label={tr('settings.downloadRules.stop')} variant="secondary" block onPress={onNo} />
         </View>
       </View>
     </Modal>

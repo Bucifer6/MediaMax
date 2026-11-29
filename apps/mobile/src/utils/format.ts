@@ -1,4 +1,11 @@
 import type { Item, Program } from '@/api/types';
+import { getLocale, t as tr } from '@/i18n';
+
+/** Weekday names in the interface language, Sunday first (the order of Date#getDay). */
+export function weekdayNames(weekday: 'long' | 'short' = 'long'): string[] {
+  const f = new Intl.DateTimeFormat(getLocale(), { weekday, timeZone: 'UTC' });
+  return Array.from({ length: 7 }, (_, i) => f.format(new Date(Date.UTC(2024, 0, 7 + i))));
+}
 
 export function formatDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return '';
@@ -29,10 +36,10 @@ export function formatDay(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   const today = new Date();
   const diff = Math.round((new Date(d.toDateString()).getTime() - new Date(today.toDateString()).getTime()) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (diff === 0) return tr('web.calendar.today');
+  if (diff === 1) return tr('web.cards.tomorrow');
+  if (diff === -1) return tr('web.cards.yesterday');
+  return d.toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 /** "12 Mar 2026" (year omitted for this year); for release dates of podcast episodes etc. */
@@ -41,7 +48,7 @@ export function formatDate(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
+  return d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
 }
 
 export function formatBytes(n: number | null | undefined): string {
@@ -97,7 +104,7 @@ export function itemSubtitle(item: Item): string {
     case 'bookpart':
       return [item.parentTitle, item.index != null ? `Part ${item.index}` : null].filter(Boolean).join(' · ');
     case 'podcast':
-      return item.childCount ? `${item.childCount} episode${item.childCount === 1 ? '' : 's'}` : '';
+      return item.childCount ? tr('web.items.episodes', { count: item.childCount }) : '';
     case 'podcastepisode':
       return [item.parentTitle, formatDate(item.releaseDate)].filter(Boolean).join(' · ');
     case 'show':
@@ -108,7 +115,7 @@ export function itemSubtitle(item: Item): string {
 }
 
 export function languageName(code: string | null | undefined): string {
-  if (!code) return 'Unknown';
+  if (!code) return tr('admin.storage.unknown');
   const map: Record<string, string> = {
     en: 'English', eng: 'English', fr: 'French', fre: 'French', fra: 'French', de: 'German', ger: 'German', deu: 'German',
     es: 'Spanish', spa: 'Spanish', it: 'Italian', ita: 'Italian', ja: 'Japanese', jpn: 'Japanese', ko: 'Korean', kor: 'Korean',

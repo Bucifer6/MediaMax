@@ -18,6 +18,7 @@ import type { Attached } from './engine';
 import { AbrController, BandwidthEstimator, RESTART_ABR, SEGMENT_ABR, formatBps, restartLevels, type AbrLevel } from './abr';
 import { measureBandwidth, rememberBandwidth } from './bandwidth';
 import { bufferAhead } from './videoPair';
+import { t as tr } from '../i18n';
 
 export interface AdaptiveState {
   mode: 'off' | 'renditions' | 'restart' | 'native';
@@ -94,9 +95,9 @@ export function useAdaptive(o: Opts) {
       return ctl.current;
     }
     if (info.adaptiveMode === 'renditions' && hlsLevels.length > 1) {
-      const levels: Level[] = hlsLevels.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : `${Math.round(l.bitrate / 1000)} kbps`, kind: 'variant', index: i }));
+      const levels: Level[] = hlsLevels.map((l, i) => ({ bitrate: l.bitrate, height: l.height, label: l.height ? `${l.height}p` : tr('web.useAdaptive.kbps', { value: Math.round(l.bitrate / 1000) }), kind: 'variant', index: i }));
       // Back to the original file when bandwidth was the only reason to transcode.
-      if (info.bandwidthLimited && info.sourceBitrate) levels.push({ bitrate: info.sourceBitrate * 1000 * 1.15, label: 'Original', kind: 'original' });
+      if (info.bandwidthLimited && info.sourceBitrate) levels.push({ bitrate: info.sourceBitrate * 1000 * 1.15, label: tr('web.abr.original'), kind: 'original' });
       const cur = Math.max(0, att.currentLevel?.() ?? 0);
       const c = new AbrController(levels, cur, SEGMENT_ABR, now);
       ctl.current = { c, levels: c.levels as Level[], mode: 'renditions', key };
@@ -110,7 +111,7 @@ export function useAdaptive(o: Opts) {
       const cur = info.method === 'transcode' ? (est ? new AbrController(lv, 0).fit(est) : 0) : lv.length - 1;
       const c = new AbrController(lv, cur, RESTART_ABR, now);
       ctl.current = { c, levels: c.levels as Level[], mode: 'restart', key };
-      setState((s) => ({ ...s, mode: 'restart', level: info.method === 'transcode' ? 'Transcode' : 'Original' }));
+      setState((s) => ({ ...s, mode: 'restart', level: info.method === 'transcode' ? tr('web.useAdaptive.transcode') : tr('web.abr.original') }));
       return ctl.current;
     }
     return null;
@@ -201,7 +202,7 @@ export function useAdaptive(o: Opts) {
       if (c.mode === 'renditions' && target.kind === 'variant') {
         attached.current?.setLevel?.(target.index!, d.immediate);
         setState((s) => ({ ...s, level: label, lastSwitch: `${d.direction} → ${label} (${d.reason})` }));
-        live.current.notify(d.direction === 'down' ? `Lowered quality to ${label} due to connection speed` : `Quality raised to ${label}`, d.direction);
+        live.current.notify(d.direction === 'down' ? tr('web.useAdaptive.loweredQualityToDue', { label }) : tr('web.useAdaptive.qualityRaisedTo', { label }), d.direction);
         return;
       }
       // Restart-based switch (direct play ↔ transcode). Rate-limit restarts.
@@ -212,8 +213,8 @@ export function useAdaptive(o: Opts) {
       setState((s) => ({ ...s, lastSwitch: `${d.direction} → ${label} (${d.reason})` }));
       live.current.notify(
         d.direction === 'down'
-          ? `Lowered quality${target.kind === 'step' ? ` to ${label}` : ''} due to connection speed`
-          : target.kind === 'original' ? 'Connection improved: back to original quality' : `Quality raised to ${label}`,
+          ? tr('web.useAdaptive.loweredQualityDueTo', { value: target.kind === 'step' ? ` to ${label}` : '' })
+          : target.kind === 'original' ? tr('web.useAdaptive.connectionImprovedBackTo') : tr('web.useAdaptive.qualityRaisedTo', { label }),
         d.direction,
       );
       live.current.onRestart(d.direction === 'down' ? Math.min(kbps, Math.round(target.bitrate / 1000 / 0.8)) : kbps, d.direction);
@@ -231,7 +232,7 @@ export function useAdaptive(o: Opts) {
 }
 
 function describe(s: AdaptiveState): string {
-  if (s.mode === 'off') return 'Off (fixed quality)';
+  if (s.mode === 'off') return tr('web.useAdaptive.offFixedQuality');
   const mode = s.mode === 'renditions' ? 'renditions' : s.mode === 'restart' ? 'restart' : 'player ABR';
-  return `Auto · ${mode}${s.level ? ` · ${s.level}` : ''} · est. ${formatBps(s.estimate)}${s.lastSwitch ? ` · last ${s.lastSwitch}` : ''}`;
+  return tr('web.useAdaptive.autoEst', { mode, value: s.level ? ` · ${s.level}` : '', value2: formatBps(s.estimate), value3: s.lastSwitch ? ` ${tr('web.useAdaptive.last', { lastSwitch: s.lastSwitch })}` : '' });
 }

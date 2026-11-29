@@ -13,6 +13,7 @@ import { T } from '@/components/Text';
 import { JoinForm, MemberList, RoomCode, SyncError } from '@/player/WatchTogether';
 import { useSyncPlay } from '@/state/syncplay';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 export default function WatchPartyScreen() {
   const t = useTheme();
@@ -21,11 +22,11 @@ export default function WatchPartyScreen() {
   // Keep the room while this screen waits for the host.
   useEffect(() => hold(), [hold]);
 
-  if (!sync.enabled) return <Screen><ScreenHeader title="Join watch party" /><EmptyState icon="people-outline" title="Watch together is off" message="Your server has watch-together turned off." /></Screen>;
+  if (!sync.enabled) return <Screen><ScreenHeader title={tr('app.settings.joinWatchParty')} /><EmptyState icon="people-outline" title={tr('app.watchparty.watchTogetherIsOff')} message={tr('app.watchparty.yourServerHasWatch')} /></Screen>;
 
   return (
     <Screen>
-      <ScreenHeader title="Join watch party" />
+      <ScreenHeader title={tr('app.settings.joinWatchParty')} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: t.space.gutter, gap: t.space.lg, alignItems: 'center' }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(620) : 480, gap: t.space.lg }}>
           {sync.room ? (
@@ -33,10 +34,10 @@ export default function WatchPartyScreen() {
               <RoomCode code={sync.room.code} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, justifyContent: 'center' }}>
                 <ActivityIndicator color={t.colors.primary} />
-                <T tone="muted">{sync.room.itemId ? 'Opening…' : 'Waiting for the host to start something…'}</T>
+                <T tone="muted">{sync.room.itemId ? tr('app.watchparty.opening') : tr('app.watchparty.waitingForTheHost')}</T>
               </View>
               <MemberList room={sync.room} />
-              <Button label="Leave" icon="exit-outline" variant="secondary" onPress={sync.leave} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
+              <Button label={tr('web.match.leave')} icon="exit-outline" variant="secondary" onPress={sync.leave} hasTVPreferredFocus style={{ alignSelf: 'center' }} />
             </>
           ) : (
             <>
@@ -45,10 +46,10 @@ export default function WatchPartyScreen() {
                   <Icon name="people" size={t.isTV ? t.s(40) : 38} color={t.colors.primary} />
                 </View>
                 <T variant="title" center>
-                  Watch together
+                  {tr('player.together')}
                 </T>
                 <T tone="muted" center>
-                  Enter the 5-letter code from a friend’s player. Their video opens here and stays in sync.
+                  {tr('app.watchparty.enterThe5Letter')}
                 </T>
               </View>
               <JoinForm autoFocus={!t.isTV} preferredFocus />

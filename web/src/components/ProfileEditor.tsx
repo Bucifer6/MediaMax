@@ -6,6 +6,7 @@ import { Field, Modal, Spinner, Switch, useConfirm } from './ui';
 import { Icon } from './Icon';
 import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, QuotaEditor, RequestPermissionsEditor } from '../admin/RequestPermissionsEditor';
 import { ProfileAvatar } from './ProfileAvatar';
+import { t as tr } from '../i18n';
 import '../styles/profiles.css';
 
 export { ProfileAvatar };
@@ -93,8 +94,8 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
   const pinBad = !!pin && !/^\d{4,8}$/.test(pin);
 
   const save = async () => {
-    if (!d.displayName.trim()) return toast.show('Give the profile a name', 'error');
-    if (pinBad) return toast.show('PIN must be 4–8 digits', 'error');
+    if (!d.displayName.trim()) return toast.show(tr('web.profileEditor.giveTheProfileA'), 'error');
+    if (pinBad) return toast.show(tr('admin.users.pinMustBe4'), 'error');
     setBusy(true);
     try {
       const body: CreateProfileRequest = {
@@ -107,7 +108,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
       };
       let p = profile ? await profilesApi.update(profile.id, body) : await profilesApi.create(body, ownerId);
       if (file) p = await profilesApi.uploadAvatar(p.id, file);
-      toast.success(profile ? 'Profile saved' : `${p.displayName} added`);
+      toast.success(profile ? tr('web.profileEditor.profileSaved') : tr('web.profileEditor.added', { displayName: p.displayName }));
       onSaved(p);
     } catch (e) {
       toast.error(e);
@@ -118,10 +119,10 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
 
   const remove = async () => {
     if (!profile) return;
-    if (!(await confirm({ title: `Delete ${profile.displayName}?`, message: 'Their watch history, My List, ratings and settings are deleted. This cannot be undone.', confirmLabel: 'Delete profile', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.users.deleteDisplayname', { displayName: profile.displayName }), get message() { return tr('web.profileEditor.theirWatchHistoryMy'); }, get confirmLabel() { return tr('web.profileEditor.deleteProfile'); }, danger: true }))) return;
     try {
       await profilesApi.remove(profile.id);
-      toast.success('Profile deleted');
+      toast.success(tr('web.profileEditor.profileDeleted'));
       onDeleted?.(profile.id);
     } catch (e) {
       toast.error(e);
@@ -132,15 +133,15 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
     <Modal
       open={open}
       onClose={onClose}
-      title={profile ? `Edit ${profile.displayName}` : 'Add profile'}
+      title={profile ? tr('web.profileEditor.edit', { displayName: profile.displayName }) : tr('settings.profiles.addProfile')}
       size="lg"
       className="profile-editor-modal"
       footer={
         <>
-          {profile && onDeleted && <button className="btn btn-ghost btn-danger-text" onClick={() => void remove()}><Icon name="trash" size={16} /> Delete</button>}
+          {profile && onDeleted && <button className="btn btn-ghost btn-danger-text" onClick={() => void remove()}><Icon name="trash" size={16} /> {tr('item.delete')}</button>}
           <span className="pe-grow" />
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : profile ? 'Save' : 'Add profile'}</button>
+          <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
+          <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : profile ? tr('settings.audio.save') : tr('settings.profiles.addProfile')}</button>
         </>
       }
     >
@@ -148,25 +149,25 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
         <div className="pe-head">
           <ProfileAvatar name={d.displayName || '?'} url={avatarUrl} color={d.color} size={104} kids={d.isKids} />
           <div className="pe-head-fields">
-            <Field label="Name">
-              <input className="input" value={d.displayName} maxLength={40} onChange={(e) => set('displayName', e.target.value)} placeholder="e.g. Sam" autoFocus />
+            <Field label={tr('settings.profiles.name')}>
+              <input className="input" value={d.displayName} maxLength={40} onChange={(e) => set('displayName', e.target.value)} placeholder={tr('web.profileEditor.eGSam')} autoFocus />
             </Field>
-            <Switch checked={d.isKids} onChange={setKids} label="Kids profile" hint="Only titles up to the rating limit, a simpler kids theme, no requests." />
+            <Switch checked={d.isKids} onChange={setKids} label={tr('admin.users.kidsProfile')} hint={tr('web.profileEditor.onlyTitlesUpTo')} />
           </div>
         </div>
 
         <section className="pe-section">
-          <h4>Avatar</h4>
-          <div className="pe-avatars" role="radiogroup" aria-label="Avatar">
+          <h4>{tr('web.profileEditor.avatar')}</h4>
+          <div className="pe-avatars" role="radiogroup" aria-label={tr('web.profileEditor.avatar')}>
             {avatars.map((a) => (
               <button key={a.id} type="button" role="radio" aria-checked={!file && d.avatarId === a.id} className={`pe-avatar ${!file && d.avatarId === a.id ? 'active' : ''}`} title={a.name} data-nav
                 onClick={() => { setFile(null); setPreview(null); setD((x) => ({ ...x, avatarId: a.id, color: a.color })); }}>
                 <img src={a.url} alt={a.name} width={56} height={56} />
               </button>
             ))}
-            <button type="button" className={`pe-avatar pe-upload ${file ? 'active' : ''}`} onClick={() => fileInput.current?.click()} title="Upload a picture" data-nav>
+            <button type="button" className={`pe-avatar pe-upload ${file ? 'active' : ''}`} onClick={() => fileInput.current?.click()} title={tr('web.profileEditor.uploadAPicture')} data-nav>
               <Icon name="upload" size={20} />
-              <span>Upload</span>
+              <span>{tr('web.profileEditor.upload')}</span>
             </button>
             <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => {
               const f = e.target.files?.[0];
@@ -177,7 +178,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
               set('avatarId', null);
             }} />
           </div>
-          <div className="pe-colors" role="radiogroup" aria-label="Colour">
+          <div className="pe-colors" role="radiogroup" aria-label={tr('substyle.field.color')}>
             {PROFILE_COLORS.map((c) => (
               <button key={c} type="button" role="radio" aria-checked={d.color === c} aria-label={c} className={`pe-color ${d.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => set('color', c)} />
             ))}
@@ -185,34 +186,34 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
         </section>
 
         <div className="pe-grid">
-          <Field label="Profile PIN" hint={profile?.hasPin && !clearPin ? 'Has a PIN. Type a new one to change it.' : '4–8 digits, asked for when switching to this profile.'}>
+          <Field label={tr('settings.profilePin')} hint={profile?.hasPin && !clearPin ? tr('web.profileEditor.hasAPinType') : tr('web.profileEditor.48DigitsAsked')}>
             <div className="row-gap">
-              <input className="input" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setClearPin(false); }} placeholder={profile?.hasPin && !clearPin ? '••••' : 'No PIN'} aria-invalid={pinBad} autoComplete="off" />
-              {profile?.hasPin && !clearPin && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setClearPin(true); setPin(''); }}>Remove</button>}
+              <input className="input" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setClearPin(false); }} placeholder={profile?.hasPin && !clearPin ? '••••' : tr('settings.noPin')} aria-invalid={pinBad} autoComplete="off" />
+              {profile?.hasPin && !clearPin && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setClearPin(true); setPin(''); }}>{tr('item.remove')}</button>}
             </div>
           </Field>
-          <Field label="Audio & subtitle language">
+          <Field label={tr('web.profileEditor.audioSubtitleLanguage')}>
             <select className="input" value={d.language} onChange={(e) => set('language', e.target.value)}>
               {LANGUAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </Field>
-          <Field label="Maturity rating limit" hint="Titles rated above this are hidden. The account's own limit still applies.">
+          <Field label={tr('web.profileEditor.maturityRatingLimit')} hint={tr('web.profileEditor.titlesRatedAboveThis')}>
             <select className="input" value={d.maxContentRating ?? ''} onChange={(e) => set('maxContentRating', e.target.value || null)}>
-              <option value="">No limit</option>
+              <option value="">{tr('admin.serverSettings.noLimit')}</option>
               {RATING_CHOICES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </Field>
           <div className="field pe-switches">
-            <Switch checked={d.hideUnrated} onChange={(v) => set('hideUnrated', v)} label="Hide unrated titles" disabled={!d.maxContentRating} />
-            {d.isKids && <Switch checked={d.kidsTheme} onChange={(v) => set('kidsTheme', v)} label="Kids theme" />}
-            <Switch checked={d.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label="Live TV" hint={d.isKids ? 'Only if the server allows Live TV for kids profiles.' : undefined} />
-            <Switch checked={d.allowDownloads} onChange={(v) => set('allowDownloads', v)} label="Downloads" />
+            <Switch checked={d.hideUnrated} onChange={(v) => set('hideUnrated', v)} label={tr('web.profileEditor.hideUnratedTitles')} disabled={!d.maxContentRating} />
+            {d.isKids && <Switch checked={d.kidsTheme} onChange={(v) => set('kidsTheme', v)} label={tr('web.profileEditor.kidsTheme')} />}
+            <Switch checked={d.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label={tr('nav.liveTv')} hint={d.isKids ? tr('web.profileEditor.onlyIfTheServer') : undefined} />
+            <Switch checked={d.allowDownloads} onChange={(v) => set('allowDownloads', v)} label={tr('settings.downloads')} />
           </div>
         </div>
 
         {libraries.length > 0 && (
           <section className="pe-section">
-            <h4>Libraries</h4>
+            <h4>{tr('nav.libraries')}</h4>
             <div className="lib-access">
               {libraries.map((l) => (
                 <label key={l.id} className="check-chip">
@@ -225,20 +226,20 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
 
         <section className="pe-section">
           <header className="pe-section-head">
-            <h4>Requests</h4>
-            <Switch checked={d.requestPermissions === null} onChange={(v) => set('requestPermissions', v ? null : { ...DEFAULT_REQUEST_PERMISSIONS, movie: 'none', show: 'none', music: 'none', book: 'none', movie4k: 'none', show4k: 'none' })} label="Same as the account" />
+            <h4>{tr('admin.branding.requests')}</h4>
+            <Switch checked={d.requestPermissions === null} onChange={(v) => set('requestPermissions', v ? null : { ...DEFAULT_REQUEST_PERMISSIONS, movie: 'none', show: 'none', music: 'none', book: 'none', movie4k: 'none', show4k: 'none' })} label={tr('web.profileEditor.sameAsTheAccount')} />
           </header>
           {d.requestPermissions === null ? (
-            <small className="muted">This profile can request what the account owner can.</small>
+            <small className="muted">{tr('web.profileEditor.thisProfileCanRequest')}</small>
           ) : (
             <>
               <RequestPermissionsEditor value={d.requestPermissions} onChange={(v) => set('requestPermissions', v)} />
-              {!admin && <small className="muted">A profile can never request more than the account owner.</small>}
+              {!admin && <small className="muted">{tr('web.profileEditor.aProfileCanNever')}</small>}
             </>
           )}
           {admin && (
             <div className="pe-quota">
-              <Switch checked={d.requestQuotas !== null} onChange={(v) => set('requestQuotas', v ? DEFAULT_QUOTAS : null)} label="Own request quota" hint="Off: requests count toward the account owner's quota." />
+              <Switch checked={d.requestQuotas !== null} onChange={(v) => set('requestQuotas', v ? DEFAULT_QUOTAS : null)} label={tr('web.profileEditor.ownRequestQuota')} hint={tr('web.profileEditor.offRequestsCountToward')} />
               {d.requestQuotas && <QuotaEditor value={d.requestQuotas} onChange={(v) => set('requestQuotas', v)} />}
             </div>
           )}

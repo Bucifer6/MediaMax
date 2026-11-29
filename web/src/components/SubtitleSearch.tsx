@@ -10,6 +10,7 @@ import { isVideo } from '../utils/items';
 import { Icon, type IconName } from './Icon';
 import { Badge, Modal, Spinner } from './ui';
 import { AiSubtitleOffer } from './AiSubtitleOffer';
+import { t as tr } from '../i18n';
 
 /** Downloaded subtitles are stored with a high index (2000+ data folder, 3000+ sidecars Vibe wrote). */
 export function isDownloadedSubtitle(s: Pick<SubtitleStream, 'index' | 'title'>): boolean {
@@ -31,24 +32,24 @@ function describeError(e: unknown, isAdmin: boolean): Problem {
   const msg = errorMessage(e);
   if (e instanceof ApiRequestError) {
     if (e.code === 'quota' || e.status === 429) {
-      return { icon: 'clock', title: 'Download limit reached', message: msg || 'The subtitle provider’s daily download quota is used up. Try again tomorrow.' };
+      return { icon: 'clock', get title() { return tr('web.subtitleSearch.downloadLimitReached'); }, message: msg || tr('web.subtitleSearch.theSubtitleProvidersDaily') };
     }
     if (/not configured/i.test(msg)) {
       return {
         icon: 'key',
-        title: 'Online subtitles aren’t set up',
-        message: isAdmin ? 'Add an OpenSubtitles or Subs.ro API key in Admin → Server settings → Subtitles.' : 'Ask your server admin to connect a subtitle provider.',
+        get title() { return tr('web.subtitleSearch.onlineSubtitlesArentSet'); },
+        message: isAdmin ? tr('web.subtitleSearch.addAnOpensubtitlesOr') : tr('web.subtitleSearch.askYourServerAdmin'),
       };
     }
     if (e.status === 502 || e.code === 'provider_error') {
-      return { icon: 'globe', title: 'The subtitle provider is having trouble', message: msg };
+      return { icon: 'globe', get title() { return tr('web.subtitleSearch.theSubtitleProviderIs'); }, message: msg };
     }
     if (e.code === 'unsupported_archive' || e.code === 'no_subtitle_in_archive' || e.code === 'unsupported_subtitle') {
-      return { icon: 'alert', title: 'This subtitle can’t be used', message: msg };
+      return { icon: 'alert', get title() { return tr('web.subtitleSearch.thisSubtitleCantBe'); }, message: msg };
     }
-    if (e.code === 'network') return { icon: 'server', title: 'Can’t reach the server', message: msg };
+    if (e.code === 'network') return { icon: 'server', get title() { return tr('web.subtitleSearch.cantReachTheServer'); }, message: msg };
   }
-  return { icon: 'alert', title: 'Something went wrong', message: msg };
+  return { icon: 'alert', get title() { return tr('web.subtitleSearch.somethingWentWrong'); }, message: msg };
 }
 
 const resultKey = (s: RemoteSubtitle) => `${s.provider}:${s.fileId}`;
@@ -57,8 +58,8 @@ const resultKey = (s: RemoteSubtitle) => `${s.provider}:${s.fileId}`;
 function ScoreBadge({ s }: { s: RemoteSubtitle }) {
   if (s.score == null) return null;
   const tone = s.score >= 70 ? 'success' : s.score >= 30 ? 'accent' : 'muted';
-  const why = s.scoreReasons?.length ? s.scoreReasons.join(', ') : 'no release details to compare';
-  return <Badge tone={tone} className="subsearch-score"><span title={`Release match ${s.score}/100: ${why}`}>{s.hashMatch ? 'Exact match' : `Match ${s.score}`}</span></Badge>;
+  const why = s.scoreReasons?.length ? s.scoreReasons.join(', ') : tr('web.subtitleSearch.noReleaseDetailsTo');
+  return <Badge tone={tone} className="subsearch-score"><span title={tr('web.subtitleSearch.releaseMatchScore100', { score: s.score, why })}>{s.hashMatch ? tr('web.subtitleSearch.exactMatch') : tr('web.subtitleSearch.match', { score: s.score })}</span></Badge>;
 }
 
 function formatCount(n: number) {
@@ -135,7 +136,7 @@ export function SubtitleSearchModal({
         fileId: s.fileId, provider: s.provider, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced, release: s.release, score: s.score ?? null,
       });
       setDone((d) => new Set(d).add(resultKey(s)));
-      toast.success(`${languageName(s.language)} subtitles added`);
+      toast.success(tr('web.subtitleSearch.valueSubtitlesAdded', { value: languageName(s.language) }));
       onUpdated(updated);
     } catch (e) {
       setProblem(describeError(e, isAdmin));
@@ -148,7 +149,7 @@ export function SubtitleSearchModal({
     setBusy(`del-${s.index}`);
     try {
       const updated = await api.subtitles.remove(item.id, s.index);
-      toast.success('Subtitle removed');
+      toast.success(tr('web.subtitleSearch.subtitleRemoved'));
       onUpdated(updated);
     } catch (e) {
       toast.error(e);
@@ -161,29 +162,29 @@ export function SubtitleSearchModal({
   const downloaded = (item.media?.[0]?.subtitleStreams ?? []).filter(isDownloadedSubtitle);
 
   return (
-    <Modal open={open} onClose={onClose} title="Find subtitles online" size="lg" className="subsearch-modal" container={container}>
+    <Modal open={open} onClose={onClose} title={tr('web.subtitleSearch.findSubtitlesOnline')} size="lg" className="subsearch-modal" container={container}>
       <form className="subsearch-form" onSubmit={submit}>
         <label className="field subsearch-lang">
-          <span className="field-label">Languages</span>
+          <span className="field-label">{tr('admin.subtitleSettings.languages')}</span>
           <input
             className="input"
             value={languages}
             onChange={(e) => setLanguages(e.target.value)}
-            placeholder="en, fr"
+            placeholder={tr('web.subtitleSearch.enFr')}
             aria-describedby="subsearch-lang-hint"
             autoComplete="off"
             spellCheck={false}
           />
         </label>
         <button className="btn btn-primary" disabled={loading}>
-          {loading ? <Spinner size={16} /> : <Icon name="search" size={16} />} Search
+          {loading ? <Spinner size={16} /> : <Icon name="search" size={16} />} {tr('nav.search')}
         </button>
       </form>
-      <small id="subsearch-lang-hint" className="field-hint">Two-letter codes, comma separated. Results are ranked by how well their release matches your file.</small>
+      <small id="subsearch-lang-hint" className="field-hint">{tr('web.subtitleSearch.twoLetterCodesComma')}</small>
 
       {downloaded.length > 0 && (
         <div className="subsearch-downloaded">
-          <div className="subsearch-heading">Downloaded for this title</div>
+          <div className="subsearch-heading">{tr('web.subtitleSearch.downloadedForThisTitle')}</div>
           <ul>
             {downloaded.map((s) => (
               <li key={s.index}>
@@ -192,12 +193,12 @@ export function SubtitleSearchModal({
                 {isAdmin && (confirmDelete === s.index ? (
                   <span className="row-gap">
                     <button className="btn btn-danger btn-sm" onClick={() => remove(s)} disabled={busy === `del-${s.index}`} autoFocus>
-                      {busy === `del-${s.index}` ? <Spinner size={14} /> : 'Delete'}
+                      {busy === `del-${s.index}` ? <Spinner size={14} /> : tr('item.delete')}
                     </button>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(null)}>Cancel</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(null)}>{tr('player.cancel')}</button>
                   </span>
                 ) : (
-                  <button className="btn-icon" onClick={() => setConfirmDelete(s.index)} aria-label={`Delete ${languageName(s.language)} subtitle`} title="Delete">
+                  <button className="btn-icon" onClick={() => setConfirmDelete(s.index)} aria-label={tr('web.subtitleSearch.deleteValueSubtitle', { value: languageName(s.language) })} title={tr('item.delete')}>
                     <Icon name="trash" size={16} />
                   </button>
                 ))}
@@ -222,7 +223,7 @@ export function SubtitleSearchModal({
       ) : results && results.length === 0 && !problem ? (
         <div className="subsearch-empty">
           <Icon name="subtitles" size={30} />
-          <p>No subtitles found for “{languages}”. Try another language.</p>
+          <p>{tr('web.subtitleSearch.noSubtitlesFoundFor', { languages })}</p>
         </div>
       ) : results && results.length > 0 ? (
         <ul className={`subsearch-results ${loading ? 'is-loading' : ''}`} aria-busy={loading}>
@@ -233,16 +234,16 @@ export function SubtitleSearchModal({
               <li key={key} className="subsearch-row">
                 <span className="subsearch-lang-tag" title={languageName(s.language)}>{s.language.toUpperCase()}</span>
                 <div className="subsearch-info">
-                  <div className="subsearch-release" title={s.release ?? undefined}>{s.release || <span className="muted">Untitled release</span>}</div>
+                  <div className="subsearch-release" title={s.release ?? undefined}>{s.release || <span className="muted">{tr('web.subtitleSearch.untitledRelease')}</span>}</div>
                   <div className="subsearch-meta">
                     <ScoreBadge s={s} />
                     <span className="muted">{s.providerName ?? s.provider}</span>
                     <span className="muted">{languageName(s.language)}</span>
                     {s.downloads > 0 && <span className="muted"><Icon name="download" size={12} /> {formatCount(s.downloads)}</span>}
                     {s.rating != null && s.rating > 0 && <span className="muted"><Icon name="star" size={12} /> {s.rating.toFixed(1)}</span>}
-                    {s.hearingImpaired && <Badge tone="accent">SDH</Badge>}
-                    {s.forced && <Badge tone="warning">Forced</Badge>}
-                    {s.aiTranslated && <Badge tone="muted">AI translated</Badge>}
+                    {s.hearingImpaired && <Badge tone="accent">{tr('web.subtitleSearch.sdh')}</Badge>}
+                    {s.forced && <Badge tone="warning">{tr('item.forced')}</Badge>}
+                    {s.aiTranslated && <Badge tone="muted">{tr('web.subtitleSearch.aiTranslated')}</Badge>}
                     {s.unavailableReason && <span className="muted" title={s.unavailableReason}><Icon name="alert" size={12} /> {s.unavailableReason}</span>}
                   </div>
                 </div>
@@ -250,10 +251,10 @@ export function SubtitleSearchModal({
                   className={`btn btn-sm ${isDone ? 'btn-ghost' : ''}`}
                   onClick={() => download(s)}
                   disabled={!!busy || isDone || !!s.unavailableReason}
-                  aria-label={`Download ${languageName(s.language)} subtitle${s.release ? ` ${s.release}` : ''}`}
+                  aria-label={tr('web.subtitleSearch.downloadSubtitle', { value: languageName(s.language), value2: s.release ? ` ${s.release}` : '' })}
                 >
                   {busy === key ? <Spinner size={14} /> : <Icon name={isDone ? 'check' : 'download'} size={14} />}
-                  {isDone ? 'Added' : 'Download'}
+                  {isDone ? tr('admin.guideAdmin.added') : tr('item.download')}
                 </button>
               </li>
             );

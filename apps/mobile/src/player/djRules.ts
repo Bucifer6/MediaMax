@@ -5,6 +5,7 @@
  * Unit-tested in Node (tests/your-dj.test.mjs). The server applies the rules (and the admin's enforced ones).
  */
 import type { DjOrderSource, DjRulePreset, DjRules, UserPreferences } from '../api/types';
+import { t as tr } from '@/i18n';
 
 export type DjRulesPrefs = NonNullable<UserPreferences['djRules']>;
 
@@ -146,7 +147,7 @@ export function setActivePreset(prefs: DjRulesPrefs, id: string | null): DjRules
 
 /** What is saved in preferences.djRules: cleaned presets, at most 50, and a valid active id. */
 export function serializeRulesPrefs(prefs: DjRulesPrefs): DjRulesPrefs {
-  const presets = prefs.presets.slice(0, 50).map((p) => ({ id: p.id, name: p.name.trim().slice(0, 60) || 'My rules', rules: cleanRules(p.rules) }));
+  const presets = prefs.presets.slice(0, 50).map((p) => ({ id: p.id, name: p.name.trim().slice(0, 60) || tr('web.djRules.myRules'), rules: cleanRules(p.rules) }));
   const active = prefs.activePresetId && presets.some((p) => p.id === prefs.activePresetId) ? prefs.activePresetId : null;
   return { activePresetId: active, presets };
 }
@@ -156,7 +157,7 @@ export function parseRulesPrefs(raw: unknown): DjRulesPrefs {
   const o = (raw && typeof raw === 'object' ? raw : {}) as { activePresetId?: unknown; presets?: unknown };
   const presets = (Array.isArray(o.presets) ? o.presets : [])
     .filter((p): p is DjRulePreset => !!p && typeof p === 'object' && typeof (p as DjRulePreset).id === 'string')
-    .map((p) => ({ id: p.id, name: typeof p.name === 'string' && p.name.trim() ? p.name : 'My rules', rules: cleanRules(p.rules) }));
+    .map((p) => ({ id: p.id, name: typeof p.name === 'string' && p.name.trim() ? p.name : tr('web.djRules.myRules'), rules: cleanRules(p.rules) }));
   return serializeRulesPrefs({ activePresetId: typeof o.activePresetId === 'string' ? o.activePresetId : null, presets });
 }
 
@@ -174,23 +175,23 @@ export interface RuleChip {
 export function ruleChips(input: DjRules | null | undefined, sourceName: (s: DjOrderSource) => string = (s) => s.id): RuleChip[] {
   const r = cleanRules(input);
   const out: RuleChip[] = [];
-  for (const g of r.includeGenres ?? []) out.push({ field: 'includeGenres', value: g, label: `Only ${g}` });
-  for (const g of r.excludeGenres ?? []) out.push({ field: 'excludeGenres', value: g, label: `No ${g}` });
-  for (const a of r.includeArtists ?? []) out.push({ field: 'includeArtists', value: a, label: `Only ${a}` });
-  for (const a of r.excludeArtists ?? []) out.push({ field: 'excludeArtists', value: a, label: `No ${a}` });
-  for (const s of r.sources ?? []) out.push({ field: 'sources', value: `${s.type}:${s.id}`, label: `From ${sourceName(s)}` });
+  for (const g of r.includeGenres ?? []) out.push({ field: 'includeGenres', value: g, label: tr('app.playRulesSheet.only', { value: g }) });
+  for (const g of r.excludeGenres ?? []) out.push({ field: 'excludeGenres', value: g, label: tr('web.djRules.no', { value: g }) });
+  for (const a of r.includeArtists ?? []) out.push({ field: 'includeArtists', value: a, label: tr('app.playRulesSheet.only', { value: a }) });
+  for (const a of r.excludeArtists ?? []) out.push({ field: 'excludeArtists', value: a, label: tr('web.djRules.no', { value: a }) });
+  for (const s of r.sources ?? []) out.push({ field: 'sources', value: `${s.type}:${s.id}`, label: tr('web.djRules.fromValue', { value: sourceName(s) }) });
   if (r.yearMin != null || r.yearMax != null) {
-    out.push({ field: 'yearMin', label: r.yearMin != null && r.yearMax != null ? `${r.yearMin}–${r.yearMax}` : r.yearMin != null ? `${r.yearMin} or later` : `Up to ${r.yearMax}` });
+    out.push({ field: 'yearMin', label: r.yearMin != null && r.yearMax != null ? `${r.yearMin}–${r.yearMax}` : r.yearMin != null ? tr('web.djRules.orLater', { yearMin: r.yearMin }) : tr('web.djRules.upTo', { yearMax: r.yearMax }) });
   }
   if (r.bpmMin != null || r.bpmMax != null) {
-    out.push({ field: 'bpmMin', label: r.bpmMin != null && r.bpmMax != null ? `${r.bpmMin}–${r.bpmMax} BPM` : r.bpmMin != null ? `${r.bpmMin}+ BPM` : `Up to ${r.bpmMax} BPM` });
+    out.push({ field: 'bpmMin', label: r.bpmMin != null && r.bpmMax != null ? `${r.bpmMin}–${r.bpmMax} BPM` : r.bpmMin != null ? `${r.bpmMin}+ BPM` : tr('web.djRules.upToBpm', { bpmMax: r.bpmMax }) });
   }
   if (r.energyMin != null || r.energyMax != null) {
-    out.push({ field: 'energyMin', label: `Energy ${pct(r.energyMin ?? 0)}–${pct(r.energyMax ?? 1)}` });
+    out.push({ field: 'energyMin', label: tr('app.djRules.energy', { value: pct(r.energyMin ?? 0), value2: pct(r.energyMax ?? 1) }) });
   }
-  if (r.cleanOnly) out.push({ field: 'cleanOnly', label: 'Clean only' });
-  if (r.minRating != null) out.push({ field: 'minRating', label: `Rated ${r.minRating / 2}★ or more` });
-  if (r.maxDurationSec != null) out.push({ field: 'maxDurationSec', label: `Up to ${fmtMin(r.maxDurationSec)}` });
+  if (r.cleanOnly) out.push({ field: 'cleanOnly', label: tr('web.playRules.cleanOnly') });
+  if (r.minRating != null) out.push({ field: 'minRating', label: tr('app.djRules.ratedOrMore', { value: r.minRating / 2 }) });
+  if (r.maxDurationSec != null) out.push({ field: 'maxDurationSec', label: tr('web.djRules.upTo2', { value: fmtMin(r.maxDurationSec) }) });
   return out;
 }
 
@@ -215,7 +216,7 @@ export function withoutChip(input: DjRules, chip: RuleChip): DjRules {
 /** Short summary of a preset for pickers: "Only Jazz · 1990–1999 · +2". */
 export function rulesSummary(r: DjRules | null | undefined, max = 2): string {
   const chips = ruleChips(r);
-  if (!chips.length) return 'No limits';
+  if (!chips.length) return tr('web.djRules.noLimits');
   const head = chips.slice(0, max).map((c) => c.label).join(' · ');
   return chips.length > max ? `${head} · +${chips.length - max}` : head;
 }

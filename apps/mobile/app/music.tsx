@@ -25,6 +25,7 @@ import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openDj } from '@/utils/nav';
+import { t as tr } from '@/i18n';
 
 type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'yourdj' | 'visualizer';
 const speedLabel = (r: number) => `${r}x`;
@@ -55,7 +56,7 @@ export default function NowPlaying() {
     if (e.eventType === 'fastForward') (m.spoken || m.longTrack ? m.skip(SKIP_FORWARD_MS) : m.next());
     if (e.eventType === 'rewind') (m.spoken || m.longTrack ? m.skip(-SKIP_BACK_MS) : m.previous());
   });
-  if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title="Nothing playing" action="Close" onAction={() => router.back()} /></View>;
+  if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title={tr('web.phoneRemote.nothingPlaying')} action={tr('player.close')} onAction={() => router.back()} /></View>;
 
   const art = cur.posterUrl ?? cur.thumbUrl;
   const size = t.isTV ? t.s(panel === 'queue' ? 420 : 300) : Math.min(t.width - 64, t.height * (panel === 'queue' || t.wide ? 0.42 : 0.22), 420);
@@ -66,7 +67,7 @@ export default function NowPlaying() {
   const tvPanelH = t.height - t.space.gutter * 2;
   const transportIcon = t.isTV ? t.s(34) : 32;
   const canPlayOn = remote.enabled && status === 'signed-in';
-  const sleepLabel = m.sleep ? (m.sleepRemainingMs != null ? `Sleep ${formatClock(m.sleepRemainingMs)}` : m.sleep.mode === 'time' ? 'Sleep' : 'Sleep · end') : 'Sleep';
+  const sleepLabel = m.sleep ? (m.sleepRemainingMs != null ? tr('app.music.sleep', { value: formatClock(m.sleepRemainingMs) }) : m.sleep.mode === 'time' ? tr('app.music.sleep2') : tr('app.music.sleepEnd')) : tr('app.music.sleep2');
   const sleepKey = !m.sleep ? 'off' : m.sleep.mode === 'time' ? `m${m.sleep.minutes}` : 'chapter';
 
   const controls = (
@@ -80,13 +81,13 @@ export default function NowPlaying() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }} accessibilityLiveRegion="polite">
             <Icon name="infinite-outline" size={14} color={t.colors.primary} />
             <T variant="small" weight="700" color={t.colors.primary} numberOfLines={1} style={{ flexShrink: 1 }}>
-              Mixing into {m.blend.into.title}
+              {tr('web.nowPlayingScreen.mixingInto')} {m.blend.into.title}
             </T>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>· {m.blend.label}</T>
           </View>
         ) : m.mix ? (
           <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1} style={{ marginTop: 2 }}>
-            Mix · {m.mix.label}{m.endless ? ' · Endless' : ''}
+            {tr('app.music.mix')} {m.mix.label}{m.endless ? ` ${tr('app.music.endless')}` : ''}
           </T>
         ) : null}
       </View>
@@ -94,31 +95,31 @@ export default function NowPlaying() {
       <Scrubber positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         {intervalSkip ? (
-          <Focusable onPress={() => m.skip(-SKIP_BACK_MS)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={`Back ${SKIP_BACK_MS / 1000} seconds`}>
+          <Focusable onPress={() => m.skip(-SKIP_BACK_MS)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.backSeconds', { value: SKIP_BACK_MS / 1000 })}>
             <Icon name="play-back-outline" size={t.isTV ? t.s(28) : 26} color="#fff" />
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_BACK_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel="Shuffle">
+          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('item.shuffle')}>
             <Icon name="shuffle" size={t.isTV ? t.s(26) : 24} color={m.shuffle ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
           </Focusable>
         )}
-        <Focusable onPress={m.previous} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel="Previous">
+        <Focusable onPress={m.previous} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('web.nowPlayingScreen.previous')}>
           <Icon name="play-skip-back" size={transportIcon} color="#fff" />
         </Focusable>
-        <Focusable onPress={m.toggle} hasTVPreferredFocus ringRadius={999} style={{ width: t.s(76), height: t.s(76), borderRadius: t.s(38), backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={m.playing ? 'Pause' : 'Play'}>
+        <Focusable onPress={m.toggle} hasTVPreferredFocus ringRadius={999} style={{ width: t.s(76), height: t.s(76), borderRadius: t.s(38), backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={m.playing ? tr('player.pause') : tr('common.play')}>
           <Icon name={m.playing ? 'pause' : 'play'} size={t.s(38)} color="#000" />
         </Focusable>
-        <Focusable onPress={m.next} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel="Next">
+        <Focusable onPress={m.next} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('player.next')}>
           <Icon name="play-skip-forward" size={transportIcon} color="#fff" />
         </Focusable>
         {intervalSkip ? (
-          <Focusable onPress={() => m.skip(SKIP_FORWARD_MS)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={`Forward ${SKIP_FORWARD_MS / 1000} seconds`}>
+          <Focusable onPress={() => m.skip(SKIP_FORWARD_MS)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.forwardSeconds', { value: SKIP_FORWARD_MS / 1000 })}>
             <Icon name="play-forward-outline" size={t.isTV ? t.s(28) : 26} color="#fff" />
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_FORWARD_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel="Repeat">
+          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')}>
             <View>
               <Icon name="repeat" size={t.isTV ? t.s(26) : 24} color={m.repeat !== 'off' ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
               {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
@@ -127,23 +128,23 @@ export default function NowPlaying() {
         )}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
-        <PanelChip icon="list" label="Up next" active={panel === 'queue'} onPress={() => setPanel('queue')} />
-        {m.yourDj ? <PanelChip icon="disc-outline" label="Your DJ" active={panel === 'yourdj'} onPress={() => setPanel(panel === 'yourdj' ? 'queue' : 'yourdj')} /> : null}
-        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label="Lyrics" active={panel === 'lyrics'} onPress={() => setPanel(panel === 'lyrics' ? 'queue' : 'lyrics')} /> : null}
-        {isTrack ? <PanelChip icon="pulse-outline" label="Visualiser" active={panel === 'visualizer'} onPress={() => setPanel(panel === 'visualizer' ? 'queue' : 'visualizer')} /> : null}
-        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label="Chapters" active={panel === 'chapters'} onPress={() => setPanel(panel === 'chapters' ? 'queue' : 'chapters')} /> : null}
+        <PanelChip icon="list" label={tr('item.upNext')} active={panel === 'queue'} onPress={() => setPanel('queue')} />
+        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={panel === 'yourdj'} onPress={() => setPanel(panel === 'yourdj' ? 'queue' : 'yourdj')} /> : null}
+        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={panel === 'lyrics'} onPress={() => setPanel(panel === 'lyrics' ? 'queue' : 'lyrics')} /> : null}
+        {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={panel === 'visualizer'} onPress={() => setPanel(panel === 'visualizer' ? 'queue' : 'visualizer')} /> : null}
+        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={panel === 'chapters'} onPress={() => setPanel(panel === 'chapters' ? 'queue' : 'chapters')} /> : null}
         {/* Long music: the ±15/30 s buttons took the shuffle / repeat places on the transport row. */}
-        {m.longTrack ? <PanelChip icon="shuffle" label="Shuffle" active={m.shuffle} onPress={() => m.setShuffle(!m.shuffle)} /> : null}
-        {m.longTrack ? <PanelChip icon="repeat" label={m.repeat === 'one' ? 'Repeat one' : 'Repeat'} active={m.repeat !== 'off'} onPress={m.cycleRepeat} /> : null}
-        {m.spoken ? <PanelChip icon="bookmark-outline" label="Bookmarks" active={panel === 'bookmarks'} onPress={() => setPanel(panel === 'bookmarks' ? 'queue' : 'bookmarks')} /> : null}
+        {m.longTrack ? <PanelChip icon="shuffle" label={tr('item.shuffle')} active={m.shuffle} onPress={() => m.setShuffle(!m.shuffle)} /> : null}
+        {m.longTrack ? <PanelChip icon="repeat" label={m.repeat === 'one' ? tr('web.nowPlayingScreen.repeatOne') : tr('app.music.repeat')} active={m.repeat !== 'off'} onPress={m.cycleRepeat} /> : null}
+        {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={panel === 'bookmarks'} onPress={() => setPanel(panel === 'bookmarks' ? 'queue' : 'bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
-        {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label="Automix" active={m.automix} onPress={() => m.setAutomix(!m.automix)} /> : null}
-        {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label="Endless" active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
-        {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label="DJ mix" active={false} onPress={() => openDj(cur)} /> : null}
-        {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label="Play on…" active={false} onPress={() => setPlayOn(true)} /> : null}
+        {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('settings.automix')} active={m.automix} onPress={() => m.setAutomix(!m.automix)} /> : null}
+        {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
+        {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('item.djMix')} active={false} onPress={() => openDj(cur)} /> : null}
+        {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
-        {t.isTV ? <PanelChip icon="stop-circle-outline" label="Stop" active={false} onPress={() => { m.stop(); router.back(); }} /> : null}
+        {t.isTV ? <PanelChip icon="stop-circle-outline" label={tr('settings.downloadRules.stop')} active={false} onPress={() => { m.stop(); router.back(); }} /> : null}
       </View>
       {m.error ? <T tone="danger">{m.error}</T> : null}
     </View>
@@ -156,11 +157,11 @@ export default function NowPlaying() {
       keyExtractor={(c, i) => `${c.startMs}-${i}`}
       style={t.isTV ? { height: tvPanelH } : { flex: 1 }}
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
-      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>Chapters</T>}
+      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{tr('item.chapters')}</T>}
       renderItem={({ item: c, index }) => (
         <Focusable onPress={() => m.seek(c.startMs)} hasTVPreferredFocus={t.isTV && index === chapterIdx} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === chapterIdx ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
           {index === chapterIdx ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
-          <T weight={index === chapterIdx ? '800' : '600'} color="#fff" numberOfLines={2} style={{ flex: 1 }}>{c.title || `Chapter ${index + 1}`}</T>
+          <T weight={index === chapterIdx ? '800' : '600'} color="#fff" numberOfLines={2} style={{ flex: 1 }}>{c.title || tr('web.itemDetail.chapter', { value: index + 1 })}</T>
           <T variant="small" color="rgba(255,255,255,0.6)">{formatClock(c.startMs)}</T>
         </Focusable>
       )}
@@ -180,7 +181,7 @@ export default function NowPlaying() {
       keyExtractor={(x, i) => `${x.id}-${i}`}
       style={t.isTV ? { height: tvPanelH } : { flex: 1 }}
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
-      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>Up next</T>}
+      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{tr('item.upNext')}</T>}
       renderItem={({ item, index }) => (
         <Focusable onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
           {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
@@ -200,25 +201,25 @@ export default function NowPlaying() {
       <LinearGradient colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       {!t.isTV ? (
         <View style={{ paddingTop: insets.top + 6, paddingHorizontal: t.space.sm, flexDirection: 'row', alignItems: 'center' }}>
-          <Focusable onPress={() => router.back()} style={{ padding: 8 }} accessibilityLabel="Close">
+          <Focusable onPress={() => router.back()} style={{ padding: 8 }} accessibilityLabel={tr('player.close')}>
             <Icon name="chevron-down" color="#fff" size={28} />
           </Focusable>
           <View style={{ flex: 1, alignItems: 'center' }}>
-            <T variant="caption" color="rgba(255,255,255,0.7)" style={{ textTransform: 'uppercase' }}>Now playing</T>
+            <T variant="caption" color="rgba(255,255,255,0.7)" style={{ textTransform: 'uppercase' }}>{tr('web.phoneRemote.nowPlaying')}</T>
             {m.castingTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Icon name="tv-outline" size={13} color={t.colors.primary} />
-                <T variant="caption" color={t.colors.primary} numberOfLines={1}>Casting to {m.castingTo}</T>
+                <T variant="caption" color={t.colors.primary} numberOfLines={1}>{tr('player.castingTo')} {m.castingTo}</T>
               </View>
             ) : null}
           </View>
           {canPlayOn ? (
-            <Focusable onPress={() => setPlayOn(true)} style={{ padding: 8 }} accessibilityLabel="Play on another device">
+            <Focusable onPress={() => setPlayOn(true)} style={{ padding: 8 }} accessibilityLabel={tr('app.music.playOnAnotherDevice')}>
               <Icon name="phone-portrait-outline" color="#fff" size={24} />
             </Focusable>
           ) : null}
           <CastButton tint="#fff" size={30} style={{ marginHorizontal: 4 }} />
-          <Focusable onPress={() => { m.stop(); router.back(); }} style={{ padding: 8 }} accessibilityLabel="Stop">
+          <Focusable onPress={() => { m.stop(); router.back(); }} style={{ padding: 8 }} accessibilityLabel={tr('settings.downloadRules.stop')}>
             <Icon name="stop-circle-outline" color="#fff" size={26} />
           </Focusable>
         </View>
@@ -263,8 +264,8 @@ export default function NowPlaying() {
       )}
       <OptionSheet
         visible={speedSheet}
-        title="Playback speed"
-        options={SPEEDS.map((r) => ({ key: String(r), label: r === 1 ? '1x (normal)' : speedLabel(r), selected: r === m.rate }))}
+        title={tr('player.speedLabel')}
+        options={SPEEDS.map((r) => ({ key: String(r), label: r === 1 ? tr('app.music.1xNormal') : speedLabel(r), selected: r === m.rate }))}
         onSelect={(k) => {
           m.setRate(Number(k));
           setSpeedSheet(false);
@@ -273,14 +274,14 @@ export default function NowPlaying() {
       />
       <OptionSheet
         visible={sleepSheet}
-        title={m.sleep && m.sleepRemainingMs != null ? `Sleep timer · ${formatClock(m.sleepRemainingMs)} left` : 'Sleep timer'}
+        title={m.sleep && m.sleepRemainingMs != null ? tr('app.music.sleepTimerLeft', { value: formatClock(m.sleepRemainingMs) }) : tr('web.marathon.sleepTimer')}
         options={[
-          { key: 'off', label: 'Off', icon: 'close-circle-outline', selected: sleepKey === 'off' },
-          ...SLEEP_MINUTES.map((n) => ({ key: `m${n}`, label: `${n} minutes`, icon: 'time-outline' as const, selected: sleepKey === `m${n}` })),
+          { key: 'off', label: tr('player.off'), icon: 'close-circle-outline', selected: sleepKey === 'off' },
+          ...SLEEP_MINUTES.map((n) => ({ key: `m${n}`, label: tr('app.music.minutes', { value: n }), icon: 'time-outline' as const, selected: sleepKey === `m${n}` })),
           {
             key: 'chapter',
-            label: m.chapters.length ? 'End of chapter' : m.spoken ? 'End of this part' : 'End of this track',
-            description: m.chapters.length ? 'Falls back to the end of the part after the last chapter' : undefined,
+            label: m.chapters.length ? tr('web.miniPlayer.endOfChapter') : m.spoken ? tr('app.music.endOfThisPart') : tr('app.music.endOfThisTrack'),
+            description: m.chapters.length ? tr('app.music.fallsBackToThe') : undefined,
             icon: 'bookmark-outline',
             selected: sleepKey === 'chapter',
           },

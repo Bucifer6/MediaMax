@@ -12,6 +12,7 @@ import { BackButton } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { useSession, type SavedServer } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 export default function ConnectScreen() {
   const t = useTheme();
@@ -30,7 +31,7 @@ export default function ConnectScreen() {
       setUrl('');
       router.replace('/login');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not connect');
+      setError(e instanceof Error ? e.message : tr('app.connect.couldNotConnect'));
     } finally {
       setBusy(false);
     }
@@ -60,14 +61,14 @@ export default function ConnectScreen() {
             <View style={{ alignItems: 'center', gap: t.space.sm, marginBottom: t.space.md }}>
               <BrandMarkImage size={t.s(72)} />
               <T variant="hero" center>
-                {servers.length ? 'Your servers' : 'Connect to your server'}
+                {servers.length ? tr('app.connect.yourServers') : tr('app.connect.connectToYourServer')}
               </T>
               <T tone="muted" center>
-                Enter the address of your media server — for example{' '}
+                {tr('app.connect.enterTheAddressOf')}{' '}
                 <T tone="default" weight="700">
                   192.168.1.20:8096
                 </T>{' '}
-                or{' '}
+                {tr('app.common.or')}{' '}
                 <T tone="default" weight="700">
                   media.example.com
                 </T>
@@ -98,7 +99,7 @@ export default function ConnectScreen() {
                       </View>
                       <Icon name="chevron-forward" color={t.colors.textMuted} />
                     </Focusable>
-                    {!lockServer ? <Button icon="trash-outline" variant="secondary" accessibilityLabel={`Remove ${s.name}`} onPress={() => removeServer(s.id)} /> : null}
+                    {!lockServer ? <Button icon="trash-outline" variant="secondary" accessibilityLabel={tr('admin.arrSettings.removeName', { name: s.name })} onPress={() => removeServer(s.id)} /> : null}
                   </View>
                 ))}
               </View>
@@ -106,7 +107,7 @@ export default function ConnectScreen() {
 
             {!lockServer || !servers.length ? (
               <View style={{ gap: t.space.md, padding: t.space.lg, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.85), borderWidth: 1, borderColor: t.colors.border }}>
-                <T variant="heading">{servers.length ? 'Add another server' : 'Server address'}</T>
+                <T variant="heading">{servers.length ? tr('app.connect.addAnotherServer') : tr('settings.security.serverAddress')}</T>
                 <Input
                   value={url}
                   onChangeText={setUrl}
@@ -124,7 +125,7 @@ export default function ConnectScreen() {
                     {error}
                   </T>
                 ) : null}
-                <Button label="Connect" icon="arrow-forward" onPress={connect} loading={busy} block size="lg" hasTVPreferredFocus={!servers.length} />
+                <Button label={tr('app.connect.connect')} icon="arrow-forward" onPress={connect} loading={busy} block size="lg" hasTVPreferredFocus={!servers.length} />
               </View>
             ) : null}
           </View>

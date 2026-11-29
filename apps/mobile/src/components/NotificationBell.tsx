@@ -11,6 +11,7 @@ import { on } from '@/utils/events';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function useUnreadNotifications(): number {
   const api = useApi();
@@ -35,7 +36,7 @@ export function NotificationBell({ size }: { size?: number }) {
   const unread = useUnreadNotifications();
   const s = size ?? (t.isTV ? t.s(26) : 24);
   return (
-    <Focusable onPress={() => router.push('/notifications' as never)} ringRadius={999} style={{ padding: t.isTV ? t.s(8) : 8 }} accessibilityLabel={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
+    <Focusable onPress={() => router.push('/notifications' as never)} ringRadius={999} style={{ padding: t.isTV ? t.s(8) : 8 }} accessibilityLabel={unread ? tr('web.notificationBell.notificationsUnread', { unread }) : tr('admin.serverSettings.notifications')}>
       <Icon name={unread ? 'notifications' : 'notifications-outline'} size={s} />
       {unread > 0 ? (
         <View style={{ position: 'absolute', top: 2, right: 2, minWidth: s * 0.7, height: s * 0.7, borderRadius: s, paddingHorizontal: 3, backgroundColor: t.colors.primary, alignItems: 'center', justifyContent: 'center' }}>

@@ -1,5 +1,6 @@
 /** Which local notifications to schedule for upcoming episodes (pure; see episodeAlerts.ts, tests/episode-alerts.test.mjs). */
 import type { CalendarEntry } from '../api/types';
+import { t as tr } from '@/i18n';
 
 export interface EpisodeAlert {
   id: string;
@@ -26,7 +27,7 @@ export function episodeAlertPlan(entries: CalendarEntry[], now = Date.now(), max
     const id = `vibe-ep-${e.show.id}-${e.seasonNumber ?? 0}-${e.episodeNumber ?? 0}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, at, title: e.show.title, body: `${code}${e.title ? ` · ${e.title}` : ''} airs today`, itemId: e.show.id });
+    out.push({ id, at, title: e.show.title, body: tr('app.episodeAlertPlan.airsToday', { code, value: e.title ? ` · ${e.title}` : '' }), itemId: e.show.id });
   }
   return out.sort((a, b) => a.at - b.at).slice(0, max);
 }

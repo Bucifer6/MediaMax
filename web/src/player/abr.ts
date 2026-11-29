@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * Client-side adaptive bitrate (ABR) logic — pure, no DOM, unit-tested in web/test/abr.test.ts.
  *
@@ -270,7 +271,7 @@ export function restartLevels(sourceKbps: number | null, capKbps: number | null)
   const src = sourceKbps && sourceKbps > 0 ? sourceKbps : null;
   const steps = RESTART_STEPS.filter((s) => (!src || s.kbps < src * 0.9) && (!capKbps || s.kbps <= capKbps));
   const out: (AbrLevel & { kbps: number | null })[] = steps.map((s) => ({ bitrate: s.kbps * 1000 * 1.1, label: s.label, kbps: s.kbps }));
-  if (src && (!capKbps || src <= capKbps)) out.push({ bitrate: src * 1000 * 1.1, label: 'Original', kbps: null });
+  if (src && (!capKbps || src <= capKbps)) out.push({ bitrate: src * 1000 * 1.1, get label() { return tr('web.abr.original'); }, kbps: null });
   return out;
 }
 

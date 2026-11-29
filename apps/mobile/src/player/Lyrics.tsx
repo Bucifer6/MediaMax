@@ -14,6 +14,7 @@ import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { lyricStateAt, wordFills, type LrcLine } from './lrc';
+import { t as tr } from '@/i18n';
 
 /** Fetch lyrics; `null` = none (404 or error), `undefined` = loading. */
 export function useLyrics(itemId: string | null): Lyrics | null | undefined {
@@ -104,7 +105,7 @@ export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: 
     return (
       <View style={{ flex: 1 }}>
         <T color="rgba(255,255,255,0.7)" center style={{ marginTop: t.space.xl }}>
-          No lyrics for this track.
+          {tr('web.karaokeLyrics.noLyricsForThis')}
         </T>
         <KaraokeBar itemId={m.current?.type === 'track' ? m.current.id : null} />
       </View>
@@ -147,7 +148,7 @@ export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: 
       </ScrollView>
       {synced ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingTop: t.space.sm }}>
-          <T variant="small" color="rgba(255,255,255,0.65)">Timing</T>
+          <T variant="small" color="rgba(255,255,255,0.65)">{tr('app.lyrics.timing')}</T>
           <Chip label="−0.1s" onPress={() => nudge(-100)} />
           <T variant="small" weight="700" color="#fff">{offset > 0 ? '+' : ''}{(offset / 1000).toFixed(1)}s</T>
           <Chip label="+0.1s" onPress={() => nudge(100)} />
@@ -161,8 +162,8 @@ export function LyricsView({ lyrics, positionMs, onSeek, height: fixedHeight }: 
 const VOCAL_LEVELS = [0, 15, 30];
 
 const JOB_PHASE: Record<StemsJob['phase'], string> = {
-  waiting: 'Waiting for the server', 'runtime-download': 'Downloading the AI runtime', 'model-download': 'Downloading the AI model',
-  'loading-model': 'Loading the AI model', decoding: 'Decoding the track', separating: 'Separating vocals', saving: 'Saving stems',
+  get waiting() { return tr('web.nowPlaying.waitingForTheServer'); }, get 'runtime-download'() { return tr('web.nowPlaying.downloadingTheAiRuntime'); }, get 'model-download'() { return tr('web.nowPlaying.downloadingTheAiModel'); },
+  get 'loading-model'() { return tr('web.nowPlaying.loadingTheAiModel'); }, get decoding() { return tr('web.nowPlaying.decodingTheTrack'); }, get separating() { return tr('app.lyrics.separatingVocals'); }, get saving() { return tr('app.lyrics.savingStems'); },
 };
 
 /**
@@ -208,15 +209,15 @@ export function KaraokeBar({ itemId }: { itemId: string | null }) {
       return (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingTop: t.space.sm }}>
           <ActivityIndicator size="small" color="#fff" />
-          <T variant="small" color="rgba(255,255,255,0.75)">{JOB_PHASE[job.phase] ?? 'Preparing'}{pct}</T>
-          {canServer ? <Chip icon="close-outline" label="Cancel" selected={false} onPress={() => api.cancelStemsOnServer(itemId).then(() => api.trackStems(itemId)).then(setStems).catch(() => undefined)} /> : null}
+          <T variant="small" color="rgba(255,255,255,0.75)">{JOB_PHASE[job.phase] ?? tr('app.lyrics.preparing')}{pct}</T>
+          {canServer ? <Chip icon="close-outline" label={tr('player.cancel')} selected={false} onPress={() => api.cancelStemsOnServer(itemId).then(() => api.trackStems(itemId)).then(setStems).catch(() => undefined)} /> : null}
         </View>
       );
     }
     if (canServer) {
       return (
         <View style={{ alignItems: 'center', gap: t.space.xs, paddingTop: t.space.sm }}>
-          <Chip icon="color-wand-outline" label="Prepare karaoke (AI)" selected={false} onPress={() => {
+          <Chip icon="color-wand-outline" label={tr('app.lyrics.prepareKaraokeAi')} selected={false} onPress={() => {
             setError(null);
             api.prepareStemsOnServer(itemId).then(setStems).catch((e: Error) => setError(e.message));
           }} />
@@ -226,7 +227,7 @@ export function KaraokeBar({ itemId }: { itemId: string | null }) {
     }
     return (
       <T variant="small" center color="rgba(255,255,255,0.55)" style={{ paddingTop: t.space.sm }}>
-        Karaoke: prepare this track in the web app on a computer (Prepare (AI)), then sing along here.
+        {tr('app.lyrics.karaokePrepareThisTrack')}
       </T>
     );
   }
@@ -235,10 +236,10 @@ export function KaraokeBar({ itemId }: { itemId: string | null }) {
   const level = on ? Number(/vocals=(\d+)/.exec(m.altSource!)?.[1] ?? preferred) : null;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: t.space.sm, paddingTop: t.space.sm }}>
-      <Chip icon="mic-outline" label={on ? 'Karaoke on' : 'Karaoke'} selected={on} onPress={() => m.setAltSource(on ? null : api.karaokeMixPath(itemId, preferred))} />
+      <Chip icon="mic-outline" label={on ? tr('app.lyrics.karaokeOn') : tr('settings.karaoke')} selected={on} onPress={() => m.setAltSource(on ? null : api.karaokeMixPath(itemId, preferred))} />
       {on
         ? VOCAL_LEVELS.map((v) => (
-            <Chip key={v} label={v === 0 ? 'No vocals' : `Vocals ${v}%`} selected={level === v} onPress={() => m.setAltSource(api.karaokeMixPath(itemId, v))} />
+            <Chip key={v} label={v === 0 ? tr('app.lyrics.noVocals') : tr('app.lyrics.vocals', { value: v })} selected={level === v} onPress={() => m.setAltSource(api.karaokeMixPath(itemId, v))} />
           ))
         : null}
     </View>

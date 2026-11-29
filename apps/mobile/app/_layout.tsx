@@ -12,6 +12,7 @@ import { CastProvider } from '@/cast';
 import { BrandSplash } from '@/components/BrandSplash';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { T } from '@/components/Text';
+import { syncLocale, t as tr } from '@/i18n';
 import { DjProvider } from '@/state/dj';
 import { DownloadsProvider } from '@/state/downloads';
 import { MusicProvider } from '@/state/music';
@@ -54,6 +55,8 @@ function ThemedApp() {
     void clearPlanned().catch(() => undefined);
     return undefined;
   }, [api, user?.id, status]);
+  // Interface language: the profile's choice, else this device's. Screens re-mount when it changes.
+  const locale = syncLocale(user?.preferences?.uiLanguage);
   const theme = useMemo(() => resolveTheme(branding, user?.preferences?.themeId), [branding, user?.preferences?.themeId]);
   return (
     <ThemeProvider theme={theme}>
@@ -67,7 +70,7 @@ function ThemedApp() {
               {/* Remote control ("Play on…"): reports player state, applies commands from your other devices */}
               <RemoteProvider>
                 <SyncPlayProvider>
-                  <Navigation />
+                  <Navigation key={locale} />
                 </SyncPlayProvider>
               </RemoteProvider>
             </DjProvider>
@@ -142,16 +145,16 @@ function Navigation() {
 }
 
 const ACTION_TEXT: Record<string, string> = {
-  play: 'Play',
-  pause: 'Pause',
-  togglePause: 'Play / pause',
-  stop: 'Stop',
-  seek: 'Seek',
-  next: 'Next',
-  previous: 'Previous',
-  setVolume: 'Volume',
-  playItem: 'Playing',
-  playChannel: 'Playing channel',
+  get play() { return tr('common.play'); },
+  get pause() { return tr('player.pause'); },
+  get togglePause() { return tr('web.phoneRemote.playPause'); },
+  get stop() { return tr('settings.downloadRules.stop'); },
+  get seek() { return tr('app.app.seek'); },
+  get next() { return tr('player.next'); },
+  get previous() { return tr('web.nowPlayingScreen.previous'); },
+  get setVolume() { return tr('web.controls.volume'); },
+  get playItem() { return tr('app.app.playing'); },
+  get playChannel() { return tr('app.app.playingChannel'); },
 };
 
 /** Brief notice when another of your devices sends a command (the video player shows its own). */
@@ -165,7 +168,7 @@ function RemoteNotice() {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: t.isTV ? t.space.lg : insets.top + 8, alignSelf: 'center', backgroundColor: t.alpha(t.colors.surface, 0.95), borderColor: t.colors.border, borderWidth: 1, paddingHorizontal: t.space.lg, paddingVertical: t.space.sm, borderRadius: 999 }}>
       <T variant="small" weight="700">
-        {ACTION_TEXT[lastCommand.action] ?? lastCommand.action} · from {lastCommand.from}
+        {ACTION_TEXT[lastCommand.action] ?? lastCommand.action} {tr('app.app.from')} {lastCommand.from}
       </T>
     </View>
   );

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * Picture modes and automatic letterbox detection for the web/TV player.
  *
@@ -8,7 +9,7 @@
 
 export type PictureMode = 'fit' | 'fill' | 'zoom' | 'stretch' | 'auto';
 export const PICTURE_MODES: PictureMode[] = ['fit', 'auto', 'fill', 'zoom', 'stretch'];
-export const PICTURE_LABELS: Record<PictureMode, string> = { fit: 'Fit', auto: 'Auto (remove black bars)', fill: 'Fill screen', zoom: 'Zoom', stretch: 'Stretch' };
+export const PICTURE_LABELS: Record<PictureMode, string> = { get fit() { return tr('player.picture.fit'); }, get auto() { return tr('player.picture.auto'); }, get fill() { return tr('player.picture.fill'); }, get zoom() { return tr('player.picture.zoom'); }, get stretch() { return tr('player.picture.stretch'); } };
 
 /** A row counts as black when its brightest pixel is below this (0–255): noise and film grain stay under it. */
 const BLACK = 28;

@@ -9,12 +9,13 @@ import { useToast } from '../../state/toast';
 import { Icon } from '../Icon';
 import { filtersToParams, marathonPlayLink } from '../../utils/decide';
 import '../../styles/decide.css';
+import { t } from '../../i18n';
 
 export function DecideBar({ className = '' }: { className?: string }) {
   return (
-    <div className={`decide-bar ${className}`} role="group" aria-label="Help me decide">
-      <Link to="/roulette" className="chip decide-chip" data-nav><Icon name="shuffle" size={15} /> Can't decide? Spin</Link>
-      <Link to="/match" className="chip decide-chip" data-nav><Icon name="together" size={15} /> Movie Match</Link>
+    <div className={`decide-bar ${className}`} role="group" aria-label={t('roulette.eyebrow')}>
+      <Link to="/roulette" className="chip decide-chip" data-nav><Icon name="shuffle" size={15} /> {t('roulette.title')}</Link>
+      <Link to="/match" className="chip decide-chip" data-nav><Icon name="together" size={15} /> {t('nav.movieMatch')}</Link>
     </div>
   );
 }
@@ -26,11 +27,11 @@ export function DecideBar({ className = '' }: { className?: string }) {
 export function DecideLinks() {
   return (
     <>
-      <Link to="/roulette" className="btn btn-ghost btn-sm decide-link" title="Can't decide? Spin" aria-label="Can't decide? Spin" data-nav>
-        <Icon name="shuffle" size={14} /> <span className="decide-link-label">Can't decide?</span>
+      <Link to="/roulette" className="btn btn-ghost btn-sm decide-link" title={t('roulette.title')} aria-label={t('roulette.title')} data-nav>
+        <Icon name="shuffle" size={14} /> <span className="decide-link-label">{t('decide.short')}</span>
       </Link>
-      <Link to="/match" className="btn btn-ghost btn-sm decide-link" title="Movie Match" aria-label="Movie Match" data-nav>
-        <Icon name="together" size={14} /> <span className="decide-link-label">Movie Match</span>
+      <Link to="/match" className="btn btn-ghost btn-sm decide-link" title={t('nav.movieMatch')} aria-label={t('nav.movieMatch')} data-nav>
+        <Icon name="together" size={14} /> <span className="decide-link-label">{t('nav.movieMatch')}</span>
       </Link>
     </>
   );
@@ -46,7 +47,7 @@ export function LibraryDecideButtons({ library, genre }: { library: Library | un
   const shuffle = async () => {
     try {
       const r = await decideApi.startMarathon({ ...filters, genres: [...filters.genres], libraryIds: [...filters.libraryIds], randomEpisode: kind === 'series' });
-      if (!r.item) return toast.error('Nothing to play here yet');
+      if (!r.item) return toast.error(t('decide.nothingToPlay'));
       navigate(marathonPlayLink(r.item.id, r.marathon.id));
     } catch (e) {
       toast.error(e);
@@ -54,8 +55,8 @@ export function LibraryDecideButtons({ library, genre }: { library: Library | un
   };
   return (
     <div className="row-gap library-decide">
-      <Link to={`/roulette?${filtersToParams({ ...filters, libraryIds: [...filters.libraryIds], genres: [...filters.genres] }).toString()}`} className="btn btn-ghost" title="Can't decide? Spin"><Icon name="shuffle" size={16} /> Roulette</Link>
-      <button className="btn btn-ghost" onClick={shuffle} title="Play random titles back to back"><Icon name="play" size={16} /> Shuffle play</button>
+      <Link to={`/roulette?${filtersToParams({ ...filters, libraryIds: [...filters.libraryIds], genres: [...filters.genres] }).toString()}`} className="btn btn-ghost" title={t('roulette.title')}><Icon name="shuffle" size={16} /> {t('nav.roulette')}</Link>
+      <button className="btn btn-ghost" onClick={shuffle} title={t('roulette.shufflePlayHint')}><Icon name="play" size={16} /> {t('roulette.shufflePlay')}</button>
     </div>
   );
 }

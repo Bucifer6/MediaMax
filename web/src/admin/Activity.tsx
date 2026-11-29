@@ -7,6 +7,7 @@ import { formatDateTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { downloadDiagnostics } from '../api/help';
 import { useToast } from '../state/toast';
+import { t as tr } from '../i18n';
 
 const PAGE = 50;
 
@@ -18,7 +19,7 @@ function DiagnosticsButton() {
     setBusy(true);
     try {
       await downloadDiagnostics();
-      toast.success('Diagnostics downloaded. Passwords, keys and tokens were removed; check the files before sharing.');
+      toast.success(tr('admin.activity.diagnosticsDownloadedPasswordsKeys'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -26,8 +27,8 @@ function DiagnosticsButton() {
     }
   };
   return (
-    <button className="btn" onClick={() => void run()} disabled={busy} title="Versions, hardware, settings without secrets, and recent logs">
-      {busy ? <Spinner size={16} /> : <Icon name="download" size={16} />} Download diagnostics
+    <button className="btn" onClick={() => void run()} disabled={busy} title={tr('admin.activity.versionsHardwareSettingsWithout')}>
+      {busy ? <Spinner size={16} /> : <Icon name="download" size={16} />} {tr('admin.activity.downloadDiagnostics')}
     </button>
   );
 }
@@ -51,8 +52,8 @@ function Logs() {
   return (
     <div>
       <div className="toolbar">
-        <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter log lines" />
-        <button className="btn btn-sm" onClick={load}><Icon name="refresh" size={14} /> Reload</button>
+        <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={tr('admin.activity.filterLogLines')} />
+        <button className="btn btn-sm" onClick={load}><Icon name="refresh" size={14} /> {tr('admin.activity.reload')}</button>
       </div>
       <pre className="log-view" ref={ref}>{shown.map((l, i) => <div key={i} className={/error|fatal/i.test(l) ? 'log-err' : /warn/i.test(l) ? 'log-warn' : ''}>{l}</div>)}</pre>
     </div>
@@ -87,17 +88,17 @@ export function ActivityAdmin() {
   const shown = sev ? items.filter((i) => i.severity === sev) : items;
   return (
     <div>
-      <AdminHeader help="admin-updates" title="Activity & logs" actions={<DiagnosticsButton />} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'activity', label: 'Activity' }, { value: 'logs', label: 'Server log' }]} />
+      <AdminHeader help="admin-updates" title={tr('admin.activity.activityLogs')} actions={<DiagnosticsButton />} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'activity', get label() { return tr('admin.activity.activity'); } }, { value: 'logs', get label() { return tr('admin.activity.serverLog'); } }]} />
       {tab === 'logs' ? <Logs /> : (
         <>
           <div className="toolbar">
             <div className="segmented">
-              {(['', 'info', 'warning', 'error'] as const).map((s) => <button key={s} className={sev === s ? 'active' : ''} onClick={() => setSev(s)}>{s || 'All'}</button>)}
+              {(['', 'info', 'warning', 'error'] as const).map((s) => <button key={s} className={sev === s ? 'active' : ''} onClick={() => setSev(s)}>{s || tr('web.requests.all')}</button>)}
             </div>
-            <button className="btn btn-sm" onClick={() => load(0)}><Icon name="refresh" size={14} /> Refresh</button>
+            <button className="btn btn-sm" onClick={() => load(0)}><Icon name="refresh" size={14} /> {tr('admin.guideAdmin.refresh')}</button>
           </div>
-          {loading && !items.length ? <Skeleton h={300} /> : error && !items.length ? <ErrorState message={error} onRetry={() => load(0)} /> : !shown.length ? <EmptyState icon="activity" title="No activity" /> : (
+          {loading && !items.length ? <Skeleton h={300} /> : error && !items.length ? <ErrorState message={error} onRetry={() => load(0)} /> : !shown.length ? <EmptyState icon="activity" title={tr('admin.activity.noActivity')} /> : (
             <ul className="activity-list">
               {shown.map((a) => (
                 <li key={a.id} className={`sev-${a.severity}`}>
@@ -111,7 +112,7 @@ export function ActivityAdmin() {
               ))}
             </ul>
           )}
-          {items.length < total && <div className="center-pad"><button className="btn" onClick={() => load(items.length)} disabled={loading}>{loading ? <Spinner size={16} /> : 'Load more'}</button></div>}
+          {items.length < total && <div className="center-pad"><button className="btn" onClick={() => load(items.length)} disabled={loading}>{loading ? <Spinner size={16} /> : tr('admin.activity.loadMore')}</button></div>}
         </>
       )}
     </div>

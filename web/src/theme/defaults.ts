@@ -1,14 +1,15 @@
 import type { Branding, FeatureFlags, Theme, UserPreferences } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 /** The Vibe type pairing, self-hosted in styles/fonts.css (server/src/services/themes.ts LUMEN_FONT). */
-export const LUMEN_TEXT = "'Figtree Variable', 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+export const LUMEN_TEXT = '\'Figtree Variable\', \'Figtree\', system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif';
 /** Display face (headings, hero and title-page titles): Outfit. Never for body or small text. */
 export const LUMEN_DISPLAY = "'Outfit Variable', 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 /** Used until the server's branding arrives: the Vibe brand theme (server/src/services/themes.ts). */
 export const DEFAULT_THEME: Theme = {
   id: 'mediamax',
-  name: 'Vibe Rose',
+  get name() { return 'Vibe Rose'; },
   mode: 'dark',
   brandGradient: ['#FF8A5C', '#E2498A', '#7C5CFF'],
   colors: {

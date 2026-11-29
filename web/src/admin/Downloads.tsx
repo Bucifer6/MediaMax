@@ -8,6 +8,7 @@ import { Badge, EmptyState, ErrorState, ProgressBar, Skeleton, Spinner, Tabs } f
 import { Icon, type IconName } from '../components/Icon';
 import { formatBytes, formatDate, formatDateTime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 import '../styles/arr.css';
 
 type Tab = 'queue' | 'calendar' | 'wanted';
@@ -59,10 +60,10 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
         <Icon name={ARR_ICON[s.instance.kind]} size={18} />
         <strong>{s.instance.name}</strong>
         {s.instance.is4k && <Badge tone="accent">4K</Badge>}
-        <span className="arr-health-state">{!s.ok ? 'Unreachable' : problems.length ? `${problems.length} issue${problems.length > 1 ? 's' : ''}` : 'Healthy'}</span>
+        <span className="arr-health-state">{!s.ok ? tr('admin.downloads.unreachable') : problems.length ? tr('admin.downloads.issue', { count: problems.length }) : tr('admin.downloads.healthy')}</span>
       </div>
       <div className="muted arr-health-sub">
-        {ARR_NAME[s.instance.kind]}{s.version ? ` ${s.version}` : ''} · <a href={s.instance.url} target="_blank" rel="noreferrer" className="link-strong">Open <Icon name="external" size={11} /></a>
+        {ARR_NAME[s.instance.kind]}{s.version ? ` ${s.version}` : ''} · <a href={s.instance.url} target="_blank" rel="noreferrer" className="link-strong">{tr('admin.plugins.open')} <Icon name="external" size={11} /></a>
       </div>
       {!s.ok && <p className="arr-health-error">{s.error}</p>}
       {problems.length > 0 && (
@@ -73,7 +74,7 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
               <span>{c.wikiUrl ? <a href={c.wikiUrl} target="_blank" rel="noreferrer">{c.message}</a> : c.message}</span>
             </li>
           ))}
-          {problems.length > 4 && <li className="muted">+{problems.length - 4} more</li>}
+          {problems.length > 4 && <li className="muted">{tr('admin.downloads.more', { count: problems.length - 4 })}</li>}
         </ul>
       )}
       {s.disks.length > 0 && (
@@ -81,8 +82,8 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
           {s.disks.slice(0, 3).map((d) => {
             const used = d.totalSpace ? Math.round(((d.totalSpace - d.freeSpace) / d.totalSpace) * 100) : 0;
             return (
-              <div key={d.path} className="arr-disk" title={`${d.path}: ${formatBytes(d.freeSpace)} free of ${formatBytes(d.totalSpace)}`}>
-                <div className="arr-disk-label"><span className="mono">{d.label || d.path}</span><span className="muted">{formatBytes(d.freeSpace)} free</span></div>
+              <div key={d.path} className="arr-disk" title={tr('admin.downloads.pathValueFreeOf', { path: d.path, value: formatBytes(d.freeSpace), value2: formatBytes(d.totalSpace) })}>
+                <div className="arr-disk-label"><span className="mono">{d.label || d.path}</span><span className="muted">{tr('admin.downloads.free', { value: formatBytes(d.freeSpace) })}</span></div>
                 <ProgressBar value={used} className={used > 90 ? 'arr-disk-full' : ''} />
               </div>
             );
@@ -95,12 +96,12 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
 
 function QueueTable({ data }: { data: ArrListResponse<ArrQueueItem> }) {
   const rows = data.sections.flatMap((s) => s.items.map((q) => ({ q, i: s.instance })));
-  if (!rows.length) return <EmptyState icon="download" title="Nothing downloading" message="Grabbed releases show up here with their progress." />;
+  if (!rows.length) return <EmptyState icon="download" title={tr('admin.downloads.nothingDownloading')} message={tr('admin.downloads.grabbedReleasesShowUp')} />;
   return (
     <div className="table-wrap">
       <table className="table arr-queue">
         <thead>
-          <tr><th>Title</th><th>Instance</th><th>Quality</th><th style={{ minWidth: 150 }}>Progress</th><th>Status</th></tr>
+          <tr><th>{tr('admin.branding.title')}</th><th>{tr('admin.downloads.instance')}</th><th>{tr('player.quality')}</th><th style={{ minWidth: 150 }}>{tr('admin.downloads.progress')}</th><th>{tr('admin.guideAdmin.status')}</th></tr>
         </thead>
         <tbody>
           {rows.map(({ q, i }) => (
@@ -116,7 +117,7 @@ function QueueTable({ data }: { data: ArrListResponse<ArrQueueItem> }) {
               <td>{q.quality ?? '—'}</td>
               <td>
                 <div className="arr-progress"><ProgressBar value={q.progress} /><span>{Math.round(q.progress)}%</span></div>
-                <div className="muted arr-sub nowrap">{formatBytes(q.size)}{q.timeLeft ? ` · ${timeLeft(q.timeLeft)} left` : ''}</div>
+                <div className="muted arr-sub nowrap">{formatBytes(q.size)}{q.timeLeft ? ` ${tr('admin.downloads.left', { value: timeLeft(q.timeLeft) })}` : ''}</div>
               </td>
               <td>
                 <Badge tone={q.warnings.length ? 'warning' : q.status === 'downloading' ? 'primary' : q.status === 'completed' ? 'success' : 'muted'} className="arr-status">{q.status}</Badge>
@@ -141,7 +142,7 @@ function CalendarList({ data }: { data: ArrListResponse<ArrCalendarEntry> }) {
     }
     return [...out.entries()];
   }, [data]);
-  if (!days.length) return <EmptyState icon="calendar" title="Nothing coming up" message="Monitored releases for the next 14 days appear here." />;
+  if (!days.length) return <EmptyState icon="calendar" title={tr('admin.downloads.nothingComingUp')} message={tr('admin.downloads.monitoredReleasesForThe')} />;
   return (
     <div className="arr-calendar">
       {days.map(([k, list]) => (
@@ -156,7 +157,7 @@ function CalendarList({ data }: { data: ArrListResponse<ArrCalendarEntry> }) {
                   <div className="muted arr-sub">{[e.subtitle, e.releaseType].filter(Boolean).join(' · ')}{i.kind === 'sonarr' ? ` · ${formatDateTime(e.date).split(',').pop()?.trim()}` : ''}</div>
                 </div>
                 <InstanceTag i={i} />
-                {e.hasFile ? <Badge tone="success"><Icon name="check" size={12} /> Downloaded</Badge> : !e.monitored ? <Badge tone="muted">Unmonitored</Badge> : null}
+                {e.hasFile ? <Badge tone="success"><Icon name="check" size={12} /> {tr('admin.downloads.downloaded')}</Badge> : !e.monitored ? <Badge tone="muted">{tr('admin.downloads.unmonitored')}</Badge> : null}
               </li>
             ))}
           </ul>
@@ -168,16 +169,16 @@ function CalendarList({ data }: { data: ArrListResponse<ArrCalendarEntry> }) {
 
 function WantedList({ data, onSearch, busy }: { data: ArrListResponse<ArrWantedEntry>; onSearch: (s: ArrSection<ArrWantedEntry>, ids: number[], label: string) => void; busy: string | null }) {
   const sections = data.sections.filter((s) => s.ok && s.items.length);
-  if (!sections.length) return <EmptyState icon="check" title="Nothing missing" message="Monitored titles without a file appear here." />;
+  if (!sections.length) return <EmptyState icon="check" title={tr('admin.downloads.nothingMissing')} message={tr('admin.downloads.monitoredTitlesWithoutA')} />;
   return (
     <div className="arr-wanted">
       {sections.map((s) => (
         <section key={s.instance.id} className="arr-wanted-section">
           <header>
             <InstanceTag i={s.instance} />
-            <span className="muted">{s.items.length} missing</span>
+            <span className="muted">{tr('admin.downloads.lengthMissing', { length: s.items.length })}</span>
             <button className="btn btn-sm" onClick={() => onSearch(s, s.items.map((x) => x.id), `${s.items.length} items`)} disabled={busy === `${s.instance.id}:all`}>
-              {busy === `${s.instance.id}:all` ? <Spinner size={14} /> : <Icon name="search" size={14} />} Search all
+              {busy === `${s.instance.id}:all` ? <Spinner size={14} /> : <Icon name="search" size={14} />} {tr('admin.downloads.searchAll')}
             </button>
           </header>
           <ul>
@@ -187,8 +188,8 @@ function WantedList({ data, onSearch, busy }: { data: ArrListResponse<ArrWantedE
                   <div className="arr-title">{w.title}</div>
                   <div className="muted arr-sub">{[w.subtitle, w.date ? formatDate(w.date) : null].filter(Boolean).join(' · ')}</div>
                 </div>
-                <button className="btn btn-sm" onClick={() => onSearch(s, [w.id], w.title)} disabled={busy === `${s.instance.id}:${w.id}`} aria-label={`Search for ${w.title}`}>
-                  {busy === `${s.instance.id}:${w.id}` ? <Spinner size={14} /> : <Icon name="search" size={14} />} Search
+                <button className="btn btn-sm" onClick={() => onSearch(s, [w.id], w.title)} disabled={busy === `${s.instance.id}:${w.id}`} aria-label={tr('admin.downloads.searchForTitle', { title: w.title })}>
+                  {busy === `${s.instance.id}:${w.id}` ? <Spinner size={14} /> : <Icon name="search" size={14} />} {tr('nav.search')}
                 </button>
               </li>
             ))}
@@ -223,7 +224,7 @@ export function DownloadsAdmin() {
     setBusy(key);
     try {
       await arrApi.search(s.instance.id, { ids });
-      toast.success(`${s.instance.name} is searching for ${label}`);
+      toast.success(tr('admin.downloads.nameIsSearchingFor', { name: s.instance.name, label }));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -244,34 +245,34 @@ export function DownloadsAdmin() {
   return (
     <div className="arr-dashboard">
       <AdminHeader help="admin-requests"
-        title="Downloads"
-        subtitle="Queue, upcoming releases and missing titles across your Radarr, Sonarr, Lidarr and Readarr instances."
+        title={tr('settings.downloads')}
+        subtitle={tr('admin.downloads.queueUpcomingReleasesAnd')}
         actions={
           <>
-            <Link to="/admin/settings?tab=arr" className="btn"><Icon name="settings" size={16} /> Instances</Link>
-            <button className="btn" onClick={refresh} disabled={queue.loading && !!queue.data}><Icon name="refresh" size={16} /> Refresh</button>
+            <Link to="/admin/settings?tab=arr" className="btn"><Icon name="settings" size={16} /> {tr('admin.downloads.instances')}</Link>
+            <button className="btn" onClick={refresh} disabled={queue.loading && !!queue.data}><Icon name="refresh" size={16} /> {tr('admin.guideAdmin.refresh')}</button>
           </>
         }
       />
       {health.error ? (
         <ErrorState message={health.error} onRetry={health.reload} />
       ) : none ? (
-        <EmptyState icon="download" title="No *arr apps connected" message={<>Add Radarr, Sonarr, Lidarr, Readarr or Bazarr in <Link className="link-strong" to="/admin/settings?tab=arr">Server settings → Media automation</Link>.</>} />
+        <EmptyState icon="download" title={tr('admin.downloads.noArrAppsConnected')} message={<>{tr('admin.downloads.addRadarrSonarrLidarr')} <Link className="link-strong" to="/admin/settings?tab=arr">{tr('admin.downloads.serverSettingsMediaAutomation')}</Link>.</>} />
       ) : (
         <>
           <div className="arr-health-grid">
             {!health.data ? [0, 1, 2].map((i) => <Skeleton key={i} h={120} r={16} />) : health.data.sections.map((s) => <HealthCard key={s.instance.id} s={s} />)}
           </div>
           <Tabs<Tab> value={tab} onChange={setTab} className="arr-tabs" tabs={[
-            { value: 'queue', label: <>Queue{downloading ? <span className="arr-count">{downloading}</span> : null}</> },
-            { value: 'calendar', label: 'Calendar' },
-            { value: 'wanted', label: 'Wanted' },
+            { value: 'queue', label: <>{tr('admin.aiSettings.queue')}{downloading ? <span className="arr-count">{downloading}</span> : null}</> },
+            { value: 'calendar', get label() { return tr('nav.calendar'); } },
+            { value: 'wanted', get label() { return tr('admin.downloads.wanted'); } },
           ]} />
           {tab === 'queue' && (
             <div aria-live="polite">
               <SectionErrors data={queue.data} />
               {queue.error ? <ErrorState message={queue.error} onRetry={queue.reload} /> : !queue.data ? <Skeleton h={220} r={16} /> : <QueueTable data={queue.data} />}
-              {queue.data && <p className="muted arr-updated">Updated {relativeTime(queue.data.fetchedAt)} · refreshes every 10 seconds</p>}
+              {queue.data && <p className="muted arr-updated">{tr('admin.serverImport.updated')} {relativeTime(queue.data.fetchedAt)} {tr('admin.downloads.refreshesEvery10Seconds')}</p>}
             </div>
           )}
           {tab === 'calendar' && (

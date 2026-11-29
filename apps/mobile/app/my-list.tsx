@@ -11,6 +11,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
+import { t as tr } from '@/i18n';
 
 const PAGE = 60;
 
@@ -55,13 +56,13 @@ export default function MyListScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="My List" subtitle={total ? `${total.toLocaleString()} saved` : undefined} />
+      <ScreenHeader title={tr('nav.myList')} subtitle={total ? tr('app.mylist.saved', { total: total.toLocaleString() }) : undefined} />
       {loading && !items.length ? (
         <Loading />
       ) : error ? (
         <ErrorState error={error} onRetry={() => setNonce((n) => n + 1)} />
       ) : !items.length ? (
-        <EmptyState icon="add-circle-outline" title="Nothing saved yet" message="Use the My List button on a film or show to save it for later." />
+        <EmptyState icon="add-circle-outline" title={tr('app.mylist.nothingSavedYet')} message={tr('app.mylist.useTheMyList')} />
       ) : (
         <FlatList
           key={cols}

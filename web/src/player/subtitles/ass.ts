@@ -8,6 +8,7 @@
  * \fade (simplified) \k \K \kf \ko \r \N \n \h. Drawings (\p1) and clips are skipped.
  */
 import type { AssLayout, AssStyleLite, ParsedText, TextCue, TextRun } from './types';
+import { t as tr } from '../../i18n';
 
 /** "&H00BBGGRR" / "&HBBGGRR&" / decimal → { css colour, alpha 0..1 (1 = opaque) }. */
 export function assColor(v: string | undefined, fallback = '#ffffff'): { color: string; alpha: number } {
@@ -50,7 +51,7 @@ const ssaToAn = (a: number) => {
 };
 
 const DEFAULT_STYLE: AssStyleLite = {
-  name: 'Default', font: 'Arial', size: 20, primary: '#ffffff', secondary: '#ff0000', outlineColor: '#000000', back: 'rgba(0,0,0,0.5)',
+  get name() { return tr('item.default'); }, font: 'Arial', size: 20, primary: '#ffffff', secondary: '#ff0000', outlineColor: '#000000', back: 'rgba(0,0,0,0.5)',
   bold: false, italic: false, underline: false, strike: false, borderStyle: 1, outline: 2, shadow: 2, an: 2, marginL: 10, marginR: 10, marginV: 10,
   scaleX: 100, scaleY: 100, spacing: 0,
 };
@@ -72,7 +73,7 @@ function parseStyle(fmt: string[], vals: string[], ssa: boolean): AssStyleLite {
   const back = assColor(get('BackColour'), '#000000');
   const align = num('Alignment', 2);
   return {
-    name: get('Name') ?? 'Default',
+    name: get('Name') ?? tr('item.default'),
     font: get('Fontname') ?? 'Arial',
     size: num('Fontsize', 20),
     primary: rgba(prim),

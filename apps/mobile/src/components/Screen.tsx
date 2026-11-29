@@ -6,6 +6,7 @@ import { useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function Screen({ children, style, padTop = true }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; padTop?: boolean }) {
   const t = useTheme();
@@ -19,7 +20,7 @@ export function BackButton({ onPress, floating }: { onPress?: () => void; floati
   return (
     <Focusable
       onPress={onPress ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))}
-      accessibilityLabel="Back"
+      accessibilityLabel={tr('player.back')}
       style={{
         width: 38,
         height: 38,

@@ -14,6 +14,7 @@ import { Icon } from '../components/Icon';
 import { DecideLinks } from '../components/decide/DecideBar';
 import { CustomizeHome } from '../components/CustomizeHome';
 import '../styles/screens-browse.css';
+import { rowTitle, t } from '../i18n';
 import { prefetchCommonPagesWhenIdle } from '../utils/prefetch';
 import { orderHomeRows } from '../utils/homeRows';
 import { placeYourDj } from '../player/yourDj';
@@ -49,7 +50,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
     const channels = row.channels ?? [];
     if (!channels.length) return null;
     return (
-      <Row title={row.title} link={rowLink(row)} className="row-channels">
+      <Row title={rowTitle(row)} link={rowLink(row)} className="row-channels">
         {channels.map((c) => (
           <ChannelCard key={c.id} channel={c} />
         ))}
@@ -59,14 +60,14 @@ function HomeRowView({ row }: { row: HomeRow }) {
   if (!row.items.length) return null;
   if (row.type === 'top10') {
     return (
-      <Row title={row.title} className="row-top10">
+      <Row title={rowTitle(row)} className="row-top10">
         {row.items.slice(0, 10).map((it, i) => <RankedCard key={it.id} item={it} rank={i + 1} />)}
       </Row>
     );
   }
   if (row.type === 'upcoming' && row.calendar?.length) {
     return (
-      <Row title={row.title} link={rowLink(row)} className="row-wide row-upcoming">
+      <Row title={rowTitle(row)} link={rowLink(row)} className="row-wide row-upcoming">
         {row.calendar.map((e) => <UpcomingCard key={`${e.show.id}-${e.date}`} entry={e} />)}
       </Row>
     );
@@ -75,7 +76,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
   // Spoiler blur (Settings → Playback): episode stills in Continue watching / Next up.
   const spoiler = (row.type === 'continue' || row.type === 'nextup') && !!user?.preferences.blurNextUp;
   return (
-    <Row title={row.title} link={rowLink(row)} id={row.id} className={`${wide ? 'row-wide' : ''} home-row-${row.type} ${spoiler ? 'row-spoiler' : ''}`}>
+    <Row title={rowTitle(row)} link={rowLink(row)} id={row.id} className={`${wide ? 'row-wide' : ''} home-row-${row.type} ${spoiler ? 'row-spoiler' : ''}`}>
       {row.items.map((it) => (wide ? <LandscapeCard key={it.id} item={it} /> : <PosterCard key={it.id} item={it} ratingPoster={ratingPosters} focusTrailer={focusTrailer} />))}
     </Row>
   );
@@ -160,18 +161,18 @@ export function Home() {
       <div className="page">
         <EmptyState
           icon="film"
-          title={libraries.length ? 'Your libraries are filling up' : 'Nothing here yet'}
+          title={libraries.length ? t('home.fillingUp') : t('home.nothingYet')}
           message={
             libraries.length
-              ? 'Vibe is scanning your media. New movies and shows will appear here as soon as they are found.'
+              ? t('home.scanning')
               : user?.isAdmin
-                ? 'Add a library or an IPTV source to start building your collection.'
-                : 'Ask your server admin to add some media.'
+                ? t('home.addLibraryHint')
+                : t('home.askAdmin')
           }
           action={user?.isAdmin && (
             <div className="row-gap">
-              <Link to="/admin/libraries" className="btn btn-primary"><Icon name="plus" size={16} /> Add library</Link>
-              <Link to="/admin/livetv" className="btn"><Icon name="tv" size={16} /> Add IPTV</Link>
+              <Link to="/admin/libraries" className="btn btn-primary"><Icon name="plus" size={16} /> {t('home.addLibrary')}</Link>
+              <Link to="/admin/livetv" className="btn"><Icon name="tv" size={16} /> {t('home.addIptv')}</Link>
             </div>
           )}
         />
@@ -181,20 +182,20 @@ export function Home() {
 
   const showHero = !!heroRow && theme.heroStyle !== 'none' && heroRow.items.length > 0;
   // Customize Home lists every row the server sent (empty ones too: they fill up later), hero first.
-  const arrangeable = [...(heroRow ? [heroRow] : []), ...rest].map((r) => ({ id: r.id, title: r.title }));
-  if (djAt >= 0) arrangeable.splice(djAt + (heroRow ? 1 : 0), 0, { id: YOUR_DJ_ROW_ID, title: 'Your DJ' });
+  const arrangeable = [...(heroRow ? [heroRow] : []), ...rest].map((r) => ({ id: r.id, title: rowTitle(r) }));
+  if (djAt >= 0) arrangeable.splice(djAt + (heroRow ? 1 : 0), 0, { id: YOUR_DJ_ROW_ID, title: t('home.yourDj') });
 
   return (
     <div className={`home ${showHero ? 'has-hero' : 'no-hero'}`}>
       {showHero && <Hero items={heroRow!.items} style={theme.heroStyle} collapsible />}
       <div className="home-rows">
         <header className="home-head">
-          <h1 className={`home-title ${showHero ? 'sr-only' : ''}`}>Home</h1>
-          <div className="home-tools" role="group" aria-label="Home tools">
+          <h1 className={`home-title ${showHero ? 'sr-only' : ''}`}>{t('nav.home')}</h1>
+          <div className="home-tools" role="group" aria-label={t('home.tools')}>
             <DecideLinks />
             <span className="home-tools-sep" aria-hidden />
-            <Button variant="ghost" size="sm" icon="edit" className="home-customize" aria-label="Customize Home" title="Customize Home" onClick={() => setCustomizing(true)} data-nav>
-              <span className="home-tool-label">Customize</span>
+            <Button variant="ghost" size="sm" icon="edit" className="home-customize" aria-label={t('home.customizeHome')} title={t('home.customizeHome')} onClick={() => setCustomizing(true)} data-nav>
+              <span className="home-tool-label">{t('home.customize')}</span>
             </Button>
           </div>
         </header>

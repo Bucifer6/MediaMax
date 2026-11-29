@@ -20,12 +20,14 @@ import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useTheme, type AppTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
+import { getLocale, t as tr } from '@/i18n';
+import { weekdayNames } from '@/utils/format';
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+/** One-letter month labels for the bar chart, in the interface language. */
+const monthLetters = () => Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(getLocale(), { month: 'narrow', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, i, 1))).toUpperCase());
 const fmt = (n: number) => Math.round(n).toLocaleString();
 const hours = (min: number) => (min >= 600 ? fmt(min / 60) : (Math.round((min / 60) * 10) / 10).toLocaleString());
-const hourLabel = (h: number) => (h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} am` : `${h - 12} pm`);
+const hourLabel = (h: number) => (h === 0 ? tr('app.wrapped.midnight') : h === 12 ? tr('app.wrapped.noon') : h < 12 ? tr('app.wrapped.am', { value: h }) : tr('app.wrapped.pm', { value: h - 12 }));
 const argmax = (a: number[]) => a.reduce((best, v, i) => (v > a[best] ? i : best), 0);
 
 type CardDef = { key: string; colors: [string, string, ...string[]]; render: () => React.ReactNode };
@@ -41,11 +43,11 @@ export default function WrappedScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      {q.loading && !q.data ? <Loading label="Crunching your numbers…" /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : q.data ? <Stories key={year ?? 'all'} stats={q.data} year={year} onPickYear={() => setPicker(true)} /> : null}
+      {q.loading && !q.data ? <Loading label={tr('app.wrapped.crunchingYourNumbers')} /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : q.data ? <Stories key={year ?? 'all'} stats={q.data} year={year} onPickYear={() => setPicker(true)} /> : null}
       <OptionSheet
         visible={picker}
-        title="Choose a year"
-        options={[...years.map((y) => ({ key: String(y), label: String(y), selected: y === year })), { key: 'all', label: 'All time', selected: year == null }]}
+        title={tr('app.wrapped.chooseAYear')}
+        options={[...years.map((y) => ({ key: String(y), label: String(y), selected: y === year })), { key: 'all', label: tr('web.wrapped.allTime'), selected: year == null }]}
         onSelect={(k) => {
           setPicker(false);
           setYear(k === 'all' ? null : Number(k));
@@ -99,8 +101,8 @@ function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number |
             {/* Tap the left / right edge to step through, like stories. */}
             {!t.isTV ? (
               <>
-                <Pressable accessibilityLabel="Previous card" onPress={() => go(i - 1)} style={{ position: 'absolute', left: 0, top: insets.top + 60, bottom: 0, width: '22%' }} />
-                <Pressable accessibilityLabel="Next card" onPress={() => go(i + 1)} style={{ position: 'absolute', right: 0, top: insets.top + 60, bottom: 0, width: '22%' }} />
+                <Pressable accessibilityLabel={tr('app.wrapped.previousCard')} onPress={() => go(i - 1)} style={{ position: 'absolute', left: 0, top: insets.top + 60, bottom: 0, width: '22%' }} />
+                <Pressable accessibilityLabel={tr('app.wrapped.nextCard')} onPress={() => go(i + 1)} style={{ position: 'absolute', right: 0, top: insets.top + 60, bottom: 0, width: '22%' }} />
               </>
             ) : null}
           </View>
@@ -116,15 +118,15 @@ function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number |
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }} pointerEvents="box-none">
           {!t.isTV ? (
-            <Focusable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))} accessibilityLabel="Close" style={{ padding: 6 }}>
+            <Focusable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))} accessibilityLabel={tr('player.close')} style={{ padding: 6 }}>
               <Icon name="close" color="#fff" size={26} />
             </Focusable>
           ) : null}
           <View style={{ flex: 1 }} />
-          <Focusable onPress={onPickYear} hasTVPreferredFocus ringRadius={999} accessibilityLabel="Choose year" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(16) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.3)' }}>
+          <Focusable onPress={onPickYear} hasTVPreferredFocus ringRadius={999} accessibilityLabel={tr('app.wrapped.chooseYear')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(16) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.3)' }}>
             <Icon name="calendar-outline" color="#fff" size={t.isTV ? t.s(20) : 16} />
             <T weight="800" color="#fff">
-              {year ?? 'All time'}
+              {year ?? tr('web.wrapped.allTime')}
             </T>
             <Icon name="chevron-down" color="#fff" size={t.isTV ? t.s(18) : 14} />
           </Focusable>
@@ -133,13 +135,13 @@ function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number |
       {t.isTV ? (
         <View pointerEvents="none" style={{ position: 'absolute', bottom: t.s(24), left: 0, right: 0, alignItems: 'center' }}>
           <T variant="small" color="rgba(255,255,255,0.7)">
-            ◀ ▶ to move between cards · {index + 1}/{cards.length}
+            {tr('app.wrapped.toMoveBetweenCards')} {index + 1}/{cards.length}
           </T>
         </View>
       ) : null}
       {index === cards.length - 1 && !t.isTV ? (
         <View style={{ position: 'absolute', bottom: insets.bottom + 16, left: 0, right: 0, alignItems: 'center' }}>
-          <Button label="Watch again" icon="refresh" variant="secondary" onPress={() => go(0)} />
+          <Button label={tr('player.watchAgain')} icon="refresh" variant="secondary" onPress={() => go(0)} />
         </View>
       ) : null}
     </View>
@@ -226,7 +228,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
             </T>
           ) : null}
           <T variant="heading" color="#fff" style={{ marginTop: 6 }}>
-            {unit === 'plays' ? `${fmt(entry.plays)} plays` : `${hours(entry.minutes)} hours`}
+            {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(entry.plays) }) : tr('app.wrapped.hours', { value: hours(entry.minutes) })}
           </T>
         </View>
       </View>
@@ -241,7 +243,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
                 {o.title}
               </T>
               <T variant="small" color="rgba(255,255,255,0.75)">
-                {unit === 'plays' ? `${fmt(o.plays)} plays` : `${hours(o.minutes)} h`}
+                {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(o.plays) }) : tr('app.wrapped.hours', { value: hours(o.minutes) })}
               </T>
             </View>
           ))}
@@ -256,7 +258,7 @@ function Bars({ values, labels, highlight }: { values: number[]; labels: string[
   const max = Math.max(1, ...values);
   const h = t.isTV ? t.s(120) : 90;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.isTV ? t.s(8) : 5, height: h + 22, marginTop: t.space.lg }} accessibilityLabel="Minutes per month">
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.isTV ? t.s(8) : 5, height: h + 22, marginTop: t.space.lg }} accessibilityLabel={tr('app.wrapped.minutesPerMonth')}>
       {values.map((v, i) => (
         <View key={i} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
           <View style={{ width: '100%', height: Math.max(3, (v / max) * h), borderRadius: 4, backgroundColor: i === highlight ? '#fff' : 'rgba(255,255,255,0.45)' }} />
@@ -284,25 +286,25 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
 
   add('intro', () => (
     <View>
-      <Kicker icon="sparkles">{serverName} Wrapped</Kicker>
+      <Kicker icon="sparkles">{serverName} {tr('web.wrapped.wrapped')}</Kicker>
       <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(80) : 52, lineHeight: t.isTV ? t.s(88) : 58 }}>
-        {period === 'all time' ? 'Your story so far' : `Your ${period}`}
+        {period === 'all time' ? tr('app.wrapped.yourStorySoFar') : tr('app.wrapped.your', { period })}
       </T>
-      <Line>{empty ? `Nothing played ${period === 'all time' ? 'yet' : `in ${period}`}, ${name}. Press play on something and come back!` : `${name}, here's what you watched and listened to. ${t.isTV ? 'Press ▶ to begin.' : 'Swipe to begin.'}`}</Line>
+      <Line>{empty ? (period === 'all time' ? tr('app.wrapped.nothingPlayedYet', { name }) : tr('app.wrapped.nothingPlayedIn', { name, period })) : `${tr('app.wrapped.heresWhatYouWatched', { name })} ${t.isTV ? tr('app.wrapped.pressToBegin') : tr('app.wrapped.swipeToBegin')}`}</Line>
     </View>
   ));
   if (empty) return cards;
 
-  const watchedLine = [s.moviesWatched ? `${fmt(s.moviesWatched)} movies` : null, s.episodesWatched ? `${fmt(s.episodesWatched)} episodes` : null, s.tracksPlayed ? `${fmt(s.tracksPlayed)} songs` : null].filter(Boolean).join(', ');
+  const watchedLine = [s.moviesWatched ? tr('app.wrapped.moviesN', { count: s.moviesWatched, value: fmt(s.moviesWatched) }) : null, s.episodesWatched ? tr('app.wrapped.episodesN', { count: s.episodesWatched, value: fmt(s.episodesWatched) }) : null, s.tracksPlayed ? tr('app.wrapped.songsN', { count: s.tracksPlayed, value: fmt(s.tracksPlayed) }) : null].filter(Boolean).join(', ');
   const peakMonth = s.minutesByMonth?.length === 12 ? argmax(s.minutesByMonth) : -1;
   add('hours', () => (
     <View>
-      <Kicker icon="time-outline">Time well spent</Kicker>
-      <Huge sub="hours of watching & listening">{hours(s.totalMinutes)}</Huge>
+      <Kicker icon="time-outline">{tr('app.wrapped.timeWellSpent')}</Kicker>
+      <Huge sub={tr('app.wrapped.hoursOfWatchingListening')}>{hours(s.totalMinutes)}</Huge>
       <Line>
-        That's {fmt(s.totalPlays)} plays{watchedLine ? ` — ${watchedLine}` : ''}.{s.liveTvMinutes > 0 ? ` Plus ${hours(s.liveTvMinutes)} hours of live TV.` : ''}
+        {tr('app.wrapped.thats')} {tr('app.wrapped.playsN', { count: s.totalPlays, value: fmt(s.totalPlays) })}{watchedLine ? ` — ${watchedLine}` : ''}.{s.liveTvMinutes > 0 ? ` ${tr('app.wrapped.plusHoursOfLive', { value: hours(s.liveTvMinutes) })}` : ''}
       </Line>
-      {peakMonth >= 0 && s.minutesByMonth[peakMonth] > 0 ? <Bars values={s.minutesByMonth} labels={MONTHS} highlight={peakMonth} /> : null}
+      {peakMonth >= 0 && s.minutesByMonth[peakMonth] > 0 ? <Bars values={s.minutesByMonth} labels={monthLetters()} highlight={peakMonth} /> : null}
     </View>
   ));
 
@@ -310,7 +312,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
   if (show)
     add('show', () => (
       <View>
-        <Kicker icon="tv-outline">Your top show</Kicker>
+        <Kicker icon="tv-outline">{tr('app.wrapped.yourTopShow')}</Kicker>
         <TopEntryCard entry={show} others={s.topShows.slice(1, 5)} unit="minutes" />
       </View>
     ));
@@ -319,7 +321,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
   if (movie)
     add('movie', () => (
       <View>
-        <Kicker icon="film-outline">Your top movie</Kicker>
+        <Kicker icon="film-outline">{tr('app.wrapped.yourTopMovie')}</Kicker>
         <TopEntryCard entry={movie} others={s.topMovies.slice(1, 5)} unit="plays" />
       </View>
     ));
@@ -329,7 +331,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
     const max = Math.max(1, g[0].minutes);
     add('genres', () => (
       <View>
-        <Kicker icon="pricetags-outline">Your top genres</Kicker>
+        <Kicker icon="pricetags-outline">{tr('app.wrapped.yourTopGenres')}</Kicker>
         <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(64) : 44, lineHeight: t.isTV ? t.s(72) : 50 }} numberOfLines={2}>
           {g[0].genre}
         </T>
@@ -354,16 +356,16 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
     ));
   }
 
-  const day = s.minutesByWeekday?.length === 7 && Math.max(...s.minutesByWeekday) > 0 ? WEEKDAYS[argmax(s.minutesByWeekday)] : null;
+  const day = s.minutesByWeekday?.length === 7 && Math.max(...s.minutesByWeekday) > 0 ? weekdayNames('long')[argmax(s.minutesByWeekday)] : null;
   const hour = s.minutesByHour?.length === 24 && Math.max(...s.minutesByHour) > 0 ? argmax(s.minutesByHour) : null;
   if (s.longestStreakDays > 0 || day)
     add('streak', () => (
       <View>
-        <Kicker icon="flame-outline">On a roll</Kicker>
-        <Huge sub={s.longestStreakDays === 1 ? 'day in a row' : 'days in a row'}>{fmt(s.longestStreakDays)}</Huge>
+        <Kicker icon="flame-outline">{tr('app.wrapped.onARoll')}</Kicker>
+        <Huge sub={s.longestStreakDays === 1 ? tr('app.wrapped.dayInARow') : tr('app.wrapped.daysInARow')}>{fmt(s.longestStreakDays)}</Huge>
         <Line>
-          Your longest streak{day ? `. ${day}s were your favourite day` : ''}
-          {hour != null ? `, and you were most likely to press play around ${hourLabel(hour)}` : ''}.
+          {tr('app.wrapped.yourLongestStreak')}{day ? `. ${tr('app.wrapped.favouriteDay', { day })}` : ''}
+          {hour != null ? tr('app.wrapped.andYouWereMost', { value: hourLabel(hour) }) : ''}.
         </Line>
       </View>
     ));
@@ -372,7 +374,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
   if (artist)
     add('artist', () => (
       <View>
-        <Kicker icon="musical-notes-outline">Your top artist</Kicker>
+        <Kicker icon="musical-notes-outline">{tr('app.wrapped.yourTopArtist')}</Kicker>
         <TopEntryCard entry={artist} others={s.topArtists.slice(1, 5)} unit="plays" />
       </View>
     ));
@@ -380,7 +382,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
   if (s.highlights.length)
     add('highlights', () => (
       <View>
-        <Kicker icon="star-outline">Highlights</Kicker>
+        <Kicker icon="star-outline">{tr('web.wrapped.highlights')}</Kicker>
         <View style={{ gap: t.space.md }}>
           {s.highlights.slice(0, 6).map((h, i) => (
             <View key={i} style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'flex-start' }}>
@@ -396,22 +398,22 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
 
   add('summary', () => {
     const tiles: { label: string; value: string }[] = [
-      { label: 'Hours', value: hours(s.totalMinutes) },
-      { label: 'Plays', value: fmt(s.totalPlays) },
-      { label: 'Movies', value: fmt(s.moviesWatched) },
-      { label: 'Episodes', value: fmt(s.episodesWatched) },
-      { label: 'Songs', value: fmt(s.tracksPlayed) },
-      { label: 'Best streak', value: `${fmt(s.longestStreakDays)}d` },
+      { label: tr('app.wrapped.hours2'), value: hours(s.totalMinutes) },
+      { label: tr('admin.stats.plays'), value: fmt(s.totalPlays) },
+      { label: tr('admin.branding.movies'), value: fmt(s.moviesWatched) },
+      { label: tr('item.episodes'), value: fmt(s.episodesWatched) },
+      { label: tr('web.search.songs'), value: fmt(s.tracksPlayed) },
+      { label: tr('app.wrapped.bestStreak'), value: tr('web.sourceForm.daysShort', { value: fmt(s.longestStreakDays) }) },
     ];
     const tops = [
-      show ? { k: 'Top show', v: show.title } : null,
-      movie ? { k: 'Top movie', v: movie.title } : null,
-      artist ? { k: 'Top artist', v: artist.title } : null,
-      s.topGenres[0] ? { k: 'Top genre', v: s.topGenres[0].genre } : null,
+      show ? { k: tr('app.wrapped.topShow'), v: show.title } : null,
+      movie ? { k: tr('app.wrapped.topMovie'), v: movie.title } : null,
+      artist ? { k: tr('app.wrapped.topArtist'), v: artist.title } : null,
+      s.topGenres[0] ? { k: tr('app.wrapped.topGenre'), v: s.topGenres[0].genre } : null,
     ].filter(Boolean) as { k: string; v: string }[];
     return (
       <View style={{ padding: t.isTV ? t.s(36) : 22, borderRadius: t.radius * 1.5, backgroundColor: 'rgba(0,0,0,0.3)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
-        <Kicker icon="ribbon-outline">{period === 'all time' ? 'All time' : period} · {name}</Kicker>
+        <Kicker icon="ribbon-outline">{period === 'all time' ? tr('web.wrapped.allTime') : period} · {name}</Kicker>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: t.space.md }}>
           {tiles.map((x) => (
             <View key={x.label} style={{ width: t.isTV || t.wide ? '33.33%' : '50%' }}>

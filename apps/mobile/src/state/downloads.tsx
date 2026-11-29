@@ -41,17 +41,18 @@ import {
   type SmartSettings,
   type WaitingFor,
 } from './smartDownloads';
+import { t as tr } from '@/i18n';
 
 export type DownloadState = 'queued' | 'downloading' | 'done' | 'error';
 
 export const DOWNLOAD_QUALITIES: { key: DownloadQuality; label: string; description: string }[] = [
-  { key: 'original', label: 'Original', description: 'The untouched file — best quality, largest size' },
-  { key: '1080p', label: '1080p', description: 'Converted to H.264 · good for tablets and TVs' },
-  { key: '720p', label: '720p', description: 'Converted to H.264 · good for phones' },
-  { key: '480p', label: '480p', description: 'Converted to H.264 · smallest size' },
+  { key: 'original', get label() { return tr('web.abr.original'); }, get description() { return tr('app.downloads.theUntouchedFileBest'); } },
+  { key: '1080p', label: '1080p', get description() { return tr('app.downloads.convertedToH264'); } },
+  { key: '720p', label: '720p', get description() { return tr('app.downloads.convertedToH2642'); } },
+  { key: '480p', label: '480p', get description() { return tr('app.downloads.convertedToH2643'); } },
 ];
 
-export const qualityLabel = (q: DownloadQuality | undefined) => DOWNLOAD_QUALITIES.find((x) => x.key === (q ?? 'original'))?.label ?? 'Original';
+export const qualityLabel = (q: DownloadQuality | undefined) => DOWNLOAD_QUALITIES.find((x) => x.key === (q ?? 'original'))?.label ?? tr('web.abr.original');
 
 export interface DownloadRecord {
   id: string;
@@ -357,13 +358,13 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         pausedTasks.current.set(id, task);
         update(id, { state: 'queued' });
       } else {
-        update(id, { state: 'error', error: 'Cancelled' });
+        update(id, { state: 'error', error: tr('web.dvr.cancelled') });
       }
     } catch (e) {
       tasks.current.delete(id);
       // Cancelling makes the transfer reject; if the record was removed meanwhile, drop its partial file.
       if (!recordsRef.current.find((r) => r.id === id)) deleteQuietly(transferFile(nextRec));
-      else update(id, { state: 'error', error: e instanceof Error ? e.message : 'Download failed' });
+      else update(id, { state: 'error', error: e instanceof Error ? e.message : tr('app.downloads.downloadFailed') });
     } finally {
       running.current = null;
       setTimeout(() => void pump(), 50);
@@ -462,7 +463,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       tasks.current.delete(id);
       pausedTasks.current.get(id)?.cancel();
       pausedTasks.current.delete(id);
-      update(id, { state: 'error', error: 'Cancelled' });
+      update(id, { state: 'error', error: tr('web.dvr.cancelled') });
     },
     [update],
   );

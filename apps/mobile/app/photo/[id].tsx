@@ -11,6 +11,7 @@ import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
+import { t as tr } from '@/i18n';
 
 /** Full-screen photo viewer: swipe (phone) or D-pad (TV) through the album. */
 export default function PhotoViewer() {
@@ -56,7 +57,7 @@ export default function PhotoViewer() {
       />
       <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {!t.isTV ? (
-          <Focusable onPress={() => router.back()} style={{ padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel="Close">
+          <Focusable onPress={() => router.back()} style={{ padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
             <Icon name="close" color="#fff" />
           </Focusable>
         ) : null}

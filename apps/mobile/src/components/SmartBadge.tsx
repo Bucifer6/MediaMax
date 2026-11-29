@@ -4,6 +4,7 @@ import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export const isSmart = (item: Pick<Item, 'smart'> | null | undefined) => !!item?.smart;
 
@@ -12,7 +13,7 @@ export function SmartBadge({ overlay }: { /** Compact solid pill for drawing on 
   const size = overlay ? (t.isTV ? t.s(12) : 10) : t.isTV ? t.s(15) : 13;
   return (
     <View
-      accessibilityLabel="Smart list"
+      accessibilityLabel={tr('app.smartBadge.smartList')}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -26,7 +27,7 @@ export function SmartBadge({ overlay }: { /** Compact solid pill for drawing on 
     >
       <Icon name="sparkles" size={size} color={overlay ? t.colors.primaryText : t.colors.primary} />
       <T variant="caption" color={overlay ? t.colors.primaryText : t.colors.primary} style={{ letterSpacing: 0.2, fontSize: overlay ? size : undefined, lineHeight: overlay ? size * 1.4 : undefined }}>
-        Smart
+        {tr('item.smart')}
       </T>
     </View>
   );

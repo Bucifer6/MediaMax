@@ -8,6 +8,7 @@ import { useAsync, useDebounced } from '../hooks';
 import { PosterCard, CardSkeleton } from './Cards';
 import { Field, Modal, Spinner } from './ui';
 import { Icon } from './Icon';
+import { t as tr } from '../i18n';
 
 type ValueKind = 'genre' | 'text' | 'number' | 'bool' | 'library' | 'type' | 'resolution';
 
@@ -24,56 +25,56 @@ interface FieldDef {
 }
 
 export const SMART_FIELDS: Record<SmartRuleField, FieldDef> = {
-  genre: { label: 'Genre', ops: ['is', 'isNot', 'contains'], kind: 'genre' },
-  year: { label: 'Year', ops: ['is', 'isNot', 'gte', 'lte', 'between'], kind: 'number', min: 1880, max: 2100 },
-  rating: { label: 'Rating', ops: ['gte', 'lte', 'between', 'is'], kind: 'number', min: 0, max: 10, step: 0.1, unit: '/ 10' },
-  contentRating: { label: 'Content rating', ops: ['is', 'isNot'], kind: 'text', placeholder: 'PG-13' },
-  addedDays: { label: 'Date added', ops: ['lte', 'gte'], kind: 'number', min: 0, unit: 'days' },
-  played: { label: 'Watched', ops: ['is'], kind: 'bool' },
-  favorite: { label: 'Favourite', ops: ['is'], kind: 'bool' },
-  inProgress: { label: 'In progress', ops: ['is'], kind: 'bool' },
-  person: { label: 'Person', ops: ['contains', 'isNot'], kind: 'text', placeholder: 'Actor, director…' },
-  studio: { label: 'Studio', ops: ['is', 'isNot', 'contains'], kind: 'text', placeholder: 'Studio or network' },
-  library: { label: 'Library', ops: ['is', 'isNot'], kind: 'library' },
-  type: { label: 'Type', ops: ['is', 'isNot'], kind: 'type' },
-  durationMin: { label: 'Duration', ops: ['gte', 'lte', 'between'], kind: 'number', min: 0, unit: 'min' },
-  title: { label: 'Title', ops: ['contains', 'is', 'isNot'], kind: 'text', placeholder: 'Text' },
-  resolution: { label: 'Resolution', ops: ['is', 'isNot'], kind: 'resolution' },
+  genre: { get label() { return tr('admin.branding.genre'); }, ops: ['is', 'isNot', 'contains'], kind: 'genre' },
+  year: { get label() { return tr('web.library.year'); }, ops: ['is', 'isNot', 'gte', 'lte', 'between'], kind: 'number', min: 1880, max: 2100 },
+  rating: { get label() { return tr('roulette.rating'); }, ops: ['gte', 'lte', 'between', 'is'], kind: 'number', min: 0, max: 10, step: 0.1, unit: '/ 10' },
+  contentRating: { get label() { return tr('web.smartListModal.contentRating'); }, ops: ['is', 'isNot'], kind: 'text', get placeholder() { return tr('web.smartListModal.pg13'); } },
+  addedDays: { get label() { return tr('web.library.dateAdded'); }, ops: ['lte', 'gte'], kind: 'number', min: 0, get unit() { return tr('web.smartListModal.days'); } },
+  played: { get label() { return tr('item.watched'); }, ops: ['is'], kind: 'bool' },
+  favorite: { get label() { return tr('item.favourite'); }, ops: ['is'], kind: 'bool' },
+  inProgress: { get label() { return tr('web.smartListModal.inProgress'); }, ops: ['is'], kind: 'bool' },
+  person: { get label() { return tr('web.smartListModal.person'); }, ops: ['contains', 'isNot'], kind: 'text', get placeholder() { return tr('web.smartListModal.actorDirector'); } },
+  studio: { get label() { return tr('item.studio'); }, ops: ['is', 'isNot', 'contains'], kind: 'text', get placeholder() { return tr('web.smartListModal.studioOrNetwork'); } },
+  library: { get label() { return tr('roulette.library'); }, ops: ['is', 'isNot'], kind: 'library' },
+  type: { get label() { return tr('web.requests.type'); }, ops: ['is', 'isNot'], kind: 'type' },
+  durationMin: { get label() { return tr('item.duration'); }, ops: ['gte', 'lte', 'between'], kind: 'number', min: 0, unit: 'min' },
+  title: { get label() { return tr('admin.branding.title'); }, ops: ['contains', 'is', 'isNot'], kind: 'text', get placeholder() { return tr('admin.branding.text'); } },
+  resolution: { get label() { return tr('player.stat.resolution'); }, ops: ['is', 'isNot'], kind: 'resolution' },
 };
 
 const FIELD_ORDER: SmartRuleField[] = ['genre', 'year', 'rating', 'addedDays', 'played', 'favorite', 'inProgress', 'person', 'studio', 'contentRating', 'library', 'type', 'durationMin', 'resolution', 'title'];
 
-const OP_LABEL: Record<SmartRuleOp, string> = { is: 'is', isNot: 'is not', contains: 'contains', gte: 'is at least', lte: 'is at most', between: 'is between' };
+const OP_LABEL: Record<SmartRuleOp, string> = { get is() { return tr('web.smartListModal.is'); }, get isNot() { return tr('web.smartListModal.isNot'); }, get contains() { return tr('web.smartListModal.contains'); }, get gte() { return tr('web.smartListModal.isAtLeast'); }, get lte() { return tr('web.smartListModal.isAtMost'); }, get between() { return tr('web.smartListModal.isBetween'); } };
 
 export function opLabel(field: SmartRuleField, op: SmartRuleOp): string {
-  if (field === 'addedDays') return op === 'lte' ? 'within the last' : op === 'gte' ? 'more than' : OP_LABEL[op];
-  if (field === 'resolution') return op === 'is' ? 'is at least' : 'is below';
+  if (field === 'addedDays') return op === 'lte' ? tr('web.smartListModal.withinTheLast') : op === 'gte' ? tr('web.smartListModal.moreThan') : OP_LABEL[op];
+  if (field === 'resolution') return op === 'is' ? tr('web.smartListModal.isAtLeast') : tr('web.smartListModal.isBelow');
   return OP_LABEL[op];
 }
 
 const TYPES: { value: string; label: string }[] = [
-  { value: 'movie', label: 'Movie' },
-  { value: 'show', label: 'TV show' },
-  { value: 'season', label: 'Season' },
-  { value: 'episode', label: 'Episode' },
-  { value: 'video', label: 'Video' },
-  { value: 'artist', label: 'Artist' },
-  { value: 'album', label: 'Album' },
-  { value: 'track', label: 'Song' },
-  { value: 'audiobook', label: 'Audiobook' },
-  { value: 'podcast', label: 'Podcast' },
-  { value: 'podcastepisode', label: 'Podcast episode' },
-  { value: 'photo', label: 'Photo' },
+  { value: 'movie', get label() { return tr('roulette.movie'); } },
+  { value: 'show', get label() { return tr('web.smartListModal.tvShow'); } },
+  { value: 'season', get label() { return tr('item.season'); } },
+  { value: 'episode', get label() { return tr('web.smartListModal.episode'); } },
+  { value: 'video', get label() { return tr('item.video'); } },
+  { value: 'artist', get label() { return tr('item.artist'); } },
+  { value: 'album', get label() { return tr('web.smartListModal.album'); } },
+  { value: 'track', get label() { return tr('web.smartListModal.song'); } },
+  { value: 'audiobook', get label() { return tr('item.audiobook'); } },
+  { value: 'podcast', get label() { return tr('item.podcast'); } },
+  { value: 'podcastepisode', get label() { return tr('web.smartListModal.podcastEpisode'); } },
+  { value: 'photo', get label() { return tr('web.smartListModal.photo'); } },
 ];
 const RESOLUTIONS = ['4K', '1080p', '720p', '480p', 'SD'];
 const SORTS: { value: ItemSort; label: string }[] = [
-  { value: 'addedAt', label: 'Date added' },
-  { value: 'title', label: 'Title' },
-  { value: 'year', label: 'Year' },
-  { value: 'releaseDate', label: 'Release date' },
-  { value: 'rating', label: 'Rating' },
-  { value: 'lastPlayed', label: 'Last played' },
-  { value: 'random', label: 'Random' },
+  { value: 'addedAt', get label() { return tr('web.library.dateAdded'); } },
+  { value: 'title', get label() { return tr('admin.branding.title'); } },
+  { value: 'year', get label() { return tr('web.library.year'); } },
+  { value: 'releaseDate', get label() { return tr('web.library.releaseDate'); } },
+  { value: 'rating', get label() { return tr('roulette.rating'); } },
+  { value: 'lastPlayed', get label() { return tr('item.lastPlayed'); } },
+  { value: 'random', get label() { return tr('web.library.random'); } },
 ];
 
 function defaultValue(field: SmartRuleField, op: SmartRuleOp, genres: string[], libraryId?: string): SmartRule['value'] {
@@ -111,9 +112,9 @@ function RuleValue({ rule, onChange, genres }: { rule: SmartRule; onChange: (v: 
     const show = (n: number) => (Number.isFinite(n) ? String(n) : '');
     return (
       <span className="smart-range">
-        <input className="input input-sm" type="number" min={def.min} max={def.max} step={def.step} value={show(a)} onChange={(e) => onChange([numOrNaN(e.target.value), b])} aria-label={`${def.label} from`} />
-        <span className="muted">and</span>
-        <input className="input input-sm" type="number" min={def.min} max={def.max} step={def.step} value={show(b)} onChange={(e) => onChange([a, numOrNaN(e.target.value)])} aria-label={`${def.label} to`} />
+        <input className="input input-sm" type="number" min={def.min} max={def.max} step={def.step} value={show(a)} onChange={(e) => onChange([numOrNaN(e.target.value), b])} aria-label={tr('web.smartListModal.labelFrom', { label: def.label })} />
+        <span className="muted">{tr('web.smartListModal.and')}</span>
+        <input className="input input-sm" type="number" min={def.min} max={def.max} step={def.step} value={show(b)} onChange={(e) => onChange([a, numOrNaN(e.target.value)])} aria-label={tr('web.smartListModal.to', { label: def.label })} />
         {def.unit && <span className="muted smart-unit">{def.unit}</span>}
       </span>
     );
@@ -122,8 +123,8 @@ function RuleValue({ rule, onChange, genres }: { rule: SmartRule; onChange: (v: 
     case 'bool':
       return (
         <select className="select input-sm" value={rule.value === false ? 'no' : 'yes'} onChange={(e) => onChange(e.target.value === 'yes')} aria-label={aria}>
-          <option value="yes">Yes</option>
-          <option value="no">No</option>
+          <option value="yes">{tr('web.match.yes')}</option>
+          <option value="no">{tr('web.match.no')}</option>
         </select>
       );
     case 'genre':
@@ -131,16 +132,16 @@ function RuleValue({ rule, onChange, genres }: { rule: SmartRule; onChange: (v: 
         const v = String(rule.value ?? '');
         return (
           <select className="select input-sm" value={v} onChange={(e) => onChange(e.target.value)} aria-label={aria}>
-            {!genres.includes(v) && <option value={v}>{v || 'Choose a genre…'}</option>}
+            {!genres.includes(v) && <option value={v}>{v || tr('web.smartListModal.chooseAGenre')}</option>}
             {genres.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
         );
       }
-      return <input className="input input-sm" value={String(rule.value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder="Genre" aria-label={aria} />;
+      return <input className="input input-sm" value={String(rule.value ?? '')} onChange={(e) => onChange(e.target.value)} placeholder={tr('admin.branding.genre')} aria-label={aria} />;
     case 'library':
       return (
         <select className="select input-sm" value={String(rule.value ?? '')} onChange={(e) => onChange(e.target.value)} aria-label={aria}>
-          <option value="">Choose a library…</option>
+          <option value="">{tr('admin.branding.chooseALibrary')}</option>
           {libraries.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
       );
@@ -169,7 +170,7 @@ function RuleValue({ rule, onChange, genres }: { rule: SmartRule; onChange: (v: 
             onChange={(e) => onChange(numOrNaN(e.target.value))}
             aria-label={aria}
           />
-          {def.unit && <span className="muted smart-unit">{rule.field === 'addedDays' && rule.op === 'gte' ? 'days ago' : def.unit}</span>}
+          {def.unit && <span className="muted smart-unit">{rule.field === 'addedDays' && rule.op === 'gte' ? tr('web.smartListModal.daysAgo') : def.unit}</span>}
         </span>
       );
     default:
@@ -251,7 +252,7 @@ export function SmartListModal({
       const saved = item
         ? await api.smart.update(item.id, { title: title.trim(), overview: overview.trim(), filter: sendable })
         : await api.smart.create({ kind, title: title.trim(), overview: overview.trim() || undefined, filter: sendable });
-      toast.success(item ? 'Rules updated' : `Smart ${kind} created`);
+      toast.success(item ? tr('web.smartListModal.rulesUpdated') : tr('web.smartListModal.smartCreated', { kind }));
       onSaved(saved);
       onClose();
     } catch (e) {
@@ -268,13 +269,13 @@ export function SmartListModal({
       onClose={onClose}
       size="xl"
       className="smart-modal"
-      title={item ? `Edit rules — ${item.title}` : `New smart ${noun}`}
+      title={item ? tr('web.smartListModal.editRules', { title: item.title }) : tr('web.smartListModal.newSmart', { noun })}
       footer={
         <>
-          {incomplete > 0 && <span className="form-error smart-foot-msg">{incomplete} rule{incomplete > 1 ? 's need' : ' needs'} a value</span>}
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          {incomplete > 0 && <span className="form-error smart-foot-msg">{tr('web.smartListModal.rulesNeedValue', { count: incomplete })}</span>}
+          <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
           <button className="btn btn-primary" onClick={() => void save()} disabled={!canSave}>
-            {saving ? <Spinner size={16} /> : <Icon name="check" size={16} />} {item ? 'Save rules' : `Create smart ${noun}`}
+            {saving ? <Spinner size={16} /> : <Icon name="check" size={16} />} {item ? tr('web.smartListModal.saveRules') : tr('web.smartListModal.createSmart', { noun })}
           </button>
         </>
       }
@@ -282,71 +283,71 @@ export function SmartListModal({
       <div className="smart-layout">
         <div className="form-grid smart-form">
           <div className="form-row">
-            <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'collection' ? 'Recently added 4K' : 'Unwatched comedies'} autoFocus /></Field>
-            <Field label="Description"><input className="input" value={overview} onChange={(e) => setOverview(e.target.value)} placeholder="Optional" /></Field>
+            <Field label={tr('admin.branding.title')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'collection' ? tr('web.smartListModal.recentlyAdded4k') : tr('web.smartListModal.unwatchedComedies')} autoFocus /></Field>
+            <Field label={tr('web.smartListModal.description')}><input className="input" value={overview} onChange={(e) => setOverview(e.target.value)} placeholder={tr('web.sourceForm.optional')} /></Field>
           </div>
 
           <div className="smart-match">
-            <span>Include items that match</span>
-            <select className="select input-sm" value={filter.match} onChange={(e) => setFilter({ ...filter, match: e.target.value as SmartFilter['match'] })} aria-label="Match">
-              <option value="all">all</option>
-              <option value="any">any</option>
+            <span>{tr('web.smartListModal.includeItemsThatMatch')}</span>
+            <select className="select input-sm" value={filter.match} onChange={(e) => setFilter({ ...filter, match: e.target.value as SmartFilter['match'] })} aria-label={tr('admin.guideAdmin.match')}>
+              <option value="all">{tr('admin.backups.all')}</option>
+              <option value="any">{tr('web.smartListModal.any')}</option>
             </select>
-            <span>of these rules:</span>
+            <span>{tr('web.smartListModal.ofTheseRules')}</span>
           </div>
 
           <ul className="smart-rules">
             {filter.rules.map((r, i) => (
               <li key={i} className={`smart-rule ${ruleValid(r) ? '' : 'invalid'}`}>
-                <select className="select input-sm" value={r.field} onChange={(e) => changeField(i, e.target.value as SmartRuleField)} aria-label="Field">
+                <select className="select input-sm" value={r.field} onChange={(e) => changeField(i, e.target.value as SmartRuleField)} aria-label={tr('web.smartListModal.field')}>
                   {FIELD_ORDER.map((f) => <option key={f} value={f}>{SMART_FIELDS[f].label}</option>)}
                 </select>
-                <select className="select input-sm" value={r.op} onChange={(e) => changeOp(i, e.target.value as SmartRuleOp)} aria-label="Operator" disabled={SMART_FIELDS[r.field].ops.length < 2}>
+                <select className="select input-sm" value={r.op} onChange={(e) => changeOp(i, e.target.value as SmartRuleOp)} aria-label={tr('web.smartListModal.operator')} disabled={SMART_FIELDS[r.field].ops.length < 2}>
                   {SMART_FIELDS[r.field].ops.map((op) => <option key={op} value={op}>{opLabel(r.field, op)}</option>)}
                 </select>
                 <div className="smart-value">
                   <RuleValue rule={r} genres={genreList} onChange={(value) => setRule(i, { value })} />
                 </div>
-                <button className="btn-icon" onClick={() => removeRule(i)} aria-label="Remove rule" title="Remove rule"><Icon name="trash" size={16} /></button>
+                <button className="btn-icon" onClick={() => removeRule(i)} aria-label={tr('web.smartListModal.removeRule')} title={tr('web.smartListModal.removeRule')}><Icon name="trash" size={16} /></button>
               </li>
             ))}
           </ul>
           <div>
-            <button className="btn btn-sm" onClick={addRule} disabled={filter.rules.length >= 25}><Icon name="plus" size={14} /> Add rule</button>
+            <button className="btn btn-sm" onClick={addRule} disabled={filter.rules.length >= 25}><Icon name="plus" size={14} /> {tr('web.smartListModal.addRule')}</button>
           </div>
 
           <div className="form-row form-row-3">
-            <Field label="Sort by">
+            <Field label={tr('web.library.sortBy')}>
               <select className="select" value={filter.sort} onChange={(e) => setFilter({ ...filter, sort: e.target.value as ItemSort })}>
                 {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </Field>
-            <Field label="Order">
+            <Field label={tr('web.smartListModal.order')}>
               <select className="select" value={filter.order} onChange={(e) => setFilter({ ...filter, order: e.target.value as SmartFilter['order'] })} disabled={filter.sort === 'random'}>
-                <option value="desc">Descending</option>
-                <option value="asc">Ascending</option>
+                <option value="desc">{tr('web.library.descending')}</option>
+                <option value="asc">{tr('web.library.ascending')}</option>
               </select>
             </Field>
-            <Field label="Limit" hint="Empty = no limit">
-              <input className="input" type="number" min={1} max={1000} value={filter.limit ?? ''} onChange={(e) => setFilter({ ...filter, limit: e.target.value ? Math.max(1, Math.min(1000, Math.round(Number(e.target.value)) || 1)) : null })} placeholder="No limit" />
+            <Field label={tr('admin.branding.limit')} hint={tr('web.smartListModal.emptyNoLimit')}>
+              <input className="input" type="number" min={1} max={1000} value={filter.limit ?? ''} onChange={(e) => setFilter({ ...filter, limit: e.target.value ? Math.max(1, Math.min(1000, Math.round(Number(e.target.value)) || 1)) : null })} placeholder={tr('admin.serverSettings.noLimit')} />
             </Field>
           </div>
         </div>
 
         <section className="smart-preview" aria-live="polite">
           <h3 className="smart-preview-head">
-            Preview
-            {preview && <span className="muted">{filter.limit ? Math.min(filter.limit, preview.total) : preview.total} item{preview.total === 1 ? '' : 's'}</span>}
+            {tr('player.preview')}
+            {preview && <span className="muted">{tr('web.itemDetail.items', { count: filter.limit ? Math.min(filter.limit, preview.total) : preview.total })}</span>}
             {previewLoading && <Spinner size={16} />}
           </h3>
           {!validRules.length ? (
-            <p className="muted">Add a rule to see what matches.</p>
+            <p className="muted">{tr('web.smartListModal.addARuleTo')}</p>
           ) : previewError ? (
             <p className="form-error">{previewError}</p>
           ) : !preview ? (
             <div className="grid smart-preview-grid">{Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}</div>
           ) : !preview.items.length ? (
-            <p className="muted">Nothing matches these rules yet.</p>
+            <p className="muted">{tr('web.smartListModal.nothingMatchesTheseRules')}</p>
           ) : (
             <div className={`grid smart-preview-grid ${previewLoading ? 'dim' : ''}`}>
               {preview.items.map((it) => <PosterCard key={it.id} item={it} width="100%" shape="poster" showProgress={false} />)}

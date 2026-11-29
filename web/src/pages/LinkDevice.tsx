@@ -3,6 +3,7 @@ import { api } from '../api/endpoints';
 import { errorMessage } from '../api/client';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
+import { t as tr } from '../i18n';
 import '../styles/screens-account.css';
 
 export function LinkDeviceForm() {
@@ -17,7 +18,7 @@ export function LinkDeviceForm() {
     setError(null);
     try {
       const r = await api.auth.approveLink(code.trim().toUpperCase());
-      setDone(r.deviceName || 'Your device');
+      setDone(r.deviceName || tr('settings.linkDevice.yourDevice'));
       setCode('');
     } catch (err) {
       setError(errorMessage(err));
@@ -32,16 +33,16 @@ export function LinkDeviceForm() {
         <div className="link-done-icon">
           <Icon name="checkCircle" size={56} />
         </div>
-        <h2>{done} is linked</h2>
-        <p className="muted">It will sign in automatically in a few seconds.</p>
-        <button className="btn" onClick={() => setDone(null)}>Link another device</button>
+        <h2>{tr('settings.linkDevice.isLinked', { name: done })}</h2>
+        <p className="muted">{tr('settings.linkDevice.itWillSignIn')}</p>
+        <button className="btn" onClick={() => setDone(null)}>{tr('settings.linkDevice.linkAnotherDevice')}</button>
       </div>
     );
   }
 
   return (
     <form onSubmit={submit} className="link-form">
-      <p className="muted">Open Vibe on your TV, phone or streaming box and choose <strong>Link with code</strong>. Type the code it shows below.</p>
+      <p className="muted">{tr('settings.linkDevice.openVibeOnYour')} <strong>{tr('settings.linkDevice.linkWithCode')}</strong>. {tr('settings.linkDevice.typeCodeBelow')}</p>
       <input
         className="input code-input"
         value={code}
@@ -50,11 +51,11 @@ export function LinkDeviceForm() {
         autoFocus
         autoComplete="off"
         spellCheck={false}
-        aria-label="Link code"
+        aria-label={tr('settings.linkDevice.linkCode')}
       />
       {error && <p className="form-error">{error}</p>}
       <button className="btn btn-primary btn-lg" disabled={busy || code.length < 4}>
-        {busy ? <Spinner size={18} /> : <><Icon name="link" size={18} /> Link device</>}
+        {busy ? <Spinner size={18} /> : <><Icon name="link" size={18} /> {tr('settings.linkDevice.linkDevice')}</>}
       </button>
     </form>
   );
@@ -69,7 +70,7 @@ export function LinkDevicePage() {
           <Icon name="link" size={22} />
           <Icon name="device" size={34} />
         </div>
-        <h1>Link a device</h1>
+        <h1>{tr('settings.linkADevice')}</h1>
         <LinkDeviceForm />
       </div>
     </div>

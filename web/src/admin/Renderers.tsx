@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { relativeTime } from '../utils/format';
 import { RENDERER_KIND_LABEL } from '../player/renderers';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 /** Admin → Play to devices: DLNA / Sonos / Kodi renderers Vibe can send media to. */
 export function RenderersAdmin() {
@@ -36,7 +37,7 @@ export function RenderersAdmin() {
     setSaving(true);
     try {
       apply(await api.renderers.saveSettings({ ...s, streamBaseUrl: s.streamBaseUrl?.trim() || null }));
-      toast.success('Play to settings saved');
+      toast.success(tr('admin.renderers.playToSettingsSaved'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -62,7 +63,7 @@ export function RenderersAdmin() {
         : { kind, descriptionUrl: form.descriptionUrl?.trim(), name: form.name?.trim() || undefined };
       apply(await api.renderers.addManual(body));
       setForm({ ...form, host: '', password: '', descriptionUrl: '', name: '' });
-      toast.success('Device added');
+      toast.success(tr('admin.renderers.deviceAdded'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -80,32 +81,32 @@ export function RenderersAdmin() {
   return (
     <div>
       <AdminHeader help="play-to-devices"
-        title="Play to devices"
-        subtitle="Send movies, shows and music from Vibe to TVs, speakers and Kodi boxes on your network."
+        title={tr('admin.renderers.playToDevices')}
+        subtitle={tr('admin.renderers.sendMoviesShowsAnd')}
         actions={
           <>
-            <button className="btn" onClick={search} disabled={searching || !s?.enabled}><Icon name="refresh" size={16} className={searching ? 'spin' : ''} /> Search network</button>
-            <button className="btn btn-primary" onClick={save} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : 'Save changes'}</button>
+            <button className="btn" onClick={search} disabled={searching || !s?.enabled}><Icon name="refresh" size={16} className={searching ? 'spin' : ''} /> {tr('admin.renderers.searchNetwork')}</button>
+            <button className="btn btn-primary" onClick={save} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : tr('admin.remoteAccess.saveChanges')}</button>
           </>
         }
       />
       {view.error ? <ErrorState message={view.error} onRetry={view.reload} /> : !v || !s ? <Skeleton h={220} /> : (
         <>
           <div className="settings-card">
-            <h2>Settings</h2>
+            <h2>{tr('nav.settings')}</h2>
             <div className="form-grid">
-              <Switch checked={s.enabled} onChange={(x) => setS({ ...s, enabled: x })} label="Enable Play to devices" hint="Find DLNA / UPnP TVs and receivers, Sonos speakers and Kodi on the local network and list them in every player’s cast menu." />
-              <Switch checked={s.mdns} onChange={(x) => setS({ ...s, mdns: x })} disabled={!s.enabled} label="Find Kodi automatically (mDNS)" hint="Kodi announces its remote-control interface over Bonjour/mDNS. Turn off if you only use manually added Kodi boxes." />
-              <Field label="Stream address for devices" hint="Devices fetch streams from this address. Leave empty to use this server’s LAN address. Set it if Vibe runs in Docker with port mapping or has several network cards.">
+              <Switch checked={s.enabled} onChange={(x) => setS({ ...s, enabled: x })} label={tr('admin.renderers.enablePlayToDevices')} hint={tr('admin.renderers.findDlnaUpnpTvs')} />
+              <Switch checked={s.mdns} onChange={(x) => setS({ ...s, mdns: x })} disabled={!s.enabled} label={tr('admin.renderers.findKodiAutomaticallyMdns')} hint={tr('admin.renderers.kodiAnnouncesItsRemote')} />
+              <Field label={tr('admin.renderers.streamAddressForDevices')} hint={tr('admin.renderers.devicesFetchStreamsFrom')}>
                 <input className="input" value={s.streamBaseUrl ?? ''} onChange={(e) => setS({ ...s, streamBaseUrl: e.target.value })} placeholder="http://192.168.1.10:8484" spellCheck={false} autoCapitalize="none" disabled={!s.enabled} />
               </Field>
-              <Switch checked={s.allowPublicHosts} onChange={(x) => setS({ ...s, allowPublicHosts: x })} disabled={!s.enabled} label="Allow devices outside private address ranges" hint="Off (recommended): manually added devices must be on 10.x, 172.16–31.x, 192.168.x or similar private addresses." />
+              <Switch checked={s.allowPublicHosts} onChange={(x) => setS({ ...s, allowPublicHosts: x })} disabled={!s.enabled} label={tr('admin.renderers.allowDevicesOutsidePrivate')} hint={tr('admin.renderers.offRecommendedManuallyAdded')} />
             </div>
           </div>
 
           <div className="settings-card">
-            <h2>Devices</h2>
-            <p className="muted">{v.lastDiscoveryAt ? `Last searched ${relativeTime(v.lastDiscoveryAt)}.` : 'Not searched yet.'} Discovery uses SSDP{s.mdns ? ' and mDNS' : ''} and only works when Vibe shares the devices’ network (in Docker: host networking).</p>
+            <h2>{tr('settings.devices')}</h2>
+            <p className="muted">{v.lastDiscoveryAt ? tr('admin.renderers.lastSearched', { value: relativeTime(v.lastDiscoveryAt) }) : tr('admin.renderers.notSearchedYet')} {tr('admin.renderers.discoveryUsesSsdp')}{s.mdns ? ` ${tr('admin.renderers.andMdns')}` : ''} {tr('admin.renderers.andOnlyWorksWhen')}</p>
             {v.renderers.length ? (
               <ul className="renderer-admin-list">
                 {v.renderers.map((r) => (
@@ -116,50 +117,50 @@ export function RenderersAdmin() {
                       <small className="muted">{[RENDERER_KIND_LABEL[r.kind], r.manufacturer === RENDERER_KIND_LABEL[r.kind] ? null : r.manufacturer, r.model, r.host].filter(Boolean).join(' · ')}</small>
                     </div>
                     {r.nowPlaying && <Badge tone="primary">{r.nowPlaying.state} · {r.nowPlaying.userName}</Badge>}
-                    {!r.supportsVideo && <Badge tone="muted">Audio only</Badge>}
-                    {r.manual ? <Badge tone="accent">Added manually</Badge> : <Badge tone={r.online ? 'success' : 'muted'}>{r.online ? 'Found' : 'Not seen recently'}</Badge>}
+                    {!r.supportsVideo && <Badge tone="muted">{tr('admin.renderers.audioOnly')}</Badge>}
+                    {r.manual ? <Badge tone="accent">{tr('admin.renderers.addedManually')}</Badge> : <Badge tone={r.online ? 'success' : 'muted'}>{r.online ? tr('admin.renderers.found') : tr('admin.renderers.notSeenRecently')}</Badge>}
                     {r.manual && v.manual.some((m) => m.id === r.id) && (
-                      <button className="btn-icon" onClick={() => void remove(r.id)} aria-label={`Remove ${r.name}`}><Icon name="trash" size={18} /></button>
+                      <button className="btn-icon" onClick={() => void remove(r.id)} aria-label={tr('admin.arrSettings.removeName', { name: r.name })}><Icon name="trash" size={18} /></button>
                     )}
                   </li>
                 ))}
               </ul>
-            ) : <p className="muted">No devices found yet.</p>}
+            ) : <p className="muted">{tr('admin.renderers.noDevicesFoundYet')}</p>}
           </div>
 
           <div className="settings-card">
-            <h2>Add a device manually</h2>
+            <h2>{tr('admin.renderers.addADeviceManually')}</h2>
             <div className="form-grid">
-              <Field label="Type">
+              <Field label={tr('web.requests.type')}>
                 <select className="input" value={kind} onChange={(e) => setKind(e.target.value as 'kodi' | 'dlna')}>
-                  <option value="kodi">Kodi (JSON-RPC)</option>
-                  <option value="dlna">DLNA / UPnP renderer or Sonos (description URL)</option>
+                  <option value="kodi">{tr('admin.renderers.kodiJsonRpc')}</option>
+                  <option value="dlna">{tr('admin.renderers.dlnaUpnpRendererOr')}</option>
                 </select>
               </Field>
-              <Field label="Name (optional)"><input className="input" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={kind === 'kodi' ? 'Living room Kodi' : 'Bedroom TV'} /></Field>
+              <Field label={tr('admin.renderers.nameOptional')}><input className="input" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={kind === 'kodi' ? tr('admin.renderers.livingRoomKodi') : tr('admin.renderers.bedroomTv')} /></Field>
               {kind === 'kodi' ? (
                 <>
-                  <Field label="Host or IP address" hint="In Kodi: Settings → Services → Control → Allow remote control via HTTP.">
+                  <Field label={tr('admin.renderers.hostOrIpAddress')} hint={tr('admin.renderers.inKodiSettingsServices')}>
                     <input className="input" value={form.host ?? ''} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="192.168.1.30" spellCheck={false} autoCapitalize="none" />
                   </Field>
-                  <Field label="Port"><input className="input" type="number" min={1} max={65535} value={form.port ?? 8080} onChange={(e) => setForm({ ...form, port: Number(e.target.value) })} /></Field>
-                  <Field label="Username"><input className="input" value={form.username ?? ''} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" placeholder="kodi" /></Field>
-                  <Field label="Password"><input className="input" type="password" value={form.password ?? ''} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>
+                  <Field label={tr('admin.renderers.port')}><input className="input" type="number" min={1} max={65535} value={form.port ?? 8080} onChange={(e) => setForm({ ...form, port: Number(e.target.value) })} /></Field>
+                  <Field label={tr('settings.security.username')}><input className="input" value={form.username ?? ''} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" placeholder="kodi" /></Field>
+                  <Field label={tr('settings.password')}><input className="input" type="password" value={form.password ?? ''} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>
                 </>
               ) : (
-                <Field label="Device description URL" hint="The LOCATION the device announces, e.g. http://192.168.1.20:1400/xml/device_description.xml for Sonos.">
+                <Field label={tr('web.sourceForm.deviceDescriptionUrl')} hint={tr('admin.renderers.theLocationTheDevice')}>
                   <input className="input" value={form.descriptionUrl ?? ''} onChange={(e) => setForm({ ...form, descriptionUrl: e.target.value })} placeholder="http://192.168.1.20:1400/xml/device_description.xml" spellCheck={false} autoCapitalize="none" />
                 </Field>
               )}
             </div>
             <button className="btn btn-primary" onClick={add} disabled={adding || !s.enabled || (kind === 'kodi' ? !form.host?.trim() : !form.descriptionUrl?.trim())}>
-              {adding ? <Spinner size={18} /> : <Icon name="plus" size={16} />} Add device
+              {adding ? <Spinner size={18} /> : <Icon name="plus" size={16} />} {tr('admin.renderers.addDevice')}
             </button>
           </div>
 
           <div className="settings-card guidance">
-            <h2><Icon name="shield" size={18} /> How streams reach devices</h2>
-            <p className="muted">TVs and speakers can’t sign in, so each stream they receive uses a signed link that works for one item, only from your local network, and only while that playback runs. Playback counts toward the user’s stream limit, shows on the dashboard and updates their watch progress.</p>
+            <h2><Icon name="shield" size={18} /> {tr('admin.renderers.howStreamsReachDevices')}</h2>
+            <p className="muted">{tr('admin.renderers.tvsAndSpeakersCant')}</p>
           </div>
         </>
       )}

@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 /**
  * Help Centre links for the player's "Why" line: each transcode/remux reason the server produces
  * (server/src/services/playback.ts, hdr.ts, audio.ts) → the matching section of the troubleshooting article.

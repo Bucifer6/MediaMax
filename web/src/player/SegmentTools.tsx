@@ -11,9 +11,10 @@ import { api } from '../api/endpoints';
 import { errorMessage } from '../api/client';
 import { useToast } from '../state/toast';
 import { formatClock } from '../utils/format';
+import { t as tr } from '../i18n';
 
 const CATEGORY_LABEL: Record<ParentalGuide['categories'][number]['category'], string> = {
-  violence: 'Violence', nudity: 'Sex & nudity', profanity: 'Language', alcohol: 'Alcohol & drugs', frightening: 'Frightening scenes',
+  get violence() { return tr('web.segmentTools.violence'); }, get nudity() { return tr('web.segmentTools.sexNudity'); }, get profanity() { return tr('settings.language'); }, get alcohol() { return tr('web.segmentTools.alcoholDrugs'); }, get frightening() { return tr('web.segmentTools.frighteningScenes'); },
 };
 const SHOW_MS = 8000;
 
@@ -35,7 +36,7 @@ export function ParentalGuideCard({ itemId, positionMs }: { itemId: string; posi
   const notable = guide.categories.filter((c) => c.severity !== 'none');
   if (!guide.contentRating && !notable.length) return null;
   return (
-    <div className="parental-guide" role="status" aria-label="Parental guide">
+    <div className="parental-guide" role="status" aria-label={tr('web.segmentTools.parentalGuide')}>
       {guide.contentRating && <span className="parental-guide-rating">{guide.contentRating}</span>}
       {notable.length > 0 && (
         <ul>
@@ -67,7 +68,7 @@ export function SegmentSubmit({ itemId, positionMs, onSaved }: { itemId: string;
     try {
       const r = await api.segments.submit(itemId, { type, startMs: start, endMs: end, upstream });
       onSaved(r.markers);
-      toast.show(r.upstream ? (r.upstream.sent ? `Saved, and sent to IntroDB.` : `Saved here. ${r.upstream.message ?? 'Not sent to IntroDB.'}`) : 'Saved for everyone on this server.');
+      toast.show(r.upstream ? (r.upstream.sent ? tr('web.segmentTools.savedAndSentTo') : tr('web.segmentTools.savedHere', { value: r.upstream.message ?? tr('web.segmentTools.notSentToIntrodb') })) : tr('web.segmentTools.savedForEveryoneOn'));
       setStart(null);
       setEnd(null);
     } catch (e) {
@@ -77,20 +78,20 @@ export function SegmentSubmit({ itemId, positionMs, onSaved }: { itemId: string;
     }
   };
   return (
-    <div className="segment-submit" role="group" aria-label="Mark a segment">
-      <span className="sync-label">Mark segment<small>admins: saved for everyone</small></span>
+    <div className="segment-submit" role="group" aria-label={tr('web.segmentTools.markASegment')}>
+      <span className="sync-label">{tr('web.segmentTools.markSegment')}<small>{tr('web.segmentTools.adminsSavedForEveryone')}</small></span>
       <div className="segment-submit-row">
-        <select className="select select-sm" value={type} onChange={(e) => setType(e.target.value as SegType)} aria-label="Segment">
-          <option value="intro">Intro</option>
-          <option value="recap">Recap</option>
-          <option value="credits">End credits</option>
+        <select className="select select-sm" value={type} onChange={(e) => setType(e.target.value as SegType)} aria-label={tr('web.segmentTools.segment')}>
+          <option value="intro">{tr('web.segmentTools.intro')}</option>
+          <option value="recap">{tr('web.segmentTools.recap')}</option>
+          <option value="credits">{tr('settings.skip.credits')}</option>
         </select>
-        <button className="btn btn-glass btn-sm" onClick={() => setStart(Math.round(positionMs))}>Starts {start != null ? formatClock(start) : 'here'}</button>
-        <button className="btn btn-glass btn-sm" onClick={() => setEnd(Math.round(positionMs))} disabled={start == null}>Ends {end != null ? formatClock(end) : 'here'}</button>
+        <button className="btn btn-glass btn-sm" onClick={() => setStart(Math.round(positionMs))}>{tr('web.programModal.starts')} {start != null ? formatClock(start) : 'here'}</button>
+        <button className="btn btn-glass btn-sm" onClick={() => setEnd(Math.round(positionMs))} disabled={start == null}>{tr('web.segmentTools.ends')} {end != null ? formatClock(end) : 'here'}</button>
       </div>
       <div className="segment-submit-row">
-        <label className="check"><input type="checkbox" checked={upstream} onChange={(e) => setUpstream(e.target.checked)} /> Also send to IntroDB</label>
-        <button className="btn btn-primary btn-sm" disabled={busy || start == null || end == null || end <= start} onClick={() => void save()}>Save</button>
+        <label className="check"><input type="checkbox" checked={upstream} onChange={(e) => setUpstream(e.target.checked)} /> {tr('web.segmentTools.alsoSendToIntrodb')}</label>
+        <button className="btn btn-primary btn-sm" disabled={busy || start == null || end == null || end <= start} onClick={() => void save()}>{tr('settings.audio.save')}</button>
       </div>
     </div>
   );

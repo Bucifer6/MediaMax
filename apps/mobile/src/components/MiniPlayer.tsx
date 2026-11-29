@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 /**
  * Persistent now-playing bar: above the tab bar on phones; on TV a compact pill in the top bar (`top`), since a
@@ -37,7 +38,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
               <HostCaption variant="mini" />
             ) : m.blend ? (
               <T variant="caption" tone="primary" numberOfLines={1}>
-                Mixing into {m.blend.into.title}
+                {tr('web.nowPlayingScreen.mixingInto')} {m.blend.into.title}
               </T>
             ) : (
               <T variant="caption" tone="muted" numberOfLines={1}>
@@ -47,14 +48,14 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
           </View>
         </Focusable>
         {m.host.speaking ? (
-          <Focusable onPress={m.host.skip} accessibilityLabel="Skip talk" ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+          <Focusable onPress={m.host.skip} accessibilityLabel={tr('web.yourDjPanel.skipTalk')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
             <Icon name="mic-off-outline" size={t.isTV ? t.s(24) : 20} color={t.colors.primary} />
           </Focusable>
         ) : null}
-        <Focusable onPress={m.toggle} accessibilityLabel={m.playing ? 'Pause' : 'Play'} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={m.toggle} accessibilityLabel={m.playing ? tr('player.pause') : tr('common.play')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
           <Icon name={m.playing ? 'pause' : 'play'} size={t.isTV ? t.s(28) : 26} />
         </Focusable>
-        <Focusable onPress={m.next} accessibilityLabel="Next" ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={m.next} accessibilityLabel={tr('player.next')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
           <Icon name="play-forward" size={t.isTV ? t.s(26) : 22} />
         </Focusable>
       </View>
@@ -80,19 +81,19 @@ function DjMiniPlayer({ top = false }: { top?: boolean }) {
           </View>
           <View style={{ flex: 1 }}>
             <T variant="small" weight="700" numberOfLines={1}>
-              {it?.title ?? 'Building your mix…'}
+              {it?.title ?? tr('app.dj.buildingYourMix')}
             </T>
             {top ? null : (
               <T variant="caption" tone="primary" numberOfLines={1}>
-                {dj.mixing ? 'DJ mode · mixing' : `DJ mode${it ? ` · ${it.grandparentTitle ?? it.parentTitle ?? ''}` : ''}`}
+                {dj.mixing ? tr('app.miniPlayer.djModeMixing') : tr('app.miniPlayer.djMode', { value: it ? ` · ${it.grandparentTitle ?? it.parentTitle ?? ''}` : '' })}
               </T>
             )}
           </View>
         </Focusable>
-        <Focusable onPress={dj.toggle} accessibilityLabel={dj.phase === 'paused' ? 'Resume DJ mix' : 'Pause DJ mix'} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={dj.toggle} accessibilityLabel={dj.phase === 'paused' ? tr('app.miniPlayer.resumeDjMix') : tr('app.miniPlayer.pauseDjMix')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
           <Icon name={dj.phase === 'paused' ? 'play' : 'pause'} size={t.isTV ? t.s(28) : 26} />
         </Focusable>
-        <Focusable onPress={dj.stop} accessibilityLabel="Stop DJ mix" ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={dj.stop} accessibilityLabel={tr('app.miniPlayer.stopDjMix')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
           <Icon name="stop" size={t.isTV ? t.s(24) : 20} />
         </Focusable>
       </View>

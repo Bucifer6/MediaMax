@@ -5,11 +5,12 @@ import { useToast } from '../state/toast';
 import { Spinner } from './ui';
 import { Icon } from './Icon';
 import { IdentifyBySound } from './MusicBits';
+import { t as tr } from '../i18n';
 import '../styles/metadata.css';
 
 const NAMES: Record<MetadataProviderId, string> = {
-  tmdb: 'TMDB', tvdb: 'TheTVDB', musicbrainz: 'MusicBrainz', audnexus: 'Audnexus (ASIN)', googlebooks: 'Google Books', openlibrary: 'Open Library',
-  fanart: 'fanart.tv', audiodb: 'TheAudioDB', lrclib: 'LRCLIB', omdb: 'OMDb',
+  tmdb: 'TMDB', tvdb: 'TheTVDB', musicbrainz: 'MusicBrainz', get audnexus() { return tr('web.fixMatch.audnexusAsin'); }, get googlebooks() { return tr('web.fixMatch.googleBooks'); }, get openlibrary() { return tr('web.fixMatch.openLibrary'); },
+  fanart: 'fanart.tv', audiodb: 'TheAudioDB', lrclib: 'LRCLIB', get omdb() { return tr('web.fixMatch.omdb'); },
 };
 
 /** Items whose match can be fixed (seasons/episodes follow their show). */
@@ -56,7 +57,7 @@ function ProviderMatchPanel({ item, onDone, onCancel }: { item: Item; onDone: (i
     setApplying(c.id);
     try {
       const updated = await api.metadata.applyMatch(item.id, { provider: c.provider, id: c.id });
-      toast.success(`Matched to ${c.title}${c.year ? ` (${c.year})` : ''}`);
+      toast.success(tr('web.fixMatch.matchedTo', { title: c.title, value: c.year ? ` (${c.year})` : '' }));
       onDone(updated);
     } catch (e) {
       toast.error(e);
@@ -68,8 +69,8 @@ function ProviderMatchPanel({ item, onDone, onCancel }: { item: Item; onDone: (i
   return (
     <div className="fm-panel">
       <div className="fm-head">
-        <button className="btn btn-sm btn-ghost" onClick={onCancel}><Icon name="arrowLeft" size={14} /> Back</button>
-        <span className="muted small">Pick the right entry; unlocked fields and downloaded artwork are replaced with its data. Local and locked artwork stays.</span>
+        <button className="btn btn-sm btn-ghost" onClick={onCancel}><Icon name="arrowLeft" size={14} /> {tr('player.back')}</button>
+        <span className="muted small">{tr('web.fixMatch.pickTheRightEntry')}</span>
       </div>
       {res && res.providers.length > 1 && (
         <div className="segmented" role="tablist">
@@ -79,19 +80,19 @@ function ProviderMatchPanel({ item, onDone, onCancel }: { item: Item; onDone: (i
         </div>
       )}
       <form className="fm-search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
-        <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={provider === 'audnexus' ? 'ASIN, e.g. B08G9PRS1K' : 'Title'} aria-label="Search" />
+        <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={provider === 'audnexus' ? tr('web.fixMatch.asinEGB08g9prs1k') : tr('admin.branding.title')} aria-label={tr('nav.search')} />
         {(item.type === 'movie' || item.type === 'show') && (
-          <input className="input fm-year" type="number" value={year} onChange={(e) => setYear(e.target.value)} placeholder="Year" aria-label="Year" />
+          <input className="input fm-year" type="number" value={year} onChange={(e) => setYear(e.target.value)} placeholder={tr('web.library.year')} aria-label={tr('web.library.year')} />
         )}
-        <button className="btn btn-primary" disabled={loading}>{loading ? <Spinner size={16} /> : <Icon name="search" size={16} />} Search</button>
+        <button className="btn btn-primary" disabled={loading}>{loading ? <Spinner size={16} /> : <Icon name="search" size={16} />} {tr('nav.search')}</button>
       </form>
-      {provider === 'audnexus' && <p className="muted small">Audnexus can only look books up by Audible ASIN (the B0… code in an Audible URL). Use Google Books or Open Library to search by title.</p>}
+      {provider === 'audnexus' && <p className="muted small">{tr('web.fixMatch.audnexusCanOnlyLook')}</p>}
       {error && <p className="small" style={{ color: 'var(--c-danger)' }}>{error}</p>}
       <div className="fm-results">
         {loading && !res ? (
           <div className="center-pad"><Spinner /></div>
         ) : res && !res.results.length ? (
-          <p className="muted center-pad">No results — try another title{provider === 'audnexus' ? ' or ASIN' : ''}.</p>
+          <p className="muted center-pad">{tr('web.fixMatch.noResultsTryAnother')}{provider === 'audnexus' ? ` ${tr('web.fixMatch.orAsin')}` : ''}.</p>
         ) : (
           res?.results.map((c) => (
             <button key={`${c.provider}:${c.id}`} className="fm-result" onClick={() => void pick(c)} disabled={!!applying}>

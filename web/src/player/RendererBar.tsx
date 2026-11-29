@@ -7,6 +7,7 @@ import { useToast } from '../state/toast';
 import { formatClock } from '../utils/format';
 import { SeekBar, VolumeControl } from './controls';
 import { useRendererPolling, useRendererRemote } from './renderers';
+import { t as tr } from '../i18n';
 
 export function RendererBar() {
   useRendererPolling();
@@ -40,15 +41,15 @@ export function RendererBar() {
     }, 250);
   };
   return (
-    <div className="renderer-bar" role="region" aria-label={`Playing on ${active.name}`}>
+    <div className="renderer-bar" role="region" aria-label={tr('player.playingOn', { name: active.name })}>
       {!ended && <SeekBar className="renderer-seek" positionMs={state.positionMs} durationMs={state.durationMs ?? 0} onSeek={(ms) => void run('seek', { positionMs: ms })} />}
       <div className="renderer-art">
         <Img src={state.posterUrl} width={96} fallback={<Icon name="cast" />} />
       </div>
       <div className="renderer-text">
-        <div className="renderer-title">{state.title ?? (ended ? 'Finished' : 'Starting…')}</div>
+        <div className="renderer-title">{state.title ?? (ended ? tr('item.finished') : tr('admin.libraries.starting'))}</div>
         <div className="renderer-sub">
-          <Icon name="cast" size={13} /> {ended ? (state.error ?? `Stopped on ${active.name}`) : `${state.state === 'buffering' ? 'Starting on' : paused ? 'Paused on' : 'Playing on'} ${active.name}`}
+          <Icon name="cast" size={13} /> {ended ? (state.error ?? tr('web.rendererBar.stoppedOn', { name: active.name })) : `${state.state === 'buffering' ? tr('web.rendererBar.startingOn') : paused ? tr('web.rendererBar.pausedOn') : tr('web.rendererBar.playingOn')} ${active.name}`}
           {state.queue && !ended ? ` · ${state.queue.index}/${state.queue.total}` : ''}
           {!ended && state.durationMs ? <span className="hide-sm"> · {formatClock(state.positionMs)} / {formatClock(state.durationMs)}</span> : null}
         </div>
@@ -57,26 +58,26 @@ export function RendererBar() {
         {!ended && (
           <>
             {state.queue && (
-              <button className="btn-icon" onClick={() => void run('previous')} aria-label="Previous" disabled={!!pending}><Icon name="prev" size={18} /></button>
+              <button className="btn-icon" onClick={() => void run('previous')} aria-label={tr('web.nowPlayingScreen.previous')} disabled={!!pending}><Icon name="prev" size={18} /></button>
             )}
-            <button className="btn-icon btn-play-round" onClick={() => void run(paused ? 'resume' : 'pause')} aria-label={paused ? 'Resume' : 'Pause'} disabled={!!pending}>
+            <button className="btn-icon btn-play-round" onClick={() => void run(paused ? 'resume' : 'pause')} aria-label={paused ? tr('common.resume') : tr('player.pause')} disabled={!!pending}>
               {pending === 'pause' || pending === 'resume' || state.state === 'buffering' ? <Spinner size={18} /> : <Icon name={paused ? 'play' : 'pause'} size={20} />}
             </button>
             {state.queue && (
-              <button className="btn-icon" onClick={() => void run('next')} aria-label="Next" disabled={!!pending || state.queue.index >= state.queue.total}><Icon name="next" size={18} /></button>
+              <button className="btn-icon" onClick={() => void run('next')} aria-label={tr('player.next')} disabled={!!pending || state.queue.index >= state.queue.total}><Icon name="next" size={18} /></button>
             )}
             {state.volume != null && (
               <span className="hide-sm">
                 <VolumeControl volume={vol / 100} muted={state.muted} onVolume={(v) => setVol(Math.round(v * 100))} onMute={(m) => void run('volume', { muted: m })} />
               </span>
             )}
-            <button className="btn-icon" onClick={() => void run('stop')} aria-label={`Stop playing on ${active.name}`} title="Stop" disabled={!!pending}>
+            <button className="btn-icon" onClick={() => void run('stop')} aria-label={tr('web.rendererBar.stopPlayingOnName', { name: active.name })} title={tr('settings.downloadRules.stop')} disabled={!!pending}>
               <Icon name="x" size={18} />
             </button>
           </>
         )}
         {ended && (
-          <button className="btn btn-sm" onClick={dismiss}>Close</button>
+          <button className="btn btn-sm" onClick={dismiss}>{tr('player.close')}</button>
         )}
       </div>
     </div>

@@ -5,6 +5,7 @@
 import { memo, useMemo } from 'react';
 import { View } from 'react-native';
 import { encodeQr } from '@/utils/qrcode';
+import { t as tr } from '@/i18n';
 
 export const QrCode = memo(function QrCode({ value, size }: { value: string; size: number }) {
   const { runs, dim } = useMemo(() => {
@@ -26,7 +27,7 @@ export const QrCode = memo(function QrCode({ value, size }: { value: string; siz
   }, [value]);
   const cell = size / dim;
   return (
-    <View style={{ width: size, height: size, backgroundColor: '#fff' }} accessibilityRole="image" accessibilityLabel="Pairing QR code">
+    <View style={{ width: size, height: size, backgroundColor: '#fff' }} accessibilityRole="image" accessibilityLabel={tr('web.pairDialog.pairingQrCode')}>
       {runs.map((r, i) => (
         <View key={i} style={{ position: 'absolute', left: (r.x + 4) * cell, top: (r.y + 4) * cell, width: r.w * cell + 0.5, height: cell + 0.5, backgroundColor: '#000' }} />
       ))}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useServerEvent } from '../hooks';
 import { Icon } from './Icon';
+import { t as tr } from '../i18n';
 
 interface Shown {
   id: number;
@@ -33,7 +34,7 @@ export function ServerMessages() {
   useServerEvent((ev) => {
     if (ev.type === 'session.message') push({ from: ev.from, header: ev.header, text: ev.text, tone: 'info' }, ev.timeoutMs);
     else if (ev.type === 'session.terminated' && ev.reason !== 'idle') {
-      push({ from: 'Server', header: 'Playback stopped', text: ev.reason === 'user_deleted' ? 'This account was removed.' : ev.reason, tone: 'warning' }, 10000);
+      push({ from: 'Server', header: 'Playback stopped', text: ev.reason === 'user_deleted' ? tr('web.serverMessages.thisAccountWasRemoved') : ev.reason, tone: 'warning' }, 10000);
     }
   });
   if (!items.length) return null;
@@ -43,7 +44,7 @@ export function ServerMessages() {
         <div key={m.id} className={`server-message tone-${m.tone}`} onClick={() => setItems((l) => l.filter((x) => x.id !== m.id))}>
           <Icon name={m.tone === 'warning' ? 'alert' : 'info'} size={20} />
           <div>
-            <strong>{m.header || `Message from ${m.from}`}</strong>
+            <strong>{m.header || tr('web.serverMessages.messageFrom', { from: m.from })}</strong>
             <p>{m.text}</p>
           </div>
         </div>

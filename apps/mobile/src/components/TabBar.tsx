@@ -14,17 +14,18 @@ import { NotificationBell } from './NotificationBell';
 import { Img } from './Img';
 import { MiniPlayer } from './MiniPlayer';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 type BottomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 export const TAB_META: Record<string, { label: string; icon: IconName; iconActive: IconName }> = {
-  index: { label: 'Home', icon: 'home-outline', iconActive: 'home' },
-  libraries: { label: 'Library', icon: 'albums-outline', iconActive: 'albums' },
-  live: { label: 'Live TV', icon: 'tv-outline', iconActive: 'tv' },
-  search: { label: 'Search', icon: 'search-outline', iconActive: 'search' },
-  discover: { label: 'Discover', icon: 'compass-outline', iconActive: 'compass' },
-  downloads: { label: 'Downloads', icon: 'download-outline', iconActive: 'download' },
-  settings: { label: 'Settings', icon: 'settings-outline', iconActive: 'settings' },
+  index: { get label() { return tr('nav.home'); }, icon: 'home-outline', iconActive: 'home' },
+  libraries: { get label() { return tr('roulette.library'); }, icon: 'albums-outline', iconActive: 'albums' },
+  live: { get label() { return tr('nav.liveTv'); }, icon: 'tv-outline', iconActive: 'tv' },
+  search: { get label() { return tr('nav.search'); }, icon: 'search-outline', iconActive: 'search' },
+  discover: { get label() { return tr('nav.discover'); }, icon: 'compass-outline', iconActive: 'compass' },
+  downloads: { get label() { return tr('settings.downloads'); }, icon: 'download-outline', iconActive: 'download' },
+  settings: { get label() { return tr('nav.settings'); }, icon: 'settings-outline', iconActive: 'settings' },
 };
 
 export function useVisibleTabs() {

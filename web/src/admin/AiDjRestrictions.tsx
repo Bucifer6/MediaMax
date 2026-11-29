@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DjRules } from '@mediamax/shared';
 import { Field, Switch } from '../components/ui';
 import { compactRules } from './aiChain';
+import { t as tr } from '../i18n';
 
 export { compactRules };
 
@@ -21,7 +22,7 @@ export function DjRestrictionsEditor({ value, onChange }: { value: DjRules; onCh
   const set = (p: Partial<DjRules>) => onChange(compactRules({ ...v, ...p }));
   const listField = (k: 'includeGenres' | 'excludeGenres' | 'includeArtists' | 'excludeArtists', label: string, hint?: string) => (
     <Field label={label} hint={hint}>
-      <input className="input" value={text[k] ?? (v[k] ?? []).join(', ')} placeholder="Comma separated"
+      <input className="input" value={text[k] ?? (v[k] ?? []).join(', ')} placeholder={tr('web.itemModals.commaSeparated')}
         onChange={(e) => setText({ ...text, [k]: e.target.value })}
         onBlur={() => {
           if (text[k] != null) set({ [k]: list(text[k]) });
@@ -37,37 +38,37 @@ export function DjRestrictionsEditor({ value, onChange }: { value: DjRules; onCh
   const active = Object.keys(v).length > 0;
   return (
     <div className="dj-restrictions">
-      <span className="field-label">DJ restrictions {active ? <span className="muted">(active)</span> : <span className="muted">(none)</span>}</span>
-      <p className="field-hint">Limits what Your DJ, Mix / endless and smart order may play for this user, on every device. The user can add their own rules but can't loosen these. Library access and the content rating above still apply.</p>
+      <span className="field-label">{tr('admin.aiDjRestrictions.djRestrictions')} {active ? <span className="muted">{tr('admin.aiDjRestrictions.active')}</span> : <span className="muted">{tr('admin.aiDjRestrictions.none')}</span>}</span>
+      <p className="field-hint">{tr('admin.aiDjRestrictions.limitsWhatYourDj')}</p>
       <div className="form-row">
-        {listField('includeGenres', 'Only these genres')}
-        {listField('excludeGenres', 'Never these genres')}
+        {listField('includeGenres', tr('admin.aiDjRestrictions.onlyGenres'))}
+        {listField('excludeGenres', tr('admin.aiDjRestrictions.neverGenres'))}
       </div>
       <div className="form-row">
-        {listField('includeArtists', 'Only these artists')}
-        {listField('excludeArtists', 'Never these artists')}
+        {listField('includeArtists', tr('admin.aiDjRestrictions.onlyArtists'))}
+        {listField('excludeArtists', tr('admin.aiDjRestrictions.neverArtists'))}
       </div>
       <div className="form-row">
-        {numField('yearMin', 'Released from', 1900, 2100)}
-        {numField('yearMax', 'Released until', 1900, 2100)}
-        {numField('bpmMin', 'Tempo from (BPM)', 40, 250)}
-        {numField('bpmMax', 'Tempo up to (BPM)', 40, 250)}
+        {numField('yearMin', tr('admin.aiDjRestrictions.releasedFrom'), 1900, 2100)}
+        {numField('yearMax', tr('admin.aiDjRestrictions.releasedUntil'), 1900, 2100)}
+        {numField('bpmMin', tr('admin.aiDjRestrictions.tempoFrom'), 40, 250)}
+        {numField('bpmMax', tr('admin.aiDjRestrictions.tempoTo'), 40, 250)}
       </div>
       <div className="form-row">
-        <Field label="Energy" hint="From the track analysis; unanalysed tracks are left out while set.">
+        <Field label={tr('web.dj.energy')} hint={tr('admin.aiDjRestrictions.fromTheTrackAnalysis')}>
           <select className="input" value={v.energyMax != null && v.energyMax <= 0.5 ? 'calm' : v.energyMin != null && v.energyMin >= 0.5 ? 'lively' : ''}
             onChange={(e) => set(e.target.value === 'calm' ? { energyMin: undefined, energyMax: 0.5 } : e.target.value === 'lively' ? { energyMin: 0.5, energyMax: undefined } : { energyMin: undefined, energyMax: undefined })}>
-            <option value="">Any</option>
-            <option value="calm">Calm only</option>
-            <option value="lively">Lively only</option>
+            <option value="">{tr('web.dj.any')}</option>
+            <option value="calm">{tr('admin.aiDjRestrictions.calmOnly')}</option>
+            <option value="lively">{tr('admin.aiDjRestrictions.livelyOnly')}</option>
           </select>
         </Field>
-        <Field label="Longest track (minutes)">
+        <Field label={tr('admin.aiDjRestrictions.longestTrackMinutes')}>
           <input className="input" type="number" min={1} max={360} value={v.maxDurationSec != null ? Math.round(v.maxDurationSec / 60) : ''} onChange={(e) => set({ maxDurationSec: num(e.target.value) != null ? Math.max(1, num(e.target.value)!) * 60 : undefined })} />
         </Field>
         {numField('minRating', 'Minimum rating (0–10)', 0, 10)}
       </div>
-      <Switch checked={!!v.cleanOnly} onChange={(x) => set({ cleanOnly: x || undefined })} label="Clean only" hint="Leaves out tracks tagged explicit (an “explicit” tag or rating, or “(Explicit)” in the title)." />
+      <Switch checked={!!v.cleanOnly} onChange={(x) => set({ cleanOnly: x || undefined })} label={tr('web.playRules.cleanOnly')} hint={tr('admin.aiDjRestrictions.leavesOutTracksTagged')} />
     </div>
   );
 }

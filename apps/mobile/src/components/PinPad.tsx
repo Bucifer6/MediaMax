@@ -3,6 +3,7 @@ import { useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const;
 
@@ -41,10 +42,10 @@ export function PinPad({ value, onChange, length = 4, onComplete, error }: { val
             onPress={() => press(k)}
             hasTVPreferredFocus={i === 0}
             ringRadius={size / 2}
-            accessibilityLabel={k === 'back' ? 'Delete' : k === 'clear' ? 'Clear' : k}
+            accessibilityLabel={k === 'back' ? tr('item.delete') : k === 'clear' ? tr('admin.users.clear') : k}
             style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: k === 'clear' || k === 'back' ? 'transparent' : t.alpha(t.colors.text, 0.1) }}
           >
-            {k === 'back' ? <Icon name="backspace-outline" /> : k === 'clear' ? <T variant="small" tone="muted">Clear</T> : <T variant="title">{k}</T>}
+            {k === 'back' ? <Icon name="backspace-outline" /> : k === 'clear' ? <T variant="small" tone="muted">{tr('admin.users.clear')}</T> : <T variant="title">{k}</T>}
           </Focusable>
         ))}
       </View>

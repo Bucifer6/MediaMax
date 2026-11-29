@@ -23,6 +23,7 @@ import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import type { CarNode } from '../../modules/mediamax-car';
 import { pickBestMatch, voiceQuery, type VoiceSearchHints } from './policy';
+import { t as tr } from '@/i18n';
 
 const ART = 300;
 
@@ -79,9 +80,9 @@ export class CarTree {
         return this.home(api);
       case 'tab:music':
         return [
-          { id: 'music:shuffle', title: 'Shuffle all', subtitle: 'Your whole music library', icon: 'shuffle', browsable: false, playable: true, mediaType: 'playlist' },
-          { id: 'music:playlists', title: 'Playlists', browsable: true, playable: false, mediaType: 'folder' },
-          { id: 'music:artists', title: 'Artists', browsable: true, playable: false, mediaType: 'folder' },
+          { id: 'music:shuffle', title: tr('app.tree.shuffleAll'), subtitle: tr('web.playRules.yourWholeMusicLibrary'), icon: 'shuffle', browsable: false, playable: true, mediaType: 'playlist' },
+          { id: 'music:playlists', title: tr('nav.playlists'), browsable: true, playable: false, mediaType: 'folder' },
+          { id: 'music:artists', title: tr('web.playRules.artists'), browsable: true, playable: false, mediaType: 'folder' },
         ];
       case 'tab:books':
         return this.books(api);
@@ -92,7 +93,7 @@ export class CarTree {
         return lists.slice(0, LIMIT.playlists).map((p) => ({
           id: `playlist:${p.id}`,
           title: p.title,
-          subtitle: p.childCount ? `${p.childCount} items` : null,
+          subtitle: p.childCount ? tr('app.tree.items', { childCount: p.childCount }) : null,
           artworkUrl: this.art(p),
           browsable: true,
           playable: false,
@@ -136,16 +137,16 @@ export class CarTree {
 
   private async root(): Promise<CarNode[]> {
     const { status, api } = this.env;
-    if (status === 'booting') throw new Error('Connecting…');
-    if (status === 'offline') return [message('offline', "Can't reach your media server", 'Check your connection')];
-    if (status !== 'signed-in' || !api) return [message('signin', 'Sign in to Vibe', 'Choose a server and sign in to browse your library')];
+    if (status === 'booting') throw new Error(tr('app.car.connecting'));
+    if (status === 'offline') return [message('offline', tr('app.car.cantReach'), tr('app.car.checkConnection'))];
+    if (status !== 'signed-in' || !api) return [message('signin', tr('app.car.signIn'), tr('app.car.chooseServer'))];
     const has = await this.sections();
     const tabs: CarNode[] = [];
-    if (has.music || has.books || has.podcasts) tabs.push({ id: 'tab:home', title: 'Home', icon: 'house.fill', browsable: true, playable: false, mediaType: 'folder' });
-    if (has.music) tabs.push({ id: 'tab:music', title: 'Music', icon: 'music.note', browsable: true, playable: false, mediaType: 'folder' });
-    if (has.books) tabs.push({ id: 'tab:books', title: 'Audiobooks', icon: 'book.fill', browsable: true, playable: false, mediaType: 'folder' });
-    if (has.podcasts) tabs.push({ id: 'tab:podcasts', title: 'Podcasts', icon: 'mic.fill', browsable: true, playable: false, mediaType: 'folder' });
-    if (!tabs.length) return [message('empty', 'Nothing to listen to', 'This server has no music, audiobook or podcast libraries')];
+    if (has.music || has.books || has.podcasts) tabs.push({ id: 'tab:home', title: tr('nav.home'), icon: 'house.fill', browsable: true, playable: false, mediaType: 'folder' });
+    if (has.music) tabs.push({ id: 'tab:music', title: tr('settings.music'), icon: 'music.note', browsable: true, playable: false, mediaType: 'folder' });
+    if (has.books) tabs.push({ id: 'tab:books', title: tr('web.search.audiobooks'), icon: 'book.fill', browsable: true, playable: false, mediaType: 'folder' });
+    if (has.podcasts) tabs.push({ id: 'tab:podcasts', title: tr('nav.podcasts'), icon: 'mic.fill', browsable: true, playable: false, mediaType: 'folder' });
+    if (!tabs.length) return [message('empty', tr('app.car.nothingToListen'), tr('app.car.noAudioLibraries'))];
     return tabs;
   }
 
@@ -177,7 +178,7 @@ export class CarTree {
       const ctx = this.context(recent);
       recent.forEach((_, i) => nodes.push({ ...this.trackNode(ctx, recent, i), group: 'Recently played' }));
     }
-    if (!nodes.length) nodes.push(message('home-empty', 'Nothing in progress', 'Pick something from the other tabs'));
+    if (!nodes.length) nodes.push(message('home-empty', tr('app.car.nothingInProgress'), tr('app.car.pickFromTabs')));
     return nodes;
   }
 
@@ -214,17 +215,17 @@ export class CarTree {
     for (const b of all.items) {
       nodes.push({ id: `book:${b.id}`, title: b.title, subtitle: b.parentTitle ?? null, artworkUrl: this.art(b), browsable: false, playable: true, group: 'All books', mediaType: 'audiobook' });
     }
-    if (!nodes.length) nodes.push(message('books-empty', 'No audiobooks yet'));
+    if (!nodes.length) nodes.push(message('books-empty', tr('app.car.noAudiobooks')));
     return nodes;
   }
 
   private async podcasts(api: MediaMaxClient): Promise<CarNode[]> {
     const subs = await api.podcasts();
-    if (!subs.length) return [message('podcasts-empty', 'No podcast subscriptions', 'Subscribe to shows in Vibe')];
+    if (!subs.length) return [message('podcasts-empty', tr('app.car.noPodcasts'), tr('app.car.subscribeInVibe'))];
     return subs.slice(0, LIMIT.podcasts).map((s) => ({
       id: `podcast:${s.itemId}`,
       title: s.title,
-      subtitle: s.episodeCount ? `${s.episodeCount} episodes` : null,
+      subtitle: s.episodeCount ? tr('app.tree.episodes', { episodeCount: s.episodeCount }) : null,
       artworkUrl: s.imageUrl ? this.env.api?.image(s.imageUrl, ART) ?? null : null,
       browsable: true,
       playable: false,
@@ -386,7 +387,7 @@ export class CarTree {
   // ---------------------------------------------------------------- nodes
 
   private trackNodes(tracks: Item[]): CarNode[] {
-    if (!tracks.length) return [message('no-tracks', 'Nothing to play here')];
+    if (!tracks.length) return [message('no-tracks', tr('app.car.nothingToPlay'))];
     const ctx = this.context(tracks);
     return tracks.map((_, i) => this.trackNode(ctx, tracks, i));
   }
@@ -451,7 +452,7 @@ export class CarTree {
 
   private requireApi(): MediaMaxClient {
     const { api, status } = this.env;
-    if (!api || status !== 'signed-in') throw new Error(status === 'offline' ? "Can't reach your media server" : 'Sign in to Vibe to browse');
+    if (!api || status !== 'signed-in') throw new Error(status === 'offline' ? tr('app.car.cantReach') : tr('app.car.signInToBrowse'));
     return api;
   }
 }

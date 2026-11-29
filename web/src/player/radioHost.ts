@@ -16,6 +16,7 @@
  */
 import type { DjBreak, DjBreakKind, DjBreakPlacement, DjBreakRequest } from './djTypes';
 import { DEVICE_VOICE } from './djTypes';
+import { t as tr } from '../i18n';
 
 export const DUCK_DB = -12;
 export const dbToGain = (db: number) => Math.pow(10, db / 20);
@@ -594,7 +595,7 @@ export async function createHostVoice(brk: DjBreak, pref: string | null | undefi
 export function deviceVoices(): { id: string; name: string }[] {
   if (!hasSpeech()) return [];
   try {
-    return window.speechSynthesis.getVoices().map((v) => ({ id: `${DEVICE_VOICE}:${v.name}`, name: `${v.name}${v.lang ? ` (${v.lang})` : ''}${v.localService === false ? ' · online' : ''}` }));
+    return window.speechSynthesis.getVoices().map((v) => ({ id: `${DEVICE_VOICE}:${v.name}`, name: `${v.name}${v.lang ? ` (${v.lang})` : ''}${v.localService === false ? ` ${tr('web.radioHost.online')}` : ''}` }));
   } catch {
     return [];
   }

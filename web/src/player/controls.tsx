@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TrickplayInfo } from '@mediamax/shared';
 import { formatClock } from '../utils/format';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 
 /** The chapter at `ms` (chapters sorted by start). */
 export function chapterAt(chapters: { title: string; startMs: number; endMs: number }[] | null | undefined, ms: number) {
@@ -176,7 +177,7 @@ export function VolumeControl({ volume, muted, onVolume, onMute }: { volume: num
   const icon = muted || volume === 0 ? 'mute' : volume < 0.5 ? 'volumeLow' : 'volume';
   return (
     <div className="volume">
-      <button className="btn-icon" onClick={() => onMute(!muted)} aria-label={muted ? 'Unmute' : 'Mute'}>
+      <button className="btn-icon" onClick={() => onMute(!muted)} aria-label={muted ? tr('player.unmute') : tr('player.mute')}>
         <Icon name={icon} />
       </button>
       <input
@@ -190,7 +191,7 @@ export function VolumeControl({ volume, muted, onVolume, onMute }: { volume: num
           onVolume(Number(e.target.value));
           if (muted) onMute(false);
         }}
-        aria-label="Volume"
+        aria-label={tr('web.controls.volume')}
         style={{ ['--val' as string]: `${(muted ? 0 : volume) * 100}%` }}
       />
     </div>

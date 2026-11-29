@@ -13,15 +13,16 @@ import { Icon } from '../components/Icon';
 import { DiscoverCard, keyOf, RequestModal, requestErrorText, useCardActions } from '../components/DiscoverCards';
 import { QuotaPills } from './Requests';
 import { canManageRequests } from '../utils/requests';
+import { t as tr } from '../i18n';
 import '../styles/arr.css';
 import '../styles/requests.css';
 import '../styles/screens-browse.css';
 
 type MediaFilter = 'all' | 'movie' | 'show' | 'music' | 'books' | 'people';
-const TAB_LABEL: Record<MediaFilter, string> = { all: 'All', movie: 'Movies', show: 'Shows', music: 'Music', books: 'Books', people: 'People' };
+const TAB_LABEL: Record<MediaFilter, string> = { get all() { return tr('web.requests.all'); }, get movie() { return tr('admin.branding.movies'); }, get show() { return tr('web.requests.shows'); }, get music() { return tr('settings.music'); }, get books() { return tr('admin.serverSettings.books'); }, get people() { return tr('web.commandPalette.people'); } };
 const PLACEHOLDER: Record<MediaFilter, string> = {
-  all: 'Search for movies and shows to request…', movie: 'Search for movies to request…', show: 'Search for shows to request…',
-  music: 'Search for artists and albums…', books: 'Search for books and authors…', people: 'Search for actors, directors…',
+  get all() { return tr('web.discover.searchAll'); }, get movie() { return tr('web.discover.searchMovies'); }, get show() { return tr('web.discover.searchShows'); },
+  get music() { return tr('web.discover.searchMusic'); }, get books() { return tr('web.discover.searchBooks'); }, get people() { return tr('web.discover.searchPeople'); },
 };
 const isArrTab = (t: MediaFilter): t is 'music' | 'books' => t === 'music' || t === 'books';
 const HIDE_KEY = 'mm.discover.hideAvailable';
@@ -39,7 +40,7 @@ function Slider({ s, render }: { s: DiscoverSlider; render: (r: DiscoverResult) 
     <section className="disc-slider">
       <header>
         <h2>{s.title}</h2>
-        {more && <Link to={`/discover?list=${encodeURIComponent(s.key)}`} className="btn btn-sm btn-ghost">See all <Icon name="chevronRight" size={14} /></Link>}
+        {more && <Link to={`/discover?list=${encodeURIComponent(s.key)}`} className="btn btn-sm btn-ghost">{tr('row.seeAll')} <Icon name="chevronRight" size={14} /></Link>}
       </header>
       <div className="disc-track">{s.results.map((r) => <div key={keyOf(r)}>{render(r)}</div>)}</div>
     </section>
@@ -148,16 +149,16 @@ export default function DiscoverPage() {
 
   let blocked: ReactNode = null;
   if (!features.requests || setup.data?.reason === 'off') {
-    blocked = <EmptyState icon="compass" title="Requests are turned off" message={user?.isAdmin ? <>Turn them on in <Link className="link-strong" to="/admin/settings?tab=requests">Admin → Server settings → Requests</Link>.</> : 'Ask your server admin to enable requests.'} />;
+    blocked = <EmptyState icon="compass" title={tr('web.discover.requestsAreTurnedOff')} message={user?.isAdmin ? <>{tr('web.discover.turnThemOnIn')} <Link className="link-strong" to="/admin/settings?tab=requests">{tr('web.discover.adminServerSettingsRequests')}</Link>.</> : tr('web.discover.askYourServerAdmin2')} />;
   } else if (setup.data?.reason === 'tmdb') {
-    blocked = <EmptyState icon="alert" title="TMDB isn't configured" message={<>Discover uses TMDB to find movies and shows. Add a TMDB API key in <Link className="link-strong" to="/admin/settings">Admin → Server settings → General</Link>, or connect Lidarr/Readarr for music and books.</>} />;
+    blocked = <EmptyState icon="alert" title={tr('web.discover.tmdbIsntConfigured')} message={<>{tr('web.discover.discoverUsesTmdbTo')} <Link className="link-strong" to="/admin/settings">{tr('web.discover.adminServerSettingsGeneral')}</Link>{tr('web.discover.orConnectLidarrReadarr')}</>} />;
   } else if (setup.error) {
-    blocked = <EmptyState icon="alert" title="Couldn't check request settings" message={setup.error} />;
+    blocked = <EmptyState icon="alert" title={tr('web.discover.couldntCheckRequestSettings')} message={setup.error} />;
   } else if (opts?.permissions && !opts.movies && !opts.shows && !opts.music && !opts.books) {
-    blocked = <EmptyState icon="lock" title="You can't request titles" message="Ask your server admin for request permissions." />;
+    blocked = <EmptyState icon="lock" title={tr('web.discover.youCantRequestTitles')} message={tr('web.discover.askYourServerAdmin')} />;
   }
 
-  const heading = listKey ? listTitle || 'Discover' : debounced ? <>Results for “{debounced}”</> : isArrTab(type) || type === 'people' ? null : 'Trending this week';
+  const heading = listKey ? listTitle || tr('nav.discover') : debounced ? <>{tr('web.discover.resultsForDebounced', { debounced })}</> : isArrTab(type) || type === 'people' ? null : tr('web.discover.trendingThisWeek');
   const setTypeTab = (t: MediaFilter) => {
     setType(t);
     if (listKey) setParams({}, { replace: true });
@@ -166,9 +167,9 @@ export default function DiscoverPage() {
   return (
     <div className="page discover-page">
       <PageHeader
-        title="Discover"
-        subtitle="Find something new and request it for the library"
-        actions={<Link to="/requests" className="btn"><Icon name="inbox" size={16} /> {manager ? 'Requests' : 'My requests'}</Link>}
+        title={tr('nav.discover')}
+        subtitle={tr('web.discover.findSomethingNewAnd')}
+        actions={<Link to="/requests" className="btn"><Icon name="inbox" size={16} /> {manager ? tr('admin.branding.requests') : tr('web.requests.myRequests')}</Link>}
       />
       <SourceCatalogs />
 
@@ -188,28 +189,28 @@ export default function DiscoverPage() {
                   if (listKey) setParams({}, { replace: true });
                 }}
                 placeholder={PLACEHOLDER[type]}
-                aria-label="Search titles to request"
+                aria-label={tr('web.discover.searchTitlesToRequest')}
                 onKeyDown={(e) => e.key === 'Escape' && setQ('')}
               />
               {q && (
-                <button className="btn-icon btn-icon-sm" onClick={() => { setQ(''); input.current?.focus(); }} aria-label="Clear search">
+                <button className="btn-icon btn-icon-sm" onClick={() => { setQ(''); input.current?.focus(); }} aria-label={tr('web.discover.clearSearch')}>
                   <Icon name="x" size={16} />
                 </button>
               )}
             </div>
             {tabs.length > 1 && (
-              <div className="segmented" role="radiogroup" aria-label="Media type">
+              <div className="segmented" role="radiogroup" aria-label={tr('web.discover.mediaType')}>
                 {tabs.map((t) => (
                   <button key={t} role="radio" aria-checked={type === t && !listKey} className={type === t && !listKey ? 'active' : ''} onClick={() => setTypeTab(t)}>{TAB_LABEL[t]}</button>
                 ))}
               </div>
             )}
             {!isArrTab(type) && type !== 'people' && (
-              <label className="check-inline"><input type="checkbox" checked={hideAvailable} onChange={(e) => setHideAvailable(e.target.checked)} /> Hide what's in the library</label>
+              <label className="check-inline"><input type="checkbox" checked={hideAvailable} onChange={(e) => setHideAvailable(e.target.checked)} /> {tr('web.discover.hideWhatsInThe')}</label>
             )}
           </div>
 
-          {listKey && <p style={{ marginTop: -12 }}><button className="btn btn-sm btn-ghost" onClick={() => setParams({})}><Icon name="arrowLeft" size={14} /> Back to Discover</button></p>}
+          {listKey && <p style={{ marginTop: -12 }}><button className="btn btn-sm btn-ghost" onClick={() => setParams({})}><Icon name="arrowLeft" size={14} /> {tr('web.discover.backToDiscover')}</button></p>}
           {heading && !home && <h2 className="section-title">{heading}</h2>}
 
           {setup.loading && !setup.data ? (
@@ -219,23 +220,23 @@ export default function DiscoverPage() {
               {sliders.loading && !sliders.data ? (
                 <div className="disc-track">{Array.from({ length: 8 }).map((_, i) => <CardSkeleton key={i} />)}</div>
               ) : sliders.error ? (
-                <EmptyState icon="alert" title="Discover isn't available" message={sliders.error} action={<button className="btn" onClick={sliders.reload}><Icon name="refresh" size={16} /> Try again</button>} />
+                <EmptyState icon="alert" title={tr('web.discover.discoverIsntAvailable')} message={sliders.error} action={<button className="btn" onClick={sliders.reload}><Icon name="refresh" size={16} /> {tr('web.discover.tryAgain')}</button>} />
               ) : (
                 (sliders.data ?? []).map((s) => <Slider key={s.key} s={s} render={card} />)
               )}
               {genres.data && (
                 <>
-                  <h2 className="section-title">Movie genres</h2>
+                  <h2 className="section-title">{tr('web.discover.movieGenres')}</h2>
                   <div className="disc-genres">{genres.data.movie.map((g) => <Link key={g.id} className="chip" to={`/discover?list=movie-genre-${g.id}`}>{g.name}</Link>)}</div>
-                  <h2 className="section-title">Show genres</h2>
+                  <h2 className="section-title">{tr('web.discover.showGenres')}</h2>
                   <div className="disc-genres">{genres.data.show.map((g) => <Link key={g.id} className="chip" to={`/discover?list=show-genre-${g.id}`}>{g.name}</Link>)}</div>
                 </>
               )}
             </>
           ) : type === 'people' ? (
-            !debounced ? <EmptyState icon="users" title="Find people" message="Search for an actor or director to see their films and shows, and request them." />
+            !debounced ? <EmptyState icon="users" title={tr('web.discover.findPeople')} message={tr('web.discover.searchForAnActor')} />
               : people.loading && !people.data ? <div className="grid grid-poster">{Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}</div>
-                : !(people.data ?? []).length ? <EmptyState icon="search" title={`Nobody found for "${debounced}"`} />
+                : !(people.data ?? []).length ? <EmptyState icon="search" title={tr('web.discover.nobodyFoundForDebounced', { debounced })} />
                   : (
                     <div className="grid grid-poster">
                       {(people.data ?? []).map((p) => (
@@ -247,11 +248,11 @@ export default function DiscoverPage() {
                     </div>
                   )
           ) : isArrTab(type) && !debounced ? (
-            <EmptyState icon={type === 'music' ? 'music' : 'book'} title={type === 'music' ? 'Find music to request' : 'Find books to request'} message={type === 'music' ? 'Search for an artist or album. Requests go to Lidarr.' : 'Search for a book or author. Requests go to Readarr.'} />
+            <EmptyState icon={type === 'music' ? 'music' : 'book'} title={type === 'music' ? tr('web.discover.findMusicToRequest') : tr('web.discover.findBooksToRequest')} message={type === 'music' ? tr('web.discover.searchForAnArtist') : tr('web.discover.searchForABook')} />
           ) : error && !results.length ? (
-            <EmptyState icon="alert" title="Discover isn't available" message={error} action={<button className="btn" onClick={() => void load(1, debounced, type, listKey, hideAvailable)}><Icon name="refresh" size={16} /> Try again</button>} />
+            <EmptyState icon="alert" title={tr('web.discover.discoverIsntAvailable')} message={error} action={<button className="btn" onClick={() => void load(1, debounced, type, listKey, hideAvailable)}><Icon name="refresh" size={16} /> {tr('web.discover.tryAgain')}</button>} />
           ) : !loading && page > 0 && !results.length ? (
-            <EmptyState icon="search" title={debounced ? `Nothing found for "${debounced}"` : 'Nothing here right now'} message={isArrTab(type) ? 'Try a different spelling.' : 'Try a different title or switch between movies and shows.'} />
+            <EmptyState icon="search" title={debounced ? tr('web.discover.nothingFoundFor', { debounced }) : tr('web.discover.nothingHereRightNow')} message={isArrTab(type) ? tr('web.discover.tryADifferentSpelling') : tr('web.discover.tryADifferentTitle')} />
           ) : (
             <>
               <div className="grid grid-poster discover-grid">

@@ -36,7 +36,7 @@ import { SubtitleOverlay, type SubtitleStatus } from './subtitles/SubtitleOverla
 import { hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
 import { ParentalGuideCard, SegmentSubmit } from './SegmentTools';
 import { EpisodesDrawer, PauseOverlay, PlayerClock, PostPlayRecs, useLetterbox } from './PlayerExtras';
-import { PICTURE_LABELS, PICTURE_MODES, pictureStyle, type PictureMode } from './letterbox';
+import { PICTURE_MODES, pictureStyle, type PictureMode } from './letterbox';
 import { useAdaptive } from './useAdaptive';
 import { initialBandwidth } from './bandwidth';
 import { formatBps } from './abr';
@@ -45,6 +45,10 @@ import { helpForReason, helpPath } from '../utils/helpLinks';
 import { useMarathon } from './Marathon';
 import { buildPlaybackRequest } from './warmupCore';
 import { prepareItem } from './warmup';
+import { formatLocale, t as tr, type MessageKey } from '../i18n';
+
+const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
+const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
 
 /** Subtitle formats our own renderer draws (SubtitleOverlay). VobSub/DVB still need server burn-in. */
 /** Seamless switches start the new stream this far ahead of the playhead, so it is ready when the old one gets there. */
@@ -276,14 +280,14 @@ export default function VideoPlayer() {
     try {
       const r = await api.subtitles.autoSync(item.id, { mediaId: info.mediaId, subtitleIndex: track.index, referenceIndex });
       if (r.score < 0.3) {
-        toast.show('AutoSync could not find a reliable match with that track.');
+        toast.show(tr('player.autoSyncNoMatch'));
         return;
       }
       setSyncMaps((m) => ({ ...m, [track.index]: r.map }));
-      const moved = r.map.groups.length ? 'in parts' : r.map.ratio !== 1 ? 'frame rate fixed' : `${(r.map.offsetMs / 1000).toFixed(2)} s`;
-      flash(`Subtitles synced (${moved})`);
+      const moved = r.map.groups.length ? tr('web.videoPlayer.syncInParts') : r.map.ratio !== 1 ? tr('web.videoPlayer.syncFrameRateFixed') : `${(r.map.offsetMs / 1000).toFixed(2)} s`;
+      flash(tr('web.videoPlayer.subtitlesSynced', { moved }));
     } catch (e) {
-      toast.show(`AutoSync: ${errorMessage(e)}`);
+      toast.show(tr('player.autoSyncError', { error: errorMessage(e) }));
     } finally {
       setAutoBusy(false);
     }
@@ -490,7 +494,7 @@ export default function VideoPlayer() {
           if (me && (attached.current !== me || retiringRef.current === me)) return;
           if (kind === 'native' && pi.method === 'direct' && !opts.burn) {
             // Browser couldn't decode the original — ask the server to transcode.
-            toast.show('Switching to a compatible stream…');
+            toast.show(tr('player.switchingStream'));
             void start({ ...opts, startMs: currentMs() || opts.startMs, burn: false, maxBitrate: opts.maxBitrate ?? 20000, auto: false });
             return;
           }
@@ -789,7 +793,7 @@ export default function VideoPlayer() {
       try {
         audioGraph.current = new AudioFx(v);
       } catch {
-        toast.show('Audio effects are not supported in this browser');
+        toast.show(tr('player.noAudioFx'));
         setAudioDelayMs(0);
         return;
       }
@@ -955,7 +959,7 @@ export default function VideoPlayer() {
       const dropped = q ? `${q.droppedVideoFrames} / ${q.totalVideoFrames}${q.totalVideoFrames ? ` (${((q.droppedVideoFrames / q.totalVideoFrames) * 100).toFixed(1)}%)` : ''}` : '—';
       setStats({
         engine: attached.current?.engine ?? (castingRef.current ? 'cast' : '—'),
-        method: pi ? (pi.method === 'direct' ? 'Direct play' : pi.method === 'remux' ? 'Direct stream (remux)' : pi.method === 'transcode' ? 'Transcode' : pi.method) : '—',
+        method: pi ? (pi.method === 'direct' ? tr('player.method.direct') : pi.method === 'remux' ? tr('web.videoPlayer.directStreamRemux') : pi.method === 'transcode' ? tr('web.useAdaptive.transcode') : pi.method) : '—',
         resolution: v.videoWidth ? `${v.videoWidth}×${v.videoHeight}${media?.width && media.width !== v.videoWidth ? ` (source ${media.width}×${media.height})` : ''}` : '—',
         videoCodec: es.videoCodec || (direct ? media?.videoCodec : null) || (pi?.method === 'transcode' ? 'h264 (transcoded)' : '—'),
         audioCodec: pi?.audio ? audioDecisionText(pi.audio) : es.audioCodec || (audio ? `${audio.codec}${audio.channels ? ` · ${audio.channels}ch` : ''}` : '—'),
@@ -968,7 +972,7 @@ export default function VideoPlayer() {
         buffer: `${ahead.toFixed(1)} s`,
         dropped,
         extra: `${rate}× · subs ${formatDelay(subDelayRef.current)} · audio ${formatDelay(audioDelayMs)}`,
-        range: pi?.videoRange ? rangeDeliveryText(pi.videoRange, pi.dolbyVision) : media?.videoRange?.label ?? (media?.hdr ? 'HDR' : 'SDR'),
+        range: pi?.videoRange ? rangeDeliveryText(pi.videoRange, pi.dolbyVision) : media?.videoRange?.label ?? (media?.hdr ? tr('web.videoPlayer.hdr') : tr('web.videoPlayer.sdr')),
         why: pi?.reasons?.length ? pi.reasons : undefined,
       });
     };
@@ -1102,7 +1106,7 @@ export default function VideoPlayer() {
     if (!item) return;
     await rendererRemote.start(r, { itemId: item.id, startMs: Math.round(currentMs()), audioStreamIndex: audioIndex, subtitleStreamIndex: burned ? null : subtitleIndex });
     videoRef.current?.pause();
-    toast.show(`Playing on ${r.name}`);
+    toast.show(tr('player.playingOn', { name: r.name }));
     exit();
   }, [item, rendererRemote, currentMs, audioIndex, burned, subtitleIndex, toast, exit]);
 
@@ -1140,7 +1144,7 @@ export default function VideoPlayer() {
   const selectSubtitle = (idx: number | null, burn = false) => {
     setMenu(null);
     setSubtitleIndex(idx);
-    if (burn) toast.show('These subtitles are drawn into the video by the server (a bitmap format this player can\u2019t render).');
+    if (burn) toast.show(tr('player.burnIn'));
     if (burn || burned) void start({ ...optsRef.current, startMs: currentMs(), subtitleIndex: idx, burn });
   };
   /** The track our overlay renders (null when off or burned in). */
@@ -1154,17 +1158,17 @@ export default function VideoPlayer() {
     const prev = subStatusRef.current;
     subStatusRef.current = st;
     if (!st.error || st.error === prev?.error) return;
-    const tr = activeSubRef.current;
+    const track = activeSubRef.current;
     // Last resort for bitmap subtitles we couldn't decode: let the server burn them in.
-    if (tr?.isImage) burnRef.current(tr.index);
-    else toast.show(`Subtitles: ${st.error}`);
+    if (track?.isImage) burnRef.current(track.index);
+    else toast.show(tr('player.subtitleError', { error: st.error }));
   }, [toast]);
   const cycleSubtitles = () => {
     const list = [null, ...textSubs.map((s) => s.index)];
     const i = list.indexOf(subtitleIndex);
     const next = list[(i + 1) % list.length] ?? null;
     selectSubtitle(next);
-    flash(next == null ? 'Subtitles off' : `Subtitles: ${textSubs.find((s) => s.index === next)?.title ?? languageName(textSubs.find((s) => s.index === next)?.language)}`);
+    flash(next == null ? tr('web.videoPlayer.subtitlesOff') : tr('web.videoPlayer.subtitles', { value: textSubs.find((s) => s.index === next)?.title ?? languageName(textSubs.find((s) => s.index === next)?.language) }));
   };
 
   const openSubSearch = () => {
@@ -1263,7 +1267,7 @@ export default function VideoPlayer() {
         case 'k':
         case 'MediaPlayPause':
           togglePlay();
-          flash(v.paused ? 'Play' : 'Pause');
+          flash(v.paused ? tr('common.play') : tr('player.pause'));
           break;
         case 'ArrowLeft':
         case 'j': {
@@ -1285,18 +1289,18 @@ export default function VideoPlayer() {
         case 'ArrowUp':
           setVolume((x) => Math.min(1, +(x + 0.05).toFixed(2)));
           setMuted(false);
-          flash(`Volume ${Math.round(Math.min(1, volume + 0.05) * 100)}%`);
+          flash(tr('web.videoPlayer.volume', { value: Math.round(Math.min(1, volume + 0.05) * 100) }));
           break;
         case 'ArrowDown':
           setVolume((x) => Math.max(0, +(x - 0.05).toFixed(2)));
-          flash(`Volume ${Math.round(Math.max(0, volume - 0.05) * 100)}%`);
+          flash(tr('web.videoPlayer.volume', { value: Math.round(Math.max(0, volume - 0.05) * 100) }));
           break;
         case 'f':
           toggleFullscreen();
           break;
         case 'm':
           setMuted((m) => !m);
-          flash(muted ? 'Unmuted' : 'Muted');
+          flash(muted ? tr('player.unmuted') : tr('player.muted'));
           break;
         case 'c':
           cycleSubtitles();
@@ -1308,7 +1312,7 @@ export default function VideoPlayer() {
           const i = audioStreams.findIndex((x) => x.index === currentAudio);
           const nx = audioStreams[(i + 1) % audioStreams.length];
           selectAudio(nx.index);
-          flash(`Audio: ${nx.title ?? languageName(nx.language)}`);
+          flash(tr('web.videoPlayer.audio2', { value: nx.title ?? languageName(nx.language) }));
           break;
         }
         case 'p':
@@ -1334,7 +1338,7 @@ export default function VideoPlayer() {
         case 'Z': {
           const next = PICTURE_MODES[(PICTURE_MODES.indexOf(pictureMode) + 1) % PICTURE_MODES.length];
           setPictureMode(next);
-          flash(PICTURE_LABELS[next]);
+          flash(pictureLabel(next));
           break;
         }
         case 'n':
@@ -1379,7 +1383,7 @@ export default function VideoPlayer() {
     if (skippedMarkers.current.has(key)) return;
     skippedMarkers.current.add(key);
     seekTo(activeSkip.endMs);
-    flash(`Skipped ${activeSkip.type}`);
+    flash(tr('web.videoPlayer.skipped', { type: activeSkip.type }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSkip?.startMs]);
 
@@ -1429,16 +1433,16 @@ export default function VideoPlayer() {
   /* ---------------- render ---------------- */
   const title = info?.title ?? item?.title ?? '';
   const subtitle = info?.subtitle ?? (item?.type === 'episode' ? `${item.grandparentTitle ?? ''} · S${item.parentIndex ?? '?'} E${item.index ?? '?'}` : item?.year ? String(item.year) : '');
-  const qualityLabel = autoQuality ? `Auto${adaptive.state.level ? ` · ${adaptive.state.level}` : ''}` : QUALITY_OPTIONS.find((q) => q.kbps === maxBitrate)?.label ?? 'Original';
+  const qualityLabel = autoQuality ? tr('web.videoPlayer.auto', { value: adaptive.state.level ? ` · ${adaptive.state.level}` : '' }) : QUALITY_OPTIONS.find((q) => q.kbps === maxBitrate)?.label ?? tr('web.abr.original');
   const audioStreams = info?.audioStreams ?? item?.media?.[0]?.audioStreams ?? [];
   const currentAudio = audioIndex ?? audioStreams.find((a) => a.default)?.index ?? audioStreams[0]?.index;
 
   const backdrop = useMemo(() => info?.backdropUrl ?? item?.backdropUrl ?? null, [info?.backdropUrl, item?.backdropUrl]);
 
   /* Remote control target (your other devices, a paired phone remote / second screen). */
-  const remoteSkip = introThen ? { type: 'intro', label: 'Skip to movie' }
-    : activeSkip && !shouldAutoSkip(prefs, activeSkip.type) ? { type: activeSkip.type, label: `Skip ${activeSkip.type === 'commercial' ? 'ad break' : activeSkip.type}` }
-      : inCredits ? { type: 'credits', label: info?.nextItemId ? 'Next episode' : 'Skip credits' } : null;
+  const remoteSkip = introThen ? { type: 'intro', label: tr('player.skipToMovie') }
+    : activeSkip && !shouldAutoSkip(prefs, activeSkip.type) ? { type: activeSkip.type, label: skipLabel(activeSkip.type) }
+      : inCredits ? { type: 'credits', label: info?.nextItemId ? tr('player.nextEpisode') : tr('player.skip.credits') } : null;
   useRemoteTarget(item ? {
     itemId: item.id, title, subtitle: subtitle || null, posterUrl: item.posterUrl ?? null, positionMs, durationMs: durationMs || null, paused, volume: muted ? 0 : volume,
     audioTracks: audioStreams.map((a) => ({ index: a.index, label: a.title ?? languageName(a.language) })), audioIndex: currentAudio ?? null,
@@ -1494,9 +1498,9 @@ export default function VideoPlayer() {
       {(buffering && !error && !casting) && <div className="player-center"><Spinner size={56} /></div>}
       {!buffering && !error && !ended && !casting && (
         <div className="vp-center" onClick={(e) => e.stopPropagation()}>
-          <button className="vp-center-skip" onClick={() => { seekTo(currentMs() - 10000); poke(); }} aria-label="Back 10 seconds" tabIndex={-1}><Icon name="rewind10" size={30} /></button>
-          <button className="vp-center-play" onClick={() => { togglePlay(); poke(); }} aria-label={paused ? 'Play' : 'Pause'} tabIndex={-1}><Icon name={paused ? 'play' : 'pause'} size={40} /></button>
-          <button className="vp-center-skip" onClick={() => { seekTo(currentMs() + 10000); poke(); }} aria-label="Forward 10 seconds" tabIndex={-1}><Icon name="forward10" size={30} /></button>
+          <button className="vp-center-skip" onClick={() => { seekTo(currentMs() - 10000); poke(); }} aria-label={tr('player.back10')} tabIndex={-1}><Icon name="rewind10" size={30} /></button>
+          <button className="vp-center-play" onClick={() => { togglePlay(); poke(); }} aria-label={paused ? tr('common.play') : tr('player.pause')} tabIndex={-1}><Icon name={paused ? 'play' : 'pause'} size={40} /></button>
+          <button className="vp-center-skip" onClick={() => { seekTo(currentMs() + 10000); poke(); }} aria-label={tr('player.forward10')} tabIndex={-1}><Icon name="forward10" size={30} /></button>
         </div>
       )}
       {casting && (
@@ -1504,10 +1508,10 @@ export default function VideoPlayer() {
           {backdrop && <div className="cast-overlay-bg"><Img src={backdrop} width={1280} /></div>}
           <div className="cast-overlay-body" role="status">
             <Icon name="cast" size={40} />
-            <small>Casting to</small>
-            <strong>{cast.deviceName ?? 'your Cast device'}</strong>
-            <span className="muted">{remote.playerState === 'BUFFERING' ? 'Buffering…' : remote.isPaused ? 'Paused' : title}</span>
-            <button className="btn btn-glass btn-sm" onClick={cast.disconnect}><Icon name="x" size={14} /> Stop casting</button>
+            <small>{tr('player.castingTo')}</small>
+            <strong>{cast.deviceName ?? tr('web.livePlayer.yourCastDevice')}</strong>
+            <span className="muted">{remote.playerState === 'BUFFERING' ? tr('web.videoPlayer.buffering') : remote.isPaused ? tr('player.paused') : title}</span>
+            <button className="btn btn-glass btn-sm" onClick={cast.disconnect}><Icon name="x" size={14} /> {tr('player.stopCasting')}</button>
           </div>
         </div>
       )}
@@ -1521,77 +1525,77 @@ export default function VideoPlayer() {
       {tapSkip && (
         <div className={`tap-skip tap-skip-${tapSkip.side}`} aria-hidden="true">
           <Icon name={tapSkip.side === 'left' ? 'rewind10' : 'forward10'} size={34} />
-          <span>{tapSkip.n * 10} seconds</span>
+          <span>{tr('web.videoPlayer.seconds', { count: tapSkip.n * 10 })}</span>
         </div>
       )}
       {showStats && stats && (
-        <div className="player-stats" role="dialog" aria-label="Playback statistics">
+        <div className="player-stats" role="dialog" aria-label={tr('player.statsLabel')}>
           <div className="player-stats-head">
-            <strong>Stats for nerds</strong>
-            <button className="btn-icon" onClick={() => setShowStats(false)} aria-label="Close stats"><Icon name="x" size={14} /></button>
+            <strong>{tr('player.stats')}</strong>
+            <button className="btn-icon" onClick={() => setShowStats(false)} aria-label={tr('player.closeStats')}><Icon name="x" size={14} /></button>
           </div>
           <dl>
-            <dt>Playback</dt><dd>{stats.method} · {stats.engine}</dd>
-            <dt>Resolution</dt><dd>{stats.resolution}</dd>
-            <dt>Video codec</dt><dd>{stats.videoCodec}</dd>
-            {stats.range && <><dt>Dynamic range</dt><dd>{info?.videoRange && <RangeBadge format={info.videoRange.source} label={info.videoRange.label} />} {stats.range}</dd></>}
+            <dt>{tr('player.stat.playback')}</dt><dd>{stats.method} · {stats.engine}</dd>
+            <dt>{tr('player.stat.resolution')}</dt><dd>{stats.resolution}</dd>
+            <dt>{tr('player.stat.videoCodec')}</dt><dd>{stats.videoCodec}</dd>
+            {stats.range && <><dt>{tr('player.stat.range')}</dt><dd>{info?.videoRange && <RangeBadge format={info.videoRange.source} label={info.videoRange.label} />} {stats.range}</dd></>}
             {stats.why && (
-              <><dt>Why</dt><dd className="stats-why">{stats.why.map((r, i) => (
-                <span key={i}>{i > 0 && '; '}<a href={helpPath(helpForReason(r))} target="_blank" rel="noopener" title="What does this mean?">{r}</a></span>
+              <><dt>{tr('player.stat.why')}</dt><dd className="stats-why">{stats.why.map((r, i) => (
+                <span key={i}>{i > 0 && '; '}<a href={helpPath(helpForReason(r))} target="_blank" rel="noopener" title={tr('player.whatMeans')}>{r}</a></span>
               ))}</dd></>
             )}
-            <dt>Audio</dt><dd>{(() => { const a = info?.audioStreams.find((x) => x.index === (optsRef.current.audioIndex ?? currentAudio)); return a ? <AudioBadges stream={a} channels={false} /> : null; })()} {stats.audioCodec}</dd>
-            {stats.audioFx && <><dt>Audio effects</dt><dd>{stats.audioFx}</dd></>}
-            <dt>Bitrate</dt><dd>{stats.bitrate}</dd>
-            <dt>Network</dt><dd>{stats.bandwidth}</dd>
-            {stats.abr && <><dt>Quality</dt><dd>{stats.abr}</dd></>}
-            {stats.subs && <><dt>Subtitles</dt><dd>{stats.subs}</dd></>}
-            <dt>Buffer</dt><dd>{stats.buffer}</dd>
-            <dt>Dropped frames</dt><dd>{stats.dropped}</dd>
-            <dt>Speed / sync</dt><dd>{stats.extra}</dd>
+            <dt>{tr('item.audio')}</dt><dd>{(() => { const a = info?.audioStreams.find((x) => x.index === (optsRef.current.audioIndex ?? currentAudio)); return a ? <AudioBadges stream={a} channels={false} /> : null; })()} {stats.audioCodec}</dd>
+            {stats.audioFx && <><dt>{tr('player.stat.audioFx')}</dt><dd>{stats.audioFx}</dd></>}
+            <dt>{tr('item.bitrate')}</dt><dd>{stats.bitrate}</dd>
+            <dt>{tr('player.stat.network')}</dt><dd>{stats.bandwidth}</dd>
+            {stats.abr && <><dt>{tr('player.quality')}</dt><dd>{stats.abr}</dd></>}
+            {stats.subs && <><dt>{tr('settings.subtitles')}</dt><dd>{stats.subs}</dd></>}
+            <dt>{tr('player.stat.buffer')}</dt><dd>{stats.buffer}</dd>
+            <dt>{tr('player.stat.dropped')}</dt><dd>{stats.dropped}</dd>
+            <dt>{tr('player.stat.speedSync')}</dt><dd>{stats.extra}</dd>
           </dl>
-          <button className="btn btn-glass btn-sm player-stats-pair" onClick={() => { setShowStats(false); openPairDialog(); }}><Icon name="device" size={14} /> Use your phone as remote</button>
+          <button className="btn btn-glass btn-sm player-stats-pair" onClick={() => { setShowStats(false); openPairDialog(); }}><Icon name="device" size={14} /> {tr('player.phoneRemote')}</button>
         </div>
       )}
 
       {error && (
         <div className="player-error">
           <Icon name="alert" size={40} />
-          <h2>Playback error</h2>
+          <h2>{tr('player.error')}</h2>
           <p>{error}</p>
           <div className="row-gap">
             <button className="btn btn-primary" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs })}>
-              <Icon name="refresh" size={16} /> Retry
+              <Icon name="refresh" size={16} /> {tr('settings.retry')}
             </button>
-            <button className="btn" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs, maxBitrate: 8000, auto: false })}>Try lower quality</button>
-            <button className="btn btn-ghost" onClick={exit}>Exit</button>
+            <button className="btn" onClick={() => start({ ...optsRef.current, startMs: currentMs() || optsRef.current.startMs, maxBitrate: 8000, auto: false })}>{tr('player.tryLower')}</button>
+            <button className="btn btn-ghost" onClick={exit}>{tr('player.exit')}</button>
           </div>
         </div>
       )}
 
       {/* Top bar */}
       <div className="player-top">
-        <button className="btn-icon btn-icon-lg" onClick={exit} aria-label="Back"><Icon name="arrowLeft" size={26} /></button>
+        <button className="btn-icon btn-icon-lg" onClick={exit} aria-label={tr('player.back')}><Icon name="arrowLeft" size={26} /></button>
         <div className="player-titles">
           <div className="player-title">{title}</div>
           {subtitle && <div className="player-subtitle">{subtitle}</div>}
         </div>
-        {info && <span className={`badge player-method method-${info.method}`} title="Playback method">{info.method === 'direct' ? 'Direct play' : info.method === 'remux' ? 'Direct stream' : info.method === 'transcode' ? 'Transcoding' : 'Live'}</span>}
-        {sync.room && <span className="badge badge-accent"><Icon name="together" size={12} /> {sync.room.members.length} watching</span>}
-        {sync.waiting && <span className="badge" role="status">Waiting for {sync.room?.members.filter((m) => m.buffering).map((m) => m.displayName).join(', ') || 'someone'}…</span>}
-        {marathonId && <span className="badge badge-accent"><Icon name="shuffle" size={12} /> Marathon</span>}
+        {info && <span className={`badge player-method method-${info.method}`} title={tr('player.method')}>{tr(`player.method.${info.method === 'direct' || info.method === 'remux' || info.method === 'transcode' ? info.method : 'live'}` as MessageKey)}</span>}
+        {sync.room && <span className="badge badge-accent"><Icon name="together" size={12} /> {tr('web.videoPlayer.lengthWatching', { length: sync.room.members.length })}</span>}
+        {sync.waiting && <span className="badge" role="status">{tr('web.pair.waitingFor')} {sync.room?.members.filter((m) => m.buffering).map((m) => m.displayName).join(', ') || 'someone'}…</span>}
+        {marathonId && <span className="badge badge-accent"><Icon name="shuffle" size={12} /> {tr('roulette.marathon')}</span>}
         {marathon.sleepButton}
         <PlayerClock positionMs={positionMs} durationMs={durationMs} rate={rate} />
         {item?.type === 'episode' && item.parentId && (
-          <button className={`btn-icon ${episodesOpen ? 'active' : ''}`} onClick={() => setEpisodesOpen((o) => !o)} aria-label="Episodes" aria-pressed={episodesOpen} title="Episodes (E)"><Icon name="list" size={22} /></button>
+          <button className={`btn-icon ${episodesOpen ? 'active' : ''}`} onClick={() => setEpisodesOpen((o) => !o)} aria-label={tr('item.episodes')} aria-pressed={episodesOpen} title={`${tr('item.episodes')} (E)`}><Icon name="list" size={22} /></button>
         )}
-        <button className={`btn-icon vp-info-btn ${showStats ? 'active' : ''}`} onClick={() => setShowStats((x) => !x)} aria-label="Playback info" aria-pressed={showStats} title="Playback info (I)"><Icon name="info" size={22} /></button>
+        <button className={`btn-icon vp-info-btn ${showStats ? 'active' : ''}`} onClick={() => setShowStats((x) => !x)} aria-label={tr('player.info')} aria-pressed={showStats} title={`${tr('player.info')} (I)`}><Icon name="info" size={22} /></button>
       </div>
       {marathon.overlay}
 
       {introThen && (
         <button className="skip-btn" onClick={skipIntros}>
-          {item?.extraType === 'trailer' ? `Trailer · ${item.parentTitle ?? ''} — ` : ''}Skip to movie <Icon name="skipFwd" size={16} />
+          {item?.extraType === 'trailer' ? `${tr('web.videoPlayer.trailer', { value: item.parentTitle ?? '' })} ` : ''}{tr('player.skipToMovie')} <Icon name="skipFwd" size={16} />
         </button>
       )}
 
@@ -1607,12 +1611,12 @@ export default function VideoPlayer() {
       )}
       {activeSkip && !shouldAutoSkip(prefs, activeSkip.type) && (
         <button className="skip-btn" onClick={() => seekTo(activeSkip.endMs)}>
-          Skip {activeSkip.type === 'commercial' ? 'ad break' : activeSkip.type} <Icon name="skipFwd" size={16} />
+          {skipLabel(activeSkip.type)} <Icon name="skipFwd" size={16} />
         </button>
       )}
       {inCredits && !showUpNext && (
         <button className="skip-btn" onClick={() => (info?.nextItemId ? goNext() : seekTo(inCredits.endMs))}>
-          {info?.nextItemId ? 'Next episode' : 'Skip credits'} <Icon name="skipFwd" size={16} />
+          {info?.nextItemId ? tr('player.nextEpisode') : tr('player.skip.credits')} <Icon name="skipFwd" size={16} />
         </button>
       )}
 
@@ -1629,12 +1633,12 @@ export default function VideoPlayer() {
             )}
           </div>
           <div className="upnext-body">
-            <small>Up next{countdown != null ? ` in ${countdown}s` : ''}</small>
+            <small>{countdown != null ? tr('player.upNextIn', { s: countdown }) : tr('item.upNext')}</small>
             <strong>{nextItem.title}</strong>
             {nextItem.type === 'episode' && <span className="muted">S{nextItem.parentIndex} · E{nextItem.index}</span>}
             <div className="row-gap">
-              <button className="btn btn-primary btn-sm" onClick={goNext}><Icon name="play" size={14} /> Play now</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => { setUpNextDismissed(true); setCountdown(null); }}>Cancel</button>
+              <button className="btn btn-primary btn-sm" onClick={goNext}><Icon name="play" size={14} /> {tr('player.playNow')}</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => { setUpNextDismissed(true); setCountdown(null); }}>{tr('player.cancel')}</button>
             </div>
           </div>
         </div>
@@ -1642,8 +1646,8 @@ export default function VideoPlayer() {
 
       {ended && !showUpNext && (!marathonId || marathon.cancelled) && (
         <div className="player-center ended">
-          <button className="btn btn-primary btn-lg" autoFocus onClick={() => seekTo(0)}><Icon name="refresh" size={18} /> Watch again</button>
-          <button className="btn btn-glass btn-lg" onClick={exit}>Back</button>
+          <button className="btn btn-primary btn-lg" autoFocus onClick={() => seekTo(0)}><Icon name="refresh" size={18} /> {tr('player.watchAgain')}</button>
+          <button className="btn btn-glass btn-lg" onClick={exit}>{tr('player.back')}</button>
         </div>
       )}
 
@@ -1656,77 +1660,77 @@ export default function VideoPlayer() {
         </div>
         <div className="player-controls">
           <div className="pc-left">
-            <button className="btn-icon btn-icon-lg" onClick={togglePlay} aria-label={paused ? 'Play' : 'Pause'}><Icon name={paused ? 'play' : 'pause'} size={30} /></button>
-            <button className="btn-icon" onClick={() => seekTo(currentMs() - 10000)} aria-label="Back 10 seconds"><Icon name="rewind10" size={26} /></button>
-            <button className="btn-icon" onClick={() => seekTo(currentMs() + 10000)} aria-label="Forward 10 seconds"><Icon name="forward10" size={26} /></button>
-            {info?.nextItemId && <button className="btn-icon" onClick={goNext} aria-label="Next"><Icon name="next" size={24} /></button>}
+            <button className="btn-icon btn-icon-lg" onClick={togglePlay} aria-label={paused ? tr('common.play') : tr('player.pause')}><Icon name={paused ? 'play' : 'pause'} size={30} /></button>
+            <button className="btn-icon" onClick={() => seekTo(currentMs() - 10000)} aria-label={tr('player.back10')}><Icon name="rewind10" size={26} /></button>
+            <button className="btn-icon" onClick={() => seekTo(currentMs() + 10000)} aria-label={tr('player.forward10')}><Icon name="forward10" size={26} /></button>
+            {info?.nextItemId && <button className="btn-icon" onClick={goNext} aria-label={tr('player.next')}><Icon name="next" size={24} /></button>}
             <VolumeControl volume={volume} muted={muted} onVolume={setVolume} onMute={setMuted} />
           </div>
           <div className="pc-right">
-            <button className={`btn-icon vp-av-btn ${subtitleIndex != null ? 'active' : ''}`} onClick={() => setMenu(avOpen ? null : 'subs')} aria-label="Audio and subtitles" aria-expanded={avOpen} aria-haspopup="dialog" title="Audio & subtitles (C / A)"><Icon name="subtitles" size={24} /></button>
+            <button className={`btn-icon vp-av-btn ${subtitleIndex != null ? 'active' : ''}`} onClick={() => setMenu(avOpen ? null : 'subs')} aria-label={tr('player.audioSubs')} aria-expanded={avOpen} aria-haspopup="dialog" title={`${tr('player.audioSubs')} (C / A)`}><Icon name="subtitles" size={24} /></button>
             {(item?.chapters?.length ?? 0) > 0 && (
               <div className="pc-menu">
-                <button className={`btn-icon ${menu === 'chapters' ? 'active' : ''}`} onClick={() => setMenu(menu === 'chapters' ? null : 'chapters')} aria-label="Chapters"><Icon name="chapters" size={22} /></button>
+                <button className={`btn-icon ${menu === 'chapters' ? 'active' : ''}`} onClick={() => setMenu(menu === 'chapters' ? null : 'chapters')} aria-label={tr('item.chapters')}><Icon name="chapters" size={22} /></button>
                 <Popover open={menu === 'chapters'} onClose={() => setMenu(null)} className="chapters-popover">
-                  <div className="option-title">Chapters</div>
+                  <div className="option-title">{tr('item.chapters')}</div>
                   <ChapterList chapters={item!.chapters!} positionMs={positionMs} onSeek={(ms) => { setMenu(null); seekTo(ms); }} />
                 </Popover>
               </div>
             )}
             <div className="pc-menu">
-              <button className="btn-icon" onClick={() => setMenu(menu === 'quality' ? null : 'quality')} aria-label="Quality"><Icon name="gauge" size={22} /></button>
+              <button className="btn-icon" onClick={() => setMenu(menu === 'quality' ? null : 'quality')} aria-label={tr('player.quality')}><Icon name="gauge" size={22} /></button>
               <Popover open={menu === 'quality'} onClose={() => setMenu(null)}>
                 <OptionList<number | null | 'auto'>
-                  title={`Quality · ${qualityLabel}`}
+                  title={tr('web.videoPlayer.qualityQualitylabel', { qualityLabel })}
                   value={autoQuality ? 'auto' : maxBitrate}
                   onSelect={selectQuality}
                   options={[
-                    { label: 'Auto', value: 'auto' as const, sub: adaptive.state.estimate ? `Adapts to your connection · ${formatBps(adaptive.state.estimate)}` : 'Adapts to your connection' },
+                    { label: tr('player.auto'), value: 'auto' as const, sub: adaptive.state.estimate ? `${tr('player.adapts')} · ${formatBps(adaptive.state.estimate)}` : tr('player.adapts') },
                     ...QUALITY_OPTIONS.map((q) => ({ label: q.label, value: q.kbps })),
                   ]}
                 />
               </Popover>
             </div>
             <div className="pc-menu">
-              <button className={`btn-icon ${pictureMode !== 'fit' ? 'active' : ''}`} onClick={() => setMenu(menu === 'picture' ? null : 'picture')} aria-label="Picture size"><Icon name="fullscreen" size={22} /></button>
+              <button className={`btn-icon ${pictureMode !== 'fit' ? 'active' : ''}`} onClick={() => setMenu(menu === 'picture' ? null : 'picture')} aria-label={tr('player.pictureSize')}><Icon name="fullscreen" size={22} /></button>
               <Popover open={menu === 'picture'} onClose={() => setMenu(null)}>
-                <OptionList<PictureMode> title="Picture" value={pictureMode} onSelect={(m) => { setPictureMode(m); setMenu(null); flash(PICTURE_LABELS[m]); }}
-                  options={PICTURE_MODES.map((m) => ({ label: PICTURE_LABELS[m], value: m, sub: m === 'auto' && pictureMode === 'auto' && autoZoom > 1 ? `Zoomed ${Math.round((autoZoom - 1) * 100)} %` : undefined }))} />
+                <OptionList<PictureMode> title={tr('player.picture')} value={pictureMode} onSelect={(m) => { setPictureMode(m); setMenu(null); flash(pictureLabel(m)); }}
+                  options={PICTURE_MODES.map((m) => ({ label: pictureLabel(m), value: m, sub: m === 'auto' && pictureMode === 'auto' && autoZoom > 1 ? tr('player.zoomed', { pct: Math.round((autoZoom - 1) * 100) }) : undefined }))} />
               </Popover>
             </div>
             <div className="pc-menu">
-              <button className="btn-icon pc-speed" onClick={() => setMenu(menu === 'speed' ? null : 'speed')} aria-label="Playback speed" disabled={!!sync.room} title={sync.room ? 'Watch together plays at normal speed' : undefined}>{rate === 1 ? <Icon name="speed" size={22} /> : <span>{rate}×</span>}</button>
+              <button className="btn-icon pc-speed" onClick={() => setMenu(menu === 'speed' ? null : 'speed')} aria-label={tr('player.speedLabel')} disabled={!!sync.room} title={sync.room ? tr('player.togetherSpeed') : undefined}>{rate === 1 ? <Icon name="speed" size={22} /> : <span>{rate}×</span>}</button>
               <Popover open={menu === 'speed'} onClose={() => setMenu(null)}>
-                <OptionList<number> title="Speed" value={rate} onSelect={(r) => { setRate(r); setMenu(null); }} options={SPEEDS.map((s) => ({ label: s === 1 ? 'Normal' : `${s}×`, value: s }))} />
+                <OptionList<number> title={tr('player.speed')} value={rate} onSelect={(r) => { setRate(r); setMenu(null); }} options={SPEEDS.map((s) => ({ label: s === 1 ? tr('player.normal') : `${s.toLocaleString(formatLocale())}×`, value: s }))} />
               </Popover>
             </div>
             <div className="pc-menu">
-              <button className={`btn-icon ${sync.room ? 'active' : ''}`} onClick={() => setMenu(menu === 'together' ? null : 'together')} aria-label="Watch together"><Icon name="together" size={22} /></button>
+              <button className={`btn-icon ${sync.room ? 'active' : ''}`} onClick={() => setMenu(menu === 'together' ? null : 'together')} aria-label={tr('player.together')}><Icon name="together" size={22} /></button>
               <Popover open={menu === 'together'} onClose={() => setMenu(null)} className="together-panel">
-                <div className="option-title">Watch together</div>
+                <div className="option-title">{tr('player.together')}</div>
                 {sync.room ? (
                   <div className="together-room">
-                    <p className="muted">Share this code with friends on any Vibe device:</p>
+                    <p className="muted">{tr('player.shareCode')}</p>
                     <div className="room-code">
                       {sync.room.code}
-                      <button className="btn-icon" onClick={() => { void navigator.clipboard?.writeText(sync.room!.code); toast.success('Code copied'); }} aria-label="Copy code"><Icon name="copy" size={16} /></button>
+                      <button className="btn-icon" onClick={() => { void navigator.clipboard?.writeText(sync.room!.code); toast.success(tr('player.codeCopied')); }} aria-label={tr('player.copyCode')}><Icon name="copy" size={16} /></button>
                     </div>
                     <ul className="room-members">
                       {sync.room.members.map((m) => (
-                        <li key={m.userId}><Icon name="user" size={14} /> {m.displayName} {m.userId === sync.room!.ownerId && <span className="badge badge-muted">Host</span>}</li>
+                        <li key={m.userId}><Icon name="user" size={14} /> {m.displayName} {m.userId === sync.room!.ownerId && <span className="badge badge-muted">{tr('player.host')}</span>}</li>
                       ))}
                     </ul>
-                    <button className="btn btn-ghost btn-sm" onClick={sync.leave}>Leave room</button>
+                    <button className="btn btn-ghost btn-sm" onClick={sync.leave}>{tr('player.leaveRoom')}</button>
                   </div>
                 ) : (
                   <div className="together-start">
-                    <p className="muted">Play, pause and seek stay in sync for everyone in the room.</p>
+                    <p className="muted">{tr('player.togetherHint')}</p>
                     <button className="btn btn-primary btn-block" onClick={sync.create} disabled={!!sync.pending}>
-                      {sync.pending === 'create' ? <Spinner size={16} /> : <Icon name="plus" size={16} />} Start a room
+                      {sync.pending === 'create' ? <Spinner size={16} /> : <Icon name="plus" size={16} />} {tr('player.startRoom')}
                     </button>
                     <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (joinCode.trim()) sync.join(joinCode); }}>
-                      <input className="input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="Room code" aria-label="Room code" />
-                      <button className="btn" disabled={!joinCode.trim() || !!sync.pending}>{sync.pending === 'join' ? <Spinner size={16} /> : 'Join'}</button>
+                      <input className="input" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder={tr('player.roomCode')} aria-label={tr('player.roomCode')} />
+                      <button className="btn" disabled={!joinCode.trim() || !!sync.pending}>{sync.pending === 'join' ? <Spinner size={16} /> : tr('player.join')}</button>
                     </form>
                     {sync.error && <p className="form-error">{sync.error}</p>}
                   </div>
@@ -1735,25 +1739,25 @@ export default function VideoPlayer() {
             </div>
             <CastMenu cast={cast} airplay={airplay} media="video" onPlayTo={playToRenderer} />
             {!casting && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled && (
-              <button className="btn-icon" onClick={togglePip} aria-label="Picture in picture"><Icon name="pip" size={22} /></button>
+              <button className="btn-icon" onClick={togglePip} aria-label={tr('player.pip')}><Icon name="pip" size={22} /></button>
             )}
-            <button className="btn-icon" onClick={toggleFullscreen} aria-label="Fullscreen"><Icon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={22} /></button>
+            <button className="btn-icon" onClick={toggleFullscreen} aria-label={tr('player.fullscreen')}><Icon name={fullscreen ? 'fullscreenExit' : 'fullscreen'} size={22} /></button>
           </div>
         </div>
       </div>
       {/* Audio & subtitles: one panel on the right, with a live preview of the caption style. */}
       <Popover open={avOpen} onClose={() => setMenu(null)} className="vp-panel">
-        <div ref={avRef} className="vp-panel-inner" role="dialog" aria-label={menu === 'subStyle' ? 'Subtitle style' : menu === 'sync' ? 'Sync and delay' : 'Audio and subtitles'} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setMenu(null); }}>
+        <div ref={avRef} className="vp-panel-inner" role="dialog" aria-label={menu === 'subStyle' ? tr('player.subStyle') : menu === 'sync' ? tr('player.syncDelay') : tr('player.audioSubs')} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setMenu(null); }}>
           <div className="vp-panel-head">
             {menu === 'subStyle' || menu === 'sync' ? (
-              <button className="btn-icon" onClick={() => setMenu('subs')} aria-label="Back to audio and subtitles"><Icon name="chevronLeft" size={18} /></button>
+              <button className="btn-icon" onClick={() => setMenu('subs')} aria-label={tr('player.backToAudioSubs')}><Icon name="chevronLeft" size={18} /></button>
             ) : null}
-            <strong>{menu === 'subStyle' ? 'Subtitle style' : menu === 'sync' ? 'Sync & delay' : 'Audio & subtitles'}</strong>
-            <button className="btn-icon vp-panel-close" onClick={() => setMenu(null)} aria-label="Close"><Icon name="x" size={18} /></button>
+            <strong>{menu === 'subStyle' ? tr('player.subStyle') : menu === 'sync' ? tr('player.syncDelay') : tr('player.audioSubs')}</strong>
+            <button className="btn-icon vp-panel-close" onClick={() => setMenu(null)} aria-label={tr('player.close')}><Icon name="x" size={18} /></button>
           </div>
           <div className={`vp-caption-preview ${subStyle.position === 'raised' ? 'raised' : ''}`} aria-hidden="true">
-            <span className="vp-caption-label">{subtitleIndex == null && menu !== 'subStyle' ? 'Subtitles off · preview' : 'Preview'}</span>
-            <span className="vp-caption-text" style={subtitlePreviewStyle(subStyle, 18)}>{'Where do you think you\'re going?'}</span>
+            <span className="vp-caption-label">{subtitleIndex == null && menu !== 'subStyle' ? tr('player.subsOffPreview') : tr('player.preview')}</span>
+            <span className="vp-caption-text" style={subtitlePreviewStyle(subStyle, 18)}>{tr('web.videoPlayer.whereDoYouThink')}</span>
           </div>
           {menu === 'subStyle' ? (
             <div className="vp-panel-body substyle-body">
@@ -1779,11 +1783,11 @@ export default function VideoPlayer() {
           ) : menu === 'sync' ? (
             <div className="vp-panel-body sync-body">
                 <div className="sync-row">
-                  <span className="sync-label">Subtitles<small>G / H</small></span>
-                  <button className="btn-icon" onClick={() => nudgeSubtitles(-SUB_DELAY_STEP)} aria-label="Subtitles earlier"><Icon name="minus" size={16} /></button>
+                  <span className="sync-label">{tr('settings.subtitles')}<small>G / H</small></span>
+                  <button className="btn-icon" onClick={() => nudgeSubtitles(-SUB_DELAY_STEP)} aria-label={tr('player.subsEarlier')}><Icon name="minus" size={16} /></button>
                   <output className="sync-value" aria-live="polite">{formatDelay(subDelayMs)}</output>
-                  <button className="btn-icon" onClick={() => nudgeSubtitles(SUB_DELAY_STEP)} aria-label="Subtitles later"><Icon name="plus" size={16} /></button>
-                  <button className="btn btn-ghost btn-sm" onClick={() => nudgeSubtitles(null)} disabled={!subDelayMs}>Reset</button>
+                  <button className="btn-icon" onClick={() => nudgeSubtitles(SUB_DELAY_STEP)} aria-label={tr('player.subsLater')}><Icon name="plus" size={16} /></button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => nudgeSubtitles(null)} disabled={!subDelayMs}>{tr('common.reset')}</button>
                 </div>
                 <input
                   className="sync-slider"
@@ -1793,18 +1797,18 @@ export default function VideoPlayer() {
                   step={SUB_DELAY_STEP}
                   value={subDelayMs}
                   onChange={(e) => nudgeSubtitles(Number(e.target.value) - subDelayMs)}
-                  aria-label="Subtitle delay"
+                  aria-label={tr('player.subDelay')}
                 />
                 {!casting && (
                   <>
                     <div className="sync-row">
-                      <span className="sync-label">Audio<small>delay only</small></span>
-                      <button className="btn-icon" onClick={() => nudgeAudio(-AUDIO_DELAY_STEP)} aria-label="Audio earlier" disabled={!audioDelayMs}><Icon name="minus" size={16} /></button>
+                      <span className="sync-label">{tr('item.audio')}<small>{tr('player.delayOnly')}</small></span>
+                      <button className="btn-icon" onClick={() => nudgeAudio(-AUDIO_DELAY_STEP)} aria-label={tr('player.audioEarlier')} disabled={!audioDelayMs}><Icon name="minus" size={16} /></button>
                       <output className="sync-value" aria-live="polite">{formatDelay(audioDelayMs)}</output>
-                      <button className="btn-icon" onClick={() => nudgeAudio(AUDIO_DELAY_STEP)} aria-label="Audio later"><Icon name="plus" size={16} /></button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => nudgeAudio(null)} disabled={!audioDelayMs}>Reset</button>
+                      <button className="btn-icon" onClick={() => nudgeAudio(AUDIO_DELAY_STEP)} aria-label={tr('player.audioLater')}><Icon name="plus" size={16} /></button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => nudgeAudio(null)} disabled={!audioDelayMs}>{tr('common.reset')}</button>
                     </div>
-                    <p className="sync-hint">Positive values make subtitles or sound come later. Audio can only be delayed (for sound that runs ahead of the picture).</p>
+                    <p className="sync-hint">{tr('player.syncHint')}</p>
                   </>
                 )}
                 {activeSubTrack && item && info?.mediaId && (() => {
@@ -1813,12 +1817,12 @@ export default function VideoPlayer() {
                   const ref = refs.some((r) => r.index === autoRef) ? autoRef! : refs[0].index;
                   return (
                     <div className="sync-row sync-auto">
-                      <span className="sync-label">AutoSync<small>{syncMaps[activeSubTrack.index] ? 'applied' : 'match an embedded track'}</small></span>
-                      <select className="select select-sm" value={ref} onChange={(e) => setAutoRef(Number(e.target.value))} aria-label="Reference track">
+                      <span className="sync-label">AutoSync<small>{syncMaps[activeSubTrack.index] ? tr('player.autoSyncApplied') : tr('player.autoSyncMatch')}</small></span>
+                      <select className="select select-sm" value={ref} onChange={(e) => setAutoRef(Number(e.target.value))} aria-label={tr('player.referenceTrack')}>
                         {refs.map((r) => <option key={r.index} value={r.index}>{r.title || languageName(r.language)}</option>)}
                       </select>
-                      <button className="btn btn-glass btn-sm" disabled={autoBusy} onClick={() => void runAutoSync(ref)}>{autoBusy ? 'Syncing…' : 'Sync'}</button>
-                      {syncMaps[activeSubTrack.index] && <button className="btn btn-ghost btn-sm" onClick={() => setSyncMaps((m) => ({ ...m, [activeSubTrack.index]: null }))}>Undo</button>}
+                      <button className="btn btn-glass btn-sm" disabled={autoBusy} onClick={() => void runAutoSync(ref)}>{autoBusy ? tr('player.syncing') : tr('player.sync')}</button>
+                      {syncMaps[activeSubTrack.index] && <button className="btn btn-ghost btn-sm" onClick={() => setSyncMaps((m) => ({ ...m, [activeSubTrack.index]: null }))}>{tr('player.undo')}</button>}
                     </div>
                   );
                 })()}
@@ -1831,7 +1835,7 @@ export default function VideoPlayer() {
               {audioStreams.length > 0 && (
                 <div className="vp-col">
                   <OptionList<number | undefined>
-                    title="Audio"
+                    title={tr('item.audio')}
                     value={currentAudio}
                     onSelect={(v) => v !== undefined && v !== currentAudio && selectAudio(v)}
                     options={audioStreams.map((a) => ({
@@ -1842,49 +1846,49 @@ export default function VideoPlayer() {
                   />
                   {info?.audio && info.audio.delivery !== 'direct' && <p className="audio-delivery">{audioDecisionText(info.audio)}</p>}
                   {!casting && (
-                    <div className="audio-panel" role="group" aria-label="Listening">
+                    <div className="audio-panel" role="group" aria-label={tr('player.listening')}>
                       {([
-                        ['nightMode', 'Night mode', 'Softer explosions, clearer quiet scenes'],
-                        ['dialogueBoost', 'Dialogue boost', 'Lifts voices above music and effects'],
-                        ['normalize', 'Normalise volume', 'Even loudness (re-encodes the audio on the server)'],
+                        ['nightMode', tr('player.nightMode'), tr('player.nightModeHint')],
+                        ['dialogueBoost', tr('player.dialogueBoost'), tr('player.dialogueBoostHint')],
+                        ['normalize', tr('player.normalize'), tr('player.normalizeHint')],
                       ] as const).map(([key, label, hint]) => (
                         <button key={key} type="button" role="switch" aria-checked={!!comforts[key]} className="audio-toggle" onClick={() => void setComfort(key, !comforts[key])}>
                           <span>{label}<small>{hint}</small></span>
                           <i className="audio-switch" aria-hidden="true" />
                         </button>
                       ))}
-                      {!webFx && <p className="audio-note">This device plays sound through its own hardware pipeline, so these are applied by the server (the audio is re-encoded; the picture is not).</p>}
-                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">Lip-sync for this device: {formatDelay(comforts.delayMs ?? 0)} (Settings → Audio).</p>}
+                      {!webFx && <p className="audio-note">{tr('player.serverFxNote')}</p>}
+                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">{tr('web.videoPlayer.lipSyncForThis')} {formatDelay(comforts.delayMs ?? 0)} {tr('web.videoPlayer.settingsAudio')}</p>}
                     </div>
                   )}
                 </div>
               )}
               <div className="vp-col">
                 <OptionList<string>
-                  title="Subtitles"
+                  title={tr('settings.subtitles')}
                   value={subtitleIndex == null ? 'off' : `${burned ? 'b' : 't'}${subtitleIndex}`}
                   onSelect={(v) => (v === 'off' ? selectSubtitle(null) : selectSubtitle(Number(v.slice(1)), v[0] === 'b'))}
                   options={[
-                    { label: 'Off', value: 'off' },
-                    ...visibleSubtitles(textSubs, prefs).concat(activeSubTrack && !visibleSubtitles(textSubs, prefs).includes(activeSubTrack) ? [activeSubTrack] : []).map((s) => ({ label: s.title || languageName(s.language), value: `t${s.index}`, sub: [s.forced && 'Forced', s.default && 'Default', s.format && s.format !== 'srt' && s.format !== 'vtt' && s.format.toUpperCase()].filter(Boolean).join(' · ') || undefined })),
-                    ...burnOnly.map((s) => ({ label: s.title || languageName(s.language), value: `b${s.index}`, sub: `${(s.codec ?? 'bitmap').toUpperCase()} · burn-in (transcodes)` })),
+                    { label: tr('player.off'), value: 'off' },
+                    ...visibleSubtitles(textSubs, prefs).concat(activeSubTrack && !visibleSubtitles(textSubs, prefs).includes(activeSubTrack) ? [activeSubTrack] : []).map((s) => ({ label: s.title || languageName(s.language), value: `t${s.index}`, sub: [s.forced && tr('item.forced'), s.default && tr('item.default'), s.format && s.format !== 'srt' && s.format !== 'vtt' && s.format.toUpperCase()].filter(Boolean).join(' · ') || undefined })),
+                    ...burnOnly.map((s) => ({ label: s.title || languageName(s.language), value: `b${s.index}`, sub: tr('web.videoPlayer.burnInTranscodes', { value: (s.codec ?? 'bitmap').toUpperCase() }) })),
                   ]}
                 />
                 <button className="option option-action" onClick={() => setMenu('subStyle')}>
                   <span className="option-check"><Icon name="type" size={16} /></span>
-                  <span className="option-label">Subtitle style…</span>
+                  <span className="option-label">{tr('player.subStyleMenu')}</span>
                 </button>
                 <button className="option option-action option-action-plain" onClick={() => setMenu('sync')}>
                   <span className="option-check"><Icon name="clock" size={16} /></span>
                   <span className="option-label">
-                    Sync &amp; delay…
-                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>Subtitles {formatDelay(subDelayMs)} · Audio {formatDelay(audioDelayMs)}</small>}
+                    {tr('web.videoPlayer.syncDelay')}
+                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>{tr('settings.subtitles')} {formatDelay(subDelayMs)} {tr('web.videoPlayer.audio')} {formatDelay(audioDelayMs)}</small>}
                   </span>
                 </button>
                 {canSearchSubtitles(item) && (
                   <button className="option option-action option-action-plain" onClick={openSubSearch}>
                     <span className="option-check"><Icon name="search" size={16} /></span>
-                    <span className="option-label">Search online…</span>
+                    <span className="option-label">{tr('player.searchOnline')}</span>
                   </button>
                 )}
               </div>
