@@ -8,11 +8,12 @@ import { Badge, EmptyState, ErrorState, Field, Modal, Skeleton, Spinner, useConf
 import { Icon } from '../components/Icon';
 import { formatBytes, formatDateTime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 const REASONS: Record<string, { label: string; tone: 'primary' | 'muted' | 'warning' }> = {
-  manual: { label: 'Manual', tone: 'primary' },
-  scheduled: { label: 'Scheduled', tone: 'muted' },
-  'pre-restore': { label: 'Before restore', tone: 'warning' },
+  manual: { get label() { return tr('admin.guideAdmin.manual'); }, tone: 'primary' },
+  scheduled: { get label() { return tr('admin.backups.scheduled'); }, tone: 'muted' },
+  'pre-restore': { get label() { return tr('admin.backups.beforeRestore'); }, tone: 'warning' },
 };
 
 /** "Restart now" → POST /admin/restart, then wait for the server to go away and come back, and reload. */
@@ -70,13 +71,13 @@ export function RestartPanel({ message }: { message: string }) {
     <div className="restart-banner" role="status" aria-live="polite">
       <Icon name={phase === 'stuck' ? 'alert' : 'refresh'} size={20} className={phase === 'restarting' ? 'spin' : ''} />
       <div className="restart-text">
-        {phase === 'idle' && <><strong>Restart required.</strong> <span>{message}</span></>}
-        {phase === 'restarting' && <><strong>Restarting…</strong> <span>This page reloads once Vibe is back.</span></>}
-        {phase === 'stuck' && <><strong>The server hasn’t come back yet.</strong> <span>Vibe restarts itself only under Docker (with a restart policy) or systemd — start it manually if needed.</span></>}
+        {phase === 'idle' && <><strong>{tr('admin.backups.restartRequired')}</strong> <span>{message}</span></>}
+        {phase === 'restarting' && <><strong>{tr('admin.backups.restarting')}</strong> <span>{tr('admin.backups.thisPageReloadsOnce')}</span></>}
+        {phase === 'stuck' && <><strong>{tr('admin.backups.theServerHasntCome')}</strong> <span>{tr('admin.backups.vibeRestartsItselfOnly')}</span></>}
       </div>
-      {phase === 'idle' && <button className="btn btn-primary" onClick={restart}><Icon name="refresh" size={16} /> Restart now</button>}
+      {phase === 'idle' && <button className="btn btn-primary" onClick={restart}><Icon name="refresh" size={16} /> {tr('admin.backups.restartNow')}</button>}
       {phase === 'restarting' && <Spinner size={20} />}
-      {phase === 'stuck' && <button className="btn" onClick={() => location.reload()}>Reload page</button>}
+      {phase === 'stuck' && <button className="btn" onClick={() => location.reload()}>{tr('admin.backups.reloadPage')}</button>}
     </div>
   );
 }
@@ -87,24 +88,24 @@ function RestoreConfirm({ open, what, onCancel, onConfirm }: { open: boolean; wh
   useEffect(() => {
     if (open) setText('');
   }, [open]);
-  const ok = text.trim().toLowerCase() === 'restore';
+  const ok = text.trim().toLowerCase() === tr('admin.backups.restoreWord').toLowerCase();
   return (
     <Modal
       open={open}
       onClose={onCancel}
-      title="Restore this backup?"
+      title={tr('admin.backups.restoreThisBackup')}
       size="sm"
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button className="btn btn-danger" disabled={!ok} onClick={onConfirm}>Restore</button>
+          <button className="btn btn-ghost" onClick={onCancel}>{tr('player.cancel')}</button>
+          <button className="btn btn-danger" disabled={!ok} onClick={onConfirm}>{tr('admin.backups.restore')}</button>
         </>
       }
     >
       <form className="form-grid" onSubmit={(e) => { e.preventDefault(); if (ok) onConfirm(); }}>
-        <p>Restoring <strong>{what}</strong> replaces <strong>all</strong> current users, settings, watch history, playlists and library data with the backup’s copy when the server next starts.</p>
-        <p className="muted">A “before restore” backup of the current state is taken first, so you can go back.</p>
-        <Field label={<>Type <code>restore</code> to confirm</>}>
+        <p>{tr('admin.backups.restoring')} <strong>{what}</strong> {tr('admin.backups.replaces')} <strong>{tr('admin.backups.all')}</strong> {tr('admin.backups.currentUsersSettingsWatch')}</p>
+        <p className="muted">{tr('admin.backups.aBeforeRestoreBackup')}</p>
+        <Field label={<>{tr('web.requests.type')} <code>{tr('admin.backups.restoreWord')}</code> {tr('admin.backups.toConfirm')}</>}>
           <input className="input" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />
         </Field>
       </form>
@@ -127,7 +128,7 @@ function ScheduleCard() {
     setBusy(true);
     try {
       settings.setData(await api.admin.saveSettingsPatch({ backups: b }));
-      toast.success('Backup schedule saved');
+      toast.success(tr('admin.backups.backupScheduleSaved'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -136,18 +137,18 @@ function ScheduleCard() {
   };
   return (
     <div className="settings-card">
-      <h2>Automatic backups</h2>
-      <p className="muted">Backups include the database, settings, branding, avatars and plugins — not your media files, caches or transcodes.</p>
+      <h2>{tr('admin.backups.automaticBackups')}</h2>
+      <p className="muted">{tr('admin.backups.backupsIncludeTheDatabase')}</p>
       <div className="form-row">
-        <Field label="Back up every (days)" hint="0 turns automatic backups off.">
+        <Field label={tr('admin.backups.backUpEveryDays')} hint={tr('admin.backups.0TurnsAutomaticBackups')}>
           <input className="input" type="number" min={0} max={365} value={b.intervalDays} onChange={(e) => setB({ ...b, intervalDays: Math.max(0, Math.floor(Number(e.target.value)) || 0) })} />
         </Field>
-        <Field label="Keep the newest" hint="Older automatic backups are deleted. Manual backups are kept.">
+        <Field label={tr('admin.backups.keepTheNewest')} hint={tr('admin.backups.olderAutomaticBackupsAre')}>
           <input className="input" type="number" min={1} max={100} value={b.keep} onChange={(e) => setB({ ...b, keep: Math.max(1, Math.floor(Number(e.target.value)) || 1) })} />
         </Field>
       </div>
       <div className="form-actions">
-        <button className="btn btn-primary" onClick={save} disabled={!dirty || busy}>{busy ? <Spinner size={16} /> : 'Save schedule'}</button>
+        <button className="btn btn-primary" onClick={save} disabled={!dirty || busy}>{busy ? <Spinner size={16} /> : tr('admin.backups.saveSchedule')}</button>
       </div>
     </div>
   );
@@ -168,7 +169,7 @@ export function BackupsAdmin() {
     try {
       const b = await api.admin.createBackup();
       backups.setData((l) => [b, ...(l ?? []).filter((x) => x.id !== b.id)]);
-      toast.success('Backup created');
+      toast.success(tr('admin.backups.backupCreated'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -176,7 +177,7 @@ export function BackupsAdmin() {
     }
   };
   const remove = async (b: BackupInfo) => {
-    if (!(await confirm({ title: 'Delete this backup?', message: `${formatDateTime(b.createdAt)} · ${formatBytes(b.sizeBytes)}. This can’t be undone.`, confirmLabel: 'Delete backup', danger: true }))) return;
+    if (!(await confirm({ get title() { return tr('admin.backups.deleteThisBackup'); }, message: tr('admin.backups.valueValue2ThisCant', { value: formatDateTime(b.createdAt), value2: formatBytes(b.sizeBytes) }), get confirmLabel() { return tr('admin.backups.deleteBackup'); }, danger: true }))) return;
     try {
       await api.admin.removeBackup(b.id);
       backups.setData((l) => (l ?? []).filter((x) => x.id !== b.id));
@@ -192,7 +193,7 @@ export function BackupsAdmin() {
     try {
       const r = t.kind === 'backup' ? await api.admin.restoreBackup(t.backup.id) : await api.admin.restoreUpload(t.file);
       if (r.restartRequired) setRestartNeeded(true);
-      toast.success('Restore staged — restart Vibe to apply it');
+      toast.success(tr('admin.backups.restoreStagedRestartVibe'));
       backups.reload();
     } catch (e) {
       toast.error(e);
@@ -204,12 +205,12 @@ export function BackupsAdmin() {
   return (
     <div>
       <AdminHeader help="admin-backups"
-        title="Backups"
-        subtitle="Snapshots of your server’s database and settings."
+        title={tr('admin.backups.backups')}
+        subtitle={tr('admin.backups.snapshotsOfYourServers')}
         actions={
           <>
-            <button className="btn" onClick={() => fileInput.current?.click()} disabled={restoring}><Icon name="upload" size={16} /> Restore from file</button>
-            <button className="btn btn-primary" onClick={create} disabled={creating}>{creating ? <Spinner size={16} /> : <Icon name="database" size={16} />} Back up now</button>
+            <button className="btn" onClick={() => fileInput.current?.click()} disabled={restoring}><Icon name="upload" size={16} /> {tr('admin.backups.restoreFromFile')}</button>
+            <button className="btn btn-primary" onClick={create} disabled={creating}>{creating ? <Spinner size={16} /> : <Icon name="database" size={16} />} {tr('admin.backups.backUpNow')}</button>
           </>
         }
       />
@@ -224,14 +225,14 @@ export function BackupsAdmin() {
           if (f) setRestoreTarget({ kind: 'file', file: f });
         }}
       />
-      {restartNeeded && <RestartPanel message="The restore is applied when Vibe next starts." />}
-      {restoring && <div className="restart-banner"><Spinner size={18} /> <span>Uploading and checking the backup…</span></div>}
+      {restartNeeded && <RestartPanel message={tr('admin.backups.theRestoreIsApplied')} />}
+      {restoring && <div className="restart-banner"><Spinner size={18} /> <span>{tr('admin.backups.uploadingAndCheckingThe')}</span></div>}
       {backups.loading && !backups.data ? <Skeleton h={200} /> : backups.error ? <ErrorState message={backups.error} onRetry={backups.reload} /> : !backups.data?.length ? (
-        <EmptyState icon="database" title="No backups yet" message="Create one now, or turn on automatic backups below." />
+        <EmptyState icon="database" title={tr('admin.backups.noBackupsYet')} message={tr('admin.backups.createOneNowOr')} />
       ) : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Date</th><th>Size</th><th>Type</th><th /></tr></thead>
+            <thead><tr><th>{tr('admin.backups.date')}</th><th>{tr('item.size')}</th><th>{tr('web.requests.type')}</th><th /></tr></thead>
             <tbody>
               {backups.data.map((b) => {
                 const r = REASONS[b.reason] ?? { label: b.reason, tone: 'muted' as const };
@@ -245,9 +246,9 @@ export function BackupsAdmin() {
                     <td><Badge tone={r.tone}>{r.label}</Badge></td>
                     <td className="td-actions">
                       <div className="row-gap row-end">
-                        <a className="btn btn-sm" href={withToken(api.admin.backupDownloadUrl(b.id))} download aria-label={`Download backup from ${formatDateTime(b.createdAt)}`}><Icon name="download" size={14} /> <span className="hide-sm">Download</span></a>
-                        <button className="btn btn-sm" onClick={() => setRestoreTarget({ kind: 'backup', backup: b })} disabled={restoring}><Icon name="refresh" size={14} /> <span className="hide-sm">Restore this backup</span></button>
-                        <button className="btn-icon" onClick={() => remove(b)} aria-label="Delete backup" title="Delete"><Icon name="trash" size={16} /></button>
+                        <a className="btn btn-sm" href={withToken(api.admin.backupDownloadUrl(b.id))} download aria-label={tr('admin.backups.downloadBackupFromValue', { value: formatDateTime(b.createdAt) })}><Icon name="download" size={14} /> <span className="hide-sm">{tr('item.download')}</span></a>
+                        <button className="btn btn-sm" onClick={() => setRestoreTarget({ kind: 'backup', backup: b })} disabled={restoring}><Icon name="refresh" size={14} /> <span className="hide-sm">{tr('admin.backups.restoreThisBackup2')}</span></button>
+                        <button className="btn-icon" onClick={() => remove(b)} aria-label={tr('admin.backups.deleteBackup')} title={tr('item.delete')}><Icon name="trash" size={16} /></button>
                       </div>
                     </td>
                   </tr>
@@ -260,7 +261,7 @@ export function BackupsAdmin() {
       <ScheduleCard />
       <RestoreConfirm
         open={!!restoreTarget}
-        what={restoreTarget?.kind === 'backup' ? `the backup from ${formatDateTime(restoreTarget.backup.createdAt)}` : restoreTarget?.kind === 'file' ? restoreTarget.file.name : ''}
+        what={restoreTarget?.kind === 'backup' ? tr('admin.backups.theBackupFrom', { value: formatDateTime(restoreTarget.backup.createdAt) }) : restoreTarget?.kind === 'file' ? restoreTarget.file.name : ''}
         onCancel={() => setRestoreTarget(null)}
         onConfirm={doRestore}
       />

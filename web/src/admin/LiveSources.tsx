@@ -9,6 +9,7 @@ import { AccountInfo, SourceForm, isTuner, sourceTypeInfo } from '../components/
 import { relativeTime, formatDateTime } from '../utils/format';
 import { withToken } from '../api/client';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 function Categories({ source }: { source: LiveSource }) {
   const toast = useToast();
@@ -51,15 +52,15 @@ function Categories({ source }: { source: LiveSource }) {
   };
 
   if (cats.loading && !cats.data) return <Skeleton h={160} />;
-  if (!list.length) return <p className="muted">No categories yet — refresh the source to import them.</p>;
+  if (!list.length) return <p className="muted">{tr('admin.liveSources.noCategoriesYetRefresh')}</p>;
   const shown = list.filter((c) => c.name.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="cat-admin">
       <div className="toolbar">
-        <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter categories" />
-        <button className="btn btn-sm" onClick={() => setAll(false)}>Show all</button>
-        <button className="btn btn-sm" onClick={() => setAll(true)}>Hide all</button>
-        <span className="muted">{list.filter((c) => !c.hidden).length}/{list.length} visible</span>
+        <input className="input" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={tr('admin.liveSources.filterCategories')} />
+        <button className="btn btn-sm" onClick={() => setAll(false)}>{tr('admin.liveSources.showAll')}</button>
+        <button className="btn btn-sm" onClick={() => setAll(true)}>{tr('admin.liveSources.hideAll')}</button>
+        <span className="muted">{tr('admin.liveSources.visible', { value: list.filter((c) => !c.hidden).length, total: list.length })}</span>
       </div>
       <ul className="cat-admin-list">
         {shown.map((c) => {
@@ -67,12 +68,12 @@ function Categories({ source }: { source: LiveSource }) {
           return (
             <li key={c.id} className={c.hidden ? 'dim' : ''}>
               <div className="lib-order">
-                <button className="btn-icon" onClick={() => move(i, -1)} disabled={i === 0 || !!filter} aria-label="Move up"><Icon name="chevronUp" size={14} /></button>
-                <button className="btn-icon" onClick={() => move(i, 1)} disabled={i === list.length - 1 || !!filter} aria-label="Move down"><Icon name="chevronDown" size={14} /></button>
+                <button className="btn-icon" onClick={() => move(i, -1)} disabled={i === 0 || !!filter} aria-label={tr('admin.branding.moveUp')}><Icon name="chevronUp" size={14} /></button>
+                <button className="btn-icon" onClick={() => move(i, 1)} disabled={i === list.length - 1 || !!filter} aria-label={tr('admin.branding.moveDown')}><Icon name="chevronDown" size={14} /></button>
               </div>
               <span className="cat-admin-name">{c.name}</span>
-              <span className="muted">{c.channelCount} ch</span>
-              <button className="btn-icon" onClick={() => patch(c, { hidden: !c.hidden })} aria-label={c.hidden ? 'Show' : 'Hide'} title={c.hidden ? 'Hidden — click to show' : 'Visible — click to hide'}>
+              <span className="muted">{tr('admin.liveSources.ch', { value: c.channelCount })}</span>
+              <button className="btn-icon" onClick={() => patch(c, { hidden: !c.hidden })} aria-label={c.hidden ? tr('hero.show') : tr('hero.hide')} title={c.hidden ? tr('admin.liveSources.hiddenClickToShow') : tr('admin.liveSources.visibleClickToHide')}>
                 <Icon name={c.hidden ? 'eyeOff' : 'eye'} size={16} />
               </button>
             </li>
@@ -88,7 +89,7 @@ function TunerRecordings({ source }: { source: LiveSource }) {
   const recs = useAsync(() => api.livetv.tunerRecordings(source.id), [source.id]);
   if (recs.loading && !recs.data) return <Skeleton h={160} />;
   if (recs.error) return <ErrorState message={recs.error} onRetry={recs.reload} />;
-  if (!recs.data?.length) return <p className="muted">No finished recordings on {source.name}.</p>;
+  if (!recs.data?.length) return <p className="muted">{tr('admin.liveSources.noFinishedRecordingsOn')} {source.name}.</p>;
   return (
     <ul className="cat-admin-list tuner-recordings">
       {recs.data.map((r: TunerRecording) => (
@@ -98,7 +99,7 @@ function TunerRecordings({ source }: { source: LiveSource }) {
             <div className="muted">{[r.channelName, r.start && formatDateTime(r.start), r.sizeBytes ? `${(r.sizeBytes / 1e9).toFixed(1)} GB` : null, r.status].filter(Boolean).join(' · ')}</div>
           </div>
           <a className="btn btn-sm" href={withToken(`/api/v1/livetv/sources/${encodeURIComponent(source.id)}/recordings/${encodeURIComponent(r.id)}/file`)} download>
-            <Icon name="download" size={14} /> Download
+            <Icon name="download" size={14} /> {tr('item.download')}
           </a>
         </li>
       ))}
@@ -126,7 +127,7 @@ export function LiveSourcesAdmin() {
   const refresh = async (s: LiveSource) => {
     try {
       await api.livetv.refreshSource(s.id);
-      toast.success(`Refreshing ${s.name} — channels, guide${s.importVod || s.importSeries ? ', VOD & series' : ''}`);
+      toast.success(tr('admin.liveSources.refreshingChannelsGuide', { name: s.name, value: s.importVod || s.importSeries ? tr('admin.liveSources.vodSeries') : '' }));
       window.setTimeout(() => sources.reload(), 4000);
     } catch (e) {
       toast.error(e);
@@ -142,7 +143,7 @@ export function LiveSourcesAdmin() {
     }
   };
   const remove = async (s: LiveSource) => {
-    if (!(await confirm({ title: `Remove ${s.name}?`, message: 'Its channels, guide data and imported VOD/series libraries will be removed.', confirmLabel: 'Remove source', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.guideAdmin.removeName', { name: s.name }), get message() { return tr('admin.liveSources.itsChannelsGuideData'); }, get confirmLabel() { return tr('admin.liveSources.removeSource'); }, danger: true }))) return;
     try {
       await api.livetv.removeSource(s.id);
       sources.setData((d) => (d ?? []).filter((x) => x.id !== s.id));
@@ -153,9 +154,9 @@ export function LiveSourcesAdmin() {
 
   return (
     <div>
-<AdminHeader help="admin-live-tv" title="Live TV sources" subtitle="Xtream Codes, M3U playlists, HDHomeRun, TVHeadend, SAT>IP and Enigma2 receivers." actions={<button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> Add source</button>} />
+<AdminHeader help="admin-live-tv" title={tr('admin.liveSources.liveTvSources')} subtitle={tr('admin.liveSources.xtreamCodesM3uPlaylists')} actions={<button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> {tr('web.sourceForm.addSource')}</button>} />
       {sources.loading && !sources.data ? <Skeleton h={200} /> : sources.error ? <ErrorState message={sources.error} onRetry={sources.reload} /> : !sources.data?.length ? (
-        <EmptyState icon="antenna" title="No Live TV sources" message="Connect an IPTV provider to get channels, a TV guide, catch-up, VOD and DVR." action={<button className="btn btn-primary" onClick={() => setEdit('new')}>Add source</button>} />
+        <EmptyState icon="antenna" title={tr('admin.liveSources.noLiveTvSources')} message={tr('admin.liveSources.connectAnIptvProvider')} action={<button className="btn btn-primary" onClick={() => setEdit('new')}>{tr('web.sourceForm.addSource')}</button>} />
       ) : (
         <div className="source-list">
           {sources.data.map((s) => (
@@ -166,52 +167,52 @@ export function LiveSourcesAdmin() {
                   <strong>{s.name}</strong>
                   <div className="muted">{sourceTypeInfo(s.type).label} · {s.url}</div>
                 </div>
-                <input type="checkbox" className="switch" checked={s.enabled} onChange={(e) => toggle(s, { enabled: e.target.checked })} aria-label="Enabled" />
+                <input type="checkbox" className="switch" checked={s.enabled} onChange={(e) => toggle(s, { enabled: e.target.checked })} aria-label={tr('admin.branding.enabled')} />
                 <Dropdown
-                  trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label="More"><Icon name="more" /></button>}
+                  trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" /></button>}
                   items={[
-                    { label: 'Edit', icon: 'edit', onClick: () => setEdit(s) },
-                    { label: 'Categories', icon: 'layers', onClick: () => setCats(s) },
-                    { label: 'Refresh now', icon: 'refresh', onClick: () => refresh(s) },
-                    ...(s.type === 'tvheadend' ? [{ label: 'Recordings on TVHeadend', icon: 'record' as const, onClick: () => setRecs(s) }] : []),
+                    { get label() { return tr('common.edit'); }, icon: 'edit', onClick: () => setEdit(s) },
+                    { get label() { return tr('admin.liveSources.categories'); }, icon: 'layers', onClick: () => setCats(s) },
+                    { get label() { return tr('admin.liveSources.refreshNow'); }, icon: 'refresh', onClick: () => refresh(s) },
+                    ...(s.type === 'tvheadend' ? [{ get label() { return tr('admin.liveSources.recordingsOnTvheadend'); }, icon: 'record' as const, onClick: () => setRecs(s) }] : []),
                     { divider: true, label: '' },
-                    { label: 'Remove', icon: 'trash', danger: true, onClick: () => remove(s) },
+                    { get label() { return tr('item.remove'); }, icon: 'trash', danger: true, onClick: () => remove(s) },
                   ]}
                 />
               </div>
               <div className="source-stats">
-                <span><Icon name="tv" size={14} /> {s.channelCount.toLocaleString()} channels</span>
-                <span><Icon name="clock" size={14} /> Refreshed {relativeTime(s.lastRefreshAt)} · every {s.refreshIntervalHours}h</span>
-                {s.maxConnections != null && <span><Icon name="users" size={14} /> Max {s.maxConnections} streams</span>}
+                <span><Icon name="tv" size={14} /> {tr('admin.liveSources.tolocalestringChannels', { toLocaleString: s.channelCount.toLocaleString() })}</span>
+                <span><Icon name="clock" size={14} /> {tr('admin.liveSources.refreshed')} {relativeTime(s.lastRefreshAt)} {tr('admin.liveSources.every')} {s.refreshIntervalHours}h</span>
+                {s.maxConnections != null && <span><Icon name="users" size={14} /> {tr('admin.liveSources.maxMaxconnectionsStreams', { maxConnections: s.maxConnections })}</span>}
                 {isTuner(s.type) && s.deviceInfo && (
                   <span title={s.deviceInfo.tuners.join('\n')}><Icon name="antenna" size={14} /> {[s.deviceInfo.name, s.tunerCount != null ? `${s.tunerCount} tuner${s.tunerCount === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}</span>
                 )}
-                {s.proxyStreams && <Badge tone="muted">Restreamed</Badge>}
+                {s.proxyStreams && <Badge tone="muted">{tr('admin.liveSources.restreamed')}</Badge>}
               </div>
               {s.accountInfo && <AccountInfo info={s.accountInfo} />}
               {s.lastError && <div className="test-result fail compact"><Icon name="alert" size={16} /> {s.lastError}</div>}
               {s.type === 'xtream' && (
                 <div className="source-toggles">
-                  <Switch checked={s.importVod} onChange={(v) => toggle(s, { importVod: v })} label="Import VOD movies" />
-                  <Switch checked={s.importSeries} onChange={(v) => toggle(s, { importSeries: v })} label="Import series" />
+                  <Switch checked={s.importVod} onChange={(v) => toggle(s, { importVod: v })} label={tr('web.sourceForm.importVodMovies')} />
+                  <Switch checked={s.importSeries} onChange={(v) => toggle(s, { importSeries: v })} label={tr('web.sourceForm.importSeries')} />
                 </div>
               )}
               <div className="source-actions">
-                <button className="btn btn-sm" onClick={() => refresh(s)}><Icon name="refresh" size={14} /> Refresh</button>
-                <button className="btn btn-sm" onClick={() => setCats(s)}><Icon name="layers" size={14} /> Categories</button>
-                <button className="btn btn-sm btn-ghost" onClick={() => setEdit(s)}><Icon name="edit" size={14} /> Edit</button>
+                <button className="btn btn-sm" onClick={() => refresh(s)}><Icon name="refresh" size={14} /> {tr('admin.guideAdmin.refresh')}</button>
+                <button className="btn btn-sm" onClick={() => setCats(s)}><Icon name="layers" size={14} /> {tr('admin.liveSources.categories')}</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setEdit(s)}><Icon name="edit" size={14} /> {tr('common.edit')}</button>
               </div>
             </div>
           ))}
         </div>
       )}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? 'Add Live TV source' : `Edit ${edit ? (edit as LiveSource).name : ''}`} size="lg">
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? tr('admin.liveSources.addLiveTvSource') : tr('admin.guideAdmin.edit', { value: edit ? (edit as LiveSource).name : '' })} size="lg">
         {edit && <SourceForm initial={edit === 'new' ? undefined : edit} onCancel={() => setEdit(null)} onSaved={(s) => { upsert(s); setEdit(null); }} />}
       </Modal>
-      <Modal open={!!cats} onClose={() => setCats(null)} title={`Categories · ${cats?.name ?? ''}`} size="md">
+      <Modal open={!!cats} onClose={() => setCats(null)} title={tr('admin.liveSources.categoriesName', { name: cats?.name ?? '' })} size="md">
         {cats && <Categories source={cats} />}
       </Modal>
-      <Modal open={!!recs} onClose={() => setRecs(null)} title={`Recordings · ${recs?.name ?? ''}`} size="md">
+      <Modal open={!!recs} onClose={() => setRecs(null)} title={tr('admin.liveSources.recordingsName', { name: recs?.name ?? '' })} size="md">
         {recs && <TunerRecordings source={recs} />}
       </Modal>
     </div>

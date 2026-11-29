@@ -17,6 +17,7 @@ import { DjRestrictionsEditor } from './AiDjRestrictions';
 import type { Profile, ProfileSettings } from '@mediamax/shared';
 import { profilesApi, RATING_CHOICES } from '../api/profiles';
 import { ProfileAvatar, ProfileEditor } from '../components/ProfileEditor';
+import { t as tr } from '../i18n';
 
 type Form = CreateUserRequest & { disabled?: boolean; requestPermissions: RequestPermissions; requestQuotas: RequestQuotas | null };
 
@@ -38,16 +39,16 @@ function RequestAccessSection({ perms, onPerms, quotas, onQuotas, defaults, isAd
   return (
     <>
       <section className="perm-section">
-        <header><h4><Icon name="inbox" size={16} /> Requests</h4></header>
+        <header><h4><Icon name="inbox" size={16} /> {tr('admin.branding.requests')}</h4></header>
         <RequestPermissionsEditor value={perms} onChange={onPerms} isAdmin={isAdmin} />
       </section>
       {!isAdmin && (
         <section className="perm-section">
           <header>
-            <h4><Icon name="clock" size={16} /> Request quota</h4>
-            <Switch checked={quotas !== null} onChange={(v) => onQuotas(v ? quotas ?? defaults ?? DEFAULT_QUOTAS : null)} label="Custom quota" />
+            <h4><Icon name="clock" size={16} /> {tr('admin.users.requestQuota')}</h4>
+            <Switch checked={quotas !== null} onChange={(v) => onQuotas(v ? quotas ?? defaults ?? DEFAULT_QUOTAS : null)} label={tr('admin.users.customQuota')} />
           </header>
-          {quotas ? <QuotaEditor value={quotas} onChange={onQuotas} /> : <small className="muted">Uses the server defaults{defaults ? ` (${defaults.movie.limit || '∞'} movies / ${defaults.movie.days} days, ${defaults.show.limit || '∞'} seasons / ${defaults.show.days} days)` : ''}.</small>}
+          {quotas ? <QuotaEditor value={quotas} onChange={onQuotas} /> : <small className="muted">{tr('admin.users.usesTheServerDefaults')}{defaults ? ` ${tr('admin.users.moviesDaysSeasonsDays', { value: defaults.movie.limit || '∞', days: defaults.movie.days, value2: defaults.show.limit || '∞', days2: defaults.show.days })}` : ''}.</small>}
         </section>
       )}
     </>
@@ -101,7 +102,7 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
   const pinInvalid = !!f.pin && f.pin.length < 4;
 
   const submit = async () => {
-    if (pinInvalid) return toast.show('PIN must be 4–8 digits', 'error');
+    if (pinInvalid) return toast.show(tr('admin.users.pinMustBe4'), 'error');
     setBusy(true);
     try {
       const body: Form = { ...f, displayName: f.displayName || f.username };
@@ -109,7 +110,7 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
       if (!body.pin) delete body.pin;
       const u = initial ? await api.users.update(initial.id, body) : await api.users.create(body);
       if (initial && djr && djrDirty) await aiApi.setDjRestrictions(initial.id, djr);
-      toast.success(initial ? 'User updated' : 'User created');
+      toast.success(initial ? tr('admin.users.userUpdated') : tr('admin.users.userCreated'));
       onSaved(u);
     } catch (e) {
       toast.error(e);
@@ -124,21 +125,21 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
       <div className="form-grid">
         {initial && (
           <div className="field">
-            <span className="field-label">Profile picture</span>
+            <span className="field-label">{tr('admin.users.profilePicture')}</span>
             <AvatarEditor
               name={f.displayName || f.username}
               url={avatarUrl}
               size={64}
               onUpload={async (file) => {
                 try {
-                  avatarDone(await api.users.uploadAvatar(initial.id, file), 'Profile picture updated');
+                  avatarDone(await api.users.uploadAvatar(initial.id, file), tr('admin.users.pictureUpdated'));
                 } catch (e) {
                   toast.error(e);
                 }
               }}
               onRemove={async () => {
                 try {
-                  avatarDone(await api.users.deleteAvatar(initial.id), 'Profile picture removed');
+                  avatarDone(await api.users.deleteAvatar(initial.id), tr('admin.users.pictureRemoved'));
                 } catch (e) {
                   toast.error(e);
                 }
@@ -147,33 +148,33 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
           </div>
         )}
         <div className="form-row">
-          <Field label="Username"><input className="input" value={f.username} onChange={(e) => set('username', e.target.value)} autoComplete="off" /></Field>
-          <Field label="Display name"><input className="input" value={f.displayName} onChange={(e) => set('displayName', e.target.value)} /></Field>
+          <Field label={tr('settings.security.username')}><input className="input" value={f.username} onChange={(e) => set('username', e.target.value)} autoComplete="off" /></Field>
+          <Field label={tr('settings.displayName')}><input className="input" value={f.displayName} onChange={(e) => set('displayName', e.target.value)} /></Field>
         </div>
         <div className="form-row">
-          <Field label={initial ? 'New password' : 'Password'} hint={initial ? 'Leave blank to keep' : 'Optional for PIN-only profiles'}>
-            <input className="input" type="password" value={f.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" minLength={8} placeholder="At least 8 characters" />
+          <Field label={initial ? tr('settings.newPassword') : tr('settings.password')} hint={initial ? tr('admin.users.leaveBlankToKeep') : tr('admin.users.optionalForPinOnly')}>
+            <input className="input" type="password" value={f.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" minLength={8} placeholder={tr('admin.users.atLeast8Characters')} />
           </Field>
-          <Field label="PIN" hint={pinInvalid ? 'PIN must be 4–8 digits' : initial?.hasPin ? `PIN set (${initial.pinLength ?? 4} digits) — enter a new one to replace` : '4–8 digits, optional'}>
+          <Field label="PIN" hint={pinInvalid ? tr('admin.users.pinMustBe4') : initial?.hasPin ? tr('admin.users.pinSetDigitsEnter', { value: initial.pinLength ?? 4 }) : tr('admin.users.48DigitsOptional')}>
             <input className="input" inputMode="numeric" value={f.pin} onChange={(e) => set('pin', e.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="••••" maxLength={8} />
           </Field>
         </div>
         <div className="form-row">
-          <Field label="Maximum content rating">
+          <Field label={tr('admin.users.maximumContentRating')}>
             <select className="select" value={f.maxContentRating ?? ''} onChange={(e) => set('maxContentRating', e.target.value || null)}>
-              <option value="">Unrestricted</option>
+              <option value="">{tr('admin.users.unrestricted')}</option>
               {CONTENT_RATINGS.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </Field>
-          <Field label="Max simultaneous streams" hint="Leave empty for unlimited.">
-            <input className="input" type="number" min={1} max={100} inputMode="numeric" value={f.maxStreams ?? ''} placeholder="Unlimited" onChange={(e) => set('maxStreams', e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
+          <Field label={tr('admin.users.maxSimultaneousStreams')} hint={tr('admin.users.leaveEmptyForUnlimited')}>
+            <input className="input" type="number" min={1} max={100} inputMode="numeric" value={f.maxStreams ?? ''} placeholder={tr('admin.users.unlimited')} onChange={(e) => set('maxStreams', e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value)) || 1))} />
           </Field>
         </div>
         <div className="field">
-          <span className="field-label">Library access</span>
+          <span className="field-label">{tr('admin.users.libraryAccess')}</span>
           <div className="lib-access">
             <label className="check-chip">
-              <input type="checkbox" checked={f.libraryIds == null} onChange={(e) => set('libraryIds', e.target.checked ? null : [])} /> All libraries (including future ones)
+              <input type="checkbox" checked={f.libraryIds == null} onChange={(e) => set('libraryIds', e.target.checked ? null : [])} /> {tr('admin.users.allLibrariesIncludingFuture')}
             </label>
             {libraries.map((l) => (
               <label key={l.id} className="check-chip">
@@ -184,22 +185,22 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
           </div>
         </div>
         <div className="switch-group">
-          <Switch checked={!!f.isAdmin} onChange={(v) => set('isAdmin', v)} label="Administrator" hint="Full access to server settings, users and branding." disabled={isSelf} />
-          <Switch checked={!!f.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label="Live TV" />
-          <Switch checked={!!f.allowDvr} onChange={(v) => set('allowDvr', v)} label="DVR recording" />
-          <Switch checked={!!f.allowExternalSources} onChange={(v) => set('allowExternalSources', v)} label="External sources" hint="Streams and catalogs from source plugins (never on Kids profiles)." />
-          <Switch checked={!!f.allowTranscode} onChange={(v) => set('allowTranscode', v)} label="Allow transcoding" hint="When off, only direct play is allowed." />
-          <Switch checked={!!f.allowDownloads} onChange={(v) => set('allowDownloads', v)} label="Downloads" />
-          <Switch checked={!!f.allowRemote} onChange={(v) => set('allowRemote', v)} label="Allow streaming outside the home network" hint="When off, playback only works from the local network." />
-          <Switch checked={!!f.showOnSignIn} onChange={(v) => set('showOnSignIn', v)} label="Show on sign-in screen" hint="List this user on the “Who’s watching?” picker before anyone signs in (home network only by default, see Server settings). Off: they type their username." />
-          {initial && <Switch checked={!!f.disabled} onChange={(v) => set('disabled', v)} label="Disabled" hint="Blocks sign-in and revokes access." disabled={isSelf} />}
+          <Switch checked={!!f.isAdmin} onChange={(v) => set('isAdmin', v)} label={tr('admin.users.administrator')} hint={tr('admin.users.fullAccessToServer')} disabled={isSelf} />
+          <Switch checked={!!f.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label={tr('nav.liveTv')} />
+          <Switch checked={!!f.allowDvr} onChange={(v) => set('allowDvr', v)} label={tr('admin.users.dvrRecording')} />
+          <Switch checked={!!f.allowExternalSources} onChange={(v) => set('allowExternalSources', v)} label={tr('admin.users.externalSources')} hint={tr('admin.users.streamsAndCatalogsFrom')} />
+          <Switch checked={!!f.allowTranscode} onChange={(v) => set('allowTranscode', v)} label={tr('admin.users.allowTranscoding')} hint={tr('admin.users.whenOffOnlyDirect')} />
+          <Switch checked={!!f.allowDownloads} onChange={(v) => set('allowDownloads', v)} label={tr('settings.downloads')} />
+          <Switch checked={!!f.allowRemote} onChange={(v) => set('allowRemote', v)} label={tr('admin.users.allowStreamingOutsideThe')} hint={tr('admin.users.whenOffPlaybackOnly')} />
+          <Switch checked={!!f.showOnSignIn} onChange={(v) => set('showOnSignIn', v)} label={tr('admin.users.showOnSignIn')} hint={tr('admin.users.listThisUserOn')} />
+          {initial && <Switch checked={!!f.disabled} onChange={(v) => set('disabled', v)} label={tr('admin.users.disabled')} hint={tr('admin.users.blocksSignInAnd')} disabled={isSelf} />}
         </div>
         {initial && djr && <DjRestrictionsEditor value={djr} onChange={(r) => { setDjr(r); setDjrDirty(true); }} />}
         <RequestAccessSection perms={f.requestPermissions} onPerms={(p) => set('requestPermissions', p)} quotas={f.requestQuotas} onQuotas={(q) => set('requestQuotas', q)} defaults={defaults?.quotas ?? null} isAdmin={!!f.isAdmin} />
       </div>
       <div className="modal-foot inline">
-        <button className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-        <button className="btn btn-primary" onClick={submit} disabled={busy || !f.username.trim() || pinInvalid}>{busy ? <Spinner size={18} /> : initial ? 'Save' : 'Create user'}</button>
+        <button className="btn btn-ghost" onClick={onCancel}>{tr('player.cancel')}</button>
+        <button className="btn btn-primary" onClick={submit} disabled={busy || !f.username.trim() || pinInvalid}>{busy ? <Spinner size={18} /> : initial ? tr('settings.audio.save') : tr('admin.users.createUser')}</button>
       </div>
     </>
   );
@@ -239,18 +240,18 @@ export function UsersAdmin() {
   const allSel = selectable.length > 0 && selectable.every((u) => selected.has(u.id));
 
   const resetTotp = async (u: User) => {
-    if (!(await confirm({ title: `Reset two-factor for ${u.displayName || u.username}?`, message: 'Two-factor authentication is turned off for this account. They can sign in with just their password and set it up again.', confirmLabel: 'Reset two-factor', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.users.resetTwoFactorFor', { displayName: u.displayName || u.username }), get message() { return tr('admin.users.twoFactorAuthenticationIs'); }, get confirmLabel() { return tr('admin.users.resetTwoFactor'); }, danger: true }))) return;
     try {
       const updated = await api.users.resetTotp(u.id);
       users.setData((d) => (d ?? []).map((x) => (x.id === u.id ? updated : x)));
-      toast.success('Two-factor authentication reset');
+      toast.success(tr('admin.users.twoFactorAuthenticationReset'));
     } catch (e) {
       toast.error(e);
     }
   };
 
   const remove = async (u: User) => {
-    if (!(await confirm({ title: `Delete ${u.displayName || u.username}?`, message: 'Their watch history and playlists will be removed.', confirmLabel: 'Delete user', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.users.deleteDisplayname', { displayName: u.displayName || u.username }), get message() { return tr('admin.users.theirWatchHistoryAnd'); }, get confirmLabel() { return tr('admin.users.deleteUser'); }, danger: true }))) return;
     try {
       await api.users.remove(u.id);
       users.setData((d) => (d ?? []).filter((x) => x.id !== u.id));
@@ -261,64 +262,64 @@ export function UsersAdmin() {
 
   return (
     <div>
-      <AdminHeader help="admin-users" title="Users" subtitle="Accounts, Plex-Home-style profiles, parental controls and permissions." actions={<><button className="btn" onClick={() => setProfileSettingsOpen(true)}><Icon name="users" size={16} /> Profile settings</button><button className="btn" onClick={() => setDefaultsOpen(true)}><Icon name="settings" size={16} /> Default permissions</button><Link className="btn" to="/admin/invites"><Icon name="link" size={16} /> Invites</Link><button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> Add user</button></>} />
-      {users.loading && !users.data ? <Skeleton h={200} /> : users.error ? <ErrorState message={users.error} onRetry={users.reload} /> : !users.data?.length ? <EmptyState icon="users" title="No users" /> : (
+      <AdminHeader help="admin-users" title={tr('admin.serverSettings.users')} subtitle={tr('admin.users.accountsPlexHomeStyle')} actions={<><button className="btn" onClick={() => setProfileSettingsOpen(true)}><Icon name="users" size={16} /> {tr('admin.users.profileSettings')}</button><button className="btn" onClick={() => setDefaultsOpen(true)}><Icon name="settings" size={16} /> {tr('admin.users.defaultPermissions')}</button><Link className="btn" to="/admin/invites"><Icon name="link" size={16} /> {tr('admin.users.invites')}</Link><button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> {tr('admin.users.addUser')}</button></>} />
+      {users.loading && !users.data ? <Skeleton h={200} /> : users.error ? <ErrorState message={users.error} onRetry={users.reload} /> : !users.data?.length ? <EmptyState icon="users" title={tr('admin.users.noUsers')} /> : (
         <>
         {selected.size > 0 && (
-          <div className="users-bulkbar" role="region" aria-label="Bulk edit">
-            <strong>{selected.size} selected</strong>
+          <div className="users-bulkbar" role="region" aria-label={tr('admin.users.bulkEdit')}>
+            <strong>{tr('admin.users.sizeSelected', { size: selected.size })}</strong>
             <span className="grow" />
-            <button className="btn btn-sm btn-primary" onClick={() => setBulkOpen(true)}><Icon name="edit" size={14} /> Edit permissions</button>
-            <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>Clear</button>
+            <button className="btn btn-sm btn-primary" onClick={() => setBulkOpen(true)}><Icon name="edit" size={14} /> {tr('admin.users.editPermissions')}</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>{tr('admin.users.clear')}</button>
           </div>
         )}
         <div className="table-wrap">
           <table className="table users-table">
-            <thead><tr><th className="td-check"><input type="checkbox" aria-label="Select all non-admin users" checked={allSel} onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((u) => u.id)) : new Set())} /></th><th>User</th><th>Access</th><th>Rating limit</th><th>Last seen</th><th /></tr></thead>
+            <thead><tr><th className="td-check"><input type="checkbox" aria-label={tr('admin.users.selectAllNonAdmin')} checked={allSel} onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((u) => u.id)) : new Set())} /></th><th>{tr('admin.users.user')}</th><th>{tr('admin.users.access')}</th><th>{tr('admin.users.ratingLimit')}</th><th>{tr('admin.users.lastSeen')}</th><th /></tr></thead>
             <tbody>
               {owners.map((u) => (
                 <Fragment key={u.id}>
                 <tr className={u.disabled ? 'dim' : ''}>
-                  <td className="td-check">{!u.isAdmin && <input type="checkbox" aria-label={`Select ${u.displayName || u.username}`} checked={selected.has(u.id)} onChange={() => toggleSel(u.id)} />}</td>
+                  <td className="td-check">{!u.isAdmin && <input type="checkbox" aria-label={tr('admin.users.selectDisplayname', { displayName: u.displayName || u.username })} checked={selected.has(u.id)} onChange={() => toggleSel(u.id)} />}</td>
                   <td>
                     <div className="user-cell">
                       <Avatar name={u.displayName || u.username} url={u.avatarUrl} size={36} />
                       <div>
-                        <strong>{u.displayName || u.username}</strong> {u.id === me?.id && <Badge tone="muted">You</Badge>}
+                        <strong>{u.displayName || u.username}</strong> {u.id === me?.id && <Badge tone="muted">{tr('admin.users.you')}</Badge>}
                         <div className="muted">@{u.username}</div>
                       </div>
                     </div>
                   </td>
                   <td>
                     <div className="badge-row">
-                      {u.isAdmin && <Badge tone="primary">Admin</Badge>}
-                      {u.disabled && <Badge tone="danger">Disabled</Badge>}
-                      {u.showOnSignIn && <Badge tone="muted">On sign-in screen</Badge>}
+                      {u.isAdmin && <Badge tone="primary">{tr('nav.admin')}</Badge>}
+                      {u.disabled && <Badge tone="danger">{tr('admin.users.disabled')}</Badge>}
+                      {u.showOnSignIn && <Badge tone="muted">{tr('admin.users.onSignInScreen')}</Badge>}
                       {u.hasPin && <Badge tone="muted"><Icon name="lock" size={10} /> PIN</Badge>}
                       {u.totpEnabled && <Badge tone="success"><Icon name="shield" size={10} /> 2FA</Badge>}
-                      {u.maxStreams != null && <Badge tone="muted">{u.maxStreams} stream{u.maxStreams === 1 ? '' : 's'}</Badge>}
-                      {u.allowRemote === false && <Badge tone="warning">Home only</Badge>}
-                      {u.showOnSignIn && <Badge tone="muted"><Icon name="users" size={10} /> On sign-in screen</Badge>}
-                      {!u.hasPassword && <Badge tone="muted">Profile</Badge>}
-                      <Badge tone="muted">{u.libraryIds === null ? 'All libraries' : `${u.libraryIds.length} libraries`}</Badge>
-                      {u.allowLiveTv && <Badge tone="muted">Live TV</Badge>}
-                      {u.allowDvr && <Badge tone="muted">DVR</Badge>}
-                      {!u.isAdmin && u.requestPermissions?.manageRequests && <Badge tone="accent">Request manager</Badge>}
-                      {!u.isAdmin && u.requestQuotas && <Badge tone="muted">Custom quota</Badge>}
+                      {u.maxStreams != null && <Badge tone="muted">{tr('admin.invites.streams', { count: u.maxStreams })}</Badge>}
+                      {u.allowRemote === false && <Badge tone="warning">{tr('admin.users.homeOnly')}</Badge>}
+                      {u.showOnSignIn && <Badge tone="muted"><Icon name="users" size={10} /> {tr('admin.users.onSignInScreen')}</Badge>}
+                      {!u.hasPassword && <Badge tone="muted">{tr('settings.profile')}</Badge>}
+                      <Badge tone="muted">{u.libraryIds === null ? tr('admin.serverImport.allLibraries') : tr('admin.users.libraries', { libraryIds: u.libraryIds.length })}</Badge>
+                      {u.allowLiveTv && <Badge tone="muted">{tr('nav.liveTv')}</Badge>}
+                      {u.allowDvr && <Badge tone="muted">{tr('admin.branding.dvr')}</Badge>}
+                      {!u.isAdmin && u.requestPermissions?.manageRequests && <Badge tone="accent">{tr('admin.users.requestManager')}</Badge>}
+                      {!u.isAdmin && u.requestQuotas && <Badge tone="muted">{tr('admin.users.customQuota')}</Badge>}
                     </div>
                     {!u.isAdmin && u.requestPermissions && <div className="muted user-perm-sum">{permissionSummary(u.requestPermissions)}</div>}
                   </td>
-                  <td>{u.maxContentRating ?? <span className="muted">None</span>}</td>
+                  <td>{u.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
                   <td className="muted">{relativeTime(u.lastSeenAt)}</td>
                   <td className="td-actions">
                     <Dropdown
-                      trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label="Actions"><Icon name="more" /></button>}
+                      trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label={tr('item.actions')}><Icon name="more" /></button>}
                       items={[
-                        { label: 'Edit', icon: 'edit', onClick: () => setEdit(u) },
-                        { label: 'Add profile', icon: 'users', onClick: () => void openProfile(u.id) },
-                        { label: 'Year in review', icon: 'sparkles', onClick: () => navigate(`/admin/users/${u.id}/wrapped`) },
-                        ...(u.totpEnabled ? [{ label: 'Reset two-factor', icon: 'shield' as const, onClick: () => resetTotp(u) }] : []),
-                        ...(u.id !== me?.id ? [{ label: 'Delete', icon: 'trash' as const, danger: true, onClick: () => remove(u) }] : []),
+                        { get label() { return tr('common.edit'); }, icon: 'edit', onClick: () => setEdit(u) },
+                        { get label() { return tr('settings.profiles.addProfile'); }, icon: 'users', onClick: () => void openProfile(u.id) },
+                        { get label() { return tr('admin.users.yearInReview'); }, icon: 'sparkles', onClick: () => navigate(`/admin/users/${u.id}/wrapped`) },
+                        ...(u.totpEnabled ? [{ get label() { return tr('admin.users.resetTwoFactor'); }, icon: 'shield' as const, onClick: () => resetTotp(u) }] : []),
+                        ...(u.id !== me?.id ? [{ get label() { return tr('item.delete'); }, icon: 'trash' as const, danger: true, onClick: () => remove(u) }] : []),
                       ]}
                     />
                   </td>
@@ -331,24 +332,24 @@ export function UsersAdmin() {
                         <ProfileAvatar name={p.displayName} url={p.avatarUrl} color={p.profileColor} size={32} />
                         <div>
                           <strong>{p.displayName}</strong>
-                          <div className="muted">Profile · {u.displayName || u.username} › {p.displayName}</div>
+                          <div className="muted">{tr('admin.users.profile')} {u.displayName || u.username} › {p.displayName}</div>
                         </div>
                       </div>
                     </td>
                     <td>
                       <div className="badge-row">
-                        <Badge tone={p.isKids ? 'accent' : 'muted'}>{p.isKids ? 'Kids profile' : 'Profile'}</Badge>
+                        <Badge tone={p.isKids ? 'accent' : 'muted'}>{p.isKids ? tr('admin.users.kidsProfile') : tr('settings.profile')}</Badge>
                         {p.hasPin && <Badge tone="muted"><Icon name="lock" size={10} /> PIN</Badge>}
-                        <Badge tone="muted">{p.libraryIds === null ? 'All libraries' : `${p.libraryIds.length} libraries`}</Badge>
-                        {p.allowLiveTv && <Badge tone="muted">Live TV</Badge>}
-                        {p.requestQuotas && <Badge tone="muted">Own quota</Badge>}
+                        <Badge tone="muted">{p.libraryIds === null ? tr('admin.serverImport.allLibraries') : tr('admin.users.libraries', { libraryIds: p.libraryIds.length })}</Badge>
+                        {p.allowLiveTv && <Badge tone="muted">{tr('nav.liveTv')}</Badge>}
+                        {p.requestQuotas && <Badge tone="muted">{tr('admin.users.ownQuota')}</Badge>}
                       </div>
                       {p.requestPermissions && <div className="muted user-perm-sum">{permissionSummary(p.requestPermissions)}</div>}
                     </td>
-                    <td>{p.maxContentRating ?? <span className="muted">None</span>}</td>
+                    <td>{p.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
                     <td className="muted">{relativeTime(p.lastSeenAt)}</td>
                     <td className="td-actions">
-                      <button className="btn-icon" onClick={() => void openProfile(u.id, p.id)} aria-label={`Edit profile ${p.displayName}`}><Icon name="edit" /></button>
+                      <button className="btn-icon" onClick={() => void openProfile(u.id, p.id)} aria-label={tr('admin.users.editProfileDisplayname', { displayName: p.displayName })}><Icon name="edit" /></button>
                     </td>
                   </tr>
                 ))}
@@ -359,7 +360,7 @@ export function UsersAdmin() {
         </div>
         </>
       )}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? 'Add user' : `Edit ${edit ? (edit as User).displayName || (edit as User).username : ''}`} size="lg">
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? tr('admin.users.addUser') : tr('admin.guideAdmin.edit', { value: edit ? (edit as User).displayName || (edit as User).username : '' })} size="lg">
         {edit && (
           <UserForm
             initial={edit === 'new' ? undefined : edit}
@@ -423,7 +424,7 @@ function BulkEditModal({ open, users, defaults, onClose, onDone }: { open: boole
     setBusy(true);
     try {
       const out = await seerrApi.bulkUsers({ userIds: users.map((u) => u.id), requestPermissions: perms, ...(applyQuota ? { requestQuotas: quotas } : {}) });
-      toast.success(`Updated ${out.length} user${out.length === 1 ? '' : 's'}`);
+      toast.success(tr('admin.users.updatedLengthUserLength2', { count: out.length }));
       onDone(out);
     } catch (e) {
       toast.error(e);
@@ -432,22 +433,22 @@ function BulkEditModal({ open, users, defaults, onClose, onDone }: { open: boole
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title={`Edit ${users.length} user${users.length === 1 ? '' : 's'}`} size="lg"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !users.length}>{busy ? <Spinner size={16} /> : 'Apply to all'}</button></>}>
+    <Modal open={open} onClose={onClose} title={tr('admin.users.editLengthUserLength2', { count: users.length })} size="lg"
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !users.length}>{busy ? <Spinner size={16} /> : tr('admin.users.applyToAll')}</button></>}>
       <div className="form-grid">
         <p className="muted" style={{ margin: 0 }}>{users.map((u) => u.displayName || u.username).join(', ')}</p>
         <section className="perm-section">
-          <header><h4><Icon name="inbox" size={16} /> Request permissions</h4></header>
+          <header><h4><Icon name="inbox" size={16} /> {tr('admin.users.requestPermissions')}</h4></header>
           <RequestPermissionsEditor value={perms} onChange={setPerms} />
         </section>
         <section className="perm-section">
           <header>
-            <h4><Icon name="clock" size={16} /> Request quota</h4>
-            <Switch checked={applyQuota} onChange={setApplyQuota} label="Change quota too" />
+            <h4><Icon name="clock" size={16} /> {tr('admin.users.requestQuota')}</h4>
+            <Switch checked={applyQuota} onChange={setApplyQuota} label={tr('admin.users.changeQuotaToo')} />
           </header>
           {applyQuota && (
             <>
-              <Switch checked={quotas !== null} onChange={(v) => setQuotas(v ? defaults?.quotas ?? DEFAULT_QUOTAS : null)} label="Custom quota" hint="Off = the server defaults." />
+              <Switch checked={quotas !== null} onChange={(v) => setQuotas(v ? defaults?.quotas ?? DEFAULT_QUOTAS : null)} label={tr('admin.users.customQuota')} hint={tr('admin.users.offTheServerDefaults')} />
               {quotas && <QuotaEditor value={quotas} onChange={setQuotas} />}
             </>
           )}
@@ -475,7 +476,7 @@ function DefaultsModal({ open, initial, onClose, onSaved }: { open: boolean; ini
     try {
       const cur = await api.admin.settings();
       await api.admin.saveSettingsPatch({ requests: { ...cur.requests, defaultPermissions: perms, defaultQuotas: quotas } });
-      toast.success('Default permissions saved');
+      toast.success(tr('admin.users.defaultPermissionsSaved'));
       onSaved();
     } catch (e) {
       toast.error(e);
@@ -484,16 +485,16 @@ function DefaultsModal({ open, initial, onClose, onSaved }: { open: boolean; ini
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Default permissions for new users" size="lg"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : 'Save defaults'}</button></>}>
+    <Modal open={open} onClose={onClose} title={tr('admin.users.defaultPermissionsForNew')} size="lg"
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : tr('admin.users.saveDefaults')}</button></>}>
       <div className="form-grid">
-        <p className="muted" style={{ margin: 0 }}>Applied to users created from now on — by an admin, an invite link or single sign-on. Existing users keep their own permissions (use bulk edit to change them). Quotas apply to every user without a custom quota.</p>
+        <p className="muted" style={{ margin: 0 }}>{tr('admin.users.appliedToUsersCreated')}</p>
         <section className="perm-section">
-          <header><h4><Icon name="inbox" size={16} /> Request permissions</h4></header>
+          <header><h4><Icon name="inbox" size={16} /> {tr('admin.users.requestPermissions')}</h4></header>
           <RequestPermissionsEditor value={perms} onChange={setPerms} />
         </section>
         <section className="perm-section">
-          <header><h4><Icon name="clock" size={16} /> Default request quota</h4></header>
+          <header><h4><Icon name="clock" size={16} /> {tr('admin.users.defaultRequestQuota')}</h4></header>
           <QuotaEditor value={quotas} onChange={setQuotas} />
         </section>
       </div>
@@ -519,7 +520,7 @@ function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     setBusy(true);
     try {
       await api.admin.saveSettingsPatch({ profiles: s });
-      toast.success('Profile settings saved');
+      toast.success(tr('admin.users.profileSettingsSaved'));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -528,22 +529,22 @@ function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Account profiles" size="md"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !s}>{busy ? <Spinner size={16} /> : 'Save'}</button></>}>
+    <Modal open={open} onClose={onClose} title={tr('admin.users.accountProfiles')} size="md"
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !s}>{busy ? <Spinner size={16} /> : tr('settings.audio.save')}</button></>}>
       {s && (
         <div className="form-grid">
-          <p className="muted" style={{ margin: 0 }}>Profiles let everyone in a household have their own history, My List and settings under one account, Plex Home style. They share the account's stream limit and never get more access than the account owner.</p>
-          <Switch checked={s.enabled} onChange={(v) => set({ enabled: v })} label="Allow profiles" hint="Account owners can add profiles in Settings → Profiles." />
-          <Field label="Profiles per account" hint="Including the owner's own profile.">
+          <p className="muted" style={{ margin: 0 }}>{tr('admin.users.profilesLetEveryoneIn')}</p>
+          <Switch checked={s.enabled} onChange={(v) => set({ enabled: v })} label={tr('admin.users.allowProfiles')} hint={tr('admin.users.accountOwnersCanAdd')} />
+          <Field label={tr('admin.users.profilesPerAccount')} hint={tr('admin.users.includingTheOwnersOwn')}>
             <input className="input" type="number" min={1} max={20} value={s.maxPerAccount} onChange={(e) => set({ maxPerAccount: Math.max(1, Math.min(20, Math.floor(Number(e.target.value)) || 1)) })} />
           </Field>
-          <Field label="Default rating limit for kids profiles">
+          <Field label={tr('admin.users.defaultRatingLimitFor')}>
             <select className="input" value={s.kidsDefaultRating} onChange={(e) => set({ kidsDefaultRating: e.target.value })}>
               {RATING_CHOICES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </Field>
-          <Switch checked={s.kidsHideUnrated} onChange={(v) => set({ kidsHideUnrated: v })} label="New kids profiles hide unrated titles" />
-          <Switch checked={s.kidsLiveTv} onChange={(v) => set({ kidsLiveTv: v })} label="Kids profiles can watch Live TV" hint="Channels have no age ratings, so Live TV is off for kids profiles unless you allow it here." />
+          <Switch checked={s.kidsHideUnrated} onChange={(v) => set({ kidsHideUnrated: v })} label={tr('admin.users.newKidsProfilesHide')} />
+          <Switch checked={s.kidsLiveTv} onChange={(v) => set({ kidsLiveTv: v })} label={tr('admin.users.kidsProfilesCanWatch')} hint={tr('admin.users.channelsHaveNoAge')} />
         </div>
       )}
     </Modal>

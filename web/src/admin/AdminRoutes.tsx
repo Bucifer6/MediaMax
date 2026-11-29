@@ -30,6 +30,7 @@ import { AiSettingsAdmin } from './AiSettings';
 import WrappedPage from '../pages/Wrapped';
 import { HelpLink } from '../components/HelpLink';
 import { SectionNav, type SectionNavGroup } from '../components/SectionNav';
+import { t as tr, groupName } from '../i18n';
 
 
 /** The admin pages grouped for the side list (Server, Media, People, Live TV, Playback, Look & feel, System). */
@@ -45,11 +46,11 @@ export default function AdminRoutes() {
     <div className="page admin">
       <div className="admin-layout twopane">
         <SectionNav
-          title="Admin"
+          title={tr('nav.admin')}
           icon="shield"
-          label="Admin"
-          groups={GROUPS}
-          footer={<Link to="/settings"><Icon name="settings" size={16} /> Your personal settings <Icon name="chevronRight" size={14} /></Link>}
+          label={tr('nav.admin')}
+          groups={GROUPS.map((g) => ({ ...g, label: groupName(g.label ?? '') }))}
+          footer={<Link to="/settings"><Icon name="settings" size={16} /> {tr('admin.adminRoutes.yourPersonalSettings')} <Icon name="chevronRight" size={14} /></Link>}
         />
         <div className="admin-content">
           <Routes>

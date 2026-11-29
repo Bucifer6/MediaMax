@@ -3,6 +3,7 @@ import type { SubtitleProviderInfo, SubtitleSettings, SubtitleToolsReport } from
 import { http } from '../api/client';
 import { Badge, Field, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 
 export const SUBTITLE_DEFAULTS: SubtitleSettings = {
   providers: [{ id: 'opensubtitles', enabled: true }, { id: 'subsro', enabled: true }],
@@ -28,19 +29,19 @@ function ToolsStatus() {
   };
   useEffect(() => load(), []);
   const rows: { key: keyof SubtitleToolsReport; name: string; what: string }[] = [
-    { key: 'alass', name: 'alass', what: 'Re-times downloaded subtitles to the video' },
-    { key: 'unrar', name: 'unrar', what: 'Opens RAR subtitle archives' },
-    { key: 'sevenZip', name: '7-Zip (7z)', what: 'Opens RAR and 7z archives' },
+    { key: 'alass', name: 'alass', what: tr('admin.subtitleSettings.alassWhat') },
+    { key: 'unrar', name: 'unrar', what: tr('admin.subtitleSettings.unrarWhat') },
+    { key: 'sevenZip', name: tr('admin.subtitleSettings.7Zip7z'), what: tr('admin.subtitleSettings.sevenZipWhat') },
   ];
   return (
     <section className="hwd">
       <div className="hwd-bar">
         <div>
-          <strong>Subtitle tools</strong>
-          <div className="muted hwd-sub">Optional programs found on the server’s PATH. ZIP archives always work.</div>
+          <strong>{tr('admin.subtitleSettings.subtitleTools')}</strong>
+          <div className="muted hwd-sub">{tr('admin.subtitleSettings.optionalProgramsFoundOn')}</div>
         </div>
         <button type="button" className="btn" onClick={() => load(true)} disabled={busy}>
-          {busy ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} Check again
+          {busy ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} {tr('admin.subtitleSettings.checkAgain')}
         </button>
       </div>
       <ul className="subtools-list">
@@ -50,7 +51,7 @@ function ToolsStatus() {
             <li key={r.key}>
               <Icon name={found ? 'checkCircle' : 'x'} size={16} />
               <span><strong>{r.name}</strong> <span className="muted">— {r.what}</span></span>
-              {tools == null ? <Badge tone="muted">Unknown</Badge> : found ? <Badge tone="success"><span title={found}>Found</span></Badge> : <Badge tone="muted">Not found</Badge>}
+              {tools == null ? <Badge tone="muted">{tr('admin.storage.unknown')}</Badge> : found ? <Badge tone="success"><span title={found}>{tr('admin.renderers.found')}</span></Badge> : <Badge tone="muted">{tr('admin.serverImport.notFound')}</Badge>}
             </li>
           );
         })}
@@ -85,62 +86,62 @@ export function SubtitleSettingsPanel({ value, onChange }: { value: SubtitleSett
 
   return (
     <div className="form-grid">
-      <h3 className="section-title">Providers</h3>
-      <p className="muted">Searches ask every enabled provider at once; results are ranked by how well their release matches your file, and the order below breaks ties.</p>
+      <h3 className="section-title">{tr('admin.subtitleSettings.providers')}</h3>
+      <p className="muted">{tr('admin.subtitleSettings.searchesAskEveryEnabled')}</p>
       <ul className="subproviders-list">
         {ordered.map((p, i) => {
           const inf = info(p.id);
           return (
             <li key={p.id} className="subproviders-row">
               <span className="subproviders-order">
-                <button type="button" className="btn-icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${label(p.id)} up`}><Icon name="chevronUp" size={16} /></button>
-                <button type="button" className="btn-icon" onClick={() => move(i, 1)} disabled={i === ordered.length - 1} aria-label={`Move ${label(p.id)} down`}><Icon name="chevronDown" size={16} /></button>
+                <button type="button" className="btn-icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={tr('admin.subtitleSettings.moveValueUp', { value: label(p.id) })}><Icon name="chevronUp" size={16} /></button>
+                <button type="button" className="btn-icon" onClick={() => move(i, 1)} disabled={i === ordered.length - 1} aria-label={tr('admin.subtitleSettings.moveValueDown', { value: label(p.id) })}><Icon name="chevronDown" size={16} /></button>
               </span>
               <span className="subproviders-name">
                 <strong>{label(p.id)}</strong>
-                {inf && !inf.builtin && <Badge tone="muted">Plugin</Badge>}
-                {inf && !inf.configured && <Badge tone="warning">Needs API key</Badge>}
-                {!inf && infos && <Badge tone="muted">Not installed</Badge>}
+                {inf && !inf.builtin && <Badge tone="muted">{tr('admin.subtitleSettings.plugin')}</Badge>}
+                {inf && !inf.configured && <Badge tone="warning">{tr('admin.subtitleSettings.needsApiKey')}</Badge>}
+                {!inf && infos && <Badge tone="muted">{tr('admin.subtitleSettings.notInstalled')}</Badge>}
               </span>
-              <Switch checked={p.enabled} onChange={(on) => toggle(p.id, on)} label={<span className="sr-only">Enable {label(p.id)}</span>} />
+              <Switch checked={p.enabled} onChange={(on) => toggle(p.id, on)} label={<span className="sr-only">{tr('admin.subtitleSettings.enable')} {label(p.id)}</span>} />
             </li>
           );
         })}
       </ul>
 
       <h3 className="section-title">Subs.ro</h3>
-      <p className="muted">Romanian subtitles. Ask Subs.ro for an API key and paste it here; downloads arrive as ZIP (sometimes RAR) archives and are unpacked automatically.</p>
+      <p className="muted">{tr('admin.subtitleSettings.romanianSubtitlesAskSubs')}</p>
       <div className="form-row">
-        <Field label="API key">
+        <Field label={tr('settings.security.apiKey')}>
           <input className="input mono" type="password" value={v.subsRo.apiKey ?? ''} onChange={(e) => set({ subsRo: { ...v.subsRo, apiKey: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} />
         </Field>
-        <Field label="API address" hint="Change only if Subs.ro moves its API.">
+        <Field label={tr('admin.subtitleSettings.apiAddress')} hint={tr('admin.subtitleSettings.changeOnlyIfSubs')}>
           <input className="input mono" value={v.subsRo.baseUrl} onChange={(e) => set({ subsRo: { ...v.subsRo, baseUrl: e.target.value } })} spellCheck={false} />
         </Field>
       </div>
 
-      <h3 className="section-title">Automatic downloads</h3>
-      <Field label="Languages" hint="Two-letter codes in order of preference, comma separated (e.g. ro, en). The “Download missing subtitles” task fetches each missing one for new media. Leave empty to turn off.">
+      <h3 className="section-title">{tr('admin.subtitleSettings.automaticDownloads')}</h3>
+      <Field label={tr('admin.subtitleSettings.languages')} hint={tr('admin.subtitleSettings.twoLetterCodesIn')}>
         <input
           className="input"
           value={langText ?? v.languages.join(', ')}
           onChange={(e) => { setLangText(e.target.value); set({ languages: parseLanguages(e.target.value) }); }}
           onBlur={() => setLangText(null)}
-          placeholder="ro, en"
+          placeholder={tr('admin.aiSettings.roEn')}
           spellCheck={false}
         />
       </Field>
-      <Field label={`Minimum match score: ${v.minScore}`} hint="0 takes the best result whatever it is. 30 needs at least the same source (WEB-DL, BluRay…); 70 needs the same release group and source. File-hash matches score 100.">
+      <Field label={tr('admin.subtitleSettings.minimumMatchScoreMinscore', { minScore: v.minScore })} hint={tr('admin.subtitleSettings.0TakesTheBest')}>
         <input type="range" min={0} max={100} step={5} value={v.minScore} onChange={(e) => set({ minScore: Number(e.target.value) })} />
       </Field>
 
-      <h3 className="section-title">After download</h3>
-      <p className="muted">Every subtitle is converted to UTF-8 (Windows-1250, ISO-8859-2 and ISO-8859-16 are detected), Romanian ş/ţ are fixed to ș/ț, garbled “º/þ” text is repaired, and subtitle-site adverts are removed.</p>
-      <Switch checked={v.sync} onChange={(sync) => set({ sync })} label="Sync downloaded subtitles" hint="Re-time each download against the video with alass (needs alass on the server, see below). The original is kept if syncing fails." />
-      <Field label="Save to">
+      <h3 className="section-title">{tr('admin.subtitleSettings.afterDownload')}</h3>
+      <p className="muted">{tr('admin.subtitleSettings.everySubtitleIsConverted')}</p>
+      <Switch checked={v.sync} onChange={(sync) => set({ sync })} label={tr('admin.subtitleSettings.syncDownloadedSubtitles')} hint={tr('admin.subtitleSettings.reTimeEachDownload')} />
+      <Field label={tr('admin.subtitleSettings.saveTo')}>
         <select className="input" value={v.saveMode} onChange={(e) => set({ saveMode: e.target.value === 'sidecar' ? 'sidecar' : 'data' })}>
-          <option value="data">Vibe’s data folder (works with read-only libraries)</option>
-          <option value="sidecar">Next to the video, e.g. Movie.ro.srt (falls back to the data folder if read-only)</option>
+          <option value="data">{tr('admin.subtitleSettings.vibesDataFolderWorks')}</option>
+          <option value="sidecar">{tr('admin.subtitleSettings.nextToTheVideo')}</option>
         </select>
       </Field>
       <ToolsStatus />

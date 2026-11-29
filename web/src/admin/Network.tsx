@@ -5,6 +5,7 @@ import { http } from '../api/client';
 import { useToast } from '../state/toast';
 import { Badge, ErrorState, Field, Skeleton, Spinner, useConfirm } from '../components/ui';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 const api = {
   status: () => http.get<NetworkStatus>('/admin/network'),
@@ -13,9 +14,9 @@ const api = {
 
 type Mode = NetworkSettings['mode'];
 const MODES: { id: Mode; title: string; text: string }[] = [
-  { id: 'direct', title: 'Direct', text: 'Clients connect straight to Vibe on port 8484 (home network, VPN, Tailscale, or a port forward). The default.' },
-  { id: 'proxy', title: 'Behind my reverse proxy', text: 'You already run Nginx, Traefik, Caddy, Nginx Proxy Manager, SWAG or Cloudflare Tunnel. Vibe only needs to trust it.' },
-  { id: 'builtin', title: 'Built-in HTTPS', text: 'Vibe runs Caddy itself and gets a free Let’s Encrypt certificate. Needs ports 80 and 443 and a domain pointing here.' },
+  { id: 'direct', get title() { return tr('admin.network.direct'); }, get text() { return tr('admin.network.clientsConnectStraightTo'); } },
+  { id: 'proxy', get title() { return tr('admin.network.behindMyReverseProxy'); }, get text() { return tr('admin.network.youAlreadyRunNginx'); } },
+  { id: 'builtin', get title() { return tr('admin.network.builtInHttps'); }, get text() { return tr('admin.network.vibeRunsCaddyItself'); } },
 ];
 
 
@@ -32,15 +33,15 @@ function TrustEditor({ value, onChange, locked }: { value: string[]; onChange: (
         {value.map((v) => (
           <span key={v} className="net-chip mono">
             {v}
-            {!locked && <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter((x) => x !== v))}>×</button>}
+            {!locked && <button type="button" aria-label={tr('web.playRules.removeValue', { value: v })} onClick={() => onChange(value.filter((x) => x !== v))}>×</button>}
           </span>
         ))}
-        {!value.length && <span className="muted small">Nobody: X-Forwarded-For is ignored.</span>}
+        {!value.length && <span className="muted small">{tr('admin.network.nobodyXForwardedFor')}</span>}
       </div>
       {!locked && (
         <div className="form-row">
-          <input className="input mono" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder="172.18.0.0/16, 10.0.0.5, loopback…" aria-label="Add a trusted proxy" />
-          <button type="button" className="btn" onClick={add} disabled={!draft.trim()}>Add</button>
+          <input className="input mono" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder={'172.18.0.0/16, 10.0.0.5, loopback…'} aria-label={tr('admin.network.addATrustedProxy')} />
+          <button type="button" className="btn" onClick={add} disabled={!draft.trim()}>{tr('admin.guideAdmin.add')}</button>
         </div>
       )}
     </div>
@@ -51,7 +52,7 @@ function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
     <button type="button" className="btn btn-sm btn-ghost" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>
-      {done ? 'Copied' : 'Copy'}
+      {done ? tr('admin.serverSettings.copied') : tr('admin.serverSettings.copy')}
     </button>
   );
 }
@@ -83,8 +84,8 @@ export function NetworkAdmin() {
 
   const dirty = useMemo(() => !!draft && !!data && JSON.stringify(draft) !== JSON.stringify(data.settings), [draft, data]);
 
-  if (error && !data) return <div><AdminHeader help="admin-network" title="Network" /><ErrorState message={error} onRetry={() => void load()} /></div>;
-  if (!data || !draft) return <div><AdminHeader help="admin-network" title="Network" /><Skeleton h={180} /><Skeleton h={260} style={{ marginTop: 16 }} /></div>;
+  if (error && !data) return <div><AdminHeader help="admin-network" title={tr('player.stat.network')} /><ErrorState message={error} onRetry={() => void load()} /></div>;
+  if (!data || !draft) return <div><AdminHeader help="admin-network" title={tr('player.stat.network')} /><Skeleton h={180} /><Skeleton h={260} style={{ marginTop: 16 }} /></div>;
 
   const set = (p: Partial<NetworkSettings>) => setDraft({ ...draft, ...p });
   const setB = (p: Partial<NetworkSettings['builtinHttps']>) => setDraft({ ...draft, builtinHttps: { ...draft.builtinHttps, ...p } });
@@ -98,9 +99,9 @@ export function NetworkAdmin() {
   const save = async () => {
     if (draft.mode === 'builtin' && data.settings.mode !== 'builtin') {
       const ok = await confirm({
-        title: 'Turn on built-in HTTPS?',
-        message: `Vibe will listen on ports ${draft.builtinHttps.httpPort} and ${draft.builtinHttps.httpsPort} and ask Let's Encrypt for a certificate for ${draft.builtinHttps.domain}. Make sure the domain points at this server and those ports are forwarded, and that no other proxy is already using them.`,
-        confirmLabel: 'Turn on',
+        get title() { return tr('admin.network.turnOnBuiltIn'); },
+        message: tr('admin.network.vibeWillListenOn', { httpPort: draft.builtinHttps.httpPort, httpsPort: draft.builtinHttps.httpsPort, domain: draft.builtinHttps.domain }),
+        get confirmLabel() { return tr('settings.security.turnOn'); },
       });
       if (!ok) return;
     }
@@ -108,78 +109,76 @@ export function NetworkAdmin() {
     try {
       const s = await api.save(draft);
       setDraft(s);
-      toast.success(s.mode === 'builtin' ? 'Saved. Built-in HTTPS is starting.' : 'Network settings saved');
+      toast.success(s.mode === 'builtin' ? tr('admin.network.savedBuiltInHttps') : tr('admin.network.networkSettingsSaved'));
       await load();
     } catch (e) { toast.error(e); } finally { setSaving(false); }
   };
 
   const forwarded = !!you.forwardedFor;
   const check = forwarded && draft.mode !== 'proxy' && !you.proxyTrusted
-    ? { tone: 'warn', text: `Your request came through a proxy at ${you.socketAddress}. If that's your reverse proxy, choose "Behind my reverse proxy" so Vibe sees visitors' real addresses (now everyone looks like ${you.ip}).` }
+    ? { tone: 'warn', text: tr('admin.network.yourRequestCameThrough', { socketAddress: you.socketAddress, ip: you.ip }) }
     : forwarded
     ? you.proxyTrusted
-      ? { tone: 'good', text: `Your request came through a trusted proxy (${you.socketAddress}); Vibe sees your real address ${you.ip} over ${you.protocol.toUpperCase()}.` }
-      : { tone: 'bad', text: `Your request came through a proxy at ${you.socketAddress}, but it isn't trusted, so Vibe sees every visitor as ${you.ip}. Add ${you.socketAddress} (or its subnet) below.` }
-    : { tone: draft.mode === 'proxy' ? 'warn' : 'good', text: draft.mode === 'proxy' ? `This request didn't come through a proxy (it came straight from ${you.ip}). Open this page through your proxy's address to check it.` : `You're connected directly from ${you.ip}.` };
+      ? { tone: 'good', text: tr('admin.network.trustedProxy', { proxy: you.socketAddress, ip: you.ip, protocol: you.protocol.toUpperCase() }) }
+      : { tone: 'bad', text: tr('admin.network.yourRequestCameThrough2', { socketAddress: you.socketAddress, ip: you.ip }) }
+    : { tone: draft.mode === 'proxy' ? 'warn' : 'good', text: draft.mode === 'proxy' ? tr('admin.network.thisRequestDidntCome', { ip: you.ip }) : tr('admin.network.youreConnectedDirectlyFrom', { ip: you.ip }) };
 
   return (
     <div className="net-page">
       <AdminHeader help="admin-network"
-        title="Network"
-        subtitle="How people reach this server. The built-in reverse proxy is off unless you turn it on here, so Vibe runs happily behind your existing setup."
-        actions={<button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={16} /> : 'Save'}</button>}
+        title={tr('player.stat.network')}
+        subtitle={tr('admin.network.howPeopleReachThis')}
+        actions={<button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={16} /> : tr('settings.audio.save')}</button>}
       />
 
       <section className="sec-card">
-        <h2>Connection mode</h2>
-        <div className="net-modes" role="radiogroup" aria-label="Connection mode">
+        <h2>{tr('admin.network.connectionMode')}</h2>
+        <div className="net-modes" role="radiogroup" aria-label={tr('admin.network.connectionMode')}>
           {MODES.map((m) => (
             <label key={m.id} className={`net-mode ${draft.mode === m.id ? 'active' : ''}`}>
               <input type="radio" name="net-mode" checked={draft.mode === m.id} onChange={() => set({ mode: m.id })} />
               <strong>{m.title}</strong>
               <span className="muted small">{m.text}</span>
-              {m.id === 'builtin' && !b.available && <span className="small warn">Caddy isn't installed here (it's bundled in the Docker image and release downloads).</span>}
+              {m.id === 'builtin' && !b.available && <span className="small warn">{tr('admin.network.caddyIsntInstalledHere')}</span>}
             </label>
           ))}
         </div>
       </section>
 
       <section className="sec-card">
-        <h2>Connection check</h2>
+        <h2>{tr('admin.network.connectionCheck')}</h2>
         <p className={`net-check net-${check.tone}`}>{check.text}</p>
         <dl className="net-facts small">
-          <dt>Address Vibe uses</dt><dd className="mono">{you.ip}</dd>
-          <dt>Connected from</dt><dd className="mono">{you.socketAddress}</dd>
-          <dt>X-Forwarded-For</dt><dd className="mono">{you.forwardedFor ?? '—'}</dd>
-          <dt>Protocol</dt><dd className="mono">{you.protocol}{you.forwardedProto ? ` (X-Forwarded-Proto: ${you.forwardedProto})` : ''}</dd>
-          <dt>Host</dt><dd className="mono">{you.host}</dd>
-          <dt>Public URL</dt><dd className="mono">{data.publicUrl ?? <span className="muted">not set (Server settings)</span>}</dd>
+          <dt>{tr('admin.network.addressVibeUses')}</dt><dd className="mono">{you.ip}</dd>
+          <dt>{tr('admin.network.connectedFrom')}</dt><dd className="mono">{you.socketAddress}</dd>
+          <dt>{'X-Forwarded-For'}</dt><dd className="mono">{you.forwardedFor ?? '—'}</dd>
+          <dt>{tr('admin.network.protocol')}</dt><dd className="mono">{you.protocol}{you.forwardedProto ? ` ${tr('admin.network.xForwardedProto', { forwardedProto: you.forwardedProto })}` : ''}</dd>
+          <dt>{tr('player.host')}</dt><dd className="mono">{you.host}</dd>
+          <dt>{tr('admin.serverSettings.publicUrl')}</dt><dd className="mono">{data.publicUrl ?? <span className="muted">{tr('admin.network.notSetServerSettings')}</span>}</dd>
         </dl>
       </section>
 
       {draft.mode === 'proxy' && <section className="sec-card">
-        <h2>Trusted proxies</h2>
+        <h2>{tr('admin.network.trustedProxies')}</h2>
         <p className="muted small">
-          Vibe believes the X-Forwarded-For and X-Forwarded-Proto headers only from these addresses, so visitors can't fake their IP
-          to dodge sign-in limits and bans. <span className="mono">loopback</span>, <span className="mono">linklocal</span> and <span className="mono">uniquelocal</span> cover
-          this machine and private networks (Docker networks included), which suits most setups.
+          {tr('admin.network.vibeBelievesTheX')} <span className="mono">loopback</span>, <span className="mono">linklocal</span> {tr('admin.network.and')} <span className="mono">uniquelocal</span> {tr('admin.network.coverThisMachineAnd')}
         </p>
-        {data.envTrustedProxies && <p className="small warn">Set by VIBE_TRUSTED_PROXIES (or MEDIAMAX_TRUSTED_PROXIES) in the environment; remove that variable to edit the list here.</p>}
+        {data.envTrustedProxies && <p className="small warn">{tr('admin.network.setByVibeTrusted')}</p>}
         <TrustEditor value={data.envTrustedProxies ?? draft.trustedProxies} onChange={(v) => set({ trustedProxies: v })} locked={!!data.envTrustedProxies} />
         {!data.envTrustedProxies && (
           <div className="form-row">
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ trustedProxies: ['loopback', 'linklocal', 'uniquelocal'] })}>Reset to private networks</button>
-            {forwarded && !you.proxyTrusted && <button type="button" className="btn btn-sm" onClick={() => set({ trustedProxies: [...new Set([...draft.trustedProxies, you.socketAddress])] })}>Trust {you.socketAddress}</button>}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ trustedProxies: ['loopback', 'linklocal', 'uniquelocal'] })}>{tr('admin.network.resetToPrivateNetworks')}</button>
+            {forwarded && !you.proxyTrusted && <button type="button" className="btn btn-sm" onClick={() => set({ trustedProxies: [...new Set([...draft.trustedProxies, you.socketAddress])] })}>{tr('admin.network.trustSocketaddress', { socketAddress: you.socketAddress })}</button>}
           </div>
         )}
       </section>}
 
       {draft.mode === 'proxy' && (
         <section className="sec-card">
-          <h2>Proxy configuration</h2>
-          <p className="muted small">Point your proxy at Vibe on port 8484 with buffering off and WebSockets on. Ready-made examples for <span className="mono">{domain}</span>:</p>
-          <Field label="Vibe address seen by your proxy" hint="Use vibe:8484 for the standard Docker Compose file, mediamax:8484 for the deploy kit, or 127.0.0.1:8484 for a proxy on this machine. This only changes the examples below.">
-            <input className="input mono" value={proxyTarget} placeholder="vibe:8484" onChange={(e) => setProxyTarget(e.target.value)} spellCheck={false} />
+          <h2>{tr('admin.network.proxyConfiguration')}</h2>
+          <p className="muted small">{tr('admin.network.pointYourProxyAt')} <span className="mono">{domain}</span>:</p>
+          <Field label={tr('admin.network.vibeAddressSeenBy')} hint={tr('admin.network.useVibe8484For')}>
+            <input className="input mono" value={proxyTarget} placeholder={'vibe:8484'} onChange={(e) => setProxyTarget(e.target.value)} spellCheck={false} />
           </Field>
           <div className="segmented" role="tablist">
             {list.map((s) => <button key={s.id} role="tab" aria-selected={s.id === shown.id} className={s.id === shown.id ? 'active' : ''} onClick={() => setSnip(s.id)} style={{ textTransform: 'none' }}>{s.label}</button>)}
@@ -188,33 +187,33 @@ export function NetworkAdmin() {
             <Copy text={shown.code} />
             <pre className="mono">{shown.code}</pre>
           </div>
-          <p className="muted small">Then set the public URL in Server settings to <span className="mono">https://{domain}</span> so invites, share links and app QR codes use it.</p>
+          <p className="muted small">{tr('admin.network.thenSetThePublic')} <span className="mono">https://{domain}</span> {tr('admin.network.soInvitesShareLinks')}</p>
         </section>
       )}
 
       {draft.mode === 'builtin' && (
         <section className="sec-card">
-          <h2>Built-in HTTPS</h2>
+          <h2>{tr('admin.network.builtInHttps')}</h2>
           <div className="form-grid">
-            <Field label="Domain" hint="A DNS name that points at this server, e.g. media.example.com"><input className="input mono" value={draft.builtinHttps.domain ?? ''} onChange={(e) => setB({ domain: e.target.value.trim() || null })} placeholder="media.example.com" /></Field>
-            <Field label="Email (optional)" hint="Let's Encrypt writes here before a certificate expires"><input className="input" type="email" value={draft.builtinHttps.email ?? ''} onChange={(e) => setB({ email: e.target.value.trim() || null })} /></Field>
-            <Field label="HTTP port" hint="80 for certificates; inside Docker map it with -p 80:80"><input className="input" type="number" min={1} max={65535} value={draft.builtinHttps.httpPort} onChange={(e) => setB({ httpPort: Number(e.target.value) })} /></Field>
-            <Field label="HTTPS port"><input className="input" type="number" min={1} max={65535} value={draft.builtinHttps.httpsPort} onChange={(e) => setB({ httpsPort: Number(e.target.value) })} /></Field>
+            <Field label={tr('admin.network.domain')} hint={tr('admin.network.aDnsNameThat')}><input className="input mono" value={draft.builtinHttps.domain ?? ''} onChange={(e) => setB({ domain: e.target.value.trim() || null })} placeholder="media.example.com" /></Field>
+            <Field label={tr('admin.network.emailOptional')} hint={tr('admin.network.letsEncryptWritesHere')}><input className="input" type="email" value={draft.builtinHttps.email ?? ''} onChange={(e) => setB({ email: e.target.value.trim() || null })} /></Field>
+            <Field label={tr('admin.network.httpPort')} hint={tr('admin.network.80ForCertificatesInside')}><input className="input" type="number" min={1} max={65535} value={draft.builtinHttps.httpPort} onChange={(e) => setB({ httpPort: Number(e.target.value) })} /></Field>
+            <Field label={tr('admin.network.httpsPort')}><input className="input" type="number" min={1} max={65535} value={draft.builtinHttps.httpsPort} onChange={(e) => setB({ httpsPort: Number(e.target.value) })} /></Field>
           </div>
-          <label className="check-inline net-opt"><input type="checkbox" checked={draft.builtinHttps.hsts} onChange={(e) => setB({ hsts: e.target.checked })} /> Send HSTS (browsers always use HTTPS for this domain)</label>
-          <label className="check-inline net-opt"><input type="checkbox" checked={draft.builtinHttps.staging} onChange={(e) => setB({ staging: e.target.checked })} /> Test mode: Let's Encrypt staging (untrusted certificate, no rate limits)</label>
+          <label className="check-inline net-opt"><input type="checkbox" checked={draft.builtinHttps.hsts} onChange={(e) => setB({ hsts: e.target.checked })} /> {tr('admin.network.sendHstsBrowsersAlways')}</label>
+          <label className="check-inline net-opt"><input type="checkbox" checked={draft.builtinHttps.staging} onChange={(e) => setB({ staging: e.target.checked })} /> {tr('admin.network.testModeLetsEncrypt')}</label>
 
           {data.settings.mode === 'builtin' && (
             <div className="net-status">
-              <h3>Status</h3>
+              <h3>{tr('admin.guideAdmin.status')}</h3>
               <p>
-                {b.running ? <Badge tone="success">Running</Badge> : <Badge tone="danger">Stopped</Badge>}{' '}
-                {b.version && <span className="muted small">Caddy {b.version}</span>}
+                {b.running ? <Badge tone="success">{tr('admin.network.running')}</Badge> : <Badge tone="danger">{tr('admin.network.stopped')}</Badge>}{' '}
+                {b.version && <span className="muted small">{tr('admin.network.caddyVersion', { version: b.version })}</span>}
               </p>
               {b.error && <p className="form-error">{b.error}</p>}
               {b.certificate && (b.certificate.ok
-                ? <p className="small">Certificate from {b.certificate.issuer ?? 'unknown issuer'}, valid for {b.certificate.daysLeft} more days. Caddy renews it automatically.</p>
-                : <p className="small warn">No valid certificate yet{b.certificate.error ? `: ${b.certificate.error}` : ''}. This can take a minute after the domain resolves here.</p>)}
+                ? <p className="small">{tr('admin.network.certificateFrom')} {b.certificate.issuer ?? tr('admin.network.unknownIssuer')}{tr('admin.network.validFor')} {b.certificate.daysLeft} {tr('admin.network.moreDaysCaddyRenews')}</p>
+                : <p className="small warn">{tr('admin.network.noValidCertificateYet')}{b.certificate.error ? `: ${b.certificate.error}` : ''}. {tr('admin.network.canTakeAMinute')}</p>)}
               {!!b.log.length && <pre className="net-log mono small">{b.log.join('\n')}</pre>}
             </div>
           )}
