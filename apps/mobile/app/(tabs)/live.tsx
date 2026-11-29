@@ -5,6 +5,7 @@ import type { Channel } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
+import { FocusGuide } from '@/tv';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
@@ -122,13 +123,14 @@ export default function LiveScreen() {
       <ScreenHeader
         title={tr('nav.liveTv')}
         back={false}
-        right={
+        right={t.isTV ? undefined : (
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
             <Button icon="grid-outline" label={t.isTV || t.wide ? tr('nav.guide') : undefined} variant="secondary" size="sm" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} accessibilityLabel={tr('admin.guideAdmin.tvGuide')} />
             {caps.dvr ? <Button icon="recording-outline" label={t.isTV || t.wide ? tr('nav.recordings') : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/recordings' as never)} accessibilityLabel={tr('nav.recordings')} /> : null}
           </View>
-        }
+        )}
       />
+      <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
         <Chip label={tr('web.guide.allChannels')} selected={cat === 'all'} onPress={() => setCat('all')} hasTVPreferredFocus />
         <Chip label={tr('home.row.favorites')} icon="star" selected={cat === 'fav'} onPress={() => setCat('fav')} />
@@ -136,7 +138,11 @@ export default function LiveScreen() {
         {categories.map((c) => (
           <Chip key={c.id} label={c.name} selected={cat === c.id} onPress={() => setCat(c.id)} />
         ))}
+        {/* TV: Guide and Recordings end the chip row (Left from them reaches the chips, not the top bar). */}
+        {t.isTV ? <Chip label={tr('nav.guide')} icon="grid-outline" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} /> : null}
+        {t.isTV && caps.dvr ? <Chip label={tr('nav.recordings')} icon="recording-outline" onPress={() => router.push('/live/recordings' as never)} /> : null}
       </ScrollView>
+      </FocusGuide>
 
       {loading && !channels.length ? (
         <Loading />
