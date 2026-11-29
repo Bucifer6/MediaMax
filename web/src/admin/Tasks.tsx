@@ -9,10 +9,10 @@ import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 
 function interval(min: number | null) {
-  if (!min) return 'Manual';
-  if (min % 1440 === 0) return `Every ${min / 1440 === 1 ? 'day' : `${min / 1440} days`}`;
-  if (min % 60 === 0) return `Every ${min / 60 === 1 ? 'hour' : `${min / 60} hours`}`;
-  return `Every ${min} min`;
+  if (!min) return tr('admin.tasks.manual');
+  if (min % 1440 === 0) return tr('admin.tasks.everyDays', { count: min / 1440 });
+  if (min % 60 === 0) return tr('admin.tasks.everyHours', { count: min / 60 });
+  return tr('admin.tasks.everyMinutes', { count: min });
 }
 
 export function TasksAdmin() {

@@ -199,7 +199,7 @@ export function UpdatesAdmin() {
             {s.updateAvailable && !s.canSelfUpdate && s.manualSteps && (
               <div className="update-manual">
                 <h3>{tr('admin.updates.howToUpdateThis')}</h3>
-                <Markdown source={s.manualSteps} />
+                <Markdown source={s.install !== 'windows-setup' ? tr(`admin.updates.steps.${s.install}`) : s.manualSteps} />
               </div>
             )}
           </div>

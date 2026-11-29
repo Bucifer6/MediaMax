@@ -49,8 +49,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   use Intl with the interface language (web `utils/format.ts` `relativeTime`, `monthNames`, `weekdayNames`; mobile
   `utils/format.ts` `weekdayNames`). Counts use real plural messages, never a trailing "s".
   Translated: every web viewer and admin screen and the whole phone/TV app (Romanian complete apart from brand and
-  technical names). Not translated: the Roku app, and text the server writes itself (activity log, AI engine status,
-  Wrapped personality, DJ commentary).
+  technical names). Server text people read is translated too (`server/src/services/translate.ts`: `reqT(req)` = the
+  profile's choice, else the `Accept-Language` the web and phone clients send with their interface language, else
+  English): in-app notifications (stored as `notifications.i18n` keys, rendered when listed; web bell reloads on a live
+  one), Wrapped personality/traits, AI engine status and model notes, scheduled task names. Keys: `server.*`.
+  Deliberately English: logs and the activity feed, DJ commentary (spoken), chat/email notification agents, error
+  details from tools (ffmpeg, HTTP), GitHub release notes, Help Centre articles, plugin task names. Not translated: Roku.
   Language names come from Intl.DisplayNames, not the catalogue. Files that use `t` as a variable import the translator as `tr`.
 
 ### Preferences & users (`server/src/services/auth.ts`)

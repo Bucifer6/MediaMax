@@ -70,7 +70,7 @@ export function AddToPlaylistSheet({
       const name = await fn(ids);
       invalidate('playlists');
       invalidate('children:');
-      setDone(`Added to ${name}`);
+      setDone(tr('common.addedTo', { name }));
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('app.addToPlaylistSheet.couldNotAddTo'));
     } finally {

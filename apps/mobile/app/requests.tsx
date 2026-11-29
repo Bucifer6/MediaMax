@@ -201,7 +201,7 @@ function RequestRow({
 }) {
   const t = useTheme();
   const posterW = t.isTV ? t.s(70) : 56;
-  const seasons = req.mediaType === 'show' ? (req.seasons.length ? `Season${req.seasons.length > 1 ? 's' : ''} ${req.seasons.join(', ')}` : 'All seasons') : null;
+  const seasons = req.mediaType === 'show' ? (req.seasons.length ? tr('common.seasonList', { count: req.seasons.length, seasons: req.seasons.join(', ') }) : tr('common.allSeasons')) : null;
   const meta = [req.year, req.mediaType === 'show' ? 'Show' : 'Movie', seasons].filter(Boolean).join(' · ');
   const who = [showRequester ? req.requestedBy.displayName : null, formatDate(req.requestedAt)].filter(Boolean).join(' · ');
   const decided = req.decidedBy && req.decidedAt ? `${req.status === 'declined' ? 'Declined' : 'Approved'} by ${req.decidedBy.displayName} · ${formatDate(req.decidedAt)}` : null;

@@ -62,7 +62,7 @@ export function itemSubtitle(item: Item): string {
     case 'podcastepisode':
       return [item.parentTitle, item.releaseDate ? new Date(item.releaseDate).toLocaleDateString(undefined, { dateStyle: 'medium' }) : ''].filter(Boolean).join(' · ');
     case 'show':
-      return [item.year, item.childCount ? `${item.childCount} season${item.childCount > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+      return [item.year, item.childCount ? tr('common.seasons', { count: item.childCount }) : ''].filter(Boolean).join(' · ');
     default:
       return item.year ? String(item.year) : '';
   }

@@ -10,12 +10,12 @@ import { Icon } from '../components/Icon';
 import { ArrItemActions } from '../components/ArrItemActions';
 import { ISSUE_KINDS } from '../components/ReportIssue';
 import { formatDateTime, relativeTime } from '../utils/format';
-import { canManageRequests, notifyIssuesChanged } from '../utils/requests';
+import { canManageRequests, issueStatusLabel, notifyIssuesChanged } from '../utils/requests';
 import { t as tr } from '../i18n';
 import '../styles/requests.css';
 
 const kindOf = (k: string) => ISSUE_KINDS.find((x) => x.value === k) ?? ISSUE_KINDS[3];
-const where = (i: Issue) => (i.season != null ? (i.episode != null ? `S${String(i.season).padStart(2, '0')}E${String(i.episode).padStart(2, '0')}` : `Season ${i.season}`) : null);
+const where = (i: Issue) => (i.season != null ? (i.episode != null ? `S${String(i.season).padStart(2, '0')}E${String(i.episode).padStart(2, '0')}` : tr('common.seasonN', { season: i.season })) : null);
 
 function IssueList() {
   const { user } = useApp();
@@ -33,7 +33,7 @@ function IssueList() {
       <div className="req-toolbar">
         <div className="chip-row">
           {(['open', 'resolved', ''] as const).map((s) => (
-            <button key={s || 'all'} className={`chip ${status === s ? 'active' : ''}`} aria-pressed={status === s} onClick={() => setStatus(s)}>{s ? s[0].toUpperCase() + s.slice(1) : tr('web.requests.all')}</button>
+            <button key={s || 'all'} className={`chip ${status === s ? 'active' : ''}`} aria-pressed={status === s} onClick={() => setStatus(s)}>{s ? issueStatusLabel(s) : tr('web.requests.all')}</button>
           ))}
         </div>
         <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label={tr('web.issues.problemType')}>
@@ -57,7 +57,7 @@ function IssueList() {
                   <p className="issue-msg">{i.message}</p>
                   <small className="muted">{manager ? `${i.createdBy?.displayName ?? tr('web.issues.someone')} · ` : ''}{relativeTime(i.createdAt)}{i.commentCount ? ` ${tr('web.issues.comments', { count: i.commentCount })}` : ''}</small>
                 </div>
-                <Badge tone={i.status === 'open' ? 'warning' : 'success'}>{i.status}</Badge>
+                <Badge tone={i.status === 'open' ? 'warning' : 'success'}>{issueStatusLabel(i.status)}</Badge>
               </Link>
             </li>
           ))}
@@ -144,7 +144,7 @@ function IssueDetail({ id }: { id: string }) {
           <aside className="issue-side">
             {i.posterUrl && <div className="issue-poster" style={{ width: 90 }}><Img src={i.posterUrl} width={180} alt="" /></div>}
             <dl>
-              <dt>{tr('admin.guideAdmin.status')}</dt><dd><Badge tone={i.status === 'open' ? 'warning' : 'success'}>{i.status}</Badge></dd>
+              <dt>{tr('admin.guideAdmin.status')}</dt><dd><Badge tone={i.status === 'open' ? 'warning' : 'success'}>{issueStatusLabel(i.status)}</Badge></dd>
               <dt>{tr('admin.branding.title')}</dt><dd>{i.rootItemId ? <Link className="link-strong" to={`/item/${i.itemId ?? i.rootItemId}`}>{i.title}</Link> : i.title}</dd>
               {where(i) && <><dt>{tr('web.issues.where')}</dt><dd>{where(i)}</dd></>}
               <dt>{tr('admin.overview.problem')}</dt><dd>{kindOf(i.kind).label}</dd>

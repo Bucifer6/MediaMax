@@ -7,7 +7,8 @@
  */
 import type { Issue, MediaRequest, NotifyEvent, User } from '@mediamax/shared';
 import { bus } from './events.js';
-import { notify } from './notifications.js';
+import { notify, type NewNotification, type NotifyText } from './notifications.js';
+import { render, translator, tx } from './translate.js';
 import { requestManagers } from './requestPerms.js';
 import { dispatch, publicLink, type NotifyMessage } from './notify/agents.js';
 import { logger } from '../util/log.js';
@@ -15,6 +16,9 @@ import { logger } from '../util/log.js';
 const log = logger('request-events');
 
 const TYPE: Record<string, string> = { movie: 'Movie', show: 'Show', artist: 'Artist', album: 'Album', book: 'Book' };
+/** English, for chat apps, email and webhooks (the bell shows each reader's language). */
+const english = (v: NotifyText) => (typeof v === 'string' ? v : render(translator('en'), v));
+const typeKey = (r: MediaRequest) => (['movie', 'show', 'artist', 'album', 'book'].includes(r.mediaType) ? r.mediaType : 'title');
 const label = (r: MediaRequest) => `${r.title}${r.year ? ` (${r.year})` : ''}`;
 const reqLink = (r: MediaRequest) => `/requests?id=${encodeURIComponent(r.id)}`;
 const issueLink = (i: Issue) => `/issues/${encodeURIComponent(i.id)}`;
@@ -33,7 +37,7 @@ function send(m: Omit<NotifyMessage, 'url'> & { path: string }) {
   void dispatch({ ...m, url: publicLink(m.path) }).catch(() => undefined);
 }
 
-const toMany = (ids: string[], except: string | null, n: Parameters<typeof notify>[1]) => {
+const toMany = (ids: string[], except: string | null, n: NewNotification) => {
   for (const uid of new Set(ids)) if (uid !== except) notify(uid, n);
 };
 
@@ -54,38 +58,42 @@ export function initRequestNotifications() {
 
   bus.on('request.created', safe((r: MediaRequest & { autoApproved?: boolean }) => {
     const auto = !!r.autoApproved;
-    const title = auto ? `${r.requestedBy.displayName} requested ${label(r)} (auto-approved)` : `New request: ${label(r)}`;
-    const body = auto ? `${TYPE[r.mediaType] ?? 'Title'} approved automatically` : `${r.requestedBy.displayName} requested a ${(TYPE[r.mediaType] ?? 'title').toLowerCase()}${r.also4k ? ' (+4K)' : ''}${r.note ? ` — “${r.note}”` : ''}`;
+    const who = r.requestedBy.displayName;
+    const title = auto ? tx('server.notif.requestedAuto', { user: who, title: label(r) }) : tx('server.notif.newRequest', { title: label(r) });
+    let asked = tx(`server.notif.requested.${typeKey(r)}`, { user: who });
+    if (r.also4k) asked = tx('server.notif.plus4k', { text: asked });
+    if (r.note) asked = tx('server.notif.withNote', { text: asked, note: r.note });
+    const body = auto ? tx(`server.notif.autoApproved.${typeKey(r)}`) : asked;
     toMany(requestManagers(), r.requestedBy.id, { kind: 'request', itemId: null, title, body, link: reqLink(r) });
-    send({ event: auto ? 'request.auto_approved' : 'request.pending', title, body: r.note ? `Note: ${r.note}` : body, imageUrl: null, fields: reqFields(r), path: reqLink(r), data: { request: r } });
+    send({ event: auto ? 'request.auto_approved' : 'request.pending', title: english(title), body: r.note ? `Note: ${r.note}` : english(body), imageUrl: null, fields: reqFields(r), path: reqLink(r), data: { request: r } });
   }));
 
   bus.on('request.approved', safe(({ request: r, actor, auto }: { request: MediaRequest; actor: User; auto: boolean }) => {
     if (auto) return;
-    if (actor.id !== r.requestedBy.id) notify(r.requestedBy.id, { kind: 'request', itemId: null, title: `Request approved: ${label(r)}`, body: `Approved by ${actor.displayName}${r.status === 'processing' ? ' and sent for download' : ''}`, link: reqLink(r) });
+    if (actor.id !== r.requestedBy.id) notify(r.requestedBy.id, { kind: 'request', itemId: null, title: tx('server.notif.requestApproved', { title: label(r) }), body: tx(r.status === 'processing' ? 'server.notif.approvedBySent' : 'server.notif.approvedBy', { user: actor.displayName }), link: reqLink(r) });
     send({ event: 'request.approved', title: `Request approved: ${label(r)}`, body: `Approved by ${actor.displayName}`, fields: reqFields(r), path: reqLink(r), data: { request: r } });
   }));
 
   bus.on('request.declined', safe(({ request: r, actor, reason }: { request: MediaRequest; actor: User; reason: string | null }) => {
-    if (actor.id !== r.requestedBy.id) notify(r.requestedBy.id, { kind: 'request', itemId: null, title: `Request declined: ${label(r)}`, body: reason ? `Reason: ${reason}` : `Declined by ${actor.displayName}`, link: reqLink(r) });
+    if (actor.id !== r.requestedBy.id) notify(r.requestedBy.id, { kind: 'request', itemId: null, title: tx('server.notif.requestDeclined', { title: label(r) }), body: reason ? tx('server.notif.reason', { reason }) : tx('server.notif.declinedBy', { user: actor.displayName }), link: reqLink(r) });
     send({ event: 'request.declined', title: `Request declined: ${label(r)}`, body: reason ? `Reason: ${reason}` : `Declined by ${actor.displayName}`, fields: reqFields(r), path: reqLink(r), data: { request: r, reason } });
   }));
 
   bus.on('request.available', safe((r: MediaRequest) => {
-    notify(r.requestedBy.id, { kind: 'request', itemId: r.itemId, title: `${label(r)} is now available`, body: 'Your request is ready to watch', link: r.itemId ? `/item/${r.itemId}` : reqLink(r) });
+    notify(r.requestedBy.id, { kind: 'request', itemId: r.itemId, title: tx('server.notif.nowAvailable', { title: label(r) }), body: tx('server.notif.readyToWatch'), link: r.itemId ? `/item/${r.itemId}` : reqLink(r) });
     send({ event: 'request.available', title: `Now available: ${label(r)}`, body: `Requested by ${r.requestedBy.displayName}`, fields: reqFields(r), path: r.itemId ? `/item/${r.itemId}` : reqLink(r), data: { request: r } });
   }));
 
   bus.on('request.failed', safe(({ request: r }: { request: MediaRequest }) => {
-    toMany(requestManagers(), null, { kind: 'request', itemId: null, title: `Request failed: ${label(r)}`, body: r.error ?? 'Sending to the download manager failed', link: reqLink(r) });
+    toMany(requestManagers(), null, { kind: 'request', itemId: null, title: tx('server.notif.requestFailed', { title: label(r) }), body: r.error ?? tx('server.notif.sendFailed'), link: reqLink(r) });
     send({ event: 'request.failed', title: `Request failed: ${label(r)}`, body: r.error ?? 'Sending to the download manager failed', fields: reqFields(r), path: reqLink(r), data: { request: r } });
   }));
 
   bus.on('request.comment', safe(({ request: r, user, body }: { request: MediaRequest; user: User; body: string }) => {
-    const n = { kind: 'request' as const, itemId: null, title: `${user.displayName} commented on ${label(r)}`, body: body.slice(0, 200), link: reqLink(r) };
+    const n: NewNotification = { kind: 'request', itemId: null, title: tx('server.notif.commented', { user: user.displayName, title: label(r) }), body: body.slice(0, 200), link: reqLink(r) };
     if (user.id === r.requestedBy.id) toMany(requestManagers(), user.id, n);
     else notify(r.requestedBy.id, n);
-    send({ event: 'request.comment', title: n.title, body, fields: reqFields(r), path: reqLink(r), data: { request: r } });
+    send({ event: 'request.comment', title: english(n.title), body, fields: reqFields(r), path: reqLink(r), data: { request: r } });
   }));
 
   const issueFields = (i: Issue) => [
@@ -96,21 +104,22 @@ export function initRequestNotifications() {
   const issueEvent = (ev: NotifyEvent, i: Issue, title: string, body: string) => send({ event: ev, title, body, fields: issueFields(i), path: issueLink(i), data: { issue: i } });
 
   bus.on('issue.created', safe(({ issue: i, user }: { issue: Issue; user: User }) => {
-    const title = `New ${i.kind} issue: ${i.title}`;
+    const title = tx(`server.notif.newIssue.${['video', 'audio', 'subtitle'].includes(i.kind) ? i.kind : 'other'}`, { title: i.title });
     toMany(requestManagers(), user.id, { kind: 'issue', itemId: i.itemId, title, body: i.message.slice(0, 200), link: issueLink(i) });
-    issueEvent('issue.created', i, title, i.message);
+    issueEvent('issue.created', i, english(title), i.message);
   }));
   bus.on('issue.comment', safe(({ issue: i, user, body }: { issue: Issue; user: User; body: string }) => {
-    const n = { kind: 'issue' as const, itemId: i.itemId, title: `${user.displayName} replied on ${i.title}`, body: body.slice(0, 200), link: issueLink(i) };
+    const n: NewNotification = { kind: 'issue', itemId: i.itemId, title: tx('server.notif.issueReply', { user: user.displayName, title: i.title }), body: body.slice(0, 200), link: issueLink(i) };
     if (i.createdBy && user.id !== i.createdBy.id) notify(i.createdBy.id, n);
     else toMany(requestManagers(), user.id, n);
-    issueEvent('issue.comment', i, n.title, body);
+    issueEvent('issue.comment', i, english(n.title), body);
   }));
   for (const [ev, word] of [['issue.resolved', 'resolved'], ['issue.reopened', 'reopened']] as const) {
     bus.on(ev, safe(({ issue: i, user }: { issue: Issue; user: User }) => {
-      const title = `Issue ${word}: ${i.title}`;
-      if (i.createdBy && user.id !== i.createdBy.id) notify(i.createdBy.id, { kind: 'issue', itemId: i.itemId, title, body: `${word[0].toUpperCase()}${word.slice(1)} by ${user.displayName}`, link: issueLink(i) });
-      issueEvent(ev, i, title, `${word[0].toUpperCase()}${word.slice(1)} by ${user.displayName}`);
+      const title = tx(`server.notif.issue.${word}`, { title: i.title });
+      const by = tx(`server.notif.issue.${word}By`, { user: user.displayName });
+      if (i.createdBy && user.id !== i.createdBy.id) notify(i.createdBy.id, { kind: 'issue', itemId: i.itemId, title, body: by, link: issueLink(i) });
+      issueEvent(ev, i, english(title), english(by));
     }));
   }
 }

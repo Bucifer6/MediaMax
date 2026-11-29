@@ -3025,6 +3025,12 @@ export interface CalendarResponse {
 
 export type NotificationKind = 'new-episode' | 'request' | 'issue';
 
+/** Server text kept as a translation key and its values (a value may itself be a key), rendered in the reader's language. */
+export interface I18nText {
+  key: string;
+  vars?: Record<string, string | number | I18nText>;
+}
+
 export interface AppNotification {
   id: string;
   kind: NotificationKind;

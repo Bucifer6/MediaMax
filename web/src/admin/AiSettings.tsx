@@ -64,16 +64,25 @@ function JobRow({ j, onRemove }: { j: AutoSubtitleJob; onRemove?: () => void }) 
         {j.status === 'running' && (
           <>
             <ProgressBar value={j.progress} />
-            <span className="muted">{j.phase} {eta(j.etaSeconds)}</span>
+            <span className="muted">{phaseLabel(j.phase)} {eta(j.etaSeconds)}</span>
           </>
         )}
-        {j.status === 'queued' && j.progress > 0 && <span className="muted">{j.progress}{tr('admin.aiSettings.done')} {j.phase ?? 'waiting'}</span>}
+        {j.status === 'queued' && j.progress > 0 && <span className="muted">{j.progress}{tr('admin.aiSettings.done')} {phaseLabel(j.phase ?? 'waiting')}</span>}
         {j.error && <span className={j.status === 'error' ? 'form-error' : 'muted'}>{j.error}</span>}
       </div>
-      <Badge tone={tone}>{j.status}</Badge>
+      <Badge tone={tone}>{tr(`status.job.${j.status}`)}</Badge>
       {onRemove && <button className="btn-icon" onClick={onRemove} aria-label={tr('admin.aiSettings.removeFromTheList')}><Icon name="x" size={16} /></button>}
     </li>
   );
+}
+
+/** The server's progress phase ("transcribing 3/12") in the interface language; anything unknown as sent. */
+function phaseLabel(phase: string | null): string {
+  if (!phase) return '';
+  const m = phase.match(/^(transcribing|translating) (\d+)\/(\d+)$/);
+  if (m) return tr(`admin.aiSettings.phase.${m[1] as 'transcribing' | 'translating'}`, { done: Number(m[2]), total: Number(m[3]) });
+  const fixed: Record<string, 'waiting' | 'extracting' | 'pauses' | 'paused'> = { waiting: 'waiting', 'extracting audio': 'extracting', 'finding pauses': 'pauses', 'paused (resumes in the next window)': 'paused' };
+  return fixed[phase] ? tr(`admin.aiSettings.phase.${fixed[phase]}`) : phase;
 }
 
 function SubtitleQueue({ status, reload }: { status: AutoSubtitleStatus; reload: () => void }) {

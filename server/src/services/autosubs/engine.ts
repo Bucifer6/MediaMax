@@ -18,6 +18,8 @@ import { findOnPath } from '../subtitleProviders/tools.js';
 import { openaiUrl } from '../ai/llm.js';
 import { buildWhisperArgs, parseVerboseJson, parseWhisperJson, type Cue } from './srt.js';
 import { warnIgnoredProgramSetting } from '../../util/programSettings.js';
+import { translator } from '../translate.js';
+import type { Translate } from '../i18n/core.js';
 
 const log = logger('auto-subtitles');
 
@@ -25,13 +27,18 @@ export const whisperDir = () => path.join(config.dataDir, 'ai', 'whisper');
 const binDir = () => path.join(whisperDir(), 'bin');
 const modelsDir = () => path.join(whisperDir(), 'models');
 
-/** Official ggml models (whisper.cpp's Hugging Face repo). Sizes are approximate, for the progress bar and a sanity check. */
+/** Official ggml models (whisper.cpp's Hugging Face repo). Sizes are approximate, for the progress bar and a sanity check.
+ *  The notes are English here; the settings page gets them in the admin's language from `whisperModels(t)`. */
 export const WHISPER_MODELS: Record<WhisperModelSize, { file: string; mb: number; note: string }> = {
   tiny: { file: 'ggml-tiny.bin', mb: 75, note: 'Fastest, rough: names and quiet speech suffer. About 20-40x faster than real time on a modern 6-core CPU.' },
   base: { file: 'ggml-base.bin', mb: 142, note: 'Good balance for a CPU: about 10-20x real time (a 2-hour film in ~6-12 min).' },
   small: { file: 'ggml-small.bin', mb: 466, note: 'Clearly better accuracy: about 3-6x real time (a 2-hour film in ~20-40 min).' },
   medium: { file: 'ggml-medium.bin', mb: 1500, note: 'Best of these, slow on a CPU: about 1-2x real time (a 2-hour film in 1-2 hours). Night runs only.' },
 };
+/** The model list with its notes in the reader's language. */
+export const whisperModels = (t: Translate) =>
+  Object.fromEntries(Object.entries(WHISPER_MODELS).map(([k, m]) => [k, { ...m, note: t(`server.ai.model.${k}`) }])) as typeof WHISPER_MODELS;
+
 export const modelUrl = (size: WhisperModelSize) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODELS[size].file}`;
 
 const exe = (name: string) => (process.platform === 'win32' ? `${name}.exe` : name);
@@ -55,17 +62,18 @@ export function resolveModel(s: AutoSubtitleSettings): string {
   return s.modelPath || path.join(modelsDir(), WHISPER_MODELS[s.model].file);
 }
 
-export function engineReport(s: AutoSubtitleSettings): WhisperEngineReport {
+/** Whether the engine can run, and what is missing, in the reader's language (`t`; English for logs). */
+export function engineReport(s: AutoSubtitleSettings, t: Translate = translator('en')): WhisperEngineReport {
   const problems: string[] = [];
   if (s.engine === 'api') {
-    if (!s.apiUrl) problems.push('Set the speech-to-text API URL.');
+    if (!s.apiUrl) problems.push(t('server.ai.setApiUrl'));
     return { engine: 'api', ready: !problems.length, binary: null, model: s.apiModel || 'whisper-1', modelPresent: !!s.apiUrl, problems };
   }
   const binary = resolveWhisperBinary(s);
   const model = resolveModel(s);
   const modelPresent = fs.existsSync(model);
-  if (!binary) problems.push(process.env.MEDIAMAX_WHISPER ? `whisper.cpp was not found at ${process.env.MEDIAMAX_WHISPER} (VIBE_WHISPER).` : process.platform === 'win32' ? 'whisper.cpp is not installed: use "Download whisper.cpp", or set the VIBE_WHISPER environment variable to its path.' : 'whisper.cpp is not installed: install it (e.g. "brew install whisper-cpp", or build it), or set the VIBE_WHISPER environment variable to its path.');
-  if (!modelPresent) problems.push(s.modelPath ? `The model file ${s.modelPath} does not exist.` : `The ${s.model} model is not downloaded yet.`);
+  if (!binary) problems.push(process.env.MEDIAMAX_WHISPER ? t('server.ai.whisperNotFoundAt', { path: process.env.MEDIAMAX_WHISPER }) : process.platform === 'win32' ? t('server.ai.whisperMissingWindows') : t('server.ai.whisperMissing'));
+  if (!modelPresent) problems.push(s.modelPath ? t('server.ai.modelFileMissing', { path: s.modelPath }) : t('server.ai.modelNotDownloaded', { model: s.model }));
   return { engine: 'whisper-cpp', ready: !problems.length, binary, model, modelPresent, problems };
 }
 

@@ -44,6 +44,8 @@ import { getMusicSettings } from './music/settings.js';
 import { checkForUpdates, maybeAutoInstall, updateStatus } from './updates.js';
 import { planScheduledRun, taskRunFinished, isDiskTask, getStorageSettings, DISK_TASKS, type PathFilter, type RunPlan } from './storage/storage.js';
 import { lowPriority } from '../util/lowPriority.js';
+import { en } from './i18n/locales/en.js';
+import type { Translate } from './i18n/core.js';
 
 const log = logger('tasks');
 
@@ -371,9 +373,11 @@ function state(id: string): TaskState {
   return getKv<TaskState>(`task:${id}`, { lastRunAt: null, lastDurationMs: null, lastResult: null, lastError: null });
 }
 
-function toTask(d: TaskDef): ScheduledTask {
+/** Built-in tasks' name and description in the reader's language (`t`); plugin tasks as the plugin wrote them. */
+function toTask(d: TaskDef, t?: Translate): ScheduledTask {
   const s = state(d.id);
-  return { id: d.id, name: d.name, description: d.description, intervalMinutes: d.interval(), ...s, running: running.has(d.id), progress: running.get(d.id) ?? null };
+  const own = t && `server.task.${d.id}.name` in en;
+  return { id: d.id, name: own ? t(`server.task.${d.id}.name`) : d.name, description: own ? t(`server.task.${d.id}.description`) : d.description, intervalMinutes: d.interval(), ...s, running: running.has(d.id), progress: running.get(d.id) ?? null };
 }
 
 /** Built-in tasks plus tasks registered by active plugins. */
@@ -382,7 +386,7 @@ const allDefs = (): TaskDef[] => [
   ...pluginTasks().map((t) => ({ id: t.id, name: t.name, description: t.description ?? 'Plugin task', interval: () => t.intervalMinutes ?? null, run: t.run })),
 ];
 
-export const listTasks = () => allDefs().map(toTask);
+export const listTasks = (t?: Translate) => allDefs().map((d) => toTask(d, t));
 
 export const isTaskRunning = (id: string) => running.has(id);
 export const taskSupportsDiskFilter = (id: string) => !!allDefs().find((x) => x.id === id)?.diskFilter;

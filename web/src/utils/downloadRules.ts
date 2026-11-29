@@ -30,8 +30,8 @@ export function deleteAfterText(h: number | null): string {
 /** "Next 3 unwatched · Wi-Fi only · 720p · deletes watched episodes after 24 h". */
 export function ruleSummary(r: Pick<DownloadRule, 'keepCount' | 'wifiOnly' | 'quality' | 'deleteWatchedAfterHours'>): string {
   return [
-    `Next ${r.keepCount} unwatched`,
-    r.wifiOnly ? 'Wi-Fi only' : null,
+    tr('web.downloadRules.nextUnwatched', { count: r.keepCount }),
+    r.wifiOnly ? tr('web.downloadRules.wifiOnly') : null,
     r.quality !== 'original' ? r.quality : null,
     deleteAfterText(r.deleteWatchedAfterHours),
   ].filter(Boolean).join(' · ');

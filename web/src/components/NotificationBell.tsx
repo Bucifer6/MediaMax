@@ -27,6 +27,8 @@ export function NotificationBell() {
     if (ev.type === 'notification') {
       setItems((l) => [ev.notification, ...l.filter((n) => n.id !== ev.notification.id)].slice(0, 30));
       setUnread(ev.unread);
+      // The live copy is in the account's saved language; reload for this device's language.
+      void load();
     }
   });
 

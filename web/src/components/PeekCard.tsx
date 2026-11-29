@@ -67,7 +67,7 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
   const meta = [
     item.type === 'episode' && item.index != null ? `S${item.parentIndex ?? '?'} · E${item.index}` : null,
     item.year ? String(item.year) : null,
-    item.type === 'show' && item.childCount ? `${item.childCount} season${item.childCount === 1 ? '' : 's'}` : formatDuration(item.durationMs) || null,
+    item.type === 'show' && item.childCount ? tr('common.seasons', { count: item.childCount }) : formatDuration(item.durationMs) || null,
   ].filter(Boolean) as string[];
 
   return (

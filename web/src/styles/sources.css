@@ -9,11 +9,11 @@
 .stream-picker .sp-local strong { margin-right: 8px; }
 .source-row { margin: 20px 0; }
 .source-row-items { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
-.source-card { flex: none; width: 140px; display: grid; gap: 4px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-.source-card:disabled { cursor: default; opacity: 0.7; }
-.source-card .img, .source-card img, .source-card-fallback { aspect-ratio: 2 / 3; width: 100%; border-radius: 8px; object-fit: cover; background: rgb(255 255 255 / 0.08); }
-.source-card-fallback { display: grid; place-items: center; padding: 8px; font-size: 0.8rem; text-align: center; }
-.source-card-title { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ext-source-card { flex: none; width: 140px; display: grid; gap: 4px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ext-source-card:disabled { cursor: default; opacity: 0.7; }
+.ext-source-card .img, .ext-source-card img, .ext-source-card-fallback { aspect-ratio: 2 / 3; width: 100%; border-radius: 8px; object-fit: cover; background: rgb(255 255 255 / 0.08); }
+.ext-source-card-fallback { display: grid; place-items: center; padding: 8px; font-size: 0.8rem; text-align: center; }
+.ext-source-card-title { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-pick-modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 0.6); }
 .source-pick-modal > div { width: min(760px, 94vw); max-height: 80vh; overflow: auto; padding: 16px; border-radius: 14px; background: var(--c-surface, #15151b); }
 .source-player { position: fixed; inset: 0; z-index: 40; background: #000; display: flex; flex-direction: column; }

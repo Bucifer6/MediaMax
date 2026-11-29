@@ -50,7 +50,7 @@ export default function DownloadsScreen() {
       <ScreenHeader
         title={tr('settings.downloads')}
         back={false}
-        subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` of ${downloads.smart.storageLimitGb} GB` : '' }) : undefined}
+        subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` ${tr('common.ofTotal', { total: `${downloads.smart.storageLimitGb} GB` })}` : '' }) : undefined}
         right={
           downloads.supported ? (
             <View style={{ flexDirection: 'row', gap: t.space.xs }}>

@@ -56,7 +56,7 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
       keyExtractor={(x) => x.id}
       contentContainerStyle={{ paddingBottom: t.space.xxl * 3 }}
       ListHeaderComponent={
-        <Header item={item} subtitle={[item.parentTitle, `${episodes.data?.total ?? item.childCount} episodes`].filter(Boolean).join(' · ')}>
+        <Header item={item} subtitle={[item.parentTitle, tr('common.episodes', { count: episodes.data?.total ?? item.childCount ?? 0 })].filter(Boolean).join(' · ')}>
           <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
             <Button label={inProgress ? tr('common.resume') : tr('web.podcasts.playLatest')} icon="play" onPress={() => void play()} loading={resuming} disabled={!list.length} hasTVPreferredFocus />
             <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tr('item.favourite')} />

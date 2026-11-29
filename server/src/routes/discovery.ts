@@ -3,6 +3,7 @@ import { requireUser } from '../http.js';
 import { listWatchlist, setNotInterested, setWatchlist } from '../services/items.js';
 import { calendarFor } from '../services/calendar.js';
 import { listNotifications, markRead } from '../services/notifications.js';
+import { reqT } from '../services/translate.js';
 import '../services/recommend.js';
 import { toInt } from '../util/misc.js';
 
@@ -19,6 +20,6 @@ export default async function discoveryRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { from?: string; to?: string } }>('/calendar', async (req) => calendarFor(requireUser(req).user, req.query.from, req.query.to));
 
   app.get<{ Querystring: { limit?: string; unread?: string } }>('/notifications', async (req) =>
-    listNotifications(requireUser(req).user, toInt(req.query.limit, 50, 1, 200), req.query.unread === 'true'));
+    listNotifications(requireUser(req).user, toInt(req.query.limit, 50, 1, 200), req.query.unread === 'true', reqT(req)));
   app.post<{ Body: { ids?: string[] } }>('/notifications/read', async (req) => markRead(requireUser(req).user, Array.isArray(req.body?.ids) ? req.body.ids : null));
 }

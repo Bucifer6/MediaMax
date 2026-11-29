@@ -125,14 +125,14 @@ export function SourceCatalogs() {
           <h2 className="section-title">{r.title}</h2>
           <div className="source-row-items">
             {r.items.map((x) => (x.libraryItemId ? (
-              <Link key={x.id} to={`/item/${x.libraryItemId}`} className="source-card" title={x.title}>
-                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="source-card-fallback">{x.title}</span>}
-                <span className="source-card-title">{x.title}</span>
+              <Link key={x.id} to={`/item/${x.libraryItemId}`} className="ext-source-card" title={x.title}>
+                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="ext-source-card-fallback">{x.title}</span>}
+                <span className="ext-source-card-title">{x.title}</span>
               </Link>
             ) : (
-              <button key={x.id} className="source-card" title={x.title} onClick={() => setPick(x)} disabled={!x.imdbId || x.type !== 'movie'}>
-                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="source-card-fallback">{x.title}</span>}
-                <span className="source-card-title">{x.title}</span>
+              <button key={x.id} className="ext-source-card" title={x.title} onClick={() => setPick(x)} disabled={!x.imdbId || x.type !== 'movie'}>
+                {x.posterUrl ? <Img src={x.posterUrl} width={200} alt={x.title} /> : <span className="ext-source-card-fallback">{x.title}</span>}
+                <span className="ext-source-card-title">{x.title}</span>
               </button>
             )))}
           </div>

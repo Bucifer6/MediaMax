@@ -109,3 +109,54 @@ test('uiLanguage preference is validated', async () => {
   assert.equal((await updateMe(u.id, { preferences: { uiLanguage: 'klingon' } })).preferences.uiLanguage, null);
   assert.equal((await updateMe(u.id, { preferences: { uiLanguage: null } })).preferences.uiLanguage, null);
 });
+
+test('server text in the reader\'s language: the saved choice, else the language the app sends, else English', async () => {
+  const { requestLocale, acceptLanguages, render, translator, tx } = await import('../src/services/translate.ts');
+  assert.deepEqual(acceptLanguages('fr-FR;q=0.5, ro-RO, en;q=0.8'), ['ro-RO', 'en', 'fr-FR']);
+  const prefs = (uiLanguage: string | null) => ({ preferences: { uiLanguage } }) as never;
+  assert.equal(requestLocale({ headers: { 'accept-language': 'ro' }, auth: null }), 'ro');
+  assert.equal(requestLocale({ headers: { 'accept-language': 'ro' }, auth: { user: prefs('en') } }), 'en', 'the saved choice wins');
+  assert.equal(requestLocale({ headers: {}, auth: null }), 'en');
+  const nested = tx('server.notif.fromEpisode', { episode: tx('server.notif.episodeNumber', { number: 3 }) });
+  assert.equal(render(translator('ro'), nested), 'Începând cu Episodul 3');
+  assert.equal(render(translator('en'), nested), 'From Episode 3');
+});
+
+test('notifications are stored with their key and read in each reader\'s language', async () => {
+  const { notify, listNotifications } = await import('../src/services/notifications.ts');
+  const { translator, tx } = await import('../src/services/translate.ts');
+  const u = await createUser({ username: 'i18n-notif', password: 'pass1234' });
+  notify(u.id, { kind: 'request', itemId: null, title: tx('server.notif.requestApproved', { title: 'Dune (2021)' }), body: 'their own words' });
+  const enList = listNotifications(u);
+  assert.equal(enList.items[0]!.title, 'Request approved: Dune (2021)');
+  const roList = listNotifications(u, 50, false, translator('ro'));
+  assert.equal(roList.items[0]!.title, 'Cerere aprobată: Dune (2021)');
+  assert.equal(roList.items[0]!.body, 'their own words', 'people\'s own words are never translated');
+});
+
+test('Wrapped personality and traits follow the reader\'s language', async () => {
+  const { filmPersonality } = await import('../src/services/wrapped.ts');
+  const { translator } = await import('../src/services/translate.ts');
+  const input = { topGenre: 'Comedy', peakHour: 23, bingeEpisodes: 2, movies: 5, episodes: 1, musicShare: 0, streak: 1, totalMinutes: 600 };
+  assert.deepEqual(filmPersonality(input), { id: 'comic-relief', title: 'The Comic Relief', description: 'Life is better with a laugh track. You always know what to put on when the room needs cheering up.', traits: ['Night owl', 'Film buff'] });
+  const ro2 = filmPersonality(input, translator('ro'));
+  assert.equal(ro2.title, 'Sufletul petrecerii');
+  assert.deepEqual(ro2.traits, ['Bufniță de noapte', 'Cinefil']);
+  for (const id of ['newcomer', 'soundtrack', 'binge-master', 'thrill-seeker', 'comic-relief', 'curious-mind', 'explorer', 'adrenaline', 'forever-young', 'romantic', 'detective', 'drama-devotee', 'showstopper', 'eclectic']) {
+    assert.ok(`server.wrapped.${id}.title` in en && `server.wrapped.${id}.description` in en, `missing Wrapped keys for ${id}`);
+  }
+});
+
+test('scheduled tasks: every built-in task has a translated name and description', async () => {
+  const { listTasks } = await import('../src/services/tasks.ts');
+  const { translator } = await import('../src/services/translate.ts');
+  const builtIn = listTasks().filter((x) => `server.task.${x.id}.name` in en);
+  assert.ok(builtIn.length >= 20, 'found the built-in tasks');
+  const roTasks = new Map(listTasks(translator('ro')).map((x) => [x.id, x]));
+  for (const x of builtIn) {
+    assert.equal(x.name, (en as Record<string, string>)[`server.task.${x.id}.name`], `${x.id}: English name unchanged`);
+    assert.ok(`server.task.${x.id}.name` in ro && `server.task.${x.id}.description` in ro, `${x.id}: no Romanian`);
+    assert.notEqual(roTasks.get(x.id)!.name, x.name, `${x.id}: still English in Romanian`);
+  }
+  assert.equal(listTasks().length, builtIn.length + listTasks().filter((x) => !(`server.task.${x.id}.name` in en)).length);
+});

@@ -78,7 +78,7 @@ export function KaraokeSettingsPanel({ value, onChange, dirty }: { value: Karaok
                   ? nat.ready
                     ? tr('admin.karaokeSettings.nativeAiRuntimeReady', { version: nat.version, value: nat.lastBackend ? tr('admin.karaokeSettings.lastRunOn', { value: nat.lastBackend === 'cpu' ? tr('admin.karaokeSettings.theCpu') : tr('admin.karaokeSettings.theGpu', { lastBackend: nat.lastBackend }) }) : '', value2: nat.queued ? ` ${tr('admin.karaokeSettings.trackSQueued', { queued: nat.queued })}` : '' })
                     : nat.download?.state === 'downloading'
-                      ? tr('admin.karaokeSettings.downloadingTheNativeAi', { value: mb(nat.download.received), value2: nat.download.total ? ` of ${mb(nat.download.total)}` : '' })
+                      ? tr('admin.karaokeSettings.downloadingTheNativeAi', { value: mb(nat.download.received), value2: nat.download.total ? ` ${tr('common.ofTotal', { total: mb(nat.download.total) })}` : '' })
                       : tr('admin.karaokeSettings.theNativeAiRuntime', { version: nat.version })
                   : nat.supported
                     ? tr('admin.karaokeSettings.setToTheBrowser')
@@ -94,7 +94,7 @@ export function KaraokeSettingsPanel({ value, onChange, dirty }: { value: Karaok
               <div className="muted">
                 {model.ready ? tr('admin.karaokeSettings.downloaded', { value: mb(model.bytes), value2: model.verified ? tr('admin.karaokeSettings.sha256Verified') : tr('admin.karaokeSettings.notPinnedBySha') }) : model.downloading ? tr('admin.karaokeSettings.downloadingOf', { value: mb(model.downloading.received), value2: mb(model.downloading.total) }) : tr('admin.karaokeSettings.notDownloadedYet')}
                 {!server && !st?.ort && (st?.ortDownload?.state === 'downloading'
-                  ? ` ${tr('admin.karaokeSettings.downloadingTheAiRuntime', { value: mb(st.ortDownload.received), value2: st.ortDownload.total ? ` of ${mb(st.ortDownload.total)}` : '' })}`
+                  ? ` ${tr('admin.karaokeSettings.downloadingTheAiRuntime', { value: mb(st.ortDownload.received), value2: st.ortDownload.total ? ` ${tr('common.ofTotal', { total: mb(st.ortDownload.total) })}` : '' })}`
                   : ` ${tr('admin.karaokeSettings.theAiRuntimeOnnxruntime')}`)}
                 {!server && st?.ortDownload?.state === 'error' && <span className="karaoke-error"> {tr('admin.karaokeSettings.aiRuntimeDownloadFailed', { error: st.ortDownload.error })}</span>}
               </div>

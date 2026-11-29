@@ -13,7 +13,7 @@ import { Icon, type IconName } from '../components/Icon';
 import '../styles/arr.css';
 import '../styles/requests.css';
 import { formatDateTime, relativeTime } from '../utils/format';
-import { canManageRequests, notifyRequestsChanged, REQUEST_STATUS_TONE } from '../utils/requests';
+import { canManageRequests, notifyRequestsChanged, REQUEST_STATUS_TONE, requestStatusLabel } from '../utils/requests';
 import { HelpLink } from '../components/HelpLink';
 import { t as tr } from '../i18n';
 
@@ -102,7 +102,7 @@ function RequestRow({
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(r)}><Icon name="clock" size={12} /> {tr('web.requests.timeline')}{r.commentCount ? ` ${tr('web.requests.comments', { count: r.commentCount })}` : ''}</button>
         </div>
       </div>
-      <Badge tone={REQUEST_STATUS_TONE[r.status]} className="req-status">{r.download ? tr('web.requests.downloadingProgress', { progress: r.download.progress }) : r.status}</Badge>
+      <Badge tone={REQUEST_STATUS_TONE[r.status]} className="req-status">{r.download ? tr('web.requests.downloadingProgress', { progress: r.download.progress }) : requestStatusLabel(r.status)}</Badge>
       <div className="req-actions">
         {r.itemId && r.status === 'available' && (
           <Link to={`/item/${r.itemId}`} className="btn btn-sm btn-primary"><Icon name="play" size={14} /> {tr('web.requests.view')}</Link>
@@ -285,7 +285,7 @@ function RequestDetail({ id, onClose, onChanged }: { id: string | null; onClose:
       {req.error ? <ErrorState message={req.error} /> : !r ? <Skeleton h={160} /> : (
         <div className="form-grid">
           <div className="badge-row">
-            <Badge tone={REQUEST_STATUS_TONE[r.status]}>{r.status}</Badge>
+            <Badge tone={REQUEST_STATUS_TONE[r.status]}>{requestStatusLabel(r.status)}</Badge>
             <Badge tone="muted">{TYPE_LABEL[r.mediaType]}</Badge>
             {r.mediaType === 'show' && <Badge tone="muted">{seasonText(r)}</Badge>}
             {r.also4k && <Badge tone="accent">+4K</Badge>}
@@ -478,7 +478,7 @@ export default function RequestsPage() {
             <div className="chip-row">
               <button className={`chip ${status === '' ? 'active' : ''}`} onClick={() => setStatus('')} aria-pressed={status === ''}>{tr('web.requests.all')}</button>
               {STATUSES.map((s) => (
-                <button key={s} className={`chip ${status === s ? 'active' : ''}`} onClick={() => setStatus(s)} aria-pressed={status === s} style={{ textTransform: 'capitalize' }}>{s}</button>
+                <button key={s} className={`chip ${status === s ? 'active' : ''}`} onClick={() => setStatus(s)} aria-pressed={status === s}>{requestStatusLabel(s)}</button>
               ))}
             </div>
           </div>
