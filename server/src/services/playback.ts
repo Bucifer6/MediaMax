@@ -75,6 +75,10 @@ const sessions = new Map<string, PlaySession>();
 
 export const getSession = (id: string) => sessions.get(id);
 
+/** Ids of this device's sessions that a new one will replace (registerSession): previews replace previews; multiview tiles keep the other tiles. */
+export const replacedSessionIds = (deviceRowId: string, opts: { multiview?: boolean; preview?: boolean } = {}): Set<string> =>
+  new Set([...sessions.values()].filter((o) => o.ctx.deviceRowId === deviceRowId && (opts.preview ? !!o.preview : !o.preview && !(opts.multiview && o.multiview))).map((o) => o.id));
+
 export function touchSession(id: string) {
   const s = sessions.get(id);
   if (s) {
@@ -111,7 +115,8 @@ export function transcodeDirInUse(): (name: string) => boolean {
   for (const e of warmSlots.entries()) add(e.job.spawned.job, e.job.spawned.abr);
   return (name) => ids.has(name) || prefixes.some((p) => name.startsWith(p));
 }
-export const transcodeCount = () => [...sessions.values()].filter((s) => s.job && s.method === 'transcode').length;
+/** Running transcodes, leaving out the given sessions (a device's own, about to be replaced by its next play). */
+export const transcodeCount = (except?: Set<string>) => [...sessions.values()].filter((s) => s.job && s.method === 'transcode' && !except?.has(s.id)).length;
 
 let broadcastTimer: NodeJS.Timeout | null = null;
 export function broadcastSessions() {
@@ -776,8 +781,10 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
   const warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
   if (decision.method === 'transcode') {
-    if (!warm) reclaimWarmTranscodes(transcodeCount() + 1, ctx.deviceRowId);
-    if (transcodeCount() >= getSettings().transcoding.maxConcurrent) {
+    // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count.
+    const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
+    if (!warm) reclaimWarmTranscodes(transcodeCount(own) + 1, ctx.deviceRowId);
+    if (transcodeCount(own) >= getSettings().transcoding.maxConcurrent) {
       warm?.job.stop();
       throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
     }

@@ -87,23 +87,30 @@ const defaultFetch: Fetcher = async (url) => {
 
 /** Score every country file against the live channels (TV only; radio rarely has a guide). */
 export async function detectFiles(fetcher: Fetcher = defaultFetch): Promise<{ file: string; score: number }[]> {
+  return (await detect(fetcher)).scores;
+}
+
+/** detectFiles, plus how many live channels there were and how many country lists could not be fetched. */
+async function detect(fetcher: Fetcher = defaultFetch): Promise<{ scores: { file: string; score: number }[]; channels: number; failed: number }> {
   const names = db.all<{ name: string }>(
     `SELECT COALESCE(json_extract(c.custom, '$.name'), c.name) name FROM channels c JOIN live_sources s ON s.id = c.source_id
      WHERE s.enabled = 1 AND c.hidden = 0 AND COALESCE(json_extract(c.custom, '$.radio'), c.radio, 0) = 0`).map((r) => r.name);
-  if (!names.length) return [];
+  if (!names.length) return { scores: [], channels: 0, failed: 0 };
   const scores: { file: string; score: number }[] = [];
+  let failed = 0;
   const queue = [...FILES];
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let f = queue.shift(); f; f = queue.shift()) {
       try {
         scores.push({ file: f[0], score: scoreList(names, await fetcher(`${EPGSHARE_BASE}epg_ripper_${f[0]}.txt`)) });
       } catch (e) {
+        failed++;
         log.debug?.(`epgshare01 ${f[0]}: ${(e as Error).message}`);
       }
     }
   }));
   const picked = new Set(pickFiles(scores, new Set(names).size));
-  return scores.filter((s) => picked.has(s.file)).sort((a, b) => b.score - a.score);
+  return { scores: scores.filter((s) => picked.has(s.file)).sort((a, b) => b.score - a.score), channels: names.length, failed };
 }
 
 const KV = 'epgshare01.auto';
@@ -113,7 +120,12 @@ const hasEpgshareSource = () => db.all<{ config: string }>("SELECT config FROM e
  * Add the epgshare01 files that carry the live channels as guide sources. `auto`: only once per server (after the
  * first live source sync with channels) and never while an epgshare01 guide exists; manual runs always look.
  */
-type SetupResult = { added: string[]; scores: { file: string; score: number }[] };
+type SetupResult = {
+  added: string[];
+  scores: { file: string; score: number }[];
+  /** Why nothing was found: no live channels yet, the site could not be reached (most lists failed), or no list carries the channels. */
+  reason?: 'no-channels' | 'unreachable' | 'no-match' | null;
+};
 /** One run at a time: two live sources refreshing together (or the admin's button during an automatic run) share it. */
 let running: Promise<SetupResult> | null = null;
 /** An automatic run that found nothing (or couldn't reach the site) waits this long before trying again. */
@@ -130,12 +142,12 @@ export function setupEpgshare(create: (preset: EpgPreset) => Promise<unknown>, o
 async function runSetup(create: (preset: EpgPreset) => Promise<unknown>, opts: { auto?: boolean; fetcher?: Fetcher }): Promise<SetupResult> {
   const state = getKv<{ done?: boolean; triedAt?: number }>(KV, {});
   if (opts.auto && (state.done || hasEpgshareSource() || (state.triedAt && Date.now() - state.triedAt < RETRY_MS))) return { added: [], scores: [] };
-  const scores = await detectFiles(opts.fetcher);
-  if (opts.auto && !scores.length) {
-    // Nothing matched (or the site was unreachable): look again after a day, not on every refresh.
-    setKv(KV, { ...state, triedAt: Date.now() });
-    return { added: [], scores };
-  }
+  const { scores, channels, failed } = await detect(opts.fetcher);
+  const reason: SetupResult['reason'] = !channels ? 'no-channels' : failed >= FILES.length / 2 ? 'unreachable' : !scores.length ? 'no-match' : null;
+  // Nothing matched, or some lists could not be fetched (a file that carries the channels may be among them): an
+  // automatic run looks again after a day (not on every refresh) instead of being marked done.
+  if (opts.auto && channels && (!scores.length || failed)) setKv(KV, { ...state, triedAt: Date.now() });
+  if (!scores.length) return { added: [], scores, reason };
   const existing = db.all<{ config: string }>("SELECT config FROM epg_sources WHERE kind = 'xmltv'").map((r) => r.config);
   const added: string[] = [];
   for (const { file } of scores) {
@@ -144,7 +156,7 @@ async function runSetup(create: (preset: EpgPreset) => Promise<unknown>, opts: {
     await create(p);
     added.push(file);
   }
-  setKv(KV, { done: true, at: new Date().toISOString(), files: scores.map((s) => s.file) });
+  if (!failed) setKv(KV, { done: true, at: new Date().toISOString(), files: scores.map((s) => s.file) });
   if (added.length) log.info(`Added epgshare01 guides: ${added.join(', ')}`);
-  return { added, scores };
+  return { added, scores, reason };
 }

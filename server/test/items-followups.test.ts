@@ -55,3 +55,14 @@ test('collection children total counts only items the viewer may see', async () 
   const a = await get(`/items/${coll}/children`, atok);
   assert.equal(a.total, 5);
 });
+
+test('hideUnrated hides unrated titles even without a rating cap', async () => {
+  const { accessClause } = await import('../src/services/items.ts');
+  db.update('items', 'if-m2', { content_rating: 'PG' });
+  const u = { ...(await import('../src/services/auth.ts')).getUser(viewer.id), maxContentRating: null, hideUnrated: true };
+  const a = accessClause(u);
+  const seen = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.library_id = 'if-movies' AND ${a.sql} ORDER BY i.id`, ...a.params).map((r) => r.id);
+  assert.deepEqual(seen, ['if-m2'], 'only the rated film');
+  const b = accessClause({ ...u, hideUnrated: false });
+  assert.equal(db.all(`SELECT i.id FROM items i WHERE i.library_id = 'if-movies' AND ${b.sql}`, ...b.params).length, 4);
+});

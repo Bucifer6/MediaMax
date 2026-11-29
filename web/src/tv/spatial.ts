@@ -316,6 +316,27 @@ export function setAmbientWake(fn: ((e: KeyboardEvent) => void) | null) {
   ambientWake = fn;
 }
 
+/**
+ * Remote activity: the TV key handler stops Back / media keys before other window listeners see them, so idle timers
+ * (ambient mode, the marathon's "still watching" check) subscribe here instead. Called for every key.
+ */
+const activityListeners = new Set<() => void>();
+export function onTvActivity(fn: () => void): () => void {
+  activityListeners.add(fn);
+  return () => {
+    activityListeners.delete(fn);
+  };
+}
+function notifyActivity() {
+  activityListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* a listener's failure shouldn't break the remote */
+    }
+  });
+}
+
 export function installTvMode() {
   document.documentElement.classList.add('tv');
   vidaa = isVidaaUa(navigator.userAgent);
@@ -338,6 +359,7 @@ export function installTvMode() {
   window.addEventListener('keydown', (e) => {
     const target = e.target as Element | null;
     const inPlayer = !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell');
+    notifyActivity();
 
     // The ambient slideshow is showing: the key only wakes the screen.
     if (ambientWake) {

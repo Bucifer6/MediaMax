@@ -605,6 +605,10 @@ export default function VideoPlayer() {
     setUpNextDismissed(false);
     setCountdown(null);
     setEnded(false);
+    // The previous title's position would otherwise count as "near the end" of this one until it plays (Up next,
+    // credits auto-skip, the marathon's sleep fade).
+    setPositionMs(0);
+    setBufferedMs(0);
     setTrickplay(null);
     setSubSearch(false);
     skippedMarkers.current.clear();
@@ -628,8 +632,10 @@ export default function VideoPlayer() {
       itemRef.current = it;
       const fromParam = sp.get('start');
       const startMs = fromParam != null ? Number(fromParam) || 0 : it && isResumable(it) ? it.userData.positionMs : 0;
-      // Cinema mode: play trailers / a pre-roll first when a movie starts from the beginning.
-      if (it?.type === 'movie' && startMs === 0 && !sp.get('nointro') && !sp.get('then') && prefs.cinemaMode !== false) {
+      setPositionMs(startMs);
+      // Cinema mode: play trailers / a pre-roll first when a movie starts from the beginning. Not in a random marathon
+      // (as in the mobile app): the intro chain would drop ?marathon and stop it after the first film.
+      if (it?.type === 'movie' && startMs === 0 && !sp.get('nointro') && !sp.get('then') && !sp.get('marathon') && prefs.cinemaMode !== false) {
         const intros = await api.items.intros(itemId).catch(() => []);
         if (cancelled) return;
         if (intros.length) {
@@ -864,6 +870,9 @@ export default function VideoPlayer() {
     const onWaiting = () => setBuffering(true);
     const onPlaying = () => setBuffering(false);
     const onEnded = () => {
+      // Only a stream that actually loaded can end: a stray 'ended' while the next source is being attached (the old
+      // element's state) must not count as this title finishing (it would skip a marathon title).
+      if (!attached.current || v.readyState < HTMLMediaElement.HAVE_METADATA || !(v.duration > 0)) return;
       setEnded(true);
       report('stopped');
     };
@@ -1631,9 +1640,9 @@ export default function VideoPlayer() {
         </div>
       )}
 
-      {ended && !showUpNext && !marathonId && (
+      {ended && !showUpNext && (!marathonId || marathon.cancelled) && (
         <div className="player-center ended">
-          <button className="btn btn-primary btn-lg" onClick={() => seekTo(0)}><Icon name="refresh" size={18} /> Watch again</button>
+          <button className="btn btn-primary btn-lg" autoFocus onClick={() => seekTo(0)}><Icon name="refresh" size={18} /> Watch again</button>
           <button className="btn btn-glass btn-lg" onClick={exit}>Back</button>
         </div>
       )}

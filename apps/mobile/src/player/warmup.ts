@@ -13,7 +13,8 @@ import { measureBandwidth } from './bandwidth';
 
 export function videoPlaybackRequest(o: {
   mediaId?: string;
-  startMs: number;
+  /** Undefined: the server resumes from the saved position. */
+  startMs: number | undefined;
   audio?: number;
   /** Bitmap subtitle to burn in. */
   burn: number | null;
@@ -25,7 +26,8 @@ export function videoPlaybackRequest(o: {
 }): PlaybackRequest {
   return {
     mediaId: o.mediaId,
-    startMs: Math.round(o.startMs),
+    // 0 would mean "from the beginning" and override the server's resume point.
+    startMs: o.startMs != null ? Math.round(o.startMs) : undefined,
     audioStreamIndex: o.audio,
     // Text subtitles are fetched and drawn by our overlay; only bitmap tracks are burned in, on request.
     subtitleStreamIndex: o.burn ?? null,

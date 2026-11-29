@@ -13,6 +13,7 @@ import { nowIso } from '../../util/misc.js';
 import { notFound, badRequest } from '../../util/errors.js';
 import { candidates, chooseEpisode, parseFilters } from './roulette.js';
 import { clampList, pickWeight, rngFor, weightedIndex } from './common.js';
+import { ensureIptvDetails } from '../livetv/livetv.js';
 
 export const MARATHON_TTL_MS = 12 * 3600_000;
 export const MAX_MARATHONS_PER_USER = 5;
@@ -23,6 +24,8 @@ interface Marathon extends MarathonState {
   touchedAt: number;
   /** Skipped titles: excluded but not counted as played. */
   skipped: string[];
+  /** The title last handed out (the one playing): never handed out again by /next, and the only one /next may mark played or skipped. */
+  currentItemId: string | null;
   rng: () => number;
 }
 
@@ -60,15 +63,20 @@ function get(user: User, id: string): Marathon {
 }
 
 /** The next playable title (movie or episode) for the marathon, honouring access, filters and exclusions. */
-export function pickNext(user: User, m: Pick<Marathon, 'filters' | 'showId' | 'played' | 'skipped' | 'rng'>): Item | null {
-  const exclude = [...m.played, ...m.skipped];
-  if (m.showId) return chooseEpisode(user, m.showId, 'random', m.rng, !!m.filters.unwatchedOnly, exclude);
+export async function pickNext(user: User, m: Pick<Marathon, 'filters' | 'showId' | 'played' | 'skipped' | 'rng'> & { currentItemId?: string | null }): Promise<Item | null> {
+  const exclude = [...m.played, ...m.skipped, ...(m.currentItemId ? [m.currentItemId] : [])];
+  // IPTV (Xtream) shows only get their episodes when first opened: load them before choosing one.
+  if (m.showId) {
+    await ensureIptvDetails(m.showId);
+    return chooseEpisode(user, m.showId, 'random', m.rng, !!m.filters.unwatchedOnly, exclude);
+  }
   if (m.filters.kind === 'series') {
     // Any matching show: pick a show, then a random episode not yet played in this marathon. Shows whose episodes
-    // are all used up are skipped (a few tries, then give up).
+    // are all used up (or could not be loaded) are skipped (a few tries, then give up).
     const shows = candidates(user, m.filters, [], false, 300);
     for (let tries = 0; tries < 8 && shows.length; tries++) {
       const i = m.filters.weighted ? weightedIndex(shows.map((c) => pickWeight(c)), m.rng) : Math.floor(m.rng() * shows.length);
+      await ensureIptvDetails(shows[i].id);
       const ep = chooseEpisode(user, shows[i].id, 'random', m.rng, !!m.filters.unwatchedOnly, exclude);
       if (ep) return ep;
       shows.splice(i, 1);
@@ -81,7 +89,7 @@ export function pickNext(user: User, m: Pick<Marathon, 'filters' | 'showId' | 'p
   return itemsByIds(user, [pool[i].id])[0] ?? null;
 }
 
-export function createMarathon(user: User, req: Partial<CreateMarathonRequest> & { seed?: number } = {}): MarathonNextResponse {
+export async function createMarathon(user: User, req: Partial<CreateMarathonRequest> & { seed?: number } = {}): Promise<MarathonNextResponse> {
   sweep();
   const filters: RouletteFilters = parseFilters(req);
   const showId = typeof req.showId === 'string' && req.showId ? req.showId : null;
@@ -95,17 +103,22 @@ export function createMarathon(user: User, req: Partial<CreateMarathonRequest> &
   while (mine.length >= MAX_MARATHONS_PER_USER) marathons.delete(mine.shift()!.id);
   const m: Marathon = {
     id: newId(), userId: user.id, filters, showId, stillWatching: normalizeStillWatching(req.stillWatching),
-    played: [], skipped: clampList((req as any).excludeIds, 500), startedAt: nowIso(), touchedAt: Date.now(), rng: rngFor(req.seed),
+    played: [], skipped: clampList((req as any).excludeIds, 500), currentItemId: null, startedAt: nowIso(), touchedAt: Date.now(), rng: rngFor(req.seed),
   };
   marathons.set(m.id, m);
-  return { marathon: view(m), item: pickNext(user, m), stillWatchingCheck: false };
+  const item = await pickNext(user, m);
+  m.currentItemId = item?.id ?? null;
+  return { marathon: view(m), item, stillWatchingCheck: false };
 }
 
-export function nextInMarathon(user: User, id: string, req: MarathonNextRequest = {}): MarathonNextResponse {
+export async function nextInMarathon(user: User, id: string, req: MarathonNextRequest = {}): Promise<MarathonNextResponse> {
   const m = get(user, id);
-  if (typeof req.finishedItemId === 'string' && req.finishedItemId && !m.played.includes(req.finishedItemId)) m.played.push(req.finishedItemId);
-  if (typeof req.skippedItemId === 'string' && req.skippedItemId && !m.skipped.includes(req.skippedItemId)) m.skipped.push(req.skippedItemId);
-  const item = pickNext(user, m);
+  // Only the title this marathon handed out can be finished or skipped (any other id is ignored).
+  const cur = m.currentItemId;
+  if (cur && req.finishedItemId === cur && !m.played.includes(cur)) m.played.push(cur);
+  if (cur && req.skippedItemId === cur && !m.skipped.includes(cur)) m.skipped.push(cur);
+  const item = await pickNext(user, m);
+  m.currentItemId = item?.id ?? null;
   const check = stillWatchingDue(m.stillWatching, Math.max(0, Number(req.itemsSinceInput) || 0), Math.max(0, Number(req.msSinceInput) || 0));
   return { marathon: view(m), item, stillWatchingCheck: !!item && check };
 }

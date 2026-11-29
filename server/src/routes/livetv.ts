@@ -108,9 +108,18 @@ export default async function liveRoutes(app: FastifyInstance) {
     let keepAlive: ReturnType<typeof setInterval> | null = null;
     let released = false;
     let reserved: string | null = null;
+    // Tied to its play session: closed when the session stops or is replaced (the device changed channel), so the
+    // connection is free for the device's next stream at once.
+    const entry = { sourceId: '', close: () => release() };
+    const sessionId = req.query.session;
     const unreserve = () => {
       if (reserved) live.trackUpstream(reserved, -1);
       reserved = null;
+      if (sessionId) {
+        const list = (live.proxiedStreams.get(sessionId) ?? []).filter((c) => c !== entry);
+        if (list.length) live.proxiedStreams.set(sessionId, list);
+        else live.proxiedStreams.delete(sessionId);
+      }
     };
     const release = () => {
       if (released) return;
@@ -132,6 +141,10 @@ export default async function liveRoutes(app: FastifyInstance) {
         live.checkConnectionLimit(src);
         live.trackUpstream(row.source_id, 1);
         reserved = row.source_id;
+        if (sessionId && getSession(sessionId)) {
+          entry.sourceId = row.source_id;
+          live.proxiedStreams.set(sessionId, [...(live.proxiedStreams.get(sessionId) ?? []), entry]);
+        }
         body = await live.openChannelStream(row, url, ctrl.signal);
       } catch (e) {
         unreserve();

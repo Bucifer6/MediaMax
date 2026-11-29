@@ -51,6 +51,8 @@ export default function LibraryScreen() {
   const [error, setError] = useState<Error | null>(null);
   const [nonce, setNonce] = useState(0);
   const loadingMore = useRef(false);
+  // Bumped on every new first-page load (filter / sort / tab change): a page for an older query is dropped.
+  const queryGen = useRef(0);
   const genres = useQuery(lib ? `genres:${lib.id}` : null, (a) => a.genres(lib!.id), { staleMs: 300000 });
 
   const type = tabs[tab]?.type;
@@ -72,6 +74,7 @@ export default function LibraryScreen() {
 
   useEffect(() => {
     if (!query) return;
+    queryGen.current++;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
@@ -87,10 +90,12 @@ export default function LibraryScreen() {
   }, [api, query, nonce]);
 
   const loadMore = useCallback(async () => {
-    if (!query || loadingMore.current || items.length >= total) return;
+    if (!query || loading || loadingMore.current || items.length >= total) return;
     loadingMore.current = true;
+    const gen = queryGen.current;
     try {
       const r = await api.items({ ...query, limit: PAGE, offset: items.length });
+      if (gen !== queryGen.current) return;
       setItems((prev) => [...prev, ...r.items.filter((i) => !prev.some((p) => p.id === i.id))]);
       setTotal(r.total);
     } catch {
@@ -98,7 +103,7 @@ export default function LibraryScreen() {
     } finally {
       loadingMore.current = false;
     }
-  }, [api, query, items.length, total]);
+  }, [api, query, loading, items.length, total]);
 
   if (libs.loading && !libs.data) return <Loading />;
   if (!lib) return <ErrorState error="Library not found" />;

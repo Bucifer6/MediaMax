@@ -86,7 +86,10 @@ function SourcesTab({ liveSources }: { liveSources: LiveSource[] }) {
     setFinding(true);
     try {
       const r = await epgApi.auto();
-      toast.show(r.added.length ? `Added epgshare01 guides: ${r.added.join(', ')}. Channels are matched as they load.` : r.scores.length ? 'The matching epgshare01 guides are already added.' : 'No epgshare01 guide carries enough of your channels.');
+      toast.show(r.added.length ? `Added epgshare01 guides: ${r.added.join(', ')}. Channels are matched as they load.`
+        : r.reason === 'no-channels' ? 'Add a live TV source with channels first — guides are matched to your channels.'
+        : r.reason === 'unreachable' ? 'Couldn’t reach epgshare01. Try again later.'
+        : r.scores.length ? 'The matching epgshare01 guides are already added.' : 'No epgshare01 guide carries enough of your channels.');
       sources.reload();
     } catch (e) {
       toast.error(e);

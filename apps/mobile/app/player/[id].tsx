@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { VideoPlayerScreen, type IntroChain } from '@/player/VideoPlayerScreen';
+import { useEffect, useMemo, useState } from 'react';
+import { VideoPlayerScreen, type IntroChain, type PlayerTarget } from '@/player/VideoPlayerScreen';
 import { ExternalPlayerScreen } from '@/player/ExternalPlayerScreen';
 import { externalPlayerSupported, getExternalPlayer, usePlayerEngine } from '@/player/deviceSettings';
 import { VibeEngineScreen } from '@/player/VibeEngineScreen';
@@ -65,6 +65,13 @@ export default function PlayerRoute() {
     };
   }, [id, wantsIntros, api, ext]);
 
+  // One object per title: this route re-renders every 500 ms while a download runs (useDownloads), and a fresh
+  // target each time would recreate the player's callbacks and keep resetting its progress and Up Next timers.
+  const target = useMemo<PlayerTarget>(
+    () => ({ kind: 'vod', itemId: id, startMs: start ? Number(start) : then ? 0 : undefined, mediaId: then ? undefined : media }),
+    [id, start, then, media],
+  );
+
   if (ext && external) {
     return <ExternalPlayerScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
   }
@@ -87,5 +94,5 @@ export default function PlayerRoute() {
       },
     };
   }
-  return <VideoPlayerScreen key={id} target={{ kind: 'vod', itemId: id, startMs: start ? Number(start) : then ? 0 : undefined, mediaId: then ? undefined : media }} intro={chain} marathonId={marathon ?? null} />;
+  return <VideoPlayerScreen key={id} target={target} intro={chain} marathonId={marathon ?? null} />;
 }

@@ -657,6 +657,8 @@ export class TranscodeJob {
     const latest = this.latestSegment();
     const outside = n < this.startNumber || n > latest + 4;
     if (this.opts.mode === 'transcode' && outside && !this.segmentExists(n)) {
+      // A stopped job never restarts (a late segment request after stop would leave a stray ffmpeg).
+      if (this.killed) throw new Error('Transcoder stopped');
       log.debug(`Seek: restarting transcode ${this.id} at segment ${n} (window ${this.startNumber}-${latest})`);
       this.start(n);
     }
