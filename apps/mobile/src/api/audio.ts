@@ -5,6 +5,7 @@
  */
 import type { AudioComforts, PlaybackRequest, UserPreferences } from './types';
 import { deviceInfoSync } from './device';
+import { t as tr } from '@/i18n';
 
 /** User defaults with this device's own overrides (lip-sync delay) on top. */
 export function deviceComforts(prefs: Pick<UserPreferences, 'audio' | 'audioDevices'> | undefined | null): AudioComforts {
@@ -21,6 +22,6 @@ export function comfortRequest(c: AudioComforts): Pick<PlaybackRequest, 'audioPr
 export const LIP_SYNC_OPTIONS = [-500, -300, -200, -150, -100, -50, 0, 50, 100, 150, 200, 300, 500, 800];
 
 export function formatDelay(ms: number): string {
-  if (!ms) return 'Off';
-  return `${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms ${ms > 0 ? '(sound later)' : '(sound earlier)'}`;
+  if (!ms) return tr('player.off');
+  return `${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms (${tr(ms > 0 ? 'app.audio.soundLater' : 'app.audio.soundEarlier')})`;
 }

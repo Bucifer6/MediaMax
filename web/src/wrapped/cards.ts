@@ -1,4 +1,6 @@
 import type { WrappedStory } from '@mediamax/shared';
+import { formatLocale, t as tx } from '../i18n';
+import { monthNames } from '../utils/format';
 
 /** One story card. The DOM view and the 1080×1920 PNG export both draw from this model. */
 export interface StoryCard {
@@ -21,90 +23,88 @@ export interface StoryCard {
   hue: number;
 }
 
-export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** Short month names in the interface language (heatmap rows). */
+export const shortMonths = () => monthNames('short');
 
-export function hoursLabel(min: number): { value: string; unit: string } {
-  if (min < 60) return { value: String(Math.round(min)), unit: Math.round(min) === 1 ? 'minute' : 'minutes' };
-  const h = min / 60;
-  const value = h < 10 ? h.toFixed(1).replace(/\.0$/, '') : Math.round(h).toLocaleString('en-US');
-  return { value, unit: value === '1' ? 'hour' : 'hours' };
+export function hoursLabel(min: number): { value: string; unit: string; minutes: boolean } {
+  if (min < 60) { const n = Math.round(min); return { value: String(n), unit: tx('web.cards.minutesUnit', { count: n }), minutes: true }; }
+  const h = min < 600 ? Math.round(min / 6) / 10 : Math.round(min / 60);
+  return { value: h.toLocaleString(formatLocale(), { maximumFractionDigits: 1 }), unit: tx('web.cards.hoursUnit', { count: h }), minutes: false };
 }
 const fmtMin = (m: number) => {
   const h = hoursLabel(m);
-  return `${h.value} ${h.unit === 'minutes' || h.unit === 'minute' ? 'min' : 'h'}`;
+  return `${h.value} ${h.minutes ? 'min' : 'h'}`;
 };
 function prettyDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
-  return `${MONTHS_LONG[(m || 1) - 1]} ${d}${y ? `, ${y}` : ''}`;
+  return new Date(Date.UTC(y || 2000, (m || 1) - 1, d || 1)).toLocaleDateString(formatLocale(), { day: 'numeric', month: 'long', year: y ? 'numeric' : undefined, timeZone: 'UTC' });
 }
 
 /** The cards for a story, in order. Cards with nothing to show are left out. */
 export function buildCards(s: WrappedStory, serverName: string): StoryCard[] {
-  const period = s.year == null ? 'so far' : String(s.year);
   const cards: StoryCard[] = [];
   const first = s.topTitles[0];
   cards.push({
-    id: 'intro', kind: 'intro', eyebrow: `${serverName} Wrapped`, big: s.year == null ? 'All time' : String(s.year),
-    headline: s.year == null ? `${s.displayName}, here’s your story so far` : `${s.displayName}, this was your year`, sub: 'Tap to continue', image: first?.posterUrl ?? null, hue: 280,
+    id: 'intro', kind: 'intro', eyebrow: tx('web.cards.wrapped', { server: serverName }), big: s.year == null ? tx('web.cards.allTime') : String(s.year),
+    headline: s.year == null ? tx('web.cards.heresYourStorySo', { displayName: s.displayName }) : tx('web.cards.thisWasYourYear', { displayName: s.displayName }), get sub() { return tx('web.cards.tapToContinue'); }, image: first?.posterUrl ?? null, hue: 280,
   });
   if (s.totalMinutes <= 0) {
-    cards.push({ id: 'outro', kind: 'outro', eyebrow: 'Nothing yet', headline: 'Your story starts with the first thing you press play on.', hue: 200 });
+    cards.push({ id: 'outro', kind: 'outro', eyebrow: tx('web.cards.nothingYet'), headline: tx('web.cards.yourStoryStartsWith'), hue: 200 });
     return cards;
   }
   const t = hoursLabel(s.totalMinutes);
   cards.push({
-    id: 'total', kind: 'total', eyebrow: `Your ${period} in time`, big: t.value, bigUnit: t.unit,
-    headline: 'spent watching and listening', sub: `${s.totalPlays.toLocaleString('en-US')} plays across ${s.activeDays} day${s.activeDays === 1 ? '' : 's'}${s.longestStreakDays > 1 ? ` · ${s.longestStreakDays}-day streak` : ''}`,
+    id: 'total', kind: 'total', eyebrow: s.year == null ? tx('web.cards.timeSoFar') : tx('web.cards.timeInYear', { year: s.year }), big: t.value, bigUnit: t.unit,
+    headline: tx('web.cards.spentWatchingAndListening'), sub: tx('web.cards.playsAcrossDays', { value: s.totalPlays.toLocaleString(formatLocale()), count: s.activeDays, value2: s.longestStreakDays > 1 ? ` ${tx('web.cards.dayStreak', { longestStreakDays: s.longestStreakDays })}` : '' }),
     hue: 330,
   });
   if (s.topTitles.length) {
     cards.push({
-      id: 'titles', kind: 'titles', eyebrow: 'On your screen', headline: first.title, sub: `was your number one (${fmtMin(first.minutes)})`, image: first.posterUrl,
+      id: 'titles', kind: 'titles', eyebrow: tx('web.cards.onYourScreen'), headline: first.title, sub: tx('web.cards.wasYourNumberOne', { value: fmtMin(first.minutes) }), image: first.posterUrl,
       list: s.topTitles.slice(0, 5).map((e) => ({ title: e.title, meta: `${e.subtitle ?? ''}${e.subtitle ? ' · ' : ''}${fmtMin(e.minutes)}`, image: e.posterUrl })), hue: 20,
     });
   }
   if (s.topGenres.length) {
     cards.push({
-      id: 'genres', kind: 'genres', eyebrow: 'Your genres', big: s.topGenres[0].genre, headline: 'came out on top', hue: 160,
+      id: 'genres', kind: 'genres', eyebrow: tx('web.cards.yourGenres'), big: s.topGenres[0].genre, headline: tx('web.cards.cameOutOnTop'), hue: 160,
       list: s.topGenres.slice(0, 5).map((g) => ({ title: g.genre, meta: fmtMin(g.minutes), image: null })),
     });
   }
   if (s.topPeople.length) {
     const p = s.topPeople[0];
     cards.push({
-      id: 'people', kind: 'people', eyebrow: 'The faces of your year', headline: p.name, sub: `${p.kind === 'director' ? 'directed' : 'starred in'} ${p.titles} of the things you watched`, image: p.imageUrl,
-      list: s.topPeople.slice(0, 5).map((x) => ({ title: x.name, meta: `${x.titles} title${x.titles === 1 ? '' : 's'}`, image: x.imageUrl, round: true })), hue: 45,
+      id: 'people', kind: 'people', eyebrow: tx('web.cards.facesOfYear'), headline: p.name, sub: tx('web.cards.ofTheThingsYou', { value: p.kind === 'director' ? tx('web.cards.directed') : tx('web.cards.starredIn'), titles: p.titles }), image: p.imageUrl,
+      list: s.topPeople.slice(0, 5).map((x) => ({ title: x.name, meta: tx('web.cards.titlesCount', { count: x.titles }), image: x.imageUrl, round: true })), hue: 45,
     });
   }
   if (s.binge) {
     cards.push({
-      id: 'binge', kind: 'binge', eyebrow: 'Binge record', big: String(s.binge.episodes), bigUnit: 'episodes', headline: `of ${s.binge.title} in one day`,
-      sub: `${prettyDate(s.binge.date)} · ${fmtMin(s.binge.minutes)} straight`, image: s.binge.posterUrl, hue: 0,
+      id: 'binge', kind: 'binge', eyebrow: tx('web.cards.bingeRecord'), big: String(s.binge.episodes), bigUnit: tx('web.cards.episodesUnit', { count: s.binge.episodes }), headline: tx('web.cards.ofInOneDay', { title: s.binge.title }),
+      sub: tx('web.cards.straight', { value: prettyDate(s.binge.date), value2: fmtMin(s.binge.minutes) }), image: s.binge.posterUrl, hue: 0,
     });
   }
   cards.push({
-    id: 'personality', kind: 'personality', eyebrow: 'Your film personality', headline: s.personality.title, sub: s.personality.description, traits: s.personality.traits, hue: 260,
+    id: 'personality', kind: 'personality', eyebrow: tx('web.cards.filmPersonality'), headline: s.personality.title, sub: s.personality.description, traits: s.personality.traits, hue: 260,
   });
   if (s.heatmap.length === 12 && s.heatmap.some((m) => m.some((v) => v > 0))) {
     const peak = s.minutesByMonth.indexOf(Math.max(...s.minutesByMonth));
     cards.push({
-      id: 'heatmap', kind: 'heatmap', eyebrow: 'Your year, day by day', headline: `${MONTHS_LONG[peak]} was your biggest month`,
-      sub: s.biggestDay ? `Biggest day: ${prettyDate(s.biggestDay.date)} (${fmtMin(s.biggestDay.minutes)})` : undefined, heat: s.heatmap, hue: 190,
+      id: 'heatmap', kind: 'heatmap', eyebrow: tx('web.cards.yearDayByDay'), headline: tx('web.cards.wasYourBiggestMonth', { value: monthNames('long')[peak] }),
+      sub: s.biggestDay ? tx('web.cards.biggestDay', { value: prettyDate(s.biggestDay.date), value2: fmtMin(s.biggestDay.minutes) }) : undefined, heat: s.heatmap, hue: 190,
     });
   }
   if (s.topArtists.length || s.topTracks.length) {
     const a = s.topArtists[0];
     const tr = s.topTracks[0];
     cards.push({
-      id: 'music', kind: 'music', eyebrow: 'On repeat', headline: a?.title ?? tr.title, sub: a ? `your top artist · ${fmtMin(s.musicMinutes)} of music` : `your top track · ${tr.plays} plays`,
+      id: 'music', kind: 'music', eyebrow: tx('web.cards.onRepeat'), headline: a?.title ?? tr.title, sub: a ? tx('web.cards.yourTopArtistOf', { value: fmtMin(s.musicMinutes) }) : tx('web.cards.yourTopTrackPlays', { plays: tr.plays }),
       image: a?.posterUrl ?? tr?.posterUrl ?? null,
-      list: s.topTracks.slice(0, 5).map((x) => ({ title: x.title, meta: `${x.subtitle ? `${x.subtitle} · ` : ''}${x.plays} play${x.plays === 1 ? '' : 's'}`, image: x.posterUrl })), hue: 300,
+      list: s.topTracks.slice(0, 5).map((x) => ({ title: x.title, meta: `${x.subtitle ? `${x.subtitle} · ` : ''}${tx('web.cards.playsCount', { count: x.plays })}`, image: x.posterUrl })), hue: 300,
     });
   }
   cards.push({
-    id: 'outro', kind: 'outro', eyebrow: `${serverName} Wrapped ${s.year ?? ''}`.trim(), big: t.value, bigUnit: t.unit,
-    headline: s.personality.title, sub: [first && `#1 ${first.title}`, s.topGenres[0] && `Top genre ${s.topGenres[0].genre}`, s.topArtists[0] && `On repeat ${s.topArtists[0].title}`].filter(Boolean).join('  ·  '),
+    id: 'outro', kind: 'outro', eyebrow: `${tx('web.cards.wrapped', { server: serverName })} ${s.year ?? ''}`.trim(), big: t.value, bigUnit: t.unit,
+    headline: s.personality.title, sub: [first && `#1 ${first.title}`, s.topGenres[0] && tx('web.cards.topGenre', { genre: s.topGenres[0].genre }), s.topArtists[0] && `${tx('web.cards.onRepeat')} ${s.topArtists[0].title}`].filter(Boolean).join('  ·  '),
     image: first?.posterUrl ?? null, hue: 220,
   });
   return cards;

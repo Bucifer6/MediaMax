@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import { formatClock, parseClock } from '../utils/format';
 import { CONTENT_RATINGS } from '../utils/items';
 import { FixMatchPanel, canFixMatch } from './FixMatch';
+import { t as tr } from '../i18n';
 
 /* ---------------- Add to playlist / collection ---------------- */
 export function AddToContainerModal({ open, onClose, items, kind }: { open: boolean; onClose: () => void; items: Item[]; kind: 'playlist' | 'collection' }) {
@@ -28,7 +29,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
     setBusy(true);
     try {
       await svc.addItems(list.id, ids);
-      toast.success(`Added to ${list.title}`);
+      toast.success(tr('web.itemModals.addedToTitle', { title: list.title }));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -41,7 +42,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
     setBusy(true);
     try {
       const list = await svc.create({ title: title.trim(), itemIds: ids });
-      toast.success(`Created ${list.title}`);
+      toast.success(tr('web.itemModals.createdTitle', { title: list.title }));
       setTitle('');
       onClose();
     } catch (e) {
@@ -52,25 +53,25 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={`Add to ${kind}`} size="sm">
+    <Modal open={open} onClose={onClose} title={tr('web.itemModals.addToKind', { kind })} size="sm">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`New ${kind} name`} />
+        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('web.itemModals.newKindName', { kind })} />
         <button className="btn btn-primary" disabled={busy || !title.trim()}>
-          <Icon name="plus" size={16} /> Create
+          <Icon name="plus" size={16} /> {tr('admin.serverImport.create')}
         </button>
       </form>
       <div className="pick-list">
         {lists === null ? (
           <div className="center-pad"><Spinner /></div>
         ) : lists.length === 0 ? (
-          <p className="muted center-pad">No {kind}s yet</p>
+          <p className="muted center-pad">{tr('web.match.no')} {kind}{tr('web.itemModals.sYet')}</p>
         ) : (
           lists.map((l) => (
             <button key={l.id} className="pick-item" onClick={() => add(l)} disabled={busy}>
               <span className="pick-art"><Img src={l.posterUrl ?? l.thumbUrl} width={80} fallback={<Icon name={kind === 'playlist' ? 'playlist' : 'collection'} size={18} />} /></span>
               <span className="pick-text">
                 <span>{l.title}</span>
-                <small>{l.childCount} item{l.childCount === 1 ? '' : 's'}</small>
+                <small>{tr('web.itemDetail.items', { count: l.childCount })}</small>
               </span>
               <Icon name="plus" size={16} />
             </button>
@@ -104,7 +105,7 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
     try {
       const updated = await api.items.uploadImage(item.id, kind, file);
       onUpdated(updated);
-      toast.success('Artwork updated');
+      toast.success(tr('web.itemModals.artworkUpdated'));
       setFile(null);
       onClose();
     } catch (e) {
@@ -118,11 +119,11 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
     <Modal
       open={open}
       onClose={onClose}
-      title="Upload artwork"
+      title={tr('item.uploadArtwork')}
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={submit} disabled={!file || busy}>{busy ? <Spinner size={18} /> : 'Upload'}</button>
+          <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
+          <button className="btn btn-primary" onClick={submit} disabled={!file || busy}>{busy ? <Spinner size={18} /> : tr('web.profileEditor.upload')}</button>
         </>
       }
     >
@@ -141,7 +142,7 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
       >
         {preview ? <img src={preview} alt="" /> : current[kind] ? <Img src={current[kind]} width={600} /> : null}
         <span className="dropzone-label">
-          <Icon name="upload" size={22} /> {file ? file.name : 'Drop an image or click to choose'}
+          <Icon name="upload" size={22} /> {file ? file.name : tr('web.itemModals.dropAnImageOr')}
         </span>
         <input type="file" accept="image/*" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </label>
@@ -152,9 +153,9 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
 /* ---------------- Edit metadata ---------------- */
 const MARKER_TYPES: Marker['type'][] = ['intro', 'credits', 'recap', 'preview', 'commercial'];
 const FIELD_LABELS: Record<string, string> = {
-  title: 'Title', sortTitle: 'Sort title', originalTitle: 'Original title', tagline: 'Tagline', year: 'Year',
-  communityRating: 'Rating', contentRating: 'Content rating', overview: 'Overview', genres: 'Genres', studios: 'Studios',
-  releaseDate: 'Release date', people: 'Cast & crew', trailerUrl: 'Trailer', poster: 'Poster', backdrop: 'Backdrop', logo: 'Logo', thumb: 'Thumbnail',
+  get title() { return tr('admin.branding.title'); }, get sortTitle() { return tr('web.itemModals.sortTitle'); }, get originalTitle() { return tr('web.itemModals.originalTitle'); }, get tagline() { return tr('admin.branding.tagline'); }, get year() { return tr('web.library.year'); },
+  get communityRating() { return tr('roulette.rating'); }, get contentRating() { return tr('web.smartListModal.contentRating'); }, get overview() { return tr('admin.overview.overview'); }, get genres() { return tr('roulette.genres'); }, get studios() { return tr('web.itemModals.studios'); },
+  get releaseDate() { return tr('web.library.releaseDate'); }, get people() { return tr('item.castCrew'); }, get trailerUrl() { return tr('common.trailer'); }, get poster() { return tr('web.itemModals.poster'); }, get backdrop() { return tr('web.itemModals.backdrop'); }, get logo() { return tr('admin.branding.logo'); }, get thumb() { return tr('web.itemModals.thumbnail'); },
 };
 
 function LockToggle({ locked, onToggle, label }: { locked: boolean; onToggle: () => void; label: string }) {
@@ -166,11 +167,11 @@ function LockToggle({ locked, onToggle, label }: { locked: boolean; onToggle: ()
       className={`lock-toggle ${locked ? 'locked' : ''}`}
       onClick={(e) => { e.preventDefault(); onToggle(); }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
-      title={locked ? `${label} is locked — metadata refreshes won't change it. Click to unlock.` : `Lock ${label.toLowerCase()} so metadata refreshes won't change it`}
+      title={locked ? tr('web.itemModals.isLockedMetadataRefreshes', { label }) : tr('web.itemModals.lockSoMetadataRefreshes', { label: label.toLowerCase() })}
       aria-pressed={locked}
-      aria-label={locked ? `Unlock ${label}` : `Lock ${label}`}
+      aria-label={locked ? tr('web.itemModals.unlock', { label }) : tr('web.itemModals.lock2', { label })}
     >
-      <Icon name="lock" size={12} /> {locked ? 'Locked' : 'Lock'}
+      <Icon name="lock" size={12} /> {locked ? tr('web.itemModals.locked') : tr('web.itemModals.lock')}
     </span>
   );
 }
@@ -263,7 +264,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
         const s = parseClock(m.start);
         const e = parseClock(m.end);
         if (s == null || e == null || e <= s) {
-          toast.show(`Invalid ${m.type} marker times`, 'error');
+          toast.show(tr('web.itemModals.invalidTypeMarkerTimes', { type: m.type }), 'error');
           return;
         }
         parsed.push({ type: m.type, startMs: s, endMs: e });
@@ -281,7 +282,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
     try {
       const updated = await api.items.update(item.id, body);
       onUpdated(updated);
-      toast.success(body.episodeOrder ? 'Saved — re-matching episodes in the background' : 'Metadata saved');
+      toast.success(body.episodeOrder ? tr('web.itemModals.savedReMatchingEpisodes') : tr('web.itemModals.metadataSaved'));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -292,7 +293,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
 
   if (view === 'match') {
     return (
-      <Modal open={open} onClose={onClose} title={`${item.type === 'track' ? 'Identify by sound' : 'Fix match'} — ${item.title}`} size="lg">
+      <Modal open={open} onClose={onClose} title={`${item.type === 'track' ? tr('web.itemModals.identifyBySound') : tr('web.itemModals.fixMatch')} — ${item.title}`} size="lg">
         <FixMatchPanel item={item} onCancel={() => setView('form')} onDone={(i) => { onUpdated(i); onClose(); }} />
       </Modal>
     );
@@ -302,14 +303,14 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
     <Modal
       open={open}
       onClose={onClose}
-      title={`Edit ${item.title}`}
+      title={tr('web.itemModals.editTitle', { title: item.title })}
       size="lg"
       footer={
         <>
-          <span className="muted small"><Icon name="lock" size={12} /> Locked fields are kept when metadata is refreshed.</span>
+          <span className="muted small"><Icon name="lock" size={12} /> {tr('web.itemModals.lockedFieldsAreKept')}</span>
           <span className="spacer" />
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? <Spinner size={18} /> : 'Save'}</button>
+          <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
+          <button className="btn btn-primary" onClick={submit} disabled={busy}>{busy ? <Spinner size={18} /> : tr('settings.audio.save')}</button>
         </>
       }
     >
@@ -317,49 +318,49 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
         {(canFixMatch(item) || item.type === 'show') && (
           <div className="form-row">
             {item.type === 'show' ? (
-              <Field label="Episode order" hint="DVD and absolute orders come from TheTVDB (enable it under Server settings → Metadata). Saving re-matches the episodes.">
+              <Field label={tr('web.itemModals.episodeOrder')} hint={tr('web.itemModals.dvdAndAbsoluteOrders')}>
                 <select className="select" value={episodeOrder} onChange={(e) => setEpisodeOrder(e.target.value as EpisodeOrder)}>
-                  <option value="aired">Aired order</option>
-                  <option value="dvd">DVD order</option>
-                  <option value="absolute">Absolute order (anime)</option>
+                  <option value="aired">{tr('web.itemModals.airedOrder')}</option>
+                  <option value="dvd">{tr('web.itemModals.dvdOrder')}</option>
+                  <option value="absolute">{tr('web.itemModals.absoluteOrderAnime')}</option>
                 </select>
               </Field>
             ) : <span />}
             {canFixMatch(item) && (
               <div className="field">
-                <span className="field-label">{item.type === 'track' ? 'Untagged or wrongly tagged?' : 'Wrong title or artwork?'}</span>
-                <button type="button" className="btn" onClick={() => setView('match')}>{item.type === 'track' ? <><Icon name="audio" size={16} /> Identify by sound…</> : <><Icon name="search" size={16} /> Fix match…</>}</button>
+                <span className="field-label">{item.type === 'track' ? tr('web.itemModals.untaggedOrWronglyTagged') : tr('web.itemModals.wrongTitleOrArtwork')}</span>
+                <button type="button" className="btn" onClick={() => setView('match')}>{item.type === 'track' ? <><Icon name="audio" size={16} /> {tr('item.identifyBySound')}</> : <><Icon name="search" size={16} /> {tr('item.fixMatch')}</>}</button>
               </div>
             )}
           </div>
         )}
         <div className="form-row">
-          <Field label={label('title', 'Title')}><input className="input" value={f.title} onChange={(e) => set('title', e.target.value)} /></Field>
-          <Field label={label('sortTitle', 'Sort title')}><input className="input" value={f.sortTitle} onChange={(e) => set('sortTitle', e.target.value)} /></Field>
+          <Field label={label('title', tr('web.itemModals.field.title'))}><input className="input" value={f.title} onChange={(e) => set('title', e.target.value)} /></Field>
+          <Field label={label('sortTitle', tr('web.itemModals.field.sortTitle'))}><input className="input" value={f.sortTitle} onChange={(e) => set('sortTitle', e.target.value)} /></Field>
         </div>
         <div className="form-row">
-          <Field label={label('originalTitle', 'Original title')}><input className="input" value={f.originalTitle} onChange={(e) => set('originalTitle', e.target.value)} /></Field>
-          <Field label={label('tagline', 'Tagline')}><input className="input" value={f.tagline} onChange={(e) => set('tagline', e.target.value)} /></Field>
+          <Field label={label('originalTitle', tr('web.itemModals.field.originalTitle'))}><input className="input" value={f.originalTitle} onChange={(e) => set('originalTitle', e.target.value)} /></Field>
+          <Field label={label('tagline', tr('web.itemModals.field.tagline'))}><input className="input" value={f.tagline} onChange={(e) => set('tagline', e.target.value)} /></Field>
         </div>
         <div className="form-row form-row-3">
-          <Field label={label('year', 'Year')}><input className="input" type="number" value={f.year} onChange={(e) => set('year', e.target.value)} /></Field>
-          <Field label={label('communityRating', 'Rating (0–10)')}><input className="input" type="number" step="0.1" min="0" max="10" value={f.communityRating} onChange={(e) => set('communityRating', e.target.value)} /></Field>
-          <Field label={label('contentRating', 'Content rating')}>
+          <Field label={label('year', tr('web.itemModals.field.year'))}><input className="input" type="number" value={f.year} onChange={(e) => set('year', e.target.value)} /></Field>
+          <Field label={label('communityRating', tr('web.itemModals.field.communityRating'))}><input className="input" type="number" step="0.1" min="0" max="10" value={f.communityRating} onChange={(e) => set('communityRating', e.target.value)} /></Field>
+          <Field label={label('contentRating', tr('web.itemModals.field.contentRating'))}>
             <input className="input" list="mm-ratings" value={f.contentRating} onChange={(e) => set('contentRating', e.target.value)} />
             <datalist id="mm-ratings">{CONTENT_RATINGS.map((r) => <option key={r} value={r} />)}</datalist>
           </Field>
         </div>
-        <Field label={label('overview', 'Overview')}><textarea className="textarea" rows={5} value={f.overview} onChange={(e) => set('overview', e.target.value)} /></Field>
+        <Field label={label('overview', tr('web.itemModals.field.overview'))}><textarea className="textarea" rows={5} value={f.overview} onChange={(e) => set('overview', e.target.value)} /></Field>
         <div className="form-row">
-          <Field label={label('genres', 'Genres')} hint="Comma separated"><input className="input" value={f.genres} onChange={(e) => set('genres', e.target.value)} /></Field>
-          <Field label={label('studios', 'Studios')} hint="Comma separated"><input className="input" value={f.studios} onChange={(e) => set('studios', e.target.value)} /></Field>
+          <Field label={label('genres', tr('web.itemModals.field.genres'))} hint={tr('web.itemModals.commaSeparated')}><input className="input" value={f.genres} onChange={(e) => set('genres', e.target.value)} /></Field>
+          <Field label={label('studios', tr('web.itemModals.field.studios'))} hint={tr('web.itemModals.commaSeparated')}><input className="input" value={f.studios} onChange={(e) => set('studios', e.target.value)} /></Field>
         </div>
         {otherLocked.length > 0 && (
           <div className="field">
-            <span className="field-label">Other locked fields</span>
+            <span className="field-label">{tr('web.itemModals.otherLockedFields')}</span>
             <div className="badge-row">
               {otherLocked.map((k) => (
-                <button key={k} type="button" className="lock-toggle locked" onClick={() => toggleLock(k)} title="Click to unlock">
+                <button key={k} type="button" className="lock-toggle locked" onClick={() => toggleLock(k)} title={tr('web.itemModals.clickToUnlock')}>
                   <Icon name="lock" size={12} /> {FIELD_LABELS[k] ?? k} <Icon name="x" size={12} />
                 </button>
               ))}
@@ -368,21 +369,21 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
         )}
         {playable && (
           <div className="field">
-            <span className="field-label">Markers <small className="muted">(h:mm:ss or m:ss) — power Skip Intro / Skip Credits</small></span>
+            <span className="field-label">{tr('web.itemModals.markers')} <small className="muted">{tr('web.itemModals.hMmSsOr')}</small></span>
             <div className="marker-list">
               {markers.map((m, i) => (
                 <div key={i} className="marker-row">
                   <select className="select" value={m.type} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, type: e.target.value as Marker['type'] } : x)))}>
                     {MARKER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                  <input className="input" value={m.start} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} placeholder="0:30" aria-label="Start" />
+                  <input className="input" value={m.start} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} placeholder="0:30" aria-label={tr('web.itemModals.start')} />
                   <span className="muted">→</span>
-                  <input className="input" value={m.end} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} placeholder="1:45" aria-label="End" />
-                  <button className="btn-icon" onClick={() => setMarkers((ms) => ms.filter((_, j) => j !== i))} aria-label="Remove marker"><Icon name="trash" size={16} /></button>
+                  <input className="input" value={m.end} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} placeholder="1:45" aria-label={tr('web.itemModals.end')} />
+                  <button className="btn-icon" onClick={() => setMarkers((ms) => ms.filter((_, j) => j !== i))} aria-label={tr('web.itemModals.removeMarker')}><Icon name="trash" size={16} /></button>
                 </div>
               ))}
               <button className="btn btn-sm" onClick={() => setMarkers((ms) => [...ms, { type: ms.some((x) => x.type === 'intro') ? 'credits' : 'intro', start: '', end: '' }])}>
-                <Icon name="plus" size={14} /> Add marker
+                <Icon name="plus" size={14} /> {tr('web.itemModals.addMarker')}
               </button>
             </div>
           </div>

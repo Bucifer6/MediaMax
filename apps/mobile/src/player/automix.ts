@@ -22,6 +22,7 @@
  * Only the Vibe server is ever contacted (track analysis and the media streams): no AI, no third parties.
  */
 import type { DjTransition, DjTransitionFx, DjTransitionPreference, Item, TrackAnalysis } from '../api/types';
+import { t as tx } from '@/i18n';
 
 /** First bar line at or after `posMs` on a grid of `bpm` anchored at `anchorMs` (4/4). Same as web djMixer.nextBarMs. */
 export function nextBarMs(posMs: number, bpm: number | null | undefined, anchorMs: number | null | undefined): number | null {
@@ -180,7 +181,7 @@ export function fixedFade(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackA
   return {
     mixOutMs: Math.max(0, Math.round(cueOut - len)), mixInMs: Math.round(ab?.cues?.mixInMs ?? ab?.cueInMs ?? 0), crossfadeMs: len, tempoRatio: 1,
     style: 'fade', keyMatch: camelotMatch(aa?.camelot, ab?.camelot), bpmDelta: null, fx: fx === 'echo' && !beatMs ? 'none' : fx, beatMs,
-    reason: aa && ab ? 'Tempos too far apart: crossfade' : 'Not analysed yet: crossfade',
+    reason: aa && ab ? tx('web.automix.temposTooFarApart') : tx('web.automix.notAnalysedYetCrossfade'),
   };
 }
 
@@ -239,7 +240,7 @@ export function planAutomix(
     tempoRatio: Math.round(ratio * 1e5) / 1e5, style: 'blend', keyMatch, bpmDelta: Math.round(Math.abs(ratio - 1) * 1000) / 10,
     fx, swapAtMs: fx === 'bassSwap' ? Math.round(Math.round(bars / 2) * barA) : undefined,
     phraseAligned, outPhrase: outro ? 'outro' : null, inPhrase: introB ? 'intro' : null, beatMs: beatA,
-    reason: `Beat-matched over ${bars} bars`,
+    reason: tx('web.automix.beatMatchedOverBars', { bars }),
   };
 }
 
@@ -282,10 +283,10 @@ export function phaseNudge(errMs: number, rate: number, windowMs = 2000, maxNudg
 export function automixLabel(tr: Pick<DjTransition, 'fx' | 'style'>): string {
   const beat = tr.style === 'blend';
   switch (tr.fx) {
-    case 'bassSwap': return beat ? 'Beat-matched swap' : 'Swap';
-    case 'filter': return 'Slow fade';
-    case 'echo': return 'Drop out';
-    default: return beat ? 'Beat-matched blend' : 'Crossfade';
+    case 'bassSwap': return beat ? tx('app.automix.beatMatchedSwap') : tx('app.automix.swap');
+    case 'filter': return tx('app.automix.slowFade');
+    case 'echo': return tx('app.automix.dropOut');
+    default: return beat ? tx('web.automix.beatMatchedBlend') : tx('web.djMixer.crossfade');
   }
 }
 

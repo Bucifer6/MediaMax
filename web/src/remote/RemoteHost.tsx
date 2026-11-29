@@ -8,6 +8,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { handleRemoteKey } from '../tv/spatial';
 import { pairApi } from './api';
+import { t as tr } from '../i18n';
 
 const PairDialog = lazy(() => import('./PairDialog').then((m) => ({ default: m.PairDialog })));
 
@@ -60,8 +61,8 @@ export function RemoteHost() {
     setRequests((r) => r.filter((x) => x.id !== req.id));
     try {
       const res = await pairApi.respond(req.id, accept);
-      if (accept && res.status === 'paired') toast.success(`${req.fromUserName} can now control this TV`);
-      else if (accept) toast.show('That request expired');
+      if (accept && res.status === 'paired') toast.success(tr('web.remoteHost.fromusernameCanNowControl', { fromUserName: req.fromUserName }));
+      else if (accept) toast.show(tr('web.remoteHost.thatRequestExpired'));
     } catch (e) {
       toast.error(e);
     }
@@ -78,19 +79,18 @@ export function RemoteHost() {
       <Modal
         open={!!req}
         onClose={() => void answer(false)}
-        title="Let a phone control this TV?"
+        title={tr('web.remoteHost.letAPhoneControl')}
         size="sm"
         footer={(
           <>
-            <button className="btn btn-ghost" onClick={() => void answer(false)}>Decline</button>
-            <button className="btn btn-primary" autoFocus onClick={() => void answer(true)}><Icon name="check" size={16} /> Allow</button>
+            <button className="btn btn-ghost" onClick={() => void answer(false)}>{tr('web.requests.decline')}</button>
+            <button className="btn btn-primary" autoFocus onClick={() => void answer(true)}><Icon name="check" size={16} /> {tr('web.remoteHost.allow')}</button>
           </>
         )}
       >
         {req && (
           <p>
-            <strong>{req.fromUserName}</strong> wants to use <strong>{req.fromDeviceName}</strong> as a remote for this TV. They’ll be able to control
-            playback and browse what you can watch here — not your account, settings or history. You can unpair them any time.
+            <strong>{req.fromUserName}</strong> {tr('web.remoteHost.wantsToUse')} <strong>{req.fromDeviceName}</strong> {tr('web.remoteHost.asARemoteFor')}
           </p>
         )}
       </Modal>

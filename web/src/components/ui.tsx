@@ -8,6 +8,7 @@ import type { MediaSource } from '@mediamax/shared';
 import { mediaUrl } from '../api/client';
 import { hashColor, initials } from '../utils/format';
 import { Icon, type IconName } from './Icon';
+import { t as tr } from '../i18n';
 
 /* ---------------- Image with lazy fade-in + fallback ---------------- */
 export function Img({
@@ -43,7 +44,7 @@ export function Img({
 }
 
 export function Spinner({ size = 28 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} aria-label="Loading" />;
+  return <span className="spinner" style={{ width: size, height: size }} aria-label={tr('web.ui.loading')} />;
 }
 
 export function PageLoader() {
@@ -75,11 +76,11 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   return (
     <EmptyState
       icon="alert"
-      title="Something went wrong"
+      title={tr('web.subtitleSearch.somethingWentWrong')}
       message={message}
       action={onRetry && (
         <button className="btn" onClick={onRetry}>
-          <Icon name="refresh" size={16} /> Try again
+          <Icon name="refresh" size={16} /> {tr('web.discover.tryAgain')}
         </button>
       )}
     />
@@ -119,17 +120,17 @@ export function AvatarEditor({
   };
   return (
     <div className="avatar-editor">
-      <button type="button" className="avatar-editor-pic" onClick={() => input.current?.click()} disabled={disabled || busy} title="Change picture">
+      <button type="button" className="avatar-editor-pic" onClick={() => input.current?.click()} disabled={disabled || busy} title={tr('web.ui.changePicture')}>
         <Avatar name={name} url={url} size={size} />
         <span className="avatar-editor-overlay">{busy ? <Spinner size={20} /> : <Icon name="upload" size={20} />}</span>
       </button>
       <div className="avatar-editor-actions">
         <button type="button" className="btn btn-sm" onClick={() => input.current?.click()} disabled={disabled || busy}>
-          <Icon name="upload" size={14} /> {url ? 'Change picture' : 'Upload picture'}
+          <Icon name="upload" size={14} /> {url ? tr('web.ui.changePicture') : tr('web.ui.uploadPicture')}
         </button>
         {url && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => void run(onRemove).catch(() => undefined)} disabled={disabled || busy}>
-            <Icon name="trash" size={14} /> Remove
+            <Icon name="trash" size={14} /> {tr('item.remove')}
           </button>
         )}
       </div>
@@ -231,7 +232,7 @@ export function Modal({
         {title !== undefined && (
           <div className="modal-head">
             <h2 id={titleId}>{title}</h2>
-            <button className="btn-icon modal-close" onClick={onClose} aria-label="Close">
+            <button className="btn-icon modal-close" onClick={onClose} aria-label={tr('player.close')}>
               <Icon name="x" />
             </button>
           </div>
@@ -335,9 +336,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         size="sm"
         footer={
           <>
-            <button className="btn btn-ghost" onClick={() => done(false)}>Cancel</button>
+            <button className="btn btn-ghost" onClick={() => done(false)}>{tr('player.cancel')}</button>
             <button className={`btn ${state?.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => done(true)} autoFocus>
-              {state?.confirmLabel ?? 'Confirm'}
+              {state?.confirmLabel ?? tr('settings.confirm')}
             </button>
           </>
         }
@@ -376,11 +377,11 @@ export function qualityTags(media: MediaSource[] | null | undefined): { label: s
   const tags: { label: string; title: string }[] = [];
   const h = m.height ?? 0;
   const w = m.width ?? 0;
-  if (m.resolutionLabel === '4K' || h >= 2000 || w >= 3800) tags.push({ label: '4K', title: 'Ultra HD 4K' });
+  if (m.resolutionLabel === '4K' || h >= 2000 || w >= 3800) tags.push({ label: '4K', get title() { return tr('web.ui.ultraHd4k'); } });
   const range = m.videoRange?.hdrFormat;
-  if (range === 'dolbyvision') tags.push({ label: 'DV', title: 'Dolby Vision' });
-  else if (m.hdr || (range && range !== 'sdr')) tags.push({ label: 'HDR', title: 'High dynamic range' });
-  if (m.audioStreams?.some((a) => a.atmos || /atmos/i.test(`${a.title ?? ''} ${a.profile ?? ''}`))) tags.push({ label: 'ATMOS', title: 'Dolby Atmos' });
+  if (range === 'dolbyvision') tags.push({ get label() { return tr('web.ui.dv'); }, get title() { return tr('settings.deviceCaps.dolbyVision'); } });
+  else if (m.hdr || (range && range !== 'sdr')) tags.push({ label: 'HDR', get title() { return tr('web.ui.highDynamicRange'); } });
+  if (m.audioStreams?.some((a) => a.atmos || /atmos/i.test(`${a.title ?? ''} ${a.profile ?? ''}`))) tags.push({ get label() { return tr('web.ui.atmos'); }, get title() { return tr('web.ui.dolbyAtmos'); } });
   return tags;
 }
 
@@ -397,7 +398,7 @@ export function QualityBadges({ media, className }: { media: MediaSource[] | nul
 
 /** "LIVE" pill with a pulsing dot. */
 export function LiveBadge({ small }: { small?: boolean }) {
-  return <span className={`live-pill ${small ? 'small' : ''}`}><span className="live-dot" /> LIVE</span>;
+  return <span className={`live-pill ${small ? 'small' : ''}`}><span className="live-dot" /> {tr('web.livePlayer.live')}</span>;
 }
 
 /* ---------------- Buttons ---------------- */
@@ -423,7 +424,7 @@ export function buttonClass({ variant = 'secondary', size = 'md', block }: Pick<
 }
 
 /**
- * The Vibe button. `<Button variant="primary" icon="play">Play</Button>`; `to` renders a router link with the same look.
+ * The Vibe button. `<Button variant="primary" icon="play">{tr('common.play')}</Button>`; `to` renders a router link with the same look.
  * Plain `className="btn btn-primary"` markup is equivalent and still fine.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonOwnProps & ButtonHTMLAttributes<HTMLButtonElement>>(function Button(
@@ -593,7 +594,7 @@ export function StarRating({ value, onChange, size = 22 }: { value: number | nul
             className={`star ${filled ? 'filled' : ''}`}
             onMouseEnter={() => onChange && setHover(i * 2)}
             onClick={() => onChange?.(value === i * 2 ? null : i * 2)}
-            aria-label={`${i} star${i > 1 ? 's' : ''}`}
+            aria-label={tr('web.ui.valueStarValue2', { count: i })}
             disabled={!onChange}
           >
             <Icon name={filled ? 'starFill' : 'star'} size={size} />

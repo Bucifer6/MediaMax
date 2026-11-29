@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import { getJSON, setJSON } from '@/api/storage';
 import type { MediaMaxClient } from '@/api/client';
 import { episodeAlertPlan } from './episodeAlertPlan';
+import { t as tr } from '@/i18n';
 
 const KEY = 'mm.alerts.episodes';
 const LAST_KEY = 'mm.alerts.episodes.last';
@@ -32,7 +33,7 @@ async function prepare(N: NotificationsModule) {
   if (prepared) return;
   prepared = true;
   N.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }) });
-  if (Platform.OS === 'android') await N.setNotificationChannelAsync(CHANNEL, { name: 'New episodes', importance: N.AndroidImportance.DEFAULT });
+  if (Platform.OS === 'android') await N.setNotificationChannelAsync(CHANNEL, { name: tr('app.calendar.newEpisodes'), importance: N.AndroidImportance.DEFAULT });
 }
 
 /** "YYYY-MM-DD" of a local date. */

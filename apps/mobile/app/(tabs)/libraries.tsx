@@ -18,6 +18,7 @@ import { useAdvancedDj } from '@/state/dj';
 import { mix, useTheme } from '@/theme';
 import { LIBRARY_ICON } from '@/utils/library';
 import { openDj, openItem } from '@/utils/nav';
+import { t as tr } from '@/i18n';
 
 export default function LibrariesScreen() {
   const t = useTheme();
@@ -56,16 +57,16 @@ export default function LibrariesScreen() {
         refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); }} tintColor={t.colors.primary} />}
       >
         <ScreenHeader
-          title="Library"
+          title={tr('roulette.library')}
           back={false}
           right={
             <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-              {features.music && advancedDj ? <Button label="DJ" icon="disc-outline" size="sm" variant="secondary" onPress={() => openDj()} accessibilityLabel="DJ mode" /> : null}
-              <Button label="Podcasts" icon="mic-outline" size="sm" variant="secondary" onPress={() => router.push('/podcasts' as never)} />
+              {features.music && advancedDj ? <Button label="DJ" icon="disc-outline" size="sm" variant="secondary" onPress={() => openDj()} accessibilityLabel={tr('web.dj.djMode')} /> : null}
+              <Button label={tr('nav.podcasts')} icon="mic-outline" size="sm" variant="secondary" onPress={() => router.push('/podcasts' as never)} />
             </View>
           }
         />
-        {!visible.length ? <EmptyState title="No libraries" message="Your administrator hasn't shared any libraries with you yet." /> : null}
+        {!visible.length ? <EmptyState title={tr('admin.serverImport.noLibraries')} message={tr('app.libraries.yourAdministratorHasntShared')} /> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap, paddingHorizontal: t.space.gutter, marginBottom: t.space.xl }}>
           {visible.map((lib, i) => (
             <LibraryTile key={lib.id} lib={lib} width={tileW} index={i} />
@@ -73,14 +74,14 @@ export default function LibrariesScreen() {
           {/* Your DJ (it used to be a card on Home): a tile next to the libraries when there is music. */}
           {features.music && visible.some((l) => l.type === 'music') ? <YourDjTile width={tileW} index={visible.length} /> : null}
         </View>
-        {collections.data?.length ? <ItemRow title="Collections" items={collections.data} variant="poster" /> : null}
+        {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
         {playlists.data?.length ? (
-          <ItemRow title="Playlists" items={playlists.data as Item[]} variant="square" />
+          <ItemRow title={tr('nav.playlists')} items={playlists.data as Item[]} variant="square" />
         ) : (
-          <RowHeader title="Playlists" />
+          <RowHeader title={tr('nav.playlists')} />
         )}
         <View style={{ paddingHorizontal: t.space.gutter, marginTop: playlists.data?.length ? -t.space.sm : 0, marginBottom: t.space.lg }}>
-          <Button label="New smart playlist" icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
+          <Button label={tr('app.libraries.newSmartPlaylist')} icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
         </View>
       </ScrollView>
       <SmartPlaylistSheet visible={smartSheet} onClose={() => setSmartSheet(false)} onSaved={(pl) => { void playlists.refresh(); openItem(pl); }} />
@@ -96,17 +97,17 @@ function YourDjTile({ width, index }: { width: number; index: number }) {
     <Focusable
       onPress={() => router.push('/your-dj' as never)}
       ringRadius={t.radius}
-      accessibilityLabel="Your DJ"
+      accessibilityLabel={tr('home.yourDj')}
       style={{ width, height, borderRadius: t.shapeRadius(width, height) > height / 2 ? height / 2 : t.radius, overflow: 'hidden' }}
     >
       <LinearGradient colors={[mix(tint, t.colors.surface, 0.25), mix(tint, t.colors.background, 0.75)]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, padding: t.space.md, justifyContent: 'space-between' }}>
         <Icon name="disc" size={t.isTV ? t.s(34) : 28} color="#fff" />
         <View>
           <T variant="heading" color="#fff" numberOfLines={1}>
-            Your DJ
+            {tr('home.yourDj')}
           </T>
           <T variant="caption" color="rgba(255,255,255,0.8)">
-            A set picked from your music
+            {tr('app.libraries.aSetPickedFrom')}
           </T>
         </View>
       </LinearGradient>
@@ -132,7 +133,7 @@ function LibraryTile({ lib, width, index }: { lib: Library; width: number; index
             {lib.name}
           </T>
           <T variant="caption" color="rgba(255,255,255,0.8)">
-            {lib.itemCount.toLocaleString()} items{lib.scanning ? ' · scanning…' : ''}
+            {tr('admin.libraries.items', { count: lib.itemCount, value: lib.itemCount.toLocaleString() })}{lib.scanning ? ` ${tr('app.libraries.scanning')}` : ''}
           </T>
         </View>
       </LinearGradient>

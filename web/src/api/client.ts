@@ -1,5 +1,6 @@
 import type { ApiError } from '@mediamax/shared';
 import { deviceHeaders } from './device';
+import { getLocale, t as tr } from '../i18n';
 
 export const API_BASE = '/api/v1';
 const TOKEN_KEY = 'mm.token';
@@ -59,7 +60,8 @@ interface RequestOptions {
 }
 
 function headers(json: boolean): Record<string, string> {
-  const h: Record<string, string> = { ...deviceHeaders() };
+  // The interface language, so text the server writes (notifications, Wrapped, AI status) comes back in it.
+  const h: Record<string, string> = { ...deviceHeaders(), 'Accept-Language': getLocale() };
   const token = getToken();
   if (token) h.Authorization = `Bearer ${token}`;
   if (json) h['Content-Type'] = 'application/json';
@@ -80,7 +82,7 @@ async function handle<T>(res: Response, silent401?: boolean): Promise<T> {
     throw new ApiRequestError(
       res.status,
       err.error ?? 'http_error',
-      err.message ?? (res.status === 502 || res.status === 504 ? 'Server unreachable' : `Request failed (${res.status})`),
+      err.message ?? (res.status === 502 || res.status === 504 ? tr('web.client.serverUnreachable') : tr('web.help.requestFailed', { status: res.status })),
     );
   }
   if (res.status === 204) return undefined as T;

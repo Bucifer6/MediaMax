@@ -2,6 +2,7 @@ import { BRAND_GRADIENT } from '../brand/art';
 import type { CSSProperties } from 'react';
 import type { Branding, Theme, ThemeColors } from '@mediamax/shared';
 import { DEFAULT_THEME, LUMEN_DISPLAY } from './defaults';
+import { t as tr } from '../i18n';
 
 const CARD_WIDTHS = { small: 128, medium: 164, large: 212 } as const;
 
@@ -11,7 +12,7 @@ const COLOR_VARS: Record<keyof ThemeColors, string> = {
   background: '--c-bg',
   surface: '--c-surface',
   surfaceAlt: '--c-surface-alt',
-  text: '--c-text',
+  get text() { return '--c-text'; },
   textMuted: '--c-text-muted',
   accent: '--c-accent',
   border: '--c-border',

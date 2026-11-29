@@ -8,6 +8,7 @@ import { DOWNLOAD_QUALITIES, qualityLabel, useDownloads } from '@/state/download
 import { DELETE_AFTER_OPTIONS, STORAGE_LIMIT_OPTIONS, deleteAfterLabel, storageLimitLabel, waitingLabel } from '@/state/smartDownloads';
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 type Sheet = 'quality' | 'storage' | 'deleteAfter' | null;
 
@@ -18,59 +19,59 @@ export default function DownloadSettings() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const s = d.smart;
   const removeRule = (id: string, title: string) =>
-    Alert.alert('Stop smart downloads?', `${title}: downloaded episodes stay until you delete them.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Stop', style: 'destructive', onPress: () => void d.setRule({ id: d.rules.find((r) => r.id === id)!.showId }, null) },
+    Alert.alert(tr('app.downloads.stopSmartDownloads'), tr('app.downloads.episodesStay', { title }), [
+      { text: tr('player.cancel'), style: 'cancel' },
+      { text: tr('settings.downloadRules.stop'), style: 'destructive', onPress: () => void d.setRule({ id: d.rules.find((r) => r.id === id)!.showId }, null) },
     ]);
 
   return (
     <Screen>
-      <ScreenHeader title="Download settings" />
+      <ScreenHeader title={tr('app.downloads.downloadSettings')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xl }}>
-        <SettingSection title="Transfers">
-          <SettingRow icon={s.paused ? 'play-outline' : 'pause-outline'} label={s.paused ? 'Resume all downloads' : 'Pause all downloads'} onPress={s.paused ? d.resumeAll : d.pauseAll} chevron={false} />
-          <SettingRow icon="wifi-outline" label="Download on Wi-Fi only" toggle={s.wifiOnly} onToggle={(v) => d.setSmart({ wifiOnly: v })} />
-          <SettingRow icon="battery-charging-outline" label="Smart downloads only while charging" toggle={s.chargingOnly} onToggle={(v) => d.setSmart({ chargingOnly: v })} />
+        <SettingSection title={tr('app.downloads.transfers')}>
+          <SettingRow icon={s.paused ? 'play-outline' : 'pause-outline'} label={s.paused ? tr('app.downloads.resumeAllDownloads') : tr('app.downloads.pauseAllDownloads')} onPress={s.paused ? d.resumeAll : d.pauseAll} chevron={false} />
+          <SettingRow icon="wifi-outline" label={tr('app.downloads.downloadOnWiFi')} toggle={s.wifiOnly} onToggle={(v) => d.setSmart({ wifiOnly: v })} />
+          <SettingRow icon="battery-charging-outline" label={tr('app.downloads.smartDownloadsOnlyWhile')} toggle={s.chargingOnly} onToggle={(v) => d.setSmart({ chargingOnly: v })} />
         </SettingSection>
         {d.waitingFor ? (
           <T variant="small" tone="muted" style={{ marginTop: -t.space.sm, marginBottom: t.space.md, paddingHorizontal: t.space.sm }}>
             {waitingLabel[d.waitingFor]}
           </T>
         ) : null}
-        <SettingSection title="Storage">
-          <SettingRow icon="server-outline" label="Storage limit" value={storageLimitLabel(s.storageLimitGb)} onPress={() => setSheet('storage')} />
-          <SettingRow icon="film-outline" label="Default quality" value={qualityLabel(d.defaultQuality)} onPress={() => setSheet('quality')} />
-          <SettingRow icon="trash-outline" label="Delete watched episodes" value={deleteAfterLabel(s.deleteWatchedAfterHours)} onPress={() => setSheet('deleteAfter')} />
+        <SettingSection title={tr('app.downloads.storage')}>
+          <SettingRow icon="server-outline" label={tr('app.downloads.storageLimit')} value={storageLimitLabel(s.storageLimitGb)} onPress={() => setSheet('storage')} />
+          <SettingRow icon="film-outline" label={tr('app.downloads.defaultQuality')} value={qualityLabel(d.defaultQuality)} onPress={() => setSheet('quality')} />
+          <SettingRow icon="trash-outline" label={tr('app.downloads.deleteWatchedEpisodes')} value={deleteAfterLabel(s.deleteWatchedAfterHours)} onPress={() => setSheet('deleteAfter')} />
         </SettingSection>
         <T variant="small" tone="muted" style={{ marginTop: -t.space.sm, marginBottom: t.space.lg, paddingHorizontal: t.space.sm }}>
-          {formatBytes(d.totalBytes) || '0 B'} used. When the limit is reached, watched downloads are removed oldest first; unwatched ones are never removed automatically.
+          {formatBytes(d.totalBytes) || '0 B'} {tr('app.downloads.usedWhenTheLimit')}
         </T>
-        <SettingSection title="Smart downloads on this device">
+        <SettingSection title={tr('app.downloads.smartDownloadsOnThis')}>
           {d.rules.length ? (
             d.rules.map((r) => (
               <SettingRow
                 key={r.id}
                 icon="sparkles-outline"
                 label={r.showTitle}
-                value={`Next ${r.keepCount} · ${deleteAfterLabel(r.deleteWatchedAfterHours).toLowerCase()}`}
+                value={tr('app.downloads.next', { keepCount: r.keepCount, value: deleteAfterLabel(r.deleteWatchedAfterHours).toLowerCase() })}
                 onPress={() => removeRule(r.id, r.showTitle)}
               />
             ))
           ) : (
             <View style={{ padding: t.space.md }}>
               <T variant="small" tone="muted">
-                Open a show and choose Smart download to keep its next unwatched episodes on this device.
+                {tr('app.downloads.openAShowAnd')}
               </T>
             </View>
           )}
         </SettingSection>
         <T variant="small" tone="muted" style={{ paddingHorizontal: t.space.sm }}>
-          New episodes are fetched while the app is open (and when it comes back to the foreground) on a connection that meets these conditions. Phones don&apos;t let apps download on a schedule reliably in the background, so open the app on Wi-Fi to top up.
+          {tr('app.downloads.newEpisodesAreFetched')}
         </T>
       </ScrollView>
       <OptionSheet
         visible={sheet === 'quality'}
-        title="Default download quality"
+        title={tr('app.settings.defaultDownloadQuality')}
         options={DOWNLOAD_QUALITIES.map((q) => ({ key: q.key, label: q.label, description: q.description, selected: q.key === d.defaultQuality }))}
         onSelect={(k) => {
           setSheet(null);
@@ -80,7 +81,7 @@ export default function DownloadSettings() {
       />
       <OptionSheet
         visible={sheet === 'storage'}
-        title="Storage limit"
+        title={tr('app.downloads.storageLimit')}
         options={STORAGE_LIMIT_OPTIONS.map((gb) => ({ key: String(gb ?? 'none'), label: storageLimitLabel(gb), selected: gb === s.storageLimitGb }))}
         onSelect={(k) => {
           setSheet(null);
@@ -91,8 +92,8 @@ export default function DownloadSettings() {
       />
       <OptionSheet
         visible={sheet === 'deleteAfter'}
-        title="Delete watched episodes"
-        options={DELETE_AFTER_OPTIONS.map((h) => ({ key: String(h ?? 'never'), label: deleteAfterLabel(h), description: h == null ? undefined : 'For shows with smart downloads', selected: h === s.deleteWatchedAfterHours }))}
+        title={tr('app.downloads.deleteWatchedEpisodes')}
+        options={DELETE_AFTER_OPTIONS.map((h) => ({ key: String(h ?? 'never'), label: deleteAfterLabel(h), description: h == null ? undefined : tr('app.downloads.forShowsWithSmart'), selected: h === s.deleteWatchedAfterHours }))}
         onSelect={(k) => {
           setSheet(null);
           d.setSmart({ deleteWatchedAfterHours: k === 'never' ? null : Number(k) });

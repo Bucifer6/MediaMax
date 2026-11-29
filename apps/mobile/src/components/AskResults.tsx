@@ -8,6 +8,7 @@ import { Chip } from './Chip';
 import { ItemRow } from './Row';
 import { EmptyState } from './States';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export const ASK_EXAMPLES = ["Something funny under 90 minutes we haven't seen", 'Romanian comedies from the 2000s', 'Like Inception but lighter', 'Filme de groază din anii 80'];
 
@@ -41,7 +42,7 @@ export function AskResults({ q, onPick }: { q: string; onPick: (q: string) => vo
   if (!q) {
     return (
       <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
-        <T tone="muted">Ask in your own words — English or Romanian:</T>
+        <T tone="muted">{tr('app.askResults.askInYourOwn')}</T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
           {ASK_EXAMPLES.map((e) => <Chip key={e} label={e} icon="sparkles-outline" onPress={() => onPick(e)} />)}
         </View>
@@ -49,7 +50,7 @@ export function AskResults({ q, onPick }: { q: string; onPick: (q: string) => vo
     );
   }
   if (loading && !res) return <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.xl }} />;
-  if (error) return <EmptyState icon="alert-circle-outline" title="Ask failed" message={error} />;
+  if (error) return <EmptyState icon="alert-circle-outline" title={tr('web.askResults.askFailed')} message={error} />;
   if (!res) return null;
   const movies = res.items.filter((i) => i.type === 'movie');
   const shows = res.items.filter((i) => i.type === 'show');
@@ -57,15 +58,15 @@ export function AskResults({ q, onPick }: { q: string; onPick: (q: string) => vo
     <View style={{ gap: t.space.md, opacity: loading ? 0.6 : 1 }}>
       {res.chips.length ? (
         <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.xs }}>
-          <T variant="small" tone="muted">Understood as{res.by === 'llm' ? ' (AI)' : ''} — tap to remove:</T>
+          <T variant="small" tone="muted">{tr('web.askResults.understoodAs')}{res.by === 'llm' ? ` ${tr('app.askResults.ai')}` : ''} {tr('app.askResults.tapToRemove')}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             {res.chips.map((c) => <Chip key={c.key} label={`${c.label}  ✕`} selected onPress={() => run({ filter: res.filter, remove: [c.key] })} />)}
           </View>
         </View>
       ) : null}
-      {!res.items.length ? <EmptyState icon="search" title="Nothing matches all of that" message="Remove a chip to widen the search." /> : null}
-      {movies.length ? <ItemRow title="Movies" items={movies} /> : null}
-      {shows.length ? <ItemRow title="Shows" items={shows} /> : null}
+      {!res.items.length ? <EmptyState icon="search" title={tr('web.askResults.nothingMatchesAllOf')} message={tr('app.askResults.removeAChipTo')} /> : null}
+      {movies.length ? <ItemRow title={tr('admin.branding.movies')} items={movies} /> : null}
+      {shows.length ? <ItemRow title={tr('web.requests.shows')} items={shows} /> : null}
     </View>
   );
 }

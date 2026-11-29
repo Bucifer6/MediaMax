@@ -8,6 +8,7 @@ import { Alert, Linking, Platform } from 'react-native';
 import type { Item } from '@/api/types';
 import { playItem } from './nav';
 import { trailerUrlsFor } from './trailerLinks';
+import { t as tr } from '@/i18n';
 
 export { localTrailer, youtubeId } from './trailerLinks';
 
@@ -25,7 +26,7 @@ export async function openTrailer(opts: { trailerUrl?: string | null; local?: Pi
     }
   }
   Alert.alert(
-    'Trailer',
-    tv ? `This TV has no app that can play it. Watch it on your phone or computer:\n\n${url}` : `Couldn't open the trailer:\n\n${url}`,
+    tr('common.trailer'),
+    tv ? tr('app.trailer.noAppOnTv', { url }) : tr('app.trailer.couldNotOpen', { url }),
   );
 }

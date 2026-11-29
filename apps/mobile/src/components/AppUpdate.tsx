@@ -11,6 +11,7 @@ import { SettingRow } from '@/components/SettingRow';
 import { useApi } from '@/state/session';
 import { getJSON, setJSON } from '@/api/storage';
 import { compareVersions, versionCodeOf } from '@/utils/versions';
+import { t as tr } from '@/i18n';
 
 const CHANNEL_KEY = 'mm.app.updateChannel';
 /**
@@ -65,22 +66,22 @@ export function AppUpdateRows() {
       await Linking.openURL(build!.url);
     } catch {
       // Android TV / Fire TV often have no browser: say where to get it (e.g. with the Downloader app).
-      Alert.alert(`Update to ${build!.version}`, `Open this address in a browser or the Downloader app on this device:\n\n${build!.url}`);
+      Alert.alert(tr('admin.plugins.updateTo', { version: build!.version }), tr('app.appUpdate.openAddress', { url: build!.url }));
     }
   };
   return (
     <>
       <SettingRow
         icon={newer ? 'cloud-download' : 'cloud-done-outline'}
-        label={newer ? `Update to ${build!.version}` : 'App updates'}
-        value={!checked ? 'Checking…' : newer ? `${build!.prerelease ? 'Beta · ' : ''}${build!.sizeBytes ? `${Math.round(build!.sizeBytes / 1048576)} MB` : 'Download'}` : `Up to date (${current})`}
+        label={newer ? tr('admin.plugins.updateTo', { version: build!.version }) : tr('app.appUpdate.appUpdates')}
+        value={!checked ? tr('app.appUpdate.checking') : newer ? `${build!.prerelease ? `${tr('app.appUpdate.beta')} ` : ''}${build!.sizeBytes ? `${Math.round(build!.sizeBytes / 1048576)} MB` : tr('item.download')}` : tr('app.appUpdate.upToDate', { current })}
         onPress={newer ? () => void download() : undefined}
         chevron={!!newer}
       />
       <SettingRow
         icon="flask-outline"
-        label="Update channel"
-        value={channel === 'beta' ? 'Beta (pre-releases)' : 'Stable'}
+        label={tr('app.appUpdate.updateChannel')}
+        value={channel === 'beta' ? tr('app.appUpdate.betaPreReleases') : tr('app.appUpdate.stable')}
         onPress={() => {
           const next = channel === 'beta' ? 'stable' : 'beta';
           setChannel(next);

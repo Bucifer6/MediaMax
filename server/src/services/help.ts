@@ -349,10 +349,11 @@ export function helpSearch(query: string, isAdmin: boolean, product: string, ver
   return { query: q, results };
 }
 
-export function helpWhatsNew(product: string, version = config.version): HelpWhatsNew | null {
+/** The release notes, titled with the version they were written for (not the running one, which may be a later patch). */
+export function helpWhatsNew(product: string): HelpWhatsNew | null {
   const w = loaded().whatsNew;
   if (!w) return null;
-  return { version: w.version, title: fill(w.title, product, version), markdown: fill(w.body, product, version) };
+  return { version: w.version, title: fill(w.title, product, w.version), markdown: fill(w.body, product, w.version) };
 }
 
 export const helpArticleCount = () => loaded().articles.size;

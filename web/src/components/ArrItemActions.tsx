@@ -6,6 +6,7 @@ import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
 import { Spinner } from './ui';
 import { Icon } from './Icon';
+import { t as tr } from '../i18n';
 import '../styles/arr.css';
 
 const NAME = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr', readarr: 'Readarr', bazarr: 'Bazarr' } as const;
@@ -38,27 +39,27 @@ export function ArrItemActions({ item }: { item: Pick<Item, 'id' | 'type'> }) {
   };
 
   return (
-    <div className="arr-item-actions" aria-label="Media automation">
+    <div className="arr-item-actions" aria-label={tr('web.arrItemActions.mediaAutomation')}>
       {data.matches.map((m) => (
         <span key={m.instance.id} className="row-gap">
           <a className="btn btn-sm" href={m.webUrl} target="_blank" rel="noreferrer">
-            <Icon name="external" size={14} /> Open in {m.instance.name}{m.instance.name.toLowerCase().includes(NAME[m.instance.kind].toLowerCase()) ? '' : ` (${NAME[m.instance.kind]})`}
+            <Icon name="external" size={14} /> {tr('web.arrItemActions.openIn')} {m.instance.name}{m.instance.name.toLowerCase().includes(NAME[m.instance.kind].toLowerCase()) ? '' : ` (${NAME[m.instance.kind]})`}
           </a>
           <button
             className="btn btn-sm"
             disabled={busy === m.instance.id}
             onClick={() => void run(m.instance.id, async () => {
               await arrApi.search(m.instance.id, { ids: [m.arrId], command: m.searchCommand });
-              return `${m.instance.name} is searching for ${m.hasFile ? 'an upgrade' : 'a release'}`;
+              return tr('web.arrItemActions.isSearchingFor', { name: m.instance.name, what: m.hasFile ? tr('web.arrItemActions.anUpgrade') : tr('web.arrItemActions.aRelease') });
             })}
           >
-            {busy === m.instance.id ? <Spinner size={14} /> : <Icon name="search" size={14} />} {m.hasFile ? 'Search for upgrade' : 'Search'}{data.matches.length > 1 ? ` (${m.instance.name})` : ''}
+            {busy === m.instance.id ? <Spinner size={14} /> : <Icon name="search" size={14} />} {m.hasFile ? tr('web.arrItemActions.searchForUpgrade') : tr('nav.search')}{data.matches.length > 1 ? ` (${m.instance.name})` : ''}
           </button>
         </span>
       ))}
       {data.bazarr && item.type !== 'artist' && item.type !== 'album' && (
         <button className="btn btn-sm" disabled={busy === 'bazarr'} onClick={() => void run('bazarr', async () => (await arrApi.bazarr(item.id)).message)}>
-          {busy === 'bazarr' ? <Spinner size={14} /> : <Icon name="subtitles" size={14} />} Find subtitles with Bazarr
+          {busy === 'bazarr' ? <Spinner size={14} /> : <Icon name="subtitles" size={14} />} {tr('web.arrItemActions.findSubtitlesWithBazarr')}
         </button>
       )}
     </div>

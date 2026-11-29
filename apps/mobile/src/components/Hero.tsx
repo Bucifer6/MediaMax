@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function isDirectlyPlayable(item: Item) {
   return item.type === 'movie' || item.type === 'episode' || item.type === 'video';
@@ -101,8 +102,8 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
                 </T>
               ) : null}
               <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.xs }}>
-                <Button label={progressFraction(item) > 0.01 ? 'Resume' : 'Play'} icon="play" onPress={() => playOrOpen(item)} />
-                <Button label="Info" icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} />
+                <Button label={progressFraction(item) > 0.01 ? tr('common.resume') : tr('common.play')} icon="play" onPress={() => playOrOpen(item)} />
+                <Button label={tr('web.phoneRemote.info')} icon="information-circle-outline" variant="secondary" onPress={() => openItem(item)} />
               </View>
             </View>
           </View>

@@ -6,6 +6,7 @@
  */
 import type { Item } from '@mediamax/shared';
 import type { DjRequestResult, DjSegment, DjSegmentKind, DjSession } from './djTypes';
+import { t as tr } from '../i18n';
 
 export type YourDjBusy = null | 'start' | 'switch' | 'request' | 'more';
 
@@ -86,10 +87,10 @@ export function yourDjReducer(s: YourDjState | null, a: YourDjAction): YourDjSta
 }
 
 const KIND_LABEL: Record<DjSegmentKind, string> = {
-  'on-repeat': 'On repeat', throwbacks: 'Throwback', forgotten: 'Forgotten favourite', rare: 'Deep cut', recent: 'Just added',
-  genre: 'Genre pick', decade: 'Decade pick', mood: 'Mood pick', request: 'Your request',
+  get 'on-repeat'() { return tr('web.yourDj.onRepeat'); }, get throwbacks() { return tr('web.yourDj.throwback'); }, get forgotten() { return tr('web.yourDj.forgottenFavourite'); }, get rare() { return tr('web.yourDj.deepCut'); }, get recent() { return tr('web.yourDj.justAdded'); },
+  get genre() { return tr('web.yourDj.genrePick'); }, get decade() { return tr('web.yourDj.decadePick'); }, get mood() { return tr('web.yourDj.moodPick'); }, get request() { return tr('web.yourDj.yourRequest'); },
 };
-export const segmentKindLabel = (k: DjSegmentKind) => KIND_LABEL[k] ?? 'Your DJ';
+export const segmentKindLabel = (k: DjSegmentKind) => KIND_LABEL[k] ?? tr('home.yourDj');
 
 /** The segment a track came from (null when it isn't one the DJ picked). */
 export function segmentOf(s: YourDjState | null, itemId: string | null | undefined): DjSegment | null {
@@ -133,7 +134,7 @@ export function switchQueue(queue: Item[], index: number, items: Item[]): Item[]
 
 /** Short spoken / captioned acknowledgement for the DJ button (used when the server sends no intro). */
 export function switchAck(seg: DjSegment): string {
-  return `Switching it up. ${seg.title}${seg.reason ? `: ${seg.reason.replace(/\.$/, '')}` : ''}.`;
+  return seg.reason ? tr('web.yourDj.switchingItUpReason', { title: seg.title, reason: seg.reason.replace(/\.$/, '') }) : tr('web.yourDj.switchingItUp', { title: seg.title });
 }
 
 /** Home: rows that come before the Your DJ card by default ("what am I watching / listening to"). */

@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon';
 import { useServerEvent } from '../hooks';
 import { useToast } from '../state/toast';
 import { pairApi } from './api';
+import { t as tr } from '../i18n';
 import './remote.css';
 
 const fmtCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
@@ -23,7 +24,7 @@ export function PairDialog({ open, onClose }: { open: boolean; onClose: () => vo
     try {
       setStart(await pairApi.start());
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create a pairing code');
+      setError(e instanceof Error ? e.message : tr('web.pairDialog.couldNotCreateA'));
     }
   }, []);
   const loadPairings = useCallback(() => {
@@ -55,7 +56,7 @@ export function PairDialog({ open, onClose }: { open: boolean; onClose: () => vo
   useServerEvent((ev) => {
     if (!open || ev.type !== 'pair.updated') return;
     if (ev.status === 'paired') {
-      toast.success('Phone paired — it can now control this TV');
+      toast.success(tr('web.pairDialog.phonePairedItCan'));
       // The code was used up: show a new one for the next phone.
       void fresh();
     }
@@ -64,37 +65,37 @@ export function PairDialog({ open, onClose }: { open: boolean; onClose: () => vo
 
   const url = start ? `${location.origin}${start.path}` : '';
   return (
-    <Modal open={open} onClose={onClose} title="Use your phone as remote" size="lg" className="pair-dialog">
+    <Modal open={open} onClose={onClose} title={tr('player.phoneRemote')} size="lg" className="pair-dialog">
       <div className="pair-layout">
         <div className="pair-qr">
-          {start ? <QrCode value={url} size={260} label="Pairing QR code" /> : error ? <Icon name="alert" size={48} /> : <Spinner size={48} />}
+          {start ? <QrCode value={url} size={260} label={tr('web.pairDialog.pairingQrCode')} /> : error ? <Icon name="alert" size={48} /> : <Spinner size={48} />}
         </div>
         <div className="pair-steps">
           <ol>
-            <li>Point your phone’s camera at the code.</li>
-            <li>Open the link and sign in (any account on this server).</li>
-            <li>Your phone becomes a touch-pad remote and a second screen.</li>
+            <li>{tr('web.pairDialog.pointYourPhonesCamera')}</li>
+            <li>{tr('web.pairDialog.openTheLinkAnd')}</li>
+            <li>{tr('web.pairDialog.yourPhoneBecomesA')}</li>
           </ol>
-          <p className="muted">Or open <strong>{location.host}/pair</strong> on your phone and type:</p>
+          <p className="muted">{tr('web.pairDialog.orOpen')} <strong>{location.host}/pair</strong> {tr('web.pairDialog.onYourPhoneAnd')}</p>
           <div className="pair-code" aria-live="polite">{start ? fmtCode(start.code) : '••• •••'}</div>
-          {start && <p className="muted pair-expiry">New code in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>}
+          {start && <p className="muted pair-expiry">{tr('web.pairDialog.newCodeIn')} {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>}
           {error && <p className="pair-error" role="alert">{error}</p>}
-          <p className="muted small">Someone signed in with a different account needs your OK on this screen, and can only control playback and browse what you’re allowed to watch.</p>
+          <p className="muted small">{tr('web.pairDialog.someoneSignedInWith')}</p>
         </div>
       </div>
       {pairings.length > 0 && (
-        <section className="pair-list" aria-label="Paired phones">
-          <h3>Paired phones</h3>
+        <section className="pair-list" aria-label={tr('web.pairDialog.pairedPhones')}>
+          <h3>{tr('web.pairDialog.pairedPhones')}</h3>
           <ul>
             {pairings.map((p) => (
               <li key={p.id}>
                 <Icon name="device" size={18} />
                 <span className="pair-list-name">
                   <strong>{p.controllerDeviceName}</strong>
-                  <small className="muted">{p.crossUser ? `${p.otherUserName} · guest` : 'Your account'}{p.online ? ' · connected' : ''}</small>
+                  <small className="muted">{p.crossUser ? tr('web.pairDialog.guest', { otherUserName: p.otherUserName }) : tr('web.setPassword.yourAccount')}{p.online ? ` ${tr('web.pairDialog.connected')}` : ''}</small>
                 </span>
                 <button className="btn btn-ghost btn-sm" onClick={() => void pairApi.revoke(p.id).then(loadPairings, (e) => toast.error(e))}>
-                  <Icon name="x" size={14} /> Unpair
+                  <Icon name="x" size={14} /> {tr('web.phoneRemote.unpair')}
                 </button>
               </li>
             ))}

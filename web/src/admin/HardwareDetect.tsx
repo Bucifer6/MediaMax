@@ -4,6 +4,7 @@ import { http } from '../api/client';
 import { useToast } from '../state/toast';
 import { Badge, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
 
 type T = ServerSettings['transcoding'];
@@ -24,7 +25,7 @@ function Test({ label, r }: { label: string; r: HwTestResult | null }) {
     <li className="hwd-test" title={r.error ?? undefined}>
       <Icon name={r.works ? 'check' : r.skipped ? 'minus' : 'x'} size={14} className={`hwd-${tone}`} />
       <span>{label}</span>
-      {r.works && r.fps ? <span className="muted">{Math.round(r.fps)} fps</span> : !r.works && r.error ? <span className="muted hwd-err">{r.error}</span> : null}
+      {r.works && r.fps ? <span className="muted">{tr('admin.hardwareDetect.fps', { value: Math.round(r.fps) })}</span> : !r.works && r.error ? <span className="muted hwd-err">{r.error}</span> : null}
     </li>
   );
 }
@@ -39,29 +40,29 @@ function Card({ m, current, onUse }: { m: HwMethodResult; current: boolean; onUs
           <div className="muted hwd-dev">{[m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="hwd-badges">
-          {m.recommended && <Badge tone="primary">Recommended</Badge>}
-          {current && <Badge tone="accent">In use</Badge>}
-          <Badge tone={m.works ? 'success' : m.available ? 'danger' : 'muted'}>{m.works ? 'Works' : m.available ? 'Failed' : 'Not available'}</Badge>
+          {m.recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
+          {current && <Badge tone="accent">{tr('admin.hardwareDetect.inUse')}</Badge>}
+          <Badge tone={m.works ? 'success' : m.available ? 'danger' : 'muted'}>{m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')}</Badge>
         </div>
       </div>
       {m.available ? (
         <ul className="hwd-tests">
-          <Test label="H.264 encode" r={m.encode.h264} />
-          {m.hwAccel !== 'none' && <Test label="HEVC encode" r={m.encode.hevc} />}
-          {m.hwAccel !== 'none' && <Test label="AV1 encode" r={m.encode.av1} />}
-          <Test label={m.hwAccel === 'none' ? 'Decode → encode' : 'Hardware decode → encode'} r={m.decode} />
-          <Test label="10-bit HEVC decode" r={m.tenBit} />
+          <Test label={tr('admin.hardwareDetect.h264Encode')} r={m.encode.h264} />
+          {m.hwAccel !== 'none' && <Test label={tr('admin.hardwareDetect.hevcEncode')} r={m.encode.hevc} />}
+          {m.hwAccel !== 'none' && <Test label={tr('admin.hardwareDetect.av1Encode')} r={m.encode.av1} />}
+          <Test label={m.hwAccel === 'none' ? tr('admin.hardwareDetect.decodeEncode') : tr('admin.hardwareDetect.hardwareDecodeEncode')} r={m.decode} />
+          <Test label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
           <li className="hwd-test" title={tm.tried.map((x) => `${x.path}: ${x.works ? 'works' : x.error}`).join('\n')}>
             <Icon name={tm.path ? 'check' : 'x'} size={14} className={tm.path ? 'hwd-success' : 'hwd-danger'} />
-            <span>HDR → SDR tone-mapping</span>
-            <span className="muted">{tm.path ?? (tm.tried.length ? 'none works' : 'not tested')}</span>
+            <span>{tr('admin.hardwareDetect.hdrSdrToneMapping')}</span>
+            <span className="muted">{tm.path ?? (tm.tried.length ? tr('admin.hardwareDetect.noneWorks') : tr('admin.hardwareDetect.notTested'))}</span>
           </li>
         </ul>
       ) : null}
       {m.error && !m.works && <p className="hwd-error">{m.error}</p>}
       {m.notes.map((n) => <p key={n} className="muted hwd-note">{n}</p>)}
       {m.works && !current && (
-        <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name="check" size={14} /> Use this</button>
+        <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name="check" size={14} /> {tr('admin.hardwareDetect.useThis')}</button>
       )}
     </div>
   );
@@ -96,7 +97,7 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
     if (m.gpuIndex != null) patch.gpuIndex = m.gpuIndex;
     if (m.qsvApi) patch.qsvApi = m.qsvApi;
     onUse(patch);
-    toast.success(`${m.label} selected — save changes to apply`);
+    toast.success(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: m.label }));
   };
 
   const methods = report?.methods ?? [];
@@ -107,15 +108,15 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
     <section className="hwd">
       <div className="hwd-bar">
         <div>
-          <strong>Hardware detection</strong>
+          <strong>{tr('admin.hardwareDetect.hardwareDetection')}</strong>
           <div className="muted hwd-sub">
-            {running ? 'Running test transcodes on every encoder — this can take up to a minute…'
-              : report ? `Last run ${new Date(report.ranAt).toLocaleTimeString()} · ffmpeg ${report.ffmpeg.version ?? '?'} · ${(report.durationMs / 1000).toFixed(1)} s`
-                : 'Finds GPUs and runs a short test transcode with each method.'}
+            {running ? tr('admin.hardwareDetect.runningTestTranscodesOn')
+              : report ? tr('admin.hardwareDetect.lastRunFfmpegS', { toLocaleTimeString: new Date(report.ranAt).toLocaleTimeString(), value: report.ffmpeg.version ?? '?', value2: (report.durationMs / 1000).toFixed(1) })
+                : tr('admin.hardwareDetect.findsGpusAndRuns')}
           </div>
         </div>
         <button type="button" className="btn" onClick={() => void run()} disabled={running}>
-          {running ? <Spinner size={16} /> : <Icon name={report ? 'refresh' : 'zap'} size={16} />} {report ? 'Re-run detection' : 'Detect hardware'}
+          {running ? <Spinner size={16} /> : <Icon name={report ? 'refresh' : 'zap'} size={16} />} {report ? tr('admin.hardwareDetect.reRunDetection') : tr('admin.hardwareDetect.detectHardware')}
         </button>
       </div>
       {report && (
@@ -126,15 +127,15 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
           </div>
           {(hidden > 0 || showAll) && (
             <button type="button" className="btn btn-sm hwd-more" onClick={() => setShowAll(!showAll)}>
-              {showAll ? 'Hide unavailable methods' : `Show ${hidden} unavailable method${hidden === 1 ? '' : 's'}`}
+              {showAll ? tr('admin.hardwareDetect.hideUnavailableMethods') : tr('admin.hardwareDetect.showUnavailableMethods', { count: hidden })}
             </button>
           )}
           <details className="hwd-details">
-            <summary className="muted">ffmpeg capabilities</summary>
-            <p className="mono">hwaccels: {report.ffmpeg.hwaccels.join(', ') || 'none'}</p>
-            <p className="mono">encoders: {report.ffmpeg.encoders.join(', ') || 'none'}</p>
-            <p className="mono">filters: {report.ffmpeg.filters.join(', ') || 'none'}</p>
-            <p className="mono">devices: {report.devices.map((d) => `${d.name}${d.path ? ` (${d.path})` : ''}`).join(', ') || 'none found'}</p>
+            <summary className="muted">{tr('admin.hardwareDetect.ffmpegCapabilities')}</summary>
+            <p className="mono">{tr('admin.hardwareDetect.hwaccels')} {report.ffmpeg.hwaccels.join(', ') || tr('admin.hardwareDetect.none')}</p>
+            <p className="mono">{tr('admin.hardwareDetect.encoders')} {report.ffmpeg.encoders.join(', ') || tr('admin.hardwareDetect.none')}</p>
+            <p className="mono">{tr('admin.hardwareDetect.filters')} {report.ffmpeg.filters.join(', ') || tr('admin.hardwareDetect.none')}</p>
+            <p className="mono">{tr('admin.hardwareDetect.devices')} {report.devices.map((d) => `${d.name}${d.path ? ` (${d.path})` : ''}`).join(', ') || tr('admin.hardwareDetect.noneFound')}</p>
           </details>
         </>
       )}

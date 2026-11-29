@@ -6,6 +6,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { initAudioCaps, type AudioCaps } from '../player/audioCaps';
 import { HelpLink } from './HelpLink';
+import { t as tr, type MessageKey } from '../i18n';
 
 /** "+0.12s" / "−0.30s" (same style as the player's sync menu). */
 function formatDelay(ms: number) {
@@ -13,11 +14,7 @@ function formatDelay(ms: number) {
   return `${r > 0 ? '+' : r < 0 ? '\u2212' : ''}${Math.abs(r / 1000).toFixed(2)}s`;
 }
 
-const TOGGLES = [
-  ['nightMode', 'Night mode', 'Compresses the dynamic range: quiet dialogue gets louder, explosions softer. Good for late evenings.'],
-  ['dialogueBoost', 'Dialogue boost', 'Lifts the centre (dialogue) channel before the stereo downmix, or the speech band on stereo tracks.'],
-  ['normalize', 'Normalise volume', 'Evens out loudness between titles (EBU R128). The server re-encodes the audio for this; the picture is untouched.'],
-] as const;
+const TOGGLES = ['nightMode', 'dialogueBoost', 'normalize'] as const;
 
 /** Settings → Playback → Audio: listening comforts (all devices) and this device's lip-sync delay. */
 export function AudioSettingsCard() {
@@ -49,19 +46,19 @@ export function AudioSettingsCard() {
 
   return (
     <div className="settings-card audio-settings" id="audio">
-      <h2>Audio <HelpLink slug="audio" label="Audio" /></h2>
-      {TOGGLES.map(([key, label, hint]) => (
+      <h2>{tr('item.audio')} <HelpLink slug="audio" label={tr('item.audio')} /></h2>
+      {TOGGLES.map((key) => (
         <button key={key} type="button" role="switch" aria-checked={!!comforts[key]} className="audio-toggle" onClick={() => void save({ audio: { ...comforts, [key]: !comforts[key] } })}>
-          <span>{label}<small>{hint}</small></span>
+          <span>{tr(`settings.audio.${key}` as MessageKey)}<small>{tr(`settings.audio.${key}.hint` as MessageKey)}</small></span>
           <i className="audio-switch" aria-hidden="true" />
         </button>
       ))}
       <div className="audio-delay-row">
-        <label htmlFor="audio-lipsync">Lip-sync on this device</label>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDelay((d) => Math.max(-2000, d - 10))} aria-label="Sound earlier">−</button>
+        <label htmlFor="audio-lipsync">{tr('settings.audio.lipSyncOnThis')}</label>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDelay((d) => Math.max(-2000, d - 10))} aria-label={tr('settings.audio.soundEarlier')}>−</button>
         <output aria-live="polite">{formatDelay(delay)}</output>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDelay((d) => Math.min(2000, d + 10))} aria-label="Sound later">+</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={saveDelay} disabled={delay === deviceDelay}>Save</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDelay((d) => Math.min(2000, d + 10))} aria-label={tr('settings.audio.soundLater')}>+</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={saveDelay} disabled={delay === deviceDelay}>{tr('settings.audio.save')}</button>
         <input
           id="audio-lipsync"
           type="range"
@@ -75,14 +72,13 @@ export function AudioSettingsCard() {
         />
       </div>
       <p className="audio-note">
-        For a soundbar or AV receiver that lags behind (or runs ahead of) the picture. Positive values delay the sound. A delay is applied in this
-        browser during direct play; sound that must come <em>earlier</em> is shifted by the server, which re-encodes the audio track.
+        {tr('settings.audio.delayNote')} <em>{tr('settings.audio.earlier')}</em> {tr('settings.audio.isShiftedByThe')}
       </p>
       {caps && (
         <dl className="kv">
-          <dt>Speakers</dt><dd>{caps.maxAudioChannels >= 8 ? '7.1' : caps.maxAudioChannels >= 6 ? '5.1' : 'Stereo'} ({caps.maxAudioChannels} channels reported)</dd>
-          <dt>Surround formats</dt><dd>{[caps.audioCodecs.includes('eac3') && 'Dolby Digital Plus', caps.audioCodecs.includes('ac3') && 'Dolby Digital', caps.atmos && 'Dolby Atmos'].filter(Boolean).join(', ') || 'None — surround tracks are converted to AAC by the server'}</dd>
-          <dt>Effects</dt><dd>{caps.webAudioFx ? 'Applied in this browser during direct play' : 'Applied by the server (this device decodes sound in hardware)'}</dd>
+          <dt>{tr('settings.audio.speakers')}</dt><dd>{caps.maxAudioChannels >= 8 ? '7.1' : caps.maxAudioChannels >= 6 ? '5.1' : tr('settings.audio.stereo')} ({tr('settings.audio.channelsReported', { count: caps.maxAudioChannels })})</dd>
+          <dt>{tr('settings.audio.surroundFormats')}</dt><dd>{[caps.audioCodecs.includes('eac3') && 'Dolby Digital Plus', caps.audioCodecs.includes('ac3') && 'Dolby Digital', caps.atmos && 'Dolby Atmos'].filter(Boolean).join(', ') || tr('web.audioSettings.noneSurroundTracksAre')}</dd>
+          <dt>{tr('settings.audio.effects')}</dt><dd>{caps.webAudioFx ? tr('settings.audio.appliedInThisBrowser') : tr('settings.audio.appliedByTheServer')}</dd>
         </dl>
       )}
     </div>

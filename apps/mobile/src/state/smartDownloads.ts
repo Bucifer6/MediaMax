@@ -8,6 +8,7 @@
  * what to delete, and what we are waiting for. When offline it applies the same watched-cleanup rule locally.
  */
 import type { DownloadedItemState, DownloadPlan, DownloadQuality, DownloadRule, Item, OfflineSyncEntry } from '@/api/types';
+import { t as tr } from '@/i18n';
 
 export interface SmartSettings {
   /** Every download (manual and automatic) waits for Wi-Fi. */
@@ -28,8 +29,8 @@ export const KEEP_OPTIONS = [1, 3, 5, 10];
 export const STORAGE_LIMIT_OPTIONS: (number | null)[] = [null, 2, 5, 10, 25, 50, 100];
 export const DELETE_AFTER_OPTIONS: (number | null)[] = [null, 0, 24, 72, 168];
 
-export const deleteAfterLabel = (h: number | null) => (h == null ? 'Never' : h === 0 ? 'Right after watching' : h < 48 ? `After ${h} hours` : `After ${Math.round(h / 24)} days`);
-export const storageLimitLabel = (gb: number | null) => (gb == null ? 'No limit' : `${gb} GB`);
+export const deleteAfterLabel = (h: number | null) => (h == null ? tr('settings.never') : h === 0 ? tr('app.smartDownloads.rightAfterWatching') : h < 48 ? tr('app.smartDownloads.afterHours', { value: h }) : tr('app.smartDownloads.afterDays', { value: Math.round(h / 24) }));
+export const storageLimitLabel = (gb: number | null) => (gb == null ? tr('admin.serverSettings.noLimit') : `${gb} GB`);
 
 /** What smart-download logic needs from a download record. */
 export interface LocalDownload {
@@ -58,11 +59,11 @@ export interface Conditions {
 export type WaitingFor = 'paused' | 'offline' | 'wifi' | 'charging' | 'storage';
 
 export const waitingLabel: Record<WaitingFor, string> = {
-  paused: 'Paused',
-  offline: 'Waiting for a connection',
-  wifi: 'Waiting for Wi-Fi',
-  charging: 'Waiting for charging',
-  storage: 'Storage limit reached',
+  get paused() { return tr('player.paused'); },
+  get offline() { return tr('app.smartDownloads.waitingForAConnection'); },
+  get wifi() { return tr('app.smartDownloads.waitingForWiFi'); },
+  get charging() { return tr('app.smartDownloads.waitingForCharging'); },
+  get storage() { return tr('app.smartDownloads.storageLimitReached'); },
 };
 
 /** May a transfer run now (globally, and for a rule's own Wi-Fi / charging conditions)? */

@@ -5,20 +5,21 @@ import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
 import { Dropdown, Field, Skeleton, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 import '../styles/requests.css';
 
 const EVENTS: { value: NotifyEvent; label: string }[] = [
-  { value: 'request.pending', label: 'New request' },
-  { value: 'request.auto_approved', label: 'Auto-approved' },
-  { value: 'request.approved', label: 'Approved' },
-  { value: 'request.declined', label: 'Declined' },
-  { value: 'request.available', label: 'Available' },
-  { value: 'request.failed', label: 'Failed' },
-  { value: 'request.comment', label: 'Request comment' },
-  { value: 'issue.created', label: 'New issue' },
-  { value: 'issue.comment', label: 'Issue comment' },
-  { value: 'issue.resolved', label: 'Issue resolved' },
-  { value: 'issue.reopened', label: 'Issue reopened' },
+  { value: 'request.pending', get label() { return tr('admin.notificationAgents.newRequest'); } },
+  { value: 'request.auto_approved', get label() { return tr('admin.notificationAgents.autoApproved'); } },
+  { value: 'request.approved', get label() { return tr('admin.notificationAgents.approved'); } },
+  { value: 'request.declined', get label() { return tr('web.requests.declined'); } },
+  { value: 'request.available', get label() { return tr('web.discoverCards.available'); } },
+  { value: 'request.failed', get label() { return tr('admin.serverImport.failed'); } },
+  { value: 'request.comment', get label() { return tr('admin.notificationAgents.requestComment'); } },
+  { value: 'issue.created', get label() { return tr('admin.notificationAgents.newIssue'); } },
+  { value: 'issue.comment', get label() { return tr('admin.notificationAgents.issueComment'); } },
+  { value: 'issue.resolved', get label() { return tr('admin.notificationAgents.issueResolved'); } },
+  { value: 'issue.reopened', get label() { return tr('admin.notificationAgents.issueReopened'); } },
 ];
 
 /** Discord, Slack, Telegram, ntfy, Gotify, Pushover, email and JSON webhook agents with per-event toggles and a Test button. */
@@ -35,7 +36,7 @@ export function NotificationAgentsPanel({ value, onChange }: { value: Notificati
     setTesting(a.id);
     try {
       const r = await seerrApi.testAgent(a);
-      if (r.ok) toast.success(`${a.name}: test sent`);
+      if (r.ok) toast.success(tr('admin.notificationAgents.nameTestSent', { name: a.name }));
       else toast.show(`${a.name}: ${r.message}`, 'error');
     } catch (e) {
       toast.error(e);
@@ -47,8 +48,7 @@ export function NotificationAgentsPanel({ value, onChange }: { value: Notificati
   return (
     <div className="form-grid">
       <p className="muted" style={{ margin: 0 }}>
-        Send request and issue updates to chat apps, push services or email. Requesters and admins also get in-app notifications (the bell) automatically;
-        the JSON webhooks in the Webhooks tab get the same events.
+        {tr('admin.notificationAgents.sendRequestAndIssue')}
       </p>
       <div className="agent-list">
         {value.map((a) => {
@@ -57,14 +57,14 @@ export function NotificationAgentsPanel({ value, onChange }: { value: Notificati
             <section key={a.id} className="agent">
               <header>
                 <strong>{info?.label ?? a.kind}</strong>
-                <input className="input grow" value={a.name} onChange={(e) => upd(a.id, { name: e.target.value })} aria-label="Name" />
-                <Switch checked={a.enabled} onChange={(v) => upd(a.id, { enabled: v })} label="On" />
-                <button className="btn btn-sm" onClick={() => void test(a)} disabled={testing === a.id}>{testing === a.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} Test</button>
-                <button className="btn-icon" aria-label={`Remove ${a.name}`} onClick={() => onChange(value.filter((x) => x.id !== a.id))}><Icon name="trash" size={16} /></button>
+                <input className="input grow" value={a.name} onChange={(e) => upd(a.id, { name: e.target.value })} aria-label={tr('settings.profiles.name')} />
+                <Switch checked={a.enabled} onChange={(v) => upd(a.id, { enabled: v })} label={tr('settings.security.on')} />
+                <button className="btn btn-sm" onClick={() => void test(a)} disabled={testing === a.id}>{testing === a.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
+                <button className="btn-icon" aria-label={tr('admin.arrSettings.removeName', { name: a.name })} onClick={() => onChange(value.filter((x) => x.id !== a.id))}><Icon name="trash" size={16} /></button>
               </header>
               <div className="form-row" style={{ flexWrap: 'wrap' }}>
                 {(info?.fields ?? []).map((f) => (
-                  <Field key={f.key} label={`${f.label}${f.required ? '' : ' (optional)'}`} hint={f.hint}>
+                  <Field key={f.key} label={`${f.label}${f.required ? '' : ` ${tr('admin.notificationAgents.optional')}`}`} hint={f.hint}>
                     <input className={`input ${f.secret ? 'mono' : ''}`} type={f.secret ? 'password' : 'text'} autoComplete="off" placeholder={f.placeholder}
                       value={a.config[f.key] ?? ''} onChange={(e) => upd(a.id, { config: { ...a.config, [f.key]: e.target.value } })} />
                   </Field>
@@ -83,10 +83,10 @@ export function NotificationAgentsPanel({ value, onChange }: { value: Notificati
       </div>
       <div>
         <Dropdown align="left"
-          trigger={({ onClick }) => <button className="btn" onClick={onClick}><Icon name="plus" size={16} /> Add notification agent</button>}
+          trigger={({ onClick }) => <button className="btn" onClick={onClick}><Icon name="plus" size={16} /> {tr('admin.notificationAgents.addNotificationAgent')}</button>}
           items={(kinds.data ?? []).map((k) => ({ label: k.label, icon: 'bell' as const, onClick: () => add(k.kind) }))} />
       </div>
-      <small className="field-hint">Save changes to keep agents. Links in messages use the Public URL (General tab).</small>
+      <small className="field-hint">{tr('admin.notificationAgents.saveChangesToKeep')}</small>
     </div>
   );
 }

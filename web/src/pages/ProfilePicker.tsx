@@ -15,6 +15,7 @@ import { ProfileAvatar } from '../components/ProfileEditor';
 import { PinPad } from './Login';
 import '../styles/profiles.css';
 import { safeNext } from '../utils/safeNext';
+import { t as tr } from '../i18n';
 
 /**
  * "Who's watching?" — shown after signing in to an account that has profiles, and from "Switch profile".
@@ -61,7 +62,7 @@ export default function ProfilePicker() {
       navigate(next, { replace: true });
     } catch (e) {
       if (e instanceof ApiRequestError && e.code === 'pin_required') setPinFor(p);
-      else setError(e instanceof ApiRequestError && e.status === 401 ? 'Incorrect PIN' : errorMessage(e));
+      else setError(e instanceof ApiRequestError && e.status === 401 ? tr('web.login.incorrectPin') : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -78,27 +79,27 @@ export default function ProfilePicker() {
           <Spinner size={36} />
         ) : pinFor ? (
           <div className="login-card glass fade-in pp-pin">
-            <button className="btn-icon login-back" onClick={() => { setPinFor(null); setError(null); }} aria-label="Back to profiles">
+            <button className="btn-icon login-back" onClick={() => { setPinFor(null); setError(null); }} aria-label={tr('web.login.backToProfiles')}>
               <Icon name="arrowLeft" />
             </button>
             <ProfileAvatar name={pinFor.displayName} url={pinFor.avatarUrl} color={pinFor.color} size={88} kids={pinFor.isKids} />
             <h2>{pinFor.displayName}</h2>
-            <p className="muted">{pinFor.isOwner && user?.isKids ? 'Enter the account PIN to leave the kids profile' : 'Enter the profile PIN'}</p>
+            <p className="muted">{pinFor.isOwner && user?.isKids ? tr('web.profilePicker.enterTheAccountPin') : tr('web.profilePicker.enterTheProfilePin')}</p>
             <PinPad length={pinFor.pinLength ?? 4} onComplete={(pin) => void enter(pinFor, pin)} error={error} busy={busy} />
           </div>
         ) : (
           <div className="profiles pp fade-in">
-            <h1>Who's watching?</h1>
+            <h1>{tr('web.login.whosWatching')}</h1>
             <div className={`profile-grid pp-grid ${chosen ? 'choosing' : ''}`} ref={grid}>
               {(list ?? []).map((p, i) => (
-                <button key={p.id} className={`profile pp-tile ${p.current ? 'current' : ''} ${chosen === p.id ? 'chosen' : ''}`} style={{ '--i': i } as React.CSSProperties} data-nav onClick={() => void enter(p)} disabled={busy} aria-disabled={!!chosen || undefined} aria-label={`${p.displayName}${p.isKids ? ' (kids)' : ''}${p.hasPin ? ', PIN protected' : ''}${p.current ? ', signed in' : ''}`}>
+                <button key={p.id} className={`profile pp-tile ${p.current ? 'current' : ''} ${chosen === p.id ? 'chosen' : ''}`} style={{ '--i': i } as React.CSSProperties} data-nav onClick={() => void enter(p)} disabled={busy} aria-disabled={!!chosen || undefined} aria-label={`${p.displayName}${p.isKids ? ` ${tr('web.profilePicker.kids')}` : ''}${p.hasPin ? tr('web.profilePicker.pinProtected2') : ''}${p.current ? tr('web.profilePicker.signedIn') : ''}`}>
                   <span className="pp-art">
                     <ProfileAvatar name={p.displayName} url={p.avatarUrl} color={p.color} size={132} kids={p.isKids} />
                     {p.current && <span className="profile-current" aria-hidden="true"><Icon name="check" size={14} /></span>}
-                    {p.hasPin && !p.current && <span className="profile-lock" title="PIN protected"><Icon name="lock" size={14} /></span>}
+                    {p.hasPin && !p.current && <span className="profile-lock" title={tr('web.profilePicker.pinProtected')}><Icon name="lock" size={14} /></span>}
                   </span>
                   <span className="profile-name">{p.displayName}</span>
-                  <span className="profile-sub">{p.current ? 'Signed in' : ''}</span>
+                  <span className="profile-sub">{p.current ? tr('web.topBar.signedIn') : ''}</span>
                 </button>
               ))}
             </div>
@@ -106,11 +107,11 @@ export default function ProfilePicker() {
             <div className="row-gap pp-actions">
               {!isProfileSession && (
                 <button className="btn btn-glass" data-nav onClick={() => navigate('/settings/profiles')}>
-                  <Icon name="edit" size={16} /> Manage profiles
+                  <Icon name="edit" size={16} /> {tr('web.profilePicker.manageProfiles')}
                 </button>
               )}
               <button className="btn btn-ghost" data-nav onClick={() => void logout().then(() => navigate('/login'))}>
-                <Icon name="logout" size={16} /> Sign out
+                <Icon name="logout" size={16} /> {tr('settings.signOut')}
               </button>
             </div>
           </div>

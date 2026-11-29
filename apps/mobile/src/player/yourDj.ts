@@ -10,6 +10,7 @@
  * an API object, so they are unit-tested in Node (tests/your-dj.test.mjs).
  */
 import type { DjSegment, DjSegmentKind, DjSession, DjSessionRequestMiss, DjStatus, Item, UserPreferences, YourDjCommentary } from '../api/types';
+import { t as tr } from '@/i18n';
 
 export type DjRequestResult = DjSession | DjSessionRequestMiss;
 
@@ -98,10 +99,10 @@ export function yourDjReducer(s: YourDjState | null, a: YourDjAction): YourDjSta
 }
 
 const KIND_LABEL: Record<DjSegmentKind, string> = {
-  'on-repeat': 'On repeat', throwbacks: 'Throwback', forgotten: 'Forgotten favourite', rare: 'Deep cut', recent: 'Just added',
-  genre: 'Genre pick', decade: 'Decade pick', mood: 'Mood pick', request: 'Your request',
+  get 'on-repeat'() { return tr('web.yourDj.onRepeat'); }, get throwbacks() { return tr('web.yourDj.throwback'); }, get forgotten() { return tr('web.yourDj.forgottenFavourite'); }, get rare() { return tr('web.yourDj.deepCut'); }, get recent() { return tr('web.yourDj.justAdded'); },
+  get genre() { return tr('web.yourDj.genrePick'); }, get decade() { return tr('web.yourDj.decadePick'); }, get mood() { return tr('web.yourDj.moodPick'); }, get request() { return tr('web.yourDj.yourRequest'); },
 };
-export const segmentKindLabel = (k: DjSegmentKind) => KIND_LABEL[k] ?? 'Your DJ';
+export const segmentKindLabel = (k: DjSegmentKind) => KIND_LABEL[k] ?? tr('home.yourDj');
 
 /** The segment a track came from (null when it isn't one the DJ picked). */
 export function segmentOf(s: YourDjState | null, itemId: string | null | undefined): DjSegment | null {
@@ -167,9 +168,9 @@ export interface DjAvailabilityInput {
 /** Can Your DJ start? `note` is a short line for the (disabled) card; `hidden` = don't show the card at all. */
 export function yourDjAvailability(i: DjAvailabilityInput): { available: boolean; hidden: boolean; note: string | null } {
   if (!i.hasMusic) return { available: false, hidden: true, note: null };
-  if (!i.signedIn || !i.online) return { available: false, hidden: false, note: 'Needs a connection to your Vibe server.' };
+  if (!i.signedIn || !i.online) return { available: false, hidden: false, note: tr('app.yourDj.needsAConnectionTo') };
   if (i.forbidden || i.status?.ai?.enabled === false || i.status?.ai?.yourDj === false) return { available: false, hidden: true, note: null };
-  if (!i.status) return { available: false, hidden: false, note: 'Checking your server…' };
+  if (!i.status) return { available: false, hidden: false, note: tr('app.yourDj.checkingYourServer') };
   return { available: true, hidden: false, note: null };
 }
 
@@ -214,7 +215,7 @@ export async function requestOrMiss(api: YourDjApi, sessionId: string, text: str
     if (!r || typeof r !== 'object') return { ok: false, message: NO_MATCH_FALLBACK };
     return r;
   } catch {
-    return { ok: false, message: "I couldn't line that up just now, so I'll keep this going." };
+    return { ok: false, message: tr('web.music.iCouldntLineThat') };
   }
 }
 

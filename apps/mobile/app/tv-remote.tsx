@@ -12,6 +12,7 @@ import { Scrubber } from '@/player/Scrubber';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 /**
  * Phone remote for a TV running the web app (TV mode): touch-pad (swipe = D-pad, tap = OK), back / home / play-pause /
@@ -85,9 +86,9 @@ function TargetList({ targets, loaded }: { targets: Target[]; loaded: boolean })
   const t = useTheme();
   return (
     <Screen>
-      <ScreenHeader title="Remote" />
+      <ScreenHeader title={tr('web.phoneRemote.remote')} />
       <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.md }}>
-        {loaded && !targets.length ? <T tone="muted">No TVs yet. On the TV choose “Use your phone as remote”, then pair with the code.</T> : null}
+        {loaded && !targets.length ? <T tone="muted">{tr('app.tvremote.noTvsYetOn')}</T> : null}
         {targets.map((x) => (
           <Pressable key={x.id} onPress={() => router.setParams({ device: x.id })} style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center', padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
             <Icon name="tv-outline" size={24} color={t.colors.text} />
@@ -98,7 +99,7 @@ function TargetList({ targets, loaded }: { targets: Target[]; loaded: boolean })
             <Icon name="chevron-forward" size={18} color={t.colors.textMuted} />
           </Pressable>
         ))}
-        <Button label="Pair a TV" icon="link" onPress={() => router.push('/pair')} block size="lg" />
+        <Button label={tr('web.phoneRemote.pairATv')} icon="link" onPress={() => router.push('/pair')} block size="lg" />
       </ScrollView>
     </Screen>
   );
@@ -126,13 +127,13 @@ function Remote({ target, receivedAt, onChanged }: { target: Target; receivedAt:
   };
 
   const cmd = (action: RemoteAction, opts: { itemId?: string; positionMs?: number; volume?: number; trackIndex?: number | null } = {}) => {
-    if (!socket?.connected) return say('Not connected');
+    if (!socket?.connected) return say(tr('admin.smartHome.notConnected'));
     socket.send({ type: 'remote.command', targetDeviceId: target.id, action, ...opts });
     Vibration.vibrate(8);
   };
   const key = (k: RemoteKey, text?: string) => {
-    if (!target.paired) return say('Pair this TV by QR code to use the touch-pad');
-    if (!socket?.connected) return say('Not connected');
+    if (!target.paired) return say(tr('web.phoneRemote.pairThisTvBy'));
+    if (!socket?.connected) return say(tr('admin.smartHome.notConnected'));
     socket.send({ type: 'remote.key', targetDeviceId: target.id, key: k, ...(text != null ? { text } : {}) });
   };
 
@@ -147,14 +148,14 @@ function Remote({ target, receivedAt, onChanged }: { target: Target; receivedAt:
     <Screen>
       <ScreenHeader
         title={target.name}
-        subtitle={target.online ? (target.crossUser ? `${target.ownerName}’s TV · guest` : 'Connected') : 'Offline'}
-        right={target.pairingId ? <Button icon="close" variant="ghost" size="sm" accessibilityLabel="Unpair" onPress={unpair} /> : undefined}
+        subtitle={target.online ? (target.crossUser ? tr('web.phoneRemote.sTvGuest', { ownerName: target.ownerName }) : tr('nav.connected')) : tr('nav.offline')}
+        right={target.pairingId ? <Button icon="close" variant="ghost" size="sm" accessibilityLabel={tr('web.phoneRemote.unpair')} onPress={unpair} /> : undefined}
       />
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
         {(['remote', 'now', 'browse'] as Tab[]).map((x) => (
           <Pressable key={x} onPress={() => setTab(x)} accessibilityRole="tab" accessibilityState={{ selected: tab === x }}
             style={{ flex: 1, paddingVertical: 8, borderRadius: 999, alignItems: 'center', backgroundColor: tab === x ? t.colors.primary : t.colors.surface }}>
-            <T weight="700" color={tab === x ? t.colors.primaryText : t.colors.text}>{x === 'remote' ? 'Remote' : x === 'now' ? 'Now playing' : 'Browse'}</T>
+            <T weight="700" color={tab === x ? t.colors.primaryText : t.colors.text}>{x === 'remote' ? tr('web.phoneRemote.remote') : x === 'now' ? tr('web.phoneRemote.nowPlaying') : tr('web.phoneRemote.browse')}</T>
           </Pressable>
         ))}
       </View>
@@ -164,7 +165,7 @@ function Remote({ target, receivedAt, onChanged }: { target: Target; receivedAt:
         onSeek={(d) => cmd('seek', { positionMs: Math.max(0, pos + d) })}
         onVolume={(d) => cmd('setVolume', { volume: Math.max(0, Math.min(100, (st?.volume ?? 50) + d)) })} />}
       {tab === 'now' && <SecondScreen target={target} pos={pos} cmd={cmd} />}
-      {tab === 'browse' && <Browse target={target} onPlay={(it) => { cmd('playItem', { itemId: it.id }); say(`Playing ${it.title}`); setTab('now'); }} />}
+      {tab === 'browse' && <Browse target={target} onPlay={(it) => { cmd('playItem', { itemId: it.id }); say(tr('app.tvremote.playing', { title: it.title })); setTab('now'); }} />}
     </Screen>
   );
 }
@@ -232,31 +233,31 @@ function Pad({ paired, playing, volume, onKey, onToggle, onSeek, onVolume }: {
   };
   return (
     <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.md }} keyboardShouldPersistTaps="handled">
-      <View {...pan.panHandlers} accessibilityLabel="Touch-pad: swipe to move, tap to select"
+      <View {...pan.panHandlers} accessibilityLabel={tr('web.phoneRemote.touchPadSwipeTo')}
         style={{ height: 300, borderRadius: 28, backgroundColor: t.colors.surface, borderWidth: 1, borderColor: t.colors.border, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 14, opacity: paired ? 1 : 0.55 }}>
-        <T variant="small" tone="muted">{paired ? 'Swipe to move · tap to select' : 'Pair this TV by QR code to use the touch-pad'}</T>
+        <T variant="small" tone="muted">{paired ? tr('web.phoneRemote.swipeToMoveTap') : tr('web.phoneRemote.pairThisTvBy')}</T>
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-        <PadButton icon="arrow-back" label="Back" onPress={() => onKey('back')} />
-        <PadButton icon="home-outline" label="Home" onPress={() => onKey('home')} />
-        <PadButton icon="information-circle-outline" label="Info" onPress={() => onKey('info')} />
+        <PadButton icon="arrow-back" label={tr('player.back')} onPress={() => onKey('back')} />
+        <PadButton icon="home-outline" label={tr('nav.home')} onPress={() => onKey('home')} />
+        <PadButton icon="information-circle-outline" label={tr('web.phoneRemote.info')} onPress={() => onKey('info')} />
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
         <PadButton icon="play-back-outline" label="−10 s" onPress={() => (playing ? onSeek(-10_000) : onKey('rewind'))} />
-        <PadButton icon={playing ? 'pause' : 'play'} label="Play / pause" big onPress={onToggle} />
+        <PadButton icon={playing ? 'pause' : 'play'} label={tr('web.phoneRemote.playPause')} big onPress={onToggle} />
         <PadButton icon="play-forward-outline" label="+10 s" onPress={() => (playing ? onSeek(10_000) : onKey('forward'))} />
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
-        <PadButton icon="volume-low-outline" label="Volume −" onPress={() => onVolume(-10)} />
+        <PadButton icon="volume-low-outline" label={tr('web.phoneRemote.volume')} onPress={() => onVolume(-10)} />
         <T weight="700" center style={{ flex: 1 }}>{volume == null ? '—' : `${volume}%`}</T>
-        <PadButton icon="volume-high-outline" label="Volume +" onPress={() => onVolume(10)} />
+        <PadButton icon="volume-high-outline" label={tr('web.phoneRemote.volume2')} onPress={() => onVolume(10)} />
       </View>
       <Input
         icon="keypad-outline"
         value={text}
         editable={paired}
         onChangeText={onText}
-        placeholder="Type on the TV (search, sign-in…)"
+        placeholder={tr('web.phoneRemote.typeOnTheTv')}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
@@ -285,7 +286,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
   }, [api, target.id, st?.itemId]);
 
   if (!st?.itemId) {
-    return <View style={{ padding: t.space.xl, alignItems: 'center', gap: t.space.sm }}><Icon name="tv-outline" size={40} color={t.colors.textMuted} /><T variant="heading">Nothing playing</T><T tone="muted" center>Start something from Browse or with the touch-pad.</T></View>;
+    return <View style={{ padding: t.space.xl, alignItems: 'center', gap: t.space.sm }}><Icon name="tv-outline" size={40} color={t.colors.textMuted} /><T variant="heading">{tr('web.phoneRemote.nothingPlaying')}</T><T tone="muted" center>{tr('app.tvremote.startSomethingFromBrowse')}</T></View>;
   }
   const identify = async () => {
     setSongBusy(true);
@@ -294,7 +295,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
     try {
       setSong(await api.post<SongIdResponse>(`/pair/targets/${encodeURIComponent(target.id)}/identify-song`));
     } catch (e) {
-      setSongErr(e instanceof Error ? e.message : 'Could not identify the song');
+      setSongErr(e instanceof Error ? e.message : tr('app.tvRemote.couldNotIdentify'));
     } finally {
       setSongBusy(false);
     }
@@ -313,16 +314,16 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
       </View>
       {dur > 0 ? <Scrubber positionMs={pos} durationMs={dur} onSeek={(ms) => cmd('seek', { positionMs: ms })} trickplay={info?.trickplay ?? null} chapters={info?.item.chapters ?? null} markers={info?.item.markers} /> : null}
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: t.space.xl }}>
-        <Button icon="play-back" variant="ghost" accessibilityLabel="Back 10 seconds" onPress={() => cmd('seek', { positionMs: Math.max(0, pos - 10_000) })} />
-        <Button icon={st.paused ? 'play' : 'pause'} size="lg" accessibilityLabel={st.paused ? 'Play' : 'Pause'} onPress={() => cmd('togglePause')} />
-        <Button icon="play-forward" variant="ghost" accessibilityLabel="Forward 10 seconds" onPress={() => cmd('seek', { positionMs: pos + 10_000 })} />
-        {st.nextItemId ? <Button icon="play-skip-forward" variant="ghost" accessibilityLabel="Next episode" onPress={() => cmd('next')} /> : null}
+        <Button icon="play-back" variant="ghost" accessibilityLabel={tr('player.back10')} onPress={() => cmd('seek', { positionMs: Math.max(0, pos - 10_000) })} />
+        <Button icon={st.paused ? 'play' : 'pause'} size="lg" accessibilityLabel={st.paused ? tr('common.play') : tr('player.pause')} onPress={() => cmd('togglePause')} />
+        <Button icon="play-forward" variant="ghost" accessibilityLabel={tr('player.forward10')} onPress={() => cmd('seek', { positionMs: pos + 10_000 })} />
+        {st.nextItemId ? <Button icon="play-skip-forward" variant="ghost" accessibilityLabel={tr('player.nextEpisode')} onPress={() => cmd('next')} /> : null}
       </View>
       {st.skip ? <Button label={st.skip.label} icon="play-skip-forward-outline" variant="secondary" onPress={() => cmd('skipSegment')} style={{ alignSelf: 'center' }} /> : null}
 
       {(st.audioTracks?.length ?? 0) > 1 ? (
         <View style={card}>
-          <T weight="700">Audio</T>
+          <T weight="700">{tr('item.audio')}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             {st.audioTracks!.map((a) => <Chip key={a.index} label={a.label} on={a.index === st.audioIndex} onPress={() => cmd('setAudioTrack', { trackIndex: a.index })} />)}
           </View>
@@ -330,39 +331,39 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
       ) : null}
       {(st.subtitleTracks?.length ?? 0) > 0 ? (
         <View style={card}>
-          <T weight="700">Subtitles</T>
+          <T weight="700">{tr('settings.subtitles')}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-            <Chip label="Off" on={st.subtitleIndex == null} onPress={() => cmd('setSubtitleTrack', { trackIndex: null })} />
+            <Chip label={tr('player.off')} on={st.subtitleIndex == null} onPress={() => cmd('setSubtitleTrack', { trackIndex: null })} />
             {st.subtitleTracks!.map((s) => <Chip key={s.index} label={s.label} on={s.index === st.subtitleIndex} onPress={() => cmd('setSubtitleTrack', { trackIndex: s.index })} />)}
           </View>
         </View>
       ) : null}
 
       <View style={card}>
-        <T weight="700">What’s this song?</T>
+        <T weight="700">{tr('web.songId.whatsThisSong')}</T>
         {song?.match ? (
           <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}>
             <Img path={song.match.coverUrl} width={64} style={{ width: 64, height: 64, borderRadius: 6 }} />
             <View style={{ flex: 1 }}>
               <T weight="700">{song.match.title}</T>
               <T tone="muted">{song.match.artists.join(', ')}{song.match.album ? ` · ${song.match.album}` : ''}</T>
-              {song.match.libraryTrack ? <Button label="In your library" size="sm" icon="musical-notes" onPress={() => router.push(`/item/${song.match!.libraryTrack!.albumId ?? song.match!.libraryTrack!.id}`)} style={{ alignSelf: 'flex-start', marginTop: 6 }} /> : null}
+              {song.match.libraryTrack ? <Button label={tr('web.songId.inYourLibrary')} size="sm" icon="musical-notes" onPress={() => router.push(`/item/${song.match!.libraryTrack!.albumId ?? song.match!.libraryTrack!.id}`)} style={{ alignSelf: 'flex-start', marginTop: 6 }} /> : null}
             </View>
           </View>
         ) : (
-          <Button label={songBusy ? 'Listening to the scene…' : 'Identify'} icon="sparkles-outline" loading={songBusy} onPress={identify} style={{ alignSelf: 'flex-start' }} />
+          <Button label={songBusy ? tr('web.songId.listeningToTheScene') : tr('web.songId.identify')} icon="sparkles-outline" loading={songBusy} onPress={identify} style={{ alignSelf: 'flex-start' }} />
         )}
         {song && !song.available ? <T tone="muted">{song.reason}</T> : null}
-        {song?.available && !song.match ? <T tone="muted">No match here. The web app can also listen with the microphone.</T> : null}
+        {song?.available && !song.match ? <T tone="muted">{tr('app.tvremote.noMatchHereThe')}</T> : null}
         {songErr ? <T tone="danger">{songErr}</T> : null}
       </View>
 
       {(info?.item.chapters?.length ?? 0) > 0 ? (
         <View style={card}>
-          <T weight="700">Chapters</T>
+          <T weight="700">{tr('item.chapters')}</T>
           {info!.item.chapters!.map((c, i) => (
             <Pressable key={i} onPress={() => cmd('seek', { positionMs: c.startMs })} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 }}>
-              <T tone={pos >= c.startMs && pos < c.endMs ? 'primary' : 'default'}>{c.title || `Chapter ${i + 1}`}</T>
+              <T tone={pos >= c.startMs && pos < c.endMs ? 'primary' : 'default'}>{c.title || tr('web.itemDetail.chapter', { value: i + 1 })}</T>
               <T tone="muted">{formatClock(c.startMs)}</T>
             </Pressable>
           ))}
@@ -371,7 +372,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
 
       {people.length ? (
         <View style={card}>
-          <T weight="700">Cast &amp; crew</T>
+          <T weight="700">{tr('item.castCrew')}</T>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.md }}>
             {people.map((p, i) => (
               <View key={`${p.name}-${i}`} style={{ width: 80, gap: 2 }}>
@@ -386,7 +387,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
 
       {(info?.episodes.length ?? 0) > 0 ? (
         <View style={card}>
-          <T weight="700">{info!.show?.title ?? 'Episodes'}</T>
+          <T weight="700">{info!.show?.title ?? tr('item.episodes')}</T>
           {info!.episodes.map((e) => (
             <Pressable key={e.id} onPress={() => e.id !== st.itemId && cmd('playItem', { itemId: e.id })} style={{ flexDirection: 'row', gap: t.space.sm, paddingVertical: 6 }}>
               <T tone="muted" style={{ width: 24, textAlign: 'right' }}>{e.index ?? ''}</T>
@@ -399,7 +400,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
         <Pressable onPress={() => cmd('playItem', { itemId: info.next!.id })} style={[card, { flexDirection: 'row', alignItems: 'center' }]}>
           <Img path={info.next.thumbUrl ?? info.next.posterUrl} width={120} style={{ width: 120, height: 68, borderRadius: 6 }} />
           <View style={{ flex: 1 }}>
-            <T variant="caption" tone="muted">UP NEXT</T>
+            <T variant="caption" tone="muted">{tr('app.tvremote.upNext')}</T>
             <T weight="700" numberOfLines={2}>{info.next.title}</T>
           </View>
         </Pressable>
@@ -441,7 +442,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
       {parent ? (
         <Button label={parent.title} icon="chevron-back" variant="ghost" size="sm" onPress={() => setStack((s) => s.slice(0, -1))} style={{ alignSelf: 'flex-start' }} />
       ) : (
-        <Input icon="search" value={q} onChangeText={setQ} placeholder={`Search ${target.crossUser ? `${target.ownerName}’s` : 'your'} library`} autoCorrect={false} returnKeyType="search" />
+        <Input icon="search" value={q} onChangeText={setQ} placeholder={tr('web.phoneRemote.searchLibrary', { value: target.crossUser ? `${target.ownerName}’s` : 'your' })} autoCorrect={false} returnKeyType="search" />
       )}
       {items.map((it) => (
         <Pressable key={it.id} onPress={() => (it.type === 'show' || it.type === 'season' ? setStack((s) => [...s, it]) : onPlay(it))}

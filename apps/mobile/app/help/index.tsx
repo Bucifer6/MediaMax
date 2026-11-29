@@ -11,6 +11,7 @@ import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 function ArticleRow({ a, snippet, first }: { a: HelpArticleSummary; snippet?: string; first?: boolean }) {
   const t = useTheme();
@@ -52,7 +53,7 @@ export default function HelpScreen() {
   const maxW = t.isTV ? t.s(1000) : 720;
   return (
     <Screen>
-      <ScreenHeader title="Help" subtitle={index.data ? `${index.data.product} ${index.data.version}` : undefined} />
+      <ScreenHeader title={tr('nav.help')} subtitle={index.data ? `${index.data.product} ${index.data.version}` : undefined} />
       {index.loading && !index.data ? (
         <Loading />
       ) : index.error && !index.data ? (
@@ -60,10 +61,10 @@ export default function HelpScreen() {
       ) : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={{ width: '100%', maxWidth: maxW, gap: t.space.lg }}>
-            <Input value={q} onChangeText={setQ} placeholder="Search help" icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
+            <Input value={q} onChangeText={setQ} placeholder={tr('web.help.searchHelp')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
             {results ? (
               <View style={{ gap: t.space.sm }}>
-                {results.length ? results.map((r) => <ArticleRow key={r.slug} a={r} snippet={r.snippet} />) : <T tone="muted">No articles match “{q.trim()}”.</T>}
+                {results.length ? results.map((r) => <ArticleRow key={r.slug} a={r} snippet={r.snippet} />) : <T tone="muted">{tr('app.help.noArticlesMatch')}{q.trim()}”.</T>}
               </View>
             ) : (
               (index.data?.sections ?? []).map((s, si) => (

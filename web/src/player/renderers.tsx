@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { Renderer, RendererAction, RendererCommandRequest, RendererPlayRequest, RendererState } from '@mediamax/shared';
 import { api } from '../api/endpoints';
+import { t as tr } from '../i18n';
 
 interface Store {
   active: { id: string; name: string } | null;
@@ -148,4 +149,4 @@ export function useAirPlay(getEl: () => HTMLMediaElement | null) {
   return { available, active, show };
 }
 
-export const RENDERER_KIND_LABEL: Record<Renderer['kind'], string> = { dlna: 'DLNA', sonos: 'Sonos', kodi: 'Kodi' };
+export const RENDERER_KIND_LABEL: Record<Renderer['kind'], string> = { dlna: 'DLNA', get sonos() { return tr('web.renderers.sonos'); }, kodi: 'Kodi' };

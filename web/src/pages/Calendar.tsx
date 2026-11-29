@@ -9,6 +9,7 @@ import { dayLabel, epCode, UpcomingCard } from '../components/Cards';
 import { Badge, EmptyState, ErrorState, Img, PageHeader, Skeleton } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { itemLink, posterFor } from '../utils/items';
+import { t as tr } from '../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Local YYYY-MM-DD. */
@@ -46,13 +47,13 @@ function EntryLine({ e, compact }: { e: CalendarEntry & { count?: number }; comp
       <span className="cal-text">
         <span className="cal-show">{e.show.title}</span>
         <span className="cal-ep">
-          {e.kind === 'added' ? <Badge tone="primary">{e.count && e.count > 1 ? `${e.count} new` : 'New'}</Badge> : null}
+          {e.kind === 'added' ? <Badge tone="primary">{e.count && e.count > 1 ? tr('web.calendar.new', { count2: e.count }) : tr('web.cards.new')}</Badge> : null}
           {code}
         </span>
         {!(e.count && e.count > 1) && e.title && <span className="cal-eptitle">{e.title}</span>}
         {!compact && e.overview && <span className="cal-overview">{e.overview}</span>}
       </span>
-      {e.following && <span className="follow-dot" title="You watch this show" />}
+      {e.following && <span className="follow-dot" title={tr('web.calendar.youWatchThisShow')} />}
     </Link>
   );
 }
@@ -78,7 +79,7 @@ function WeekView({ weekStart, entries, loading }: { weekStart: Date; entries: C
             <header className="cal-day-head">
               <span className="cal-dow">{weekdayFmt.format(d)}</span>
               <span className="cal-date">{d.getDate()}</span>
-              {key === today && <span className="cal-today">Today</span>}
+              {key === today && <span className="cal-today">{tr('web.calendar.today')}</span>}
             </header>
             <div className="cal-day-body">
               {loading && !list.length ? <Skeleton h={48} /> : list.length ? list.map((e, i) => <EntryLine key={i} e={e} compact />) : <span className="cal-none">—</span>}
@@ -125,13 +126,13 @@ export default function CalendarPage() {
   return (
     <div className="page calendar-page">
       <PageHeader
-        title="Calendar"
+        title={tr('nav.calendar')}
         subtitle={<span className="tabular">{rangeFmt.format(weekStart)} – {rangeFmt.format(weekEnd)}</span>}
         actions={
-        <div className="cal-nav" role="group" aria-label="Week">
-          <button className="btn-icon" onClick={() => setWeekStart((w) => addDays(w, -7))} aria-label="Previous week"><Icon name="chevronLeft" /></button>
-          <button className={`btn btn-sm ${thisWeek ? 'cal-this-week is-current' : 'cal-this-week'}`} aria-pressed={thisWeek} onClick={() => setWeekStart(startOfWeek(new Date()))}>This week</button>
-          <button className="btn-icon" onClick={() => setWeekStart((w) => addDays(w, 7))} aria-label="Next week"><Icon name="chevronRight" /></button>
+        <div className="cal-nav" role="group" aria-label={tr('web.calendar.week')}>
+          <button className="btn-icon" onClick={() => setWeekStart((w) => addDays(w, -7))} aria-label={tr('web.calendar.previousWeek')}><Icon name="chevronLeft" /></button>
+          <button className={`btn btn-sm ${thisWeek ? 'cal-this-week is-current' : 'cal-this-week'}`} aria-pressed={thisWeek} onClick={() => setWeekStart(startOfWeek(new Date()))}>{tr('web.calendar.thisWeek')}</button>
+          <button className="btn-icon" onClick={() => setWeekStart((w) => addDays(w, 7))} aria-label={tr('web.calendar.nextWeek')}><Icon name="chevronRight" /></button>
         </div>
         }
       />
@@ -140,10 +141,10 @@ export default function CalendarPage() {
         <div className="cal-notice">
           <Icon name="info" size={20} />
           <div>
-            <strong>Upcoming episodes need TV schedule data</strong>
+            <strong>{tr('web.calendar.upcomingEpisodesNeedTv')}</strong>
             <p className="muted">
-              The calendar can show newly added episodes, but air dates for upcoming episodes come from TMDB, which isn't set up on this server.
-              {user?.isAdmin ? <> Add a TMDB API key in <Link to="/admin/settings">Server settings</Link>.</> : ' Ask your server admin to add a TMDB API key.'}
+              {tr('web.calendar.theCalendarCanShow')}
+              {user?.isAdmin ? <> {tr('web.calendar.addATmdbApi')} <Link to="/admin/settings">{tr('admin.serverSettings.serverSettings')}</Link>.</> : ` ${tr('web.calendar.askYourServerAdmin')}`}
             </p>
           </div>
         </div>
@@ -152,15 +153,15 @@ export default function CalendarPage() {
       {week.error && !week.data ? <ErrorState message={week.error} onRetry={week.reload} /> : <WeekView weekStart={weekStart} entries={week.data?.entries ?? []} loading={week.loading} />}
 
       {newThisWeek.length > 0 && (
-        <Row title="New episodes this week" className="row-wide cal-new">
+        <Row title={tr('web.calendar.newEpisodesThisWeek')} className="row-wide cal-new">
           {newThisWeek.map((e) => (
-            <UpcomingCard key={e.show.id} entry={{ ...e, title: e.count > 1 ? `${e.count} new episodes` : e.title }} />
+            <UpcomingCard key={e.show.id} entry={{ ...e, title: e.count > 1 ? tr('web.calendar.newEpisodes', { count2: e.count }) : e.title }} />
           ))}
         </Row>
       )}
 
       <section className="cal-agenda">
-        <h2 className="section-title">Coming soon</h2>
+        <h2 className="section-title">{tr('home.row.upcoming')}</h2>
         {agenda.loading && !agenda.data ? (
           <Skeleton h={120} />
         ) : comingSoon.length ? (
@@ -176,8 +177,8 @@ export default function CalendarPage() {
         ) : (
           <EmptyState
             icon="calendar"
-            title={tmdb ? 'Nothing scheduled yet' : 'No schedule data'}
-            message={tmdb ? 'When shows in your libraries announce new episodes, their air dates appear here.' : 'Upcoming air dates appear here once TMDB is configured.'}
+            title={tmdb ? tr('web.calendar.nothingScheduledYet') : tr('web.calendar.noScheduleData')}
+            message={tmdb ? tr('web.calendar.whenShowsInYour') : tr('web.calendar.upcomingAirDatesAppear')}
           />
         )}
       </section>

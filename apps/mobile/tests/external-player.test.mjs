@@ -52,7 +52,8 @@ test('externalSubtitles: preferred track first (switched on), image tracks left 
   ];
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'always', subtitleLanguage: 'es' }).map((t) => t.index), [1, 2]);
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'auto', subtitleLanguage: 'es' }, 'jpn').map((t) => t.index), [1, 2], 'foreign audio');
-  assert.deepEqual(externalSubtitles(tracks.map((t) => ({ ...t, default: false })), { subtitleMode: 'auto', subtitleLanguage: 'es' }, 'spa').map((t) => t.index), [], 'own-language audio: none, as in our player');
+  assert.deepEqual(externalSubtitles(tracks.map((t) => ({ ...t, default: false })), { subtitleMode: 'auto', subtitleLanguage: 'es' }, 'spa').map((t) => t.index), [1, 2], 'Smart: a chosen language is on for own-language audio too, as in our player');
+  assert.deepEqual(externalSubtitles(tracks.map((t) => ({ ...t, default: false })), { subtitleMode: 'default', subtitleLanguage: 'es' }, 'spa').map((t) => t.index), [], 'Default mode, own-language audio, nothing flagged: none');
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'off', subtitleLanguage: 'es' }).map((t) => t.index), []);
   assert.deepEqual(externalSubtitles(tracks, { subtitleMode: 'always', subtitleLanguage: 'en', showOnlyPreferredSubtitles: true }).map((t) => t.index), [2]);
 });

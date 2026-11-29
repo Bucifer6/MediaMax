@@ -10,6 +10,7 @@ import { ProgressBar } from '@/components/ProgressBar';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { formatTime, programProgress } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 export function ChannelBanner({ channel, preview, typed, bottom = 0 }: { channel: Channel | null; preview?: boolean; typed?: string | null; bottom?: number }) {
   const t = useTheme();
@@ -41,15 +42,15 @@ export function ChannelBanner({ channel, preview, typed, bottom = 0 }: { channel
         <View style={{ flex: 1, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
             <T variant={t.isTV ? 'title' : 'heading'} weight="800" color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>
-              {channel?.name ?? (typed ? 'No channel with that number yet' : '')}
+              {channel?.name ?? (typed ? tr('app.channelBanner.noChannelWithThat') : '')}
             </T>
             {channel?.favorite ? <Icon name="star" size={t.isTV ? t.s(22) : 16} color={t.colors.warning} /> : null}
-            {channel?.radio ? <T variant="caption" weight="800" color="rgba(255,255,255,0.7)">RADIO</T> : null}
+            {channel?.radio ? <T variant="caption" weight="800" color="rgba(255,255,255,0.7)">{tr('app.channelBanner.radio')}</T> : null}
           </View>
           {now ? (
             <>
               <T variant={t.isTV ? 'heading' : 'body'} color="#fff" numberOfLines={1}>
-                Now · {now.title}
+                {tr('app.channelBanner.now')} {now.title}
               </T>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
                 <T variant="small" color="rgba(255,255,255,0.75)">{formatTime(now.start)} – {formatTime(now.end)}</T>
@@ -59,17 +60,17 @@ export function ChannelBanner({ channel, preview, typed, bottom = 0 }: { channel
               </View>
             </>
           ) : channel ? (
-            <T variant="small" color="rgba(255,255,255,0.7)">No guide information</T>
+            <T variant="small" color="rgba(255,255,255,0.7)">{tr('web.liveTv.noGuideInformation')}</T>
           ) : null}
           {next ? (
             <T variant="small" color="rgba(255,255,255,0.75)" numberOfLines={1}>
-              Next · {formatTime(next.start)} {next.title}
+              {tr('web.livePlayer.next')} {formatTime(next.start)} {next.title}
             </T>
           ) : null}
         </View>
         {preview && channel ? (
           <View style={{ paddingHorizontal: t.space.md, paddingVertical: t.space.xs, borderRadius: 999, backgroundColor: t.colors.primary }}>
-            <T variant="small" weight="800" color={t.colors.primaryText}>{t.isTV ? 'OK to watch' : 'Tuning…'}</T>
+            <T variant="small" weight="800" color={t.colors.primaryText}>{t.isTV ? tr('app.channelBanner.okToWatch') : tr('app.channelBanner.tuning')}</T>
           </View>
         ) : null}
       </View>

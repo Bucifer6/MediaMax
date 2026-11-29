@@ -2,6 +2,7 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import type { DeviceProfile } from './types';
 import { nativeCapabilities } from '../../modules/mediamax-media';
+import { t as tr } from '@/i18n';
 
 /**
  * Video profile with HDR / 10-bit / passthrough capabilities from the MediaMaxMedia native module (display HDR
@@ -74,14 +75,14 @@ export function audioDeviceProfile(): DeviceProfile {
 
 /** Quality menu (kbps). null = original. */
 export const QUALITY_OPTIONS: { label: string; kbps: number | null }[] = [
-  { label: 'Original', kbps: null },
-  { label: '4K · 40 Mbps', kbps: 40000 },
-  { label: '1080p · 20 Mbps', kbps: 20000 },
-  { label: '1080p · 10 Mbps', kbps: 10000 },
-  { label: '720p · 6 Mbps', kbps: 6000 },
-  { label: '720p · 3 Mbps', kbps: 3000 },
-  { label: '480p · 1.5 Mbps', kbps: 1500 },
-  { label: '360p · 720 kbps', kbps: 720 },
+  { get label() { return tr('web.abr.original'); }, kbps: null },
+  { get label() { return tr('web.deviceProfile.4k40Mbps'); }, kbps: 40000 },
+  { get label() { return tr('web.deviceProfile.1080p20Mbps'); }, kbps: 20000 },
+  { get label() { return tr('web.deviceProfile.1080p10Mbps'); }, kbps: 10000 },
+  { get label() { return tr('app.profiles.720p6Mbps'); }, kbps: 6000 },
+  { get label() { return tr('web.deviceProfile.720p3Mbps'); }, kbps: 3000 },
+  { get label() { return tr('web.deviceProfile.480p15Mbps'); }, kbps: 1500 },
+  { get label() { return tr('web.deviceProfile.360p720Kbps'); }, kbps: 720 },
 ];
 
 /**

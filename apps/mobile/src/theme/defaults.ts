@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import type { Branding, FeatureFlags, Theme } from '@/api/types';
+import { t as tr } from '@/i18n';
 
 const primary = (Constants.expoConfig?.extra?.fallbackPrimaryColor as string | undefined) ?? '#D23A72';
 
@@ -15,7 +16,7 @@ function onColor(hex: string): string {
 /** Used until /branding arrives (and when the server's theme is malformed): the Vibe brand theme. */
 export const FALLBACK_THEME: Theme = {
   id: 'mediamax',
-  name: 'Vibe Rose',
+  get name() { return 'Vibe Rose'; },
   mode: 'dark',
   brandGradient: ['#FF8A5C', '#E2498A', '#7C5CFF'],
   colors: {

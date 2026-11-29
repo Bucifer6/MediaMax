@@ -10,6 +10,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { languageName } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 const errText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -47,7 +48,7 @@ export function OnlineSubtitlesSheet({
       setResults(await api.searchSubtitles(itemId, langs));
     } catch (e) {
       setResults(null);
-      setError(errText(e, 'Search failed'));
+      setError(errText(e, tr('common.searchFailed')));
     } finally {
       setSearching(false);
     }
@@ -68,21 +69,21 @@ export function OnlineSubtitlesSheet({
       const item = await api.downloadSubtitle(itemId, { fileId: s.fileId, language: s.language, hearingImpaired: s.hearingImpaired, forced: s.forced });
       onDownloaded(item, s);
     } catch (e) {
-      setError(errText(e, 'Download failed'));
+      setError(errText(e, tr('common.downloadFailed')));
     } finally {
       setDownloading(null);
     }
   };
 
   return (
-    <Sheet visible={visible} title="Search subtitles online" subtitle="From OpenSubtitles · best matches first" onClose={onClose} width={700}>
+    <Sheet visible={visible} title={tr('app.onlineSubtitlesSheet.searchSubtitlesOnline')} subtitle={tr('app.onlineSubtitlesSheet.fromOpensubtitlesBestMatches')} onClose={onClose} width={700}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm }}>
         <View style={{ flex: 1 }}>
           <Input
-            label="Languages"
+            label={tr('admin.subtitleSettings.languages')}
             value={lang}
             onChangeText={setLang}
-            placeholder="en, fr"
+            placeholder={tr('web.subtitleSearch.enFr')}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
@@ -90,7 +91,7 @@ export function OnlineSubtitlesSheet({
             icon="language-outline"
           />
         </View>
-        <Button label="Search" icon="search" onPress={() => void search()} loading={searching} hasTVPreferredFocus />
+        <Button label={tr('nav.search')} icon="search" onPress={() => void search()} loading={searching} hasTVPreferredFocus />
       </View>
       {error ? (
         <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
@@ -103,7 +104,7 @@ export function OnlineSubtitlesSheet({
       {searching && !results ? <ActivityIndicator color={t.colors.primary} style={{ marginVertical: t.space.lg }} /> : null}
       {results && !results.length && !searching ? (
         <T tone="muted" center style={{ marginVertical: t.space.lg }}>
-          No subtitles found for {lang}.
+          {tr('app.onlineSubtitlesSheet.noSubtitlesFoundFor')} {lang}.
         </T>
       ) : null}
       {results?.map((s) => (
@@ -118,7 +119,7 @@ export function OnlineSubtitlesSheet({
                 .join(' · ')}
             </T>
           </View>
-          <Button icon="download-outline" label={t.isTV || t.wide ? 'Download' : undefined} size="sm" variant="secondary" loading={downloading === s.fileId} disabled={!!downloading && downloading !== s.fileId} onPress={() => void download(s)} accessibilityLabel={`Download ${s.release ?? s.language}`} />
+          <Button icon="download-outline" label={t.isTV || t.wide ? tr('item.download') : undefined} size="sm" variant="secondary" loading={downloading === s.fileId} disabled={!!downloading && downloading !== s.fileId} onPress={() => void download(s)} accessibilityLabel={tr('app.onlineSubtitlesSheet.download', { language: s.release ?? s.language })} />
         </View>
       ))}
     </Sheet>

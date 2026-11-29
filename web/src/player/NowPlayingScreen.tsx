@@ -33,11 +33,12 @@ import { DjButton, YourDjPanel, YourDjStrip, useReasonLabel } from './YourDjPane
 import { HostCaption } from './HostCaptions';
 import { openPlayRules, useDjPrefsSave, useRulePresets } from '../components/PlayRules';
 import { radioHostPrefs, type HostChattiness } from './djTypes';
+import { t as tr } from '../i18n';
 import '../styles/listen.css';
 import '../styles/yourdj.css';
 
 type Panel = 'lyrics' | 'queue' | 'chapters' | 'bookmarks' | 'dj';
-const PANEL_LABEL: Record<Panel, string> = { lyrics: 'Lyrics', queue: 'Up next', chapters: 'Chapters', bookmarks: 'Bookmarks', dj: 'Your DJ' };
+const PANEL_LABEL: Record<Panel, string> = { get lyrics() { return tr('settings.lyrics'); }, get queue() { return tr('item.upNext'); }, get chapters() { return tr('item.chapters'); }, get bookmarks() { return tr('web.nowPlayingScreen.bookmarks'); }, get dj() { return tr('home.yourDj'); } };
 const PANEL_ICON: Record<Panel, IconName> = { lyrics: 'lyrics', queue: 'queue', chapters: 'chapters', bookmarks: 'flag', dj: 'sparkles' };
 const PANELS_KEY = 'vibe.np.panels';
 const SPEEDS = [0.75, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5];
@@ -87,13 +88,13 @@ function NpQueue() {
   return (
     <>
       <div className="np-panel-head">
-        <h2>{m.radio ? m.radio.label : 'Up next'}</h2>
-        <span className="np-panel-sub">{left > 0 ? `${left} more` : 'End of queue'}</span>
+        <h2>{m.radio ? m.radio.label : tr('item.upNext')}</h2>
+        <span className="np-panel-sub">{left > 0 ? tr('web.nowPlayingScreen.more', { left }) : tr('web.nowPlayingScreen.endOfQueue')}</span>
         <span className="np-panel-actions">
-          <button className="btn btn-xs btn-ghost on-media" onClick={() => jumpToCurrent()} title="Scroll to the track that is playing">
-            <Icon name="music" size={14} /> Now playing
+          <button className="btn btn-xs btn-ghost on-media" onClick={() => jumpToCurrent()} title={tr('web.nowPlayingScreen.scrollToTheTrack')}>
+            <Icon name="music" size={14} /> {tr('web.phoneRemote.nowPlaying')}
           </button>
-          <button className="btn btn-xs btn-ghost on-media" onClick={m.clear}>Clear</button>
+          <button className="btn btn-xs btn-ghost on-media" onClick={m.clear}>{tr('admin.users.clear')}</button>
         </span>
       </div>
       <ol className="np-queue" ref={list}>
@@ -111,7 +112,7 @@ function NpQueue() {
               <small className="np-q-dur">{q.type === 'track' ? formatClock(q.durationMs ?? 0) : formatDuration(q.durationMs)}</small>
             </button>
             {i !== m.index && (
-              <button className="btn-icon btn-icon-sm np-q-remove" onClick={() => m.removeAt(i)} aria-label={`Remove ${q.title} from the queue`}>
+              <button className="btn-icon btn-icon-sm np-q-remove" onClick={() => m.removeAt(i)} aria-label={tr('web.nowPlayingScreen.removeTitleFromThe', { title: q.title })}>
                 <Icon name="x" size={14} />
               </button>
             )}
@@ -262,10 +263,10 @@ export default function NowPlaying() {
   const phoneTabs: Panel[] = !wide && !tv ? available.filter((p) => p !== 'lyrics') : [];
 
   const lyricsTiming = lyrics?.synced ? (
-    <span className="np-offset" title="Lyrics timing for this track (+ = lyrics earlier)">
-      <button className="btn btn-xs btn-ghost on-media" onClick={() => void nudgeOffset(-100)} aria-label="Lyrics later">−0.1s</button>
-      <output aria-label="Lyrics timing">{offset > 0 ? '+' : ''}{(offset / 1000).toFixed(1)}s</output>
-      <button className="btn btn-xs btn-ghost on-media" onClick={() => void nudgeOffset(100)} aria-label="Lyrics earlier">+0.1s</button>
+    <span className="np-offset" title={tr('web.nowPlayingScreen.lyricsTimingForThis')}>
+      <button className="btn btn-xs btn-ghost on-media" onClick={() => void nudgeOffset(-100)} aria-label={tr('web.nowPlayingScreen.lyricsLater')}>−0.1s</button>
+      <output aria-label={tr('web.nowPlayingScreen.lyricsTiming')}>{offset > 0 ? '+' : ''}{(offset / 1000).toFixed(1)}s</output>
+      <button className="btn btn-xs btn-ghost on-media" onClick={() => void nudgeOffset(100)} aria-label={tr('web.nowPlayingScreen.lyricsEarlier')}>+0.1s</button>
     </span>
   ) : null;
 
@@ -276,8 +277,8 @@ export default function NowPlaying() {
       return (
         <>
           <div className="np-panel-head">
-            <h2>Lyrics</h2>
-            {lyrics?.synced && <span className="np-panel-sub">Synced</span>}
+            <h2>{tr('settings.lyrics')}</h2>
+            {lyrics?.synced && <span className="np-panel-sub">{tr('web.nowPlayingScreen.synced')}</span>}
             <span className="np-panel-actions">{lyricsTiming}</span>
           </div>
           <KaraokeLyrics lyrics={lyrics} offsetMs={offset} onSeek={m.seek} className="np-side-lyrics" />
@@ -287,14 +288,14 @@ export default function NowPlaying() {
     if (p === 'chapters') {
       return (
         <>
-          <div className="np-panel-head"><h2>Chapters</h2><span className="np-panel-sub">{m.chapters.length}</span></div>
+          <div className="np-panel-head"><h2>{tr('item.chapters')}</h2><span className="np-panel-sub">{m.chapters.length}</span></div>
           <div className="np-panel-scroll"><ChapterList chapters={m.chapters} positionMs={m.positionMs} onSeek={m.seek} /></div>
         </>
       );
     }
     return (
       <>
-        <div className="np-panel-head"><h2>Bookmarks</h2></div>
+        <div className="np-panel-head"><h2>{tr('web.nowPlayingScreen.bookmarks')}</h2></div>
         <div className="np-panel-scroll np-bookmarks"><PlayerBookmarks /></div>
       </>
     );
@@ -302,27 +303,27 @@ export default function NowPlaying() {
 
   const trackMenu: MenuItem[] = [
     ...radioMenuItems(t, (id, title) => void m.startRadio(id, title)),
-    ...(t.type === 'track' && advancedDj ? [{ label: 'DJ mix from this track', icon: 'music' as const, onClick: () => goTo(`/dj?seed=${encodeURIComponent(t.id)}`) }] : []),
+    ...(t.type === 'track' && advancedDj ? [{ get label() { return tr('web.nowPlayingScreen.djMixFromThis'); }, icon: 'music' as const, onClick: () => goTo(`/dj?seed=${encodeURIComponent(t.id)}`) }] : []),
     ...(t.type === 'track' ? [{ divider: true, label: '' }] : []),
-    ...(t.parentId ? [{ label: t.type === 'track' ? 'Go to album' : t.type === 'podcastepisode' ? 'Go to podcast' : 'Go to book', icon: (t.type === 'track' ? 'music' : 'book') as IconName, onClick: () => goTo(`/item/${t.parentId}`) }] : []),
-    ...(t.grandparentId ? [{ label: 'Go to artist', icon: 'user' as const, onClick: () => goTo(`/item/${t.grandparentId}`) }] : []),
-    ...(lyrics?.canEdit && trackId ? [{ divider: true, label: '' }, { label: 'Edit lyrics', icon: 'edit' as const, onClick: () => setEditing(true) }] : []),
+    ...(t.parentId ? [{ label: t.type === 'track' ? tr('web.miniPlayer.goToAlbum') : t.type === 'podcastepisode' ? tr('web.nowPlayingScreen.goToPodcast') : tr('web.nowPlayingScreen.goToBook'), icon: (t.type === 'track' ? 'music' : 'book') as IconName, onClick: () => goTo(`/item/${t.parentId}`) }] : []),
+    ...(t.grandparentId ? [{ get label() { return tr('web.nowPlayingScreen.goToArtist'); }, icon: 'user' as const, onClick: () => goTo(`/item/${t.grandparentId}`) }] : []),
+    ...(lyrics?.canEdit && trackId ? [{ divider: true, label: '' }, { get label() { return tr('web.nowPlayingScreen.editLyrics'); }, icon: 'edit' as const, onClick: () => setEditing(true) }] : []),
   ];
 
-  const repeatLabel = m.repeat === 'off' ? 'Repeat off' : m.repeat === 'all' ? 'Repeat all' : 'Repeat one';
+  const repeatLabel = m.repeat === 'off' ? tr('web.nowPlayingScreen.repeatOff') : m.repeat === 'all' ? tr('web.nowPlayingScreen.repeatAll') : tr('web.nowPlayingScreen.repeatOne');
 
   return (
-    <div className={`now-playing view-${view} ${idle ? 'idle' : ''} ${np.screensaver ? 'screensaver' : ''} ${tv ? 'np-tv' : ''} ${sideOpen.length ? `np-has-side np-cols-${sideOpen.length}` : ''}`} role="dialog" aria-modal="true" aria-label="Now playing" ref={root} tabIndex={-1}>
+    <div className={`now-playing view-${view} ${idle ? 'idle' : ''} ${np.screensaver ? 'screensaver' : ''} ${tv ? 'np-tv' : ''} ${sideOpen.length ? `np-has-side np-cols-${sideOpen.length}` : ''}`} role="dialog" aria-modal="true" aria-label={tr('web.phoneRemote.nowPlaying')} ref={root} tabIndex={-1}>
       <div className="np-backdrop" style={art ? { backgroundImage: `url("${mediaUrl(art, 480)}")` } : undefined} />
       {immersive && (
-        <div className="np-stage" ref={stage} data-own-arrows="" tabIndex={view === 'visualizer' ? 0 : -1} aria-label={view === 'visualizer' ? `Visualiser: ${VISUALIZER_STYLES.find((s) => s.id === visStyle)?.label}. Left and right change the style.` : undefined}>
+        <div className="np-stage" ref={stage} data-own-arrows="" tabIndex={view === 'visualizer' ? 0 : -1} aria-label={view === 'visualizer' ? tr('web.nowPlayingScreen.visualiserLeftAndRight', { label: VISUALIZER_STYLES.find((s) => s.id === visStyle)?.label }) : undefined}>
           <Visualizer style={view === 'karaoke' ? 'ambient' : visStyle} itemId={trackId} coverUrl={art} tv={tv} />
         </div>
       )}
       {!np.screensaver && (
         <header className="np-head">
-          <button className="btn-icon np-close" onClick={np.close} aria-label="Close now playing" title="Close (Esc)"><Icon name="chevronDown" size={26} /></button>
-          <div className="np-views" role="tablist" aria-label="View">
+          <button className="btn-icon np-close" onClick={np.close} aria-label={tr('web.nowPlayingScreen.closeNowPlaying')} title={tr('web.nowPlayingScreen.closeEsc')}><Icon name="chevronDown" size={26} /></button>
+          <div className="np-views" role="tablist" aria-label={tr('web.requests.view')}>
             {views.map((v) => {
               const on = view === v.id && !phonePanel;
               return (
@@ -339,7 +340,7 @@ export default function NowPlaying() {
           </div>
           <div className="np-head-right">
             {wide && !immersive && !tv && available.map((p) => (p === 'lyrics' && view === 'lyrics' ? null : (
-              <button key={p} className={`btn-icon np-panel-toggle ${sideOpen.includes(p) ? 'active' : ''}`} onClick={() => togglePanel(p)} aria-pressed={sideOpen.includes(p)} aria-label={`${PANEL_LABEL[p]} panel`} title={PANEL_LABEL[p]}>
+              <button key={p} className={`btn-icon np-panel-toggle ${sideOpen.includes(p) ? 'active' : ''}`} onClick={() => togglePanel(p)} aria-pressed={sideOpen.includes(p)} aria-label={tr('web.nowPlayingScreen.valuePanel', { value: PANEL_LABEL[p] })} title={PANEL_LABEL[p]}>
                 <Icon name={PANEL_ICON[p]} size={20} />
               </button>
             )))}
@@ -380,15 +381,15 @@ export default function NowPlaying() {
                 </div>
               )}
               {view === 'visualizer' && !np.screensaver && (
-                <div className="np-styles" role="radiogroup" aria-label="Visualiser style">
-                  <button className="btn-icon btn-icon-sm" onClick={() => cycleStyle(-1)} aria-label="Previous style"><Icon name="chevronLeft" size={18} /></button>
+                <div className="np-styles" role="radiogroup" aria-label={tr('settings.visualiserStyle')}>
+                  <button className="btn-icon btn-icon-sm" onClick={() => cycleStyle(-1)} aria-label={tr('web.nowPlayingScreen.previousStyle')}><Icon name="chevronLeft" size={18} /></button>
                   {VISUALIZER_STYLES.map((s) => (
                     <button key={s.id} role="radio" aria-checked={s.id === style} className={`chip chip-sm ${s.id === style ? 'active' : ''}`} onClick={() => {
                       setStyle(s.id);
                       void patchPrefs({ visualizerStyle: s.id });
                     }}>{s.label}</button>
                   ))}
-                  <button className="btn-icon btn-icon-sm" onClick={() => cycleStyle(1)} aria-label="Next style"><Icon name="chevronRight" size={18} /></button>
+                  <button className="btn-icon btn-icon-sm" onClick={() => cycleStyle(1)} aria-label={tr('web.nowPlayingScreen.nextStyle')}><Icon name="chevronRight" size={18} /></button>
                 </div>
               )}
             </>
@@ -412,7 +413,7 @@ export default function NowPlaying() {
           <div className="np-meta">
             <div className="np-title" title={t.title}>{t.title}</div>
             <div className="np-artist">
-              {m.casting ? <><Icon name="cast" size={13} /> Casting to {m.cast.deviceName ?? 'device'}</> : artist}
+              {m.casting ? <><Icon name="cast" size={13} /> {tr('player.castingTo')} {m.cast.deviceName ?? 'device'}</> : artist}
               {m.radio && !m.casting && <span className="np-radio"><Icon name="antenna" size={12} /> {m.radio.label}</span>}
               {!m.casting && !spoken && <MixStatus />}
             </div>
@@ -421,17 +422,17 @@ export default function NowPlaying() {
             <>
               <div className="np-controls">
                 {spoken ? (
-                  <button className="btn-icon np-skip" onClick={() => m.seek(Math.max(0, m.positionMs - 15000))} aria-label="Back 15 seconds" title="Back 15 s"><SkipIcon seconds={15} back /></button>
+                  <button className="btn-icon np-skip" onClick={() => m.seek(Math.max(0, m.positionMs - 15000))} aria-label={tr('web.nowPlayingScreen.back15Seconds')} title={tr('web.nowPlayingScreen.back15S')}><SkipIcon seconds={15} back /></button>
                 ) : (
-                  <button className={`btn-icon ${m.shuffle ? 'active' : ''}`} onClick={() => m.setShuffle(!m.shuffle)} aria-label="Shuffle" aria-pressed={m.shuffle} title="Shuffle"><Icon name="shuffle" size={20} /></button>
+                  <button className={`btn-icon ${m.shuffle ? 'active' : ''}`} onClick={() => m.setShuffle(!m.shuffle)} aria-label={tr('item.shuffle')} aria-pressed={m.shuffle} title={tr('item.shuffle')}><Icon name="shuffle" size={20} /></button>
                 )}
-                <button className="btn-icon btn-icon-lg" onClick={m.prev} aria-label="Previous"><Icon name="prev" size={26} /></button>
-                <button className="btn-icon np-play" onClick={m.toggle} aria-label={m.playing ? 'Pause' : 'Play'}>
+                <button className="btn-icon btn-icon-lg" onClick={m.prev} aria-label={tr('web.nowPlayingScreen.previous')}><Icon name="prev" size={26} /></button>
+                <button className="btn-icon np-play" onClick={m.toggle} aria-label={m.playing ? tr('player.pause') : tr('common.play')}>
                   {m.loading ? <Spinner size={24} /> : <Icon name={m.playing ? 'pause' : 'play'} size={30} />}
                 </button>
-                <button className="btn-icon btn-icon-lg" onClick={m.next} aria-label="Next"><Icon name="next" size={26} /></button>
+                <button className="btn-icon btn-icon-lg" onClick={m.next} aria-label={tr('player.next')}><Icon name="next" size={26} /></button>
                 {spoken ? (
-                  <button className="btn-icon np-skip" onClick={() => m.seek(Math.min(m.durationMs, m.positionMs + 30000))} aria-label="Forward 30 seconds" title="Forward 30 s"><SkipIcon seconds={30} /></button>
+                  <button className="btn-icon np-skip" onClick={() => m.seek(Math.min(m.durationMs, m.positionMs + 30000))} aria-label={tr('web.nowPlayingScreen.forward30Seconds')} title={tr('web.nowPlayingScreen.forward30S')}><SkipIcon seconds={30} /></button>
                 ) : (
                   <button className={`btn-icon np-repeat ${m.repeat !== 'off' ? 'active' : ''}`} onClick={() => m.setRepeat(m.repeat === 'off' ? 'all' : m.repeat === 'all' ? 'one' : 'off')} aria-label={repeatLabel} title={repeatLabel}>
                     <Icon name="repeat" size={20} />
@@ -444,11 +445,11 @@ export default function NowPlaying() {
                   <Dropdown
                     className="np-speed"
                     trigger={({ onClick, open }) => (
-                      <button className={`btn btn-xs btn-ghost on-media np-speed-btn ${m.rate !== 1 ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={`Playback speed ${m.rate}×`} title="Playback speed">
+                      <button className={`btn btn-xs btn-ghost on-media np-speed-btn ${m.rate !== 1 ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={tr('web.nowPlayingScreen.playbackSpeedRate', { rate: m.rate })} title={tr('player.speedLabel')}>
                         {m.rate}×
                       </button>
                     )}
-                    items={SPEEDS.map((r) => ({ label: `${r}×${r === 1 ? ' (normal)' : ''}`, checked: m.rate === r, onClick: () => m.setRate(r) }))}
+                    items={SPEEDS.map((r) => ({ label: `${r}×${r === 1 ? ` ${tr('web.nowPlayingScreen.normal')}` : ''}`, checked: m.rate === r, onClick: () => m.setRate(r) }))}
                   />
                 )}
                 {!spoken && t.type === 'track' && m.yourDj && !djStripShown && <DjButton />}
@@ -457,9 +458,9 @@ export default function NowPlaying() {
                 {t.type === 'track' && view !== 'karaoke' && (
                   <Popover
                     className="np-karaoke-pop"
-                    label="Karaoke"
+                    label={tr('settings.karaoke')}
                     trigger={({ onClick, open }) => (
-                      <button className={`btn-icon ${k.enabled ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-label="Karaoke and vocals" title="Karaoke / vocals"><Icon name="sparkles" size={20} /></button>
+                      <button className={`btn-icon ${k.enabled ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-label={tr('web.nowPlayingScreen.karaokeAndVocals')} title={tr('web.nowPlayingScreen.karaokeVocals')}><Icon name="sparkles" size={20} /></button>
                     )}
                   >
                     <KaraokeControls compact />
@@ -470,7 +471,7 @@ export default function NowPlaying() {
                   <Dropdown
                     className="np-more"
                     trigger={({ onClick, open }) => (
-                      <button className="btn-icon" onClick={onClick} aria-label="More options" title="More" aria-expanded={open} aria-haspopup="menu"><Icon name="more" size={20} /></button>
+                      <button className="btn-icon" onClick={onClick} aria-label={tr('web.nowPlayingScreen.moreOptions')} title={tr('nav.more')} aria-expanded={open} aria-haspopup="menu"><Icon name="more" size={20} /></button>
                     )}
                     items={trackMenu}
                   />
@@ -488,7 +489,7 @@ export default function NowPlaying() {
 }
 
 const MIX_STYLES: { value: DjTransitionPreference; label: string }[] = [
-  { value: 'auto', label: 'Auto' }, { value: 'smooth', label: 'Smooth' }, { value: 'energetic', label: 'Energetic' }, { value: 'minimal', label: 'Minimal' },
+  { value: 'auto', get label() { return tr('player.auto'); } }, { value: 'smooth', get label() { return tr('settings.smooth'); } }, { value: 'energetic', get label() { return tr('settings.energetic'); } }, { value: 'minimal', get label() { return tr('settings.minimal'); } },
 ];
 
 /** "Mixing into <next> · Bass swap 40 %" during a blend; "Mix: <source>" otherwise. No DJ controls. */
@@ -498,18 +499,18 @@ function MixStatus() {
   if (m.blend) {
     return (
       <span className="np-radio np-mixing" role="status" aria-live="polite">
-        <Icon name="layers" size={12} /> Mixing into {m.blend.into.title} · {m.blend.label}
+        <Icon name="layers" size={12} /> {tr('web.nowPlayingScreen.mixingInto')} {m.blend.into.title} · {m.blend.label}
         <i className="np-mix-progress" aria-hidden="true"><b style={{ width: `${Math.round(m.blend.progress * 100)}%` }} /></i>
       </span>
     );
   }
   if (m.yourDj) return reason ? <span className="np-radio np-reason" title={reason}><Icon name="sparkles" size={12} /> {reason}</span> : null;
-  if (m.mix) return <span className="np-radio"><Icon name="layers" size={12} /> Mix: {m.mix.label}</span>;
+  if (m.mix) return <span className="np-radio"><Icon name="layers" size={12} /> {tr('web.nowPlayingScreen.mixLabel', { label: m.mix.label })}</span>;
   return null;
 }
 
 const HOST_LEVELS: { value: HostChattiness; label: string }[] = [
-  { value: 'off', label: 'Off' }, { value: 'intros', label: 'Just intros' }, { value: 'light', label: 'Light' }, { value: 'chatty', label: 'Chatty' },
+  { value: 'off', get label() { return tr('player.off'); } }, { value: 'intros', get label() { return tr('settings.radioHost.justIntros'); } }, { value: 'light', get label() { return tr('settings.light'); } }, { value: 'chatty', get label() { return tr('settings.radioHost.chatty'); } },
 ];
 
 /** Automix on/off, Endless, the transition style, the Radio Host and the play rules: the whole lite DJ. */
@@ -528,20 +529,20 @@ function AutomixMenu() {
     <Dropdown
       className="np-automix"
       trigger={({ onClick, open }) => (
-        <button className={`btn-icon ${m.automix ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={`Automix ${m.automix ? 'on' : 'off'}`} title="Automix">
+        <button className={`btn-icon ${m.automix ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={tr('web.nowPlayingScreen.automixAutomix', { automix: m.automix ? 'on' : 'off' })} title={tr('settings.automix')}>
           <Icon name="layers" size={20} />
         </button>
       )}
       items={[
-        { label: 'Automix', checked: m.automix, onClick: () => m.setAutomix(!m.automix) },
-        ...(m.automix ? [{ label: 'Endless (keep going with similar songs)', checked: m.endless, onClick: () => m.setEndless(!m.endless) }] : []),
+        { get label() { return tr('settings.automix'); }, checked: m.automix, onClick: () => m.setAutomix(!m.automix) },
+        ...(m.automix ? [{ get label() { return tr('web.nowPlayingScreen.endlessKeepGoingWith'); }, checked: m.endless, onClick: () => m.setEndless(!m.endless) }] : []),
         { divider: true, label: '' },
-        ...MIX_STYLES.map((x) => ({ label: `Transitions: ${x.label}`, checked: m.mixStyle === x.value, disabled: !m.automix, onClick: () => m.setMixStyle(x.value) })),
+        ...MIX_STYLES.map((x) => ({ label: tr('web.nowPlayingScreen.transitionsLabel', { label: x.label }), checked: m.mixStyle === x.value, disabled: !m.automix, onClick: () => m.setMixStyle(x.value) })),
         { divider: true, label: '' },
         ...(m.yourDj
-          ? [{ label: label('Your DJ talks', 'Commentary is set in the Your DJ panel'), icon: 'sparkles' as const, disabled: true }]
-          : HOST_LEVELS.map((x) => ({ label: x.value === 'off' ? 'Radio Host: Off' : `Radio Host: ${x.label}`, checked: host.chattiness === x.value, onClick: () => setHost(x.value) }))),
-        ...(m.host.muted ? [{ label: 'Unmute the host', icon: 'volume' as const, onClick: () => m.host.setMuted(false) }] : []),
+          ? [{ label: label(tr('web.nowPlayingScreen.yourDjTalks'), tr('web.nowPlayingScreen.commentaryInPanel')), icon: 'sparkles' as const, disabled: true }]
+          : HOST_LEVELS.map((x) => ({ label: x.value === 'off' ? tr('web.nowPlayingScreen.radioHostOff') : tr('web.nowPlayingScreen.radioHost', { label: x.label }), checked: host.chattiness === x.value, onClick: () => setHost(x.value) }))),
+        ...(m.host.muted ? [{ get label() { return tr('web.nowPlayingScreen.unmuteTheHost'); }, icon: 'volume' as const, onClick: () => m.host.setMuted(false) }] : []),
         { divider: true, label: '' },
         { label: label('Play rules…', active ? active.name : 'Everything'), icon: 'filter' as const, onClick: () => openPlayRules() },
       ]}

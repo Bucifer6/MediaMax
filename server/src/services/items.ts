@@ -11,6 +11,7 @@ import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
 import { mdblistRowIds } from './mdblist.js';
+import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
 /* ----------------------------- access ------------------------------ */
 
@@ -739,8 +740,15 @@ export function listContainers(user: User, type: 'collection' | 'playlist'): Ite
 
 /* ------------------------------- home ------------------------------ */
 
+/** A movie joins Continue watching only once this share of it is watched (its resume point is kept either way). */
+export const MOVIE_CONTINUE_MIN = 0.1;
+
 export function continueWatching(user: User, limit = 20): Item[] {
-  return selectItems(user, "ud.position_ms > 0 AND i.type IN ('movie','episode','video','bookpart','podcastepisode')", [], `ORDER BY ud.last_played_at DESC LIMIT ${toInt(limit, 20, 1, 100)}`);
+  // Movies with an unknown length are kept (nothing to measure against).
+  return selectItems(user,
+    `ud.position_ms > 0 AND i.type IN ('movie','episode','video','bookpart','podcastepisode')
+     AND (i.type <> 'movie' OR COALESCE(i.duration_ms, 0) <= 0 OR ud.position_ms >= i.duration_ms * ${MOVIE_CONTINUE_MIN})`,
+    [], `ORDER BY ud.last_played_at DESC LIMIT ${toInt(limit, 20, 1, 100)}`);
 }
 
 export function nextUp(user: User, limit = 20): Item[] {
@@ -787,6 +795,10 @@ const DEFAULT_TITLES: Record<string, string> = {
   recommended: 'Recommended for you', because: 'Because you watched {title}', top10: 'Top 10 on {server} this week', trending: 'Popular right now',
   watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
 };
+
+/** A built-in row title (the defaults above or branding.ts DEFAULT_HOME_ROWS) → its interface-translation key. */
+const builtInTitleKey = (cfg: HomeRowConfig): string | undefined =>
+  BUILTIN_ROW_TITLE_KEYS[cfg.title || DEFAULT_TITLES[cfg.type] || (cfg.type === 'mdblist' ? 'From MDBList' : '')];
 
 /** 32-bit FNV-1a, for seeding the daily spotlight shuffle. */
 function hash32(s: string): number {
@@ -879,6 +891,7 @@ function buildHomeRows(user: User): HomeRow[] {
     if (!cfg.enabled) continue;
     const limit = toInt(cfg.limit, 20, 1, 60);
     const title = cfg.title || DEFAULT_TITLES[cfg.type] || '';
+    const before = rows.length;
     try {
       switch (cfg.type) {
         case 'hero': {
@@ -912,7 +925,12 @@ function buildHomeRows(user: User): HomeRow[] {
           const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id));
           for (const l of ordered) {
             const items = recentlyAdded(user, l.id, limit);
-            if (items.length) rows.push({ id: `${cfg.id}:${l.id}`, type: cfg.type, title: cfg.title && cfg.libraryId ? cfg.title : `Recently Added in ${l.name}`, items, link: { libraryId: l.id, sort: 'addedAt' } });
+            if (!items.length) continue;
+            const own = !!(cfg.title && cfg.libraryId);
+            rows.push({
+              id: `${cfg.id}:${l.id}`, type: cfg.type, title: own ? cfg.title! : `Recently Added in ${l.name}`, items, link: { libraryId: l.id, sort: 'addedAt' },
+              ...(own ? {} : { titleKey: 'home.row.libraryRecent', titleVars: { name: l.name } }),
+            });
           }
           break;
         }
@@ -973,6 +991,10 @@ function buildHomeRows(user: User): HomeRow[] {
           if (r) rows.push(r);
           break;
         }
+      }
+      const key = builtInTitleKey(cfg);
+      if (key && cfg.type !== 'library-recent') {
+        for (let i = before; i < rows.length; i++) rows[i] = { ...rows[i]!, titleKey: rows[i]!.titleKey ?? key, titleVars: { server: getBranding().serverName, ...rows[i]!.titleVars } };
       }
     } catch {
       /* a broken row config must never break the home screen */

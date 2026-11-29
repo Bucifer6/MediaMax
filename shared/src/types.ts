@@ -365,7 +365,8 @@ export interface ReplayGain {
 export interface UserPreferences {
   audioLanguage: string | null;
   subtitleLanguage: string | null;
-  subtitleMode: 'off' | 'auto' | 'always' | 'forced';
+  /** 'auto' is shown as "Smart"; 'default' follows the file's own default/forced flags. */
+  subtitleMode: 'off' | 'auto' | 'default' | 'always' | 'forced';
   autoplayNext: boolean;
   skipIntros: boolean;
   /** Max streaming bitrate in kbps; null = original. */
@@ -835,7 +836,11 @@ export interface ProgressReport {
 export interface HomeRow {
   id: string;
   type: HomeRowType;
+  /** English (or the admin's own) title. */
   title: string;
+  /** Built-in rows only: interface-translation key for the title (shared/src/locales), filled with `titleVars`. */
+  titleKey?: string;
+  titleVars?: Record<string, string>;
   items: Item[];
   channels?: Channel[];
   /** Deep link the client can use for "See all". `page` points at a built-in screen (My List, calendar). */
@@ -3020,6 +3025,12 @@ export interface CalendarResponse {
 
 export type NotificationKind = 'new-episode' | 'request' | 'issue';
 
+/** Server text kept as a translation key and its values (a value may itself be a key), rendered in the reader's language. */
+export interface I18nText {
+  key: string;
+  vars?: Record<string, string | number | I18nText>;
+}
+
 export interface AppNotification {
   id: string;
   kind: NotificationKind;
@@ -4403,6 +4414,8 @@ export interface HelpWhatsNew {
 export interface UserPreferences {
   /** Server version whose "What's new" card this user dismissed. */
   whatsNewSeen?: string | null;
+  /** Interface language (a code from shared/src/i18n.ts LOCALES); null or missing = the device's language. */
+  uiLanguage?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

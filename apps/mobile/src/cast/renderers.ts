@@ -4,6 +4,7 @@
  */
 import type { MediaMaxClient } from '@/api/client';
 import type { Renderer, RendererAction, RendererCommandRequest, RendererPlayRequest, RendererState } from '@/api/types';
+import { t as tr } from '@/i18n';
 
 const enc = encodeURIComponent;
 
@@ -14,5 +15,5 @@ export const playOnRenderer = (api: MediaMaxClient, id: string, body: RendererPl
 export const rendererCommand = (api: MediaMaxClient, id: string, action: RendererAction, body: RendererCommandRequest = {}) =>
   api.post<RendererState>(`/renderers/${enc(id)}/${action}`, body);
 
-export const RENDERER_KIND_LABEL: Record<Renderer['kind'], string> = { dlna: 'DLNA', sonos: 'Sonos', kodi: 'Kodi' };
+export const RENDERER_KIND_LABEL: Record<Renderer['kind'], string> = { dlna: 'DLNA', get sonos() { return tr('web.renderers.sonos'); }, kodi: 'Kodi' };
 export const RENDERER_ICON = { dlna: 'tv-outline', sonos: 'musical-notes-outline', kodi: 'desktop-outline' } as const;

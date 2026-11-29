@@ -4,6 +4,7 @@
  * The watcher arms itself when this module is first imported.
  */
 import type { Channel, Program } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 export interface Reminder {
   programId: string;
@@ -62,7 +63,7 @@ function check() {
   write(mem.filter((r) => !due.includes(r)));
   for (const r of due) {
     if (Date.parse(r.start) < now - 30 * 60000) continue; // long gone (the tab was closed)
-    const message = `${r.title} starts ${Date.parse(r.start) > now ? 'in a minute' : 'now'}${r.channelName ? ` on ${r.channelName}` : ''}`;
+    const message = tr('web.reminders.starts', { title: r.title, value: Date.parse(r.start) > now ? tr('web.reminders.inAMinute') : 'now', value2: r.channelName ? ` ${tr('web.reminders.on', { channelName: r.channelName })}` : '' });
     window.dispatchEvent(new CustomEvent('mm:toast', { detail: { message, kind: 'info', ms: 12000 } }));
     try {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState !== 'visible') {

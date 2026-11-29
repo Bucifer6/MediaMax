@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { Markdown } from '../components/Markdown';
 import { formatDateTime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 /** After Update now: wait for the server to go away and come back on the new version, then reload. */
 function useWaitForVersion(target: string | null) {
@@ -45,11 +46,11 @@ function useWaitForVersion(target: string | null) {
 }
 
 const INSTALL_LABEL: Record<UpdateStatus['install'], string> = {
-  'windows-setup': 'Windows (setup program)',
-  'windows-portable': 'Windows (portable zip)',
-  linux: 'Linux binary',
-  docker: 'Docker container',
-  source: 'Source checkout',
+  get 'windows-setup'() { return tr('admin.updates.windowsSetupProgram'); },
+  get 'windows-portable'() { return tr('admin.updates.windowsPortableZip'); },
+  get linux() { return tr('admin.updates.linuxBinary'); },
+  get docker() { return tr('admin.updates.dockerContainer'); },
+  get source() { return tr('admin.updates.sourceCheckout'); },
 };
 
 export function UpdatesAdmin() {
@@ -85,7 +86,7 @@ export function UpdatesAdmin() {
       const s = await api.admin.checkUpdates();
       status.setData(s);
       if (s.lastError) toast.error(s.lastError);
-      else toast.success(s.updateAvailable ? `Vibe ${s.latest?.version} is available` : 'Vibe is up to date');
+      else toast.success(s.updateAvailable ? tr('admin.updates.vibeIsAvailable', { version: s.latest?.version }) : tr('admin.updates.vibeIsUpTo'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -97,10 +98,10 @@ export function UpdatesAdmin() {
     const s = status.data;
     if (!s?.latest) return;
     const ok = await confirm({
-      title: `Update to Vibe ${s.latest.version}?`,
-      message: 'Vibe downloads the new version, checks it, installs it and restarts. Playback stops for a minute or two; your library, users and settings are kept.' +
-        (s.canAutoInstall ? '' : ' This copy runs as the tray app and was installed before updates could run unattended, so Windows on the server asks for permission this one time; later updates do not.'),
-      confirmLabel: 'Update now',
+      title: tr('admin.updates.updateToVibeVersion', { version: s.latest.version }),
+      message: tr('admin.updates.vibeDownloadsTheNew') +
+        (s.canAutoInstall ? '' : ` ${tr('admin.updates.trayAppNote')}`),
+      get confirmLabel() { return tr('admin.updates.updateNow'); },
     });
     if (!ok) return;
     setBusy('install');
@@ -148,10 +149,10 @@ export function UpdatesAdmin() {
   return (
     <div>
       <AdminHeader
-        title="Updates"
-        subtitle="New versions of Vibe from GitHub releases."
+        title={tr('admin.updates.updates')}
+        subtitle={tr('admin.updates.newVersionsOfVibe')}
         help="admin-updates"
-        actions={<button className="btn" onClick={check} disabled={!!busy || s?.state !== 'idle'}>{busy === 'check' || s?.state === 'checking' ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} Check now</button>}
+        actions={<button className="btn" onClick={check} disabled={!!busy || s?.state !== 'idle'}>{busy === 'check' || s?.state === 'checking' ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} {tr('admin.updates.checkNow')}</button>}
       />
       {status.loading && !s ? <Skeleton h={220} /> : status.error ? <ErrorState message={status.error} onRetry={status.reload} /> : s && (
         <>
@@ -160,22 +161,22 @@ export function UpdatesAdmin() {
               <Icon name={phase === 'stuck' ? 'alert' : 'refresh'} size={20} className={phase === 'stuck' ? '' : 'spin'} />
               <div className="restart-text">
                 {phase === 'stuck'
-                  ? <><strong>Vibe hasn’t come back on the new version yet.</strong> <span>Check the Windows setup log in %TEMP% (Setup Log *.txt), or run the setup program from the release page by hand.</span></>
-                  : <><strong>Installing Vibe {s.latest?.version}…</strong> <span>Vibe stops, updates and starts again. This page reloads when it is back.</span></>}
+                  ? <><strong>{tr('admin.updates.vibeHasntComeBack')}</strong> <span>{tr('admin.updates.checkTheWindowsSetup')}</span></>
+                  : <><strong>{tr('admin.updates.installingVibe')} {s.latest?.version}…</strong> <span>{tr('admin.updates.vibeStopsUpdatesAnd')}</span></>}
               </div>
-              {phase === 'stuck' ? <button className="btn" onClick={() => location.reload()}>Reload page</button> : <Spinner size={20} />}
+              {phase === 'stuck' ? <button className="btn" onClick={() => location.reload()}>{tr('admin.backups.reloadPage')}</button> : <Spinner size={20} />}
             </div>
           )}
 
           <div className="settings-card">
-            <h2>Version</h2>
+            <h2>{tr('admin.updates.version')}</h2>
             <dl className="kv-list">
-              <dt>This server</dt><dd><strong>{s.currentVersion}</strong> <span className="muted">· {INSTALL_LABEL[s.install]}</span></dd>
-              <dt>Latest release</dt>
+              <dt>{tr('admin.updates.thisServer')}</dt><dd><strong>{s.currentVersion}</strong> <span className="muted">· {INSTALL_LABEL[s.install]}</span></dd>
+              <dt>{tr('admin.updates.latestRelease')}</dt>
               <dd>
-                {s.latest ? <><strong>{s.latest.version}</strong>{s.latest.prerelease && <> <Badge tone="warning">Pre-release</Badge></>} {s.updateAvailable ? <Badge tone="new">Update available</Badge> : <Badge tone="success">Up to date</Badge>}</> : <span className="muted">Not checked yet</span>}
+                {s.latest ? <><strong>{s.latest.version}</strong>{s.latest.prerelease && <> <Badge tone="warning">{tr('admin.updates.preRelease')}</Badge></>} {s.updateAvailable ? <Badge tone="new">{tr('admin.plugins.updateAvailable')}</Badge> : <Badge tone="success">{tr('admin.plugins.upToDate')}</Badge>}</> : <span className="muted">{tr('admin.updates.notCheckedYet')}</span>}
               </dd>
-              <dt>Last checked</dt><dd>{s.checkedAt ? <span title={formatDateTime(s.checkedAt)}>{relativeTime(s.checkedAt)}</span> : <span className="muted">Never</span>}</dd>
+              <dt>{tr('admin.updates.lastChecked')}</dt><dd>{s.checkedAt ? <span title={formatDateTime(s.checkedAt)}>{relativeTime(s.checkedAt)}</span> : <span className="muted">{tr('settings.never')}</span>}</dd>
             </dl>
             {s.lastError && <p className="form-error"><Icon name="alert" size={14} /> {s.lastError}</p>}
 
@@ -183,49 +184,49 @@ export function UpdatesAdmin() {
               <div className="form-actions">
                 {s.canSelfUpdate ? (
                   <button className="btn btn-primary" onClick={install} disabled={!!busy || s.state !== 'idle' || !!waitFor}>
-                    {s.state === 'downloading' || busy === 'install' ? <Spinner size={16} /> : <Icon name="download" size={16} />} Update now to {s.latest.version}
+                    {s.state === 'downloading' || busy === 'install' ? <Spinner size={16} /> : <Icon name="download" size={16} />} {tr('admin.updates.updateNowTo')} {s.latest.version}
                   </button>
                 ) : null}
-                <a className="btn" href={s.latest.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} /> Release page</a>
+                <a className="btn" href={s.latest.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} /> {tr('admin.updates.releasePage')}</a>
               </div>
             )}
             {s.state === 'downloading' && (
               <div className="update-progress">
-                <ProgressBar value={(s.progress ?? 0) * 100} label="Download progress" />
-                <span className="muted">Downloading {Math.round((s.progress ?? 0) * 100)}%</span>
+                <ProgressBar value={(s.progress ?? 0) * 100} label={tr('admin.updates.downloadProgress')} />
+                <span className="muted">{tr('admin.updates.downloading')} {Math.round((s.progress ?? 0) * 100)}%</span>
               </div>
             )}
             {s.updateAvailable && !s.canSelfUpdate && s.manualSteps && (
               <div className="update-manual">
-                <h3>How to update this server</h3>
-                <Markdown source={s.manualSteps} />
+                <h3>{tr('admin.updates.howToUpdateThis')}</h3>
+                <Markdown source={s.install !== 'windows-setup' ? tr(`admin.updates.steps.${s.install}`) : s.manualSteps} />
               </div>
             )}
           </div>
 
           {s.updateAvailable && s.latest?.notes && (
             <div className="settings-card">
-              <h2>What’s new in {s.latest.name}</h2>
-              {s.latest.publishedAt && <p className="muted">Released {formatDateTime(s.latest.publishedAt)}</p>}
+              <h2>{tr('admin.updates.whatsNewIn')} {s.latest.name}</h2>
+              {s.latest.publishedAt && <p className="muted">{tr('item.released')} {formatDateTime(s.latest.publishedAt)}</p>}
               <Markdown source={s.latest.notes} />
             </div>
           )}
 
           <div className="settings-card">
-            <h2>Checking for updates</h2>
-            <Switch checked={s.autoCheck} onChange={setAutoCheck} disabled={!settings.data} label="Check for new versions automatically" hint="Every 12 hours." />
+            <h2>{tr('admin.updates.checkingForUpdates')}</h2>
+            <Switch checked={s.autoCheck} onChange={setAutoCheck} disabled={!settings.data} label={tr('admin.updates.checkForNewVersions')} hint={tr('admin.updates.every12Hours')} />
             {s.install === 'windows-setup' && (
               <Switch
                 checked={s.autoInstall}
                 onChange={setAutoInstall}
                 disabled={!settings.data || !s.autoCheck}
-                label="Install updates automatically"
+                label={tr('admin.updates.installUpdatesAutomatically')}
                 hint={s.canAutoInstall
-                  ? 'When a new version is found, Vibe installs it by itself as soon as nothing is playing or recording. No one needs to be at the server.'
-                  : 'Available after the next update: this copy was installed before updates could run without a Windows permission prompt. Press Update now once (approve the prompt on the server); after that, updates install by themselves.'}
+                  ? tr('admin.updates.whenANewVersion')
+                  : tr('admin.updates.availableAfterTheNext')}
               />
             )}
-            <Switch checked={!!settings.data?.updates.includePrereleases} onChange={setPrereleases} disabled={!settings.data} label="Include pre-releases" hint="Offer test versions (for example 1.2.0-beta.1) as well." />
+            <Switch checked={!!settings.data?.updates.includePrereleases} onChange={setPrereleases} disabled={!settings.data} label={tr('admin.updates.includePreReleases')} hint={tr('admin.updates.offerTestVersionsFor')} />
           </div>
         </>
       )}

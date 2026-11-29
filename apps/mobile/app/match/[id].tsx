@@ -20,6 +20,7 @@ import { EmptyState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -69,7 +70,7 @@ export default function MatchSessionScreen() {
     const off = socket.subscribe((ev) => {
       if (ev.type === 'match.state' && ev.session.id === id) setState(ev.session);
       else if (ev.type === 'match.found' && ev.sessionId === id) setFound(ev.match);
-      else if (ev.type === 'match.ended' && ev.sessionId === id) setEnded(ev.reason === 'host' ? 'The host ended the session.' : 'The session timed out.');
+      else if (ev.type === 'match.ended' && ev.sessionId === id) setEnded(ev.reason === 'host' ? tr('app.match.hostEnded') : tr('app.match.timedOut'));
     });
     const offOpen = socket.onOpen(() => void refresh());
     return () => {
@@ -89,35 +90,35 @@ export default function MatchSessionScreen() {
       setState(r.state);
       if (r.match) setFound(r.match);
     } catch (e) {
-      Alert.alert('Movie Match', (e as Error).message);
+      Alert.alert(tr('nav.movieMatch'), (e as Error).message);
     }
   }, [d, id]);
 
   const isHost = state?.hostUserId === user?.id;
   const leave = () => {
-    Alert.alert(isHost ? 'End this session?' : 'Leave this session?', undefined, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: isHost ? 'End' : 'Leave', style: 'destructive', onPress: () => { void (isHost ? d.end(id) : d.leave(id)).catch(() => undefined); router.back(); } },
+    Alert.alert(isHost ? tr('web.match.endThisSession') : tr('app.matchItem.leaveThisSession'), undefined, [
+      { text: tr('player.cancel'), style: 'cancel' },
+      { text: isHost ? tr('web.itemModals.end') : tr('web.match.leave'), style: 'destructive', onPress: () => { void (isHost ? d.end(id) : d.leave(id)).catch(() => undefined); router.back(); } },
     ]);
   };
   const playOnHost = async (m: MatchResult) => {
     try {
       const r = await d.playOnHost(id, m.itemId);
       setFound(null);
-      Alert.alert('Movie Match', `Starting on ${r.deviceName}`);
+      Alert.alert(tr('nav.movieMatch'), tr('app.match.startingOn', { name: r.deviceName }));
     } catch (e) {
-      Alert.alert('Movie Match', (e as Error).message);
+      Alert.alert(tr('nav.movieMatch'), (e as Error).message);
     }
   };
 
-  if (ended) return <Screen><ScreenHeader title="Movie Match" /><EmptyState icon="people-outline" title="Session over" message={ended} action="New session" onAction={() => router.replace('/match' as never)} /></Screen>;
-  if (!state) return <Screen><ScreenHeader title="Movie Match" /><Loading /></Screen>;
+  if (ended) return <Screen><ScreenHeader title={tr('nav.movieMatch')} /><EmptyState icon="people-outline" title={tr('web.match.sessionOver')} message={ended} action={tr('web.match.newSession')} onAction={() => router.replace('/match' as never)} /></Screen>;
+  if (!state) return <Screen><ScreenHeader title={tr('nav.movieMatch')} /><Loading /></Screen>;
 
   const hostName = state.hostDeviceOnline ? state.hostDeviceName : null;
   return (
     <Screen>
-      <ScreenHeader title={`Code ${state.code}`} subtitle={`${state.members.filter((m) => m.done).length}/${state.members.length} done · ${state.settings.rule === 'all' ? 'everyone must say yes' : 'majority wins'}`}
-        right={<Button icon={isHost ? 'close' : 'exit-outline'} variant="ghost" size="sm" onPress={leave} accessibilityLabel={isHost ? 'End session' : 'Leave'} />} />
+      <ScreenHeader title={tr('web.match.codeCode', { code: state.code })} subtitle={`${tr('app.match.doneCount', { done: state.members.filter((m) => m.done).length, total: state.members.length })} · ${state.settings.rule === 'all' ? tr('web.match.everyoneMustSayYes') : tr('web.match.majorityWins')}`}
+        right={<Button icon={isHost ? 'close' : 'exit-outline'} variant="ghost" size="sm" onPress={leave} accessibilityLabel={isHost ? tr('web.match.endSession') : tr('web.match.leave')} />} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
         {state.members.map((m) => (
           <View key={m.userId} style={{ alignItems: 'center', opacity: m.online ? 1 : 0.5, width: 64 }}>
@@ -125,32 +126,32 @@ export default function MatchSessionScreen() {
               {m.avatarUrl ? <Img path={m.avatarUrl} width={40} style={{ width: 40, height: 40 }} /> : <T weight="700">{m.displayName.slice(0, 1).toUpperCase()}</T>}
             </View>
             <T variant="caption" numberOfLines={1}>{m.displayName}</T>
-            <T variant="caption" tone={m.done ? 'success' : 'muted'}>{!m.online ? 'away' : m.done ? 'done' : 'swiping…'}</T>
+            <T variant="caption" tone={m.done ? 'success' : 'muted'}>{!m.online ? 'away' : m.done ? 'done' : tr('app.matchItem.swiping')}</T>
           </View>
         ))}
       </ScrollView>
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
-        <Chip label="Swipe" selected={tab === 'swipe'} onPress={() => setTab('swipe')} />
-        <Chip label={`Matches${state.matches.length ? ` · ${state.matches.length}` : ''}`} selected={tab === 'matches'} onPress={() => setTab('matches')} />
+        <Chip label={tr('web.match.swipe')} selected={tab === 'swipe'} onPress={() => setTab('swipe')} />
+        <Chip label={tr('app.matchItem.matches', { value: state.matches.length ? ` · ${state.matches.length}` : '' })} selected={tab === 'matches'} onPress={() => setTab('matches')} />
       </View>
       {tab === 'swipe' ? (
         cards[0] ? <Deck cards={cards} onVote={vote} /> : (
-          <EmptyState icon="checkmark-circle-outline" title={state.myCursor >= state.deckSize ? "You're through the deck" : 'Loading cards…'}
-            action={state.myCursor >= state.deckSize ? 'More cards' : undefined} onAction={() => d.extend(id).then(setState).catch(() => undefined)} />
+          <EmptyState icon="checkmark-circle-outline" title={state.myCursor >= state.deckSize ? tr('web.match.youreThroughTheDeck') : tr('web.match.loadingCards')}
+            action={state.myCursor >= state.deckSize ? tr('web.match.moreCards') : undefined} onAction={() => d.extend(id).then(setState).catch(() => undefined)} />
         )
       ) : (
         <ScrollView contentContainerStyle={{ padding: t.space.gutter, gap: t.space.sm }}>
-          {state.matches.length === 0 && <T tone="muted">No matches yet — keep swiping.</T>}
+          {state.matches.length === 0 && <T tone="muted">{tr('app.matchItem.noMatchesYetKeep')}</T>}
           {state.matches.map((m, i) => (
             <View key={m.itemId} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, 0.06) }}>
               <T variant="heading" tone="primary">{i + 1}</T>
               <Img path={m.posterUrl} width={48} style={{ width: 48, aspectRatio: 2 / 3, borderRadius: 6 }} />
               <View style={{ flex: 1 }}>
                 <T weight="700" numberOfLines={1}>{m.title}</T>
-                <T variant="small" tone="muted">{m.superLikes ? `${m.superLikes}★ · ` : ''}{m.yes} yes{m.no ? ` · ${m.no} no` : ''}</T>
+                <T variant="small" tone="muted">{m.superLikes ? `${m.superLikes}★ · ` : ''}{tr('web.match.yesN', { value: m.yes })}{m.no ? ` ${tr('web.match.no3', { no: m.no })}` : ''}</T>
               </View>
-              {hostName && <Button icon="tv-outline" size="sm" onPress={() => playOnHost(m)} accessibilityLabel={`Play on ${hostName}`} />}
-              <Button icon="play" size="sm" variant="secondary" onPress={() => playItem(m.itemId, { restart: true })} accessibilityLabel="Play here" />
+              {hostName && <Button icon="tv-outline" size="sm" onPress={() => playOnHost(m)} accessibilityLabel={tr('web.match.playOnHostname', { hostName })} />}
+              <Button icon="play" size="sm" variant="secondary" onPress={() => playItem(m.itemId, { restart: true })} accessibilityLabel={tr('web.match.playHere')} />
             </View>
           ))}
         </ScrollView>
@@ -207,9 +208,9 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
         )}
         <Animated.View {...responder.panHandlers} style={{ ...FILL, borderRadius: t.radius * 1.5, overflow: 'hidden', backgroundColor: t.alpha(t.colors.text, 0.08), transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }}>
           <Img path={top.posterUrl} width={cardW} style={{ width: '100%', height: '100%' }} />
-          <Animated.View style={{ position: 'absolute', top: 24, left: 20, opacity: yes, transform: [{ rotate: '-14deg' }], borderWidth: 4, borderColor: t.colors.success, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.success}>YES</T></Animated.View>
-          <Animated.View style={{ position: 'absolute', top: 24, right: 20, opacity: no, transform: [{ rotate: '14deg' }], borderWidth: 4, borderColor: t.colors.danger, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.danger}>NOPE</T></Animated.View>
-          <Animated.View style={{ position: 'absolute', bottom: '40%', alignSelf: 'center', opacity: sup, borderWidth: 4, borderColor: t.colors.accent, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.accent}>SUPER</T></Animated.View>
+          <Animated.View style={{ position: 'absolute', top: 24, left: 20, opacity: yes, transform: [{ rotate: '-14deg' }], borderWidth: 4, borderColor: t.colors.success, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.success}>{tr('app.match.stampYes')}</T></Animated.View>
+          <Animated.View style={{ position: 'absolute', top: 24, right: 20, opacity: no, transform: [{ rotate: '14deg' }], borderWidth: 4, borderColor: t.colors.danger, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.danger}>{tr('app.match.stampNope')}</T></Animated.View>
+          <Animated.View style={{ position: 'absolute', bottom: '40%', alignSelf: 'center', opacity: sup, borderWidth: 4, borderColor: t.colors.accent, borderRadius: 10, paddingHorizontal: 10 }}><T variant="title" color={t.colors.accent}>{tr('app.match.stampSuper')}</T></Animated.View>
           <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, backgroundColor: 'rgba(0,0,0,0.65)' }}>
             <T variant="heading" color="#fff" numberOfLines={1}>{top.title}</T>
             {meta ? <T variant="small" color="#ddd">{meta}</T> : null}
@@ -218,9 +219,9 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
         </Animated.View>
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.lg, alignItems: 'center' }}>
-        <RoundButton icon="close" color={t.colors.danger} label="No" onPress={() => fling('no')} />
-        <RoundButton icon="star" color={t.colors.accent} label="Super like" onPress={() => fling('super')} small />
-        <RoundButton icon="heart" color={t.colors.success} label="Yes" onPress={() => fling('yes')} preferred />
+        <RoundButton icon="close" color={t.colors.danger} label={tr('web.match.no')} onPress={() => fling('no')} />
+        <RoundButton icon="star" color={t.colors.accent} label={tr('web.match.superLike')} onPress={() => fling('super')} small />
+        <RoundButton icon="heart" color={t.colors.success} label={tr('web.match.yes')} onPress={() => fling('yes')} preferred />
       </View>
     </View>
   );
@@ -270,14 +271,14 @@ function MatchReveal({ match, hostName, onPlayOnHost, onPlayHere, onClose }: { m
           }} />
         ))}
         <Animated.View style={{ transform: [{ scale: pop }], alignItems: 'center', gap: t.space.md }}>
-          <T variant="hero" tone="primary" center>It's a match!</T>
+          <T variant="hero" tone="primary" center>{tr('web.match.itsAMatch')}</T>
           {match && <Img path={match.posterUrl} width={200} style={{ width: 180, aspectRatio: 2 / 3, borderRadius: t.radius * 1.5 }} />}
           {match && <T variant="heading" center>{match.title}{match.year ? ` (${match.year})` : ''}</T>}
         </Animated.View>
         <View style={{ gap: t.space.sm, width: '100%', maxWidth: 360 }}>
-          {hostName ? <Button label={`Play on ${hostName}`} icon="tv-outline" size="lg" block onPress={onPlayOnHost} hasTVPreferredFocus /> : null}
-          <Button label={hostName ? 'Play here' : 'Play now'} icon="play" size="lg" block variant={hostName ? 'secondary' : 'primary'} onPress={onPlayHere} hasTVPreferredFocus={!hostName} />
-          <Button label="Keep swiping" variant="ghost" block onPress={onClose} />
+          {hostName ? <Button label={tr('web.match.playOnHostname', { hostName })} icon="tv-outline" size="lg" block onPress={onPlayOnHost} hasTVPreferredFocus /> : null}
+          <Button label={hostName ? tr('web.match.playHere') : tr('player.playNow')} icon="play" size="lg" block variant={hostName ? 'secondary' : 'primary'} onPress={onPlayHere} hasTVPreferredFocus={!hostName} />
+          <Button label={tr('web.match.keepSwiping')} variant="ghost" block onPress={onClose} />
         </View>
       </View>
     </Modal>

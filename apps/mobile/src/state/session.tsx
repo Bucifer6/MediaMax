@@ -12,6 +12,7 @@ import type { AuthResponse, Branding, DeviceInfo, FeatureFlags, SystemInfo, User
 import { RealtimeSocket } from '@/api/ws';
 import { ALL_FEATURES } from '@/theme/defaults';
 import { emit } from '@/utils/events';
+import { t as tr } from '@/i18n';
 
 export interface SavedServer {
   /** SystemInfo.id */
@@ -145,7 +146,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           setStatus('signed-out');
         }
-        setError(e instanceof Error ? e.message : 'Server unreachable');
+        setError(e instanceof Error ? e.message : tr('web.client.serverUnreachable'));
       }
     },
     [],
@@ -264,15 +265,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         case 'pair.request': {
           // Someone signed in with another account wants to use their phone as this TV's remote: ask here.
           const req = evt.request;
-          Alert.alert(`${req.fromUserName} wants to control this TV`, `From ${req.fromDeviceName}. They can control playback and browse what you're allowed to watch.`, [
-            { text: 'Decline', style: 'cancel', onPress: () => void api.respondPair(req.id, false).catch(() => undefined) },
-            { text: 'Allow', onPress: () => void api.respondPair(req.id, true).catch(() => undefined) },
+          Alert.alert(tr('app.session.wantsToControlThis', { fromUserName: req.fromUserName }), tr('app.session.fromDeviceControl', { device: req.fromDeviceName }), [
+            { text: tr('web.requests.decline'), style: 'cancel', onPress: () => void api.respondPair(req.id, false).catch(() => undefined) },
+            { text: tr('web.remoteHost.allow'), onPress: () => void api.respondPair(req.id, true).catch(() => undefined) },
           ]);
           break;
         }
         case 'session.message':
           // A message from the server administrator (dashboard "Send message").
-          Alert.alert(evt.header || `Message from ${evt.from}`, evt.text);
+          Alert.alert(evt.header || tr('web.serverMessages.messageFrom', { from: evt.from }), evt.text);
           break;
       }
     });

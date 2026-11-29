@@ -14,6 +14,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
+import { t as tr } from '@/i18n';
 
 const fmtCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
 
@@ -31,7 +32,7 @@ export default function PairPhoneScreen() {
     try {
       setStart(await api.pairStart());
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create a pairing code');
+      setError(e instanceof Error ? e.message : tr('web.pairDialog.couldNotCreateA'));
     }
   }, [api]);
   const loadPairings = useCallback(() => {
@@ -72,34 +73,34 @@ export default function PairPhoneScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Use your phone as remote" />
+      <ScreenHeader title={tr('player.phoneRemote')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: 'center' }}>
         <View style={{ flexDirection: t.isTV ? 'row' : 'column', gap: t.space.xxl, alignItems: 'center', maxWidth: t.isTV ? t.s(1100) : 560, width: '100%' }}>
           <View style={{ padding: t.space.sm, backgroundColor: '#fff', borderRadius: t.radius }}>
             {start ? <QrCode value={url} size={qr} /> : <View style={{ width: qr, height: qr, alignItems: 'center', justifyContent: 'center' }}><Icon name={error ? 'alert-circle-outline' : 'qr-code-outline'} size={48} color="#000" /></View>}
           </View>
           <View style={{ flex: t.isTV ? 1 : undefined, gap: t.space.md }}>
-            <T>1. Point your phone's camera at the code.</T>
-            <T>2. Open the link and sign in (any account on this server).</T>
-            <T>3. Your phone becomes a touch-pad remote and a second screen.</T>
-            <T tone="muted">Or open {host}/pair on your phone and type:</T>
+            <T>{tr('app.pairphone.1PointYourPhones')}</T>
+            <T>{tr('app.pairphone.2OpenTheLink')}</T>
+            <T>{tr('app.pairphone.3YourPhoneBecomes')}</T>
+            <T tone="muted">{tr('app.pairphone.orOpenAndType', { url: `${host}/pair` })}</T>
             <T variant="title" weight="800" style={{ letterSpacing: 6 }}>{start ? fmtCode(start.code) : '••• •••'}</T>
-            {start ? <T variant="small" tone="muted">New code in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</T> : null}
+            {start ? <T variant="small" tone="muted">{tr('web.pairDialog.newCodeIn')} {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</T> : null}
             {error ? <T tone="danger">{error}</T> : null}
-            <T variant="small" tone="muted">Someone signed in with a different account needs your OK on this screen, and can only control playback and browse what you're allowed to watch.</T>
+            <T variant="small" tone="muted">{tr('app.pairphone.someoneSignedInWith')}</T>
           </View>
         </View>
         {pairings.length ? (
           <View style={{ width: '100%', maxWidth: t.isTV ? t.s(1100) : 560, marginTop: t.space.xl, gap: t.space.sm }}>
-            <T variant="heading">Paired phones</T>
+            <T variant="heading">{tr('web.pairDialog.pairedPhones')}</T>
             {pairings.map((p) => (
               <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
                 <Icon name="phone-portrait-outline" />
                 <View style={{ flex: 1 }}>
                   <T weight="700">{p.controllerDeviceName}</T>
-                  <T variant="small" tone="muted">{p.crossUser ? `${p.otherUserName} · guest` : 'Your account'}{p.online ? ' · connected' : ''}</T>
+                  <T variant="small" tone="muted">{p.crossUser ? tr('web.pairDialog.guest', { otherUserName: p.otherUserName }) : tr('web.setPassword.yourAccount')}{p.online ? ` ${tr('web.pairDialog.connected')}` : ''}</T>
                 </View>
-                <Button label="Unpair" icon="close" variant="ghost" size="sm" onPress={() => void api.unpair(p.id).then(loadPairings, () => undefined)} />
+                <Button label={tr('web.phoneRemote.unpair')} icon="close" variant="ghost" size="sm" onPress={() => void api.unpair(p.id).then(loadPairings, () => undefined)} />
               </View>
             ))}
           </View>

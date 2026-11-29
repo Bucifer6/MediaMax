@@ -11,6 +11,7 @@ import { peekHandlers } from './Peek';
 import { posterTransition } from '../utils/viewTransition';
 import { episodeCode, isSquare, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
 import { formatTime } from '../utils/format';
+import { t as tr } from '../i18n';
 
 /** Kinds of item that can go on My List. */
 export const canWatchlist = (item: Pick<Item, 'type' | 'parentId'>) =>
@@ -40,8 +41,8 @@ export function WatchlistButton({ item, variant = 'detail', onChange }: { item: 
       setBusy(false);
     }
   };
-  const label = on ? 'In My List' : 'My List';
-  const title = on ? 'Remove from My List' : 'Add to My List';
+  const label = on ? tr('web.cards.inMyList') : tr('nav.myList');
+  const title = on ? tr('web.cards.removeFromMyList') : tr('web.cards.addToMyList');
   if (variant === 'peek') {
     return (
       <button className={`peek-btn ${on ? 'active' : ''}`} onClick={toggle} aria-label={title} title={title} aria-pressed={on}>
@@ -87,7 +88,7 @@ export function WatchedButton({ item, played, onChange }: { item: Item; played: 
       setBusy(false);
     }
   };
-  const title = played ? 'Mark as unwatched' : 'Mark as watched';
+  const title = played ? tr('web.cards.markAsUnwatched') : tr('web.cards.markAsWatched');
   return (
     <button className={`card-action ${played ? 'active' : ''}`} onClick={toggle} aria-label={title} title={title} aria-pressed={played} tabIndex={-1}>
       <Icon name="eye" size={17} />
@@ -108,7 +109,7 @@ export function remainingLabel(item: Item): string | null {
   if (!item.durationMs || pos <= 0) return null;
   const left = Math.round((item.durationMs - pos) / 60000);
   if (left < 1) return null;
-  return left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min left` : `${left} min left`;
+  return left >= 60 ? tr('web.cards.hMinLeft', { value: Math.floor(left / 60), value2: left % 60 }) : tr('web.cards.minLeft', { left });
 }
 
 function Fallback({ title, icon = 'film' }: { title: string; icon?: Parameters<typeof Icon>[0]['name'] }) {
@@ -219,12 +220,12 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
         {quickActions && (
           <div className="card-hover">
             <div className="card-hover-badges">
-              {fresh && <Badge tone="new">New</Badge>}
+              {fresh && <Badge tone="new">{tr('web.cards.new')}</Badge>}
               {quality.map((q) => <Badge key={q.label} tone="quality" title={q.title}>{q.label}</Badge>)}
             </div>
             <div className="card-quick">
               {canPlay && (
-                <button className="card-play" data-play onClick={onPlay} aria-label={`Play ${item.title}`} title="Play" tabIndex={-1}>
+                <button className="card-play" data-play onClick={onPlay} aria-label={tr('item.playTitle', { title: item.title })} title={tr('common.play')} tabIndex={-1}>
                   <Icon name="play" size={18} />
                 </button>
               )}
@@ -234,13 +235,13 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
           </div>
         )}
         {played && item.type !== 'track' && (
-          <span className="card-badge card-watched" title="Watched">
+          <span className="card-badge card-watched" title={tr('item.watched')}>
             <Icon name="check" size={13} />
           </span>
         )}
-        {!played && unplayed != null && unplayed > 0 && <span className="card-badge card-count" title={`${unplayed} unwatched`}>{unplayed}</span>}
+        {!played && unplayed != null && unplayed > 0 && <span className="card-badge card-count" title={tr('web.library.unplayedUnwatched', { unplayed })}>{unplayed}</span>}
         {item.userData?.favorite && (
-          <span className="card-fav" title="Favourite">
+          <span className="card-fav" title={tr('item.favourite')}>
             <Icon name="heartFill" size={13} />
           </span>
         )}
@@ -275,7 +276,7 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
       data-type={item.type}
       data-nav
       title={title}
-      aria-label={`${pct > 0 ? 'Resume ' : ''}${title}${isEp ? `, ${sub}` : ''}${left ? `, ${left}` : ''}`}
+      aria-label={`${pct > 0 ? `${tr('common.resume')} ` : ''}${title}${isEp ? `, ${sub}` : ''}${left ? `, ${left}` : ''}`}
       {...peekHandlers(item)}
       data-play={pct > 0 ? '' : undefined}
       onClick={(e) => {
@@ -288,7 +289,7 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
       <div className="card-art">
         <Img src={landscapeFor(item)} width={480} alt="" fallback={<Fallback title={title} icon={fallbackIcon(item)} />} />
         <div className="card-hover">
-          <button className="card-play" data-play onClick={(e) => { e.preventDefault(); e.stopPropagation(); play(item); }} aria-label={`Play ${title}`} title={pct > 0 ? 'Resume' : 'Play'} tabIndex={-1}>
+          <button className="card-play" data-play onClick={(e) => { e.preventDefault(); e.stopPropagation(); play(item); }} aria-label={tr('item.playTitle', { title })} title={pct > 0 ? tr('common.resume') : tr('common.play')} tabIndex={-1}>
             <Icon name="play" size={22} />
           </button>
           <div className="cw-actions">
@@ -296,7 +297,7 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
             {canMarkWatched(item) && <WatchedButton item={item} played={played} onChange={setPlayed} />}
           </div>
         </div>
-        {played && <span className="card-badge card-watched" title="Watched"><Icon name="check" size={13} /></span>}
+        {played && <span className="card-badge card-watched" title={tr('item.watched')}><Icon name="check" size={13} /></span>}
         {pct > 0 && !played && <ProgressBar value={pct} className="card-progress" />}
       </div>
       <div className="card-meta">
@@ -316,7 +317,7 @@ export const RankedCard = memo(function RankedCard({ item, rank }: { item: Item;
     <div className="ranked-card" data-rank={rank}>
       <span className="rank-num" aria-hidden>{rank}</span>
       <PosterCard item={item} shape="poster" />
-      <span className="sr-only">Number {rank}</span>
+      <span className="sr-only">{tr('admin.channels.number')} {rank}</span>
     </div>
   );
 });
@@ -327,9 +328,9 @@ export function dayLabel(date: string, now = new Date()): string {
   const d = new Date(`${date}T12:00:00`);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
   const diff = Math.round((d.getTime() - today.getTime()) / 86_400_000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
+  if (diff === 0) return tr('web.calendar.today');
+  if (diff === 1) return tr('web.cards.tomorrow');
+  if (diff === -1) return tr('web.cards.yesterday');
   return dayFmt.format(d);
 }
 
@@ -345,12 +346,12 @@ export const UpcomingCard = memo(function UpcomingCard({ entry }: { entry: Calen
     <Link to={itemLink(entry.episode ?? entry.show)} className="card card-landscape card-upcoming" data-nav title={entry.show.title}>
       <div className="card-art">
         <Img src={(entry.episode?.thumbUrl ?? null) || landscapeFor(entry.show)} width={480} alt={entry.show.title} fallback={<Fallback title={entry.show.title} icon="shows" />} />
-        <span className={`date-chip ${entry.kind === 'added' ? 'new' : ''}`}>{entry.kind === 'added' ? 'New' : dayLabel(entry.date)}</span>
-        {entry.following && <span className="follow-dot" title="You watch this show" />}
+        <span className={`date-chip ${entry.kind === 'added' ? 'new' : ''}`}>{entry.kind === 'added' ? tr('web.cards.new') : dayLabel(entry.date)}</span>
+        {entry.following && <span className="follow-dot" title={tr('web.calendar.youWatchThisShow')} />}
       </div>
       <div className="card-meta">
         <div className="card-title">{entry.show.title}</div>
-        <div className="card-sub">{[epCode(entry.seasonNumber, entry.episodeNumber), entry.title ?? (it === entry.show ? null : it.title)].filter(Boolean).join(' — ') || 'New episode'}</div>
+        <div className="card-sub">{[epCode(entry.seasonNumber, entry.episodeNumber), entry.title ?? (it === entry.show ? null : it.title)].filter(Boolean).join(' — ') || tr('web.cards.newEpisode')}</div>
       </div>
     </Link>
   );
@@ -373,7 +374,7 @@ export const ChannelCard = memo(function ChannelCard({ channel }: { channel: Cha
           <Img src={channel.logoUrl} width={160} alt={channel.name} fallback={<span className="channel-logo-text">{channel.name}</span>} />
         </div>
         <span className="live-pill">
-          <span className="live-dot" /> LIVE
+          <span className="live-dot" /> {tr('web.livePlayer.live')}
         </span>
         {channel.number != null && <span className="channel-num">{channel.number}</span>}
         <div className="card-hover">
@@ -386,7 +387,7 @@ export const ChannelCard = memo(function ChannelCard({ channel }: { channel: Cha
       <div className="card-meta">
         <div className="card-title">{now?.title ?? channel.name}</div>
         <div className="card-sub">
-          {now ? `${channel.name} · ${formatTime(now.start)} – ${formatTime(now.end)}` : channel.categoryName ?? 'No guide data'}
+          {now ? `${channel.name} · ${formatTime(now.start)} – ${formatTime(now.end)}` : channel.categoryName ?? tr('web.guide.noGuideData')}
         </div>
       </div>
     </Link>

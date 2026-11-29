@@ -10,6 +10,7 @@ import { DATE_ADDED_OPTIONS, LibraryForm } from '../components/LibraryForm';
 import { isIptvLibrary, libraryIcon } from '../utils/items';
 import { relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 export function LibrariesAdmin() {
   const { refreshLibraries } = useApp();
@@ -38,8 +39,8 @@ export function LibrariesAdmin() {
   const doScan = async (l: Library, refreshMetadata = false) => {
     try {
       await api.libraries.scan(l.id, refreshMetadata);
-      setScan((s) => ({ ...s, [l.id]: { progress: 0, message: 'Starting…' } }));
-      toast.success(`${refreshMetadata ? 'Metadata refresh' : 'Scan'} started for ${l.name}`);
+      setScan((s) => ({ ...s, [l.id]: { progress: 0, get message() { return tr('admin.libraries.starting'); } } }));
+      toast.success(tr('admin.libraries.startedFor', { value: refreshMetadata ? tr('admin.libraries.metadataRefresh') : tr('admin.libraries.scan'), name: l.name }));
     } catch (e) {
       toast.error(e);
     }
@@ -47,7 +48,7 @@ export function LibrariesAdmin() {
   const scanAll = async () => {
     try {
       await api.libraries.scanAll();
-      toast.success('Scanning all libraries');
+      toast.success(tr('admin.libraries.scanningAllLibraries'));
     } catch (e) {
       toast.error(e);
     }
@@ -55,7 +56,7 @@ export function LibrariesAdmin() {
   const recalcDateAdded = async (l: Library) => {
     try {
       const r = await api.libraries.recalculateDateAdded(l.id);
-      toast.success(l.dateAdded === 'scan' ? `${l.name} uses the scan time — choose a file time under Edit first` : `Date added updated for ${r.changed.toLocaleString()} item${r.changed === 1 ? '' : 's'}`);
+      toast.success(l.dateAdded === 'scan' ? tr('admin.libraries.usesTheScanTime', { name: l.name }) : tr('admin.libraries.dateAddedUpdated', { count: r.changed }));
     } catch (e) {
       toast.error(e);
     }
@@ -63,13 +64,13 @@ export function LibrariesAdmin() {
   const saveDefaultDateAdded = async (v: DateAddedSource) => {
     try {
       settings.setData(await api.admin.saveSettingsPatch({ defaultDateAdded: v }));
-      toast.success('Default for new libraries saved');
+      toast.success(tr('admin.libraries.defaultForNewLibraries'));
     } catch (e) {
       toast.error(e);
     }
   };
   const remove = async (l: Library) => {
-    if (!(await confirm({ title: `Delete library "${l.name}"?`, message: 'Items are removed from Vibe. Your files are not touched.', confirmLabel: 'Delete library', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.libraries.deleteLibraryName', { name: l.name }), get message() { return tr('admin.libraries.itemsAreRemovedFrom'); }, get confirmLabel() { return tr('admin.libraries.deleteLibrary'); }, danger: true }))) return;
     try {
       await api.libraries.remove(l.id);
       libs.setData((d) => (d ?? []).filter((x) => x.id !== l.id));
@@ -98,19 +99,19 @@ export function LibrariesAdmin() {
   return (
     <div>
       <AdminHeader help="admin-libraries"
-        title="Libraries"
-        subtitle="Folders Vibe watches for media. Xtream VOD & series libraries are created automatically from Live TV sources."
+        title={tr('nav.libraries')}
+        subtitle={tr('admin.libraries.foldersVibeWatchesFor')}
         actions={
           <>
-            <button className="btn" onClick={scanAll}><Icon name="refresh" size={16} /> Scan all</button>
-            <button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> Add library</button>
+            <button className="btn" onClick={scanAll}><Icon name="refresh" size={16} /> {tr('admin.libraries.scanAll')}</button>
+            <button className="btn btn-primary" onClick={() => setEdit('new')}><Icon name="plus" size={16} /> {tr('home.addLibrary')}</button>
           </>
         }
       />
       {settings.data && (
         <div className="lib-default-date muted">
           <label>
-            Date added for new libraries{' '}
+            {tr('admin.libraries.dateAddedForNew')}{' '}
             <select className="select" value={defaultDateAdded} onChange={(e) => void saveDefaultDateAdded(e.target.value as DateAddedSource)}>
               {DATE_ADDED_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
@@ -118,7 +119,7 @@ export function LibrariesAdmin() {
         </div>
       )}
       {libs.loading && !libs.data ? <Skeleton h={200} /> : libs.error ? <ErrorState message={libs.error} onRetry={libs.reload} /> : !list.length ? (
-        <EmptyState icon="database" title="No libraries yet" message="Add a folder of movies, shows, music or photos." action={<button className="btn btn-primary" onClick={() => setEdit('new')}>Add library</button>} />
+        <EmptyState icon="database" title={tr('admin.libraries.noLibrariesYet')} message={tr('admin.libraries.addAFolderOf')} action={<button className="btn btn-primary" onClick={() => setEdit('new')}>{tr('home.addLibrary')}</button>} />
       ) : (
         <div className="lib-admin-list">
           {list.map((l, i) => {
@@ -128,36 +129,36 @@ export function LibrariesAdmin() {
             return (
               <div key={l.id} className="lib-admin-card">
                 <div className="lib-order">
-                  <button className="btn-icon" disabled={i === 0} onClick={() => move(l, -1)} aria-label="Move up"><Icon name="chevronUp" size={16} /></button>
-                  <button className="btn-icon" disabled={i === list.length - 1} onClick={() => move(l, 1)} aria-label="Move down"><Icon name="chevronDown" size={16} /></button>
+                  <button className="btn-icon" disabled={i === 0} onClick={() => move(l, -1)} aria-label={tr('admin.branding.moveUp')}><Icon name="chevronUp" size={16} /></button>
+                  <button className="btn-icon" disabled={i === list.length - 1} onClick={() => move(l, 1)} aria-label={tr('admin.branding.moveDown')}><Icon name="chevronDown" size={16} /></button>
                 </div>
                 <span className="lib-icon"><Icon name={libraryIcon(l.type)} size={26} /></span>
                 <div className="lib-info">
-                  <div className="lib-name">{l.name} {isIptvLibrary(l.type) && <Badge tone="accent">IPTV</Badge>} {!l.fetchMetadata && <Badge tone="muted">Local metadata</Badge>}</div>
+                  <div className="lib-name">{l.name} {isIptvLibrary(l.type) && <Badge tone="accent">IPTV</Badge>} {!l.fetchMetadata && <Badge tone="muted">{tr('admin.libraries.localMetadata')}</Badge>}</div>
                   <div className="muted lib-sub">
-                    {l.itemCount.toLocaleString()} item{l.itemCount === 1 ? '' : 's'} · {l.type} · last scan {relativeTime(l.lastScanAt)}
+                    {tr('admin.libraries.items', { count: l.itemCount, value: l.itemCount.toLocaleString() })} · {l.type} {tr('admin.libraries.lastScan')} {relativeTime(l.lastScanAt)}
                   </div>
                   {l.paths.length > 0 && <div className="lib-paths">{l.paths.map((p) => <code key={p}>{p}</code>)}</div>}
                   {l.skippedNames && l.skippedNames.count > 0 && <SkippedNamesNote skipped={l.skippedNames} />}
                   {scanning && (
                     <div className="lib-scan">
                       <ProgressBar value={pct ?? 0} className={pct == null ? 'indeterminate' : ''} />
-                      <small className="muted">{sc?.message ?? 'Scanning…'} {pct != null ? `${Math.round(pct)}%` : ''}</small>
+                      <small className="muted">{sc?.message ?? tr('admin.libraries.scanning')} {pct != null ? `${Math.round(pct)}%` : ''}</small>
                     </div>
                   )}
                 </div>
                 <div className="lib-actions">
                   <button className="btn btn-sm" onClick={() => doScan(l)} disabled={scanning}>
-                    <Icon name="refresh" size={14} className={scanning ? 'spin' : ''} /> Scan
+                    <Icon name="refresh" size={14} className={scanning ? 'spin' : ''} /> {tr('admin.libraries.scan')}
                   </button>
                   <Dropdown
-                    trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label="More"><Icon name="more" /></button>}
+                    trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" /></button>}
                     items={[
-                      { label: 'Edit', icon: 'edit', onClick: () => setEdit(l) },
-                      { label: 'Refresh all metadata', icon: 'sparkles', onClick: () => doScan(l, true) },
-                      ...(isIptvLibrary(l.type) || l.type === 'podcasts' ? [] : [{ label: 'Recalculate date added', icon: 'calendar' as const, onClick: () => void recalcDateAdded(l) }]),
+                      { get label() { return tr('common.edit'); }, icon: 'edit', onClick: () => setEdit(l) },
+                      { get label() { return tr('admin.metadataSettings.refreshAllMetadata'); }, icon: 'sparkles', onClick: () => doScan(l, true) },
+                      ...(isIptvLibrary(l.type) || l.type === 'podcasts' ? [] : [{ get label() { return tr('admin.libraries.recalculateDateAdded'); }, icon: 'calendar' as const, onClick: () => void recalcDateAdded(l) }]),
                       { divider: true, label: '' },
-                      { label: 'Delete', icon: 'trash', danger: true, onClick: () => remove(l) },
+                      { get label() { return tr('item.delete'); }, icon: 'trash', danger: true, onClick: () => remove(l) },
                     ]}
                   />
                 </div>
@@ -166,7 +167,7 @@ export function LibrariesAdmin() {
           })}
         </div>
       )}
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? 'Add library' : `Edit ${edit ? edit.name : ''}`} size="lg">
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? tr('home.addLibrary') : tr('admin.guideAdmin.edit', { value: edit ? edit.name : '' })} size="lg">
         {edit && (
           <LibraryForm
             initial={edit === 'new' ? undefined : edit}
@@ -194,20 +195,20 @@ function SkippedNamesNote({ skipped }: { skipped: SkippedNames }) {
   return (
     <details className="lib-skipped">
       <summary>
-        <Icon name="alert" size={14} /> {n} file{n === 1 ? '' : 's'} skipped: {n === 1 ? 'its name uses' : 'their names use'} an unsupported character set — rename {n === 1 ? 'it' : 'them'} to fix
+        <Icon name="alert" size={14} /> {tr('admin.libraries.skippedSummary', { count: n })}
       </summary>
       <p className="muted">
-        Usually copied from an old Windows or Samba share. Renaming (for example with <code>convmv</code>) and scanning again imports them. Unreadable characters are shown as <code>\xNN</code>.
+        {tr('admin.libraries.usuallyCopiedFromAn')} <code>convmv</code>{tr('admin.libraries.andScanningAgainImports')} <code>{tr('admin.libraries.xnn')}</code>.
       </p>
       <ul>
         {skipped.paths.slice(0, SHOW).map((p) => (
           <li key={p.path}>
             <code>{p.path}</code>
-            {p.files ? <span className="muted"> (folder, {p.files} file{p.files === 1 ? '' : 's'})</span> : null}
+            {p.files ? <span className="muted"> ({tr('admin.libraries.folderFiles', { count: p.files })})</span> : null}
           </li>
         ))}
       </ul>
-      {n > Math.min(SHOW, skipped.paths.length) && <p className="muted">…and {n - Math.min(SHOW, skipped.paths.length)} more (see the server log).</p>}
+      {n > Math.min(SHOW, skipped.paths.length) && <p className="muted">{tr('admin.libraries.and')} {n - Math.min(SHOW, skipped.paths.length)} {tr('admin.libraries.moreSeeTheServer')}</p>}
     </details>
   );
 }

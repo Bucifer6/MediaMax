@@ -1,5 +1,6 @@
 import type { ItemType, Library, LibraryType } from '@/api/types';
 import type { IconName } from '@/components/Icon';
+import { t as tr } from '@/i18n';
 
 export const LIBRARY_ICON: Record<LibraryType, IconName> = {
   movies: 'film',
@@ -23,24 +24,24 @@ export function browseTypes(lib: Library): { key: string; label: string; type: I
   switch (lib.type) {
     case 'movies':
     case 'iptv-movies':
-      return [{ key: 'movie', label: 'Movies', type: 'movie' }];
+      return [{ key: 'movie', label: tr('admin.branding.movies'), type: 'movie' }];
     case 'shows':
     case 'iptv-shows':
-      return [{ key: 'show', label: 'Shows', type: 'show' }];
+      return [{ key: 'show', label: tr('web.requests.shows'), type: 'show' }];
     case 'music':
       return [
-        { key: 'album', label: 'Albums', type: 'album' },
-        { key: 'artist', label: 'Artists', type: 'artist' },
-        { key: 'track', label: 'Songs', type: 'track' },
+        { key: 'album', label: tr('web.library.albums'), type: 'album' },
+        { key: 'artist', label: tr('web.playRules.artists'), type: 'artist' },
+        { key: 'track', label: tr('web.search.songs'), type: 'track' },
       ];
     case 'photos':
-      return [{ key: 'photo', label: 'Photos', type: 'photo' }];
+      return [{ key: 'photo', label: tr('admin.branding.photos'), type: 'photo' }];
     case 'audiobooks':
-      return [{ key: 'audiobook', label: 'Audiobooks', type: 'audiobook' }];
+      return [{ key: 'audiobook', label: tr('web.search.audiobooks'), type: 'audiobook' }];
     case 'podcasts':
-      return [{ key: 'podcast', label: 'Podcasts', type: 'podcast' }];
+      return [{ key: 'podcast', label: tr('nav.podcasts'), type: 'podcast' }];
     case 'videos':
     default:
-      return [{ key: 'video', label: 'Videos', type: 'video' }];
+      return [{ key: 'video', label: tr('app.search.videos'), type: 'video' }];
   }
 }

@@ -10,19 +10,20 @@ import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 export function RoomCode({ code }: { code: string }) {
   const t = useTheme();
   return (
     <View style={{ alignItems: 'center', gap: t.space.xs, paddingVertical: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.primary, 0.12) }}>
       <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-        Room code
+        {tr('player.roomCode')}
       </T>
       <T weight="900" tone="primary" selectable style={{ fontSize: t.isTV ? t.s(64) : 48, lineHeight: t.isTV ? t.s(76) : 58, letterSpacing: t.isTV ? t.s(14) : 10 }}>
         {code}
       </T>
       <T variant="small" tone="muted" center>
-        Friends enter this code under “Watch together” or “Join watch party”.
+        {tr('app.watchTogether.friendsEnterThisCode')}
       </T>
     </View>
   );
@@ -34,7 +35,7 @@ export function MemberList({ room }: { room: SyncPlayRoom }) {
   return (
     <View style={{ gap: t.space.xs }}>
       <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-        {room.members.length} watching
+        {tr('app.watchTogether.watching', { count: room.members.length })}
       </T>
       {room.members.map((m) => (
         <View key={m.userId} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: 4 }}>
@@ -45,12 +46,12 @@ export function MemberList({ room }: { room: SyncPlayRoom }) {
           </View>
           <T weight="600" style={{ flex: 1 }} numberOfLines={1}>
             {m.displayName}
-            {m.userId === user?.id ? ' (you)' : ''}
+            {m.userId === user?.id ? ` ${tr('app.watchTogether.you')}` : ''}
           </T>
           {m.userId === room.ownerId ? (
             <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: t.alpha(t.colors.accent, 0.2) }}>
               <T variant="caption" tone="accent">
-                Host
+                {tr('player.host')}
               </T>
             </View>
           ) : null}
@@ -69,7 +70,7 @@ export function JoinForm({ autoFocus, preferredFocus }: { autoFocus?: boolean; p
   return (
     <View style={{ gap: t.space.sm }}>
       <Input
-        label="Join with a code"
+        label={tr('app.watchTogether.joinWithACode')}
         value={code}
         onChangeText={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 36))}
         placeholder="ABCDE"
@@ -80,7 +81,7 @@ export function JoinForm({ autoFocus, preferredFocus }: { autoFocus?: boolean; p
         onSubmitEditing={submit}
         style={{ fontSize: t.isTV ? t.s(30) : 26, letterSpacing: 6, textAlign: 'center', fontWeight: '800' }}
       />
-      <Button label="Join" icon="enter-outline" onPress={submit} loading={sync.pending === 'join'} disabled={code.trim().length < 4 || !!sync.pending} block hasTVPreferredFocus={preferredFocus} />
+      <Button label={tr('player.join')} icon="enter-outline" onPress={submit} loading={sync.pending === 'join'} disabled={code.trim().length < 4 || !!sync.pending} block hasTVPreferredFocus={preferredFocus} />
     </View>
   );
 }
@@ -104,15 +105,15 @@ export function WatchTogetherSheet({ visible, itemId, onClose }: { visible: bool
   const sync = useSyncPlay();
   const room = sync.room;
   return (
-    <Sheet visible={visible} title="Watch together" subtitle={room ? 'Play, pause and seek stay in sync for everyone' : 'Watch in sync with friends on other devices'} onClose={onClose}>
+    <Sheet visible={visible} title={tr('player.together')} subtitle={room ? tr('app.watchTogether.playPauseAndSeek') : tr('app.watchTogether.watchInSyncWith')} onClose={onClose}>
       {room ? (
         <>
           <RoomCode code={room.code} />
           <MemberList room={room} />
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button label="Done" onPress={onClose} hasTVPreferredFocus />
+            <Button label={tr('common.done')} onPress={onClose} hasTVPreferredFocus />
             <Button
-              label="Leave room"
+              label={tr('player.leaveRoom')}
               icon="exit-outline"
               variant="secondary"
               onPress={() => {
@@ -124,11 +125,11 @@ export function WatchTogetherSheet({ visible, itemId, onClose }: { visible: bool
         </>
       ) : (
         <>
-          <Button label="Start a room" icon="people" size="lg" block loading={sync.pending === 'create'} disabled={!!sync.pending} onPress={() => sync.create(itemId)} hasTVPreferredFocus />
+          <Button label={tr('player.startRoom')} icon="people" size="lg" block loading={sync.pending === 'create'} disabled={!!sync.pending} onPress={() => sync.create(itemId)} hasTVPreferredFocus />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
             <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
             <T variant="small" tone="muted">
-              or
+              {tr('app.common.or')}
             </T>
             <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
           </View>

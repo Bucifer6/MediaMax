@@ -2,7 +2,7 @@
  * In-app notifications. New episodes of a show a viewer watches (or has on My List) create one notification per
  * show per scan, pushed live over the WebSocket as a `notification` event.
  */
-import type { AppNotification, NotificationKind, NotificationsResponse, User } from '@mediamax/shared';
+import type { AppNotification, I18nText, NotificationKind, NotificationsResponse, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { events, bus } from './events.js';
 import { accessClause } from './items.js';
@@ -11,14 +11,24 @@ import { imageUrl } from './images.js';
 import { newId } from '../util/ids.js';
 import { nowIso, toInt } from '../util/misc.js';
 import { logger } from '../util/log.js';
+import { render, translator, tx, userT } from './translate.js';
+import type { Translate } from './i18n/core.js';
 
 const log = logger('notifications');
 /** Keep at most this many notifications per user. */
 const KEEP = 200;
 
-function toNotification(r: Row): AppNotification {
+/** Title and body in the reader's language (a stored key), else as stored (older rows, and people's own words). */
+function toNotification(r: Row, t: Translate): AppNotification {
+  let i18n: { title?: I18nText; body?: I18nText } = {};
+  try {
+    if (r.i18n) i18n = JSON.parse(r.i18n);
+  } catch {
+    /* stored text only */
+  }
   return {
-    id: r.id, kind: r.kind, itemId: r.item_id ?? null, title: r.title, body: r.body ?? null,
+    id: r.id, kind: r.kind, itemId: r.item_id ?? null,
+    title: i18n.title ? render(t, i18n.title) : r.title, body: i18n.body ? render(t, i18n.body) : r.body ?? null,
     imageUrl: imageUrl(r.img ?? null), createdAt: r.created_at, readAt: r.read_at ?? null, link: r.link ?? null,
   };
 }
@@ -28,9 +38,9 @@ const SELECT = `SELECT n.*, COALESCE(i.thumb, i.poster, g.poster, p.poster) img 
 
 export const unreadCount = (userId: string) => db.get<{ n: number }>('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read_at IS NULL', userId)!.n;
 
-export function listNotifications(user: User, limit = 50, unreadOnly = false): NotificationsResponse {
+export function listNotifications(user: User, limit = 50, unreadOnly = false, t: Translate = userT(user)): NotificationsResponse {
   const rows = db.all(`${SELECT} WHERE n.user_id = ? ${unreadOnly ? 'AND n.read_at IS NULL' : ''} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?`, user.id, toInt(limit, 50, 1, 200));
-  return { items: rows.map(toNotification), unread: unreadCount(user.id) };
+  return { items: rows.map((r) => toNotification(r, t)), unread: unreadCount(user.id) };
 }
 
 /** Mark some (or, with no ids, all) of the viewer's notifications read. */
@@ -45,16 +55,33 @@ export function markRead(user: User, ids?: string[] | null): { unread: number } 
   return { unread: unreadCount(user.id) };
 }
 
-export function notify(userId: string, n: { kind: NotificationKind; itemId: string | null; title: string; body?: string | null; link?: string | null }): AppNotification {
+/** Title and body: a translation key (rendered in each reader's language) or plain text (someone's own words). */
+export type NotifyText = I18nText | string;
+export interface NewNotification { kind: NotificationKind; itemId: string | null; title: NotifyText; body?: NotifyText | null; link?: string | null }
+
+export function notify(userId: string, n: NewNotification): AppNotification {
   const id = newId();
-  db.insert('notifications', { id, user_id: userId, kind: n.kind, item_id: n.itemId, title: n.title, body: n.body ?? null, created_at: nowIso(), read_at: null, ...(n.link ? { link: n.link } : {}) });
+  const en = translator('en');
+  const plain = (v: NotifyText | null | undefined) => (v == null ? null : typeof v === 'string' ? v : render(en, v));
+  const keys = { ...(typeof n.title === 'object' ? { title: n.title } : {}), ...(n.body && typeof n.body === 'object' ? { body: n.body } : {}) };
+  db.insert('notifications', {
+    id, user_id: userId, kind: n.kind, item_id: n.itemId, title: plain(n.title)!, body: plain(n.body), created_at: nowIso(), read_at: null,
+    ...(n.link ? { link: n.link } : {}), ...(Object.keys(keys).length ? { i18n: JSON.stringify(keys) } : {}),
+  });
   db.run(`DELETE FROM notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM notifications WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${KEEP})`, userId, userId);
-  const notification = toNotification(db.get(`${SELECT} WHERE n.id = ?`, id)!);
+  let user: User | null = null;
+  try {
+    user = getUser(userId);
+  } catch {
+    /* deleted meanwhile */
+  }
+  const notification = toNotification(db.get(`${SELECT} WHERE n.id = ?`, id)!, userT(user));
   events.toUser(userId, { type: 'notification', notification, unread: unreadCount(userId) });
   return notification;
 }
 
-const code = (s: number | null, e: number | null) => (s != null && e != null ? `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}` : e != null ? `Episode ${e}` : '');
+/** S01E02, or "Episode 2" without a season, or nothing. */
+const code = (s: number | null, e: number | null): NotifyText | null => (s != null && e != null ? `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}` : e != null ? tx('server.notif.episodeNumber', { number: e }) : null);
 
 /** Who should hear about new episodes of `showId`: viewers who watched/started it or put it on My List. */
 export function showFollowers(showId: string): string[] {
@@ -96,9 +123,10 @@ export function notifyNewEpisodes(itemIds: string[]): number {
       const visible = list.filter((e) => db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${a.sql}`, e.id, ...a.params));
       if (!visible.length) continue;
       const v0 = visible[0];
+      const c = code(v0.parent_idx, v0.idx);
       notify(uid, visible.length === 1
-        ? { kind: 'new-episode', itemId: v0.id, title: `New episode of ${show.title}`, body: [code(v0.parent_idx, v0.idx), v0.title].filter(Boolean).join(' · ') }
-        : { kind: 'new-episode', itemId: v0.id, title: `${visible.length} new episodes of ${show.title}`, body: `From ${code(v0.parent_idx, v0.idx) || first.title}` });
+        ? { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisode', { show: show.title }), body: c && v0.title ? tx('server.notif.codeAndTitle', { code: c, title: v0.title }) : c ?? v0.title ?? null }
+        : { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisodes', { count: visible.length, show: show.title }), body: tx('server.notif.fromEpisode', { episode: c ?? first.title }) });
       sent++;
     }
   }

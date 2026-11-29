@@ -5,6 +5,7 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { Button } from '@/components/Button';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
+import { t as tr } from '@/i18n';
 
 export default function SourcePlayer() {
   const api = useApi();
@@ -18,8 +19,8 @@ export default function SourcePlayer() {
       <StatusBar hidden />
       {ok ? <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain" /> : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
-          <T color="#fff">That stream link is not valid.</T>
-          <Button label="Back" onPress={() => router.back()} />
+          <T color="#fff">{tr('web.sources.thatStreamLinkIs')}</T>
+          <Button label={tr('player.back')} onPress={() => router.back()} />
         </View>
       )}
     </View>

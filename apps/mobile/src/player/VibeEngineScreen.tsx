@@ -22,6 +22,7 @@ import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../m
 import { usePlayerEngine } from './deviceSettings';
 import { pickSubtitle } from './playerPrefs';
 import { matchDisplayFor } from './remoteKeys';
+import { t as tr } from '@/i18n';
 
 const REPORT_MS = 10_000;
 
@@ -80,7 +81,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         infoRef.current = pi;
         setInfo(pi);
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'Playback failed');
+        if (alive) setError(e instanceof Error ? e.message : tr('app.externalPlayerScreen.playbackFailed'));
       }
     })();
     return () => {
@@ -187,12 +188,12 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     return (
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
         <T color="#fff" center>{error}</T>
-        <Button label="Play with the standard player" onPress={standard} hasTVPreferredFocus />
-        <Button label="Back" onPress={() => router.back()} />
+        <Button label={tr('app.vibeEngineScreen.playWithTheStandard')} onPress={standard} hasTVPreferredFocus />
+        <Button label={tr('player.back')} onPress={() => router.back()} />
       </View>
     );
   }
-  if (!info || !source || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} label="Starting the player…" />;
+  if (!info || !source || !NativePlayerView) return <Loading style={{ flex: 1, backgroundColor: '#000' }} label={tr('app.vibeEngineScreen.startingThePlayer')} />;
 
   const offset = info.streamStartMs ?? 0;
 
@@ -221,19 +222,19 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         onEnd={onEnd}
       />
       {/* On TV this layer only holds focus: OK is handled by the remote handler above (play / pause). */}
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel="Show controls" />
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} />
       {controls ? (
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 12, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' }}>
             <View style={{ width: `${dur ? Math.min(100, (pos / dur) * 100) : 0}%`, height: 4, borderRadius: 2, backgroundColor: '#fff' }} />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
-            <Pressable onPress={() => void ref.current?.seekTo(Math.max(0, pos - offset - 10000))} accessibilityLabel="Back 10 seconds"><Icon name="play-back" size={28} color="#fff" /></Pressable>
-            <Pressable onPress={() => setPaused((p) => !p)} accessibilityLabel={paused ? 'Play' : 'Pause'} hasTVPreferredFocus><Icon name={paused ? 'play' : 'pause'} size={34} color="#fff" /></Pressable>
-            <Pressable onPress={() => void ref.current?.seekTo(pos - offset + 10000)} accessibilityLabel="Forward 10 seconds"><Icon name="play-forward" size={28} color="#fff" /></Pressable>
+            <Pressable onPress={() => void ref.current?.seekTo(Math.max(0, pos - offset - 10000))} accessibilityLabel={tr('player.back10')}><Icon name="play-back" size={28} color="#fff" /></Pressable>
+            <Pressable onPress={() => setPaused((p) => !p)} accessibilityLabel={paused ? tr('common.play') : tr('player.pause')} hasTVPreferredFocus><Icon name={paused ? 'play' : 'pause'} size={34} color="#fff" /></Pressable>
+            <Pressable onPress={() => void ref.current?.seekTo(pos - offset + 10000)} accessibilityLabel={tr('player.forward10')}><Icon name="play-forward" size={28} color="#fff" /></Pressable>
             <T color="#fff" variant="small">{formatClock(pos)} / {formatClock(dur)}</T>
             <View style={{ flex: 1 }} />
-            {pick ? <Pressable onPress={() => setSubsOn((s) => !s)} accessibilityLabel={subsOn ? 'Subtitles off' : 'Subtitles on'}><Icon name={subsOn ? 'chatbox' : 'chatbox-outline'} size={24} color="#fff" /></Pressable> : null}
+            {pick ? <Pressable onPress={() => setSubsOn((s) => !s)} accessibilityLabel={subsOn ? tr('web.videoPlayer.subtitlesOff') : tr('app.vibeEngineScreen.subtitlesOn')}><Icon name={subsOn ? 'chatbox' : 'chatbox-outline'} size={24} color="#fff" /></Pressable> : null}
             {engine ? <T variant="caption" color="rgba(255,255,255,0.7)">{engine === 'mpv' ? 'mpv' : 'ExoPlayer'}</T> : null}
           </View>
         </View>

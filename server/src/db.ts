@@ -677,6 +677,9 @@ const MIGRATIONS: string[] = [
   /* Bring your own sources: users the admin allows to use source plugins (off by default). */ `
   ALTER TABLE users ADD COLUMN allow_external_sources INTEGER NOT NULL DEFAULT 0;
   `,
+  /* Notifications: the title and body as translation keys, rendered in the reader's language when read. */ `
+  ALTER TABLE notifications ADD COLUMN i18n TEXT;
+  `,
 ];
 
 function migrate(db: Database) {

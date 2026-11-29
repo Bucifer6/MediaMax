@@ -17,12 +17,13 @@ import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 type Kind = RequestMediaType | 'all';
 const KINDS: { key: Kind; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'movie', label: 'Movies' },
-  { key: 'show', label: 'Shows' },
+  { key: 'all', get label() { return tr('web.requests.all'); } },
+  { key: 'movie', get label() { return tr('admin.branding.movies'); } },
+  { key: 'show', get label() { return tr('web.requests.shows'); } },
 ];
 const keyOf = (r: DiscoverResult) => `${r.mediaType}:${r.tmdbId}`;
 
@@ -118,7 +119,7 @@ export default function DiscoverScreen() {
   if (!caps.requests) {
     return (
       <Screen padTop={!t.isTV}>
-        <EmptyState icon="compass-outline" title="Discover is off" message="Your server doesn't take media requests." />
+        <EmptyState icon="compass-outline" title={tr('app.discover.discoverIsOff')} message={tr('app.discover.yourServerDoesntTake')} />
       </Screen>
     );
   }
@@ -134,18 +135,18 @@ export default function DiscoverScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           {!t.isTV ? (
             <T variant="title" style={{ flex: 1 }}>
-              Discover
+              {tr('nav.discover')}
             </T>
           ) : null}
           {t.isTV ? (
             <View style={{ flex: 1 }}>
-              <Input value={q} onChangeText={setQ} placeholder="Search movies and shows to request…" icon="search" autoCorrect={false} returnKeyType="search" />
+              <Input value={q} onChangeText={setQ} placeholder={tr('app.discover.searchMoviesAndShows')} icon="search" autoCorrect={false} returnKeyType="search" />
             </View>
           ) : null}
-          <Button label="My requests" icon="list-outline" size="sm" variant="secondary" onPress={openRequests} />
+          <Button label={tr('web.requests.myRequests')} icon="list-outline" size="sm" variant="secondary" onPress={openRequests} />
         </View>
         {!t.isTV ? (
-          <Input value={q} onChangeText={setQ} placeholder="Search movies and shows to request…" icon="search" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()} clearButtonMode="while-editing" />
+          <Input value={q} onChangeText={setQ} placeholder={tr('app.discover.searchMoviesAndShows')} icon="search" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()} clearButtonMode="while-editing" />
         ) : null}
         <View style={{ flexDirection: 'row', gap: t.space.sm }}>
           {KINDS.map((k) => (
@@ -155,7 +156,7 @@ export default function DiscoverScreen() {
       </View>
 
       {errInfo ? (
-        <EmptyState icon={errInfo.icon} title={errInfo.title} message={errInfo.message} action="Try again" onAction={() => setRetry((n) => n + 1)} />
+        <EmptyState icon={errInfo.icon} title={errInfo.title} message={errInfo.message} action={tr('web.discover.tryAgain')} onAction={() => setRetry((n) => n + 1)} />
       ) : (
         <FlatList
           key={cols}
@@ -173,7 +174,7 @@ export default function DiscoverScreen() {
           ListHeaderComponent={
             !loading && results.length ? (
               <T variant="heading" style={{ marginBottom: t.space.xs }}>
-                {term ? `Results for “${term}”` : 'Trending'}
+                {term ? tr('app.discover.resultsFor', { term }) : tr('app.discover.trending')}
               </T>
             ) : undefined
           }
@@ -181,7 +182,7 @@ export default function DiscoverScreen() {
             loading ? (
               <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.xl }} />
             ) : (
-              <EmptyState icon="sad-outline" title="Nothing found" message={term ? `No movies or shows matched “${term}”.` : 'Nothing is trending right now.'} />
+              <EmptyState icon="sad-outline" title={tr('app.discover.nothingFound')} message={term ? tr('app.discover.noMoviesOrShows', { term }) : tr('app.discover.nothingIsTrendingRight')} />
             )
           }
           ListFooterComponent={
@@ -190,7 +191,7 @@ export default function DiscoverScreen() {
             ) : moreError ? (
               <View style={{ gap: t.space.sm, marginTop: t.space.md }}>
                 <ErrorBanner error={moreError} />
-                <Button label="Load more" icon="refresh" variant="secondary" onPress={() => loadMore(true)} />
+                <Button label={tr('admin.activity.loadMore')} icon="refresh" variant="secondary" onPress={() => loadMore(true)} />
               </View>
             ) : undefined
           }

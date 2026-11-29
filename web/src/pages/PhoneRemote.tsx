@@ -10,6 +10,7 @@ import { formatClock } from '../utils/format';
 import { pairApi, remoteSend } from '../remote/api';
 import { classifyGesture, estimatePosition, swipeSteps, textDiff, trickplayTile } from '../remote/gesture';
 import { SongId } from '../remote/SongId';
+import { t as tr } from '../i18n';
 import '../remote/remote.css';
 
 interface Target {
@@ -81,16 +82,16 @@ export default function PhoneRemotePage() {
     return (
       <div className="phone-shell">
         <header className="phone-top">
-          <Link to="/" className="btn-icon" aria-label="Home"><Icon name="arrowLeft" /></Link>
-          <strong>Remote</strong>
+          <Link to="/" className="btn-icon" aria-label={tr('nav.home')}><Icon name="arrowLeft" /></Link>
+          <strong>{tr('web.phoneRemote.remote')}</strong>
           <span />
         </header>
         <main className="remote-pick">
           {!loaded ? <Spinner /> : (
             <>
-              {deviceId && <p className="pair-error">That TV isn’t available any more.</p>}
-              <h2>Choose a TV</h2>
-              {targets.length === 0 && <p className="muted">No TVs yet. On the TV choose “Use your phone as remote” and scan the code.</p>}
+              {deviceId && <p className="pair-error">{tr('web.phoneRemote.thatTvIsntAvailable')}</p>}
+              <h2>{tr('web.phoneRemote.chooseATv')}</h2>
+              {targets.length === 0 && <p className="muted">{tr('web.phoneRemote.noTvsYetOn')}</p>}
               <ul className="remote-targets">
                 {targets.map((t) => (
                   <li key={t.id}>
@@ -98,14 +99,14 @@ export default function PhoneRemotePage() {
                       <Icon name="tv" size={22} />
                       <span>
                         <strong>{t.name}</strong>
-                        <small className="muted">{[t.ownerName && `${t.ownerName}’s TV`, t.paired ? 'Paired' : 'Your device', t.online ? (t.state?.title ? `Playing ${t.state.title}` : 'Online') : 'Offline'].filter(Boolean).join(' · ')}</small>
+                        <small className="muted">{[t.ownerName && `${t.ownerName}’s TV`, t.paired ? tr('web.phoneRemote.paired') : tr('settings.linkDevice.yourDevice'), t.online ? (t.state?.title ? `Playing ${t.state.title}` : 'Online') : 'Offline'].filter(Boolean).join(' · ')}</small>
                       </span>
                       <Icon name="chevronRight" size={18} />
                     </Link>
                   </li>
                 ))}
               </ul>
-              <Link to="/pair" className="btn btn-primary btn-lg pair-cta"><Icon name="link" size={18} /> Pair a TV</Link>
+              <Link to="/pair" className="btn btn-primary btn-lg pair-cta"><Icon name="link" size={18} /> {tr('web.phoneRemote.pairATv')}</Link>
             </>
           )}
         </main>
@@ -131,7 +132,7 @@ function RemoteFor({ target, receivedAt, onRevoked }: { target: Target; received
 
   const cmd = (action: Parameters<typeof remoteSend.command>[1], opts?: Parameters<typeof remoteSend.command>[2]) => {
     if (!target.online) {
-      toast.show('The TV is offline');
+      toast.show(tr('web.phoneRemote.theTvIsOffline'));
       return;
     }
     remoteSend.command(target.id, action, opts);
@@ -139,7 +140,7 @@ function RemoteFor({ target, receivedAt, onRevoked }: { target: Target; received
   };
   const key = (k: RemoteKey, text?: string) => {
     if (!target.paired) {
-      toast.show('Pair this TV by QR code to use the touch-pad and keyboard');
+      toast.show(tr('web.phoneRemote.pairThisTvBy2'));
       return;
     }
     remoteSend.key(target.id, k, text);
@@ -158,18 +159,18 @@ function RemoteFor({ target, receivedAt, onRevoked }: { target: Target; received
   return (
     <div className="phone-shell">
       <header className="phone-top">
-        <Link to="/remote" className="btn-icon" aria-label="All TVs"><Icon name="arrowLeft" /></Link>
+        <Link to="/remote" className="btn-icon" aria-label={tr('web.phoneRemote.allTvs')}><Icon name="arrowLeft" /></Link>
         <span className="phone-top-title">
           <strong>{target.name}</strong>
-          <small className={target.online ? 'ok' : 'muted'}>{target.online ? (target.crossUser ? `${target.ownerName}’s TV · guest` : 'Connected') : 'Offline'}</small>
+          <small className={target.online ? 'ok' : 'muted'}>{target.online ? (target.crossUser ? tr('web.phoneRemote.sTvGuest', { ownerName: target.ownerName }) : tr('nav.connected')) : tr('nav.offline')}</small>
         </span>
-        {target.pairingId ? <button className="btn-icon" onClick={() => void unpair()} aria-label="Unpair"><Icon name="x" /></button> : <span />}
+        {target.pairingId ? <button className="btn-icon" onClick={() => void unpair()} aria-label={tr('web.phoneRemote.unpair')}><Icon name="x" /></button> : <span />}
       </header>
       <Tabs<Tab>
         className="phone-tabs"
         value={tab}
         onChange={setTab}
-        tabs={[{ value: 'remote', label: 'Remote' }, { value: 'now', label: 'Now playing' }, { value: 'browse', label: 'Browse' }]}
+        tabs={[{ value: 'remote', get label() { return tr('web.phoneRemote.remote'); } }, { value: 'now', get label() { return tr('web.phoneRemote.nowPlaying'); } }, { value: 'browse', get label() { return tr('web.phoneRemote.browse'); } }]}
       />
       {st?.itemId && tab !== 'now' && (
         <button className="mini-now" onClick={() => setTab('now')}>
@@ -191,7 +192,7 @@ function RemoteFor({ target, receivedAt, onRevoked }: { target: Target; received
           />
         )}
         {tab === 'now' && <SecondScreen target={target} pos={pos} cmd={cmd} />}
-        {tab === 'browse' && <Browse target={target} onPlay={(it) => { cmd('playItem', { itemId: it.id }); toast.success(`Playing ${it.title} on ${target.name}`); setTab('now'); }} />}
+        {tab === 'browse' && <Browse target={target} onPlay={(it) => { cmd('playItem', { itemId: it.id }); toast.success(tr('web.phoneRemote.playingTitleOnName', { title: it.title, name: target.name })); setTab('now'); }} />}
       </main>
     </div>
   );
@@ -234,7 +235,7 @@ function RemotePad({ paired, playing, onKey, onTogglePlay, onSeek, onVolume, vol
       <div
         className={`touchpad ${paired ? '' : 'is-disabled'} ${flash ? `flash-${flash}` : ''}`}
         role="application"
-        aria-label="Touch-pad: swipe to move, tap to select"
+        aria-label={tr('web.phoneRemote.touchPadSwipeTo')}
         tabIndex={0}
         onPointerDown={(e) => {
           (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -273,23 +274,23 @@ function RemotePad({ paired, playing, onKey, onTogglePlay, onSeek, onVolume, vol
           }
         }}
       >
-        <span className="touchpad-hint">{paired ? 'Swipe to move · tap to select' : 'Pair this TV by QR code to use the touch-pad'}</span>
+        <span className="touchpad-hint">{paired ? tr('web.phoneRemote.swipeToMoveTap') : tr('web.phoneRemote.pairThisTvBy')}</span>
         <span className="touchpad-dot" aria-hidden="true" />
       </div>
       <div className="pad-row">
-        <PadButton icon="arrowLeft" label="Back" onClick={() => onKey('back')} />
-        <PadButton icon="home" label="Home" onClick={() => onKey('home')} />
-        <PadButton icon="info" label="Info" onClick={() => onKey('info')} />
+        <PadButton icon="arrowLeft" label={tr('player.back')} onClick={() => onKey('back')} />
+        <PadButton icon="home" label={tr('nav.home')} onClick={() => onKey('home')} />
+        <PadButton icon="info" label={tr('web.phoneRemote.info')} onClick={() => onKey('info')} />
       </div>
       <div className="pad-row pad-transport">
         <PadButton icon="rewind10" label="−10 s" onClick={() => (playing ? onSeek(-10_000) : onKey('rewind'))} />
-        <PadButton icon={playing ? 'pause' : 'play'} label="Play / pause" big onClick={onTogglePlay} />
+        <PadButton icon={playing ? 'pause' : 'play'} label={tr('web.phoneRemote.playPause')} big onClick={onTogglePlay} />
         <PadButton icon="forward10" label="+10 s" onClick={() => (playing ? onSeek(10_000) : onKey('forward'))} />
       </div>
       <div className="pad-row pad-volume">
-        <PadButton icon="volumeLow" label="Volume −" onClick={() => onVolume(-10)} />
+        <PadButton icon="volumeLow" label={tr('web.phoneRemote.volume')} onClick={() => onVolume(-10)} />
         <span className="pad-volume-value" aria-live="polite">{volume == null ? '—' : `${volume}%`}</span>
-        <PadButton icon="volume" label="Volume +" onClick={() => onVolume(10)} />
+        <PadButton icon="volume" label={tr('web.phoneRemote.volume2')} onClick={() => onVolume(10)} />
       </div>
       <form className="pad-keyboard" onSubmit={(e) => { e.preventDefault(); onKey('submit'); setText(''); sent.current = ''; }}>
         <Icon name="keyboard" size={18} />
@@ -298,11 +299,11 @@ function RemotePad({ paired, playing, onKey, onTogglePlay, onSeek, onVolume, vol
           value={text}
           disabled={!paired}
           onChange={(e) => onText(e.target.value)}
-          placeholder="Type on the TV (search, sign-in…)"
+          placeholder={tr('web.phoneRemote.typeOnTheTv')}
           autoCapitalize="none"
           autoCorrect="off"
           enterKeyHint="search"
-          aria-label="Type on the TV"
+          aria-label={tr('web.phoneRemote.typeOnTheTv2')}
         />
       </form>
     </div>
@@ -324,7 +325,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
   }, [target.id, st?.itemId]);
 
   if (!st?.itemId) {
-    return <div className="ss-empty"><Icon name="tv" size={40} /><h3>Nothing playing</h3><p className="muted">Start something from Browse, or with the touch-pad.</p></div>;
+    return <div className="ss-empty"><Icon name="tv" size={40} /><h3>{tr('web.phoneRemote.nothingPlaying')}</h3><p className="muted">{tr('web.phoneRemote.startSomethingFromBrowse')}</p></div>;
   }
   const dur = st.durationMs ?? info?.item.durationMs ?? 0;
   const shown = drag ?? pos;
@@ -354,17 +355,17 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
           max={Math.max(1, dur)}
           step={1000}
           value={Math.min(shown, dur || shown)}
-          aria-label="Position"
+          aria-label={tr('substyle.field.position')}
           onChange={(e) => setDrag(Number(e.target.value))}
           onPointerUp={() => { if (drag != null) cmd('seek', { positionMs: drag }); setDrag(null); }}
           onKeyUp={() => { if (drag != null) cmd('seek', { positionMs: drag }); setDrag(null); }}
         />
         <div className="ss-times"><span>{formatClock(shown)}</span><span>{dur ? `−${formatClock(Math.max(0, dur - shown))}` : ''}</span></div>
         <div className="ss-transport">
-          <button className="btn-icon" onClick={() => cmd('seek', { positionMs: Math.max(0, pos - 10_000) })} aria-label="Back 10 seconds"><Icon name="rewind10" size={26} /></button>
-          <button className="btn btn-primary ss-play" onClick={() => cmd('togglePause')} aria-label={st.paused ? 'Play' : 'Pause'}><Icon name={st.paused ? 'play' : 'pause'} size={28} /></button>
-          <button className="btn-icon" onClick={() => cmd('seek', { positionMs: pos + 10_000 })} aria-label="Forward 10 seconds"><Icon name="forward10" size={26} /></button>
-          {st.nextItemId && <button className="btn-icon" onClick={() => cmd('next')} aria-label="Next episode"><Icon name="next" size={24} /></button>}
+          <button className="btn-icon" onClick={() => cmd('seek', { positionMs: Math.max(0, pos - 10_000) })} aria-label={tr('player.back10')}><Icon name="rewind10" size={26} /></button>
+          <button className="btn btn-primary ss-play" onClick={() => cmd('togglePause')} aria-label={st.paused ? tr('common.play') : tr('player.pause')}><Icon name={st.paused ? 'play' : 'pause'} size={28} /></button>
+          <button className="btn-icon" onClick={() => cmd('seek', { positionMs: pos + 10_000 })} aria-label={tr('player.forward10')}><Icon name="forward10" size={26} /></button>
+          {st.nextItemId && <button className="btn-icon" onClick={() => cmd('next')} aria-label={tr('player.nextEpisode')}><Icon name="next" size={24} /></button>}
         </div>
         {st.skip && <button className="btn btn-glass ss-skip" onClick={() => cmd('skipSegment')}>{st.skip.label} <Icon name="skipFwd" size={16} /></button>}
       </section>
@@ -373,7 +374,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
         <section className="ss-card ss-tracks">
           {(st.audioTracks?.length ?? 0) > 1 && (
             <label>
-              <span><Icon name="audio" size={16} /> Audio</span>
+              <span><Icon name="audio" size={16} /> {tr('item.audio')}</span>
               <select className="input" value={st.audioIndex ?? ''} onChange={(e) => cmd('setAudioTrack', { trackIndex: Number(e.target.value) })}>
                 {st.audioTracks!.map((t) => <option key={t.index} value={t.index}>{t.label}</option>)}
               </select>
@@ -381,9 +382,9 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
           )}
           {(st.subtitleTracks?.length ?? 0) > 0 && (
             <label>
-              <span><Icon name="subtitles" size={16} /> Subtitles</span>
+              <span><Icon name="subtitles" size={16} /> {tr('settings.subtitles')}</span>
               <select className="input" value={st.subtitleIndex ?? 'off'} onChange={(e) => cmd('setSubtitleTrack', { trackIndex: e.target.value === 'off' ? null : Number(e.target.value) })}>
-                <option value="off">Off</option>
+                <option value="off">{tr('player.off')}</option>
                 {st.subtitleTracks!.map((t) => <option key={t.index} value={t.index}>{t.label}</option>)}
               </select>
             </label>
@@ -395,14 +396,14 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
 
       {chapters.length > 0 && (
         <section className="ss-card">
-          <h3><Icon name="chapters" size={18} /> Chapters</h3>
+          <h3><Icon name="chapters" size={18} /> {tr('item.chapters')}</h3>
           <ol className="ss-chapters">
             {chapters.map((c, i) => {
               const active = pos >= c.startMs && pos < c.endMs;
               return (
                 <li key={i}>
                   <button className={active ? 'active' : ''} onClick={() => cmd('seek', { positionMs: c.startMs })}>
-                    <span>{c.title || `Chapter ${i + 1}`}</span><small className="muted">{formatClock(c.startMs)}</small>
+                    <span>{c.title || tr('web.itemDetail.chapter', { value: i + 1 })}</span><small className="muted">{formatClock(c.startMs)}</small>
                   </button>
                 </li>
               );
@@ -413,7 +414,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
 
       {people.length > 0 && (
         <section className="ss-card">
-          <h3><Icon name="users" size={18} /> Cast &amp; crew</h3>
+          <h3><Icon name="users" size={18} /> {tr('web.phoneRemote.castAmpCrew')}</h3>
           <ul className="ss-people">
             {people.map((p, i) => (
               <li key={`${p.name}-${i}`}>
@@ -428,7 +429,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
 
       {(info?.episodes.length ?? 0) > 0 && (
         <section className="ss-card">
-          <h3><Icon name="shows" size={18} /> {info!.show?.title ?? 'Episodes'}</h3>
+          <h3><Icon name="shows" size={18} /> {info!.show?.title ?? tr('item.episodes')}</h3>
           <ol className="ss-episodes">
             {info!.episodes.map((e) => (
               <li key={e.id}>
@@ -444,7 +445,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
       )}
       {info?.next && info.next.id !== st.itemId && (
         <section className="ss-card ss-next">
-          <h3><Icon name="next" size={18} /> Up next</h3>
+          <h3><Icon name="next" size={18} /> {tr('item.upNext')}</h3>
           <button className="ss-next-btn" onClick={() => cmd('playItem', { itemId: info.next!.id })}>
             <Img src={info.next.thumbUrl ?? info.next.posterUrl} width={240} alt="" fallback={<Icon name="film" size={20} />} />
             <span><strong>{info.next.title}</strong><small className="muted">{info.next.grandparentTitle ?? ''}</small></span>
@@ -489,19 +490,19 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
       {parent ? (
         <button className="btn btn-ghost btn-sm" onClick={() => setStack((s) => s.slice(0, -1))}><Icon name="chevronLeft" size={16} /> {parent.title}</button>
       ) : (
-        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${target.crossUser ? `${target.ownerName}’s` : 'your'} library`} aria-label="Search" />
+        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('web.phoneRemote.searchLibrary', { value: target.crossUser ? `${target.ownerName}’s` : 'your' })} aria-label={tr('nav.search')} />
       )}
       {loading && !data ? <Spinner /> : (
         <>
           {!parent && !dq && (data?.continueWatching?.length ?? 0) > 0 && (
             <>
-              <h3>Continue watching</h3>
+              <h3>{tr('admin.branding.continueWatching')}</h3>
               <ul className="browse-list">{data!.continueWatching!.map(row)}</ul>
             </>
           )}
-          {!parent && !dq && <h3>Recently added</h3>}
+          {!parent && !dq && <h3>{tr('admin.branding.recentlyAdded')}</h3>}
           <ul className="browse-list">{data?.items.map(row)}</ul>
-          {data && !data.items.length && <p className="muted">Nothing found.</p>}
+          {data && !data.items.length && <p className="muted">{tr('web.phoneRemote.nothingFound')}</p>}
         </>
       )}
     </div>

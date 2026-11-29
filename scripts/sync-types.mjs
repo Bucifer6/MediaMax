@@ -1,6 +1,6 @@
 // Copies the shared API contract into the mobile app (Metro can't easily import outside its root), and the pure
 // LRC lyrics library (shared/src/lrc.ts) to the server, web and mobile app, which each compile it on their own.
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 mkdirSync('apps/mobile/src/api', { recursive: true });
 copyFileSync('shared/src/types.ts', 'apps/mobile/src/api/types.ts');
 console.log('Synced shared/src/types.ts -> apps/mobile/src/api/types.ts');
@@ -13,6 +13,13 @@ for (const dest of ['server/src/services/lrc.ts', 'web/src/lyrics/lrc.ts', 'apps
 for (const dest of ['server/src/services/playerPrefs.ts', 'web/src/player/playerPrefs.ts', 'apps/mobile/src/player/playerPrefs.ts']) {
   copyFileSync('shared/src/playerPrefs.ts', dest);
   console.log(`Synced shared/src/playerPrefs.ts -> ${dest}`);
+}
+// Interface translations: the translator and every language's catalogue.
+for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/i18n']) {
+  mkdirSync(`${dir}/locales`, { recursive: true });
+  copyFileSync('shared/src/i18n.ts', `${dir}/core.ts`);
+  for (const f of readdirSync('shared/src/locales')) copyFileSync(`shared/src/locales/${f}`, `${dir}/locales/${f}`);
+  console.log(`Synced shared/src/i18n.ts + locales -> ${dir}`);
 }
 // Watch-together clock offset, expected room position and drift correction.
 for (const dest of ['server/src/services/syncClock.ts', 'web/src/player/syncClock.ts', 'apps/mobile/src/player/syncClock.ts']) {

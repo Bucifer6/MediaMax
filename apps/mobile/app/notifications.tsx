@@ -16,6 +16,7 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { emit, on } from '@/utils/events';
 import { formatDay } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 /** Where a notification leads in the app (null: nowhere to go, e.g. issues, which are web only). */
 export function notificationTarget(n: Pick<AppNotification, 'kind' | 'itemId' | 'link'>): string | null {
@@ -65,10 +66,10 @@ export default function NotificationsScreen() {
   const thumb = t.isTV ? t.s(120) : 72;
   return (
     <Screen>
-      <ScreenHeader title="Notifications" subtitle={unread ? `${unread} unread` : undefined} />
+      <ScreenHeader title={tr('admin.serverSettings.notifications')} subtitle={unread ? tr('app.notifications.unread', { unread }) : undefined} />
       {unread ? (
         <View style={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm, flexDirection: 'row' }}>
-          <Button label="Mark all read" icon="checkmark-done" variant="secondary" size="sm" onPress={markAll} />
+          <Button label={tr('web.notificationBell.markAllRead')} icon="checkmark-done" variant="secondary" size="sm" onPress={markAll} />
         </View>
       ) : null}
       {!items && !error ? (
@@ -76,7 +77,7 @@ export default function NotificationsScreen() {
       ) : error && !items ? (
         <ErrorState error={error} onRetry={load} />
       ) : !items?.length ? (
-        <EmptyState icon="notifications-outline" title="No notifications" message="New episodes of the shows you follow and updates to your requests show up here." />
+        <EmptyState icon="notifications-outline" title={tr('app.notifications.noNotifications')} message={tr('app.notifications.newEpisodesOfThe')} />
       ) : (
         <FlatList
           data={items}
@@ -88,7 +89,7 @@ export default function NotificationsScreen() {
               hasTVPreferredFocus={index === 0 && !unread}
               focusScale={t.isTV ? 1.01 : 1}
               style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: n.readAt ? 'transparent' : t.alpha(t.colors.primary, 0.1) }}
-              accessibilityLabel={`${n.readAt ? '' : 'Unread: '}${n.title}`}
+              accessibilityLabel={`${n.readAt ? '' : `${tr('app.notifications.unread2')} `}${n.title}`}
             >
               <View style={{ width: thumb, height: Math.round((thumb * 9) / 16), borderRadius: t.radius * 0.6, overflow: 'hidden', backgroundColor: t.colors.surface }}>
                 {n.imageUrl ? <Img path={n.imageUrl} width={thumb * 2} style={{ width: '100%', height: '100%' }} /> : null}

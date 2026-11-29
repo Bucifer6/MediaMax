@@ -7,6 +7,7 @@ import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { MediaCard, type CardVariant } from './MediaCard';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function RowHeader({ title, onSeeAll }: { title: string; onSeeAll?: () => void }) {
   const t = useTheme();
@@ -18,7 +19,7 @@ export function RowHeader({ title, onSeeAll }: { title: string; onSeeAll?: () =>
       {onSeeAll && !t.isTV ? (
         <Focusable onPress={onSeeAll} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4, paddingLeft: 8 }}>
           <T variant="small" tone="primary" weight="700">
-            See all
+            {tr('row.seeAll')}
           </T>
           <Icon name="chevron-forward" size={16} color={t.colors.primary} />
         </Focusable>
@@ -71,7 +72,7 @@ export const ItemRow = memo(function ItemRow({
               ListFooterComponent: (
                 <Focusable onPress={onSeeAll} style={{ height: t.card.posterHeight * 0.6, paddingHorizontal: t.space.lg, justifyContent: 'center', alignItems: 'center', backgroundColor: t.colors.surfaceAlt, borderRadius: t.radius }}>
                   <Icon name="arrow-forward" />
-                  <T variant="small">See all</T>
+                  <T variant="small">{tr('row.seeAll')}</T>
                 </Focusable>
               ),
             }

@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-28 (branch claude/phase6-platform)
+Updated: 2026-11-29 (branch claude/localisation)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -34,6 +34,28 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `lrc.ts`, `stems/`.
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` and `apps/mobile/src/api/types.ts`.
+
+### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
+- Does: dependency-free translator (`{name}` placeholders, Intl.PluralRules plural forms, English then key fallback),
+  `LOCALES`, `resolveLocale` (profile choice → device languages → English). Catalogues: `en.ts` (source, typed keys) + `ro.ts`.
+- Copies (sync-types): `server/src/services/i18n/`, `web/src/i18n/` (+ own `index.ts`: `t()`, `syncLocale`, `formatLocale`),
+  `apps/mobile/src/i18n/` (+ own `index.ts`: `t()`, `rowTitle`, `getLocale`, `syncLocale`; no stored language, follows the profile).
+- Preference: `UserPreferences.uiLanguage` (validated in `auth.ts mergePrefs`); web Settings → Display → Language,
+  phone/TV Settings → Language. Signed out, web keeps the last language used on the device (localStorage `vibe.uiLanguage`).
+- Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
+  function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
+  Built-in Home rows carry `titleKey` + `titleVars` (`BUILTIN_ROW_TITLE_KEYS` in the shared core; web `rowTitle()`,
+  Branding editor `configuredRowTitle()`); an admin's own title has none. Dates, relative times and month/weekday names
+  use Intl with the interface language (web `utils/format.ts` `relativeTime`, `monthNames`, `weekdayNames`; mobile
+  `utils/format.ts` `weekdayNames`). Counts use real plural messages, never a trailing "s".
+  Translated: every web viewer and admin screen and the whole phone/TV app (Romanian complete apart from brand and
+  technical names). Server text people read is translated too (`server/src/services/translate.ts`: `reqT(req)` = the
+  profile's choice, else the `Accept-Language` the web and phone clients send with their interface language, else
+  English): in-app notifications (stored as `notifications.i18n` keys, rendered when listed; web bell reloads on a live
+  one), Wrapped personality/traits, AI engine status and model notes, scheduled task names. Keys: `server.*`.
+  Deliberately English: logs and the activity feed, DJ commentary (spoken), chat/email notification agents, error
+  details from tools (ffmpeg, HTTP), GitHub release notes, Help Centre articles, plugin task names. Not translated: Roku.
+  Language names come from Intl.DisplayNames, not the catalogue. Files that use `t` as a variable import the translator as `tr`.
 
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).

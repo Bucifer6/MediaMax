@@ -20,14 +20,15 @@ import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { PlayRulesSheet, useRulePresets } from './PlayRulesSheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 function greeting(d = new Date()): string {
   const h = d.getHours();
-  if (h < 5) return 'Late night picks from your library';
-  if (h < 12) return 'A morning set from your library';
-  if (h < 17) return 'An afternoon set from your library';
-  if (h < 22) return 'An evening set from your library';
-  return 'Late night picks from your library';
+  if (h < 5) return tr('web.yourDj.greetingNight');
+  if (h < 12) return tr('web.yourDj.greetingMorning');
+  if (h < 17) return tr('web.yourDj.greetingAfternoon');
+  if (h < 22) return tr('web.yourDj.greetingEvening');
+  return tr('web.yourDj.greetingNight');
 }
 
 /** `hasMusic` can be passed by screens that already know (the music library screen). */
@@ -60,15 +61,15 @@ export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: ob
         { marginHorizontal: t.space.gutter, marginVertical: t.space.sm, padding: t.space.md, maxWidth: t.isTV ? t.s(900) : undefined, borderRadius: t.radius * 1.2, gap: t.space.sm, backgroundColor: t.alpha(t.colors.primary, t.dark ? 0.16 : 0.1), borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.35), opacity: disabled ? 0.65 : 1 },
         style,
       ]}
-      accessibilityLabel="Your DJ"
+      accessibilityLabel={tr('home.yourDj')}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
         <View style={{ width: t.s(52), height: t.s(52), borderRadius: t.s(26), alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primary }}>
           <Icon name="disc" size={t.s(30)} color={t.colors.primaryText} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <T variant="caption" tone="primary" weight="800" style={{ textTransform: 'uppercase' }}>{live ? 'Playing now' : 'Made for you'}</T>
-          <T variant="heading" numberOfLines={1}>Your DJ</T>
+          <T variant="caption" tone="primary" weight="800" style={{ textTransform: 'uppercase' }}>{live ? tr('web.yourDjCard.playingNow') : tr('web.yourDjCard.madeForYou')}</T>
+          <T variant="heading" numberOfLines={1}>{tr('home.yourDj')}</T>
           <T variant="small" tone="muted" numberOfLines={2}>
             {live && seg ? `${seg.title} · ${seg.reason}` : disabled && avail.note ? avail.note : greeting()}
           </T>
@@ -77,9 +78,9 @@ export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: ob
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
         {live ? (
           <>
-            <Focusable onPress={() => router.push('/music')} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel="Open Now Playing">
+            <Focusable onPress={() => router.push('/music')} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openNowPlaying')}>
               <Icon name="expand-outline" size={t.s(16)} />
-              <T variant="small" weight="700">Open</T>
+              <T variant="small" weight="700">{tr('admin.plugins.open')}</T>
             </Focusable>
             <DjSwitchButton withLabel onDark={t.dark} />
           </>
@@ -88,22 +89,22 @@ export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: ob
             onPress={playDisabled || m.yourDjStarting ? undefined : () => void start()}
             disabled={playDisabled}
             ringRadius={999}
-            accessibilityLabel={m.yourDjStarting ? 'Your DJ is warming up' : 'Play Your DJ'}
+            accessibilityLabel={m.yourDjStarting ? tr('app.yourDjCard.yourDjIsWarming') : tr('app.yourDjCard.playYourDj')}
             style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(8), paddingHorizontal: t.s(20), paddingVertical: t.s(10), borderRadius: 999, backgroundColor: t.colors.primary }}
           >
             {m.yourDjStarting ? <ActivityIndicator color={t.colors.primaryText} size="small" /> : <Icon name="play" size={t.s(18)} color={t.colors.primaryText} />}
-            <T weight="800" color={t.colors.primaryText}>{m.yourDjStarting ? 'Warming up…' : 'Play'}</T>
+            <T weight="800" color={t.colors.primaryText}>{m.yourDjStarting ? tr('web.yourDjCard.warmingUp') : tr('common.play')}</T>
           </Focusable>
         )}
         {advancedDj ? (
-          <Focusable onPress={() => openDj()} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel="Open DJ mode">
+          <Focusable onPress={() => openDj()} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openDjMode')}>
             <Icon name="disc-outline" size={t.s(16)} />
-            <T variant="small" weight="700">DJ mode</T>
+            <T variant="small" weight="700">{tr('web.dj.djMode')}</T>
           </Focusable>
         ) : null}
-        <Focusable onPress={() => setRulesOpen(true)} disabled={status !== 'signed-in'} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(4), paddingHorizontal: t.s(10), paddingVertical: t.s(6) }} accessibilityLabel="Choose what Your DJ may play">
+        <Focusable onPress={() => setRulesOpen(true)} disabled={status !== 'signed-in'} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(4), paddingHorizontal: t.s(10), paddingVertical: t.s(6) }} accessibilityLabel={tr('web.yourDjCard.chooseWhatYourDj')}>
           <Icon name="options-outline" size={t.s(14)} color={t.colors.textMuted} />
-          <T variant="caption" tone="muted" numberOfLines={1}>{active ? active.name : 'Play rules: everything'}</T>
+          <T variant="caption" tone="muted" numberOfLines={1}>{active ? active.name : tr('web.yourDjCard.playRulesEverything')}</T>
         </Focusable>
       </View>
       {message ? <T variant="small" tone="muted">{message}</T> : null}

@@ -7,16 +7,17 @@ import { Icon } from '../components/Icon';
 import { formatBytes } from '../utils/format';
 import '../styles/metadata.css';
 import { MusicIdentificationSettings } from './MusicIdentification';
+import { t as tr } from '../i18n';
 
 const MASK = '••••';
 const TARGETS: { value: ArtworkTarget; label: string }[] = [
-  { value: 'movie', label: 'Movies' },
-  { value: 'show', label: 'Shows' },
-  { value: 'artist', label: 'Artists' },
-  { value: 'album', label: 'Albums' },
-  { value: 'audiobook', label: 'Audiobooks' },
+  { value: 'movie', get label() { return tr('admin.branding.movies'); } },
+  { value: 'show', get label() { return tr('web.requests.shows'); } },
+  { value: 'artist', get label() { return tr('web.playRules.artists'); } },
+  { value: 'album', get label() { return tr('web.library.albums'); } },
+  { value: 'audiobook', get label() { return tr('web.search.audiobooks'); } },
 ];
-const TYPE_LABEL: Record<string, string> = { movie: 'Movies', show: 'Shows', season: 'Seasons', episode: 'Episodes', artist: 'Artists', album: 'Albums', audiobook: 'Audiobooks', track: 'Lyrics' };
+const TYPE_LABEL: Record<string, string> = { get movie() { return tr('admin.branding.movies'); }, get show() { return tr('web.requests.shows'); }, get season() { return tr('web.requests.seasons'); }, get episode() { return tr('item.episodes'); }, get artist() { return tr('web.playRules.artists'); }, get album() { return tr('web.library.albums'); }, get audiobook() { return tr('web.search.audiobooks'); }, get track() { return tr('settings.lyrics'); } };
 
 /** Server settings → Metadata: built-in providers (enable, keys, priority, artwork source, Test). Saves on its own. */
 export function MetadataSettingsPanel() {
@@ -65,7 +66,7 @@ export function MetadataSettingsPanel() {
     setSaving(true);
     try {
       apply(await api.metadata.save(s));
-      if (!quiet) toast.success('Metadata settings saved');
+      if (!quiet) toast.success(tr('admin.metadataSettings.metadataSettingsSaved'));
       return true;
     } catch (e) {
       toast.error(e);
@@ -91,7 +92,7 @@ export function MetadataSettingsPanel() {
     try {
       if (dirty && !(await save(true))) return;
       await api.admin.runTask('refresh-metadata');
-      toast.success('Refreshing all metadata — follow progress in Scheduled tasks');
+      toast.success(tr('admin.metadataSettings.refreshingAllMetadataFollow'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -102,7 +103,7 @@ export function MetadataSettingsPanel() {
     try {
       await api.metadata.clearCache();
       setResp({ ...resp, cache: { entries: 0, bytes: 0 } });
-      toast.success('Metadata cache cleared');
+      toast.success(tr('admin.metadataSettings.metadataCacheCleared'));
     } catch (e) {
       toast.error(e);
     }
@@ -112,16 +113,15 @@ export function MetadataSettingsPanel() {
     <div className="md-settings">
       <div className="md-toolbar">
         <p className="muted md-intro">
-          Built-in providers fill in what TMDB and your local files don't have. They only fill <b>empty, unlocked</b> fields, in the order below
-          (artwork can follow a preferred source). Responses are cached and each service's rate limit is respected.
+          {tr('admin.metadataSettings.builtInProvidersFill')} <b>{tr('admin.metadataSettings.emptyUnlocked')}</b> {tr('admin.metadataSettings.fieldsInTheOrder')}
         </p>
         <div className="md-toolbar-actions">
-          <button className="btn" onClick={() => void refreshAll()} disabled={refreshing}>{refreshing ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} Refresh all metadata</button>
-          <button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : 'Save metadata settings'}</button>
+          <button className="btn" onClick={() => void refreshAll()} disabled={refreshing}>{refreshing ? <Spinner size={16} /> : <Icon name="refresh" size={16} />} {tr('admin.metadataSettings.refreshAllMetadata')}</button>
+          <button className="btn btn-primary" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <Spinner size={18} /> : tr('admin.metadataSettings.saveMetadataSettings')}</button>
         </div>
       </div>
 
-      <h3 className="md-h">Providers <small className="muted">— priority order, highest first</small></h3>
+      <h3 className="md-h">{tr('admin.subtitleSettings.providers')} <small className="muted">{tr('admin.metadataSettings.priorityOrderHighestFirst')}</small></h3>
       <div className="md-list">
         {ordered.map((p, i) => {
           const isTmdb = p.id === 'tmdb';
@@ -133,33 +133,33 @@ export function MetadataSettingsPanel() {
             <section key={p.id} className={`md-card ${enabled ? '' : 'md-off'}`}>
               <div className="md-card-head">
                 <div className="md-order">
-                  <button className="btn-icon" onClick={() => move(p.id, -1)} disabled={isTmdb || i <= 1} aria-label={`Move ${p.name} up`}><Icon name="chevronUp" size={16} /></button>
+                  <button className="btn-icon" onClick={() => move(p.id, -1)} disabled={isTmdb || i <= 1} aria-label={tr('nav.moveUp', { name: p.name })}><Icon name="chevronUp" size={16} /></button>
                   <span className="md-rank">{i + 1}</span>
-                  <button className="btn-icon" onClick={() => move(p.id, 1)} disabled={isTmdb || i === ordered.length - 1} aria-label={`Move ${p.name} down`}><Icon name="chevronDown" size={16} /></button>
+                  <button className="btn-icon" onClick={() => move(p.id, 1)} disabled={isTmdb || i === ordered.length - 1} aria-label={tr('nav.moveDown', { name: p.name })}><Icon name="chevronDown" size={16} /></button>
                 </div>
                 <div className="md-title">
                   <strong>{p.name}</strong>
                   <span className="md-badges">
-                    {p.key === 'none' ? <Badge tone="success">No key</Badge> : p.key === 'optional' ? <Badge tone="muted">Optional key</Badge> : <Badge tone="primary">API key</Badge>}
+                    {p.key === 'none' ? <Badge tone="success">{tr('admin.metadataSettings.noKey')}</Badge> : p.key === 'optional' ? <Badge tone="muted">{tr('admin.metadataSettings.optionalKey')}</Badge> : <Badge tone="primary">{tr('settings.security.apiKey')}</Badge>}
                     {p.types.filter((t) => TYPE_LABEL[t] && t !== 'season' && t !== 'episode').map((t) => <Badge key={t} tone="muted">{TYPE_LABEL[t]}</Badge>)}
-                    {enabled && (p.ready ? <Badge tone="success"><Icon name="check" size={11} /> Active</Badge> : needsKey ? <Badge tone="warning">Needs a key</Badge> : null)}
+                    {enabled && (p.ready ? <Badge tone="success"><Icon name="check" size={11} /> {tr('admin.invites.active')}</Badge> : needsKey ? <Badge tone="warning">{tr('admin.metadataSettings.needsAKey')}</Badge> : null)}
                   </span>
                 </div>
                 {isTmdb ? (
-                  <span className="muted small">Key on the General tab</span>
+                  <span className="muted small">{tr('admin.metadataSettings.keyOnTheGeneral')}</span>
                 ) : (
-                  <Switch checked={cfg!.enabled} onChange={(v) => setP(p.id as BuiltinProviderId, { enabled: v })} label={<span className="sr-only">Enable {p.name}</span>} />
+                  <Switch checked={cfg!.enabled} onChange={(v) => setP(p.id as BuiltinProviderId, { enabled: v })} label={<span className="sr-only">{tr('admin.subtitleSettings.enable')} {p.name}</span>} />
                 )}
               </div>
               <p className="md-desc">{p.description}</p>
               {!isTmdb && p.key !== 'none' && (
                 <div className={`form-row ${p.pin ? '' : 'md-row-1'}`}>
-                  <Field label={p.key === 'optional' ? 'API key (optional)' : 'API key'} hint={p.keyUrl ? <a href={p.keyUrl} target="_blank" rel="noreferrer" className="link-strong">Get a key <Icon name="external" size={12} /></a> : undefined}>
-                    <SecretInput value={cfg!.apiKey} onChange={(v) => setP(p.id as BuiltinProviderId, { apiKey: v })} label={`${p.name} API key`} />
+                  <Field label={p.key === 'optional' ? tr('admin.metadataSettings.apiKeyOptional') : tr('settings.security.apiKey')} hint={p.keyUrl ? <a href={p.keyUrl} target="_blank" rel="noreferrer" className="link-strong">{tr('admin.metadataSettings.getAKey')} <Icon name="external" size={12} /></a> : undefined}>
+                    <SecretInput value={cfg!.apiKey} onChange={(v) => setP(p.id as BuiltinProviderId, { apiKey: v })} label={tr('admin.metadataSettings.nameApiKey', { name: p.name })} />
                   </Field>
                   {p.pin && (
-                    <Field label="Subscriber PIN (optional)" hint="Only for TheTVDB subscriber keys.">
-                      <SecretInput value={cfg!.pin ?? null} onChange={(v) => setP(p.id as BuiltinProviderId, { pin: v })} label="TheTVDB PIN" />
+                    <Field label={tr('admin.metadataSettings.subscriberPinOptional')} hint={tr('admin.metadataSettings.onlyForThetvdbSubscriber')}>
+                      <SecretInput value={cfg!.pin ?? null} onChange={(v) => setP(p.id as BuiltinProviderId, { pin: v })} label={tr('admin.metadataSettings.thetvdbPin')} />
                     </Field>
                   )}
                 </div>
@@ -167,39 +167,39 @@ export function MetadataSettingsPanel() {
               <div className="md-foot">
                 <span className="muted small"><Icon name="info" size={12} /> {p.cost} {p.rateLimit}</span>
                 {p.missing != null && p.missingLabel && (
-                  <span className={`small ${p.missing ? '' : 'muted'}`} title="Items in libraries with metadata enabled">
+                  <span className={`small ${p.missing ? '' : 'muted'}`} title={tr('admin.metadataSettings.itemsInLibrariesWith')}>
                     <Icon name="database" size={12} /> {p.missing.toLocaleString()} {p.missingLabel}
                   </span>
                 )}
                 <span className="spacer" />
                 {res && <span className={`small md-test ${res.ok ? 'ok' : 'fail'}`}><Icon name={res.ok ? 'checkCircle' : 'alert'} size={13} /> {res.message}{res.ms ? ` (${res.ms} ms)` : ''}</span>}
-                <button className="btn btn-sm" onClick={() => void test(p.id)} disabled={testing === p.id}>{testing === p.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} Test</button>
+                <button className="btn btn-sm" onClick={() => void test(p.id)} disabled={testing === p.id}>{testing === p.id ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
               </div>
             </section>
           );
         })}
       </div>
 
-      <h3 className="md-h">Preferred artwork source</h3>
-      <p className="muted small">"Automatic" keeps local and TMDB art and lets providers fill gaps. Choosing a source lets it replace downloaded art (local files and locked artwork are never replaced).</p>
+      <h3 className="md-h">{tr('admin.metadataSettings.preferredArtworkSource')}</h3>
+      <p className="muted small">{tr('admin.metadataSettings.automaticKeepsLocalAnd')}</p>
       <div className="md-art">
         {TARGETS.map((t) => (
           <Field key={t.value} label={t.label}>
             <select className="select" value={s.artwork[t.value]} onChange={(e) => { setS({ ...s, artwork: { ...s.artwork, [t.value]: e.target.value as MetadataProviderId | 'auto' } }); setDirty(true); }}>
-              <option value="auto">Automatic</option>
-              {resp.providers.filter((p) => p.artwork.includes(t.value)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.ready ? '' : ' (not active)'}</option>)}
+              <option value="auto">{tr('settings.automatic')}</option>
+              {resp.providers.filter((p) => p.artwork.includes(t.value)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.ready ? '' : ` ${tr('admin.metadataSettings.notActive')}`}</option>)}
             </select>
           </Field>
         ))}
       </div>
 
-      <h3 className="md-h">Cache</h3>
+      <h3 className="md-h">{tr('admin.metadataSettings.cache')}</h3>
       <div className="md-cache">
-        <Field label="Keep provider responses for (hours)" hint="0 turns the cache off. Misses (not found) are kept for at most a day.">
+        <Field label={tr('admin.metadataSettings.keepProviderResponsesFor')} hint={tr('admin.metadataSettings.0TurnsTheCache')}>
           <input className="input" type="number" min={0} max={2160} value={s.cacheTtlHours} onChange={(e) => { setS({ ...s, cacheTtlHours: Math.max(0, Number(e.target.value) || 0) }); setDirty(true); }} />
         </Field>
-        <span className="muted small">{resp.cache.entries.toLocaleString()} cached responses · {formatBytes(resp.cache.bytes)}</span>
-        <button className="btn btn-sm" onClick={() => void clearCache()} disabled={!resp.cache.entries}><Icon name="trash" size={14} /> Clear cache</button>
+        <span className="muted small">{resp.cache.entries.toLocaleString()} {tr('admin.metadataSettings.cachedResponses')} {formatBytes(resp.cache.bytes)}</span>
+        <button className="btn btn-sm" onClick={() => void clearCache()} disabled={!resp.cache.entries}><Icon name="trash" size={14} /> {tr('admin.metadataSettings.clearCache')}</button>
       </div>
 
       <MusicIdentificationSettings />
@@ -218,10 +218,10 @@ export function SecretInput({ value, onChange, label }: { value: string | null; 
         autoComplete="off"
         aria-label={label}
         value={stored ? '' : value ?? ''}
-        placeholder={stored ? 'Saved — type to replace' : 'Not set'}
+        placeholder={stored ? tr('admin.metadataSettings.savedTypeToReplace') : tr('admin.remoteAccess.notSet')}
         onChange={(e) => onChange(e.target.value || (stored ? MASK : null))}
       />
-      {(stored || value) && <button type="button" className="btn-icon" onClick={() => onChange(null)} aria-label={`Remove ${label}`} title="Remove"><Icon name="x" size={14} /></button>}
+      {(stored || value) && <button type="button" className="btn-icon" onClick={() => onChange(null)} aria-label={tr('admin.metadataSettings.removeLabel', { label })} title={tr('item.remove')}><Icon name="x" size={14} /></button>}
     </div>
   );
 }

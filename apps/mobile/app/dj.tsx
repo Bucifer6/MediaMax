@@ -33,25 +33,26 @@ import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openItem } from '@/utils/nav';
+import { t as tx } from '@/i18n';
 
 const CURVES: { key: DjEnergyCurve; label: string; icon: IconName; description: string }[] = [
-  { key: 'steady', label: 'Steady', icon: 'remove-outline', description: 'Keeps the energy level even the whole way through.' },
-  { key: 'build', label: 'Build', icon: 'trending-up-outline', description: 'Starts relaxed and climbs steadily to a high finish.' },
-  { key: 'peak', label: 'Peak', icon: 'triangle-outline', description: 'Warms up, peaks in the middle, then winds down.' },
-  { key: 'wave', label: 'Wave', icon: 'pulse-outline', description: 'Rolls between highs and breathers for a party set.' },
-  { key: 'chill', label: 'Chill', icon: 'cafe-outline', description: 'Low-key, mellow tracks for background listening.' },
+  { key: 'steady', get label() { return tx('web.dj.steady'); }, icon: 'remove-outline', get description() { return tx('app.dj.keepsTheEnergyLevel'); } },
+  { key: 'build', get label() { return tx('web.dj.build'); }, icon: 'trending-up-outline', get description() { return tx('app.dj.startsRelaxedAndClimbs'); } },
+  { key: 'peak', get label() { return tx('app.dj.peak'); }, icon: 'triangle-outline', get description() { return tx('app.dj.warmsUpPeaksIn'); } },
+  { key: 'wave', get label() { return tx('app.dj.wave'); }, icon: 'pulse-outline', get description() { return tx('app.dj.rollsBetweenHighsAnd'); } },
+  { key: 'chill', get label() { return tx('web.dj.chill'); }, icon: 'cafe-outline', get description() { return tx('app.dj.lowKeyMellowTracks'); } },
 ];
 
 type Length = 30 | 60 | 90 | 'continuous';
 const LENGTHS: { key: Length; label: string }[] = [
-  { key: 30, label: '30 min' },
-  { key: 60, label: '60 min' },
-  { key: 90, label: '90 min' },
-  { key: 'continuous', label: 'Continuous' },
+  { key: 30, get label() { return tx('web.dj.30Min'); } },
+  { key: 60, get label() { return tx('app.dj.60Min'); } },
+  { key: 90, get label() { return tx('web.dj.90Min'); } },
+  { key: 'continuous', get label() { return tx('app.dj.continuous'); } },
 ];
 
 const BPM_PRESETS: { key: string; label: string; min?: number; max?: number }[] = [
-  { key: 'any', label: 'Any tempo' },
+  { key: 'any', get label() { return tx('app.dj.anyTempo'); } },
   { key: 'slow', label: '< 100', max: 100 },
   { key: 'mid', label: '100–120', min: 100, max: 120 },
   { key: 'house', label: '120–130', min: 120, max: 130 },
@@ -70,7 +71,7 @@ export default function DjScreen() {
   });
   return (
     <Screen>
-      <ScreenHeader title="DJ mode" subtitle={showBooth ? (dj.continuous ? 'Continuous mix' : `${dj.tracks.length} tracks`) : 'Automatic beat-matched mixes'} />
+      <ScreenHeader title={tx('web.dj.djMode')} subtitle={showBooth ? (dj.continuous ? tx('app.dj.continuousMix') : tx('app.dj.tracks', { tracks: dj.tracks.length })) : tx('app.dj.automaticBeatMatchedMixes')} />
       {showBooth ? <Booth /> : <Setup />}
     </Screen>
   );
@@ -131,7 +132,7 @@ function Setup() {
     try {
       await dj.start({ prompt: p }, { ai });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not start the mix');
+      setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {
       setStarting(false);
     }
@@ -160,17 +161,17 @@ function Setup() {
       if (length !== 'continuous') req.durationMin = length;
       await dj.start(req, { continuous: length === 'continuous', ai });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not start the mix');
+      setErr(e instanceof Error ? e.message : tx('app.dj.couldNotStart'));
     } finally {
       setStarting(false);
     }
   };
 
   const seedOptions: { key: SeedKind; label: string; icon: IconName }[] = [
-    ...(params.seed ? [{ key: 'item' as const, label: params.seedTitle ?? 'This item', icon: 'disc-outline' as IconName }] : []),
-    ...(currentTrack ? [{ key: 'current' as const, label: `Now playing: ${currentTrack.title}`, icon: 'musical-note-outline' as IconName }] : []),
-    { key: 'favourites', label: 'My favourites', icon: 'heart-outline' },
-    { key: 'anything', label: 'Surprise me', icon: 'shuffle-outline' },
+    ...(params.seed ? [{ key: 'item' as const, label: params.seedTitle ?? tx('app.dj.thisItem'), icon: 'disc-outline' as IconName }] : []),
+    ...(currentTrack ? [{ key: 'current' as const, label: tx('app.dj.nowPlaying', { title: currentTrack.title }), icon: 'musical-note-outline' as IconName }] : []),
+    { key: 'favourites', label: tx('app.dj.myFavourites'), icon: 'heart-outline' },
+    { key: 'anything', label: tx('app.dj.surpriseMe'), icon: 'shuffle-outline' },
   ];
   const curveInfo = CURVES.find((c) => c.key === curve)!;
   const section = { marginBottom: t.space.lg, gap: t.space.sm } as const;
@@ -190,12 +191,12 @@ function Setup() {
 
       {ai ? (
         <T variant="heading" style={{ marginBottom: t.space.md }}>
-          Or build it yourself
+          {tx('app.dj.orBuildItYourself')}
         </T>
       ) : null}
 
       <View style={section}>
-        <Label>Start from</Label>
+        <Label>{tx('web.dj.startFrom')}</Label>
         <View style={chips}>
           {seedOptions.map((o, i) => (
             <Chip key={o.key} label={o.label} icon={o.icon} selected={seed === o.key} onPress={() => setSeed(o.key)} hasTVPreferredFocus={!ai && i === 0} />
@@ -204,21 +205,21 @@ function Setup() {
       </View>
 
       <View style={section}>
-        <Label>Genres {genres.length ? `· ${genres.length} selected` : '· any'}</Label>
+        <Label>{tx('roulette.genres')} {genres.length ? tx('app.dj.selected', { genres: genres.length }) : tx('web.match.any')}</Label>
         {hasGenres ? (
           <View style={chips}>
             {genreList.data!.map((g) => (
               <Chip key={g} label={g} selected={genres.includes(g)} onPress={() => setGenres((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]))} />
             ))}
-            {genres.length ? <Chip label="Clear" icon="close" onPress={() => setGenres([])} /> : null}
+            {genres.length ? <Chip label={tx('admin.users.clear')} icon="close" onPress={() => setGenres([])} /> : null}
           </View>
         ) : (
-          <Input icon="pricetags-outline" placeholder="e.g. House, Disco (comma-separated)" value={genreText} onChangeText={setGenreText} autoCapitalize="words" />
+          <Input icon="pricetags-outline" placeholder={tx('app.dj.eGHouseDisco')} value={genreText} onChangeText={setGenreText} autoCapitalize="words" />
         )}
       </View>
 
       <View style={section}>
-        <Label>Energy curve</Label>
+        <Label>{tx('web.dj.energyCurve')}</Label>
         <View style={chips}>
           {CURVES.map((c) => (
             <Chip key={c.key} label={c.label} icon={c.icon} selected={curve === c.key} onPress={() => setCurve(c.key)} />
@@ -230,7 +231,7 @@ function Setup() {
       </View>
 
       <View style={section}>
-        <Label>Length</Label>
+        <Label>{tx('web.dj.length')}</Label>
         <View style={chips}>
           {LENGTHS.map((l) => (
             <Chip key={String(l.key)} label={l.label} icon={l.key === 'continuous' ? 'infinite-outline' : 'time-outline'} selected={length === l.key} onPress={() => setLength(l.key)} />
@@ -238,33 +239,33 @@ function Setup() {
         </View>
         {length === 'continuous' ? (
           <T variant="small" tone="muted">
-            Keeps picking the next tracks as it plays, until you stop it.
+            {tx('app.dj.keepsPickingTheNext')}
           </T>
         ) : null}
       </View>
 
       <View style={section}>
-        <Label>Tempo (BPM)</Label>
+        <Label>{tx('app.dj.tempoBpm')}</Label>
         <View style={chips}>
           {BPM_PRESETS.map((p) => (
             <Chip key={p.key} label={p.label} selected={bpm === p.key} onPress={() => setBpm(p.key)} />
           ))}
-          {!t.isTV ? <Chip label="Custom" icon="create-outline" selected={bpm === 'custom'} onPress={() => setBpm('custom')} /> : null}
+          {!t.isTV ? <Chip label={tx('app.dj.custom')} icon="create-outline" selected={bpm === 'custom'} onPress={() => setBpm('custom')} /> : null}
         </View>
         {bpm === 'custom' && !t.isTV ? (
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
             <View style={{ flex: 1 }}>
-              <Input placeholder="Min" keyboardType="number-pad" value={bpmMin} onChangeText={setBpmMin} />
+              <Input placeholder={tx('web.playRules.min')} keyboardType="number-pad" value={bpmMin} onChangeText={setBpmMin} />
             </View>
             <View style={{ flex: 1 }}>
-              <Input placeholder="Max" keyboardType="number-pad" value={bpmMax} onChangeText={setBpmMax} />
+              <Input placeholder={tx('web.playRules.max')} keyboardType="number-pad" value={bpmMax} onChangeText={setBpmMax} />
             </View>
           </View>
         ) : null}
       </View>
 
       <SettingSection>
-        <SettingRow icon="git-merge-outline" label="Harmonic mixing" value={harmonic ? 'Key-compatible neighbours' : 'Any key'} toggle={harmonic} onToggle={setHarmonic} />
+        <SettingRow icon="git-merge-outline" label={tx('web.dj.harmonicMixing')} value={harmonic ? tx('app.dj.keyCompatibleNeighbours') : tx('app.dj.anyKey')} toggle={harmonic} onToggle={setHarmonic} />
         {ai ? <VoiceRow ai={ai} /> : null}
       </SettingSection>
 
@@ -273,14 +274,14 @@ function Setup() {
           {err ?? dj.error}
         </T>
       ) : null}
-      <Button label={dj.phase === 'loading' || starting ? 'Building your mix…' : 'Start DJ mix'} icon="disc-outline" size="lg" block onPress={() => void go()} loading={starting} />
+      <Button label={dj.phase === 'loading' || starting ? tx('app.dj.buildingYourMix') : tx('app.dj.startDjMix')} icon="disc-outline" size="lg" block onPress={() => void go()} loading={starting} />
     </ScrollView>
   );
 }
 
 /** Example prompts for "Ask the DJ". */
 function examplePrompts(artist: string | null): string[] {
-  return ['Chilled Sunday morning', '90s party bangers, all night', 'Workout, fast, 45 minutes', ...(artist ? [`Something like ${artist}`] : []), 'Late-night jazz', 'Dinner party, mellow soul'].slice(0, 6);
+  return [tx('web.dj.example1'), tx('web.dj.example2'), tx('web.dj.example3'), ...(artist ? [tx('web.dj.somethingLike', { artist })] : []), tx('web.dj.example4'), tx('app.dj.exampleDinner')].slice(0, 6);
 }
 
 function AskDj({ ai, artist, busy, onAsk }: { ai: DjStatus['ai']; artist: string | null; busy: boolean; onAsk: (prompt: string) => void }) {
@@ -295,15 +296,15 @@ function AskDj({ ai, artist, busy, onAsk }: { ai: DjStatus['ai']; artist: string
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
         <Icon name="sparkles-outline" color={t.colors.primary} size={t.isTV ? t.s(26) : 22} />
         <View style={{ flex: 1 }}>
-          <T variant="heading">Ask the DJ</T>
+          <T variant="heading">{tx('app.dj.askTheDj')}</T>
           <T variant="small" tone="muted">
-            {ai.llm ? 'Describe a mood, era, occasion or length. The AI DJ works out the rest.' : 'Describe a genre, decade, mood or length and the built-in DJ builds the mix.'}
+            {ai.llm ? tx('app.dj.describeAMoodEra') : tx('app.dj.describeAGenreDecade')}
           </T>
         </View>
       </View>
       <Input
         icon="chatbubble-ellipses-outline"
-        placeholder="What do you feel like?"
+        placeholder={tx('web.dj.whatDoYouFeel')}
         value={text}
         onChangeText={setText}
         returnKeyType="go"
@@ -326,15 +327,15 @@ function AskDj({ ai, artist, busy, onAsk }: { ai: DjStatus['ai']; artist: string
           />
         ))}
       </View>
-      <Button label={busy ? 'Building your mix…' : 'Ask the DJ'} icon="sparkles-outline" onPress={() => submit(text)} loading={busy} disabled={!text.trim()} block />
+      <Button label={busy ? tx('app.dj.buildingYourMix') : tx('app.dj.askTheDj')} icon="sparkles-outline" onPress={() => submit(text)} loading={busy} disabled={!text.trim()} block />
     </View>
   );
 }
 
 function VoiceRow({ ai }: { ai: DjStatus['ai'] }) {
   const dj = useDj();
-  const how = { rare: 'every few tracks', normal: 'every other track', chatty: 'between every track' }[ai.chattiness] ?? 'between tracks';
-  return <SettingRow icon="mic-outline" label="DJ voice" value={dj.voice ? `${ai.hostName || 'The host'} talks ${how}` : 'Off'} toggle={dj.voice} onToggle={dj.setVoice} />;
+  const how = { rare: tx('app.dj.everyFewTracks'), normal: tx('app.dj.everyOtherTrack'), chatty: tx('app.dj.betweenEveryTrack') }[ai.chattiness] ?? tx('app.dj.betweenTracks');
+  return <SettingRow icon="mic-outline" label={tx('web.dj.djVoice')} value={dj.voice ? tx('app.dj.hostTalks', { name: ai.hostName || tx('app.dj.theHost'), how }) : tx('player.off')} toggle={dj.voice} onToggle={dj.setVoice} />;
 }
 
 function Label({ children }: { children: React.ReactNode }) {
@@ -352,7 +353,7 @@ function AnalysisNote({ status }: { status?: { analyzed: number; total: number; 
     <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.warning, 0.12), marginBottom: t.space.lg }}>
       <Icon name="analytics-outline" color={t.colors.warning} size={t.isTV ? t.s(22) : 18} />
       <T variant="small" style={{ flex: 1 }}>
-        Analysed {status.analyzed.toLocaleString()} of {status.total.toLocaleString()} tracks{status.running ? ' (in progress)' : ''}. Mixes get tighter as more of your library is analysed.
+        {tx('app.dj.analysed')} {tx('app.dj.xOfYTracks', { value: status.analyzed.toLocaleString(), total: status.total.toLocaleString() })}{status.running ? ` ${tx('app.dj.inProgress')}` : ''}. {tx('app.dj.mixesTighter')}
       </T>
     </View>
   );
@@ -385,7 +386,7 @@ function Booth() {
       const pl = await dj.saveAsPlaylist(`DJ mix · ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
       setSaved(pl);
     } catch (e) {
-      setSaveErr(e instanceof Error ? e.message : 'Could not save the playlist');
+      setSaveErr(e instanceof Error ? e.message : tx('app.dj.couldNotSavePlaylist'));
     } finally {
       setSaving(false);
     }
@@ -403,7 +404,7 @@ function Booth() {
 
       {dj.phase === 'loading' && dj.currentIndex < 0 ? (
         <View style={{ gap: t.space.sm }}>
-          <T weight="700">{dj.tracks.length ? 'Cueing the first track…' : 'Building your mix…'}</T>
+          <T weight="700">{dj.tracks.length ? tx('app.dj.cueingTheFirstTrack') : tx('app.dj.buildingYourMix')}</T>
           <ProgressBar value={0} indeterminate />
         </View>
       ) : null}
@@ -420,17 +421,17 @@ function Booth() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
         {!ended ? (
           <>
-            <Button label={dj.phase === 'paused' ? 'Resume' : 'Pause'} icon={dj.phase === 'paused' ? 'play' : 'pause'} onPress={dj.toggle} hasTVPreferredFocus />
-            <Button label="Mix now" icon="git-merge-outline" variant="secondary" onPress={dj.mixNow} disabled={!nextReady || dj.mixing} />
+            <Button label={dj.phase === 'paused' ? tx('common.resume') : tx('player.pause')} icon={dj.phase === 'paused' ? 'play' : 'pause'} onPress={dj.toggle} hasTVPreferredFocus />
+            <Button label={tx('web.dj.mixNow')} icon="git-merge-outline" variant="secondary" onPress={dj.mixNow} disabled={!nextReady || dj.mixing} />
             {ai ? <LoveButton /> : null}
-            <Button label="Skip next" icon="play-skip-forward-outline" variant="secondary" onPress={dj.skipNext} disabled={!upcoming.length} />
-            <Button label="Stop" icon="stop" variant="secondary" onPress={dj.stop} />
+            <Button label={tx('web.dj.skipNext')} icon="play-skip-forward-outline" variant="secondary" onPress={dj.skipNext} disabled={!upcoming.length} />
+            <Button label={tx('settings.downloadRules.stop')} icon="stop" variant="secondary" onPress={dj.stop} />
           </>
         ) : (
-          <Button label="New mix" icon="disc-outline" onPress={dj.stop} hasTVPreferredFocus />
+          <Button label={tx('app.dj.newMix')} icon="disc-outline" onPress={dj.stop} hasTVPreferredFocus />
         )}
-        <Button label={saved ? 'Saved' : 'Save as playlist'} icon={saved ? 'checkmark' : 'list-outline'} variant="secondary" onPress={() => void save()} loading={saving} disabled={!dj.tracks.length || !!saved} />
-        {saved ? <Button label="Open playlist" icon="open-outline" variant="ghost" onPress={() => openItem(saved)} /> : null}
+        <Button label={saved ? tx('settings.profiles.saved') : tx('settings.listenbrainz.saveAsPlaylist')} icon={saved ? 'checkmark' : 'list-outline'} variant="secondary" onPress={() => void save()} loading={saving} disabled={!dj.tracks.length || !!saved} />
+        {saved ? <Button label={tx('app.dj.openPlaylist')} icon="open-outline" variant="ghost" onPress={() => openItem(saved)} /> : null}
       </View>
       {ai && !ended ? (
         <SettingSection>
@@ -443,22 +444,22 @@ function Booth() {
         </T>
       ) : null}
       {ended ? (
-        <T tone="muted">That's the end of the mix. Save it as a playlist or start a new one.</T>
+        <T tone="muted">{tx('app.dj.thatsTheEndOf')}</T>
       ) : null}
 
       <View style={{ gap: t.space.sm }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: t.space.sm }}>
-          <T variant="heading">Up next</T>
+          <T variant="heading">{tx('item.upNext')}</T>
           <T variant="small" tone="muted">
-            {played ? `${played} played · ` : ''}
-            {upcoming.length} queued{dj.toppingUp ? ' · finding more…' : ''}
+            {played ? `${tx('app.dj.played', { played })} ` : ''}
+            {tx('app.dj.queued', { value: upcoming.length })}{dj.toppingUp ? ` ${tx('app.dj.findingMore')}` : ''}
           </T>
         </View>
         {upcoming.length ? (
           upcoming.map(({ tr, index }, i) => <QueueRow key={`${tr.item.id}-${index}`} tr={tr} first={i === 0} />)
         ) : (
           <T tone="muted" variant="small">
-            {dj.continuous ? 'Picking the next tracks…' : 'No more tracks in this mix.'}
+            {dj.continuous ? tx('app.dj.pickingTheNextTracks') : tx('app.dj.noMoreTracksIn')}
           </T>
         )}
       </View>
@@ -472,9 +473,9 @@ function AskedFor({ prompt, summary, understoodBy }: { prompt: string | null; su
     <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'flex-start', padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.primary, 0.1) }}>
       <Icon name="sparkles-outline" color={t.colors.primary} size={t.isTV ? t.s(22) : 18} />
       <View style={{ flex: 1, gap: 2 }}>
-        <T weight="700">You asked for: {summary ?? prompt}</T>
+        <T weight="700">{tx('app.dj.youAskedFor')} {summary ?? prompt}</T>
         <T variant="small" tone="muted">
-          {[summary && prompt ? `“${prompt}”` : null, understoodBy === 'llm' ? 'understood by AI' : understoodBy === 'rules' ? 'understood by the built-in DJ' : null].filter(Boolean).join(' · ')}
+          {[summary && prompt ? `“${prompt}”` : null, understoodBy === 'llm' ? tx('app.dj.understoodByAi') : understoodBy === 'rules' ? tx('app.dj.understoodByBuiltIn') : null].filter(Boolean).join(' · ')}
         </T>
       </View>
     </View>
@@ -509,7 +510,7 @@ function HostBubble({ name, text }: { name: string | null; text: string }) {
       <Icon name="mic" color={t.colors.accent} size={t.isTV ? t.s(22) : 18} />
       <View style={{ flex: 1, gap: 2 }}>
         <T variant="caption" color={t.colors.accent} style={{ textTransform: 'uppercase' }}>
-          {name || 'Your DJ'}
+          {name || tx('home.yourDj')}
         </T>
         <T style={{ fontStyle: 'italic' }}>{text}</T>
       </View>
@@ -548,13 +549,13 @@ function LoveButton() {
   return (
     <Animated.View style={{ transform: [{ scale: pulse }] }}>
       <Button
-        label={isLoved ? 'Loved' : err ? 'Try again' : 'Love'}
+        label={isLoved ? tx('app.dj.loved') : err ? tx('web.discover.tryAgain') : tx('web.dj.love')}
         icon={isLoved ? 'heart' : 'heart-outline'}
         variant={isLoved ? 'danger' : 'secondary'}
         onPress={() => void press()}
         loading={busy}
         disabled={!id}
-        accessibilityLabel={isLoved ? 'Loved this track' : 'Love this track'}
+        accessibilityLabel={isLoved ? tx('app.dj.lovedThisTrack') : tx('app.dj.loveThisTrack')}
       />
     </Animated.View>
   );
@@ -585,7 +586,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <T variant="caption" tone="muted">
-          DECK {deck.id}
+          {tx('app.dj.deck', { id: deck.id })}
         </T>
         <Badge label={live ? (deck.playing ? 'LIVE' : 'PAUSED') : deck.loading ? 'LOADING' : tr ? 'CUED' : 'EMPTY'} tone={live ? 'primary' : 'muted'} />
       </View>
@@ -598,7 +599,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
             {it?.title ?? '—'}
           </T>
           <T variant="small" tone="muted" numberOfLines={1}>
-            {it ? it.grandparentTitle ?? it.parentTitle ?? '' : 'Waiting for the next track'}
+            {it ? it.grandparentTitle ?? it.parentTitle ?? '' : tx('app.dj.waitingForTheNext')}
           </T>
           <View style={{ flexDirection: 'row', gap: t.space.xs, flexWrap: 'wrap', marginTop: 2 }}>
             {bpmNow ? <Badge label={`${bpmNow.toFixed(1)} BPM${Math.abs(deck.rate - 1) > 0.002 ? ` (${deck.rate > 1 ? '+' : ''}${((deck.rate - 1) * 100).toFixed(1)}%)` : ''}`} /> : null}
@@ -609,7 +610,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
       {a ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <T variant="caption" tone="muted" style={{ width: t.isTV ? t.s(70) : 52 }}>
-            ENERGY
+            {tx('app.dj.energy')}
           </T>
           <ProgressBar value={a.energy} color={t.colors.accent} track={t.alpha(t.colors.text, 0.1)} style={{ flex: 1 }} />
         </View>
@@ -626,7 +627,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
             {tr ? formatClock(deck.positionMs) : ''}
           </T>
           <T variant="caption" tone="muted">
-            {deck.mixOutMs != null && live ? `mix at ${formatClock(deck.mixOutMs)}` : deck.durationMs ? formatClock(deck.durationMs) : ''}
+            {deck.mixOutMs != null && live ? tx('app.dj.mixAt', { value: formatClock(deck.mixOutMs) }) : deck.durationMs ? formatClock(deck.durationMs) : ''}
           </T>
         </View>
       </View>
@@ -676,8 +677,8 @@ function Crossfader({ value, mixing }: { value: number; mixing: boolean }) {
 }
 
 const STYLE_ICON: Record<DjTransition['style'], IconName> = { blend: 'git-merge-outline', fade: 'swap-horizontal-outline', cut: 'cut-outline' };
-const FX_LABEL: Record<NonNullable<DjTransition['fx']>, string | null> = { bassSwap: 'bass swap', filter: 'filter fade', echo: 'echo out', none: null };
-const KEY_LABEL: Record<DjTransition['keyMatch'], string | null> = { perfect: 'Same key', compatible: 'Key match', energy: 'Energy boost', clash: 'Key clash', unknown: null };
+const FX_LABEL: Record<NonNullable<DjTransition['fx']>, string | null> = { get bassSwap() { return tx('app.dj.bassSwap'); }, get filter() { return tx('app.dj.filterFade'); }, get echo() { return tx('app.dj.echoOut'); }, none: null };
+const KEY_LABEL: Record<DjTransition['keyMatch'], string | null> = { get perfect() { return tx('web.dj.sameKey'); }, get compatible() { return tx('app.dj.keyMatch'); }, get energy() { return tx('web.dj.energyBoost'); }, get clash() { return tx('app.dj.keyClash'); }, unknown: null };
 
 function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
   const t = useTheme();
@@ -706,7 +707,7 @@ function QueueRow({ tr, first }: { tr: DjMixTrack; first: boolean }) {
             {x.phraseAligned && x.outPhrase && x.inPhrase ? <Badge label={`${x.outPhrase} → ${x.inPhrase}`} /> : null}
             {KEY_LABEL[x.keyMatch] ? <Badge label={KEY_LABEL[x.keyMatch]!} tone={x.keyMatch === 'clash' ? 'danger' : x.keyMatch === 'perfect' || x.keyMatch === 'compatible' ? 'success' : 'muted'} /> : null}
             {x.bpmDelta != null ? <Badge label={`${x.bpmDelta > 0 ? '+' : ''}${x.bpmDelta.toFixed(1)} BPM`} /> : null}
-            {x.crossfadeMs > 0 && x.style !== 'cut' ? <Badge label={`${Math.round(x.crossfadeMs / 1000)}s mix`} /> : null}
+            {x.crossfadeMs > 0 && x.style !== 'cut' ? <Badge label={tx('app.dj.sMix', { value: Math.round(x.crossfadeMs / 1000) })} /> : null}
           </View>
         ) : null}
       </View>

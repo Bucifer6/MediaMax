@@ -4,7 +4,6 @@
  */
 
 export const EXIT_WINDOW_MS = 2000;
-export const EXIT_MESSAGE = 'Press Back again to exit';
 
 /** Two-press confirmation. `press()` returns 'arm' for the first press (show the hint), 'exit' for a second in time. */
 export function createBackToExit(now: () => number = () => Date.now(), windowMs = EXIT_WINDOW_MS) {

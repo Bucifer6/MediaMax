@@ -9,11 +9,12 @@ import { Badge, EmptyState, Field, Img, Modal, ProgressBar, Skeleton, useConfirm
 import { Icon, type IconName } from '../components/Icon';
 import { formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { t as tr } from '../i18n';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
   const body = (
     <>
-      <span className="health-top"><Icon name={icon} size={16} /> {label}<span className="health-dot" role="img" aria-label={tone === 'ok' ? 'Healthy' : tone === 'warn' ? 'Needs attention' : tone === 'err' ? 'Problem' : 'Status'} /></span>
+      <span className="health-top"><Icon name={icon} size={16} /> {label}<span className="health-dot" role="img" aria-label={tone === 'ok' ? tr('admin.downloads.healthy') : tone === 'warn' ? tr('admin.overview.needsAttention') : tone === 'err' ? tr('admin.overview.problem') : tr('admin.guideAdmin.status')} /></span>
       <span className="health-value">{value}</span>
       {sub && <span className="health-sub">{sub}</span>}
     </>
@@ -32,7 +33,7 @@ function UpdateBanner() {
   return (
     <Link to="/admin/updates" className="update-banner" role="status">
       <Icon name="sparkles" size={20} />
-      <span><strong>Vibe {s.latest.version} is available.</strong> <span className="muted">You have {s.currentVersion}. {s.canSelfUpdate ? 'Update from Admin → Updates.' : 'See how to update.'}</span></span>
+      <span><strong>{tr('admin.overview.vibeVersionIsAvailable', { version: s.latest.version })}</strong> <span className="muted">{tr('admin.overview.youHave')} {s.currentVersion}. {s.canSelfUpdate ? tr('admin.overview.updateFromAdminUpdates') : tr('admin.overview.seeHowToUpdate')}</span></span>
       <Icon name="chevronRight" size={16} />
     </Link>
   );
@@ -50,7 +51,7 @@ function Stat({ icon, label, value, to }: { icon: IconName; label: string; value
 }
 
 const ACTION_LABEL: Record<StreamAction, string> = {
-  direct: 'Direct Play', copy: 'Direct Stream', transcode: 'Transcode', 'burn-in': 'Burn-in', external: 'External file', embedded: 'Extracted from file', live: 'Live',
+  get direct() { return tr('admin.overview.directPlay'); }, get copy() { return tr('admin.overview.directStream'); }, get transcode() { return tr('admin.stats.transcode'); }, get 'burn-in'() { return tr('admin.overview.burnIn'); }, get external() { return tr('admin.overview.externalFile'); }, get embedded() { return tr('admin.overview.extractedFromFile'); }, get live() { return tr('nav.live'); },
 };
 
 function Outcome({ children }: { children: React.ReactNode }) {
@@ -76,34 +77,34 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
           <div>{d.client.app}{d.client.version ? ` ${d.client.version}` : ''}{d.client.browser ? <span className="muted"> · {d.client.browser}</span> : null}</div>
           <div className="muted">{s.deviceName}</div>
           <div className="muted">
-            {s.remoteAddress ?? 'unknown address'}
+            {s.remoteAddress ?? tr('admin.overview.unknownAddress')}
             {d.client.protocol ? ` ${d.client.protocol.toLowerCase()}` : ''}
             {d.client.secure && <> <Icon name="lock" size={11} /></>}
-            <Badge tone={d.client.local ? 'muted' : 'accent'} className="session-net">{d.client.local ? 'LAN' : 'Remote'}</Badge>
+            <Badge tone={d.client.local ? 'muted' : 'accent'} className="session-net">{d.client.local ? tr('admin.overview.lan') : tr('web.phoneRemote.remote')}</Badge>
           </div>
         </div>
       </div>
       <div className="session-rows">
-        <DetailRow label="Stream">
-          <div>{st.container ?? 'Unknown'}{st.bitrate ? ` (${formatBitrate(st.bitrate)})` : ''}</div>
+        <DetailRow label={tr('admin.overview.stream')}>
+          <div>{st.container ?? tr('admin.storage.unknown')}{st.bitrate ? ` (${formatBitrate(st.bitrate)})` : ''}</div>
           <Outcome>{st.delivery}{st.outputBitrate ? ` (${formatBitrate(st.outputBitrate)})` : ''}</Outcome>
           {st.reasons.map((r) => <div key={r} className="session-reason">{r}</div>)}
         </DetailRow>
         {d.video && (
-          <DetailRow label="Video">
-            <div>{d.video.label}{d.video.range ? ` ${d.video.range}` : ''}{d.video.frameRate ? <span className="muted"> · {Math.round(d.video.frameRate * 100) / 100} fps</span> : null}</div>
+          <DetailRow label={tr('item.video')}>
+            <div>{d.video.label}{d.video.range ? ` ${d.video.range}` : ''}{d.video.frameRate ? <span className="muted"> · {tr('admin.hardwareDetect.fps', { value: Math.round(d.video.frameRate * 100) / 100 })}</span> : null}</div>
             <Outcome>{ACTION_LABEL[d.video.action]}{d.video.action === 'transcode' && d.video.notes[0] ? ` (${d.video.notes[0]})` : ''}</Outcome>
             {(d.video.action === 'transcode' ? d.video.notes.slice(1) : d.video.notes).map((n) => <Outcome key={n}>{n}</Outcome>)}
           </DetailRow>
         )}
         {d.audio && (
-          <DetailRow label="Audio">
+          <DetailRow label={tr('item.audio')}>
             <div>{d.audio.label}</div>
             <Outcome>{ACTION_LABEL[d.audio.action]}{d.audio.output ? ` (${d.audio.output})` : ''}</Outcome>
           </DetailRow>
         )}
         {d.subtitle && (
-          <DetailRow label="Subtitles">
+          <DetailRow label={tr('settings.subtitles')}>
             <div>{d.subtitle.label}</div>
             <Outcome>{ACTION_LABEL[d.subtitle.action]}</Outcome>
           </DetailRow>
@@ -127,7 +128,7 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
           {s.durationMs ? (
             <small className="muted session-time">{formatClock(s.positionMs)} / {formatClock(s.durationMs)}</small>
           ) : (
-            <small className="muted session-time">Started {relativeTime(s.startedAt)}</small>
+            <small className="muted session-time">{tr('admin.overview.started')} {relativeTime(s.startedAt)}</small>
           )}
           <div className="session-badges">
             <Badge tone={s.state === 'playing' ? 'success' : s.state === 'paused' ? 'muted' : 'warning'}>{s.state}</Badge>
@@ -150,10 +151,10 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
       <div className="session-user"><Icon name="user" size={14} /> {s.userName}</div>
       <div className="session-controls">
         {s.state === 'paused'
-          ? <button className="btn-icon" onClick={() => onCommand(s, 'play')} title="Resume" aria-label="Resume"><Icon name="play" size={18} /></button>
-          : <button className="btn-icon" onClick={() => onCommand(s, 'pause')} title="Pause" aria-label="Pause"><Icon name="pause" size={18} /></button>}
-        <button className="btn-icon session-kill" onClick={() => onKill(s)} title="Stop stream" aria-label="Stop stream"><Icon name="stop" size={18} /></button>
-        <button className="btn-icon" onClick={() => onMessage(s)} title="Send message" aria-label="Send message"><Icon name="message" size={18} /></button>
+          ? <button className="btn-icon" onClick={() => onCommand(s, 'play')} title={tr('common.resume')} aria-label={tr('common.resume')}><Icon name="play" size={18} /></button>
+          : <button className="btn-icon" onClick={() => onCommand(s, 'pause')} title={tr('player.pause')} aria-label={tr('player.pause')}><Icon name="pause" size={18} /></button>}
+        <button className="btn-icon session-kill" onClick={() => onKill(s)} title={tr('admin.overview.stopStream')} aria-label={tr('admin.overview.stopStream')}><Icon name="stop" size={18} /></button>
+        <button className="btn-icon" onClick={() => onMessage(s)} title={tr('admin.overview.sendMessage')} aria-label={tr('admin.overview.sendMessage')}><Icon name="message" size={18} /></button>
       </div>
     </div>
   );
@@ -175,7 +176,7 @@ function MessageDialog({ s, onClose }: { s: ActiveSession | null; onClose: () =>
     setBusy(true);
     try {
       await api.playback.command(s.id, { action: 'message', text: text.trim(), header: header.trim() || undefined });
-      toast.success(`Message sent to ${s.userName}`);
+      toast.success(tr('admin.overview.messageSentToUsername', { userName: s.userName }));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -184,10 +185,10 @@ function MessageDialog({ s, onClose }: { s: ActiveSession | null; onClose: () =>
     }
   };
   return (
-    <Modal open={!!s} onClose={onClose} title={s ? `Message ${s.userName} on ${s.deviceName}` : ''} size="sm"
-      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>Send</button></>}>
-      <Field label="Header (optional)"><input className="input" value={header} maxLength={100} onChange={(e) => setHeader(e.target.value)} placeholder="Message from the server" /></Field>
-      <Field label="Message"><textarea className="input" rows={3} value={text} maxLength={500} autoFocus onChange={(e) => setText(e.target.value)} /></Field>
+    <Modal open={!!s} onClose={onClose} title={s ? tr('admin.overview.messageOn', { userName: s.userName, deviceName: s.deviceName }) : ''} size="sm"
+      footer={<><button className="btn" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{tr('admin.overview.send')}</button></>}>
+      <Field label={tr('admin.overview.headerOptional')}><input className="input" value={header} maxLength={100} onChange={(e) => setHeader(e.target.value)} placeholder={tr('admin.overview.messageFromTheServer')} /></Field>
+      <Field label={tr('admin.overview.message')}><textarea className="input" rows={3} value={text} maxLength={500} autoFocus onChange={(e) => setText(e.target.value)} /></Field>
     </Modal>
   );
 }
@@ -220,11 +221,11 @@ export function Overview() {
     }
   };
   const kill = async (s: ActiveSession) => {
-    if (!(await confirm({ title: `Stop ${s.userName}'s stream?`, message: s.title, confirmLabel: 'Stop stream', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.overview.stopUsernameSStream', { userName: s.userName }), message: s.title, get confirmLabel() { return tr('admin.overview.stopStream'); }, danger: true }))) return;
     try {
-      await api.playback.kill(s.id, 'Stopped by administrator');
+      await api.playback.kill(s.id, tr('admin.overview.stoppedByAdmin'));
       setSessions((l) => (l ?? []).filter((x) => x.id !== s.id));
-      toast.success('Stream stopped');
+      toast.success(tr('admin.overview.streamStopped'));
     } catch (e) {
       toast.error(e);
     }
@@ -233,9 +234,9 @@ export function Overview() {
   const st = stats.data;
   return (
     <div>
-      <AdminHeader help="admin-setup" title="Overview" subtitle={st ? `Vibe ${st.version} · up ${formatUptime(st.uptimeSeconds)}` : undefined} />
+      <AdminHeader help="admin-setup" title={tr('admin.overview.overview')} subtitle={st ? tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) }) : undefined} />
       <UpdateBanner />
-      <h2 className="sr-only">Server health</h2>
+      <h2 className="sr-only">{tr('admin.overview.serverHealth')}</h2>
       <div className="health-grid">
         {!st ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} h={112} />) : (() => {
           const streams = sessions?.length ?? st.activeSessions;
@@ -245,28 +246,28 @@ export function Overview() {
           const lowDisk = st.diskFreeBytes != null && st.diskFreeBytes < 10 * 1024 ** 3;
           return (
             <>
-              <Health icon="server" label="Server" value="Running" sub={`Vibe ${st.version} · up ${formatUptime(st.uptimeSeconds)}`} tone="ok" to="/admin/activity" />
-              <Health icon="play" label="Streams" value={streams} sub={streams ? `${transcodes} transcoding` : 'Nobody is watching'} tone={transcodes > 0 ? 'warn' : 'ok'} to="/admin/settings?tab=transcoding" />
-              <Health icon="database" label="Free disk" value={formatBytes(st.diskFreeBytes)} sub={lowDisk ? 'Running low' : 'Space for recordings and caches'} tone={st.diskFreeBytes == null ? undefined : lowDisk ? 'warn' : 'ok'} to="/admin/storage" />
-              <Health icon="clock" label="Scheduled tasks" value={tasks.data ? (failed.length ? `${failed.length} failed` : running.length ? `${running.length} running` : 'All good') : '…'} sub={failed[0]?.name ?? (running[0] ? running[0].name : tasks.data ? `${tasks.data.length} tasks` : undefined)} tone={!tasks.data ? undefined : failed.length ? 'err' : 'ok'} to="/admin/tasks" />
+              <Health icon="server" label={tr('admin.overview.server')} value={tr('admin.overview.running')} sub={tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) })} tone="ok" to="/admin/activity" />
+              <Health icon="play" label={tr('admin.overview.streams')} value={streams} sub={streams ? tr('admin.overview.transcoding', { transcodes }) : tr('admin.overview.nobodyIsWatching')} tone={transcodes > 0 ? 'warn' : 'ok'} to="/admin/settings?tab=transcoding" />
+              <Health icon="database" label={tr('admin.overview.freeDisk')} value={formatBytes(st.diskFreeBytes)} sub={lowDisk ? tr('admin.overview.runningLow') : tr('admin.overview.spaceForRecordingsAnd')} tone={st.diskFreeBytes == null ? undefined : lowDisk ? 'warn' : 'ok'} to="/admin/storage" />
+              <Health icon="clock" label={tr('admin.overview.scheduledTasks')} value={tasks.data ? (failed.length ? tr('admin.overview.tasksFailed', { count: failed.length }) : running.length ? tr('admin.overview.tasksRunning', { count: running.length }) : tr('admin.overview.allGood')) : '…'} sub={failed[0]?.name ?? (running[0] ? running[0].name : tasks.data ? tr('admin.overview.tasks', { data: tasks.data.length }) : undefined)} tone={!tasks.data ? undefined : failed.length ? 'err' : 'ok'} to="/admin/tasks" />
             </>
           );
         })()}
       </div>
 
       <section className="admin-section">
-        <h2 className="section-title">Library</h2>
+        <h2 className="section-title">{tr('roulette.library')}</h2>
         <div className="stat-grid">
           {!st ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} h={96} />) : (
             <>
-              <Stat icon="film" label="Movies" value={st.movies.toLocaleString()} to="/admin/libraries" />
-              <Stat icon="shows" label="Shows" value={st.shows.toLocaleString()} to="/admin/libraries" />
-              <Stat icon="layers" label="Episodes" value={st.episodes.toLocaleString()} />
-              <Stat icon="music" label="Tracks" value={st.tracks.toLocaleString()} />
-              <Stat icon="tv" label="Channels" value={st.channels.toLocaleString()} to="/admin/channels" />
-              <Stat icon="users" label="Users" value={st.users} to="/admin/users" />
-              <Stat icon="recordOutline" label="Recordings scheduled" value={st.recordingsScheduled} />
-              <Stat icon="server" label="Libraries" value={st.libraries} to="/admin/libraries" />
+              <Stat icon="film" label={tr('admin.branding.movies')} value={st.movies.toLocaleString()} to="/admin/libraries" />
+              <Stat icon="shows" label={tr('web.requests.shows')} value={st.shows.toLocaleString()} to="/admin/libraries" />
+              <Stat icon="layers" label={tr('item.episodes')} value={st.episodes.toLocaleString()} />
+              <Stat icon="music" label={tr('admin.overview.tracks')} value={st.tracks.toLocaleString()} />
+              <Stat icon="tv" label={tr('admin.overview.channels')} value={st.channels.toLocaleString()} to="/admin/channels" />
+              <Stat icon="users" label={tr('admin.serverSettings.users')} value={st.users} to="/admin/users" />
+              <Stat icon="recordOutline" label={tr('admin.overview.recordingsScheduled')} value={st.recordingsScheduled} />
+              <Stat icon="server" label={tr('nav.libraries')} value={st.libraries} to="/admin/libraries" />
             </>
           )}
         </div>
@@ -274,9 +275,9 @@ export function Overview() {
       {stats.error && <p className="form-error">{stats.error}</p>}
 
       <section className="admin-section">
-        <h2 className="section-title">Now playing {sessions && sessions.length > 0 && <Badge tone="success">{sessions.length}</Badge>}</h2>
+        <h2 className="section-title">{tr('web.phoneRemote.nowPlaying')} {sessions && sessions.length > 0 && <Badge tone="success">{sessions.length}</Badge>}</h2>
         {sessions === null ? <Skeleton h={120} /> : sessions.length === 0 ? (
-          <EmptyState icon="play" title="Nobody is watching right now" message="Active streams appear here in real time." />
+          <EmptyState icon="play" title={tr('admin.overview.nobodyIsWatchingRight')} message={tr('admin.overview.activeStreamsAppearHere')} />
         ) : (
           <div className="session-grid">{sessions.map((s) => <SessionCard key={s.id} s={s} onKill={kill} onCommand={command} onMessage={setMessageTo} />)}</div>
         )}
@@ -285,7 +286,7 @@ export function Overview() {
       <MessageDialog s={messageTo} onClose={() => setMessageTo(null)} />
 
       <section className="admin-section">
-        <h2 className="section-title">Recent activity <Link to="/admin/activity" className="see-all">See all</Link></h2>
+        <h2 className="section-title">{tr('admin.overview.recentActivity')} <Link to="/admin/activity" className="see-all">{tr('row.seeAll')}</Link></h2>
         {activity.data?.items.length ? (
           <ul className="activity-list compact">
             {activity.data.items.map((a) => (
@@ -296,7 +297,7 @@ export function Overview() {
               </li>
             ))}
           </ul>
-        ) : <p className="muted">{activity.loading ? 'Loading…' : 'No activity yet.'}</p>}
+        ) : <p className="muted">{activity.loading ? tr('admin.overview.loading') : tr('admin.overview.noActivityYet')}</p>}
       </section>
     </div>
   );

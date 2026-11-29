@@ -9,6 +9,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 /**
  * Phone side of QR pairing. Opened by the deep link `kinora://pair?c=CODE&t=SECRET&s=SERVER` (or the legacy `mediamax://pair?…`) (the "Open in the app"
@@ -44,7 +45,7 @@ export default function PairScreen() {
       if (r.status === 'paired') done(r.targetDeviceId);
     } catch (e) {
       claimed.current = false;
-      setError(e instanceof Error ? e.message : 'Pairing failed');
+      setError(e instanceof Error ? e.message : tr('web.pair.pairingFailed'));
     } finally {
       setBusy(false);
     }
@@ -74,7 +75,7 @@ export default function PairScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Phone remote" />
+      <ScreenHeader title={tr('web.pair.phoneRemote')} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={{ flex: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
           <View style={{ alignItems: 'center', gap: t.space.sm }}>
@@ -83,24 +84,24 @@ export default function PairScreen() {
             </View>
             {status === 'pending' && claim ? (
               <>
-                <T variant="title" center>Waiting for {claim.ownerName}</T>
-                <T tone="muted" center>Accept the request on {claim.targetName}. It’s signed in with another account, so you’ll get playback control and can browse what it may show.</T>
+                <T variant="title" center>{tr('web.pair.waitingFor')} {claim.ownerName}</T>
+                <T tone="muted" center>{tr('web.pair.acceptTheRequestOn')} {claim.targetName}. {tr('web.pair.otherAccount')}</T>
                 <ActivityIndicator color={t.colors.primary} />
               </>
             ) : status === 'declined' || status === 'expired' ? (
               <>
-                <T variant="title" center>{status === 'declined' ? 'Request declined' : 'Request expired'}</T>
-                <T tone="muted" center>Show a new code on the TV and try again.</T>
+                <T variant="title" center>{status === 'declined' ? tr('web.pair.requestDeclined') : tr('web.pair.requestExpired')}</T>
+                <T tone="muted" center>{tr('app.pair.showANewCode')}</T>
               </>
             ) : wrongServer ? (
               <>
-                <T variant="title" center>Different server</T>
-                <T tone="muted" center>This code is for {fromServer}, but the app is connected to {server?.url}. Switch servers in Settings first.</T>
+                <T variant="title" center>{tr('app.pair.differentServer')}</T>
+                <T tone="muted" center>{tr('app.pair.thisCodeIsFor')} {fromServer}{tr('app.pair.butTheAppIs')} {server?.url}. {tr('app.pair.switchServersFirst')}</T>
               </>
             ) : (
               <>
-                <T variant="title" center>{token ? 'Pair with this TV?' : 'Enter the code on your TV'}</T>
-                <T tone="muted" center>{token ? 'This phone becomes a touch-pad remote and second screen for the TV that showed the code.' : 'On the TV choose “Use your phone as remote”, then type the 6-character code.'}</T>
+                <T variant="title" center>{token ? tr('web.pair.pairWithThisTv') : tr('web.pair.enterTheCodeOn')}</T>
+                <T tone="muted" center>{token ? tr('app.pair.thisPhoneBecomesA') : tr('app.pair.onTheTvChoose')}</T>
               </>
             )}
           </View>
@@ -118,10 +119,10 @@ export default function PairScreen() {
             />
           )}
           {!claim && !wrongServer && (
-            <Button label="Pair" icon="link" onPress={submit} loading={busy} disabled={!token && code.length !== 6} block size="lg" />
+            <Button label={tr('web.pair.pair')} icon="link" onPress={submit} loading={busy} disabled={!token && code.length !== 6} block size="lg" />
           )}
           {(status === 'declined' || status === 'expired') && (
-            <Button label="Try another code" variant="secondary" onPress={() => { claimed.current = false; setClaim(null); setStatus(null); setCode(''); router.setParams({ c: '', t: '', s: '' }); }} />
+            <Button label={tr('app.pair.tryAnotherCode')} variant="secondary" onPress={() => { claimed.current = false; setClaim(null); setStatus(null); setCode(''); router.setParams({ c: '', t: '', s: '' }); }} />
           )}
           {error ? (
             <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
@@ -129,7 +130,7 @@ export default function PairScreen() {
               <T tone="danger" weight="700">{error}</T>
             </View>
           ) : null}
-          <Button label="Open the remote" variant="ghost" onPress={() => router.replace('/tv-remote')} style={{ alignSelf: 'center' }} />
+          <Button label={tr('app.pair.openTheRemote')} variant="ghost" onPress={() => router.replace('/tv-remote')} style={{ alignSelf: 'center' }} />
         </View>
       </KeyboardAvoidingView>
     </Screen>

@@ -12,6 +12,7 @@ import { Img } from '@/components/Img';
 import { useMusic } from '@/state/music';
 import { useTheme } from '@/theme';
 import { barLevels, beatGrid, nextBeat, type BeatGrid } from './beat';
+import { t as tr } from '@/i18n';
 
 const BARS = 32;
 const REST = 0.06;
@@ -118,7 +119,7 @@ export function Visualizer({ art }: { art?: string | null }) {
   const artScale = ring.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] });
 
   return (
-    <View onLayout={onLayout} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: Math.min(t.isTV ? t.s(48) : 32, h * 0.06), overflow: 'hidden' }} accessibilityLabel="Music visualiser" accessible>
+    <View onLayout={onLayout} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: Math.min(t.isTV ? t.s(48) : 32, h * 0.06), overflow: 'hidden' }} accessibilityLabel={tr('app.visualizer.musicVisualiser')} accessible>
       <View style={{ width: disc * 1.5, height: disc * 1.5, alignItems: 'center', justifyContent: 'center' }}>
         <Animated.View style={{ position: 'absolute', width: disc, height: disc, borderRadius: disc / 2, backgroundColor: t.colors.primary, opacity: glowOpacity, transform: [{ scale: glowScale }] }} />
         <Animated.View style={{ position: 'absolute', width: disc, height: disc, borderRadius: disc / 2, borderWidth: t.isTV ? t.s(4) : 3, borderColor: t.colors.primary, opacity: ringOpacity, transform: [{ scale: ringScale }] }} />

@@ -4,6 +4,7 @@ import type { SongIdResponse } from '@mediamax/shared';
 import { Icon } from '../components/Icon';
 import { Img, Spinner } from '../components/ui';
 import { pairApi } from './api';
+import { t as tr } from '../i18n';
 
 const RECORD_MS = 10_000;
 
@@ -26,7 +27,7 @@ export function SongId({ identify }: { identify: () => Promise<SongIdResponse> }
     try {
       setRes(await identify());
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not identify the song');
+      setError(e instanceof Error ? e.message : tr('web.songId.couldNotIdentifyThe'));
     } finally {
       setBusy(null);
     }
@@ -36,14 +37,14 @@ export function SongId({ identify }: { identify: () => Promise<SongIdResponse> }
     setError(null);
     setRes(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('This browser can’t record audio (the microphone needs HTTPS).');
+      setError(tr('web.songId.thisBrowserCantRecord'));
       return;
     }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch {
-      setError('Microphone access was blocked.');
+      setError(tr('web.songId.microphoneAccessWasBlocked'));
       return;
     }
     setBusy('mic');
@@ -66,7 +67,7 @@ export function SongId({ identify }: { identify: () => Promise<SongIdResponse> }
       try {
         setRes(await pairApi.identifyClip(new Blob(chunks, { type: rec.mimeType || 'audio/webm' })));
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not identify the song');
+        setError(e instanceof Error ? e.message : tr('web.songId.couldNotIdentifyThe'));
       } finally {
         setBusy(null);
       }
@@ -78,20 +79,20 @@ export function SongId({ identify }: { identify: () => Promise<SongIdResponse> }
   const m = res?.match;
   return (
     <section className="ss-card song-id" aria-live="polite">
-      <h3><Icon name="music" size={18} /> What’s this song?</h3>
+      <h3><Icon name="music" size={18} /> {tr('web.songId.whatsThisSong')}</h3>
       {!m && (
         <div className="song-actions">
           <button className="btn btn-primary" disabled={!!busy} onClick={() => void fromFile()}>
-            {busy === 'file' ? <Spinner size={16} /> : <Icon name="sparkles" size={16} />} {busy === 'file' ? 'Listening to the scene…' : 'Identify'}
+            {busy === 'file' ? <Spinner size={16} /> : <Icon name="sparkles" size={16} />} {busy === 'file' ? tr('web.songId.listeningToTheScene') : tr('web.songId.identify')}
           </button>
           <button className="btn btn-ghost" disabled={!!busy} onClick={() => void fromMic()}>
-            <Icon name="audio" size={16} /> {busy === 'mic' ? `Recording… ${Math.ceil((1 - progress) * RECORD_MS / 1000)} s` : 'Use microphone'}
+            <Icon name="audio" size={16} /> {busy === 'mic' ? tr('web.songId.recordingS', { value: Math.ceil((1 - progress) * RECORD_MS / 1000) }) : tr('web.songId.useMicrophone')}
           </button>
         </div>
       )}
       {busy === 'mic' && <div className="song-rec" style={{ transform: `scaleX(${progress})` }} />}
       {res && !res.available && <p className="muted">{res.reason}</p>}
-      {res?.available && !m && <p className="muted">No match{res.source === 'file' ? ' from the soundtrack here. Try the microphone, close to the speakers.' : '. Try again a little closer to the speakers.'}</p>}
+      {res?.available && !m && <p className="muted">{tr('admin.serverImport.noMatch')}{res.source === 'file' ? ` ${tr('web.songId.fromTheSoundtrackHere')}` : tr('web.songId.tryAgainALittle')}</p>}
       {m && (
         <div className="song-match">
           <div className="song-cover"><Img src={m.coverUrl} width={160} alt="" fallback={<Icon name="music" size={28} />} /></div>
@@ -100,12 +101,12 @@ export function SongId({ identify }: { identify: () => Promise<SongIdResponse> }
             <span>{m.artists.join(', ')}</span>
             {m.album && <span className="muted">{m.album}</span>}
             {m.libraryTrack ? (
-              <Link className="btn btn-sm btn-primary" to={`/item/${encodeURIComponent(m.libraryTrack.albumId ?? m.libraryTrack.id)}`}><Icon name="music" size={14} /> In your library</Link>
+              <Link className="btn btn-sm btn-primary" to={`/item/${encodeURIComponent(m.libraryTrack.albumId ?? m.libraryTrack.id)}`}><Icon name="music" size={14} /> {tr('web.songId.inYourLibrary')}</Link>
             ) : m.recordingMbid ? (
-              <a className="btn btn-sm btn-ghost" href={`https://musicbrainz.org/recording/${m.recordingMbid}`} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> MusicBrainz</a>
+              <a className="btn btn-sm btn-ghost" href={`https://musicbrainz.org/recording/${m.recordingMbid}`} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> {tr('web.songId.musicbrainz')}</a>
             ) : null}
           </div>
-          <button className="btn-icon" aria-label="Identify another" onClick={() => setRes(null)}><Icon name="refresh" size={18} /></button>
+          <button className="btn-icon" aria-label={tr('web.songId.identifyAnother')} onClick={() => setRes(null)}><Icon name="refresh" size={18} /></button>
         </div>
       )}
       {error && <p className="pair-error" role="alert">{error}</p>}

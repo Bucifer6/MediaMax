@@ -18,6 +18,7 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
 import { isSpokenAudio } from '@/utils/library';
+import { t as tr } from '@/i18n';
 
 /** Parts of the current book in the queue (just the current item for a podcast episode or a loose part). */
 function bookParts(queue: Item[], current: Item): Item[] {
@@ -45,7 +46,7 @@ export function BookmarksPanel() {
       setList(all.flat());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load bookmarks');
+      setError(e instanceof Error ? e.message : tr('app.bookmarks.couldNotLoadBookmarks'));
     }
   }, [api, key]);
 
@@ -69,7 +70,7 @@ export function BookmarksPanel() {
       setList((l) => [...(l ?? []), bm]);
       setNote('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add the bookmark');
+      setError(e instanceof Error ? e.message : tr('app.bookmarks.couldNotAddThe'));
     } finally {
       setBusy(false);
     }
@@ -80,7 +81,7 @@ export function BookmarksPanel() {
     try {
       await api.removeBookmark(b.itemId, b.id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete the bookmark');
+      setError(e instanceof Error ? e.message : tr('app.bookmarks.couldNotDeleteThe'));
       void load();
     }
   };
@@ -105,10 +106,10 @@ export function BookmarksPanel() {
       ListHeaderComponent={
         <View style={{ gap: t.space.sm, marginBottom: t.space.sm }}>
           <T variant="heading" color="#fff">
-            Bookmarks
+            {tr('web.nowPlayingScreen.bookmarks')}
           </T>
-          <Input value={note} onChangeText={setNote} placeholder="Note (optional)" maxLength={500} returnKeyType="done" onSubmitEditing={() => void add()} icon="create-outline" style={{ color: '#fff' }} />
-          <Button label={`Bookmark ${formatClock(m.positionMs)}`} icon="bookmark-outline" size="sm" onPress={() => void add()} loading={busy} />
+          <Input value={note} onChangeText={setNote} placeholder={tr('web.bookmarks.noteOptional')} maxLength={500} returnKeyType="done" onSubmitEditing={() => void add()} icon="create-outline" style={{ color: '#fff' }} />
+          <Button label={tr('app.bookmarks.bookmark', { value: formatClock(m.positionMs) })} icon="bookmark-outline" size="sm" onPress={() => void add()} loading={busy} />
           {error ? <T tone="danger">{error}</T> : null}
           {list === null ? <ActivityIndicator color="#fff" /> : null}
         </View>
@@ -116,7 +117,7 @@ export function BookmarksPanel() {
       ListEmptyComponent={
         list !== null ? (
           <T color="rgba(255,255,255,0.6)" style={{ paddingVertical: t.space.sm }}>
-            No bookmarks yet.
+            {tr('web.bookmarks.noBookmarksYet')}
           </T>
         ) : undefined
       }
@@ -126,7 +127,7 @@ export function BookmarksPanel() {
             onPress={() => play(b)}
             focusScale={t.isTV ? 1.02 : 1}
             containerStyle={{ flex: 1 }}
-            accessibilityLabel={`Play from ${formatClock(b.positionMs)}`}
+            accessibilityLabel={tr('web.bookmarks.playFromValue', { value: formatClock(b.positionMs) })}
             style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: b.itemId === cur.id ? 'rgba(255,255,255,0.08)' : 'transparent' }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: t.isTV ? t.s(90) : 72 }}>
@@ -137,7 +138,7 @@ export function BookmarksPanel() {
             </View>
             <View style={{ flex: 1 }}>
               <T color={b.note ? '#fff' : 'rgba(255,255,255,0.6)'} numberOfLines={2}>
-                {b.note || 'Bookmark'}
+                {b.note || tr('web.bookmarks.bookmark')}
               </T>
               {titles?.get(b.itemId) ? (
                 <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>
@@ -146,7 +147,7 @@ export function BookmarksPanel() {
               ) : null}
             </View>
           </Focusable>
-          <Focusable onPress={() => void remove(b)} ringRadius={999} accessibilityLabel={`Delete bookmark at ${formatClock(b.positionMs)}`} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
+          <Focusable onPress={() => void remove(b)} ringRadius={999} accessibilityLabel={tr('web.bookmarks.deleteBookmarkAtValue', { value: formatClock(b.positionMs) })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
             {({ focused }) => <Icon name="trash-outline" size={t.isTV ? t.s(22) : 18} color={focused ? t.colors.danger : 'rgba(255,255,255,0.6)'} />}
           </Focusable>
         </View>

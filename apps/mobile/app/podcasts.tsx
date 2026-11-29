@@ -17,6 +17,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const isUrl = (s: string) => /^https?:\/\//i.test(s.trim());
@@ -45,10 +46,10 @@ export default function PodcastsScreen() {
     try {
       const text = await new File(asset.uri).text();
       const r = await api.importOpml(text);
-      setNotice(`Imported ${r.added} podcast${r.added === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} already subscribed` : ''}${r.failed.length ? `, ${r.failed.length} couldn't be added` : ''}.`);
+      setNotice(`${tr('web.podcasts.importedPodcasts', { count: r.added, value: r.skipped ? tr('web.podcasts.alreadySubscribed', { skipped: r.skipped }) : '', value2: r.failed.length ? tr('app.podcasts.couldntBeAdded', { failed: r.failed.length }) : '' })}.`);
       await loadSubs();
     } catch (e) {
-      setError(msg(e, 'Could not import that OPML file'));
+      setError(msg(e, tr('app.podcasts.couldNotImportOpml')));
     } finally {
       setBusy(null);
     }
@@ -59,7 +60,7 @@ export default function PodcastsScreen() {
       setSubs(await api.podcasts());
     } catch (e) {
       setSubs((s) => s ?? []);
-      setError(msg(e, 'Could not load your podcasts'));
+      setError(msg(e, tr('app.podcasts.couldNotLoad')));
     }
   }, [api]);
   useEffect(() => {
@@ -76,7 +77,7 @@ export default function PodcastsScreen() {
       setResults(await api.searchPodcasts(term));
     } catch (e) {
       setResults(null);
-      setError(msg(e, 'Search failed'));
+      setError(msg(e, tr('common.searchFailed')));
     } finally {
       setSearching(false);
     }
@@ -101,11 +102,11 @@ export default function PodcastsScreen() {
       async () => {
         const sub = await api.subscribePodcast(feedUrl, false);
         setSubs((s) => [sub, ...(s ?? []).filter((x) => x.id !== sub.id)]);
-        setNotice(`Subscribed to ${sub.title || title || 'podcast'}`);
+        setNotice(tr('app.podcasts.subscribedTo', { value: sub.title || title || 'podcast' }));
         invalidate('libraries');
         invalidate('home');
       },
-      'Could not subscribe',
+      tr('app.podcasts.couldNotSubscribe'),
     );
 
   const toggleAuto = (sub: PodcastSubscription) =>
@@ -121,7 +122,7 @@ export default function PodcastsScreen() {
           throw e;
         }
       },
-      'Could not save',
+      tr('common.couldNotSave'),
     );
 
   const refresh = (sub: PodcastSubscription) =>
@@ -131,9 +132,9 @@ export default function PodcastsScreen() {
         await api.refreshPodcast(sub.id);
         await loadSubs();
         invalidate(`children:${sub.itemId}`);
-        setNotice(`Checked ${sub.title} for new episodes`);
+        setNotice(tr('app.podcasts.checkedForNewEpisodes', { title: sub.title }));
       },
-      'Could not refresh',
+      tr('app.podcasts.couldNotRefresh'),
     );
 
   const unsubscribe = (sub: PodcastSubscription) =>
@@ -144,7 +145,7 @@ export default function PodcastsScreen() {
         setSubs((s) => s?.filter((x) => x.id !== sub.id) ?? s);
         invalidate('home');
       },
-      'Could not unsubscribe',
+      tr('app.podcasts.couldNotUnsubscribe'),
     );
 
   const subscribedFeeds = new Set((subs ?? []).map((s) => s.feedUrl));
@@ -152,7 +153,7 @@ export default function PodcastsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Podcasts" />
+      <ScreenHeader title={tr('nav.podcasts')} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: t.isTV ? 'center' : undefined }}
@@ -161,17 +162,17 @@ export default function PodcastsScreen() {
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(900) : 720, gap: t.space.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm }}>
             <View style={{ flex: 1 }}>
-              <Input value={q} onChangeText={setQ} placeholder="Search podcasts or paste a feed URL" icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void search()} />
+              <Input value={q} onChangeText={setQ} placeholder={tr('web.podcasts.searchPodcastsOrPaste')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void search()} />
             </View>
             {isUrl(q) ? (
-              <Button label="Subscribe" icon="add" onPress={() => void subscribe(q.trim())} loading={busy === `sub:${q.trim()}`} hasTVPreferredFocus />
+              <Button label={tr('web.podcasts.subscribe')} icon="add" onPress={() => void subscribe(q.trim())} loading={busy === `sub:${q.trim()}`} hasTVPreferredFocus />
             ) : (
-              <Button label="Search" icon="search" onPress={() => void search()} loading={searching} disabled={!q.trim()} hasTVPreferredFocus />
+              <Button label={tr('nav.search')} icon="search" onPress={() => void search()} loading={searching} disabled={!q.trim()} hasTVPreferredFocus />
             )}
           </View>
 
           {!t.isTV ? (
-            <Button label="Import OPML" icon="cloud-upload-outline" variant="ghost" size="sm" onPress={() => void importOpml()} loading={busy === 'opml'} accessibilityLabel="Import podcasts from an OPML file" />
+            <Button label={tr('web.podcasts.importOpml')} icon="cloud-upload-outline" variant="ghost" size="sm" onPress={() => void importOpml()} loading={busy === 'opml'} accessibilityLabel={tr('app.podcasts.importPodcastsFromAn')} />
           ) : null}
 
           {notice ? (
@@ -186,9 +187,9 @@ export default function PodcastsScreen() {
             <View style={{ gap: t.space.xs }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <T variant="caption" tone="muted" style={{ flex: 1, textTransform: 'uppercase' }}>
-                  {results.length ? `Results for “${q.trim()}”` : `Nothing found for “${q.trim()}”`}
+                  {results.length ? tr('app.podcasts.resultsFor', { value: q.trim() }) : tr('app.podcasts.nothingFoundFor', { value: q.trim() })}
                 </T>
-                <Button label="Clear" variant="ghost" size="sm" onPress={() => setResults(null)} />
+                <Button label={tr('admin.users.clear')} variant="ghost" size="sm" onPress={() => setResults(null)} />
               </View>
               {results.map((r) => {
                 const subscribed = subscribedFeeds.has(r.feedUrl);
@@ -201,7 +202,7 @@ export default function PodcastsScreen() {
                       <T weight="700" numberOfLines={2}>{r.title}</T>
                       <T variant="small" tone="muted" numberOfLines={1}>{[r.author, r.genre].filter(Boolean).join(' · ')}</T>
                     </View>
-                    <Button label={subscribed ? 'Subscribed' : 'Subscribe'} icon={subscribed ? 'checkmark' : 'add'} size="sm" variant={subscribed ? 'secondary' : 'primary'} disabled={subscribed} loading={busy === `sub:${r.feedUrl}`} onPress={() => void subscribe(r.feedUrl, r.title)} />
+                    <Button label={subscribed ? tr('web.podcasts.subscribed') : tr('web.podcasts.subscribe')} icon={subscribed ? 'checkmark' : 'add'} size="sm" variant={subscribed ? 'secondary' : 'primary'} disabled={subscribed} loading={busy === `sub:${r.feedUrl}`} onPress={() => void subscribe(r.feedUrl, r.title)} />
                   </View>
                 );
               })}
@@ -209,20 +210,20 @@ export default function PodcastsScreen() {
           ) : null}
 
           <T variant="caption" tone="muted" style={{ textTransform: 'uppercase', marginTop: t.space.md }}>
-            Your subscriptions
+            {tr('app.podcasts.yourSubscriptions')}
           </T>
           {!subs ? <ActivityIndicator color={t.colors.primary} /> : null}
-          {subs && !subs.length ? <T tone="muted">You’re not subscribed to any podcasts yet. Search above to find some.</T> : null}
+          {subs && !subs.length ? <T tone="muted">{tr('app.podcasts.youreNotSubscribedTo')}</T> : null}
           {subs?.map((s) => (
             <View key={s.id} style={{ gap: t.space.sm, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
-              <Focusable onPress={() => router.push(`/item/${s.itemId}` as never)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, borderRadius: t.radius }} accessibilityLabel={`Open ${s.title}`}>
+              <Focusable onPress={() => router.push(`/item/${s.itemId}` as never)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, borderRadius: t.radius }} accessibilityLabel={tr('app.podcasts.open', { title: s.title })}>
                 <View style={{ width: art, height: art, borderRadius: 8, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
                   {s.imageUrl ? <Img path={s.imageUrl} width={art} style={{ width: '100%', height: '100%' }} /> : <Icon name="mic" color={t.colors.textMuted} />}
                 </View>
                 <View style={{ flex: 1 }}>
                   <T weight="700" numberOfLines={2}>{s.title}</T>
                   <T variant="small" tone="muted" numberOfLines={1}>
-                    {s.episodeCount} episodes{s.lastRefreshAt ? ` · checked ${formatDay(s.lastRefreshAt)} ${formatTime(s.lastRefreshAt)}` : ''}
+                    {tr('web.itemDetail.episodes', { count: s.episodeCount })}{s.lastRefreshAt ? ` ${tr('app.podcasts.checked', { value: formatDay(s.lastRefreshAt), value2: formatTime(s.lastRefreshAt) })}` : ''}
                   </T>
                   {s.lastError ? <T variant="small" tone="danger" numberOfLines={2}>{s.lastError}</T> : null}
                 </View>
@@ -230,16 +231,16 @@ export default function PodcastsScreen() {
               </Focusable>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }}>
                 <Button
-                  label={s.autoDownload ? 'Auto-download on' : 'Auto-download off'}
+                  label={s.autoDownload ? tr('app.podcasts.autoDownloadOn') : tr('app.podcasts.autoDownloadOff')}
                   icon={s.autoDownload ? 'cloud-download' : 'cloud-download-outline'}
                   size="sm"
                   variant="secondary"
                   onPress={() => void toggleAuto(s)}
                   loading={busy === `auto:${s.id}`}
-                  accessibilityLabel={`Automatically download new episodes: ${s.autoDownload ? 'on' : 'off'}`}
+                  accessibilityLabel={tr('app.podcasts.automaticallyDownloadNewEpisodes', { value: s.autoDownload ? 'on' : 'off' })}
                 />
-                <Button label="Refresh" icon="refresh" size="sm" variant="secondary" onPress={() => void refresh(s)} loading={busy === `refresh:${s.id}`} />
-                <Button label="Unsubscribe" icon="trash-outline" size="sm" variant="ghost" onPress={() => setConfirm(s)} loading={busy === `del:${s.id}`} />
+                <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" size="sm" variant="secondary" onPress={() => void refresh(s)} loading={busy === `refresh:${s.id}`} />
+                <Button label={tr('web.podcasts.unsubscribe')} icon="trash-outline" size="sm" variant="ghost" onPress={() => setConfirm(s)} loading={busy === `del:${s.id}`} />
               </View>
             </View>
           ))}
@@ -247,10 +248,10 @@ export default function PodcastsScreen() {
       </ScrollView>
       <OptionSheet
         visible={!!confirm}
-        title={confirm ? `Unsubscribe from “${confirm.title}”?` : undefined}
+        title={confirm ? tr('app.podcasts.unsubscribeFrom', { title: confirm.title }) : undefined}
         options={[
-          { key: 'yes', label: 'Unsubscribe', icon: 'trash-outline', destructive: true },
-          { key: 'no', label: 'Cancel', icon: 'close' },
+          { key: 'yes', label: tr('web.podcasts.unsubscribe'), icon: 'trash-outline', destructive: true },
+          { key: 'no', label: tr('player.cancel'), icon: 'close' },
         ]}
         onSelect={(k) => {
           const s = confirm;

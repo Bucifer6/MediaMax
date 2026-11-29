@@ -6,6 +6,7 @@ import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
 import { chapterAt, TrickplayThumb } from './Trickplay';
+import { t as tr } from '@/i18n';
 
 export function Scrubber({
   positionMs,
@@ -131,7 +132,7 @@ export function Scrubber({
   return (
     <View>
       {t.isTV ? (
-        <Focusable ring={false} focusScale={1} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} onPress={() => pendingMs != null && onSeek(pendingMs)} accessibilityLabel="Seek bar">
+        <Focusable ring={false} focusScale={1} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} onPress={() => pendingMs != null && onSeek(pendingMs)} accessibilityLabel={tr('app.scrubber.seekBar')}>
           {({ focused }) => bar(focused)}
         </Focusable>
       ) : (

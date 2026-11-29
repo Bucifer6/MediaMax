@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 /**
  * "Previously on…" for an episode: shown when the viewer returns after a break or starts a new season. Built only from
@@ -32,23 +33,23 @@ export function RecapCard({ itemId }: { itemId: string }) {
   if (!recap || hidden) return null;
   if (!recap.available) {
     if (recap.daysSinceLastWatched == null) return null;
-    return <Button icon="book-outline" label="Recap the story so far" size="sm" variant="secondary" onPress={() => getRecap(api, itemId, true).then(setRecap).catch(() => undefined)} />;
+    return <Button icon="book-outline" label={tr('web.recapCard.recapTheStorySo')} size="sm" variant="secondary" onPress={() => getRecap(api, itemId, true).then(setRecap).catch(() => undefined)} />;
   }
-  const why = recap.reason === 'new-season' ? 'New season' : recap.daysSinceLastWatched != null ? `It's been ${recap.daysSinceLastWatched} days` : '';
+  const why = recap.reason === 'new-season' ? tr('web.recapCard.newSeason') : recap.daysSinceLastWatched != null ? tr('web.recapCard.itsBeenDays', { daysSinceLastWatched: recap.daysSinceLastWatched }) : '';
   return (
-    <View style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, t.dark ? 0.1 : 0.06), borderWidth: 1, borderColor: t.alpha(t.colors.text, 0.12), gap: t.space.sm }} accessibilityLabel="Previously on">
+    <View style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, t.dark ? 0.1 : 0.06), borderWidth: 1, borderColor: t.alpha(t.colors.text, 0.12), gap: t.space.sm }} accessibilityLabel={tr('web.recapCard.previouslyOn')}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
         <Icon name="book-outline" size={18} color={t.colors.text} />
         <View style={{ flex: 1 }}>
-          <T weight="700">Previously on{recap.showTitle ? ` ${recap.showTitle}` : ''}…</T>
-          {why ? <T variant="caption" tone="muted">{why} · only what you've watched</T> : null}
+          <T weight="700">{tr('web.recapCard.previouslyOn')}{recap.showTitle ? ` ${recap.showTitle}` : ''}…</T>
+          {why ? <T variant="caption" tone="muted">{why} {tr('app.recapCard.onlyWhatYouveWatched')}</T> : null}
         </View>
-        <Focusable onPress={() => setHidden(true)} accessibilityLabel="Dismiss recap" style={{ padding: 6 }}>
+        <Focusable onPress={() => setHidden(true)} accessibilityLabel={tr('web.recapCard.dismissRecap')} style={{ padding: 6 }}>
           <Icon name="close" size={20} color={t.colors.text} />
         </Focusable>
       </View>
       {recap.text ? <T>{recap.text}</T> : recap.bullets.map((b) => <T key={b} variant="small">• {b}</T>)}
-      {recap.clip ? <Button icon="play" label={`Recap clip (${Math.max(1, Math.round((recap.clip.endMs - recap.clip.startMs) / 1000))} s)`} size="sm" variant="secondary" onPress={() => playItem(recap.clip!.itemId, { startMs: recap.clip!.startMs || 1 })} /> : null}
+      {recap.clip ? <Button icon="play" label={tr('app.recapCard.recapClipS', { value: Math.max(1, Math.round((recap.clip.endMs - recap.clip.startMs) / 1000)) })} size="sm" variant="secondary" onPress={() => playItem(recap.clip!.itemId, { startMs: recap.clip!.startMs || 1 })} /> : null}
     </View>
   );
 }

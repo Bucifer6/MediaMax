@@ -7,6 +7,7 @@ import { Badge, Field, Modal, Skeleton, Spinner, Switch, useConfirm } from '../c
 import { Icon } from '../components/Icon';
 import { formatBytes } from '../utils/format';
 import { ARR_ICON, ARR_NAME } from './Downloads';
+import { t as tr } from '../i18n';
 import '../styles/arr.css';
 
 const MASK = '••••';
@@ -18,8 +19,8 @@ const KINDS: { kind: ArrKind; what: string; port: number }[] = [
   { kind: 'bazarr', what: 'Subtitles', port: 6767 },
 ];
 const MONITOR: Partial<Record<ArrKind, { value: string; label: string }[]>> = {
-  radarr: [{ value: 'movieOnly', label: 'Movie only' }, { value: 'movieAndCollection', label: 'Movie and collection' }, { value: 'none', label: 'None' }],
-  sonarr: [{ value: 'all', label: 'All episodes' }, { value: 'future', label: 'Future episodes' }, { value: 'missing', label: 'Missing episodes' }, { value: 'existing', label: 'Existing episodes' }, { value: 'pilot', label: 'Pilot only' }, { value: 'none', label: 'None' }],
+  radarr: [{ value: 'movieOnly', get label() { return tr('admin.arrSettings.movieOnly'); } }, { value: 'movieAndCollection', get label() { return tr('admin.arrSettings.movieAndCollection'); } }, { value: 'none', get label() { return tr('settings.subtitles.off'); } }],
+  sonarr: [{ value: 'all', get label() { return tr('admin.arrSettings.allEpisodes'); } }, { value: 'future', get label() { return tr('admin.arrSettings.futureEpisodes'); } }, { value: 'missing', get label() { return tr('admin.arrSettings.missingEpisodes'); } }, { value: 'existing', get label() { return tr('admin.arrSettings.existingEpisodes'); } }, { value: 'pilot', get label() { return tr('admin.arrSettings.pilotOnly'); } }, { value: 'none', get label() { return tr('settings.subtitles.off'); } }],
 };
 
 const newId = () => `arr-${Math.random().toString(36).slice(2, 10)}`;
@@ -42,7 +43,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
       const r = await arrApi.test({ id: i.id, kind: i.kind, url: i.url, apiKey: i.apiKey });
       setTests((t) => ({ ...t, [i.id]: r }));
       if (r.ok) toast.success(`${i.name}: ${r.message}`);
-      else toast.show(`${i.name}: ${r.message || 'connection failed'}`, 'error');
+      else toast.show(`${i.name}: ${r.message || tr('admin.arrSettings.connectionFailed')}`, 'error');
     } catch (e) {
       setTests((t) => {
         const { [i.id]: _gone, ...rest } = t;
@@ -52,7 +53,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
     }
   };
   const remove = async (i: ArrInstance) => {
-    if (!(await confirm({ title: `Remove ${i.name}?`, message: 'Requests and the downloads dashboard stop using it once you save.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.guideAdmin.removeName', { name: i.name }), get message() { return tr('admin.arrSettings.requestsAndTheDownloads'); }, get confirmLabel() { return tr('item.remove'); }, danger: true }))) return;
     onChange(value.filter((x) => x.id !== i.id));
   };
   const save = (inst: ArrInstance) => {
@@ -63,10 +64,10 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
   const base = (publicUrl || window.location.origin).replace(/\/+$/, '');
   const hookUrl = hook.data ? hook.data.url ?? base + hook.data.path : '';
   const regenerate = async () => {
-    if (!(await confirm({ title: 'Make a new webhook URL?', message: 'The old URL stops working; update it in every *arr app.', confirmLabel: 'Regenerate', danger: true }))) return;
+    if (!(await confirm({ get title() { return tr('admin.arrSettings.makeANewWebhook'); }, get message() { return tr('admin.arrSettings.theOldUrlStops'); }, get confirmLabel() { return tr('admin.arrSettings.regenerate'); }, danger: true }))) return;
     try {
       hook.setData(await arrApi.regenerateWebhook());
-      toast.success('New webhook URL created');
+      toast.success(tr('admin.arrSettings.newWebhookUrlCreated'));
     } catch (e) {
       toast.error(e);
     }
@@ -75,13 +76,11 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
   return (
     <div className="form-grid">
       <p className="muted">
-        Connect Radarr (movies), Sonarr (TV), Lidarr (music), Readarr (books) and Bazarr (subtitles). Approved requests go to the first enabled
-        non-4K instance of the right kind; a 4K instance also gets the request when someone ticks “Also request in 4K”. Several instances of
-        each kind are fine. Their queues, calendars and health show up under <strong>Admin → Downloads</strong>.
+        {tr('admin.arrSettings.connectRadarrMoviesSonarr')} <strong>{tr('admin.arrSettings.adminDownloads')}</strong>.
       </p>
 
       {value.length === 0 ? (
-        <div className="howto"><strong><Icon name="info" size={16} /> No instances yet</strong><p className="muted" style={{ margin: '6px 0 0' }}>Add your first *arr app below. You need its URL and API key (Settings → General → Security in each app).</p></div>
+        <div className="howto"><strong><Icon name="info" size={16} /> {tr('admin.arrSettings.noInstancesYet')}</strong><p className="muted" style={{ margin: '6px 0 0' }}>{tr('admin.arrSettings.addYourFirstArr')}</p></div>
       ) : (
         <div className="arr-instances">
           {value.map((i) => {
@@ -90,50 +89,48 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
               <div key={i.id} className={`arr-instance ${i.enabled ? '' : 'is-off'}`}>
                 <Icon name={ARR_ICON[i.kind]} size={22} />
                 <div className="arr-instance-main">
-                  <div><strong>{i.name}</strong> <Badge tone="muted">{ARR_NAME[i.kind]}</Badge> {i.is4k && <Badge tone="accent">4K</Badge>} {!i.enabled && <Badge tone="muted">Off</Badge>}</div>
-                  <div className="mono">{i.url || 'No URL'}{(i.pathMappings?.length ?? 0) > 0 && ` · ${i.pathMappings!.length} path mapping${i.pathMappings!.length > 1 ? 's' : ''}`}</div>
+                  <div><strong>{i.name}</strong> <Badge tone="muted">{ARR_NAME[i.kind]}</Badge> {i.is4k && <Badge tone="accent">4K</Badge>} {!i.enabled && <Badge tone="muted">{tr('player.off')}</Badge>}</div>
+                  <div className="mono">{i.url || tr('admin.arrSettings.noUrl')}{(i.pathMappings?.length ?? 0) > 0 && ` ${tr('admin.arrSettings.pathMapping2', { count: i.pathMappings!.length })}`}</div>
                 </div>
                 <div className="arr-instance-actions">
-                  {t && t !== 'busy' && (t.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {t.message}</span> : <span className="arr-test-bad" title={t.message}><Icon name="alert" size={13} /> Failed</span>)}
-                  <button className="btn btn-sm" onClick={() => void test(i)} disabled={t === 'busy' || !i.url}>{t === 'busy' ? <Spinner size={14} /> : <Icon name="zap" size={14} />} Test</button>
-                  <button className="btn btn-sm" onClick={() => setEditing({ inst: i, isNew: false })}><Icon name="edit" size={14} /> Edit</button>
-                  <button className="btn-icon" onClick={() => void remove(i)} aria-label={`Remove ${i.name}`}><Icon name="trash" size={16} /></button>
+                  {t && t !== 'busy' && (t.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {t.message}</span> : <span className="arr-test-bad" title={t.message}><Icon name="alert" size={13} /> {tr('admin.serverImport.failed')}</span>)}
+                  <button className="btn btn-sm" onClick={() => void test(i)} disabled={t === 'busy' || !i.url}>{t === 'busy' ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}</button>
+                  <button className="btn btn-sm" onClick={() => setEditing({ inst: i, isNew: false })}><Icon name="edit" size={14} /> {tr('common.edit')}</button>
+                  <button className="btn-icon" onClick={() => void remove(i)} aria-label={tr('admin.arrSettings.removeName', { name: i.name })}><Icon name="trash" size={16} /></button>
                 </div>
               </div>
             );
           })}
         </div>
       )}
-      <div><button className="btn" onClick={() => setEditing({ inst: blank('radarr'), isNew: true })}><Icon name="plus" size={16} /> Add instance</button></div>
+      <div><button className="btn" onClick={() => setEditing({ inst: blank('radarr'), isNew: true })}><Icon name="plus" size={16} /> {tr('admin.arrSettings.addInstance')}</button></div>
 
       <div className="howto">
-        <strong><Icon name="zap" size={16} /> Instant library updates (webhook)</strong>
+        <strong><Icon name="zap" size={16} /> {tr('admin.arrSettings.instantLibraryUpdatesWebhook')}</strong>
         <p className="muted" style={{ margin: '6px 0 0' }}>
-          When an *arr app imports, upgrades, renames or deletes something, it can tell Vibe right away. Vibe then rescans only the library
-          that holds that folder (bursts such as a season pack become one scan) and marks matching requests as available.
+          {tr('admin.arrSettings.whenAnArrApp')}
         </p>
         {hook.loading && !hook.data ? <Skeleton h={38} /> : hook.error ? <p className="form-error">{hook.error}</p> : (
           <div className="copy-row">
             <code className="mono">{hookUrl}</code>
-            <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(hookUrl); toast.success('Copied'); }}><Icon name="copy" size={14} /> Copy</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void regenerate()}><Icon name="refresh" size={14} /> New URL</button>
+            <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(hookUrl); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void regenerate()}><Icon name="refresh" size={14} /> {tr('admin.arrSettings.newUrl')}</button>
           </div>
         )}
-        {!publicUrl && <p className="muted" style={{ marginTop: 8 }}>The *arr apps must reach this address. If they use another one (e.g. a Docker network name), replace the host; set a Public URL on the General tab to change the default.</p>}
+        {!publicUrl && <p className="muted" style={{ marginTop: 8 }}>{tr('admin.arrSettings.theArrAppsMust')}</p>}
         <ol className="arr-steps">
-          <li>In each app open <strong>Settings → Connect</strong>, click <strong>+</strong> and choose <strong>Webhook</strong>.</li>
-          <li>Name it “Vibe”, paste the URL above, method <strong>POST</strong>, no username or password.</li>
-          <li>Tick the triggers listed below, click <strong>Test</strong> (it shows up under Admin → Activity), then <strong>Save</strong>.</li>
+          <li>{tr('admin.arrSettings.inEachAppOpen')} <strong>{tr('admin.arrSettings.settingsConnect')}</strong>{tr('admin.arrSettings.click')} <strong>+</strong> {tr('admin.arrSettings.andChoose')} <strong>{tr('admin.arrSettings.webhook')}</strong>.</li>
+          <li>{tr('admin.arrSettings.nameItVibePaste')} <strong>{tr('admin.arrSettings.post')}</strong>{tr('admin.arrSettings.noUsernameOrPassword')}</li>
+          <li>{tr('admin.arrSettings.tickTheTriggersListed')} <strong>{tr('admin.serverSettings.test')}</strong> {tr('admin.arrSettings.itShowsUpUnder')} <strong>{tr('settings.audio.save')}</strong>.</li>
         </ol>
         <div className="arr-apps">
-          <div className="arr-app-help"><strong><Icon name="film" size={14} /> Radarr</strong><p>On File Import, On File Upgrade, On Rename, On Movie Delete, On Movie File Delete (and On Grab for the queue).</p></div>
-          <div className="arr-app-help"><strong><Icon name="shows" size={14} /> Sonarr</strong><p>On File Import, On File Upgrade, On Import Complete, On Rename, On Series Delete, On Episode File Delete.</p></div>
-          <div className="arr-app-help"><strong><Icon name="music" size={14} /> Lidarr</strong><p>On Release Import, On Upgrade, On Rename, On Track Retag, On Artist Delete, On Album Delete.</p></div>
-          <div className="arr-app-help"><strong><Icon name="book" size={14} /> Readarr</strong><p>On Release Import, On Upgrade, On Rename, On Book Retag, On Author Delete, On Book Delete, On Book File Delete.</p></div>
+          <div className="arr-app-help"><strong><Icon name="film" size={14} /> {tr('admin.arrSettings.radarr')}</strong><p>{tr('admin.arrSettings.onFileImportOn')}</p></div>
+          <div className="arr-app-help"><strong><Icon name="shows" size={14} /> {tr('admin.arrSettings.sonarr')}</strong><p>{tr('admin.arrSettings.onFileImportOn2')}</p></div>
+          <div className="arr-app-help"><strong><Icon name="music" size={14} /> {tr('admin.arrSettings.lidarr')}</strong><p>{tr('admin.arrSettings.onReleaseImportOn')}</p></div>
+          <div className="arr-app-help"><strong><Icon name="book" size={14} /> {tr('admin.arrSettings.readarr')}</strong><p>{tr('admin.arrSettings.onReleaseImportOn2')}</p></div>
         </div>
         <p className="muted" style={{ marginTop: 10 }}>
-          If an app sees your media at a different path than Vibe (common with Docker), add a <strong>path mapping</strong> to that instance,
-          e.g. <code>/movies</code> → <code>/media/Movies</code>. Bazarr has no webhook; its health shows on the Downloads page.
+          {tr('admin.arrSettings.ifAnAppSees')} <strong>{tr('admin.arrSettings.pathMapping')}</strong> {tr('admin.arrSettings.toThatInstanceE')} <code>/movies</code> → <code>/media/Movies</code>. {tr('admin.arrSettings.bazarrNoWebhook')}
         </p>
       </div>
 
@@ -177,9 +174,9 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const profiles = opts?.ok ? opts.qualityProfiles : v.qualityProfileId != null ? [{ id: v.qualityProfileId, name: `Profile #${v.qualityProfileId}` }] : [];
+  const profiles = opts?.ok ? opts.qualityProfiles : v.qualityProfileId != null ? [{ id: v.qualityProfileId, name: tr('admin.arrSettings.profile', { qualityProfileId: v.qualityProfileId }) }] : [];
   const folders = opts?.ok ? opts.rootFolders : v.rootFolderPath ? [{ path: v.rootFolderPath, freeSpace: null }] : [];
-  const metas = opts?.ok ? opts.metadataProfiles ?? [] : v.metadataProfileId != null ? [{ id: v.metadataProfileId, name: `Profile #${v.metadataProfileId}` }] : [];
+  const metas = opts?.ok ? opts.metadataProfiles ?? [] : v.metadataProfileId != null ? [{ id: v.metadataProfileId, name: tr('admin.arrSettings.profile2', { metadataProfileId: v.metadataProfileId }) }] : [];
   const tags = opts?.ok ? opts.tags ?? [] : [];
   const maps = v.pathMappings ?? [];
   const setMap = (i: number, p: Partial<ArrPathMapping>) => set({ pathMappings: maps.map((m, j) => (j === i ? { ...m, ...p } : m)) });
@@ -190,19 +187,19 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
       open
       onClose={onClose}
       size="lg"
-      title={isNew ? 'Add *arr instance' : `Edit ${initial.name}`}
+      title={isNew ? tr('admin.arrSettings.addArrInstance') : tr('settings.profiles.editNamed', { name: initial.name })}
       footer={
         <>
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
           <button className="btn btn-primary" disabled={!valid} onClick={() => onSave({ ...v, url: v.url.trim().replace(/\/+$/, ''), name: v.name.trim(), pathMappings: maps.filter((m) => m.remotePath.trim() && m.localPath.trim()) })}>
-            <Icon name="check" size={16} /> {isNew ? 'Add' : 'Done'}
+            <Icon name="check" size={16} /> {isNew ? tr('admin.guideAdmin.add') : tr('common.done')}
           </button>
         </>
       }
     >
       <div className="form-grid">
         {isNew && (
-          <div className="arr-kinds" role="group" aria-label="App">
+          <div className="arr-kinds" role="group" aria-label={tr('admin.arrSettings.app')}>
             {KINDS.map((k) => (
               <button key={k.kind} type="button" className="arr-kind" aria-pressed={v.kind === k.kind} onClick={() => { setOpts(null); set({ kind: k.kind, name: v.name === ARR_NAME[v.kind] || !v.name ? ARR_NAME[k.kind] : v.name, is4k: false, monitor: undefined }); }}>
                 <Icon name={ARR_ICON[k.kind]} size={22} /> {ARR_NAME[k.kind]} <small>{k.what}</small>
@@ -211,51 +208,51 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
           </div>
         )}
         <div className="form-row">
-          <Field label="Name"><input className="input" value={v.name} onChange={(e) => set({ name: e.target.value })} maxLength={80} /></Field>
-          <Field label="URL" hint="Include any URL base, e.g. http://nas:7878/radarr">
+          <Field label={tr('settings.profiles.name')}><input className="input" value={v.name} onChange={(e) => set({ name: e.target.value })} maxLength={80} /></Field>
+          <Field label="URL" hint={tr('admin.arrSettings.includeAnyUrlBase')}>
             <input className="input mono" value={v.url} onChange={(e) => set({ url: e.target.value })} placeholder={`http://${v.kind}:${kind.port}`} spellCheck={false} />
           </Field>
         </div>
-        <Field label="API key" hint={`${ARR_NAME[v.kind]} → Settings → General → Security.${v.apiKey === MASK ? ' Leave as is to keep the saved key.' : ''}`}>
+        <Field label={tr('settings.security.apiKey')} hint={tr('admin.arrSettings.settingsGeneralSecurity', { value: ARR_NAME[v.kind], value2: v.apiKey === MASK ? ` ${tr('admin.arrSettings.leaveAsIsTo')}` : '' })}>
           <input className="input mono" type="password" autoComplete="off" value={v.apiKey} onChange={(e) => set({ apiKey: e.target.value })} onFocus={(e) => v.apiKey === MASK && e.target.select()} spellCheck={false} />
         </Field>
         <div className="row-gap">
           <button className="btn" onClick={() => void test()} disabled={testing || !v.url.trim() || !v.apiKey.trim()}>
-            {testing ? <Spinner size={14} /> : <Icon name="zap" size={14} />} Test{v.kind !== 'bazarr' ? ' & load options' : ''}
+            {testing ? <Spinner size={14} /> : <Icon name="zap" size={14} />} {tr('admin.serverSettings.test')}{v.kind !== 'bazarr' ? ` ${tr('admin.arrSettings.loadOptions')}` : ''}
           </button>
           {opts && (opts.ok ? <span className="arr-test-ok"><Icon name="check" size={13} /> {opts.message}</span> : <span className="form-error">{opts.message}</span>)}
         </div>
-        <Switch checked={v.enabled} onChange={(c) => set({ enabled: c })} label="Enabled" />
-        {video && <Switch checked={!!v.is4k} onChange={(c) => set({ is4k: c })} label="4K instance" hint="Used for “Also request in 4K”. Normal requests go to a non-4K instance." />}
+        <Switch checked={v.enabled} onChange={(c) => set({ enabled: c })} label={tr('admin.branding.enabled')} />
+        {video && <Switch checked={!!v.is4k} onChange={(c) => set({ is4k: c })} label={tr('admin.arrSettings.4kInstance')} hint={tr('admin.arrSettings.usedForAlsoRequest')} />}
 
         {v.kind !== 'bazarr' && (
           <>
             <div className="form-row">
-              <Field label="Quality profile">
+              <Field label={tr('web.requests.qualityProfile')}>
                 <select className="select" value={v.qualityProfileId ?? ''} onChange={(e) => set({ qualityProfileId: e.target.value ? Number(e.target.value) : null })} disabled={!profiles.length}>
-                  <option value="">{profiles.length ? 'First profile' : 'Test the connection first'}</option>
+                  <option value="">{profiles.length ? tr('admin.arrSettings.firstProfile') : tr('admin.arrSettings.testTheConnectionFirst')}</option>
                   {profiles.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
                 </select>
               </Field>
-              <Field label="Root folder">
+              <Field label={tr('web.requests.rootFolder')}>
                 <select className="select" value={v.rootFolderPath ?? ''} onChange={(e) => set({ rootFolderPath: e.target.value || null })} disabled={!folders.length}>
-                  <option value="">{folders.length ? 'First root folder' : 'Test the connection first'}</option>
-                  {folders.map((f) => <option key={f.path} value={f.path}>{f.path}{f.freeSpace != null ? ` (${formatBytes(f.freeSpace)} free)` : ''}</option>)}
+                  <option value="">{folders.length ? tr('admin.arrSettings.firstRootFolder') : tr('admin.arrSettings.testTheConnectionFirst')}</option>
+                  {folders.map((f) => <option key={f.path} value={f.path}>{f.path}{f.freeSpace != null ? ` ${tr('admin.arrSettings.free', { value: formatBytes(f.freeSpace) })}` : ''}</option>)}
                 </select>
               </Field>
             </div>
             {(isMusic || (opts?.languageProfiles?.length ?? 0) > 0) && (
               <div className="form-row">
                 {isMusic && (
-                  <Field label="Metadata profile">
+                  <Field label={tr('admin.arrSettings.metadataProfile')}>
                     <select className="select" value={v.metadataProfileId ?? ''} onChange={(e) => set({ metadataProfileId: e.target.value ? Number(e.target.value) : null })} disabled={!metas.length}>
-                      <option value="">{metas.length ? 'Default' : 'Test the connection first'}</option>
+                      <option value="">{metas.length ? tr('item.default') : tr('admin.arrSettings.testTheConnectionFirst')}</option>
                       {metas.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
                     </select>
                   </Field>
                 )}
                 {(opts?.languageProfiles?.length ?? 0) > 0 && (
-                  <Field label="Language profile" hint="Sonarr v3 only.">
+                  <Field label={tr('web.requests.languageProfile')} hint={tr('admin.arrSettings.sonarrV3Only')}>
                     <select className="select" value={v.languageProfileId ?? ''} onChange={(e) => set({ languageProfileId: e.target.value ? Number(e.target.value) : null })}>
                       {opts!.languageProfiles!.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
                     </select>
@@ -264,16 +261,16 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
               </div>
             )}
             {MONITOR[v.kind] && (
-              <Field label="Monitor when adding" hint={v.kind === 'sonarr' ? 'Used when all seasons are requested; season choices in the request win.' : undefined}>
+              <Field label={tr('admin.arrSettings.monitorWhenAdding')} hint={v.kind === 'sonarr' ? tr('admin.arrSettings.usedWhenAllSeasons') : undefined}>
                 <select className="select" value={v.monitor ?? ''} onChange={(e) => set({ monitor: e.target.value || undefined })}>
-                  <option value="">Default ({MONITOR[v.kind]![0].label})</option>
+                  <option value="">{tr('admin.arrSettings.default')}{MONITOR[v.kind]![0].label})</option>
                   {MONITOR[v.kind]!.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </Field>
             )}
             {tags.length > 0 && (
               <fieldset className="settings-fieldset">
-                <legend className="field-label">Tags for added titles</legend>
+                <legend className="field-label">{tr('admin.arrSettings.tagsForAddedTitles')}</legend>
                 <div className="event-chips">
                   {tags.map((t) => {
                     const on = (v.tags ?? []).includes(t.id);
@@ -286,21 +283,21 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
                 </div>
               </fieldset>
             )}
-            {v.kind === 'sonarr' && <Switch checked={v.seasonFolders !== false} onChange={(c) => set({ seasonFolders: c })} label="Season folders" />}
-            <Switch checked={v.searchOnAdd !== false} onChange={(c) => set({ searchOnAdd: c })} label="Search on add" hint={`Ask ${ARR_NAME[v.kind]} to start searching as soon as a request is approved.`} />
+            {v.kind === 'sonarr' && <Switch checked={v.seasonFolders !== false} onChange={(c) => set({ seasonFolders: c })} label={tr('admin.arrSettings.seasonFolders')} />}
+            <Switch checked={v.searchOnAdd !== false} onChange={(c) => set({ searchOnAdd: c })} label={tr('admin.arrSettings.searchOnAdd')} hint={tr('admin.arrSettings.askKindToStart', { kind: ARR_NAME[v.kind] })} />
 
             <fieldset className="settings-fieldset">
-              <legend className="field-label">Path mappings</legend>
-              <small className="field-hint">For webhooks: how a path in {ARR_NAME[v.kind]} (left) looks to Vibe (right). Only needed when they differ.</small>
+              <legend className="field-label">{tr('admin.serverImport.pathMappings')}</legend>
+              <small className="field-hint">{tr('admin.arrSettings.forWebhooksHowA')} {ARR_NAME[v.kind]} {tr('admin.arrSettings.leftLooksToVibe')}</small>
               {maps.map((m, i) => (
                 <div key={i} className="arr-mapping" style={{ marginTop: 8 }}>
-                  <input className="input mono" value={m.remotePath} onChange={(e) => setMap(i, { remotePath: e.target.value })} placeholder={`/${v.kind === 'radarr' ? 'movies' : v.kind === 'sonarr' ? 'tv' : v.kind === 'lidarr' ? 'music' : 'books'}`} aria-label={`${ARR_NAME[v.kind]} path`} spellCheck={false} />
+                  <input className="input mono" value={m.remotePath} onChange={(e) => setMap(i, { remotePath: e.target.value })} placeholder={`/${v.kind === 'radarr' ? 'movies' : v.kind === 'sonarr' ? 'tv' : v.kind === 'lidarr' ? 'music' : 'books'}`} aria-label={tr('admin.arrSettings.kindPath', { kind: ARR_NAME[v.kind] })} spellCheck={false} />
                   <Icon name="next" size={16} />
-                  <input className="input mono" value={m.localPath} onChange={(e) => setMap(i, { localPath: e.target.value })} placeholder="/media/..." aria-label="Vibe path" spellCheck={false} />
-                  <button className="btn-icon" onClick={() => set({ pathMappings: maps.filter((_, j) => j !== i) })} aria-label="Remove mapping"><Icon name="trash" size={16} /></button>
+                  <input className="input mono" value={m.localPath} onChange={(e) => setMap(i, { localPath: e.target.value })} placeholder="/media/..." aria-label={tr('admin.arrSettings.vibePath')} spellCheck={false} />
+                  <button className="btn-icon" onClick={() => set({ pathMappings: maps.filter((_, j) => j !== i) })} aria-label={tr('admin.serverImport.removeMapping')}><Icon name="trash" size={16} /></button>
                 </div>
               ))}
-              <div style={{ marginTop: 8 }}><button className="btn btn-sm" onClick={() => set({ pathMappings: [...maps, { remotePath: '', localPath: '' }] })}><Icon name="plus" size={14} /> Add mapping</button></div>
+              <div style={{ marginTop: 8 }}><button className="btn btn-sm" onClick={() => set({ pathMappings: [...maps, { remotePath: '', localPath: '' }] })}><Icon name="plus" size={14} /> {tr('admin.serverImport.addMapping')}</button></div>
             </fieldset>
           </>
         )}

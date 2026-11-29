@@ -13,6 +13,7 @@ import { itemLink } from '../utils/items';
 import { relativeTime } from '../utils/format';
 import { Img } from './ui';
 import { useApp } from '../state/app';
+import { t as tr } from '../i18n';
 import '../styles/community.css';
 
 export function CompanyLogos({ item }: { item: Item }) {
@@ -54,8 +55,8 @@ export function EpisodeRatingsGrid({ showId }: { showId: string }) {
   return (
     <section className="tp-ratings-grid" aria-labelledby="tp-ratings-h">
       <div className="tp-section-head">
-        <h2 className="tp-h2" id="tp-ratings-h">Episode ratings</h2>
-        <span className="muted small">{data.source === 'imdb' ? 'IMDb' : 'TMDB'}</span>
+        <h2 className="tp-h2" id="tp-ratings-h">{tr('web.community.episodeRatings')}</h2>
+        <span className="muted small">{data.source === 'imdb' ? tr('web.ratingBadges.imdb') : tr('web.ratingBadges.tmdb')}</span>
       </div>
       <div className="ratings-grid-scroll">
         <table className="ratings-grid">
@@ -69,7 +70,7 @@ export function EpisodeRatingsGrid({ showId }: { showId: string }) {
                 {Array.from({ length: maxEp }, (_, i) => {
                   const e = s.episodes.find((x) => x.episode === i + 1);
                   if (!e) return <td key={i} className="rg-empty" />;
-                  const label = `S${s.season} E${e.episode}${e.title ? ` · ${e.title}` : ''}: ${e.rating != null ? e.rating.toFixed(1) : 'no rating'}`;
+                  const label = `S${s.season} E${e.episode}${e.title ? ` · ${e.title}` : ''}: ${e.rating != null ? e.rating.toFixed(1) : tr('web.community.noRating')}`;
                   const cell = e.rating != null ? e.rating.toFixed(1) : '–';
                   return (
                     <td key={i} className={`rg-${ratingBand(e.rating)}`} title={label}>
@@ -101,10 +102,10 @@ export function TraktComments({ item }: { item: Item }) {
   return (
     <section className="tp-comments" aria-labelledby="tp-comments-h">
       <div className="tp-section-head">
-        <h2 className="tp-h2" id="tp-comments-h">Comments on Trakt</h2>
-        <div className="segmented segmented-sm" role="radiogroup" aria-label="Sort comments">
+        <h2 className="tp-h2" id="tp-comments-h">{tr('web.community.commentsOnTrakt')}</h2>
+        <div className="segmented segmented-sm" role="radiogroup" aria-label={tr('web.community.sortComments')}>
           {(['likes', 'newest'] as const).map((s) => (
-            <button key={s} role="radio" aria-checked={sort === s} className={sort === s ? 'active' : ''} onClick={() => setSort(s)}>{s === 'likes' ? 'Most liked' : 'Newest'}</button>
+            <button key={s} role="radio" aria-checked={sort === s} className={sort === s ? 'active' : ''} onClick={() => setSort(s)}>{s === 'likes' ? tr('web.community.mostLiked') : tr('web.community.newest')}</button>
           ))}
         </div>
       </div>
@@ -116,11 +117,11 @@ export function TraktComments({ item }: { item: Item }) {
               <div className="comment-head">
                 <strong>{c.user}</strong>
                 {c.rating != null && <span className="badge">★ {c.rating}/10</span>}
-                {c.review && <span className="badge badge-accent">Review</span>}
-                <span className="muted small">{c.createdAt ? relativeTime(c.createdAt) : ''} · {c.likes} likes</span>
+                {c.review && <span className="badge badge-accent">{tr('web.community.review')}</span>}
+                <span className="muted small">{c.createdAt ? relativeTime(c.createdAt) : ''} · {tr('web.community.likes', { count: c.likes })}</span>
               </div>
               {hidden ? (
-                <button className="comment-spoiler" onClick={() => setShown((s) => new Set(s).add(c.id))}>Contains spoilers · show</button>
+                <button className="comment-spoiler" onClick={() => setShown((s) => new Set(s).add(c.id))}>{tr('web.community.containsSpoilersShow')}</button>
               ) : (
                 <p className="comment-text">{c.comment}</p>
               )}
@@ -128,7 +129,7 @@ export function TraktComments({ item }: { item: Item }) {
           );
         })}
       </ul>
-      {list.length > visible.length && <button className="btn btn-ghost btn-sm" onClick={() => setAll(true)}>Show all {list.length}</button>}
+      {list.length > visible.length && <button className="btn btn-ghost btn-sm" onClick={() => setAll(true)}>{tr('web.community.showAllLength', { length: list.length })}</button>}
     </section>
   );
 }

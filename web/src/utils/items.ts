@@ -1,5 +1,6 @@
 import type { Item, ItemType, LibraryType } from '@mediamax/shared';
 import type { IconName } from '../components/Icon';
+import { t as tr } from '../i18n';
 
 export const PLAYABLE_VIDEO: ItemType[] = ['movie', 'episode', 'video'];
 
@@ -57,11 +58,11 @@ export function itemSubtitle(item: Item): string {
     case 'bookpart':
       return item.parentTitle ?? '';
     case 'podcast':
-      return item.childCount ? `${item.childCount} episode${item.childCount === 1 ? '' : 's'}` : '';
+      return item.childCount ? tr('web.items.episodes', { count: item.childCount }) : '';
     case 'podcastepisode':
       return [item.parentTitle, item.releaseDate ? new Date(item.releaseDate).toLocaleDateString(undefined, { dateStyle: 'medium' }) : ''].filter(Boolean).join(' · ');
     case 'show':
-      return [item.year, item.childCount ? `${item.childCount} season${item.childCount > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+      return [item.year, item.childCount ? tr('common.seasons', { count: item.childCount }) : ''].filter(Boolean).join(' · ');
     default:
       return item.year ? String(item.year) : '';
   }

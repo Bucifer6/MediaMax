@@ -9,6 +9,7 @@ import { Markdown } from '../components/Markdown';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui';
 import { errorMessage } from '../api/client';
 import { openShortcuts } from '../components/Shortcuts';
+import { t as tr } from '../i18n';
 
 /* One index per audience for the whole session: articles only change with the server version. */
 let indexCache: { key: string; data: Promise<HelpIndex> } | null = null;
@@ -101,8 +102,8 @@ function HelpHome() {
   return (
     <div className="page help-page">
       <section className="help-hero">
-        <h1><Icon name="help" size={30} /> Help Centre</h1>
-        <p className="muted">Answers and step-by-step guides for {product}.</p>
+        <h1><Icon name="help" size={30} /> {tr('whatsNew.helpCentre')}</h1>
+        <p className="muted">{tr('web.help.answersAndStepBy')} {product}.</p>
         <form className="help-search" role="search" onSubmit={(e) => e.preventDefault()}>
           <Icon name="search" size={20} />
           <input
@@ -111,33 +112,33 @@ function HelpHome() {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search help, e.g. “subtitles out of sync”"
-            aria-label="Search help"
+            placeholder={tr('web.help.searchHelpEG')}
+            aria-label={tr('web.help.searchHelp')}
             autoComplete="off"
             enterKeyHint="search"
           />
           {searching && <Spinner size={18} />}
         </form>
         <div className="help-hero-links">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={openShortcuts}><Icon name="keyboard" size={16} /> Keyboard shortcuts</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={openShortcuts}><Icon name="keyboard" size={16} /> {tr('web.help.keyboardShortcuts')}</button>
           {branding.supportUrl && (
-            <a className="btn btn-ghost btn-sm" href={branding.supportUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} /> Contact your server admin</a>
+            <a className="btn btn-ghost btn-sm" href={branding.supportUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} /> {tr('web.help.contactYourServerAdmin')}</a>
           )}
         </div>
       </section>
 
       {q.trim() ? (
-        <section className="help-results" aria-live="polite" aria-label="Search results">
+        <section className="help-results" aria-live="polite" aria-label={tr('admin.serverSettings.searchResults')}>
           {searchError ? <ErrorState message={searchError} /> : results === null ? <Skeleton h={180} /> : results.length === 0 ? (
-            <EmptyState icon="search" title="No articles found" message={<>Try other words, or browse the topics below. {branding.supportUrl ? 'You can also contact your server admin.' : ''}</>} />
+            <EmptyState icon="search" title={tr('web.help.noArticlesFound')} message={<>{tr('web.help.tryOtherWordsOr')} {branding.supportUrl ? tr('web.help.youCanAlsoContact') : ''}</>} />
           ) : (
             <>
-              <p className="muted small">{results.length} result{results.length === 1 ? '' : 's'}</p>
+              <p className="muted small">{tr('web.help.results', { count: results.length })}</p>
               <ul className="help-result-list">
                 {results.map((r) => (
                   <li key={r.slug}>
                     <Link to={`/help/${r.slug}`} className="help-result" data-nav>
-                      <span className="help-result-title">{r.title}{r.audience === 'admin' && <span className="help-tag">Admin</span>}</span>
+                      <span className="help-result-title">{r.title}{r.audience === 'admin' && <span className="help-tag">{tr('nav.admin')}</span>}</span>
                       <span className="help-result-meta">{r.sectionTitle}</span>
                       <span className="help-result-snippet">{r.snippet || r.summary}</span>
                     </Link>
@@ -169,7 +170,7 @@ function SectionCard({ section }: { section: HelpIndex['sections'][number] }) {
       <header>
         <span className="help-section-icon"><Icon name={section.icon as IconName} size={22} /></span>
         <div>
-          <h2 id={`help-sec-${section.id}`}>{section.title}{section.audience === 'admin' && <span className="help-tag">Admin</span>}</h2>
+          <h2 id={`help-sec-${section.id}`}>{section.title}{section.audience === 'admin' && <span className="help-tag">{tr('nav.admin')}</span>}</h2>
           <p className="muted small">{section.description}</p>
         </div>
       </header>
@@ -180,7 +181,7 @@ function SectionCard({ section }: { section: HelpIndex['sections'][number] }) {
       </ul>
       {section.articles.length > LIMIT && (
         <button type="button" className="btn btn-ghost btn-sm help-more" onClick={() => setAll(!all)} aria-expanded={all}>
-          {all ? 'Show fewer' : `Show all ${section.articles.length}`} <Icon name={all ? 'chevronUp' : 'chevronDown'} size={14} />
+          {all ? tr('web.help.showFewer') : tr('web.help.showAll', { articles: section.articles.length })} <Icon name={all ? 'chevronUp' : 'chevronDown'} size={14} />
         </button>
       )}
     </section>
@@ -231,9 +232,9 @@ function ArticleView({ slug }: { slug: string }) {
         <Breadcrumbs />
         <EmptyState
           icon="help"
-          title={error.status === 404 ? 'Article not found' : 'Couldn’t load this article'}
-          message={error.status === 404 ? 'It may have moved, or it’s only for server admins.' : error.message}
-          action={<button className="btn btn-primary" onClick={() => navigate('/help')}>Browse all help</button>}
+          title={error.status === 404 ? tr('web.help.articleNotFound') : tr('web.help.couldntLoadThisArticle')}
+          message={error.status === 404 ? tr('web.help.itMayHaveMoved') : error.message}
+          action={<button className="btn btn-primary" onClick={() => navigate('/help')}>{tr('web.help.browseAllHelp')}</button>}
         />
       </div>
     );
@@ -246,12 +247,12 @@ function ArticleView({ slug }: { slug: string }) {
       <Breadcrumbs section={{ id: article.section, title: article.sectionTitle }} title={article.title} />
       <div className={`help-article-layout ${toc.length > 2 ? 'has-toc' : ''}`}>
         <article className="help-article" aria-labelledby="help-title">
-          <h1 id="help-title">{article.title}{article.audience === 'admin' && <span className="help-tag">Admin</span>}</h1>
+          <h1 id="help-title">{article.title}{article.audience === 'admin' && <span className="help-tag">{tr('nav.admin')}</span>}</h1>
           {article.summary && <p className="help-summary">{article.summary}</p>}
           <Markdown source={article.markdown} knownSlugs={known} />
           {article.related.length > 0 && (
-            <nav className="help-related" aria-label="Related articles">
-              <h2>Related articles</h2>
+            <nav className="help-related" aria-label={tr('web.help.relatedArticles')}>
+              <h2>{tr('web.help.relatedArticles')}</h2>
               <ul>
                 {article.related.map((r) => (
                   <li key={r.slug}>
@@ -265,12 +266,12 @@ function ArticleView({ slug }: { slug: string }) {
             </nav>
           )}
           <p className="help-foot muted small">
-            <Link to="/help" data-nav><Icon name="arrowLeft" size={14} /> All help topics</Link>
+            <Link to="/help" data-nav><Icon name="arrowLeft" size={14} /> {tr('web.help.allHelpTopics')}</Link>
           </p>
         </article>
         {toc.length > 2 && (
-          <aside className="help-toc" aria-label="On this page">
-            <strong>On this page</strong>
+          <aside className="help-toc" aria-label={tr('web.help.onThisPage')}>
+            <strong>{tr('web.help.onThisPage')}</strong>
             <ul>{toc.map((h) => <li key={h.id}><a href={`#${h.id}`}>{h.text}</a></li>)}</ul>
           </aside>
         )}
@@ -281,9 +282,9 @@ function ArticleView({ slug }: { slug: string }) {
 
 function Breadcrumbs({ section, title }: { section?: { id: string; title: string }; title?: string }) {
   return (
-    <nav className="help-crumbs" aria-label="Breadcrumb">
+    <nav className="help-crumbs" aria-label={tr('item.breadcrumb')}>
       <ol>
-        <li><Link to="/help" data-nav>Help</Link></li>
+        <li><Link to="/help" data-nav>{tr('nav.help')}</Link></li>
         {section && <li><Link to={`/help#section-${section.id}`} data-nav>{section.title}</Link></li>}
         {title && <li aria-current="page">{title}</li>}
       </ol>
@@ -299,8 +300,8 @@ export function PublicHelpShell() {
   return (
     <div className="help-public">
       <header className="help-public-bar">
-        <Link to="/help" className="help-public-brand" aria-label="Help home"><BrandLogo height={26} /></Link>
-        <Link to={`/login?next=${encodeURIComponent(loc.pathname + loc.hash)}`} className="btn btn-sm">Sign in</Link>
+        <Link to="/help" className="help-public-brand" aria-label={tr('web.help.helpHome')}><BrandLogo height={26} /></Link>
+        <Link to={`/login?next=${encodeURIComponent(loc.pathname + loc.hash)}`} className="btn btn-sm">{tr('admin.branding.signIn')}</Link>
       </header>
       <main id="main"><Outlet /></main>
     </div>

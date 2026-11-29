@@ -2,6 +2,7 @@ import type { PlaybackInfo } from '@mediamax/shared';
 import { getToken } from '../api/client';
 import { supportsMse, supportsNativeHls } from './deviceProfile';
 import { hlsRecovery } from './hlsRecovery';
+import { t as tr } from '../i18n';
 
 export interface AttachOptions {
   /** Called on unrecoverable errors. `kind` lets callers decide on fallbacks. */
@@ -141,7 +142,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
       el.src = url;
       return { engine: 'native-hls', destroy: () => detach(el) };
     }
-    opts.onFatal('unsupported', 'This browser cannot play HLS streams');
+    opts.onFatal('unsupported', tr('web.engine.noHls'));
     return { engine: 'native', destroy: () => {} };
   }
 
@@ -174,12 +175,12 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
         },
       };
     }
-    opts.onFatal('mpegts', 'MPEG-TS playback not supported in this browser');
+    opts.onFatal('mpegts', tr('web.engine.noMpegts'));
     return { engine: 'native', destroy: () => {} };
   }
 
   el.src = url;
-  const onErr = () => opts.onFatal('native', el.error?.message || 'The media could not be played');
+  const onErr = () => opts.onFatal('native', el.error?.message || tr('web.engine.couldNotPlay'));
   el.addEventListener('error', onErr);
   return {
     engine: 'native',

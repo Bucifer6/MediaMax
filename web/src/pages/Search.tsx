@@ -13,6 +13,7 @@ import { DecideBar } from '../components/decide/DecideBar';
 import { AskResults } from '../components/AskResults';
 import { DiscoverCard, keyOf, RequestModal, useCardActions } from '../components/DiscoverCards';
 import { aiApi } from '../api/ai';
+import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 const MODE_KEY = 'mm.search.mode';
@@ -43,15 +44,15 @@ function writeRecent(list: string[]) {
 }
 
 const GROUPS: { key: string; label: string; types: string[] }[] = [
-  { key: 'movies', label: 'Movies', types: ['movie'] },
-  { key: 'shows', label: 'TV Shows', types: ['show'] },
-  { key: 'episodes', label: 'Episodes', types: ['episode', 'season'] },
-  { key: 'artists', label: 'Artists', types: ['artist'] },
-  { key: 'albums', label: 'Albums', types: ['album'] },
-  { key: 'songs', label: 'Songs', types: ['track'] },
-  { key: 'books', label: 'Audiobooks', types: ['audiobook'] },
-  { key: 'lists', label: 'Collections & playlists', types: ['collection', 'playlist'] },
-  { key: 'other', label: 'Other', types: ['video', 'photo'] },
+  { key: 'movies', get label() { return tr('admin.branding.movies'); }, types: ['movie'] },
+  { key: 'shows', get label() { return tr('web.search.tvShows'); }, types: ['show'] },
+  { key: 'episodes', get label() { return tr('item.episodes'); }, types: ['episode', 'season'] },
+  { key: 'artists', get label() { return tr('web.playRules.artists'); }, types: ['artist'] },
+  { key: 'albums', get label() { return tr('web.library.albums'); }, types: ['album'] },
+  { key: 'songs', get label() { return tr('web.search.songs'); }, types: ['track'] },
+  { key: 'books', get label() { return tr('web.search.audiobooks'); }, types: ['audiobook'] },
+  { key: 'lists', get label() { return tr('web.search.collectionsPlaylists'); }, types: ['collection', 'playlist'] },
+  { key: 'other', get label() { return tr('web.search.other'); }, types: ['video', 'photo'] },
 ];
 const KNOWN = new Set(GROUPS.flatMap((g) => g.types));
 const gridFor = (types: string[]) =>
@@ -201,23 +202,23 @@ export function SearchPage() {
   const items = res?.items ?? [];
   const grouped = [
     ...GROUPS.map((g) => ({ ...g, items: items.filter((i) => g.types.includes(i.type)) })),
-    { key: 'more', label: 'More', types: [] as string[], items: items.filter((i) => !KNOWN.has(i.type)) },
+    { key: 'more', get label() { return tr('nav.more'); }, types: [] as string[], items: items.filter((i) => !KNOWN.has(i.type)) },
   ].filter((g) => g.items.length);
   const channels = res?.channels ?? [];
   const programs = res?.programs ?? [];
   const total = items.length + channels.length + programs.length;
   const facets = [
     ...grouped.map((g) => ({ key: g.key, label: g.label, n: g.items.length })),
-    ...(channels.length ? [{ key: 'channels', label: 'Channels', n: channels.length }] : []),
-    ...(programs.length ? [{ key: 'tv', label: 'On TV', n: programs.length }] : []),
-    ...(outside.length ? [{ key: 'request', label: 'Not in your library', n: outside.length }] : []),
+    ...(channels.length ? [{ key: 'channels', get label() { return tr('admin.overview.channels'); }, n: channels.length }] : []),
+    ...(programs.length ? [{ key: 'tv', get label() { return tr('web.search.onTv'); }, n: programs.length }] : []),
+    ...(outside.length ? [{ key: 'request', get label() { return tr('web.search.notInYourLibrary'); }, n: outside.length }] : []),
   ];
   const show = (key: string) => filter === 'all' || filter === key;
   const requestsLink = features.requests ? `/discover?q=${encodeURIComponent(debounced)}` : null;
 
   return (
     <div className="page search-page">
-      <h1 className="sr-only">Search</h1>
+      <h1 className="sr-only">{tr('nav.search')}</h1>
       <div className="search-field" role="search">
         <Icon name={asking ? 'sparkles' : 'search'} size={22} />
         <input
@@ -227,8 +228,8 @@ export function SearchPage() {
           enterKeyHint="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={asking ? 'Ask: “something funny under 90 minutes we haven’t seen”…' : 'Movies, shows, music, channels…'}
-          aria-label={asking ? 'Ask' : 'Search'}
+          placeholder={asking ? tr('web.search.askSomethingFunnyUnder') : tr('web.search.moviesShowsMusicChannels')}
+          aria-label={asking ? tr('admin.aiSettings.ask') : tr('nav.search')}
           aria-controls="search-results"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setQ('');
@@ -246,14 +247,14 @@ export function SearchPage() {
           }}
         />
         {q && (
-          <button className="btn-icon btn-icon-sm" onClick={() => { setQ(''); input.current?.focus(); }} aria-label="Clear search">
+          <button className="btn-icon btn-icon-sm" onClick={() => { setQ(''); input.current?.focus(); }} aria-label={tr('web.discover.clearSearch')}>
             <Icon name="x" size={16} />
           </button>
         )}
         {askOn && (
-          <div className="segmented search-mode" role="radiogroup" aria-label="Search mode">
-            <button role="radio" aria-checked={!asking} className={!asking ? 'active' : ''} onClick={() => setMode('search')} data-nav>Search</button>
-            <button role="radio" aria-checked={asking} className={asking ? 'active' : ''} onClick={() => setMode('ask')} data-nav><Icon name="sparkles" size={14} /> Ask</button>
+          <div className="segmented search-mode" role="radiogroup" aria-label={tr('web.search.searchMode')}>
+            <button role="radio" aria-checked={!asking} className={!asking ? 'active' : ''} onClick={() => setMode('search')} data-nav>{tr('nav.search')}</button>
+            <button role="radio" aria-checked={asking} className={asking ? 'active' : ''} onClick={() => setMode('ask')} data-nav><Icon name="sparkles" size={14} /> {tr('admin.aiSettings.ask')}</button>
           </div>
         )}
       </div>
@@ -269,8 +270,8 @@ export function SearchPage() {
             {recent.length > 0 && (
               <section className="search-recent" aria-labelledby="search-recent-h">
                 <div className="search-section-head">
-                  <h2 id="search-recent-h" className="search-section-title">Recent searches</h2>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => forget(null)}>Clear</button>
+                  <h2 id="search-recent-h" className="search-section-title">{tr('web.search.recentSearches')}</h2>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => forget(null)}>{tr('admin.users.clear')}</button>
                 </div>
                 <ul className="search-recent-list">
                   {recent.map((t) => (
@@ -278,7 +279,7 @@ export function SearchPage() {
                       <button type="button" className="search-recent-item" data-nav onClick={() => { setQ(t); input.current?.focus(); }}>
                         <Icon name="clock" size={16} /> <span>{t}</span>
                       </button>
-                      <button type="button" className="btn-icon btn-icon-sm search-recent-x" onClick={() => forget(t)} aria-label={`Remove “${t}” from recent searches`} tabIndex={-1}>
+                      <button type="button" className="btn-icon btn-icon-sm search-recent-x" onClick={() => forget(t)} aria-label={tr('web.search.removeValueFromRecent', { value: t })} tabIndex={-1}>
                         <Icon name="x" size={14} />
                       </button>
                     </li>
@@ -289,33 +290,33 @@ export function SearchPage() {
             <EmptyState
               compact={recent.length > 0}
               icon="search"
-              title="Find anything"
-              message={<>Search every library, live channel and the TV guide. Press <kbd>/</kbd> anywhere to jump here.</>}
+              title={tr('web.search.findAnything')}
+              message={<>{tr('web.search.searchEveryLibraryLive')} <kbd>/</kbd> {tr('web.search.anywhereToJumpHere')}</>}
               action={<DecideBar />}
             />
           </div>
         ) : loading && !res ? (
           <div className="grid grid-poster" aria-busy="true">{Array.from({ length: 12 }).map((_, i) => <CardSkeleton key={i} />)}</div>
         ) : error ? (
-          <EmptyState icon="alert" title="Search failed" message={error} />
+          <EmptyState icon="alert" title={tr('web.search.searchFailed')} message={error} />
         ) : total === 0 && !outside.length ? (
           <EmptyState
             icon="search"
-            title={`No results for “${debounced}”`}
-            message="Check the spelling or try a different term."
+            title={tr('web.search.noResultsForDebounced', { debounced })}
+            message={tr('web.search.checkTheSpellingOr')}
             action={
               <div className="row-gap">
-                {askOn && debounced.split(/\s+/).length >= 3 && <button className="btn" onClick={() => setMode('ask')}><Icon name="sparkles" size={16} /> Ask instead</button>}
-                {requestsLink && <Link className="btn" to={requestsLink}><Icon name="compass" size={16} /> Request it</Link>}
+                {askOn && debounced.split(/\s+/).length >= 3 && <button className="btn" onClick={() => setMode('ask')}><Icon name="sparkles" size={16} /> {tr('web.search.askInstead')}</button>}
+                {requestsLink && <Link className="btn" to={requestsLink}><Icon name="compass" size={16} /> {tr('web.search.requestIt')}</Link>}
               </div>
             }
           />
         ) : (
           <div className={`search-results ${loading ? 'dim' : ''}`}>
-            <p className="sr-only" aria-live="polite">{total} results in your library{outside.length ? `, ${outside.length} more to request` : ''}</p>
+            <p className="sr-only" aria-live="polite">{total} {tr('web.search.resultsInYourLibrary')}{outside.length ? tr('web.search.moreToRequest', { outside: outside.length }) : ''}</p>
             {facets.length > 1 && (
-              <div className="search-facets" role="group" aria-label="Show">
-                <Chip active={filter === 'all'} onClick={() => setFilter('all')}>All</Chip>
+              <div className="search-facets" role="group" aria-label={tr('hero.show')}>
+                <Chip active={filter === 'all'} onClick={() => setFilter('all')}>{tr('web.requests.all')}</Chip>
                 {facets.map((f) => (
                   <Chip key={f.key} active={filter === f.key} onClick={() => setFilter(filter === f.key ? 'all' : f.key)}>
                     {f.label} <span className="search-facet-n">{f.n}</span>
@@ -333,7 +334,7 @@ export function SearchPage() {
             ))}
             {channels.length > 0 && show('channels') && (
               <section className="search-group" aria-labelledby="sg-channels">
-                <h2 className="search-section-title" id="sg-channels">Channels <span className="search-count">{channels.length}</span></h2>
+                <h2 className="search-section-title" id="sg-channels">{tr('admin.overview.channels')} <span className="search-count">{channels.length}</span></h2>
                 <div className="grid grid-landscape">
                   {channels.map((c) => <ChannelCard key={c.id} channel={c} />)}
                 </div>
@@ -341,7 +342,7 @@ export function SearchPage() {
             )}
             {programs.length > 0 && show('tv') && (
               <section className="search-group" aria-labelledby="sg-tv">
-                <h2 className="search-section-title" id="sg-tv">On TV <span className="search-count">{programs.length}</span></h2>
+                <h2 className="search-section-title" id="sg-tv">{tr('web.search.onTv')} <span className="search-count">{programs.length}</span></h2>
                 <div className="program-results">
                   {programs.map((p) => {
                     const now = Date.now();
@@ -352,7 +353,7 @@ export function SearchPage() {
                         <span className="program-text">
                           <strong>{p.title}</strong>
                           <small>
-                            {live && <span className="live-pill small"><span className="live-dot" /> LIVE</span>}{' '}
+                            {live && <span className="live-pill small"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}{' '}
                             {new Date(p.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · {formatTime(p.start)} – {formatTime(p.end)}
                             {p.subtitle ? ` · ${p.subtitle}` : ''}
                           </small>
@@ -367,10 +368,10 @@ export function SearchPage() {
             {outside.length > 0 && show('request') && (
               <section className="search-group search-outside" aria-labelledby="sg-request">
                 <div className="search-section-head">
-                  <h2 className="search-section-title" id="sg-request">Not in your library <span className="search-count">{outside.length}</span></h2>
-                  {requestsLink && <Link to={requestsLink} className="see-all" data-nav>More in Discover <Icon name="chevronRight" size={16} /></Link>}
+                  <h2 className="search-section-title" id="sg-request">{tr('web.search.notInYourLibrary')} <span className="search-count">{outside.length}</span></h2>
+                  {requestsLink && <Link to={requestsLink} className="see-all" data-nav>{tr('web.search.moreInDiscover')} <Icon name="chevronRight" size={16} /></Link>}
                 </div>
-                <p className="search-outside-sub">Request a title and it's added when it becomes available.</p>
+                <p className="search-outside-sub">{tr('web.search.requestATitleAnd')}</p>
                 <div className="grid grid-poster">
                   {outside.map((r) => <div key={keyOf(r)} className="grid-cell"><DiscoverCard r={r} opts={reqOpts} actions={actions} /></div>)}
                 </div>
@@ -378,7 +379,7 @@ export function SearchPage() {
             )}
             {!outside.length && requestsLink && (
               <p className="search-request-hint">
-                Can't find it? <Link to={requestsLink} className="link-strong">Request it in Discover</Link>
+                {tr('web.search.cantFindIt')} <Link to={requestsLink} className="link-strong">{tr('web.search.requestItInDiscover')}</Link>
               </p>
             )}
           </div>

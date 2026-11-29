@@ -17,18 +17,19 @@ import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
 import { aiFeatures } from '@/api/ai';
 import { AskResults } from '@/components/AskResults';
+import { t as tr } from '@/i18n';
 
 const RECENT_KEY = 'mediamax.recentSearches';
 
 const GROUPS: { title: string; types: string[]; variant?: 'poster' | 'landscape' | 'square' }[] = [
-  { title: 'Movies', types: ['movie'] },
-  { title: 'Shows', types: ['show'] },
-  { title: 'Episodes', types: ['episode'], variant: 'landscape' },
-  { title: 'Artists', types: ['artist'], variant: 'square' },
-  { title: 'Albums', types: ['album'], variant: 'square' },
-  { title: 'Songs', types: ['track'], variant: 'square' },
-  { title: 'Collections & playlists', types: ['collection', 'playlist'] },
-  { title: 'Videos', types: ['video', 'photo'], variant: 'landscape' },
+  { get title() { return tr('admin.branding.movies'); }, types: ['movie'] },
+  { get title() { return tr('web.requests.shows'); }, types: ['show'] },
+  { get title() { return tr('item.episodes'); }, types: ['episode'], variant: 'landscape' },
+  { get title() { return tr('web.playRules.artists'); }, types: ['artist'], variant: 'square' },
+  { get title() { return tr('web.library.albums'); }, types: ['album'], variant: 'square' },
+  { get title() { return tr('web.search.songs'); }, types: ['track'], variant: 'square' },
+  { get title() { return tr('web.search.collectionsPlaylists'); }, types: ['collection', 'playlist'] },
+  { get title() { return tr('app.search.videos'); }, types: ['video', 'photo'], variant: 'landscape' },
 ];
 
 export default function SearchScreen() {
@@ -104,15 +105,15 @@ export default function SearchScreen() {
   return (
     <Screen padTop={!t.isTV}>
       <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, gap: t.space.sm }}>
-        {!t.isTV ? <T variant="title">Search</T> : null}
-        <Input value={q} onChangeText={(v) => { setFocusResults(false); setQ(v); }} placeholder={asking ? 'Ask: “a funny film under 90 minutes”…' : 'Movies, shows, music, channels…'} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
+        {!t.isTV ? <T variant="title">{tr('nav.search')}</T> : null}
+        <Input value={q} onChangeText={(v) => { setFocusResults(false); setQ(v); }} placeholder={asking ? tr('app.search.askAFunnyFilm') : tr('web.search.moviesShowsMusicChannels')} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
           Keyboard.dismiss();
           if (asking) setAskQ(q.trim());
         }} clearButtonMode="while-editing" hasTVPreferredFocus />
         {askOn ? (
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Chip label="Search" icon="search" selected={!asking} onPress={() => setAsking(false)} />
-            <Chip label="Ask" icon="sparkles-outline" selected={asking} onPress={() => {
+            <Chip label={tr('nav.search')} icon="search" selected={!asking} onPress={() => setAsking(false)} />
+            <Chip label={tr('admin.aiSettings.ask')} icon="sparkles-outline" selected={asking} onPress={() => {
               setAsking(true);
               setAskQ(q.trim());
             }} />
@@ -132,7 +133,7 @@ export default function SearchScreen() {
         {loading && !results ? <ActivityIndicator color={t.colors.primary} style={{ marginTop: t.space.xl }} /> : null}
         {!q && recent.length ? (
           <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.sm }}>
-            <T variant="heading">Recent searches</T>
+            <T variant="heading">{tr('web.search.recentSearches')}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
               {recent.map((r) => (
                 <Chip key={r} label={r} icon="time-outline" onPress={() => { setFocusResults(t.isTV); setQ(r); }} />
@@ -140,15 +141,15 @@ export default function SearchScreen() {
             </View>
           </View>
         ) : null}
-        {!q && !recent.length ? <EmptyState icon="search" title="Find anything" message="Search across every library you can access, plus live TV channels and the programme guide." /> : null}
-        {empty ? <EmptyState icon="sad-outline" title="No results" message={`Nothing matched “${q.trim()}”.`} /> : null}
+        {!q && !recent.length ? <EmptyState icon="search" title={tr('web.search.findAnything')} message={tr('app.search.searchAcrossEveryLibrary')} /> : null}
+        {empty ? <EmptyState icon="sad-outline" title={tr('app.search.noResults')} message={tr('app.search.nothingMatched', { value: q.trim() })} /> : null}
         {groups.map((g, gi) => (
           <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} firstPreferred={focusResults && gi === 0} />
         ))}
-        {caps.liveTv && results?.channels.length ? <ChannelRow title="Channels" channels={results.channels} /> : null}
+        {caps.liveTv && results?.channels.length ? <ChannelRow title={tr('admin.overview.channels')} channels={results.channels} /> : null}
         {caps.liveTv && results?.programs.length ? (
           <View style={{ marginBottom: t.space.lg }}>
-            <RowHeader title="On TV" />
+            <RowHeader title={tr('web.search.onTv')} />
             <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.xs }}>
               {results.programs.slice(0, 20).map((p) => {
                 const ch = results.channels.find((c) => c.id === p.channelId) ?? null;

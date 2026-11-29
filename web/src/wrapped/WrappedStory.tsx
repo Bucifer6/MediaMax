@@ -4,8 +4,9 @@ import type { WrappedStory as Story } from '@mediamax/shared';
 import { Icon } from '../components/Icon';
 import { Img, Spinner } from '../components/ui';
 import { useToast } from '../state/toast';
-import { buildCards, tintColors, MONTHS, type StoryCard } from './cards';
+import { buildCards, tintColors, shortMonths, type StoryCard } from './cards';
 import { canvasToPng, renderCard, sampleColor, shareOrDownload } from './exportCard';
+import { t as tr } from '../i18n';
 import './wrapped.css';
 
 const CARD_MS = 6500;
@@ -130,7 +131,7 @@ export function WrappedStory({ story, brand, onClose }: { story: Story; brand: s
     try {
       const files = all ? await Promise.all(cards.map((c, idx) => exportOne(c, idx))) : [await exportOne(card, i)];
       const r = await shareOrDownload(files, `${brand} Wrapped ${story.year ?? ''}`.trim());
-      if (r === 'downloaded') toast.success(all ? `Saved ${files.length} images` : 'Image saved');
+      if (r === 'downloaded') toast.success(all ? tr('web.wrappedStory.savedImages', { files: files.length }) : tr('web.wrappedStory.imageSaved'));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -141,7 +142,7 @@ export function WrappedStory({ story, brand, onClose }: { story: Story; brand: s
   const tint = tintColors(tints[card.id] ?? null, card.hue);
   const style = { '--wr-from': tint.from, '--wr-to': tint.to, '--wr-accent': tint.accent } as CSSProperties;
   return createPortal(
-    <div className="wrs" role="dialog" aria-modal="true" aria-label={`${brand} Wrapped story`} ref={root} tabIndex={-1} style={style} data-own-arrows="">
+    <div className="wrs" role="dialog" aria-modal="true" aria-label={tr('web.wrappedStory.brandWrappedStory', { brand })} ref={root} tabIndex={-1} style={style} data-own-arrows="">
       <div className="wrs-frame" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { touch.current = null; }}>
         <div className="wrs-bars" aria-hidden="true">
           {cards.map((c, n) => (
@@ -150,20 +151,20 @@ export function WrappedStory({ story, brand, onClose }: { story: Story; brand: s
         </div>
         <div className="wrs-top">
           <span className="wrs-brand">{brand}</span>
-          <button className="btn-icon" onClick={() => setPaused((p) => !p)} aria-label={paused ? 'Play story' : 'Pause story'}><Icon name={paused ? 'play' : 'pause'} size={20} /></button>
-          <button className="btn-icon" onClick={onClose} aria-label="Close story"><Icon name="x" size={22} /></button>
+          <button className="btn-icon" onClick={() => setPaused((p) => !p)} aria-label={paused ? tr('web.wrappedStory.playStory') : tr('web.wrappedStory.pauseStory')}><Icon name={paused ? 'play' : 'pause'} size={20} /></button>
+          <button className="btn-icon" onClick={onClose} aria-label={tr('web.wrappedStory.closeStory')}><Icon name="x" size={22} /></button>
         </div>
         {card.image && <div className="wrs-wash" style={{ backgroundImage: `url("${card.image}${card.image.startsWith('/api/') ? '?w=600' : ''}")` }} aria-hidden="true" />}
         <CardView key={card.id} card={card} />
         <div className="wrs-actions">
           <button className="btn btn-glass btn-sm" disabled={!!busy} onClick={() => void share(false)}>
-            {busy === 'one' ? <Spinner size={14} /> : <Icon name="download" size={14} />} Save card
+            {busy === 'one' ? <Spinner size={14} /> : <Icon name="download" size={14} />} {tr('web.wrappedStory.saveCard')}
           </button>
           <button className="btn btn-primary btn-sm" disabled={!!busy} onClick={() => void share(true)}>
-            {busy === 'all' ? <Spinner size={14} /> : <Icon name="external" size={14} />} Share all
+            {busy === 'all' ? <Spinner size={14} /> : <Icon name="external" size={14} />} {tr('web.wrappedStory.shareAll')}
           </button>
         </div>
-        <span className="sr-only" aria-live="polite">Card {i + 1} of {cards.length}: {card.eyebrow}. {card.big ?? ''} {card.bigUnit ?? ''} {card.headline}. {card.sub ?? ''}</span>
+        <span className="sr-only" aria-live="polite">{tr('web.wrappedStory.card')} {tr('admin.aiSettings.xOfY', { value: i + 1, total: cards.length })}: {card.eyebrow}. {card.big ?? ''} {card.bigUnit ?? ''} {card.headline}. {card.sub ?? ''}</span>
       </div>
     </div>,
     document.body,
@@ -216,10 +217,10 @@ function CardView({ card }: { card: StoryCard }) {
 function Heatmap({ heat }: { heat: number[][] }) {
   const max = Math.max(1, ...heat.flat());
   return (
-    <div className="wrs-heat" role="img" aria-label="Minutes watched per day, January to December">
+    <div className="wrs-heat" role="img" aria-label={tr('web.wrappedStory.minutesWatchedPerDay')}>
       {heat.map((days, m) => (
         <div key={m} className="wrs-heat-row k-row" style={{ '--d': `${400 + m * 50}ms` } as CSSProperties}>
-          <span>{MONTHS[m][0]}</span>
+          <span>{shortMonths()[m][0].toUpperCase()}</span>
           {days.map((v, d) => <i key={d} style={{ opacity: v > 0 ? 0.25 + 0.75 * Math.sqrt(v / max) : 0.08 }} className={v > 0 ? 'on' : ''} />)}
         </div>
       ))}

@@ -8,6 +8,7 @@ import { attachStream, type Attached } from './engine';
 import { Icon } from '../components/Icon';
 import { Img, Spinner } from '../components/ui';
 import { isTypingTarget } from '../hooks';
+import { t as tr } from '../i18n';
 
 const MAX_TILES = 4;
 
@@ -100,13 +101,13 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
 
   const now = channel.nowPlaying;
   return (
-    <div className={`mv-tile${focused ? ' focused' : ''}`} onClick={onFocus} onDoubleClick={onFull} role="group" aria-label={`${channel.name}${focused ? ' (audio)' : ''}`}>
+    <div className={`mv-tile${focused ? ' focused' : ''}`} onClick={onFocus} onDoubleClick={onFull} role="group" aria-label={`${channel.name}${focused ? ` ${tr('web.multiview.audio')}` : ''}`}>
       <video ref={videoRef} playsInline muted />
       {buffering && !error && <div className="mv-center"><Spinner size={32} /></div>}
       {error && (
         <div className="mv-center mv-error">
           <p>{error}</p>
-          <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setRetry((n) => n + 1); }}>Retry</button>
+          <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); setRetry((n) => n + 1); }}>{tr('settings.retry')}</button>
         </div>
       )}
       <div className="mv-bar">
@@ -116,9 +117,9 @@ function Tile({ channel, focused, onFocus, onRemove, onSwap, onFull }: {
           {now && <span className="muted">{now.title}</span>}
         </div>
         <Icon name={focused ? 'volume' : 'mute'} size={16} />
-        <button className="btn-icon" title="Change channel" aria-label="Change channel" onClick={(e) => { e.stopPropagation(); onSwap(); }}><Icon name="refresh" size={16} /></button>
-        <button className="btn-icon" title="Open full screen" aria-label="Open in full player" onClick={(e) => { e.stopPropagation(); onFull(); }}><Icon name="fullscreen" size={16} /></button>
-        <button className="btn-icon" title="Remove" aria-label="Remove from multiview" onClick={(e) => { e.stopPropagation(); onRemove(); }}><Icon name="x" size={16} /></button>
+        <button className="btn-icon" title={tr('web.multiview.changeChannel')} aria-label={tr('web.multiview.changeChannel')} onClick={(e) => { e.stopPropagation(); onSwap(); }}><Icon name="refresh" size={16} /></button>
+        <button className="btn-icon" title={tr('web.multiview.openFullScreen')} aria-label={tr('web.multiview.openInFullPlayer')} onClick={(e) => { e.stopPropagation(); onFull(); }}><Icon name="fullscreen" size={16} /></button>
+        <button className="btn-icon" title={tr('item.remove')} aria-label={tr('web.multiview.removeFromMultiview')} onClick={(e) => { e.stopPropagation(); onRemove(); }}><Icon name="x" size={16} /></button>
       </div>
     </div>
   );
@@ -131,12 +132,12 @@ function ChannelPicker({ channels, exclude, onPick, onClose }: { channels: Chann
     return channels.filter((c) => !exclude.includes(c.id) && (!t || c.name.toLowerCase().includes(t) || String(c.number ?? '') === t || c.nowPlaying?.title.toLowerCase().includes(t))).slice(0, 200);
   }, [channels, exclude, q]);
   return (
-    <div className="mv-picker" role="dialog" aria-label="Choose a channel" onClick={onClose}>
+    <div className="mv-picker" role="dialog" aria-label={tr('web.multiview.chooseAChannel')} onClick={onClose}>
       <div className="mv-picker-panel" onClick={(e) => e.stopPropagation()}>
         <div className="mv-picker-head">
-          <input className="input" placeholder="Search channels or programmes" value={q} onChange={(e) => setQ(e.target.value)} autoFocus
+          <input className="input" placeholder={tr('web.multiview.searchChannelsOrProgrammes')} value={q} onChange={(e) => setQ(e.target.value)} autoFocus
             onKeyDown={(e) => { if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && list[0]) onPick(list[0]); }} />
-          <button className="btn-icon" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+          <button className="btn-icon" onClick={onClose} aria-label={tr('player.close')}><Icon name="x" size={18} /></button>
         </div>
         <ul className="mv-picker-list">
           {list.map((c) => (
@@ -148,7 +149,7 @@ function ChannelPicker({ channels, exclude, onPick, onClose }: { channels: Chann
               </button>
             </li>
           ))}
-          {!list.length && <li className="muted" style={{ padding: 16 }}>{q.trim() ? 'No channels match.' : 'Every channel is already on screen.'}</li>}
+          {!list.length && <li className="muted" style={{ padding: 16 }}>{q.trim() ? tr('web.multiview.noChannelsMatch') : tr('web.multiview.everyChannelIsAlready')}</li>}
         </ul>
       </div>
     </div>
@@ -219,19 +220,19 @@ export default function Multiview() {
   return (
     <div className="mv-shell" ref={shellRef}>
       <header className="mv-head">
-        <button className="btn-icon" onClick={() => navigate(-1)} aria-label="Back"><Icon name="arrowLeft" size={20} /></button>
-        <h1><Icon name="grid" size={18} /> Multiview</h1>
-        <span className="muted mv-hint">Click a tile for its sound · 1–4 / Tab to switch · double-click for full screen · F for full window</span>
+        <button className="btn-icon" onClick={() => navigate(-1)} aria-label={tr('player.back')}><Icon name="arrowLeft" size={20} /></button>
+        <h1><Icon name="grid" size={18} /> {tr('web.livePlayer.multiview')}</h1>
+        <span className="muted mv-hint">{tr('web.multiview.clickATileFor')}</span>
         {ids.length < MAX_TILES && (
-          <button className="btn btn-sm btn-primary" onClick={() => setPicker({ slot: ids.length })}><Icon name="plus" size={14} /> Add channel</button>
+          <button className="btn btn-sm btn-primary" onClick={() => setPicker({ slot: ids.length })}><Icon name="plus" size={14} /> {tr('web.multiview.addChannel')}</button>
         )}
       </header>
       {tiles.length === 0 ? (
         <div className="mv-empty">
           <Icon name="grid" size={48} />
-          <h2>Watch up to four channels at once</h2>
-          <p className="muted">Each tile uses one stream (and one provider connection unless someone else is already watching that channel).</p>
-          <button className="btn btn-primary" onClick={() => setPicker({ slot: 0 })}><Icon name="plus" size={16} /> Add a channel</button>
+          <h2>{tr('web.multiview.watchUpToFour')}</h2>
+          <p className="muted">{tr('web.multiview.eachTileUsesOne')}</p>
+          <button className="btn btn-primary" onClick={() => setPicker({ slot: 0 })}><Icon name="plus" size={16} /> {tr('web.multiview.addAChannel')}</button>
         </div>
       ) : (
         <div className={`mv-grid mv-${layout}`}>
@@ -247,7 +248,7 @@ export default function Multiview() {
             />
           ))}
           {layout === 'four' && tiles.length === 3 && (
-            <button className="mv-tile mv-add" onClick={() => setPicker({ slot: 3 })}><Icon name="plus" size={32} /><span>Add channel</span></button>
+            <button className="mv-tile mv-add" onClick={() => setPicker({ slot: 3 })}><Icon name="plus" size={32} /><span>{tr('web.multiview.addChannel')}</span></button>
           )}
         </div>
       )}

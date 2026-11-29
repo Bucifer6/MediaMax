@@ -17,6 +17,7 @@
  */
 import type { DjTransition, DjTransitionFx, DjTransitionPreference, Item, TrackAnalysis } from '@mediamax/shared';
 import { nextBarMs } from './djMixer';
+import { t as tx } from '../i18n';
 
 /** Automix default for music when the listener hasn't chosen (audiobooks and podcasts never automix). */
 export const AUTOMIX_DEFAULT = true;
@@ -97,7 +98,7 @@ export function fixedFade(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackA
   return {
     mixOutMs: Math.max(0, Math.round(cueOut - len)), mixInMs: Math.round(ab?.cues?.mixInMs ?? ab?.cueInMs ?? 0), crossfadeMs: len, tempoRatio: 1,
     style: 'fade', keyMatch: camelotMatch(aa?.camelot, ab?.camelot), bpmDelta: null, fx: fx === 'echo' && !beatMs ? 'none' : fx, beatMs,
-    reason: aa && ab ? 'Tempos too far apart: crossfade' : 'Not analysed yet: crossfade',
+    reason: aa && ab ? tx('web.automix.temposTooFarApart') : tx('web.automix.notAnalysedYetCrossfade'),
   };
 }
 
@@ -156,7 +157,7 @@ export function planAutomix(
     tempoRatio: Math.round(ratio * 1e5) / 1e5, style: 'blend', keyMatch, bpmDelta: Math.round(Math.abs(ratio - 1) * 1000) / 10,
     fx, swapAtMs: fx === 'bassSwap' ? Math.round(Math.round(bars / 2) * barA) : undefined,
     phraseAligned, outPhrase: outro ? 'outro' : null, inPhrase: introB ? 'intro' : null, beatMs: beatA,
-    reason: `Beat-matched over ${bars} bars`,
+    reason: tx('web.automix.beatMatchedOverBars', { bars }),
   };
 }
 
@@ -195,9 +196,9 @@ export function phaseNudge(errMs: number, rate: number, windowMs = 2000, maxNudg
 /** "Mixing into" label for Now Playing. */
 export function automixLabel(tr: Pick<DjTransition, 'fx' | 'style'>): string {
   switch (tr.fx) {
-    case 'bassSwap': return 'Bass swap';
-    case 'filter': return 'Filter fade';
-    case 'echo': return 'Echo out';
-    default: return tr.style === 'blend' ? 'Beat-matched blend' : 'Crossfade';
+    case 'bassSwap': return tx('web.automix.bassSwap');
+    case 'filter': return tx('web.automix.filterFade');
+    case 'echo': return tx('web.automix.echoOut');
+    default: return tr.style === 'blend' ? tx('web.automix.beatMatchedBlend') : tx('web.djMixer.crossfade');
   }
 }

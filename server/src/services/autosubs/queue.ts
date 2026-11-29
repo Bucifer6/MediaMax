@@ -28,6 +28,7 @@ import { activeProviders } from '../subtitleProviders/index.js';
 import { assembleSrt, planChunks, tidyCues, type Chunk, type Cue, type Silence } from './srt.js';
 import { cutChunk, detectSilences, extractAudio, pickAudioStream, wavDurationMs } from './audio.js';
 import { downloadState, engineReport, transcriberFor, type Transcriber } from './engine.js';
+import type { Translate } from '../i18n/core.js';
 import { translateCues } from './translate.js';
 
 const log = logger('auto-subtitles');
@@ -336,12 +337,12 @@ export async function runAutoSubtitles(progress: (p: number) => void = () => {},
   }
 }
 
-export function autoSubtitleStatus(): AutoSubtitleStatus {
+export function autoSubtitleStatus(t?: Translate): AutoSubtitleStatus {
   const s = aiSettings().autoSubtitles;
   const running = db.get(`${JOB_SELECT} WHERE j.status = 'running' LIMIT 1`);
   return {
     enabled: featureEnabled('autoSubtitles'),
-    engine: engineReport(s),
+    engine: engineReport(s, t),
     inWindow: inWindow(s.windowStart, s.windowEnd),
     running: running ? rowToJob(running) : null,
     queued: db.all(`${JOB_SELECT} WHERE j.status = 'queued' ORDER BY j.priority DESC, j.created_at LIMIT 100`).map(rowToJob),

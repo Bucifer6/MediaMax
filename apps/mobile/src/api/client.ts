@@ -108,6 +108,7 @@ import type {
   User,
   UserItemData,
   UserStats, TrackStems, StemsStatus } from './types';
+import { getLocale } from '../i18n';
 
 export const API_PREFIX = '/api/v1';
 
@@ -234,6 +235,8 @@ export class MediaMaxClient {
       'X-Kinora-Device-Name': this.device.deviceName,
       'X-Kinora-Platform': this.device.platform,
       'X-Kinora-Version': this.device.appVersion ?? '0',
+      // The interface language, so text the server writes (notifications, Wrapped, AI status) comes back in it.
+      'Accept-Language': getLocale(),
     };
     if (json) h['Content-Type'] = 'application/json';
     if (this.token) h.Authorization = `Bearer ${this.token}`;

@@ -3,6 +3,7 @@ import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { Switch } from '../components/ui';
+import { t as tr } from '../i18n';
 
 /**
  * Trailer previews (home banner and poster hover). Off unless the viewer turns them on: autoplaying video is opt-in
@@ -25,8 +26,8 @@ export function PreviewSetting() {
     <Switch
       checked={user.preferences.autoplayPreviews === true}
       onChange={(v) => void save({ autoplayPreviews: v })}
-      label="Play trailer previews"
-      hint="Play trailers silently in the home banner and when you hover over a poster. Off by default, and always off when your device asks for reduced motion."
+      label={tr('settings.browsing.playTrailerPreviews')}
+      hint={tr('settings.browsing.playTrailersSilentlyIn')}
     />
   );
 }
@@ -35,7 +36,7 @@ export function PreviewSetting() {
 export function BrowsingSettings() {
   return (
     <div className="settings-card">
-      <h2>Browsing</h2>
+      <h2>{tr('settings.browsing.browsing')}</h2>
       <div className="switch-group">
         <PreviewSetting />
       </div>

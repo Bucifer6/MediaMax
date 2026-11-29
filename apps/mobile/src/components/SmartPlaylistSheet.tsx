@@ -19,6 +19,7 @@ import { MediaCard } from './MediaCard';
 import { OptionSheet } from './OptionSheet';
 import { Sheet } from './Sheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 type ValueKind = 'text' | 'number' | 'bool' | 'choice' | 'genre';
 
@@ -39,25 +40,25 @@ interface FieldDef {
 const THIS_YEAR = new Date().getFullYear();
 
 const FIELDS: Partial<Record<SmartRuleField, FieldDef>> = {
-  genre: { label: 'Genre', icon: 'pricetag-outline', ops: [{ op: 'is', label: 'is' }, { op: 'isNot', label: 'is not' }, { op: 'contains', label: 'contains' }], kind: 'genre', defaultValue: '' },
-  year: { label: 'Year', icon: 'calendar-outline', ops: [{ op: 'is', label: 'is' }, { op: 'gte', label: 'from' }, { op: 'lte', label: 'up to' }, { op: 'between', label: 'between' }], kind: 'number', defaultValue: THIS_YEAR, step: 1, min: 1880, max: THIS_YEAR + 2 },
-  rating: { label: 'Rating', icon: 'star-outline', ops: [{ op: 'gte', label: 'at least' }, { op: 'lte', label: 'at most' }, { op: 'between', label: 'between' }], kind: 'number', defaultValue: 7, step: 0.5, min: 0, max: 10 },
-  addedDays: { label: 'Added', icon: 'time-outline', ops: [{ op: 'lte', label: 'within the last' }, { op: 'gte', label: 'more than' }], kind: 'number', defaultValue: 30, unit: 'days', step: 1, min: 0, max: 36500 },
-  played: { label: 'Played', icon: 'checkmark-done-outline', ops: [{ op: 'is', label: 'is' }], kind: 'bool', choices: [[true, 'Played'], [false, 'Not played']], defaultValue: false },
-  favorite: { label: 'Favourite', icon: 'heart-outline', ops: [{ op: 'is', label: 'is' }], kind: 'bool', choices: [[true, 'Favourite'], [false, 'Not favourite']], defaultValue: true },
+  genre: { get label() { return tr('admin.branding.genre'); }, icon: 'pricetag-outline', ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }, { op: 'isNot', get label() { return tr('web.smartListModal.isNot'); } }, { op: 'contains', get label() { return tr('web.smartListModal.contains'); } }], kind: 'genre', defaultValue: '' },
+  year: { get label() { return tr('web.library.year'); }, icon: 'calendar-outline', ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }, { op: 'gte', get label() { return tr('app.smartPlaylistSheet.from'); } }, { op: 'lte', get label() { return tr('app.smartPlaylistSheet.upTo'); } }, { op: 'between', get label() { return tr('app.smartPlaylistSheet.between'); } }], kind: 'number', defaultValue: THIS_YEAR, step: 1, min: 1880, max: THIS_YEAR + 2 },
+  rating: { get label() { return tr('roulette.rating'); }, icon: 'star-outline', ops: [{ op: 'gte', get label() { return tr('app.smartPlaylistSheet.atLeast'); } }, { op: 'lte', get label() { return tr('app.smartPlaylistSheet.atMost'); } }, { op: 'between', get label() { return tr('app.smartPlaylistSheet.between'); } }], kind: 'number', defaultValue: 7, step: 0.5, min: 0, max: 10 },
+  addedDays: { get label() { return tr('admin.guideAdmin.added'); }, icon: 'time-outline', ops: [{ op: 'lte', get label() { return tr('web.smartListModal.withinTheLast'); } }, { op: 'gte', get label() { return tr('web.smartListModal.moreThan'); } }], kind: 'number', defaultValue: 30, get unit() { return tr('web.smartListModal.days'); }, step: 1, min: 0, max: 36500 },
+  played: { get label() { return tr('item.played'); }, icon: 'checkmark-done-outline', ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }], kind: 'bool', get choices(): [boolean, string][] { return [[true, tr('item.played')], [false, tr('app.smartPlaylistSheet.notPlayed')]]; }, defaultValue: false },
+  favorite: { get label() { return tr('item.favourite'); }, icon: 'heart-outline', ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }], kind: 'bool', get choices(): [boolean, string][] { return [[true, tr('item.favourite')], [false, tr('app.smartPlaylistSheet.notFavourite')]]; }, defaultValue: true },
   type: {
-    label: 'Type',
+    get label() { return tr('web.requests.type'); },
     icon: 'albums-outline',
-    ops: [{ op: 'is', label: 'is' }, { op: 'isNot', label: 'is not' }],
+    ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }, { op: 'isNot', get label() { return tr('web.smartListModal.isNot'); } }],
     kind: 'choice',
     choices: [['movie', 'Movie'], ['show', 'Show'], ['episode', 'Episode'], ['video', 'Video'], ['album', 'Album'], ['track', 'Song'], ['audiobook', 'Audiobook'], ['podcast', 'Podcast']],
     defaultValue: 'movie',
   },
-  person: { label: 'Person', icon: 'person-outline', ops: [{ op: 'contains', label: 'includes' }, { op: 'isNot', label: 'excludes' }], kind: 'text', defaultValue: '' },
+  person: { get label() { return tr('web.smartListModal.person'); }, icon: 'person-outline', ops: [{ op: 'contains', get label() { return tr('app.smartPlaylistSheet.includes'); } }, { op: 'isNot', get label() { return tr('app.smartPlaylistSheet.excludes'); } }], kind: 'text', defaultValue: '' },
   resolution: {
-    label: 'Resolution',
+    get label() { return tr('player.stat.resolution'); },
     icon: 'tv-outline',
-    ops: [{ op: 'is', label: 'at least' }, { op: 'isNot', label: 'below' }],
+    ops: [{ op: 'is', get label() { return tr('app.smartPlaylistSheet.atLeast'); } }, { op: 'isNot', get label() { return tr('app.smartPlaylistSheet.below'); } }],
     kind: 'choice',
     choices: [['4K', '4K'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p'], ['SD', 'SD']],
     defaultValue: '1080p',
@@ -66,12 +67,12 @@ const FIELDS: Partial<Record<SmartRuleField, FieldDef>> = {
 const FIELD_ORDER: SmartRuleField[] = ['genre', 'year', 'rating', 'addedDays', 'played', 'favorite', 'type', 'person', 'resolution'];
 
 const SORTS: { key: string; label: string; sort: ItemSort; order: 'asc' | 'desc' }[] = [
-  { key: 'addedAt', label: 'Recently added', sort: 'addedAt', order: 'desc' },
-  { key: 'title', label: 'Title', sort: 'title', order: 'asc' },
-  { key: 'year', label: 'Newest', sort: 'year', order: 'desc' },
-  { key: 'rating', label: 'Top rated', sort: 'rating', order: 'desc' },
-  { key: 'lastPlayed', label: 'Last played', sort: 'lastPlayed', order: 'desc' },
-  { key: 'random', label: 'Random', sort: 'random', order: 'asc' },
+  { key: 'addedAt', get label() { return tr('admin.branding.recentlyAdded'); }, sort: 'addedAt', order: 'desc' },
+  { key: 'title', get label() { return tr('admin.branding.title'); }, sort: 'title', order: 'asc' },
+  { key: 'year', get label() { return tr('web.community.newest'); }, sort: 'year', order: 'desc' },
+  { key: 'rating', get label() { return tr('app.smartPlaylistSheet.topRated'); }, sort: 'rating', order: 'desc' },
+  { key: 'lastPlayed', get label() { return tr('item.lastPlayed'); }, sort: 'lastPlayed', order: 'desc' },
+  { key: 'random', get label() { return tr('web.library.random'); }, sort: 'random', order: 'asc' },
 ];
 const LIMITS: (number | null)[] = [null, 25, 50, 100, 250];
 
@@ -170,9 +171,9 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
 
   const save = async () => {
     const name = title.trim();
-    if (!name) return setSaveError('Give the playlist a name.');
-    if (!complete.rules.length) return setSaveError('Add at least one complete rule.');
-    if (incomplete) return setSaveError('Fill in or remove the empty rules first.');
+    if (!name) return setSaveError(tr('app.smartPlaylistSheet.giveName'));
+    if (!complete.rules.length) return setSaveError(tr('app.smartPlaylistSheet.addRule'));
+    if (incomplete) return setSaveError(tr('app.smartPlaylistSheet.fillRules'));
     setSaving(true);
     setSaveError(null);
     try {
@@ -186,7 +187,7 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
       onSaved?.(item);
       onClose();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'Could not save the playlist');
+      setSaveError(e instanceof Error ? e.message : tr('app.dj.couldNotSavePlaylist'));
     } finally {
       setSaving(false);
     }
@@ -226,16 +227,16 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
   const sortKey = SORTS.find((s) => s.sort === filter.sort && (s.sort === 'random' || s.order === filter.order))?.key ?? SORTS.find((s) => s.sort === filter.sort)?.key;
 
   return (
-    <Sheet visible={visible} title={existing ? 'Edit smart playlist' : 'New smart playlist'} subtitle="Updates itself as your library changes" onClose={onClose} width={760}>
-      <Input label="Name" value={title} onChangeText={setTitle} placeholder="e.g. Recent sci-fi" maxLength={120} returnKeyType="done" hasTVPreferredFocus />
+    <Sheet visible={visible} title={existing ? tr('app.smartPlaylistSheet.editSmartPlaylist') : tr('app.libraries.newSmartPlaylist')} subtitle={tr('app.smartPlaylistSheet.updatesItselfAsYour')} onClose={onClose} width={760}>
+      <Input label={tr('settings.profiles.name')} value={title} onChangeText={setTitle} placeholder={tr('app.smartPlaylistSheet.eGRecentSci')} maxLength={120} returnKeyType="done" hasTVPreferredFocus />
 
       <View style={{ gap: t.space.sm }}>
         <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-          Match
+          {tr('admin.guideAdmin.match')}
         </T>
         <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-          <Chip label="All rules" selected={filter.match === 'all'} onPress={() => setFilter((f) => ({ ...f, match: 'all' }))} />
-          <Chip label="Any rule" selected={filter.match === 'any'} onPress={() => setFilter((f) => ({ ...f, match: 'any' }))} />
+          <Chip label={tr('app.smartPlaylistSheet.allRules')} selected={filter.match === 'all'} onPress={() => setFilter((f) => ({ ...f, match: 'all' }))} />
+          <Chip label={tr('app.smartPlaylistSheet.anyRule')} selected={filter.match === 'any'} onPress={() => setFilter((f) => ({ ...f, match: 'any' }))} />
         </View>
       </View>
 
@@ -253,12 +254,12 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
             onPickGenre={() => setPicker({ kind: 'genre', index: i })}
           />
         ))}
-        {filter.rules.length < 25 ? <Button label="Add rule" icon="add" size="sm" variant="secondary" onPress={addRule} /> : null}
+        {filter.rules.length < 25 ? <Button label={tr('web.smartListModal.addRule')} icon="add" size="sm" variant="secondary" onPress={addRule} /> : null}
       </View>
 
       <View style={{ gap: t.space.sm }}>
         <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-          Sort
+          {tr('web.requests.sort')}
         </T>
         <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
           {SORTS.map((s) => (
@@ -266,11 +267,11 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
           ))}
         </View>
         <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
-          Limit
+          {tr('admin.branding.limit')}
         </T>
         <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
           {LIMITS.map((l) => (
-            <Chip key={String(l)} label={l ? `${l} items` : 'No limit'} selected={filter.limit === l} onPress={() => setFilter((f) => ({ ...f, limit: l }))} />
+            <Chip key={String(l)} label={l ? tr('app.smartPlaylistSheet.items', { value: l }) : tr('admin.serverSettings.noLimit')} selected={filter.limit === l} onPress={() => setFilter((f) => ({ ...f, limit: l }))} />
           ))}
         </View>
       </View>
@@ -280,7 +281,7 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <Icon name="eye-outline" color={t.colors.primary} size={t.isTV ? t.s(22) : 18} />
           <T weight="700" style={{ flex: 1 }}>
-            {!complete.rules.length ? 'Preview' : preview ? `${preview.total.toLocaleString()} ${preview.total === 1 ? 'match' : 'matches'}` : 'Preview'}
+            {!complete.rules.length ? tr('player.preview') : preview ? tr('app.smartPlaylistSheet.matches', { count: preview.total }) : tr('player.preview')}
           </T>
           {previewing ? <ActivityIndicator color={t.colors.primary} /> : null}
         </View>
@@ -290,16 +291,16 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
           </T>
         ) : !complete.rules.length ? (
           <T variant="small" tone="muted">
-            Fill in a rule to see what matches.
+            {tr('app.smartPlaylistSheet.fillInARule')}
           </T>
         ) : preview && !preview.items.length ? (
           <T variant="small" tone="muted">
-            Nothing in your libraries matches these rules yet.
+            {tr('app.smartPlaylistSheet.nothingInYourLibraries')}
           </T>
         ) : null}
         {incomplete && complete.rules.length ? (
           <T variant="small" tone="warning">
-            {incomplete === 1 ? 'One rule is' : `${incomplete} rules are`} empty and not included.
+            {incomplete === 1 ? tr('app.smartPlaylistSheet.oneRuleIs') : tr('app.smartPlaylistSheet.rulesAre', { incomplete })} {tr('app.smartPlaylistSheet.emptyAndNotIncluded')}
           </T>
         ) : null}
         {preview?.items.length && !previewError ? (
@@ -320,13 +321,13 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
         </T>
       ) : null}
       <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-        <Button label={existing ? 'Save changes' : 'Create playlist'} icon="sparkles-outline" onPress={() => void save()} loading={saving} disabled={saving || !title.trim() || !complete.rules.length} />
-        <Button label="Cancel" variant="secondary" onPress={onClose} />
+        <Button label={existing ? tr('admin.remoteAccess.saveChanges') : tr('app.smartPlaylistSheet.createPlaylist')} icon="sparkles-outline" onPress={() => void save()} loading={saving} disabled={saving || !title.trim() || !complete.rules.length} />
+        <Button label={tr('player.cancel')} variant="secondary" onPress={onClose} />
       </View>
 
       <OptionSheet
         visible={!!picker}
-        title={picker?.kind === 'field' ? 'Rule' : picker?.kind === 'op' ? 'Condition' : 'Genre'}
+        title={picker?.kind === 'field' ? tr('app.smartPlaylistSheet.rule') : picker?.kind === 'op' ? tr('app.smartPlaylistSheet.condition') : tr('admin.branding.genre')}
         options={pickerOptions}
         onSelect={onPick}
         onClose={() => setPicker(null)}
@@ -363,7 +364,7 @@ function RuleRow({
         <T variant="small" tone="muted" style={{ flex: 1 }}>
           {rule.field} {rule.op} {Array.isArray(rule.value) ? rule.value.join('–') : String(rule.value)}
         </T>
-        {canRemove ? <Button icon="trash-outline" size="sm" variant="ghost" onPress={onRemove} accessibilityLabel="Remove rule" /> : null}
+        {canRemove ? <Button icon="trash-outline" size="sm" variant="ghost" onPress={onRemove} accessibilityLabel={tr('web.smartListModal.removeRule')} /> : null}
       </View>
     );
   }
@@ -374,7 +375,7 @@ function RuleRow({
         <PickerChip icon={def.icon} label={def.label} onPress={onPickField} />
         {def.ops.length > 1 ? <PickerChip label={opLabel} onPress={onPickOp} /> : null}
         <View style={{ flex: 1 }} />
-        {canRemove ? <Button icon="trash-outline" size="sm" variant="ghost" onPress={onRemove} accessibilityLabel={`Remove ${def.label} rule`} /> : null}
+        {canRemove ? <Button icon="trash-outline" size="sm" variant="ghost" onPress={onRemove} accessibilityLabel={tr('app.smartPlaylistSheet.removeRule', { label: def.label })} /> : null}
       </View>
       <RuleValue rule={rule} def={def} hasGenres={hasGenres} onChange={onChange} onPickGenre={onPickGenre} />
     </View>
@@ -415,14 +416,14 @@ function RuleValue({ rule, def, hasGenres, onChange, onPickGenre }: { rule: Smar
     );
   }
   if (def.kind === 'genre' && hasGenres && rule.op !== 'contains') {
-    return <PickerChip icon="pricetag-outline" label={typeof rule.value === 'string' && rule.value ? rule.value : 'Choose a genre'} onPress={onPickGenre} />;
+    return <PickerChip icon="pricetag-outline" label={typeof rule.value === 'string' && rule.value ? rule.value : tr('app.smartPlaylistSheet.chooseAGenre')} onPress={onPickGenre} />;
   }
   if (def.kind === 'text' || def.kind === 'genre') {
     return (
       <Input
         value={typeof rule.value === 'string' ? rule.value : String(rule.value ?? '')}
         onChangeText={(v) => set(v)}
-        placeholder={def.kind === 'genre' ? 'Genre name' : 'Actor, director, …'}
+        placeholder={def.kind === 'genre' ? tr('app.smartPlaylistSheet.genreName') : tr('app.smartPlaylistSheet.actorDirector')}
         autoCorrect={false}
         maxLength={200}
         returnKeyType="done"
@@ -435,7 +436,7 @@ function RuleValue({ rule, def, hasGenres, onChange, onPickGenre }: { rule: Smar
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
         <NumberField value={a} def={def} onChange={(n) => set([n, b])} />
-        <T tone="muted">and</T>
+        <T tone="muted">{tr('admin.network.and')}</T>
         <NumberField value={b} def={def} onChange={(n) => set([a, n])} />
       </View>
     );
@@ -445,8 +446,7 @@ function RuleValue({ rule, def, hasGenres, onChange, onPickGenre }: { rule: Smar
       <NumberField value={typeof rule.value === 'number' ? rule.value : Number(rule.value) || 0} def={def} onChange={(n) => set(n)} />
       {def.unit ? (
         <T tone="muted">
-          {def.unit}
-          {rule.field === 'addedDays' && rule.op === 'gte' ? ' ago' : ''}
+          {rule.field === 'addedDays' && rule.op === 'gte' ? tr('web.smartListModal.daysAgo') : def.unit}
         </T>
       ) : null}
     </View>
@@ -467,11 +467,11 @@ function NumberField({ value, def, onChange }: { value: number; def: FieldDef; o
   };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
-      <Button icon="remove" size="sm" variant="secondary" onPress={() => onChange(clamp(value - step))} accessibilityLabel="Decrease" />
+      <Button icon="remove" size="sm" variant="secondary" onPress={() => onChange(clamp(value - step))} accessibilityLabel={tr('app.smartPlaylistSheet.decrease')} />
       <View style={{ width: t.isTV ? t.s(110) : 84 }}>
         <Input value={text} onChangeText={setText} onEndEditing={(e) => commit(e.nativeEvent.text)} onSubmitEditing={(e) => commit(e.nativeEvent.text)} keyboardType="decimal-pad" returnKeyType="done" style={{ textAlign: 'center' }} />
       </View>
-      <Button icon="add" size="sm" variant="secondary" onPress={() => onChange(clamp(value + step))} accessibilityLabel="Increase" />
+      <Button icon="add" size="sm" variant="secondary" onPress={() => onChange(clamp(value + step))} accessibilityLabel={tr('app.smartPlaylistSheet.increase')} />
     </View>
   );
 }

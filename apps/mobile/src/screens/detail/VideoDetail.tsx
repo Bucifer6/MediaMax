@@ -14,6 +14,7 @@ import { useApi, useSession } from '@/state/session';
 import { RatingChips, TraktComments } from './Community';
 import { MoreSources } from './Sources';
 import { ActionBar, CastRow, DetailBackdrop, Overview, ResumeInfo, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
+import { t as tr } from '@/i18n';
 
 export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
@@ -23,7 +24,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   // Editions / versions: "Director's Cut", "Extended", or 4K vs 1080p copies of the same movie.
   const versions = item.media ?? [];
   const [mediaId, setMediaId] = useState<string | undefined>(undefined);
-  const versionLabel = (m: (typeof versions)[number]) => [m.edition, m.resolutionLabel, m.hdr ? 'HDR' : null].filter(Boolean).join(' · ') || m.container?.toUpperCase() || 'Version';
+  const versionLabel = (m: (typeof versions)[number]) => [m.edition, m.resolutionLabel, m.hdr ? 'HDR' : null].filter(Boolean).join(' · ') || m.container?.toUpperCase() || tr('admin.updates.version');
   const { togglePlayed, toggleFavorite, toggleWatchlist, toggleNotInterested, setRating } = useUserDataActions(item, onUserData);
   const isMovie = item.type === 'movie';
   // Instant play: the server decides and starts the stream while the user reads the page.
@@ -39,30 +40,30 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
 
   const showLink =
     item.type === 'episode' && item.grandparentId ? (
-      <Button icon="tv-outline" label={t.isTV ? 'Go to show' : undefined} variant="secondary" size="lg" onPress={() => router.push(`/item/${item.grandparentId}` as never)} accessibilityLabel="Go to show" />
+      <Button icon="tv-outline" label={t.isTV ? tr('app.videoDetail.goToShow') : undefined} variant="secondary" size="lg" onPress={() => router.push(`/item/${item.grandparentId}` as never)} accessibilityLabel={tr('app.videoDetail.goToShow')} />
     ) : null;
 
   const actions = (
-    <ActionBar item={item} onPlay={play} onRestart={restart} playLabel={resumable ? 'Resume' : 'Play'} togglePlayed={togglePlayed} toggleFavorite={toggleFavorite} toggleWatchlist={isMovie ? toggleWatchlist : undefined} toggleNotInterested={isMovie ? toggleNotInterested : undefined} downloadable extra={showLink} onRate={setRating} playlistItems playOn={{ itemId: item.id, positionMs: resumable ? item.userData.positionMs : undefined, title: item.title }} />
+    <ActionBar item={item} onPlay={play} onRestart={restart} playLabel={resumable ? tr('common.resume') : tr('common.play')} togglePlayed={togglePlayed} toggleFavorite={toggleFavorite} toggleWatchlist={isMovie ? toggleWatchlist : undefined} toggleNotInterested={isMovie ? toggleNotInterested : undefined} downloadable extra={showLink} onRate={setRating} playlistItems playOn={{ itemId: item.id, positionMs: resumable ? item.userData.positionMs : undefined, title: item.title }} />
   );
 
   const versionPicker = versions.length > 1 ? (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }} accessibilityRole="radiogroup" accessibilityLabel="Version">
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }} accessibilityRole="radiogroup" accessibilityLabel={tr('admin.updates.version')}>
       {versions.map((m, i) => {
         const on = (mediaId ?? versions[0].id) === m.id;
-        return <Button key={m.id} label={versionLabel(m) + (versions.filter((x) => versionLabel(x) === versionLabel(m)).length > 1 ? ` (${i + 1})` : '')} size="sm" variant={on ? 'primary' : 'secondary'} onPress={() => setMediaId(m.id)} accessibilityLabel={`${versionLabel(m)}${on ? ', selected' : ''}`} />;
+        return <Button key={m.id} label={versionLabel(m) + (versions.filter((x) => versionLabel(x) === versionLabel(m)).length > 1 ? ` (${i + 1})` : '')} size="sm" variant={on ? 'primary' : 'secondary'} onPress={() => setMediaId(m.id)} accessibilityLabel={`${versionLabel(m)}${on ? tr('app.profileedit.selected') : ''}`} />;
       })}
     </View>
   ) : null;
 
   const below = (
     <>
-      {extras.data?.length ? <ItemRow title="Extras" items={extras.data} variant="landscape" /> : null}
-      {siblings.data?.items.length ? <ItemRow title={item.parentTitle ?? 'Episodes'} items={siblings.data.items} variant="landscape" /> : null}
+      {extras.data?.length ? <ItemRow title={tr('item.extras')} items={extras.data} variant="landscape" /> : null}
+      {siblings.data?.items.length ? <ItemRow title={item.parentTitle ?? tr('item.episodes')} items={siblings.data.items} variant="landscape" /> : null}
       <MoreSources item={item} />
       <CastRow people={item.people} />
       {item.type === 'movie' || item.type === 'episode' ? <TraktComments item={item} /> : null}
-      {similar.data?.length ? <ItemRow title="More like this" items={similar.data} /> : null}
+      {similar.data?.length ? <ItemRow title={tr('item.moreLikeThis')} items={similar.data} /> : null}
     </>
   );
 

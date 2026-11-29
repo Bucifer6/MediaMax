@@ -488,7 +488,7 @@ export function discoveryRow(user: User, cfg: HomeRowConfig): HomeRow | null {
       const seed = becauseSeed(user);
       if (!seed) return null;
       const items = becauseItems(user, seed.id, limit);
-      return items.length >= 3 ? { id: cfg.id, type: cfg.type, title: fill(title, { title: seed.title, server }), items, seedItemId: seed.id, link: { itemId: seed.id } } : null;
+      return items.length >= 3 ? { id: cfg.id, type: cfg.type, title: fill(title, { title: seed.title, server }), titleVars: { title: seed.title }, items, seedItemId: seed.id, link: { itemId: seed.id } } : null;
     }
     case 'top10': {
       const items = top10Items(user, cfg.pinnedItemIds, Math.min(10, limit));

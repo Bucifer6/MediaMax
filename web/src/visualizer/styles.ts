@@ -5,6 +5,7 @@
  */
 import type { VisualizerStyle } from '@mediamax/shared';
 import { mirrored, withAlpha, type Rgb } from './core';
+import { t as tr } from '../i18n';
 
 export interface VisFrame {
   g: CanvasRenderingContext2D;
@@ -32,11 +33,11 @@ export interface VisFrame {
 }
 
 export const VISUALIZER_STYLES: { id: VisualizerStyle; label: string }[] = [
-  { id: 'ring', label: 'Cover ring' },
-  { id: 'bars', label: 'Bars' },
-  { id: 'wave', label: 'Waveform' },
-  { id: 'particles', label: 'Starfield' },
-  { id: 'ambient', label: 'Ambient' },
+  { id: 'ring', get label() { return tr('settings.coverRing'); } },
+  { id: 'bars', get label() { return tr('settings.bars'); } },
+  { id: 'wave', get label() { return tr('settings.waveform'); } },
+  { id: 'particles', get label() { return tr('settings.starfield'); } },
+  { id: 'ambient', get label() { return tr('settings.ambient'); } },
 ];
 
 const rgb = (c: Rgb | undefined, a = 1, fallback = '#3ea6ff') => (c ? `rgba(${c.r},${c.g},${c.b},${a})` : withAlpha(fallback, a));

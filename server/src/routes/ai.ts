@@ -8,7 +8,8 @@ import { currentModelId, embeddingProgress, embeddingsEnabled, localEmbedError }
 import { getRecap } from '../services/recap.js';
 import { assertCanSee } from '../services/items.js';
 import { autoSubtitleStatus, cancelJob, clearFinished, enqueue, isRunning, runAutoSubtitles, stopAutoSubtitles } from '../services/autosubs/queue.js';
-import { downloadModel, downloadWhisperBinary, WHISPER_MODELS } from '../services/autosubs/engine.js';
+import { downloadModel, downloadWhisperBinary, whisperModels, WHISPER_MODELS } from '../services/autosubs/engine.js';
+import { reqT } from '../services/translate.js';
 import { runTask } from '../services/tasks.js';
 import { chatOnce } from '../services/ai/llm.js';
 import { fallbackEvents, providerHealth, runChain } from '../services/ai/chain.js';
@@ -70,7 +71,8 @@ export default async function aiRoutes(app: FastifyInstance) {
 
   app.get('/ai/subtitles', async (req) => {
     requireAdmin(req);
-    return { ...autoSubtitleStatus(), models: WHISPER_MODELS };
+    const t = reqT(req);
+    return { ...autoSubtitleStatus(t), models: whisperModels(t) };
   });
 
   app.post<{ Body: { itemId?: string; language?: string } }>('/ai/subtitles/queue', async (req) => {

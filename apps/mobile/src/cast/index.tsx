@@ -14,6 +14,7 @@ import type { MediaInfo, MediaStatus, MediaTrack, RemoteMediaClient } from 'reac
 import type { MediaMaxClient } from '@/api/client';
 import type { PlaybackInfo, SubtitleTrack } from '@/api/types';
 import { languageName } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 type CastLib = typeof import('react-native-google-cast');
 
@@ -142,7 +143,7 @@ export function CastButton({ tint = '#fff', size = 34, style }: { tint?: string;
   const lib = castLib();
   if (!lib) return null;
   const Native = lib.CastButton;
-  return <Native accessibilityLabel="Cast" tintColor={tint} style={[{ width: size, height: size }, style, { tintColor: tint } as ViewStyle]} />;
+  return <Native accessibilityLabel={tr('web.livePlayer.cast')} tintColor={tint} style={[{ width: size, height: size }, style, { tintColor: tint } as ViewStyle]} />;
 }
 
 /** Is the receiver playing the media we loaded (and not something another screen or sender put there)? */

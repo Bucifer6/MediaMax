@@ -1,6 +1,7 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { parseMarkdown, type Block, type Inline } from '../utils/markdown';
+import { t as tr } from '../i18n';
 
 /**
  * Renders Help Centre Markdown as React elements (no innerHTML anywhere, see utils/markdown.ts).
@@ -26,7 +27,7 @@ function renderBlocks(blocks: Block[], known: Set<string> | null): ReactNode {
       }
       case 'table':
         return (
-          <div key={i} className="md-table" role="region" aria-label="Table" tabIndex={0}>
+          <div key={i} className="md-table" role="region" aria-label={tr('web.markdown.table')} tabIndex={0}>
             <table>
               <thead><tr>{b.head.map((c, j) => <th key={j} style={b.align[j] ? { textAlign: b.align[j]! } : undefined}>{renderInline(c, known)}</th>)}</tr></thead>
               <tbody>{b.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} style={b.align[k] ? { textAlign: b.align[k]! } : undefined}>{renderInline(c, known)}</td>)}</tr>)}</tbody>

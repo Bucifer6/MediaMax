@@ -151,6 +151,18 @@ test('GET /help/search and /help/whats-new', async () => {
   assert.ok(w.json().version);
 });
 
+test("what's new: notes are written for this minor release and titled with their own version", async () => {
+  const { config } = await import('../src/config.ts');
+  const { compareVersions } = await import('../src/services/plugins.ts');
+  const w = help.helpWhatsNew('Vibe');
+  assert.ok(w, 'server/help/whats-new.md is missing');
+  assert.match(w.version, /^\d+\.\d+\.\d+$/, 'whats-new.md needs a "version:" in its front matter');
+  assert.ok(compareVersions(w.version, config.version) <= 0, `notes (${w.version}) are newer than the server (${config.version})`);
+  const minor = (v: string) => v.split('.').slice(0, 2).join('.');
+  assert.equal(minor(w.version), minor(config.version), `update server/help/whats-new.md for ${minor(config.version)} (it still describes ${w.version})`);
+  assert.equal(w.title, `What's new in Vibe ${w.version}`);
+});
+
 test('user prefs accept whatsNewSeen (validated)', async () => {
   const ok = await app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers: auth(viewerTok), payload: { preferences: { whatsNewSeen: '0.1.0' } } });
   if (ok.statusCode === 404) return; // route shape differs: covered by the service test below

@@ -8,6 +8,7 @@ import { CardSkeleton } from '../components/Cards';
 import { EmptyState, ErrorState, Img, Skeleton } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { DiscoverCard, keyOf, RequestModal, useCardActions } from '../components/DiscoverCards';
+import { t as tr } from '../i18n';
 import '../styles/requests.css';
 
 /** Person page: biography and filmography (cast & crew) with request buttons. */
@@ -29,7 +30,7 @@ export default function DiscoverPersonPage() {
   const p = person.data;
   return (
     <div className="page discover-page">
-      <p><Link to="/discover" className="btn btn-sm btn-ghost"><Icon name="arrowLeft" size={14} /> Discover</Link></p>
+      <p><Link to="/discover" className="btn btn-sm btn-ghost"><Icon name="arrowLeft" size={14} /> {tr('nav.discover')}</Link></p>
       {person.error ? <ErrorState message={person.error} onRetry={person.reload} /> : !p ? (
         <>
           <Skeleton h={200} />
@@ -45,15 +46,15 @@ export default function DiscoverPersonPage() {
               {p.biography && <p>{p.biography}</p>}
             </div>
           </header>
-          {!p.cast.length && !p.crew.length && <EmptyState icon="film" title="No titles found" />}
+          {!p.cast.length && !p.crew.length && <EmptyState icon="film" title={tr('web.discoverPerson.noTitlesFound')} />}
           {p.cast.length > 0 && (
             <>
-              <h2 className="section-title">Appearances</h2>
+              <h2 className="section-title">{tr('web.discoverPerson.appearances')}</h2>
               <div className="grid grid-poster discover-grid">
                 {p.cast.map((r) => (
                   <div key={keyOf(r)} style={{ minWidth: 0 }}>
                     <DiscoverCard r={r} opts={opts.data ?? null} actions={actions} />
-                    {r.character && <small className="muted" style={{ display: 'block', marginTop: 4 }}>as {r.character}</small>}
+                    {r.character && <small className="muted" style={{ display: 'block', marginTop: 4 }}>{tr('web.discoverPerson.as', { character: r.character })}</small>}
                   </div>
                 ))}
               </div>
@@ -61,7 +62,7 @@ export default function DiscoverPersonPage() {
           )}
           {p.crew.length > 0 && (
             <>
-              <h2 className="section-title" style={{ marginTop: 28 }}>Crew</h2>
+              <h2 className="section-title" style={{ marginTop: 28 }}>{tr('web.discoverPerson.crew')}</h2>
               <div className="grid grid-poster discover-grid">
                 {p.crew.map((r) => (
                   <div key={keyOf(r)} style={{ minWidth: 0 }}>

@@ -7,13 +7,14 @@ import { useToast } from '../state/toast';
 import { Field, Modal, Spinner } from './ui';
 import { Icon, type IconName } from './Icon';
 import { notifyIssuesChanged } from '../utils/requests';
+import { t as tr } from '../i18n';
 import '../styles/requests.css';
 
 export const ISSUE_KINDS: { value: IssueKind; label: string; icon: IconName }[] = [
-  { value: 'video', label: 'Video', icon: 'video' },
-  { value: 'audio', label: 'Audio', icon: 'audio' },
-  { value: 'subtitle', label: 'Subtitles', icon: 'subtitles' },
-  { value: 'other', label: 'Other', icon: 'info' },
+  { value: 'video', get label() { return tr('item.video'); }, icon: 'video' },
+  { value: 'audio', get label() { return tr('item.audio'); }, icon: 'audio' },
+  { value: 'subtitle', get label() { return tr('settings.subtitles'); }, icon: 'subtitles' },
+  { value: 'other', get label() { return tr('web.search.other'); }, icon: 'info' },
 ];
 const REPORTABLE = new Set(['movie', 'show', 'season', 'episode', 'album', 'track', 'audiobook', 'book', 'video']);
 
@@ -31,8 +32,8 @@ export function ReportIssueButton({ item, className = 'btn', round }: { item: Pi
   return (
     <>
       {round
-        ? <button className="btn-round" onClick={() => setOpen(true)} title="Report an issue" aria-label="Report an issue" data-nav><Icon name="flag" /></button>
-        : <button className={className} onClick={() => setOpen(true)} title="Report a problem with this title"><Icon name="flag" size={16} /> Report issue</button>}
+        ? <button className="btn-round" onClick={() => setOpen(true)} title={tr('web.reportIssue.reportAnIssue')} aria-label={tr('web.reportIssue.reportAnIssue')} data-nav><Icon name="flag" /></button>
+        : <button className={className} onClick={() => setOpen(true)} title={tr('web.reportIssue.reportAProblemWith')}><Icon name="flag" size={16} /> {tr('web.reportIssue.reportIssue')}</button>}
       <ReportIssueDialog item={item} open={open} onClose={() => setOpen(false)} />
     </>
   );
@@ -55,7 +56,7 @@ export function ReportIssueDialog({ item, open, onClose }: { item: Pick<Item, 'i
         itemId: item.id, kind, message: message.trim(),
         ...(isShow && season ? { season: Number(season), ...(episode ? { episode: Number(episode) } : {}) } : {}),
       });
-      toast.success('Thanks — the admins have been told');
+      toast.success(tr('web.reportIssue.thanksTheAdminsHave'));
       notifyIssuesChanged();
       onClose();
       setMessage('');
@@ -67,12 +68,12 @@ export function ReportIssueDialog({ item, open, onClose }: { item: Pick<Item, 'i
     }
   };
   return (
-    <Modal open={open} onClose={onClose} size="md" title={`Report a problem with “${item.title}”`}
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={() => void submit()} disabled={busy || !message.trim()}>{busy ? <Spinner size={16} /> : <Icon name="flag" size={16} />} Report</button></>}>
+    <Modal open={open} onClose={onClose} size="md" title={tr('web.reportIssue.reportAProblemWith2', { title: item.title })}
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void submit()} disabled={busy || !message.trim()}>{busy ? <Spinner size={16} /> : <Icon name="flag" size={16} />} {tr('web.reportIssue.report')}</button></>}>
       <div className="form-grid">
         <div className="field">
-          <span className="field-label">What's wrong?</span>
-          <div className="issue-kinds" role="group" aria-label="Problem type">
+          <span className="field-label">{tr('web.reportIssue.whatsWrong')}</span>
+          <div className="issue-kinds" role="group" aria-label={tr('web.issues.problemType')}>
             {ISSUE_KINDS.map((k) => (
               <button key={k.value} type="button" className="issue-kind" aria-pressed={kind === k.value} onClick={() => setKind(k.value)}><Icon name={k.icon} size={20} /> {k.label}</button>
             ))}
@@ -80,12 +81,12 @@ export function ReportIssueDialog({ item, open, onClose }: { item: Pick<Item, 'i
         </div>
         {isShow && (
           <div className="form-row">
-            <Field label="Season" hint="Optional"><input className="input" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="All" /></Field>
-            <Field label="Episode" hint="Optional"><input className="input" inputMode="numeric" value={episode} disabled={!season} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="All" /></Field>
+            <Field label={tr('item.season')} hint={tr('web.sourceForm.optional')}><input className="input" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder={tr('web.requests.all')} /></Field>
+            <Field label={tr('web.smartListModal.episode')} hint={tr('web.sourceForm.optional')}><input className="input" inputMode="numeric" value={episode} disabled={!season} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder={tr('web.requests.all')} /></Field>
           </div>
         )}
-        <Field label="Describe the problem">
-          <textarea className="textarea" rows={4} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="e.g. Audio is out of sync from 12:30 onwards" autoFocus />
+        <Field label={tr('web.reportIssue.describeTheProblem')}>
+          <textarea className="textarea" rows={4} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={tr('web.reportIssue.eGAudioIs')} autoFocus />
         </Field>
       </div>
     </Modal>

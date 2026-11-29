@@ -18,19 +18,20 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
+import { rowTitle, t as tr } from '@/i18n';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
 
 const DEFAULT_TITLES: Record<string, string> = {
-  continue: 'Continue Watching',
-  nextup: 'Next Up',
-  recent: 'Recently Added',
-  'library-recent': 'Recently Added',
-  favorites: 'Favourites',
-  'live-now': 'On Now',
-  'favorite-channels': 'Favourite Channels',
-  recordings: 'Recordings',
+  get continue() { return tr('home.row.continue'); },
+  get nextup() { return tr('home.row.nextup'); },
+  get recent() { return tr('home.row.recent'); },
+  get 'library-recent'() { return tr('home.row.recent'); },
+  get favorites() { return tr('home.row.favorites'); },
+  get 'live-now'() { return tr('home.row.liveNow'); },
+  get 'favorite-channels'() { return tr('home.row.favoriteChannels'); },
+  get recordings() { return tr('nav.recordings'); },
 };
 
 /** Continue watching / Next up stills are blurred when the viewer asked (spoiler protection). */
@@ -93,7 +94,7 @@ export default function HomeScreen() {
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState error={error} onRetry={refresh} />;
-  if (!rows.length) return <EmptyState icon="film-outline" title="Nothing here yet" message="Once your libraries are scanned, movies, shows and music will show up here." action="Refresh" onAction={refresh} />;
+  if (!rows.length) return <EmptyState icon="film-outline" title={tr('home.nothingYet')} message={tr('app.tabs.onceYourLibrariesAre')} action={tr('admin.guideAdmin.refresh')} onAction={refresh} />;
 
   return t.isTV ? <TVHome rows={rows} /> : <PhoneHome rows={rows} refreshing={refreshing} onRefresh={refresh} />;
 }
@@ -120,9 +121,9 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
         {bodyRows.map((row) => (
           <Fragment key={row.id}>
             {row.type === 'live-now' || row.type === 'favorite-channels' ? (
-              <ChannelRow title={row.title || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} onSeeAll={() => router.push('/(tabs)/live')} />
+              <ChannelRow title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} onSeeAll={() => router.push('/(tabs)/live')} />
             ) : (
-              <ItemRow title={row.title || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} />
+              <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} />
             )}
           </Fragment>
         ))}
@@ -133,10 +134,10 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
           {logo ? <Img path={logo} width={160} contentFit="contain" style={{ width: 140, height: 34 }} /> : <BrandWordmark name={branding?.serverName} width={140} textVariant="heading" />}
         </View>
         <NotificationBell />
-        <Focusable onPress={() => router.push('/(tabs)/search')} style={{ padding: 8 }} accessibilityLabel="Search">
+        <Focusable onPress={() => router.push('/(tabs)/search')} style={{ padding: 8 }} accessibilityLabel={tr('nav.search')}>
           <Icon name="search" />
         </Focusable>
-        <Focusable onPress={() => router.push('/(tabs)/settings')} style={{ padding: 4 }} accessibilityLabel="Account">
+        <Focusable onPress={() => router.push('/(tabs)/settings')} style={{ padding: 4 }} accessibilityLabel={tr('settings.account')}>
           {user?.avatarUrl ? (
             <Img path={user.avatarUrl} width={32} style={{ width: 32, height: 32, borderRadius: 16 }} />
           ) : (
@@ -196,11 +197,11 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
         <DecideChips />
         {rows.map((row, idx) =>
           row.type === 'live-now' || row.type === 'favorite-channels' ? (
-            <ChannelRow key={row.id} title={row.title || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} />
+            <ChannelRow key={row.id} title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} />
           ) : (
             <ItemRow
               key={row.id}
-              title={row.type === 'hero' ? row.title || 'Featured' : row.title || DEFAULT_TITLES[row.type] || ''}
+              title={row.type === 'hero' ? rowTitle(row) || tr('home.row.hero') : rowTitle(row) || DEFAULT_TITLES[row.type] || ''}
               items={row.items}
               variant={row.type === 'hero' ? 'landscape' : variantFor(row)}
               spoiler={spoilerRow(row, user?.preferences.blurNextUp)}

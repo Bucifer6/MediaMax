@@ -50,6 +50,7 @@ import { deviceSpeech } from '@/utils/speech';
 import { useDownloads } from './downloads';
 import { useMusic } from './music';
 import { useSession } from './session';
+import { t as tx } from '@/i18n';
 
 export type DeckId = 'A' | 'B';
 export type DjPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
@@ -704,7 +705,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         } catch (e) {
           if (token !== d.token) return;
           // Could not play this one: drop it and carry on with the rest of the mix.
-          setError(e instanceof Error ? `Skipped “${tr.item.title}”: ${e.message}` : 'Skipped a track that could not play');
+          setError(e instanceof Error ? tx('app.dj.skipped', { title: tr.item.title, message: e.message }) : tx('app.dj.skippedATrackThat'));
           dropTrack(idx);
           return;
         }
@@ -1231,7 +1232,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         const mix = await a.djMix(body);
         if (phaseRef.current !== 'loading' || tracksRef.current.length) return; // stopped meanwhile
         if (!mix.tracks.length) {
-          setError('No tracks matched. Try fewer genres, another BPM range or a different seed.');
+          setError(tx('app.dj.noTracksMatchedTry'));
           teardown('idle');
           return;
         }
@@ -1247,9 +1248,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
         publish();
       } catch (e) {
         if (e instanceof ApiError && e.status === 403 && req.prompt) {
-          setError('The AI DJ is turned off on this server. Build a mix with the options below instead.');
+          setError(tx('app.dj.theAiDjIs'));
           invalidate('dj:status');
-        } else setError(e instanceof Error ? e.message : 'Could not build a mix');
+        } else setError(e instanceof Error ? e.message : tx('app.dj.couldNotBuildA'));
         teardown('idle');
       }
     },

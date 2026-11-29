@@ -12,6 +12,7 @@ import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 const ICONS = { ios: 'phone-portrait-outline', android: 'phone-portrait-outline', tvos: 'tv-outline', androidtv: 'tv-outline', roku: 'tv-outline', web: 'desktop-outline', other: 'hardware-chip-outline' } as const;
 
@@ -45,13 +46,13 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
   };
 
   return (
-    <Sheet visible={visible} title="Play on…" subtitle={what.title ? `Send “${what.title}” to another device` : 'Send to another of your devices'} onClose={onClose}>
+    <Sheet visible={visible} title={tr('app.music.playOn')} subtitle={what.title ? tr('app.playOnSheet.sendToAnotherDevice', { title: what.title }) : tr('app.playOnSheet.sendToAnotherOf')} onClose={onClose}>
       {!remote.enabled ? (
-        <T tone="muted">Connecting to the server…</T>
+        <T tone="muted">{tr('app.playOnSheet.connectingToTheServer')}</T>
       ) : sentTo ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.md }}>
           <Icon name="checkmark-circle" color={t.colors.success} />
-          <T weight="700">Sent to {sentTo}</T>
+          <T weight="700">{tr('app.playOnSheet.sentTo')} {sentTo}</T>
         </View>
       ) : remote.targets.length ? (
         <View style={{ gap: t.space.xs }}>
@@ -63,14 +64,14 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
         <ActivityIndicator color={t.colors.primary} />
       ) : (
         <View style={{ gap: t.space.sm, paddingVertical: t.space.sm }}>
-          <T weight="700">No other devices online</T>
-          <T tone="muted">Open Vibe on a TV, phone or browser signed in to your account and it will show up here.</T>
+          <T weight="700">{tr('app.playOnSheet.noOtherDevicesOnline')}</T>
+          <T tone="muted">{tr('app.playOnSheet.openVibeOnA')}</T>
         </View>
       )}
       {what.itemId && !what.channelId ? <RendererSection visible={visible} what={what} /> : null}
       <View style={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'flex-end' }}>
-        <Button label="Refresh" icon="refresh" variant="ghost" size="sm" onPress={() => void refreshTargets()} loading={remote.loading} hasTVPreferredFocus={!remote.targets.length} />
-        <Button label="Close" variant="secondary" size="sm" onPress={onClose} />
+        <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" variant="ghost" size="sm" onPress={() => void refreshTargets()} loading={remote.loading} hasTVPreferredFocus={!remote.targets.length} />
+        <Button label={tr('player.close')} variant="secondary" size="sm" onPress={onClose} />
       </View>
     </Sheet>
   );
@@ -87,7 +88,7 @@ function TargetRow({ target, first, onPick, onToggle }: { target: RemoteTarget; 
         hasTVPreferredFocus={first}
         focusScale={t.isTV ? 1.02 : 1}
         containerStyle={{ flex: 1 }}
-        accessibilityLabel={`Play on ${target.deviceName}`}
+        accessibilityLabel={tr('app.playOnSheet.playOn', { deviceName: target.deviceName })}
         style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, t.dark ? 0.06 : 0.04) }}
       >
         <Icon name={ICONS[target.platform] ?? 'hardware-chip-outline'} color={t.colors.primary} size={t.isTV ? t.s(28) : 24} />
@@ -102,7 +103,7 @@ function TargetRow({ target, first, onPick, onToggle }: { target: RemoteTarget; 
         <Icon name="play-circle-outline" color={t.colors.textMuted} />
       </Focusable>
       {st && (st.itemId || st.channelId) ? (
-        <Button icon={st.paused ? 'play' : 'pause'} variant="secondary" size="sm" onPress={onToggle} accessibilityLabel={st.paused ? `Resume on ${target.deviceName}` : `Pause on ${target.deviceName}`} />
+        <Button icon={st.paused ? 'play' : 'pause'} variant="secondary" size="sm" onPress={onToggle} accessibilityLabel={st.paused ? tr('app.playOnSheet.resumeOn', { deviceName: target.deviceName }) : tr('app.playOnSheet.pauseOn', { deviceName: target.deviceName })} />
       ) : null}
     </View>
   );
@@ -164,25 +165,25 @@ function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat
   if (!list.length && !searching) {
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm }}>
-        <T variant="small" tone="muted" style={{ flex: 1 }}>No TVs or speakers found on your network.</T>
-        <Button label="Search" icon="search" variant="ghost" size="sm" onPress={() => void search()} />
+        <T variant="small" tone="muted" style={{ flex: 1 }}>{tr('app.playOnSheet.noTvsOrSpeakers')}</T>
+        <Button label={tr('nav.search')} icon="search" variant="ghost" size="sm" onPress={() => void search()} />
       </View>
     );
   }
   return (
     <View style={{ gap: t.space.xs }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <T weight="700">TVs & speakers</T>
-        <Button label="Search" icon="search" variant="ghost" size="sm" onPress={() => void search()} loading={searching} />
+        <T weight="700">{tr('app.playOnSheet.tvsSpeakers')}</T>
+        <Button label={tr('nav.search')} icon="search" variant="ghost" size="sm" onPress={() => void search()} loading={searching} />
       </View>
       {playing ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.primary, 0.12) }}>
           <Icon name="radio-outline" color={t.colors.primary} />
           <T weight="700" numberOfLines={1} style={{ flex: 1 }}>
-            Playing on {playing.renderer.name}
+            {tr('web.rendererBar.playingOn')} {playing.renderer.name}
           </T>
-          <Button icon={playing.state.state === 'paused' ? 'play' : 'pause'} variant="secondary" size="sm" onPress={() => void control(playing.state.state === 'paused' ? 'resume' : 'pause')} accessibilityLabel={playing.state.state === 'paused' ? 'Resume' : 'Pause'} />
-          <Button icon="stop" variant="secondary" size="sm" onPress={() => void control('stop')} accessibilityLabel={`Stop on ${playing.renderer.name}`} />
+          <Button icon={playing.state.state === 'paused' ? 'play' : 'pause'} variant="secondary" size="sm" onPress={() => void control(playing.state.state === 'paused' ? 'resume' : 'pause')} accessibilityLabel={playing.state.state === 'paused' ? tr('common.resume') : tr('player.pause')} />
+          <Button icon="stop" variant="secondary" size="sm" onPress={() => void control('stop')} accessibilityLabel={tr('app.playOnSheet.stopOn', { name: playing.renderer.name })} />
         </View>
       ) : null}
       {list.map((r) => (
@@ -190,7 +191,7 @@ function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat
           key={r.id}
           onPress={() => void send(r)}
           disabled={!!busy}
-          accessibilityLabel={`Play on ${r.name}`}
+          accessibilityLabel={tr('web.castMenu.playOn', { name: r.name })}
           style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, t.dark ? 0.06 : 0.04) }}
         >
           <Icon name={RENDERER_ICON[r.kind]} color={t.colors.primary} size={t.isTV ? t.s(28) : 24} />

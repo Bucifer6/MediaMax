@@ -13,6 +13,7 @@ import { ProgramModal } from '../components/ProgramModal';
 import { formatTime } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
 import { recentChannelIds } from '../livetv/recent';
+import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
 const PAGE = 80;
@@ -78,7 +79,7 @@ export default function LiveTvPage() {
       const r = await api.livetv.setFavorite(c.id, !c.favorite);
       setChannels((list) => (fav && !r.favorite ? list.filter((x) => x.id !== c.id) : list.map((x) => (x.id === c.id ? { ...x, favorite: r.favorite } : x))));
       rows.favs.reload();
-      toast.show(r.favorite ? `${c.name} added to favourites` : `${c.name} removed from favourites`);
+      toast.show(r.favorite ? tr('web.programModal.addedToFavourites', { name: c.name }) : tr('web.programModal.removedFromFavourites', { name: c.name }));
     } catch (e) {
       toast.error(e);
     }
@@ -101,22 +102,22 @@ export default function LiveTvPage() {
   return (
     <div className="page livetv-page">
       <PageHeader
-        title={<>Live TV <HelpLink slug="live-tv" label="Live TV" /></>}
-        subtitle={total && !filtered ? `${total.toLocaleString()} channels` : undefined}
+        title={<>{tr('nav.liveTv')} <HelpLink slug="live-tv" label={tr('nav.liveTv')} /></>}
+        subtitle={total && !filtered ? tr('web.liveTv.channels', { total: total.toLocaleString() }) : undefined}
         actions={(
           <>
-            <Link to="/livetv/guide" className="btn btn-primary"><Icon name="guide" size={16} /> Guide</Link>
-            <Link to="/watch/multiview" className="btn"><Icon name="grid" size={16} /> Multiview</Link>
-            <Link to="/dvr" className="btn btn-ghost"><Icon name="recordOutline" size={16} /> Recordings</Link>
+            <Link to="/livetv/guide" className="btn btn-primary"><Icon name="guide" size={16} /> {tr('nav.guide')}</Link>
+            <Link to="/watch/multiview" className="btn"><Icon name="grid" size={16} /> {tr('web.livePlayer.multiview')}</Link>
+            <Link to="/dvr" className="btn btn-ghost"><Icon name="recordOutline" size={16} /> {tr('nav.recordings')}</Link>
           </>
         )}
       />
 
       {(radioCount.data ?? 0) > 0 && (
-        <div className="segmented lt-kind" role="tablist" aria-label="TV or radio">
+        <div className="segmented lt-kind" role="tablist" aria-label={tr('web.liveTv.tvOrRadio')}>
           {(['tv', 'radio'] as const).map((k) => (
             <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'active' : ''} onClick={() => { setKind(k); filter('', false); }}>
-              <Icon name={k === 'tv' ? 'tv' : 'music'} size={16} /> {k === 'tv' ? 'TV' : 'Radio'}
+              <Icon name={k === 'tv' ? 'tv' : 'music'} size={16} /> {k === 'tv' ? 'TV' : tr('web.sourceForm.radio')}
             </button>
           ))}
         </div>
@@ -124,14 +125,14 @@ export default function LiveTvPage() {
 
       {favList.length > 0 && (
         <div className="lt-section">
-          <Row title="Favourites" subtitle={`${favList.length}`} className="lt-row">
+          <Row title={tr('home.row.favorites')} subtitle={`${favList.length}`} className="lt-row">
             {favList.map((c) => <ChannelCard key={c.id} channel={c} />)}
           </Row>
         </div>
       )}
       {recentList.length > 0 && (
         <div className="lt-section">
-          <Row title="Recently watched" className="lt-row">
+          <Row title={tr('web.liveTv.recentlyWatched')} className="lt-row">
             {recentList.map((c) => <ChannelCard key={c.id} channel={c} />)}
           </Row>
         </div>
@@ -139,12 +140,12 @@ export default function LiveTvPage() {
 
       <section className="lt-on-now" aria-labelledby="lt-on-now">
         <div className="lt-list-head">
-          <h2 id="lt-on-now">{kind === 'radio' ? 'Radio' : 'On now'}{total > 0 && <span className="lt-count">{total.toLocaleString()} {kind === 'radio' ? 'station' : 'channel'}{total === 1 ? '' : 's'}</span>}</h2>
-          <Input icon="search" inputSize="sm" className="lt-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a channel" aria-label="Search channels" />
+          <h2 id="lt-on-now">{kind === 'radio' ? tr('web.sourceForm.radio') : tr('web.liveTv.onNow')}{total > 0 && <span className="lt-count">{total.toLocaleString()} {kind === 'radio' ? 'station' : 'channel'}{total === 1 ? '' : 's'}</span>}</h2>
+          <Input icon="search" inputSize="sm" className="lt-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('web.liveTv.findAChannel')} aria-label={tr('admin.guideAdmin.searchChannels')} />
         </div>
-        <div className="chip-scroller lt-filters" role="group" aria-label="Filter channels">
-          <Chip active={!category && !fav} onClick={() => filter('', false)}>All</Chip>
-          <Chip active={fav} icon={fav ? 'starFill' : 'star'} onClick={() => filter('', !fav)}>Favourites</Chip>
+        <div className="chip-scroller lt-filters" role="group" aria-label={tr('web.liveTv.filterChannels')}>
+          <Chip active={!category && !fav} onClick={() => filter('', false)}>{tr('web.requests.all')}</Chip>
+          <Chip active={fav} icon={fav ? 'starFill' : 'star'} onClick={() => filter('', !fav)}>{tr('home.row.favorites')}</Chip>
           {visibleCats.length > 0 && <span className="chip-sep" aria-hidden="true" />}
           {cats.loading && !cats.data ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} w={84} h={32} r={999} />) : visibleCats.map((c) => (
             <Chip key={c.id} active={category === c.id} onClick={() => filter(category === c.id ? '' : c.id, false)}>
@@ -155,38 +156,38 @@ export default function LiveTvPage() {
         {error && !channels.length ? (
           <ErrorState message={error} onRetry={() => load(0)} />
         ) : !loading && !channels.length ? (
-          <EmptyState icon="tv" title={fav ? 'No favourite channels yet' : q ? `No channels match “${q}”` : 'No channels'} message={fav ? 'Tap the star on any channel to pin it here.' : q ? undefined : 'Ask an admin to add a Live TV source.'} />
+          <EmptyState icon="tv" title={fav ? tr('web.guide.noFavouriteChannelsYet') : q ? tr('web.liveTv.noChannelsMatch', { value: q }) : tr('admin.channels.noChannels')} message={fav ? tr('web.liveTv.tapTheStarOn') : q ? undefined : tr('web.liveTv.askAnAdminTo')} />
         ) : (
           <ul className="channel-list" aria-busy={loading}>
             {channels.map((c) => {
               const np = c.nowPlaying;
               return (
                 <li key={c.id} className="channel-row">
-                  <Link to={`/watch/live/${c.id}`} className="channel-row-main" data-nav aria-label={`Watch ${c.name}${np ? `: ${np.title}` : ''}`}>
+                  <Link to={`/watch/live/${c.id}`} className="channel-row-main" data-nav aria-label={tr('web.liveTv.watch', { name: c.name, value: np ? `: ${np.title}` : '' })}>
                     <span className="ch-num">{c.number ?? ''}</span>
                     <span className="ch-logo"><Img src={c.logoUrl} width={120} alt="" fallback={<span className="ch-logo-text">{c.name.slice(0, 3)}</span>} /></span>
                     <span className="ch-info">
-                      <span className="ch-name">{c.name} {c.hasArchive && <span className="badge badge-muted" title={`${c.archiveDays} days catch-up`}>Catch-up</span>}</span>
+                      <span className="ch-name">{c.name} {c.hasArchive && <span className="badge badge-muted" title={tr('web.liveTv.archivedaysDaysCatchUp', { archiveDays: c.archiveDays })}>{tr('web.liveTv.catchUp')}</span>}</span>
                       {np ? (
                         <>
                           <span className="ch-now">{np.title}</span>
                           <span className="ch-progress"><ProgressBar value={programProgress(np.start, np.end, now)} /> <small>{formatTime(np.start)} – {formatTime(np.end)}</small></span>
                         </>
                       ) : (
-                        <span className="ch-now muted">No guide information</span>
+                        <span className="ch-now muted">{tr('web.liveTv.noGuideInformation')}</span>
                       )}
                     </span>
                   </Link>
                   {c.next && (
-                    <button className="ch-next" onClick={() => setSelected({ p: c.next!, c })} title="Up next: details, record or remind">
-                      <small>Next · {formatTime(c.next.start)}</small>
+                    <button className="ch-next" onClick={() => setSelected({ p: c.next!, c })} title={tr('web.liveTv.upNextDetailsRecord')}>
+                      <small>{tr('web.livePlayer.next')} {formatTime(c.next.start)}</small>
                       <span>{c.next.title}</span>
                     </button>
                   )}
                   {np && (
-                    <button className="btn-icon btn-icon-sm" onClick={() => setSelected({ p: np, c })} aria-label={`About ${np.title}`} title="Programme details"><Icon name="info" size={18} /></button>
+                    <button className="btn-icon btn-icon-sm" onClick={() => setSelected({ p: np, c })} aria-label={tr('web.liveTv.aboutTitle', { title: np.title })} title={tr('web.liveTv.programmeDetails')}><Icon name="info" size={18} /></button>
                   )}
-                  <button className={`btn-icon btn-icon-sm ${c.favorite ? 'fav-on' : ''}`} onClick={() => toggleFav(c)} aria-label={c.favorite ? `Remove ${c.name} from favourites` : `Add ${c.name} to favourites`} aria-pressed={!!c.favorite}>
+                  <button className={`btn-icon btn-icon-sm ${c.favorite ? 'fav-on' : ''}`} onClick={() => toggleFav(c)} aria-label={c.favorite ? tr('web.liveTv.removeFromFavourites', { name: c.name }) : tr('web.liveTv.addToFavourites', { name: c.name })} aria-pressed={!!c.favorite}>
                     <Icon name={c.favorite ? 'starFill' : 'star'} size={18} />
                   </button>
                 </li>

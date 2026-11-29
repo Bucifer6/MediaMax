@@ -10,6 +10,7 @@ import { WatchlistButton, canWatchlist } from './Cards';
 import { getAmbient, paletteFor, setAmbient, type Palette } from '../theme/ambient';
 import { isCalm } from '../theme/fx';
 import { cancelClose, closePeek, isTv, leave, type Peek } from './Peek';
+import { t as tr } from '../i18n';
 
 /** The expanded quick-view card (see Peek.tsx for when it opens and closes). */
 export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
@@ -66,7 +67,7 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
   const meta = [
     item.type === 'episode' && item.index != null ? `S${item.parentIndex ?? '?'} · E${item.index}` : null,
     item.year ? String(item.year) : null,
-    item.type === 'show' && item.childCount ? `${item.childCount} season${item.childCount === 1 ? '' : 's'}` : formatDuration(item.durationMs) || null,
+    item.type === 'show' && item.childCount ? tr('common.seasons', { count: item.childCount }) : formatDuration(item.durationMs) || null,
   ].filter(Boolean) as string[];
 
   return (
@@ -75,7 +76,7 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
       className={`peek ${shown ? 'in' : ''} ${isCalm() ? 'calm' : ''}`}
       style={style}
       role="group"
-      aria-label={`${title}: quick view`}
+      aria-label={tr('web.peekCard.titleQuickView', { title })}
       onMouseEnter={cancelClose}
       onMouseLeave={() => leave(el, 80)}
       onBlur={(e) => {
@@ -103,12 +104,12 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
       <div className="peek-body">
         <div className="peek-actions">
           {item.type !== 'season' && (
-            <button className="peek-play" onClick={() => { closePeek(); play(item); }} aria-label={`${isResumable(item) ? 'Resume' : 'Play'} ${title}`}>
+            <button className="peek-play" onClick={() => { closePeek(); play(item); }} aria-label={`${isResumable(item) ? tr('common.resume') : tr('common.play')} ${title}`}>
               <Icon name="play" size={20} />
             </button>
           )}
           {canWatchlist(item) && <WatchlistButton item={item} variant="peek" />}
-          <Link className="peek-btn" to={itemLink(item)} onClick={() => closePeek()} aria-label={`More about ${title}`} title="More info">
+          <Link className="peek-btn" to={itemLink(item)} onClick={() => closePeek()} aria-label={tr('web.peekCard.moreAboutTitle', { title })} title={tr('hero.moreInfo')}>
             <Icon name="chevronDown" size={20} />
           </Link>
           {item.communityRating != null && (
@@ -124,7 +125,7 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
         {pct > 0 && !item.userData?.played && (
           <div className="peek-progress">
             <ProgressBar value={pct} />
-            {left_ > 60000 && <small>{Math.round(left_ / 60000)} min left</small>}
+            {left_ > 60000 && <small>{Math.round(left_ / 60000)} {tr('web.peekCard.minLeft')}</small>}
           </div>
         )}
       </div>

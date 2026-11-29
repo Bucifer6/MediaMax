@@ -4,6 +4,7 @@ import { useAsync, useServerEvent } from '../hooks';
 import { CardSkeleton, PosterCard } from '../components/Cards';
 import { EmptyState, ErrorState, PageHeader } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 export default function MyListPage() {
@@ -18,8 +19,8 @@ export default function MyListPage() {
   return (
     <div className="page mylist-page">
       <PageHeader
-        title="My List"
-        subtitle={list.data && list.data.total > 0 ? <span className="tabular">{list.data.total} title{list.data.total === 1 ? '' : 's'} saved for later</span> : 'Saved for later'}
+        title={tr('nav.myList')}
+        subtitle={list.data && list.data.total > 0 ? <span className="tabular">{tr('web.myList.titlesSaved', { count: list.data.total })}</span> : tr('web.myList.savedForLater2')}
       />
       {list.loading && !list.data ? (
         <div className="grid grid-poster" aria-busy="true">{Array.from({ length: 12 }).map((_, i) => <CardSkeleton key={i} />)}</div>
@@ -28,9 +29,9 @@ export default function MyListPage() {
       ) : !items.length ? (
         <EmptyState
           icon="plus"
-          title="Your list is empty"
-          message="Add movies and shows you want to watch later with the + My List button. They'll wait for you here and on the home screen."
-          action={<Link to="/" className="btn btn-primary"><Icon name="home" size={16} /> Browse home</Link>}
+          title={tr('web.myList.yourListIsEmpty')}
+          message={tr('web.myList.addMoviesAndShows')}
+          action={<Link to="/" className="btn btn-primary"><Icon name="home" size={16} /> {tr('web.myList.browseHome')}</Link>}
         />
       ) : (
         <div className="grid grid-poster">

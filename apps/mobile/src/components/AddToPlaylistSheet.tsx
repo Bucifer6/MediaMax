@@ -11,6 +11,7 @@ import { Icon } from './Icon';
 import { Input } from './Input';
 import { Sheet } from './Sheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function AddToPlaylistSheet({
   visible,
@@ -46,7 +47,7 @@ export function AddToPlaylistSheet({
       .catch((e) => {
         if (!alive) return;
         setLists([]);
-        setError(e instanceof Error ? e.message : 'Could not load playlists');
+        setError(e instanceof Error ? e.message : tr('app.addToPlaylistSheet.couldNotLoadPlaylists'));
       });
     return () => {
       alive = false;
@@ -69,9 +70,9 @@ export function AddToPlaylistSheet({
       const name = await fn(ids);
       invalidate('playlists');
       invalidate('children:');
-      setDone(`Added to ${name}`);
+      setDone(tr('common.addedTo', { name }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add to playlist');
+      setError(e instanceof Error ? e.message : tr('app.addToPlaylistSheet.couldNotAddTo'));
     } finally {
       setBusy(null);
     }
@@ -94,7 +95,7 @@ export function AddToPlaylistSheet({
   };
 
   return (
-    <Sheet visible={visible} title="Add to playlist" subtitle={title} onClose={onClose}>
+    <Sheet visible={visible} title={tr('item.addToPlaylist')} subtitle={title} onClose={onClose}>
       {done ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.md }}>
           <Icon name="checkmark-circle" color={t.colors.success} />
@@ -124,18 +125,18 @@ export function AddToPlaylistSheet({
               {pl.title}
             </T>
             <T variant="small" tone="muted">
-              {pl.childCount} {pl.childCount === 1 ? 'item' : 'items'}
+              {tr('app.addToPlaylistSheet.items', { count: pl.childCount })}
             </T>
           </View>
           {busy === pl.id ? <ActivityIndicator color={t.colors.primary} /> : <Icon name="add" color={t.colors.textMuted} />}
         </Focusable>
       ))}
-      {lists && !lists.length && !error ? <T tone="muted">You have no playlists yet. Create one below.</T> : null}
+      {lists && !lists.length && !error ? <T tone="muted">{tr('app.addToPlaylistSheet.youHaveNoPlaylists')}</T> : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: t.space.sm, marginTop: t.space.sm }}>
         <View style={{ flex: 1 }}>
-          <Input label="New playlist" value={newTitle} onChangeText={setNewTitle} placeholder="Playlist name" returnKeyType="done" onSubmitEditing={create} maxLength={120} />
+          <Input label={tr('app.addToPlaylistSheet.newPlaylist')} value={newTitle} onChangeText={setNewTitle} placeholder={tr('app.addToPlaylistSheet.playlistName')} returnKeyType="done" onSubmitEditing={create} maxLength={120} />
         </View>
-        <Button label="Create" icon="add" onPress={create} loading={busy === '__new'} disabled={!newTitle.trim() || !!busy || !!done} hasTVPreferredFocus={!!lists && !lists.length} />
+        <Button label={tr('admin.serverImport.create')} icon="add" onPress={create} loading={busy === '__new'} disabled={!newTitle.trim() || !!busy || !!done} hasTVPreferredFocus={!!lists && !lists.length} />
       </View>
     </Sheet>
   );

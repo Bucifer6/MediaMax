@@ -7,6 +7,7 @@
  * ('phrase'/'eqswap' bass swap, 'filter', 'echo', plain equal-power crossfade).
  */
 import type { DjTransition, DjTransitionFx } from '@mediamax/shared';
+import { t as tx } from '../i18n';
 
 export interface MixLevels {
   /** Dry gain of the outgoing / incoming deck (0–1). */
@@ -119,10 +120,10 @@ export function usedControls(fx: DjTransitionFx): (keyof MixLevels)[] {
 /** Human label for a transition (style + effect). */
 export function transitionLabel(tr: Pick<DjTransition, 'style' | 'fx'>): string {
   switch (tr.fx) {
-    case 'bassSwap': return 'Bass swap';
-    case 'filter': return 'Filter fade';
-    case 'echo': return 'Echo out';
-    default: return tr.style === 'blend' ? 'Beat-matched blend' : tr.style === 'cut' ? 'Quick cut' : 'Crossfade';
+    case 'bassSwap': return tx('web.automix.bassSwap');
+    case 'filter': return tx('web.automix.filterFade');
+    case 'echo': return tx('web.automix.echoOut');
+    default: return tr.style === 'blend' ? tx('web.automix.beatMatchedBlend') : tr.style === 'cut' ? tx('web.djMixer.quickCut') : tx('web.djMixer.crossfade');
   }
 }
 
