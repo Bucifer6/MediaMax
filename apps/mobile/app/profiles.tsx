@@ -95,13 +95,18 @@ export default function ProfilesScreen() {
   const [managing, setManaging] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadProfiles = useCallback(() => {
+    if (!api) return;
+    setLoadFailed(false);
+    setError(null);
+    api.accountProfiles().then(setList).catch((e) => {
+      setLoadFailed(true);
+      setError(e instanceof Error ? e.message : 'Could not load profiles');
+    });
+  }, [api]);
   // Reloaded whenever the screen shows again (after adding or editing a profile).
-  useFocusEffect(
-    useCallback(() => {
-      if (!api) return;
-      api.accountProfiles().then(setList).catch((e) => setError(e instanceof Error ? e.message : 'Could not load profiles'));
-    }, [api]),
-  );
+  useFocusEffect(loadProfiles);
   // Only the account owner manages profiles, while the server allows them and there is room for another.
   const isOwner = !!list?.find((p) => p.current)?.isOwner;
   useEffect(() => {
@@ -155,6 +160,14 @@ export default function ProfilesScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.background }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.lg, paddingTop: insets.top + t.space.lg, paddingBottom: insets.bottom + t.space.lg, gap: t.space.lg }}>
       {!list && !error ? (
         <ActivityIndicator color={t.colors.primary} size="large" />
+      ) : !list && loadFailed ? (
+        <View style={{ alignItems: 'center', gap: t.space.md }}>
+          <T variant="heading" center>Could not load profiles</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
+            <Button label="Retry" icon="refresh" onPress={loadProfiles} hasTVPreferredFocus />
+            <Button label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+          </View>
+        </View>
       ) : pinFor ? (
         <View style={{ alignItems: 'center', gap: t.space.lg }}>
           <T variant="heading" center>{pinFor.isOwner && user?.isKids ? `Enter ${pinFor.displayName}'s PIN to leave the kids profile` : `Enter the PIN for ${pinFor.displayName}`}</T>

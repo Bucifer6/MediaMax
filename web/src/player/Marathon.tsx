@@ -17,6 +17,7 @@ import { decideApi } from '../api/decide';
 import { Icon } from '../components/Icon';
 import { Img } from '../components/ui';
 import { OptionList, Popover } from './controls';
+import { onTvActivity } from '../tv/spatial';
 import { fadeFactor, marathonPlayLink, setStillWatchingPrefs, sleepMsLeft, stillWatchingDue, stillWatchingPrefs, type SleepChoice } from '../utils/decide';
 import '../styles/decide.css';
 
@@ -62,7 +63,7 @@ interface Opts {
  * Hook for VideoPlayer. Returns `blockAutoplay` (suppress the player's own "Up next"), the overlay to render and
  * the sleep timer button for the top bar.
  */
-export function useMarathon({ videoRef, item, marathonId, ended, positionMs, durationMs, exit }: Opts): { blockAutoplay: boolean; overlay: ReactNode; sleepButton: ReactNode } {
+export function useMarathon({ videoRef, item, marathonId, ended, positionMs, durationMs, exit }: Opts): { blockAutoplay: boolean; cancelled: boolean; overlay: ReactNode; sleepButton: ReactNode } {
   const navigate = useNavigate();
   const [sleep, setSleepState] = useState<SleepState | null>(() => readJson<SleepState | null>('session', SLEEP_KEY, null));
   const [menuOpen, setMenuOpen] = useState(false);
@@ -70,6 +71,9 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
   const [countdown, setCountdown] = useState<number | null>(null);
   const [asking, setAsking] = useState<null | { reason: 'boundary' | 'idle'; left: number }>(null);
   const [stopped, setStopped] = useState<string | null>(null);
+  /** The viewer cancelled the countdown: the player shows its normal ended screen (Watch again / Back). */
+  const [cancelled, setCancelled] = useState(false);
+  const exitTimer = useRef<number | undefined>(undefined);
   const local = useRef<MarathonLocal>(marathonId ? readJson('session', MARATHON_KEY(marathonId), { itemsSinceInput: 0, lastInputAt: Date.now() }) : { itemsSinceInput: 0, lastInputAt: Date.now() });
   const baseVolume = useRef<number | null>(null);
   const handledEnd = useRef<string | null>(null);
@@ -96,7 +100,10 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
     };
     window.addEventListener('keydown', onInput, true);
     window.addEventListener('pointerdown', onInput, true);
+    // TV mode: Back / remote keys are stopped before reaching window listeners; tv/spatial.ts reports them here.
+    const offActivity = onTvActivity(onInput);
     return () => {
+      offActivity();
       window.removeEventListener('keydown', onInput, true);
       window.removeEventListener('pointerdown', onInput, true);
     };
@@ -112,9 +119,12 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
     setAsking(null);
     setStopped(why);
     if (marathonId) void decideApi.endMarathon(marathonId).catch(() => undefined);
-    window.setTimeout(exit, 2500);
+    window.clearTimeout(exitTimer.current);
+    exitTimer.current = window.setTimeout(exit, 2500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exit, marathonId]);
+  // Leaving the player first (Back) must not navigate back a second time when the timer fires.
+  useEffect(() => () => window.clearTimeout(exitTimer.current), []);
 
   // Sleep timer clock + audio fade.
   const remaining = durationMs > 0 ? Math.max(0, durationMs - positionMs) : null;
@@ -128,6 +138,10 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
     if (f < 1) {
       if (baseVolume.current == null) baseVolume.current = v.volume;
       v.volume = Math.max(0, baseVolume.current * f);
+    } else if (baseVolume.current != null) {
+      // Out of the fade window again (seeked back, the next title started): restore the volume.
+      v.volume = baseVolume.current;
+      baseVolume.current = null;
     }
     if (left <= 0) stop('Sleep timer — good night.');
   });
@@ -269,7 +283,7 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
           {next.type === 'episode' && <span className="muted">S{next.parentIndex} · E{next.index} — {next.title}</span>}
           <div className="row-gap">
             <button className="btn btn-primary btn-sm" onClick={goNext} autoFocus><Icon name="play" size={14} /> Play now</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => { setCountdown(null); if (marathonId) void decideApi.endMarathon(marathonId).catch(() => undefined); }}>Cancel</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => { setCountdown(null); setCancelled(true); if (marathonId) void decideApi.endMarathon(marathonId).catch(() => undefined); }}>Cancel</button>
           </div>
         </div>
       </div>
@@ -277,5 +291,5 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
   }
 
   const sleepBlocks = !!sleep && (sleep.choice.kind === 'end' || (sleep.choice.kind === 'items' && (sleep.itemsLeft ?? sleep.choice.count) <= 1));
-  return { blockAutoplay: !!marathonId || sleepBlocks || !!stopped, overlay, sleepButton };
+  return { blockAutoplay: !!marathonId || sleepBlocks || !!stopped, cancelled: cancelled && !stopped, overlay, sleepButton };
 }

@@ -37,14 +37,16 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
     parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND ${alias}.owner_id = ?))`);
     params.push(...libs, user.id);
   }
-  const max = ratingLevel(user.maxContentRating);
-  if (max !== null && max >= 0) {
+  const capped = ratingLevel(user.maxContentRating);
+  // hideUnrated hides unrated items even without a rating cap (any rating passes then).
+  const max = capped !== null && capped >= 0 ? capped : user.hideUnrated ? 99 : null;
+  if (max !== null) {
     // Effective rating: the item's own, else its show's/parent's. mm_rating_level() → age, NULL (unrated) or -1 (unknown).
     // Effective rating = own rating, else the show's/parent's (subquery only runs when the item has none).
     const eff = `COALESCE(${alias}.content_rating, CASE WHEN ${alias}.parent_id IS NOT NULL THEN (SELECT x.content_rating FROM items x WHERE x.id = COALESCE(${alias}.grandparent_id, ${alias}.parent_id)) END)`;
     // Unrated and unrecognised ratings are allowed by default, or hidden when blockUnratedForRestricted is on
     // (containers like collections/playlists and music stay visible).
-    const unratedOk = getSettings().blockUnratedForRestricted || user.hideUnrated ? `${alias}.type IN ('collection','playlist','season','artist','album','track','photo')` : '1';
+    const unratedOk = (capped !== null && capped >= 0 && getSettings().blockUnratedForRestricted) || user.hideUnrated ? `${alias}.type IN ('collection','playlist','season','artist','album','track','photo')` : '1';
     parts.push(`mm_rating_ok(${eff}, ?, ${unratedOk}) = 1`);
     params.push(max);
   }

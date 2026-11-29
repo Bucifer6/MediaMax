@@ -88,18 +88,18 @@ test('moods map to genres / keywords and caps', () => {
   assert.deepEqual(roulette.candidates(V(), roulette.parseFilters({ kind: 'series', mood: 'short' }), [], true).map((c) => c.id), ['sitcom']);
 });
 
-test('spin: pick + decoys in one response, exclusions, seeded determinism', () => {
-  const r = roulette.spin(V(), { kind: 'movie', seed: 42 });
+test('spin: pick + decoys in one response, exclusions, seeded determinism', async () => {
+  const r = await roulette.spin(V(), { kind: 'movie', seed: 42 });
   assert.ok(r.pick);
   assert.ok(r.poolSize >= 5);
   assert.ok(!r.decoys.some((d) => d.id === r.pick!.id), 'the pick is not a decoy');
-  assert.deepEqual(roulette.spin(V(), { kind: 'movie', seed: 42 }).pick!.id, r.pick!.id, 'same seed → same pick');
-  const without = roulette.spin(V(), { kind: 'movie', seed: 42, excludeIds: [r.pick!.id] });
+  assert.deepEqual((await roulette.spin(V(), { kind: 'movie', seed: 42 })).pick!.id, r.pick!.id, 'same seed → same pick');
+  const without = await roulette.spin(V(), { kind: 'movie', seed: 42, excludeIds: [r.pick!.id] });
   assert.notEqual(without.pick!.id, r.pick!.id, '"Not this one" is excluded');
-  assert.deepEqual(roulette.spin(V(), { kind: 'movie', genres: ['Nope'] }), { pick: null, episode: null, decoys: [], poolSize: 0 });
+  assert.deepEqual(await roulette.spin(V(), { kind: 'movie', genres: ['Nope'] }), { pick: null, episode: null, decoys: [], poolSize: 0 });
 });
 
-test('weighting favours higher-rated and recently added, deterministically with a seed', () => {
+test('weighting favours higher-rated and recently added, deterministically with a seed', async () => {
   assert.ok(pickWeight({ community_rating: 9, added_at: old }) > pickWeight({ community_rating: 5, added_at: old }));
   assert.ok(pickWeight({ community_rating: 7, added_at: now }) > pickWeight({ community_rating: 7, added_at: old }));
   const w = [pickWeight({ community_rating: 9.5, added_at: now }), pickWeight({ community_rating: 3, added_at: old })];
@@ -107,12 +107,14 @@ test('weighting favours higher-rated and recently added, deterministically with 
   let hi = 0;
   for (let i = 0; i < 2000; i++) if (weightedIndex(w, rng) === 0) hi++;
   assert.ok(hi > 1700, `high-rated picked ${hi}/2000`);
-  const a = Array.from({ length: 20 }, (_, i) => roulette.spin(V(), { kind: 'movie', seed: i }).pick!.id);
-  const b = Array.from({ length: 20 }, (_, i) => roulette.spin(V(), { kind: 'movie', seed: i }).pick!.id);
+  const a: string[] = [];
+  for (let i = 0; i < 20; i++) a.push((await roulette.spin(V(), { kind: 'movie', seed: i })).pick!.id);
+  const b: string[] = [];
+  for (let i = 0; i < 20; i++) b.push((await roulette.spin(V(), { kind: 'movie', seed: i })).pick!.id);
   assert.deepEqual(a, b);
 });
 
-test('series: S1E1 when not started, next up when started, random episode option', () => {
+test('series: S1E1 when not started, next up when started, random episode option', async () => {
   assert.equal(roulette.chooseEpisode(V(), 'sitcom', 'next')!.id, 'sitcom-e1', 'not started → S1E1 (not the special)');
   db.insert('user_data', { user_id: viewer.id, item_id: 'sitcom-e1', played: 1, last_played_at: now });
   assert.equal(roulette.chooseEpisode(V(), 'sitcom', 'next')!.id, 'sitcom-e2', 'started → next up');
@@ -123,16 +125,16 @@ test('series: S1E1 when not started, next up when started, random episode option
   const unwatched = new Set<string>();
   for (let i = 0; i < 40; i++) unwatched.add(roulette.chooseEpisode(V(), 'sitcom', 'random', rng, true)!.id);
   assert.ok(!unwatched.has('sitcom-e1'));
-  const s = roulette.spin(V(), { kind: 'series', genres: ['Comedy'], seed: 1 });
+  const s = await roulette.spin(V(), { kind: 'series', genres: ['Comedy'], seed: 1 });
   assert.equal(s.pick!.id, 'sitcom');
   assert.equal(s.episode!.id, 'sitcom-e2');
-  const sr = roulette.spin(V(), { kind: 'series', genres: ['Comedy'], randomEpisode: true, seed: 1 });
+  const sr = await roulette.spin(V(), { kind: 'series', genres: ['Comedy'], randomEpisode: true, seed: 1 });
   assert.ok(sr.episode!.id.startsWith('sitcom-e'));
 });
 
-test('marathon: no repeats, filters respected, exhausts, skipped excluded', () => {
+test('marathon: no repeats, filters respected, exhausts, skipped excluded', async () => {
   marathon._resetMarathons();
-  const m = marathon.createMarathon(V(), { kind: 'movie', genres: ['Comedy', 'Family', 'Thriller', 'Science Fiction'], seed: 3 });
+  const m = await marathon.createMarathon(V(), { kind: 'movie', genres: ['Comedy', 'Family', 'Thriller', 'Science Fiction'], seed: 3 });
   const seen: string[] = [];
   let cur = m.item;
   let id = m.marathon.id;
@@ -140,33 +142,38 @@ test('marathon: no repeats, filters respected, exhausts, skipped excluded', () =
     assert.ok(!seen.includes(cur.id), `repeat: ${cur.id}`);
     assert.ok(!['disliked', 'meh', 'classic'].includes(cur.id));
     seen.push(cur.id);
-    cur = marathon.nextInMarathon(V(), id, { finishedItemId: cur.id }).item;
+    cur = (await marathon.nextInMarathon(V(), id, { finishedItemId: cur.id })).item;
   }
   assert.deepEqual(seen.sort(), ['comedy-90s', 'comedy-long', 'family', 'scifi', 'thriller']);
-  const m2 = marathon.createMarathon(T(), { kind: 'movie' });
-  const n = marathon.nextInMarathon(T(), m2.marathon.id, { skippedItemId: m2.item!.id });
+  const m2 = await marathon.createMarathon(T(), { kind: 'movie' });
+  const n = await marathon.nextInMarathon(T(), m2.marathon.id, { skippedItemId: m2.item!.id });
   assert.notEqual(n.item?.id, m2.item!.id);
   assert.deepEqual(n.marathon.played, [], 'skips are not counted as played');
-  assert.throws(() => marathon.nextInMarathon(V(), m2.marathon.id, {}), /not found/, 'marathons are private to the viewer');
+  await assert.rejects(() => marathon.nextInMarathon(V(), m2.marathon.id, {}), /not found/, 'marathons are private to the viewer');
+  // The marathon remembers what it handed out: /next without an id never returns it again, other ids are ignored.
+  const m3 = await marathon.createMarathon(V(), { kind: 'movie', seed: 7 });
+  const n3 = await marathon.nextInMarathon(V(), m3.marathon.id, { finishedItemId: m3.item!.id === 'thriller' ? 'scifi' : 'thriller' });
+  assert.notEqual(n3.item!.id, m3.item!.id, 'the playing title is not handed out again');
+  assert.deepEqual(n3.marathon.played, [], 'an id the marathon did not hand out is not marked played');
 });
 
-test('marathon: random episodes of one show forever (until all used), access checked', () => {
+test('marathon: random episodes of one show forever (until all used), access checked', async () => {
   marathon._resetMarathons();
-  const m = marathon.createMarathon(V(), { kind: 'series', showId: 'sitcom', seed: 1 });
+  const m = await marathon.createMarathon(V(), { kind: 'series', showId: 'sitcom', seed: 1 });
   const got = [m.item!.id];
   for (let i = 0; i < 5; i++) {
-    const n = marathon.nextInMarathon(V(), m.marathon.id, { finishedItemId: got[got.length - 1] });
+    const n = await marathon.nextInMarathon(V(), m.marathon.id, { finishedItemId: got[got.length - 1] });
     if (!n.item) break;
     got.push(n.item.id);
   }
   assert.deepEqual(got.slice(0, 3).sort(), ['sitcom-e1', 'sitcom-e2', 'sitcom-e3'], 'regular episodes first, no repeats');
   assert.deepEqual(got.slice(3), ['sitcom-sp'], 'specials only once the regular episodes are used up');
-  assert.throws(() => marathon.createMarathon(T(), { kind: 'series', showId: 'drama' }), /not found/i, 'TV-MA show hidden from a PG-13 profile');
-  const any = marathon.createMarathon(T(), { kind: 'series' });
+  await assert.rejects(() => marathon.createMarathon(T(), { kind: 'series', showId: 'drama' }), /not found/i, 'TV-MA show hidden from a PG-13 profile');
+  const any = await marathon.createMarathon(T(), { kind: 'series' });
   assert.ok(any.item!.id.startsWith('sitcom-e'));
 });
 
-test('still watching: after N titles or N minutes without input, configurable and off-able', () => {
+test('still watching: after N titles or N minutes without input, configurable and off-able', async () => {
   const s = marathon.normalizeStillWatching({});
   assert.deepEqual(s, { enabled: true, afterItems: 2, afterMinutes: 240 });
   assert.equal(marathon.stillWatchingDue(s, 1, 60_000), false);
@@ -175,10 +182,10 @@ test('still watching: after N titles or N minutes without input, configurable an
   assert.equal(marathon.stillWatchingDue({ ...s, enabled: false }, 10, 1e9), false);
   assert.equal(marathon.normalizeStillWatching({ afterItems: 0, afterMinutes: 1 }).afterItems, 1);
   marathon._resetMarathons();
-  const m = marathon.createMarathon(V(), { kind: 'movie', stillWatching: { afterItems: 1 } });
-  assert.equal(marathon.nextInMarathon(V(), m.marathon.id, { finishedItemId: m.item!.id, itemsSinceInput: 1 }).stillWatchingCheck, true);
-  const off = marathon.createMarathon(V(), { kind: 'movie', stillWatching: { enabled: false } });
-  assert.equal(marathon.nextInMarathon(V(), off.marathon.id, { finishedItemId: off.item!.id, itemsSinceInput: 9 }).stillWatchingCheck, false);
+  const m = await marathon.createMarathon(V(), { kind: 'movie', stillWatching: { afterItems: 1 } });
+  assert.equal((await marathon.nextInMarathon(V(), m.marathon.id, { finishedItemId: m.item!.id, itemsSinceInput: 1 })).stillWatchingCheck, true);
+  const off = await marathon.createMarathon(V(), { kind: 'movie', stillWatching: { enabled: false } });
+  assert.equal((await marathon.nextInMarathon(V(), off.marathon.id, { finishedItemId: off.item!.id, itemsSinceInput: 9 })).stillWatchingCheck, false);
 });
 
 test('endpoints: spin, moods and marathon over HTTP', async () => {

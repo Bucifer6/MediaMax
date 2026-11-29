@@ -332,6 +332,10 @@ export default function LivePlayer() {
   /* ---------------- zapping ---------------- */
   const curIndex = lineup.findIndex((c) => c.id === channelId);
   const zapTimer = useRef<number | null>(null);
+  // Leaving the player mid-zap must not navigate back into it when the timer fires.
+  useEffect(() => () => {
+    if (zapTimer.current) window.clearTimeout(zapTimer.current);
+  }, []);
   const commitZap = useCallback((index: number) => {
     const target = lineup[index];
     setZap(null);

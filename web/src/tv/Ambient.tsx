@@ -11,7 +11,7 @@ import { useApp } from '../state/app';
 import { Img } from '../components/ui';
 import { isTvMode } from '../player/NowPlaying';
 import { useMusic } from '../player/music';
-import { setAmbientWake } from './spatial';
+import { onTvActivity, setAmbientWake } from './spatial';
 
 const SLIDE_MS = 12000;
 
@@ -52,9 +52,16 @@ export function AmbientMode() {
     wakeRef.current = wake;
     const evs = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
     evs.forEach((t) => window.addEventListener(t, wake, { capture: true }));
+    // Back / remote keys are stopped by the TV key handler before reaching this listener: it reports them here.
+    const offActivity = onTvActivity(() => {
+      if (shownRef.current) return; // the slideshow's own wake handles that key
+      setOn(false);
+      arm();
+    });
     arm();
     return () => {
       window.clearTimeout(timer.current);
+      offActivity();
       evs.forEach((t) => window.removeEventListener(t, wake, { capture: true }));
       wakeRef.current = null;
     };

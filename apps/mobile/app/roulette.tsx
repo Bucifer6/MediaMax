@@ -126,11 +126,12 @@ export default function RouletteScreen() {
           ) : (
             <T tone="muted" center>Pick a mood, then spin.</T>
           )}
-          <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 1.5, top: 0, bottom: 0, width: 3, backgroundColor: t.colors.primary }} />
+          {order.length ? <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 1.5, top: 0, bottom: 0, width: 3, backgroundColor: t.colors.primary }} /> : null}
         </View>
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: t.space.sm, flexWrap: 'wrap', paddingHorizontal: t.space.gutter }}>
-          <Button label={res ? 'Spin again' : 'Spin'} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} />
+          {/* The reveal card (and its focused button) unmounts while spinning or when nothing matched: keep TV focus here. */}
+          <Button label={res ? 'Spin again' : 'Spin'} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} hasTVPreferredFocus={!!res && (spinning || !pick)} />
           <Button label="Shuffle play" icon="play" size="lg" variant="secondary" onPress={() => marathon()} />
         </View>
         {res && !pick && !spinning && <T tone="muted" center>Nothing matches — try loosening the filters.</T>}
@@ -149,7 +150,7 @@ export default function RouletteScreen() {
             {pick.overview ? <T variant="small" numberOfLines={5}>{pick.overview}</T> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
               {target && <Button label="Play" icon="play" onPress={() => playItem(target.id, { restart: !target.userData.positionMs })} hasTVPreferredFocus />}
-              <Button label="Not this one" icon="close" variant="secondary" onPress={() => { setExcluded((e) => [...e, pick.id]); void spin([pick.id]); }} />
+              <Button label="Not this one" icon="close" variant="secondary" onPress={() => { setExcluded((e) => [...e, pick.id]); void spin([pick.id]); }} hasTVPreferredFocus={!target} />
               {target && <Button label="Marathon" icon="repeat" variant="ghost" onPress={() => marathon(target.id)} />}
               <Button label="Details" icon="information-circle-outline" variant="ghost" onPress={() => router.push(`/item/${pick.id}` as never)} />
             </View>
