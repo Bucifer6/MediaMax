@@ -11,33 +11,21 @@ import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 
-/** Persistent now-playing bar shown above the tab bar (phones) / bottom-right (TV). */
-export function MiniPlayer() {
+/**
+ * Persistent now-playing bar: above the tab bar on phones; on TV a compact pill in the top bar (`top`), since a
+ * floating bar in the corner covered the end of rows, settings switches and episodes.
+ */
+export function MiniPlayer({ top = false }: { top?: boolean }) {
   const t = useTheme();
   const m = useMusic();
   const dj = useDj();
-  if (dj.active) return <DjMiniPlayer />;
+  if (dj.active) return <DjMiniPlayer top={top} />;
   if (!m.current) return null;
   const art = m.current.posterUrl ?? m.current.thumbUrl;
-  const size = t.isTV ? t.s(56) : 44;
+  const size = top ? t.s(36) : t.isTV ? t.s(56) : 44;
   return (
-    <View
-      style={{
-        marginHorizontal: t.isTV ? 0 : t.space.sm,
-        marginBottom: t.isTV ? 0 : t.space.xs,
-        borderRadius: t.radius,
-        backgroundColor: t.colors.surfaceAlt,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: t.colors.border,
-        width: t.isTV ? t.s(420) : undefined,
-        shadowColor: '#000',
-        shadowOpacity: 0.35,
-        shadowRadius: 16,
-        elevation: 10,
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm }}>
+    <View style={barStyle(t, top, t.colors.border)}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: top ? t.s(4) : t.space.sm }}>
         <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/music')} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-notes" />}
@@ -46,7 +34,7 @@ export function MiniPlayer() {
             <T variant="small" weight="700" numberOfLines={1}>
               {m.current.title}
             </T>
-            {m.host.caption ? (
+            {top ? null : m.host.caption ? (
               <HostCaption variant="mini" />
             ) : m.blend ? (
               <T variant="caption" tone="primary" numberOfLines={1}>
@@ -77,31 +65,16 @@ export function MiniPlayer() {
 }
 
 /** While DJ mode plays: the audible deck's track, pause/resume and a way back to the booth. */
-function DjMiniPlayer() {
+function DjMiniPlayer({ top = false }: { top?: boolean }) {
   const t = useTheme();
   const dj = useDj();
   const deck = dj.decks[dj.mixing ? (dj.crossfader >= 0.5 ? 'B' : 'A') : dj.liveDeck];
   const it = deck.track?.item;
   const art = it?.posterUrl ?? it?.thumbUrl;
-  const size = t.isTV ? t.s(56) : 44;
+  const size = top ? t.s(36) : t.isTV ? t.s(56) : 44;
   return (
-    <View
-      style={{
-        marginHorizontal: t.isTV ? 0 : t.space.sm,
-        marginBottom: t.isTV ? 0 : t.space.xs,
-        borderRadius: t.radius,
-        backgroundColor: t.colors.surfaceAlt,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: t.colors.primary,
-        width: t.isTV ? t.s(420) : undefined,
-        shadowColor: '#000',
-        shadowOpacity: 0.35,
-        shadowRadius: 16,
-        elevation: 10,
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.sm }}>
+    <View style={barStyle(t, top, t.colors.primary)}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: top ? t.s(4) : t.space.sm }}>
         <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/dj' as never)} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface, alignItems: 'center', justifyContent: 'center' }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="disc-outline" />}
@@ -110,9 +83,11 @@ function DjMiniPlayer() {
             <T variant="small" weight="700" numberOfLines={1}>
               {it?.title ?? tr('app.dj.buildingYourMix')}
             </T>
-            <T variant="caption" tone="primary" numberOfLines={1}>
-              {dj.mixing ? tr('app.miniPlayer.djModeMixing') : tr('app.miniPlayer.djMode', { value: it ? ` · ${it.grandparentTitle ?? it.parentTitle ?? ''}` : '' })}
-            </T>
+            {top ? null : (
+              <T variant="caption" tone="primary" numberOfLines={1}>
+                {dj.mixing ? tr('app.miniPlayer.djModeMixing') : tr('app.miniPlayer.djMode', { value: it ? ` · ${it.grandparentTitle ?? it.parentTitle ?? ''}` : '' })}
+              </T>
+            )}
           </View>
         </Focusable>
         <Focusable onPress={dj.toggle} accessibilityLabel={dj.phase === 'paused' ? tr('app.miniPlayer.resumeDjMix') : tr('app.miniPlayer.pauseDjMix')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
@@ -125,4 +100,22 @@ function DjMiniPlayer() {
       <ProgressBar value={deck.durationMs ? deck.positionMs / deck.durationMs : 0} height={2} style={{ borderRadius: 0 }} track="transparent" />
     </View>
   );
+}
+
+/** The bar's frame: phones above the tab bar, the TV top-bar pill (`top`), or the TV corner bar. */
+function barStyle(t: ReturnType<typeof useTheme>, top: boolean, border: string) {
+  return {
+    marginHorizontal: t.isTV ? 0 : t.space.sm,
+    marginBottom: t.isTV ? 0 : t.space.xs,
+    borderRadius: top ? 999 : t.radius,
+    backgroundColor: t.colors.surfaceAlt,
+    overflow: 'hidden' as const,
+    borderWidth: 1,
+    borderColor: border,
+    width: top ? t.s(320) : t.isTV ? t.s(420) : undefined,
+    shadowColor: '#000',
+    shadowOpacity: top ? 0 : 0.35,
+    shadowRadius: 16,
+    elevation: top ? 0 : 10,
+  };
 }

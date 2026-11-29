@@ -180,7 +180,10 @@ function FloatingMiniPlayer() {
   const insets = useSafeAreaInsets();
   const segments = useSegments() as string[];
   const first = segments[0];
+  // TV: the music controls live in the top bar of the main screens; a bar floating over the other screens covered
+  // their content (the remote's play/pause key still works everywhere).
   const hidden =
+    t.isTV ||
     !first ||
     first === '(tabs)' ||
     first === 'index' ||
