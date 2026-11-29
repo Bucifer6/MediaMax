@@ -122,6 +122,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           })}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
+          <MiniPlayer top />
           <NotificationBell />
           <Clock />
           {user?.avatarUrl ? <Img path={user.avatarUrl} width={t.s(40)} style={{ width: t.s(40), height: t.s(40), borderRadius: t.s(20) }} /> : null}

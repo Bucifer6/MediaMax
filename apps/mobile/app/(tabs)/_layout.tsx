@@ -1,6 +1,5 @@
 import { Tabs } from 'expo-router';
 import { View } from 'react-native';
-import { MiniPlayer } from '@/components/MiniPlayer';
 import { TabBar } from '@/components/TabBar';
 import { useTheme } from '@/theme';
 
@@ -25,11 +24,6 @@ export default function TabsLayout() {
         <Tabs.Screen name="downloads" />
         <Tabs.Screen name="settings" />
       </Tabs>
-      {t.isTV ? (
-        <View style={{ position: 'absolute', right: t.space.gutter, bottom: t.space.lg }}>
-          <MiniPlayer />
-        </View>
-      ) : null}
     </View>
   );
 }
