@@ -107,6 +107,12 @@ export function normalizeName(raw: string): Normalized {
       tokens.push(NUMBER_WORDS[t] ?? t);
     }
   }
+  // HDHomeRun lineups cut names at 15 characters: "Happy Channel HD" arrives as "Happy Channel H". A lone trailing
+  // "h" after a cut-length name is the start of "HD".
+  if (tokens.length > 1 && tokens[tokens.length - 1] === 'h' && (raw ?? '').trim().length >= 14) {
+    tokens.pop();
+    quality = true;
+  }
   // Trailing country word ("BBC One UK", "ESPN US"), only if something else is left.
   if (tokens.length > 1) {
     const last = tokens[tokens.length - 1];
