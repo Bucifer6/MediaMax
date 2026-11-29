@@ -148,6 +148,8 @@ export default function GuideScreen() {
       next.set(p.channelId, list.map((x) => (x.id === p.id ? p : x)));
       return next;
     });
+    // The open sheet has its own copy: after Record it kept offering Record instead of Cancel recording.
+    setSelected((s) => (s && s.p.id === p.id ? { ...s, p } : s));
   }, []);
 
   const onSelect = useCallback((p: Program, c: Channel) => setSelected({ p, c }), []);

@@ -89,7 +89,8 @@ export default function RecordingsScreen() {
         void recs.refresh();
       }
     };
-    if (t.isTV) return void doIt();
+    // TV: cancelling a scheduled recording is one press, but a finished one (a file) is deleted only after asking.
+    if (t.isTV && r.status !== 'completed') return void doIt();
     Alert.alert(r.status === 'completed' ? tr('app.recordings.deleteRecording') : tr('app.recordings.cancelRecording'), r.title, [
       { text: tr('app.recordings.keep'), style: 'cancel' },
       { text: r.status === 'completed' ? tr('item.delete') : tr('web.dvr.cancelRecording'), style: 'destructive', onPress: doIt },

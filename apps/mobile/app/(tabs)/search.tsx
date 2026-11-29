@@ -186,7 +186,7 @@ export default function SearchScreen() {
       </ScrollView>
       </>
       )}
-      <ProgramSheet program={program?.p ?? null} channel={program?.c} onClose={() => setProgram(null)} />
+      <ProgramSheet program={program?.p ?? null} channel={program?.c} onClose={() => setProgram(null)} onChanged={(p) => setProgram((x) => (x ? { ...x, p } : x))} />
     </Screen>
   );
 }
