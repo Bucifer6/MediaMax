@@ -10,6 +10,7 @@ import { TrailerPreview, usePreviewsEnabled } from './Preview';
 import { WatchlistButton } from './Cards';
 import { useAmbientFrom } from '../theme/ambient';
 import { isCalm } from '../theme/fx';
+import { t } from '../i18n';
 
 /** Time each slide stays up before a carousel advances (only for themes that choose the carousel hero). */
 const SLIDE_MS = 9000;
@@ -79,10 +80,10 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
     return (
       <div className="hero-collapsed">
         <Icon name="sparkles" size={16} />
-        <span>Featured: <strong>{item.title}</strong></span>
+        <span>{t('hero.featured')}: <strong>{item.title}</strong></span>
         <span className="spacer" />
         <button className="btn btn-sm btn-ghost" onClick={() => setCollapsed(false)}>
-          <Icon name="chevronDown" size={14} /> Show
+          <Icon name="chevronDown" size={14} /> {t('hero.show')}
         </button>
       </div>
     );
@@ -92,7 +93,7 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
   if (item.year) meta.push(<span key="y">{item.year}</span>);
   if (item.communityRating != null) meta.push(<span key="r" className="hero-rating"><Icon name="starFill" size={13} /> {item.communityRating.toFixed(1)}</span>);
   if (item.durationMs && item.type !== 'show') meta.push(<span key="d">{formatDuration(item.durationMs)}</span>);
-  if (item.type === 'show' && item.childCount) meta.push(<span key="s">{item.childCount} {item.childCount === 1 ? 'Season' : 'Seasons'}</span>);
+  if (item.type === 'show' && item.childCount) meta.push(<span key="s">{t('item.seasonCount', { count: item.childCount })}</span>);
   if (item.genres.length) meta.push(<span key="g">{item.genres.slice(0, 2).join(', ')}</span>);
 
   return (
@@ -104,7 +105,7 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
       onFocus={() => setPaused(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setPaused(false)}
       aria-roledescription={list.length > 1 ? 'carousel' : undefined}
-      aria-label="Featured"
+      aria-label={t('hero.featured')}
     >
       <div className="hero-stage">
         {list.map((it, i) => (
@@ -130,12 +131,12 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
       </div>
       <div className="hero-shade" />
       {collapsible && (
-        <button className="btn-icon btn-icon-sm hero-collapse" onClick={() => setCollapsed(true)} aria-label="Hide the featured title" title="Hide">
+        <button className="btn-icon btn-icon-sm hero-collapse" onClick={() => setCollapsed(true)} aria-label={t('hero.hideFeatured')} title={t('hero.hide')}>
           <Icon name="chevronUp" size={16} />
         </button>
       )}
       {previewing && (
-        <button className="btn-round hero-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute trailer' : 'Mute trailer'} title={muted ? 'Unmute' : 'Mute'}>
+        <button className="btn-round hero-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? t('hero.unmuteTrailer') : t('hero.muteTrailer')} title={muted ? t('player.unmute') : t('player.mute')}>
           <Icon name={muted ? 'mute' : 'volume'} size={20} />
         </button>
       )}
@@ -153,18 +154,18 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
         {item.overview && <p className="hero-overview">{item.overview}</p>}
         <div className="hero-actions">
           <button className="btn btn-play btn-lg hero-play" onClick={() => play(item)} data-nav data-play>
-            <Icon name="play" size={20} /> {isResumable(item) ? 'Resume' : 'Play'}
+            <Icon name="play" size={20} /> {isResumable(item) ? t('common.resume') : t('common.play')}
           </button>
-          <Link className="btn btn-glass btn-lg on-media hero-secondary" to={itemLink(item)} title="More info" data-nav>
-            <Icon name="info" size={20} /> <span className="hero-btn-label">More info</span>
+          <Link className="btn btn-glass btn-lg on-media hero-secondary" to={itemLink(item)} title={t('hero.moreInfo')} data-nav>
+            <Icon name="info" size={20} /> <span className="hero-btn-label">{t('hero.moreInfo')}</span>
           </Link>
           {(item.type === 'movie' || item.type === 'show') && <WatchlistButton item={item} variant="hero" />}
         </div>
       </div>
       {list.length > 1 && (
-        <div className="hero-dots" role="group" aria-label="Featured titles">
+        <div className="hero-dots" role="group" aria-label={t('hero.featuredTitles')}>
           {list.map((it, i) => (
-            <button key={it.id} className={`hero-dot ${i === index ? 'active' : ''}`} onClick={() => setIndex(i)} aria-label={`Show ${it.title}`} aria-current={i === index ? 'true' : undefined} tabIndex={-1} />
+            <button key={it.id} className={`hero-dot ${i === index ? 'active' : ''}`} onClick={() => setIndex(i)} aria-label={t('hero.showTitle', { title: it.title })} aria-current={i === index ? 'true' : undefined} tabIndex={-1} />
           ))}
         </div>
       )}

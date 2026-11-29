@@ -14,6 +14,7 @@ import { Img } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatClock } from '../utils/format';
 import { detectBars, settleBars, zoomForBars } from './letterbox';
+import { formatLocale, t as tr } from '../i18n';
 
 export function EpisodesDrawer({ item, onClose, onPlay }: { item: Item; onClose: () => void; onPlay: (id: string) => void }) {
   const [eps, setEps] = useState<Item[] | null>(null);
@@ -26,10 +27,10 @@ export function EpisodesDrawer({ item, onClose, onPlay }: { item: Item; onClose:
     listRef.current?.querySelector<HTMLElement>('.current button')?.focus();
   }, [eps]);
   return (
-    <aside className="episodes-drawer" role="dialog" aria-label="Episodes" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
+    <aside className="episodes-drawer" role="dialog" aria-label={tr('item.episodes')} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') onClose(); }}>
       <div className="episodes-drawer-head">
-        <strong>{item.parentTitle ?? `Season ${item.parentIndex ?? ''}`}</strong>
-        <button className="btn-icon" onClick={onClose} aria-label="Close episodes"><Icon name="x" size={18} /></button>
+        <strong>{item.parentTitle ?? tr('item.seasonN', { n: item.parentIndex ?? '' })}</strong>
+        <button className="btn-icon" onClick={onClose} aria-label={tr('player.closeEpisodes')}><Icon name="x" size={18} /></button>
       </div>
       <ol ref={listRef}>
         {(eps ?? []).map((e) => (
@@ -62,7 +63,7 @@ export function PauseOverlay({ item, paused, controlsVisible }: { item: Item | n
   const sub = item.type === 'episode' ? `${item.grandparentTitle ?? ''} · S${item.parentIndex ?? '?'} E${item.index ?? '?'}` : [item.year, item.contentRating].filter(Boolean).join(' · ');
   return (
     <div className="pause-overlay" aria-live="polite">
-      <span className="muted">Paused</span>
+      <span className="muted">{tr('player.paused')}</span>
       <h2>{item.title}</h2>
       {sub && <p className="pause-sub">{sub}</p>}
       {item.overview && <p className="pause-overview">{item.overview}</p>}
@@ -76,11 +77,11 @@ export function PlayerClock({ positionMs, durationMs, rate }: { positionMs: numb
     const t = window.setInterval(() => setNow(new Date()), 15000);
     return () => window.clearInterval(t);
   }, []);
-  const hm = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const hm = (d: Date) => d.toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' });
   const left = durationMs > 0 ? Math.max(0, durationMs - positionMs) / (rate || 1) : 0;
   return (
-    <span className="player-clock" aria-label={`Time ${hm(now)}${left ? `, ends at ${hm(new Date(now.getTime() + left))}` : ''}`}>
-      {hm(now)}{left > 60000 ? <small> · ends {hm(new Date(now.getTime() + left))}</small> : null}
+    <span className="player-clock" aria-label={left ? tr('player.clockEnds', { time: hm(now), end: hm(new Date(now.getTime() + left)) }) : tr('player.clock', { time: hm(now) })}>
+      {hm(now)}{left > 60000 ? <small> · {tr('player.ends', { time: hm(new Date(now.getTime() + left)) })}</small> : null}
     </span>
   );
 }
@@ -93,10 +94,10 @@ export function PostPlayRecs({ item, onDismiss, onPlay }: { item: Item; onDismis
   }, [item.id]);
   if (!recs.length) return null;
   return (
-    <div className="postplay" role="region" aria-label="You might also like" onClick={(e) => e.stopPropagation()}>
+    <div className="postplay" role="region" aria-label={tr('player.mightLike')} onClick={(e) => e.stopPropagation()}>
       <div className="postplay-head">
-        <strong>You might also like</strong>
-        <button className="btn-icon" onClick={onDismiss} aria-label="Hide suggestions"><Icon name="x" size={16} /></button>
+        <strong>{tr('player.mightLike')}</strong>
+        <button className="btn-icon" onClick={onDismiss} aria-label={tr('player.hideSuggestions')}><Icon name="x" size={16} /></button>
       </div>
       <div className="postplay-row">
         {recs.slice(0, 5).map((r) => (

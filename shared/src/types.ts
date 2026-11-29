@@ -836,7 +836,11 @@ export interface ProgressReport {
 export interface HomeRow {
   id: string;
   type: HomeRowType;
+  /** English (or the admin's own) title. */
   title: string;
+  /** Built-in rows only: interface-translation key for the title (shared/src/locales), filled with `titleVars`. */
+  titleKey?: string;
+  titleVars?: Record<string, string>;
   items: Item[];
   channels?: Channel[];
   /** Deep link the client can use for "See all". `page` points at a built-in screen (My List, calendar). */

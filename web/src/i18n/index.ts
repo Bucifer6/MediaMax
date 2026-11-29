@@ -36,6 +36,11 @@ export function t(key: MessageKey, vars?: Vars): string {
   return translate(key, vars);
 }
 
+/** A Home row's title: built-in rows carry a translation key from the server; an admin's own title is shown as typed. */
+export function rowTitle(row: { title: string; titleKey?: string; titleVars?: Record<string, string> }): string {
+  return row.titleKey && row.titleKey in en ? t(row.titleKey as MessageKey, row.titleVars) : row.title;
+}
+
 export function getLocale(): LocaleCode {
   return locale;
 }

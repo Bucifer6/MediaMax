@@ -43,7 +43,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Preference: `UserPreferences.uiLanguage` (validated in `auth.ts mergePrefs`); web Settings → Display → Language.
 - Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
   function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
-  Translated so far: sidebar, What's New, Roulette, the language and subtitle-mode settings.
+  Built-in Home rows carry `titleKey` + `titleVars` (items.ts TITLE_KEYS; web `rowTitle()`); an admin's own title has none.
+  Translated so far: sidebar, Home (rows, hero, decide links), item page, video player + extras, Roulette, What's New,
+  the language and subtitle-mode settings. Files that use `t` as a variable import the translator as `tr`.
 
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).

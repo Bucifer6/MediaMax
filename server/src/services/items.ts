@@ -793,6 +793,21 @@ const DEFAULT_TITLES: Record<string, string> = {
   watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
 };
 
+/**
+ * Built-in row titles (the defaults above and the ones in branding.ts DEFAULT_HOME_ROWS) → their interface-translation
+ * key, so apps can show them in the viewer's language. A title the admin typed in has no key and is shown as typed.
+ */
+const TITLE_KEYS: Record<string, string> = {
+  Featured: 'home.row.hero', 'Continue Watching': 'home.row.continue', 'Next Up': 'home.row.nextup', 'Recently Added': 'home.row.recent',
+  Favourites: 'home.row.favorites', 'Your Favourites': 'home.row.yourFavourites', 'On Now': 'home.row.liveNow',
+  'Favourite Channels': 'home.row.favoriteChannels', Recordings: 'home.row.recordings', 'Recent Recordings': 'home.row.recentRecordings',
+  'Recommended for you': 'home.row.recommended', 'Because you watched {title}': 'home.row.because', 'Top 10 on {server} this week': 'home.row.top10',
+  'Popular right now': 'home.row.trending', 'My List': 'home.row.watchlist', 'Coming soon': 'home.row.upcoming', Spotlight: 'home.row.spotlight',
+  'From MDBList': 'home.row.mdblist',
+};
+const builtInTitleKey = (cfg: HomeRowConfig): string | undefined =>
+  TITLE_KEYS[cfg.title || DEFAULT_TITLES[cfg.type] || (cfg.type === 'mdblist' ? 'From MDBList' : '')];
+
 /** 32-bit FNV-1a, for seeding the daily spotlight shuffle. */
 function hash32(s: string): number {
   let h = 0x811c9dc5;
@@ -884,6 +899,7 @@ function buildHomeRows(user: User): HomeRow[] {
     if (!cfg.enabled) continue;
     const limit = toInt(cfg.limit, 20, 1, 60);
     const title = cfg.title || DEFAULT_TITLES[cfg.type] || '';
+    const before = rows.length;
     try {
       switch (cfg.type) {
         case 'hero': {
@@ -917,7 +933,12 @@ function buildHomeRows(user: User): HomeRow[] {
           const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id));
           for (const l of ordered) {
             const items = recentlyAdded(user, l.id, limit);
-            if (items.length) rows.push({ id: `${cfg.id}:${l.id}`, type: cfg.type, title: cfg.title && cfg.libraryId ? cfg.title : `Recently Added in ${l.name}`, items, link: { libraryId: l.id, sort: 'addedAt' } });
+            if (!items.length) continue;
+            const own = !!(cfg.title && cfg.libraryId);
+            rows.push({
+              id: `${cfg.id}:${l.id}`, type: cfg.type, title: own ? cfg.title! : `Recently Added in ${l.name}`, items, link: { libraryId: l.id, sort: 'addedAt' },
+              ...(own ? {} : { titleKey: 'home.row.libraryRecent', titleVars: { name: l.name } }),
+            });
           }
           break;
         }
@@ -978,6 +999,10 @@ function buildHomeRows(user: User): HomeRow[] {
           if (r) rows.push(r);
           break;
         }
+      }
+      const key = builtInTitleKey(cfg);
+      if (key && cfg.type !== 'library-recent') {
+        for (let i = before; i < rows.length; i++) rows[i] = { ...rows[i]!, titleKey: rows[i]!.titleKey ?? key, titleVars: { server: getBranding().serverName, ...rows[i]!.titleVars } };
       }
     } catch {
       /* a broken row config must never break the home screen */
