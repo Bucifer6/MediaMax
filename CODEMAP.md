@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-28 (branch claude/phase6-platform)
+Updated: 2026-11-29 (branch claude/localisation)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -34,6 +34,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `lrc.ts`, `stems/`.
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` and `apps/mobile/src/api/types.ts`.
+
+### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
+- Does: dependency-free translator (`{name}` placeholders, Intl.PluralRules plural forms, English then key fallback),
+  `LOCALES`, `resolveLocale` (profile choice → device languages → English). Catalogues: `en.ts` (source, typed keys) + `ro.ts`.
+- Copies (sync-types): `server/src/services/i18n/`, `web/src/i18n/` (+ own `index.ts`: `t()`, `syncLocale`, `formatLocale`),
+  `apps/mobile/src/i18n/` (not wired up yet).
+- Preference: `UserPreferences.uiLanguage` (validated in `auth.ts mergePrefs`); web Settings → Display → Language.
+- Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
+  function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
+  Translated so far: sidebar, What's New, Roulette, the language and subtitle-mode settings.
 
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).

@@ -4404,6 +4404,8 @@ export interface HelpWhatsNew {
 export interface UserPreferences {
   /** Server version whose "What's new" card this user dismissed. */
   whatsNewSeen?: string | null;
+  /** Interface language (a code from shared/src/i18n.ts LOCALES); null or missing = the device's language. */
+  uiLanguage?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -28,6 +28,7 @@ import ProfilesSettings from './ProfilesSettings';
 import { HelpLink } from '../components/HelpLink';
 import { ListenBrainzCard } from '../components/ListenBrainz';
 import { RadioHostSettings, YourDjSettings } from './RadioHostSettings';
+import { deviceLocale, LOCALES, t } from '../i18n';
 
 const LANGS = [
   ['', 'Default'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'],
@@ -212,6 +213,23 @@ function VisualEffects() {
 type Mode = 'default' | 'dark' | 'light' | 'custom';
 
 /** Settings → Display: theme mode, density, trailer previews and visual effects. */
+/** Interface language for this profile (on every device it signs in to); "Same as this device" follows the device. */
+function LanguageCard() {
+  const { prefs, save } = usePrefs();
+  const device = LOCALES.find((l) => l.code === deviceLocale())!;
+  return (
+    <div className="settings-card">
+      <h2>{t('settings.language')}</h2>
+      <Field label={t('settings.language')} hint={t('settings.languageHint')}>
+        <select className="select" value={prefs.uiLanguage ?? ''} onChange={(e) => void save({ uiLanguage: e.target.value || null })}>
+          <option value="">{t('settings.languageDevice', { name: device.name })}</option>
+          {LOCALES.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
 function Display() {
   const { branding } = useApp();
   const { prefs, save } = usePrefs();
@@ -244,6 +262,7 @@ function Display() {
   );
   return (
     <>
+      <LanguageCard />
       <div className="settings-card">
         <h2>Look</h2>
         <div className="disp-row">
@@ -352,13 +371,9 @@ function Playback() {
         </Field>
       </div>
       <div className="form-row">
-        <Field label="Subtitles">
+        <Field label={t('settings.subtitles')}>
           <select className="select" value={prefs.subtitleMode} onChange={(e) => save({ subtitleMode: e.target.value as UserPreferences['subtitleMode'] })}>
-            <option value="auto">Smart (only when the audio is in another language)</option>
-            <option value="default">Default (as the file sets them)</option>
-            <option value="always">Always</option>
-            <option value="forced">Only forced</option>
-            <option value="off">None</option>
+            {(['auto', 'default', 'always', 'forced', 'off'] as const).map((m) => <option key={m} value={m}>{t(`settings.subtitles.${m}`)}</option>)}
           </select>
         </Field>
         <Field label="Streaming quality">

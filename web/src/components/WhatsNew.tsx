@@ -7,6 +7,7 @@ import { useApp } from '../state/app';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
 import { compareVersions } from '../utils/versions';
+import { t } from '../i18n';
 
 const HIDDEN_ON = /^\/(play|watch|login|profiles|invite)\b/;
 
@@ -56,14 +57,14 @@ export function WhatsNew() {
       <header>
         <span className="whats-new-icon"><Icon name="sparkles" size={20} /></span>
         <h2 id="whats-new-title">{notes.title}</h2>
-        <button className="btn-icon" onClick={() => void dismiss()} aria-label="Dismiss what's new"><Icon name="x" size={18} /></button>
+        <button className="btn-icon" onClick={() => void dismiss()} aria-label={t('whatsNew.dismiss')}><Icon name="x" size={18} /></button>
       </header>
       <div className="whats-new-body">
         <Markdown source={notes.markdown} />
       </div>
       <footer>
-        <Link to="/help" className="btn btn-ghost btn-sm" onClick={() => void dismiss()}><Icon name="help" size={16} /> Help Centre</Link>
-        <button className="btn btn-primary btn-sm" onClick={() => void dismiss()}>Got it</button>
+        <Link to="/help" className="btn btn-ghost btn-sm" onClick={() => void dismiss()}><Icon name="help" size={16} /> {t('whatsNew.helpCentre')}</Link>
+        <button className="btn btn-primary btn-sm" onClick={() => void dismiss()}>{t('whatsNew.gotIt')}</button>
       </footer>
     </aside>
   );

@@ -16,15 +16,16 @@ import { Img, Modal, Spinner, Switch } from '../components/ui';
 import { filtersToParams, marathonPlayLink, paramsToFilters, planReel, reelEase, trailerEmbed } from '../utils/decide';
 import { formatDuration } from '../utils/format';
 import { playLink } from '../utils/items';
+import { t, type MessageKey } from '../i18n';
 import '../styles/decide.css';
 
-const MOODS: { id: RouletteMood; label: string; icon: Parameters<typeof Icon>[0]['name'] }[] = [
-  { id: 'feel-good', label: 'Feel-good', icon: 'sparkles' },
-  { id: 'edge', label: 'Edge of your seat', icon: 'zap' },
-  { id: 'mind-bending', label: 'Mind-bending', icon: 'compass' },
-  { id: 'laugh', label: 'Laugh', icon: 'heart' },
-  { id: 'family', label: 'Family night', icon: 'users' },
-  { id: 'short', label: 'Short & sweet', icon: 'clock' },
+const MOODS: { id: RouletteMood; icon: Parameters<typeof Icon>[0]['name'] }[] = [
+  { id: 'feel-good', icon: 'sparkles' },
+  { id: 'edge', icon: 'zap' },
+  { id: 'mind-bending', icon: 'compass' },
+  { id: 'laugh', icon: 'heart' },
+  { id: 'family', icon: 'users' },
+  { id: 'short', icon: 'clock' },
 ];
 const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 const RUNTIMES = [30, 45, 90, 100, 120, 150];
@@ -138,7 +139,7 @@ export default function RoulettePage() {
     try {
       const r = await decideApi.startMarathon({ ...filters, randomEpisode: filters.kind === 'series' ? true : undefined, ...({ excludeIds: excluded } as object) });
       const start = first ?? r.item;
-      if (!start) return toast.error('Nothing matches these filters');
+      if (!start) return toast.error(t('roulette.nothingToPlay'));
       navigate(marathonPlayLink(start.id, r.marathon.id));
     } catch (e) {
       toast.error(errorMessage(e));
@@ -153,65 +154,65 @@ export default function RoulettePage() {
     <div className="page roulette-page">
       <header className="page-header roulette-head">
         <div className="page-header-text">
-          <span className="page-header-eyebrow">Help me decide</span>
-          <h1 className="page-header-title">Can't decide? Spin</h1>
-          <p className="page-header-sub">Let {branding.serverName} pick something from your library.</p>
+          <span className="page-header-eyebrow">{t('roulette.eyebrow')}</span>
+          <h1 className="page-header-title">{t('roulette.title')}</h1>
+          <p className="page-header-sub">{t('roulette.subtitle', { name: branding.serverName })}</p>
         </div>
-        <div className="segmented" role="tablist" aria-label="What to spin for">
-          <button role="tab" aria-selected={filters.kind === 'movie'} className={filters.kind === 'movie' ? 'active' : ''} onClick={() => setFilters({ kind: 'movie', libraryIds: [] })}><Icon name="film" size={16} /> Movie</button>
-          <button role="tab" aria-selected={filters.kind === 'series'} className={filters.kind === 'series' ? 'active' : ''} onClick={() => setFilters({ kind: 'series', libraryIds: [] })}><Icon name="shows" size={16} /> Series</button>
+        <div className="segmented" role="tablist" aria-label={t('roulette.spinFor')}>
+          <button role="tab" aria-selected={filters.kind === 'movie'} className={filters.kind === 'movie' ? 'active' : ''} onClick={() => setFilters({ kind: 'movie', libraryIds: [] })}><Icon name="film" size={16} /> {t('roulette.movie')}</button>
+          <button role="tab" aria-selected={filters.kind === 'series'} className={filters.kind === 'series' ? 'active' : ''} onClick={() => setFilters({ kind: 'series', libraryIds: [] })}><Icon name="shows" size={16} /> {t('roulette.series')}</button>
         </div>
       </header>
 
-      <div className="roulette-moods" role="group" aria-label="Mood">
+      <div className="roulette-moods" role="group" aria-label={t('roulette.mood')}>
         {MOODS.map((m) => (
           <button key={m.id} className={`chip ${filters.mood === m.id ? 'active' : ''}`} aria-pressed={filters.mood === m.id} onClick={() => setFilters({ mood: filters.mood === m.id ? null : m.id })}>
-            <Icon name={m.icon} size={14} /> {m.label}
+            <Icon name={m.icon} size={14} /> {t(`roulette.mood.${m.id}` as MessageKey)}
           </button>
         ))}
         <button className={`chip ${showFilters ? 'active' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
-          <Icon name="filter" size={14} /> Filters{activeCount ? ` · ${activeCount}` : ''}
+          <Icon name="filter" size={14} /> {t('roulette.filters')}{activeCount ? ` · ${activeCount}` : ''}
         </button>
       </div>
 
       {showFilters && (
         <div className="roulette-filters card-surface">
           <label className="field-inline">
-            <span>Library</span>
+            <span>{t('roulette.library')}</span>
             <select className="select" value={libId} onChange={(e) => setFilters({ libraryIds: e.target.value ? [e.target.value] : [], genres: [] })}>
-              <option value="">All {filters.kind === 'series' ? 'TV' : 'movie'} libraries</option>
+              <option value="">{filters.kind === 'series' ? t('roulette.allTvLibraries') : t('roulette.allMovieLibraries')}</option>
               {libs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           </label>
           <label className="field-inline">
-            <span>{filters.kind === 'series' ? 'Episode length' : 'Runtime'}</span>
+            <span>{filters.kind === 'series' ? t('roulette.episodeLength') : t('roulette.runtime')}</span>
             <select className="select" value={filters.maxRuntimeMin ?? ''} onChange={(e) => setFilters({ maxRuntimeMin: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Any length</option>
-              {RUNTIMES.map((m) => <option key={m} value={m}>Under {formatDuration(m * 60000)}</option>)}
+              <option value="">{t('roulette.anyLength')}</option>
+              {RUNTIMES.map((m) => <option key={m} value={m}>{t('roulette.under', { duration: formatDuration(m * 60000) })}</option>)}
             </select>
           </label>
           <label className="field-inline">
-            <span>Decade</span>
+            <span>{t('roulette.decade')}</span>
             <select className="select" value={filters.decade ?? ''} onChange={(e) => setFilters({ decade: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Any decade</option>
-              {DECADES.map((d) => <option key={d} value={d}>{d}s</option>)}
+              <option value="">{t('roulette.anyDecade')}</option>
+              {DECADES.map((d) => <option key={d} value={d}>{t('roulette.decadeValue', { decade: String(d) })}</option>)}
             </select>
           </label>
           <label className="field-inline">
-            <span>Rating</span>
+            <span>{t('roulette.rating')}</span>
             <select className="select" value={filters.minRating ?? ''} onChange={(e) => setFilters({ minRating: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Any rating</option>
+              <option value="">{t('roulette.anyRating')}</option>
               {[6, 7, 7.5, 8, 8.5].map((r) => <option key={r} value={r}>{r}+</option>)}
             </select>
           </label>
           <div className="roulette-switches">
-            <Switch checked={!!filters.unwatchedOnly} onChange={(v) => setFilters({ unwatchedOnly: v })} label="Unwatched only" />
-            <Switch checked={!!filters.fromMyList} onChange={(v) => setFilters({ fromMyList: v })} label="From My List" />
-            <Switch checked={filters.weighted !== false} onChange={(v) => setFilters({ weighted: v })} label="Favour highly rated & new" hint="Never suggests anything you gave a thumbs down or marked Not interested." />
-            {filters.kind === 'series' && <Switch checked={!!filters.randomEpisode} onChange={(v) => setFilters({ randomEpisode: v })} label="Random episode" hint="For sitcoms and other shows you can dip into anywhere. Off: next up, or episode 1." />}
+            <Switch checked={!!filters.unwatchedOnly} onChange={(v) => setFilters({ unwatchedOnly: v })} label={t('roulette.unwatchedOnly')} />
+            <Switch checked={!!filters.fromMyList} onChange={(v) => setFilters({ fromMyList: v })} label={t('roulette.fromMyList')} />
+            <Switch checked={filters.weighted !== false} onChange={(v) => setFilters({ weighted: v })} label={t('roulette.weighted')} hint={t('roulette.weightedHint')} />
+            {filters.kind === 'series' && <Switch checked={!!filters.randomEpisode} onChange={(v) => setFilters({ randomEpisode: v })} label={t('roulette.randomEpisode')} hint={t('roulette.randomEpisodeHint')} />}
           </div>
           {genres.length > 0 && (
-            <div className="roulette-genres" role="group" aria-label="Genres">
+            <div className="roulette-genres" role="group" aria-label={t('roulette.genres')}>
               {genres.map((g) => {
                 const on = !!filters.genres?.includes(g);
                 return (
@@ -236,19 +237,19 @@ export default function RoulettePage() {
             </div>
           ) : (
             <div className="roulette-idle">
-              {spinning ? <Spinner /> : <><Icon name="shuffle" size={44} /><p>Set a mood or some filters, then spin.</p></>}
+              {spinning ? <Spinner /> : <><Icon name="shuffle" size={44} /><p>{t('roulette.idle')}</p></>}
             </div>
           )}
         </div>
         <div className="roulette-actions">
           <button className="btn btn-primary btn-lg roulette-spin" onClick={() => spin()} disabled={spinning} data-nav>
-            <Icon name="shuffle" size={20} /> {result ? 'Spin again' : 'Spin'}
+            <Icon name="shuffle" size={20} /> {result ? t('roulette.spinAgain') : t('roulette.spin')}
           </button>
-          <button className="btn btn-lg" onClick={() => shufflePlay(revealed ? playTarget : null)} disabled={spinning} title="Play random titles back to back until you stop" data-nav>
-            <Icon name="play" size={18} /> Shuffle play
+          <button className="btn btn-lg" onClick={() => shufflePlay(revealed ? playTarget : null)} disabled={spinning} title={t('roulette.shufflePlayHint')} data-nav>
+            <Icon name="play" size={18} /> {t('roulette.shufflePlay')}
           </button>
         </div>
-        {result && !result.pick && !spinning && <p className="muted roulette-empty">Nothing matches those filters{excluded.length ? ' (or you passed on everything)' : ''}. Try loosening them.</p>}
+        {result && !result.pick && !spinning && <p className="muted roulette-empty">{excluded.length ? t('roulette.nothingPassed') : t('roulette.nothing')}</p>}
       </div>
 
       {pick && revealed && (
@@ -257,7 +258,7 @@ export default function RoulettePage() {
           <div className="roulette-reveal-body">
             <div className="roulette-reveal-poster"><Img src={pick.posterUrl} width={220} alt="" /></div>
             <div className="roulette-reveal-text">
-              <small className="eyebrow">Tonight's pick</small>
+              <small className="eyebrow">{t('roulette.tonightsPick')}</small>
               <h2>{pick.title}</h2>
               <p className="muted">
                 {[pick.year, pick.contentRating, pick.durationMs ? formatDuration(pick.durationMs) : null, pick.communityRating ? `★ ${pick.communityRating.toFixed(1)}` : null, pick.genres.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}
@@ -267,21 +268,21 @@ export default function RoulettePage() {
               )}
               {pick.overview && <p className="roulette-overview">{pick.overview}</p>}
               <div className="row-gap roulette-reveal-actions">
-                {playTarget && <Link to={playLink(playTarget, { fromStart: !playTarget.userData.positionMs })} className="btn btn-primary btn-lg" data-nav><Icon name="play" size={18} /> Play</Link>}
-                {pick.trailerUrl && <button className="btn btn-glass btn-lg" onClick={() => setTrailer(true)} data-nav><Icon name="video" size={18} /> Trailer</button>}
-                <button className="btn btn-glass" onClick={() => spin()} data-nav><Icon name="shuffle" size={16} /> Spin again</button>
-                <button className="btn btn-ghost" onClick={notThisOne} data-nav><Icon name="x" size={16} /> Not this one</button>
-                {playTarget && <button className="btn btn-ghost" onClick={() => shufflePlay(playTarget)} title="When it ends, keep playing random picks with these filters" data-nav><Icon name="repeat" size={16} /> Marathon</button>}
-                <Link to={`/item/${pick.id}`} className="btn btn-ghost" data-nav><Icon name="info" size={16} /> Details</Link>
+                {playTarget && <Link to={playLink(playTarget, { fromStart: !playTarget.userData.positionMs })} className="btn btn-primary btn-lg" data-nav><Icon name="play" size={18} /> {t('common.play')}</Link>}
+                {pick.trailerUrl && <button className="btn btn-glass btn-lg" onClick={() => setTrailer(true)} data-nav><Icon name="video" size={18} /> {t('common.trailer')}</button>}
+                <button className="btn btn-glass" onClick={() => spin()} data-nav><Icon name="shuffle" size={16} /> {t('roulette.spinAgain')}</button>
+                <button className="btn btn-ghost" onClick={notThisOne} data-nav><Icon name="x" size={16} /> {t('roulette.notThisOne')}</button>
+                {playTarget && <button className="btn btn-ghost" onClick={() => shufflePlay(playTarget)} title={t('roulette.marathonHint')} data-nav><Icon name="repeat" size={16} /> {t('roulette.marathon')}</button>}
+                <Link to={`/item/${pick.id}`} className="btn btn-ghost" data-nav><Icon name="info" size={16} /> {t('common.details')}</Link>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      <Modal open={trailer && !!pick?.trailerUrl} onClose={() => setTrailer(false)} size="xl" className="trailer-modal" title={pick ? `${pick.title} — Trailer` : 'Trailer'}>
+      <Modal open={trailer && !!pick?.trailerUrl} onClose={() => setTrailer(false)} size="xl" className="trailer-modal" title={pick ? t('roulette.trailerOf', { title: pick.title }) : t('common.trailer')}>
         {pick?.trailerUrl && (trailerEmbed(pick.trailerUrl).kind === 'youtube'
-          ? <iframe className="trailer-frame" src={trailerEmbed(pick.trailerUrl).src} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title="Trailer" />
+          ? <iframe className="trailer-frame" src={trailerEmbed(pick.trailerUrl).src} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={t('common.trailer')} />
           : <video className="trailer-frame" src={pick.trailerUrl} controls autoPlay />)}
       </Modal>
     </div>

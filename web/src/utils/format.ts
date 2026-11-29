@@ -1,3 +1,5 @@
+import { formatLocale, onLocaleChange } from '../i18n';
+
 export function formatDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return '';
   if (ms < 60000) return '<1m';
@@ -29,6 +31,10 @@ export function parseClock(text: string): number | null {
 
 let timeFormat: Intl.DateTimeFormat | null = null;
 const timeCache = new Map<string, string>();
+onLocaleChange(() => {
+  timeFormat = null;
+  timeCache.clear();
+});
 /**
  * "9:30 PM" in the viewer's locale. One shared formatter plus a small cache: the TV guide formats thousands of
  * programme times per render, and toLocaleTimeString() builds a new formatter on every call.
@@ -41,7 +47,7 @@ export function formatTime(iso: string | Date): string {
   }
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(d.getTime())) return 'Invalid Date';
-  const s = (timeFormat ??= new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' })).format(d);
+  const s = (timeFormat ??= new Intl.DateTimeFormat(formatLocale(), { hour: 'numeric', minute: '2-digit' })).format(d);
   if (key !== null) {
     if (timeCache.size > 20000) timeCache.clear();
     timeCache.set(key, s);
@@ -53,7 +59,7 @@ export function formatDate(iso: string | null | undefined, opts: Intl.DateTimeFo
   if (!iso) return '—';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '—';
-  return d.toLocaleString([], opts);
+  return d.toLocaleString(formatLocale(), opts);
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
