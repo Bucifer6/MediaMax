@@ -25,6 +25,7 @@ import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
 import { playChannel } from '@/utils/nav';
 import { on } from '@/utils/events';
+import { t as tr } from '@/i18n';
 
 const WINDOW_H = 6;
 const PAGE = 60;
@@ -169,14 +170,14 @@ export default function GuideScreen() {
   return (
     <Screen>
       <ScreenHeader
-        title="TV Guide"
+        title={tr('web.commandPalette.tvGuide')}
         subtitle={`${formatDay(new Date(windowStart))} · ${formatTime(new Date(windowStart))} – ${formatTime(new Date(windowEnd))}`}
         right={
           <View style={{ flexDirection: 'row', gap: t.space.xs }}>
-            <Chip label="Earlier" icon="chevron-back" onPress={() => setWindowStart((s) => s - 3 * 3600000)} />
-            <Chip label="Now" onPress={() => (windowStart === floorHalfHour(Date.now() - HALF_HOUR) ? scrollToNow() : setWindowStart(floorHalfHour(Date.now() - HALF_HOUR)))} />
-            <Chip label="Later" icon="chevron-forward" onPress={() => setWindowStart((s) => s + 3 * 3600000)} />
-            <Chip label="Favourites" icon="star" selected={favOnly} onPress={() => setFavOnly((f) => !f)} />
+            <Chip label={tr('web.lyricsEditor.earlier')} icon="chevron-back" onPress={() => setWindowStart((s) => s - 3 * 3600000)} />
+            <Chip label={tr('admin.guideAdmin.now')} onPress={() => (windowStart === floorHalfHour(Date.now() - HALF_HOUR) ? scrollToNow() : setWindowStart(floorHalfHour(Date.now() - HALF_HOUR)))} />
+            <Chip label={tr('web.lyricsEditor.later')} icon="chevron-forward" onPress={() => setWindowStart((s) => s + 3 * 3600000)} />
+            <Chip label={tr('home.row.favorites')} icon="star" selected={favOnly} onPress={() => setFavOnly((f) => !f)} />
           </View>
         }
       />
@@ -187,7 +188,7 @@ export default function GuideScreen() {
         ) : error && !channels.length ? (
           <ErrorState error={error} onRetry={() => setNonce((n) => n + 1)} />
         ) : !channels.length ? (
-          <EmptyState icon="grid-outline" title="No guide data" message={favOnly ? 'You have no favourite channels yet.' : 'No programme information is available for this time.'} />
+          <EmptyState icon="grid-outline" title={tr('web.guide.noGuideData')} message={favOnly ? tr('app.guide.youHaveNoFavourite') : tr('app.guide.noProgrammeInformationIs')} />
         ) : (
           <Animated.ScrollView
             ref={hRef as never}
@@ -255,7 +256,7 @@ function TVPreview({ focused }: { focused: { p: Program; c: Channel } | null }) 
         <>
           <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
             {focused.c.name} · {formatTime(focused.p.start)} – {formatTime(focused.p.end)}
-            {focused.p.recordingId ? '  ● REC' : ''}
+            {focused.p.recordingId ? ` ${tr('app.guide.rec')}` : ''}
           </T>
           <T variant="heading" numberOfLines={1}>
             {focused.p.title}
@@ -318,7 +319,7 @@ const GuideRow = memo(function GuideRow({
         {programs.length === 0 ? (
           <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: pad, backgroundColor: t.alpha(t.colors.surface, 0.5), borderRadius: t.radius / 2, justifyContent: 'center', paddingHorizontal: t.space.sm }}>
             <T variant="small" tone="muted">
-              No information
+              {tr('web.guide.noInformation')}
             </T>
           </View>
         ) : null}

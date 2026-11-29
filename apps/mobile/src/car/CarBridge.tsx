@@ -20,13 +20,14 @@ import { useCapabilities, useSession } from '@/state/session';
 import { MediaMaxCar, type CarCommand, type CarNowPlaying, type CarPlayFromSearch, type MediaMaxCarNativeModule } from '../../modules/mediamax-car';
 import { nextSpeed, normalizeSpeed, type VoiceSearchHints } from './policy';
 import { CarTree, type PlayRequest } from './tree';
+import { t as tr } from '@/i18n';
 
 export function CarBridge() {
   if (!MediaMaxCar) return null;
   return <CarBridgeInner car={MediaMaxCar} />;
 }
 
-const errorMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
+const errorMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : tr('web.subtitleSearch.somethingWentWrong'));
 
 function CarBridgeInner({ car }: { car: MediaMaxCarNativeModule }) {
   const { api, status } = useSession();

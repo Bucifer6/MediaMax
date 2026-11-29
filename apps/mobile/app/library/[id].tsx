@@ -15,15 +15,16 @@ import { openDj } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
+import { t as tr } from '@/i18n';
 
 const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
-  { key: 'title', label: 'Title', order: 'asc' },
-  { key: 'addedAt', label: 'Date added', order: 'desc' },
-  { key: 'releaseDate', label: 'Release date', order: 'desc' },
-  { key: 'year', label: 'Year', order: 'desc' },
-  { key: 'rating', label: 'Rating', order: 'desc' },
-  { key: 'lastPlayed', label: 'Last played', order: 'desc' },
-  { key: 'random', label: 'Random', order: 'asc' },
+  { key: 'title', get label() { return tr('admin.branding.title'); }, order: 'asc' },
+  { key: 'addedAt', get label() { return tr('web.library.dateAdded'); }, order: 'desc' },
+  { key: 'releaseDate', get label() { return tr('web.library.releaseDate'); }, order: 'desc' },
+  { key: 'year', get label() { return tr('web.library.year'); }, order: 'desc' },
+  { key: 'rating', get label() { return tr('roulette.rating'); }, order: 'desc' },
+  { key: 'lastPlayed', get label() { return tr('item.lastPlayed'); }, order: 'desc' },
+  { key: 'random', get label() { return tr('web.library.random'); }, order: 'asc' },
 ];
 
 const PAGE = 60;
@@ -101,26 +102,26 @@ export default function LibraryScreen() {
   }, [api, query, items.length, total]);
 
   if (libs.loading && !libs.data) return <Loading />;
-  if (!lib) return <ErrorState error="Library not found" />;
+  if (!lib) return <ErrorState error={tr('web.library.libraryNotFound')} />;
 
   const variant = type ? cardVariantFor({ type } as Item) : 'poster';
   const minCard = variant === 'landscape' ? t.card.landscapeWidth : variant === 'square' ? t.card.squareSize : t.card.posterWidth;
   const avail = t.width - t.space.gutter * 2;
   const cols = Math.max(2, Math.floor((avail + t.card.gap) / (minCard + t.card.gap)));
   const cardW = Math.floor((avail - t.card.gap * (cols - 1)) / cols);
-  const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? 'Sort';
+  const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? tr('web.requests.sort');
 
   return (
     <Screen>
-      <ScreenHeader title={lib.name} subtitle={total ? `${total.toLocaleString()} ${tabs[tab]?.label.toLowerCase() ?? 'items'}` : undefined} />
+      <ScreenHeader title={lib.name} subtitle={total ? `${total.toLocaleString()} ${tabs[tab]?.label.toLowerCase() ?? tr('app.libraryItem.items')}` : undefined} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }} style={{ flexGrow: 0 }}>
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
-        <Chip label={genre ?? 'All genres'} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
+        <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
         <Chip label={{ all: 'All', unplayed: 'Unwatched', played: 'Watched', favorites: 'Favourites' }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
         {lib.type === 'music' ? (
           <Chip
-            label={mixing ? 'Mixing…' : 'Mix'}
+            label={mixing ? tr('app.libraryItem.mixing') : tr('item.mix')}
             icon="infinite-outline"
             onPress={async () => {
               if (mixing) return;
@@ -142,7 +143,7 @@ export default function LibraryScreen() {
       ) : error ? (
         <ErrorState error={error} onRetry={() => setNonce((n) => n + 1)} />
       ) : !items.length ? (
-        <EmptyState title="Nothing matches" message="Try another filter or genre." action="Clear filters" onAction={() => { setGenre(null); setFilter('all'); }} />
+        <EmptyState title={tr('app.libraryItem.nothingMatches')} message={tr('app.libraryItem.tryAnotherFilterOr')} action={tr('web.library.clearFilters')} onAction={() => { setGenre(null); setFilter('all'); }} />
       ) : (
         <FlatList
           key={`${cols}-${variant}`}
@@ -164,8 +165,8 @@ export default function LibraryScreen() {
 
       <OptionSheet
         visible={sheet === 'sort'}
-        title="Sort by"
-        options={SORTS.map((s) => ({ key: s.key, label: s.label, selected: s.key === sort, description: s.key === sort ? (order === 'asc' ? 'Ascending — tap to reverse' : 'Descending — tap to reverse') : undefined }))}
+        title={tr('web.library.sortBy')}
+        options={SORTS.map((s) => ({ key: s.key, label: s.label, selected: s.key === sort, description: s.key === sort ? (order === 'asc' ? tr('app.libraryItem.ascendingTapToReverse') : tr('app.libraryItem.descendingTapToReverse')) : undefined }))}
         onSelect={(k) => {
           if (k === sort) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
           else {
@@ -178,8 +179,8 @@ export default function LibraryScreen() {
       />
       <OptionSheet
         visible={sheet === 'genre'}
-        title="Genre"
-        options={[{ key: '__all', label: 'All genres', selected: !genre }, ...(genres.data ?? []).map((g) => ({ key: g, label: g, selected: g === genre }))]}
+        title={tr('admin.branding.genre')}
+        options={[{ key: '__all', label: tr('app.libraryItem.allGenres'), selected: !genre }, ...(genres.data ?? []).map((g) => ({ key: g, label: g, selected: g === genre }))]}
         onSelect={(k) => {
           setGenre(k === '__all' ? null : k);
           setSheet(null);
@@ -188,12 +189,12 @@ export default function LibraryScreen() {
       />
       <OptionSheet<Filter>
         visible={sheet === 'filter'}
-        title="Show"
+        title={tr('hero.show')}
         options={[
-          { key: 'all', label: 'Everything', selected: filter === 'all', icon: 'apps-outline' },
-          { key: 'unplayed', label: 'Unwatched', selected: filter === 'unplayed', icon: 'eye-off-outline' },
-          { key: 'played', label: 'Watched', selected: filter === 'played', icon: 'checkmark-done-outline' },
-          { key: 'favorites', label: 'Favourites', selected: filter === 'favorites', icon: 'heart-outline' },
+          { key: 'all', label: tr('web.playRules.everything'), selected: filter === 'all', icon: 'apps-outline' },
+          { key: 'unplayed', label: tr('web.library.unwatched'), selected: filter === 'unplayed', icon: 'eye-off-outline' },
+          { key: 'played', label: tr('item.watched'), selected: filter === 'played', icon: 'checkmark-done-outline' },
+          { key: 'favorites', label: tr('home.row.favorites'), selected: filter === 'favorites', icon: 'heart-outline' },
         ]}
         onSelect={(k) => {
           setFilter(k);

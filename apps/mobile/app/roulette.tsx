@@ -17,10 +17,11 @@ import { T } from '@/components/Text';
 import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
 import { STILL } from '@/player/marathon';
+import { t as tr } from '@/i18n';
 
 const MOODS: { id: RouletteMood; label: string }[] = [
-  { id: 'feel-good', label: 'Feel-good' }, { id: 'edge', label: 'Edge of your seat' }, { id: 'mind-bending', label: 'Mind-bending' },
-  { id: 'laugh', label: 'Laugh' }, { id: 'family', label: 'Family night' }, { id: 'short', label: 'Short & sweet' },
+  { id: 'feel-good', get label() { return tr('roulette.mood.feel-good'); } }, { id: 'edge', get label() { return tr('roulette.mood.edge'); } }, { id: 'mind-bending', get label() { return tr('roulette.mood.mind-bending'); } },
+  { id: 'laugh', get label() { return tr('roulette.mood.laugh'); } }, { id: 'family', get label() { return tr('roulette.mood.family'); } }, { id: 'short', get label() { return tr('roulette.mood.short'); } },
 ];
 const CARD_W = 110;
 const GAP = 10;
@@ -78,7 +79,7 @@ export default function RouletteScreen() {
       }
     } catch (e) {
       setSpinning(false);
-      Alert.alert('Roulette', (e as Error).message);
+      Alert.alert(tr('nav.roulette'), (e as Error).message);
     }
   };
 
@@ -86,10 +87,10 @@ export default function RouletteScreen() {
     try {
       const r = await d.startMarathon({ ...filters, randomEpisode: filters.kind === 'series' ? true : filters.randomEpisode, stillWatching: { ...STILL } });
       const id = firstId ?? r.item?.id;
-      if (!id) return Alert.alert('Roulette', 'Nothing matches these filters');
+      if (!id) return Alert.alert(tr('nav.roulette'), tr('app.roulette.nothingMatches'));
       router.push(`/player/${id}?start=0&marathon=${encodeURIComponent(r.marathon.id)}` as never);
     } catch (e) {
-      Alert.alert('Roulette', (e as Error).message);
+      Alert.alert(tr('nav.roulette'), (e as Error).message);
     }
   };
 
@@ -98,20 +99,20 @@ export default function RouletteScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Can't decide? Spin" />
+      <ScreenHeader title={tr('roulette.title')} />
       <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
-          <Chip label="Movie" icon="film-outline" selected={filters.kind === 'movie'} onPress={() => set({ kind: 'movie' })} hasTVPreferredFocus />
-          <Chip label="Series" icon="tv-outline" selected={filters.kind === 'series'} onPress={() => set({ kind: 'series' })} />
+          <Chip label={tr('roulette.movie')} icon="film-outline" selected={filters.kind === 'movie'} onPress={() => set({ kind: 'movie' })} hasTVPreferredFocus />
+          <Chip label={tr('roulette.series')} icon="tv-outline" selected={filters.kind === 'series'} onPress={() => set({ kind: 'series' })} />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
           {MOODS.map((m) => <Chip key={m.id} label={m.label} selected={filters.mood === m.id} onPress={() => set({ mood: filters.mood === m.id ? null : m.id })} />)}
         </ScrollView>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
-          <Chip label="Unwatched only" icon="eye-off-outline" selected={!!filters.unwatchedOnly} onPress={() => set({ unwatchedOnly: !filters.unwatchedOnly })} />
-          <Chip label="From My List" icon="bookmark-outline" selected={!!filters.fromMyList} onPress={() => set({ fromMyList: !filters.fromMyList })} />
-          <Chip label="Favour top rated & new" icon="star-outline" selected={filters.weighted !== false} onPress={() => set({ weighted: filters.weighted === false })} />
-          {filters.kind === 'series' && <Chip label="Random episode" icon="shuffle" selected={!!filters.randomEpisode} onPress={() => set({ randomEpisode: !filters.randomEpisode })} />}
+          <Chip label={tr('roulette.unwatchedOnly')} icon="eye-off-outline" selected={!!filters.unwatchedOnly} onPress={() => set({ unwatchedOnly: !filters.unwatchedOnly })} />
+          <Chip label={tr('roulette.fromMyList')} icon="bookmark-outline" selected={!!filters.fromMyList} onPress={() => set({ fromMyList: !filters.fromMyList })} />
+          <Chip label={tr('app.roulette.favourTopRatedNew')} icon="star-outline" selected={filters.weighted !== false} onPress={() => set({ weighted: filters.weighted === false })} />
+          {filters.kind === 'series' && <Chip label={tr('roulette.randomEpisode')} icon="shuffle" selected={!!filters.randomEpisode} onPress={() => set({ randomEpisode: !filters.randomEpisode })} />}
         </View>
 
         <View style={{ height: cardW * 1.5 + 24, overflow: 'hidden', justifyContent: 'center' }}>
@@ -124,23 +125,23 @@ export default function RouletteScreen() {
               ))}
             </Animated.View>
           ) : (
-            <T tone="muted" center>Pick a mood, then spin.</T>
+            <T tone="muted" center>{tr('app.roulette.pickAMoodThen')}</T>
           )}
           <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 1.5, top: 0, bottom: 0, width: 3, backgroundColor: t.colors.primary }} />
         </View>
 
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: t.space.sm, flexWrap: 'wrap', paddingHorizontal: t.space.gutter }}>
-          <Button label={res ? 'Spin again' : 'Spin'} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} />
-          <Button label="Shuffle play" icon="play" size="lg" variant="secondary" onPress={() => marathon(revealed ? target?.id : undefined)} />
+          <Button label={res ? tr('roulette.spinAgain') : tr('roulette.spin')} icon="shuffle" size="lg" loading={spinning} onPress={() => spin()} />
+          <Button label={tr('roulette.shufflePlay')} icon="play" size="lg" variant="secondary" onPress={() => marathon(revealed ? target?.id : undefined)} />
         </View>
-        {res && !pick && !spinning && <T tone="muted" center>Nothing matches — try loosening the filters.</T>}
+        {res && !pick && !spinning && <T tone="muted" center>{tr('app.roulette.nothingMatchesTryLoosening')}</T>}
 
         {pick && revealed && (
           <Animated.View style={{ opacity: fade, marginHorizontal: t.space.gutter, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.text, 0.06), gap: t.space.sm }}>
             <View style={{ flexDirection: 'row', gap: t.space.md }}>
               <Img path={pick.posterUrl} width={100} style={{ width: 100, aspectRatio: 2 / 3, borderRadius: t.radius }} />
               <View style={{ flex: 1, gap: 4 }}>
-                <T variant="caption" tone="primary">TONIGHT'S PICK</T>
+                <T variant="caption" tone="primary">{tr('app.roulette.tonightsPick')}</T>
                 <T variant="title" numberOfLines={2}>{pick.title}</T>
                 <T variant="small" tone="muted">{[pick.year, pick.contentRating, pick.communityRating ? `★ ${pick.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</T>
                 {res?.episode && <T variant="small" tone="primary">S{res.episode.parentIndex} · E{res.episode.index} — {res.episode.title}</T>}
@@ -148,10 +149,10 @@ export default function RouletteScreen() {
             </View>
             {pick.overview ? <T variant="small" numberOfLines={5}>{pick.overview}</T> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
-              {target && <Button label="Play" icon="play" onPress={() => playItem(target.id, { restart: !target.userData.positionMs })} hasTVPreferredFocus />}
-              <Button label="Not this one" icon="close" variant="secondary" onPress={() => { setExcluded((e) => [...e, pick.id]); void spin([pick.id]); }} />
-              {target && <Button label="Marathon" icon="repeat" variant="ghost" onPress={() => marathon(target.id)} />}
-              <Button label="Details" icon="information-circle-outline" variant="ghost" onPress={() => router.push(`/item/${pick.id}` as never)} />
+              {target && <Button label={tr('common.play')} icon="play" onPress={() => playItem(target.id, { restart: !target.userData.positionMs })} hasTVPreferredFocus />}
+              <Button label={tr('roulette.notThisOne')} icon="close" variant="secondary" onPress={() => { setExcluded((e) => [...e, pick.id]); void spin([pick.id]); }} />
+              {target && <Button label={tr('roulette.marathon')} icon="repeat" variant="ghost" onPress={() => marathon(target.id)} />}
+              <Button label={tr('common.details')} icon="information-circle-outline" variant="ghost" onPress={() => router.push(`/item/${pick.id}` as never)} />
             </View>
           </Animated.View>
         )}

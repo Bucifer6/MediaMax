@@ -8,6 +8,7 @@ import { Focusable } from './Focusable';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export const ChannelCard = memo(function ChannelCard({ channel, onFocusChannel, hasTVPreferredFocus }: { channel: Channel; onFocusChannel?: (c: Channel) => void; hasTVPreferredFocus?: boolean }) {
   const t = useTheme();
@@ -48,7 +49,7 @@ export const ChannelCard = memo(function ChannelCard({ channel, onFocusChannel, 
           {now?.title ?? channel.name}
         </T>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
-          {now ? `${formatTime(now.start)}–${formatTime(now.end)} · ${channel.name}` : channel.categoryName ?? 'Live'}
+          {now ? `${formatTime(now.start)}–${formatTime(now.end)} · ${channel.name}` : channel.categoryName ?? tr('nav.live')}
         </T>
       </View>
     </View>

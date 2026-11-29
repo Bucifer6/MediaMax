@@ -3,6 +3,7 @@ import { useTheme } from '@/theme';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function Loading({ style, label }: { style?: StyleProp<ViewStyle>; label?: string }) {
   const t = useTheme();
@@ -35,5 +36,5 @@ export function EmptyState({ icon = 'albums-outline', title, message, action, on
 }
 
 export function ErrorState({ error, onRetry }: { error: Error | string; onRetry?: () => void }) {
-  return <EmptyState icon="cloud-offline-outline" title="Something went wrong" message={typeof error === 'string' ? error : error.message} action={onRetry ? 'Try again' : undefined} onAction={onRetry} />;
+  return <EmptyState icon="cloud-offline-outline" title={tr('web.subtitleSearch.somethingWentWrong')} message={typeof error === 'string' ? error : error.message} action={onRetry ? tr('web.discover.tryAgain') : undefined} onAction={onRetry} />;
 }

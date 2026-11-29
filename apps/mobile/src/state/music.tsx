@@ -63,6 +63,7 @@ import {
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { useDownloads } from './downloads';
 import { useSession } from './session';
+import { t as tx } from '@/i18n';
 
 /** Waits before asking /dj/status again after a failure (the last one repeats). */
 const DJ_STATUS_RETRY_MS = [3000, 10000, 30000, 60000];
@@ -1231,7 +1232,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           castUrl.current = mediaInfo.contentUrl;
           await client.loadMedia({ mediaInfo, autoplay: true, startTime: from > 1000 ? from / 1000 : 0, playbackRate: isSpoken ? rateRef.current : 1 });
         } catch (e) {
-          if (alive) setError(e instanceof Error ? e.message : 'Could not cast this item');
+          if (alive) setError(e instanceof Error ? e.message : tx('app.music.couldNotCastThis'));
         }
         return;
       }
@@ -1257,7 +1258,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           if (isSpoken && info.startMs) startMs = info.startMs;
           uri = api.absolute(info.url);
         } catch (e) {
-          setError(e instanceof Error ? e.message : 'Playback failed');
+          setError(e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed'));
           return;
         }
       }
@@ -1606,7 +1607,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         setReloadTick((n) => n + 1);
         return true;
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not start the mix');
+        setError(e instanceof Error ? e.message : tx('app.music.couldNotStartThe'));
         return false;
       }
     },
@@ -1903,11 +1904,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         const st = await a.djStatus();
         setDjStatus(st);
         if (!yourDjAvailability({ signedIn: true, online: true, status: st, forbidden: false, hasMusic: true }).available) {
-          return { ok: false, message: "Your DJ is switched off on this server." };
+          return { ok: false, message: tx('app.music.yourDjIsSwitched') };
         }
       } catch {
         recheckDjStatus();
-        return { ok: false, message: "Couldn't reach your Vibe server. Try again in a moment." };
+        return { ok: false, message: tx('app.music.couldntReachYourVibe') };
       } finally {
         setYourDjStarting(false);
       }
@@ -1919,7 +1920,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const sess = await startSession(a, d.available, presetId);
       if (!sess) return { ok: false };
       const tracks = sess.items.filter((i) => i.type === 'track');
-      if (!tracks.length) return { ok: false, message: sess.note || 'Your DJ needs a few more songs in your library to build a set.' };
+      if (!tracks.length) return { ok: false, message: sess.note || tx('web.music.yourDjNeedsA') };
       seedAnalyses(sess.analyses);
       abortBlend();
       abortGapRef.current(false);
@@ -1927,7 +1928,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       mixSourceRef.current = null;
       setShuffleState(false);
       setRepeat('off');
-      setMixSession({ label: 'Your DJ' });
+      setMixSession({ label: tx('home.yourDj') });
       setEndless(true);
       const started = { ...sess, items: tracks };
       dispatchDj({ type: 'start', session: started });
@@ -1942,7 +1943,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       if (isForbidden(e)) setAiForbidden(true);
       console.debug('[your dj] start failed', e);
-      return { ok: false, message: "Your DJ isn't available right now. Try again in a moment." };
+      return { ok: false, message: tx('web.music.yourDjIsntAvailable') };
     } finally {
       setYourDjStarting(false);
     }
@@ -2038,7 +2039,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (yourDjRef.current?.sessionId !== dj.sessionId) return;
         const tracks = sess.items.filter((t) => t.type === 'track');
         if (!tracks.length) {
-          dispatchDj({ type: 'request', result: { ok: false, message: sess.note || 'Nothing in your library fits those rules yet, so I kept the current songs.' } });
+          dispatchDj({ type: 'request', result: { ok: false, message: sess.note || tx('web.music.nothingInYourLibrary') } });
           return;
         }
         seedAnalyses(sess.analyses);

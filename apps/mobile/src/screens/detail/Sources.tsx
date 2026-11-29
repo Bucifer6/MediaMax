@@ -11,6 +11,7 @@ import { Focusable } from '@/components/Focusable';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 export function MoreSources({ item }: { item: Item }) {
   const t = useTheme();
@@ -25,9 +26,9 @@ export function MoreSources({ item }: { item: Item }) {
     try {
       const r = await api.sourceStreams(item.id);
       setStreams(r.streams);
-      if (!r.streams.length) setNote('No other sources found.');
+      if (!r.streams.length) setNote(tr('app.sources.noneFound'));
     } catch (e) {
-      setNote(e instanceof Error ? e.message : 'Could not load sources');
+      setNote(e instanceof Error ? e.message : tr('app.sources.couldNotLoad'));
     }
   };
   const play = async (s: SourceStream) => {
@@ -35,14 +36,14 @@ export function MoreSources({ item }: { item: Item }) {
       const p = await api.resolveSource(s.token);
       router.push({ pathname: '/source-player', params: { u: p.url, t: item.title } } as never);
     } catch (e) {
-      setNote(e instanceof Error ? e.message : 'Could not open this stream');
+      setNote(e instanceof Error ? e.message : tr('app.sources.couldNotOpen'));
     }
   };
   return (
     <View style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.lg, gap: t.space.sm }}>
       {streams == null ? (
         <Focusable onPress={() => void load()} style={{ alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: t.colors.surfaceAlt }}>
-          <T weight="700">More sources</T>
+          <T weight="700">{tr('web.sources.moreSources')}</T>
         </Focusable>
       ) : (
         streams.map((s) => (

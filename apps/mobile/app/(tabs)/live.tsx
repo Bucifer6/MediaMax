@@ -17,6 +17,7 @@ import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatTime, programProgress } from '@/utils/format';
 import { playChannel } from '@/utils/nav';
+import { t as tr } from '@/i18n';
 
 const PAGE = 100;
 /** 'radio': the radio stations (a tuner's audio-only services); everything else lists TV channels. */
@@ -107,19 +108,19 @@ export default function LiveScreen() {
   return (
     <Screen padTop={!t.isTV}>
       <ScreenHeader
-        title="Live TV"
+        title={tr('nav.liveTv')}
         back={false}
         right={
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button icon="grid-outline" label={t.isTV || t.wide ? 'Guide' : undefined} variant="secondary" size="sm" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} accessibilityLabel="TV guide" />
-            {caps.dvr ? <Button icon="recording-outline" label={t.isTV || t.wide ? 'Recordings' : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/recordings' as never)} accessibilityLabel="Recordings" /> : null}
+            <Button icon="grid-outline" label={t.isTV || t.wide ? tr('nav.guide') : undefined} variant="secondary" size="sm" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} accessibilityLabel={tr('admin.guideAdmin.tvGuide')} />
+            {caps.dvr ? <Button icon="recording-outline" label={t.isTV || t.wide ? tr('nav.recordings') : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/recordings' as never)} accessibilityLabel={tr('nav.recordings')} /> : null}
           </View>
         }
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
-        <Chip label="All channels" selected={cat === 'all'} onPress={() => setCat('all')} hasTVPreferredFocus />
-        <Chip label="Favourites" icon="star" selected={cat === 'fav'} onPress={() => setCat('fav')} />
-        {hasRadio ? <Chip label="Radio" icon="radio-outline" selected={cat === 'radio'} onPress={() => setCat('radio')} /> : null}
+        <Chip label={tr('web.guide.allChannels')} selected={cat === 'all'} onPress={() => setCat('all')} hasTVPreferredFocus />
+        <Chip label={tr('home.row.favorites')} icon="star" selected={cat === 'fav'} onPress={() => setCat('fav')} />
+        {hasRadio ? <Chip label={tr('web.sourceForm.radio')} icon="radio-outline" selected={cat === 'radio'} onPress={() => setCat('radio')} /> : null}
         {categories.map((c) => (
           <Chip key={c.id} label={c.name} selected={cat === c.id} onPress={() => setCat(c.id)} />
         ))}
@@ -130,7 +131,7 @@ export default function LiveScreen() {
       ) : error && !channels.length ? (
         <ErrorState error={error} onRetry={reload} />
       ) : !channels.length ? (
-        <EmptyState icon="tv-outline" title={cat === 'fav' ? 'No favourites yet' : cat === 'radio' ? 'No radio stations' : 'No channels'} message={cat === 'fav' ? 'Tap the star on a channel to pin it here.' : 'Your administrator has not added any live TV sources yet.'} />
+        <EmptyState icon="tv-outline" title={cat === 'fav' ? tr('app.live.noFavouritesYet') : cat === 'radio' ? tr('app.live.noRadioStations') : tr('admin.channels.noChannels')} message={cat === 'fav' ? tr('app.live.tapTheStarOn') : tr('app.live.yourAdministratorHasNot')} />
       ) : (
         <FlatList
           data={channels}
@@ -184,17 +185,17 @@ const ChannelListRow = memo(function ChannelListRow({ channel, onToggleFav, cate
             </>
           ) : (
             <T variant="small" tone="muted">
-              {channel.categoryName ?? 'No guide data'}
+              {channel.categoryName ?? tr('web.guide.noGuideData')}
             </T>
           )}
           {channel.next && (t.isTV || t.wide) ? (
             <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
-              Next · {formatTime(channel.next.start)} {channel.next.title}
+              {tr('web.livePlayer.next')} {formatTime(channel.next.start)} {channel.next.title}
             </T>
           ) : null}
         </View>
       </Focusable>
-      <Focusable onPress={() => onToggleFav(channel)} ringRadius={999} style={{ padding: t.space.sm, borderRadius: 999 }} accessibilityLabel={channel.favorite ? 'Remove favourite' : 'Add favourite'}>
+      <Focusable onPress={() => onToggleFav(channel)} ringRadius={999} style={{ padding: t.space.sm, borderRadius: 999 }} accessibilityLabel={channel.favorite ? tr('app.live.removeFavourite') : tr('app.live.addFavourite')}>
         <Icon name={channel.favorite ? 'star' : 'star-outline'} color={channel.favorite ? t.colors.warning : t.colors.textMuted} />
       </Focusable>
     </View>

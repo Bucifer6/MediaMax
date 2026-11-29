@@ -6,12 +6,13 @@ import { ScrollView } from 'react-native';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { YourDjCard } from '@/components/YourDjCard';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 export default function YourDjScreen() {
   const t = useTheme();
   return (
     <Screen>
-      <ScreenHeader title="Your DJ" subtitle="A set picked from your music, mixed like a DJ would" />
+      <ScreenHeader title={tr('home.yourDj')} subtitle={tr('app.yourdj.aSetPickedFrom')} />
       <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl }}>
         <YourDjCard />
       </ScrollView>

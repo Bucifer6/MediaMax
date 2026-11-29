@@ -4,6 +4,7 @@
  * openExternalPlayer (modules/mediamax-media/android/.../ExternalPlayer.kt).
  */
 import type { DeviceProfile, PlaybackInfo } from '../api/types';
+import { t as tr } from '@/i18n';
 
 export interface ExternalPlayerOption {
   /** Android package; null = Android's "Open with" chooser. */
@@ -14,12 +15,12 @@ export interface ExternalPlayerOption {
 }
 
 export const EXTERNAL_PLAYERS: ExternalPlayerOption[] = [
-  { packageName: null, label: 'Ask every time', returnsPosition: false },
+  { packageName: null, get label() { return tr('app.external.askEveryTime'); }, returnsPosition: false },
   { packageName: 'org.videolan.vlc', label: 'VLC', returnsPosition: true },
   { packageName: 'org.xbmc.kodi', label: 'Kodi', returnsPosition: false },
   { packageName: 'com.brouken.player', label: 'Just Player', returnsPosition: true },
   { packageName: 'com.mxtech.videoplayer.ad', label: 'MX Player', returnsPosition: true },
-  { packageName: 'com.mxtech.videoplayer.pro', label: 'MX Player Pro', returnsPosition: true },
+  { packageName: 'com.mxtech.videoplayer.pro', get label() { return tr('app.external.mxPlayerPro'); }, returnsPosition: true },
   { packageName: 'is.xyz.mpv', label: 'mpv', returnsPosition: true },
 ];
 
@@ -39,7 +40,7 @@ export function normalizeExternalSetting(v: unknown): ExternalPlayerSetting {
 }
 
 export function externalPlayerLabel(packageName: string | null): string {
-  return EXTERNAL_PLAYERS.find((p) => p.packageName === packageName)?.label ?? packageName ?? 'Ask every time';
+  return EXTERNAL_PLAYERS.find((p) => p.packageName === packageName)?.label ?? packageName ?? tr('app.external.askEveryTime');
 }
 
 /**

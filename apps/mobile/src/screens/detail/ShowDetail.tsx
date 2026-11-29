@@ -19,6 +19,7 @@ import { formatDuration, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { EpisodeRatingsGrid, RatingChips, TraktComments } from './Community';
 import { ActionBar, CastRow, DetailBackdrop, Overview, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
+import { t as tr } from '@/i18n';
 
 export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; initialSeasonId?: string; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
@@ -42,7 +43,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
 
   const next = useMemo(() => nextUp.data ?? eps.find((e) => !e.userData.played) ?? eps[0] ?? null, [nextUp.data, eps]);
   const nextP = next ? progressFraction(next) : 0;
-  const playLabel = next ? `${nextP > 0.01 ? 'Resume' : 'Play'} S${next.parentIndex ?? '?'}E${next.index ?? '?'}` : 'Play';
+  const playLabel = next ? `${nextP > 0.01 ? tr('common.resume') : tr('common.play')} S${next.parentIndex ?? '?'}E${next.index ?? '?'}` : tr('common.play');
   // Instant play: warm up the next-up episode while the show page is open.
   const { user } = useSession();
   useEffect(() => {
@@ -53,7 +54,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const seasonChips = seasonList.length > 1 ? (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
       {seasonList.map((s) => (
-        <Chip key={s.id} label={s.title || `Season ${s.index}`} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
+        <Chip key={s.id} label={s.title || tr('web.itemDetail.season', { index: s.index })} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
       ))}
     </ScrollView>
   ) : null;
@@ -99,7 +100,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
           <EpisodeRatingsGrid showId={show.id} />
           <CastRow people={show.people} />
           <TraktComments item={show} />
-          {similar.data?.length ? <ItemRow title="More like this" items={similar.data} /> : null}
+          {similar.data?.length ? <ItemRow title={tr('item.moreLikeThis')} items={similar.data} /> : null}
         </ScrollView>
       </View>
     );
@@ -123,7 +124,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
       <EpisodeRatingsGrid showId={show.id} />
       <CastRow people={show.people} />
       <TraktComments item={show} />
-      {similar.data?.length ? <ItemRow title="More like this" items={similar.data} /> : null}
+      {similar.data?.length ? <ItemRow title={tr('item.moreLikeThis')} items={similar.data} /> : null}
     </ScrollView>
   );
 }
@@ -142,7 +143,7 @@ function EpisodeRow({ ep }: { ep: Item }) {
     <Focusable onPress={() => openItem(ep)} style={{ flexDirection: 'row', gap: t.space.md }}>
       <View style={{ width: w, height: h, borderRadius: t.shapeRadius(w, h), overflow: 'hidden', backgroundColor: t.colors.surfaceAlt }}>
         <Img path={ep.thumbUrl ?? ep.backdropUrl} width={w} style={{ width: '100%', height: '100%' }} blurRadius={spoiler ? 24 : undefined} />
-        <Focusable onPress={() => playItem(ep.id, { startMs: p > 0.01 && p < 0.95 ? ep.userData.positionMs : 0 })} containerStyle={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={`Play ${ep.title}`}>
+        <Focusable onPress={() => playItem(ep.id, { startMs: p > 0.01 && p < 0.95 ? ep.userData.positionMs : 0 })} containerStyle={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={tr('item.playTitle', { title: ep.title })}>
           <View style={{ backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 8 }}>
             <Icon name="play" size={18} color="#fff" />
           </View>
@@ -162,7 +163,7 @@ function EpisodeRow({ ep }: { ep: Item }) {
           {rec?.state === 'done' ? <Icon name="arrow-down-circle" size={14} color={t.colors.success} /> : null}
         </View>
         <T variant="caption" tone="muted" weight="400" numberOfLines={3} style={{ letterSpacing: 0 }}>
-          {spoiler && ep.overview ? 'Description hidden until you watch it.' : ep.overview ?? ''}
+          {spoiler && ep.overview ? tr('app.showDetail.descriptionHiddenUntilYou') : ep.overview ?? ''}
         </T>
       </View>
     </Focusable>

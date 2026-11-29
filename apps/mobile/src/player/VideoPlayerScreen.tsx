@@ -57,6 +57,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { measureBandwidth } from './bandwidth';
 import { useMarathon } from './marathon';
 import { videoPlaybackRequest } from './warmup';
+import { t as tx } from '@/i18n';
 
 export type PlayerTarget =
   | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string }
@@ -73,7 +74,7 @@ type SheetKind = 'audio' | 'subs' | 'online' | 'quality' | 'channels' | 'togethe
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 /** Picture fit: the whole picture (fit), filling the screen (crop), or stretched. */
 const FITS = ['contain', 'cover', 'fill'] as const;
-const FIT_LABEL: Record<(typeof FITS)[number], string> = { contain: 'Fit', cover: 'Fill (crop)', fill: 'Stretch' };
+const FIT_LABEL: Record<(typeof FITS)[number], string> = { get contain() { return tx('player.picture.fit'); }, get cover() { return tx('app.videoPlayerScreen.fillCrop'); }, get fill() { return tx('player.picture.stretch'); } };
 const FIT_ICON: Record<(typeof FITS)[number], 'contract-outline' | 'expand-outline' | 'resize-outline'> = { contain: 'contract-outline', cover: 'expand-outline', fill: 'resize-outline' };
 
 const langMatch = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.slice(0, 2).toLowerCase() === b.slice(0, 2).toLowerCase();
@@ -322,7 +323,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!liveNow) setPos(from);
       setCastTick((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start casting');
+      setError(e instanceof Error ? e.message : tx('app.videoPlayerScreen.couldNotStartCasting'));
     } finally {
       setLoading(false);
     }
@@ -387,7 +388,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         if (!opts.paused) player.play();
       } catch (e) {
         if (gen !== loadGen.current) return;
-        setError(e instanceof Error ? e.message : 'Playback failed');
+        setError(e instanceof Error ? e.message : tx('app.externalPlayerScreen.playbackFailed'));
         setLoading(false);
       }
     },
@@ -430,7 +431,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'statusChange', ({ status: s, error: err }) => {
     if (castingRef.current) return;
     setLoading(s === 'loading');
-    if (s === 'error') setError(err?.message ?? 'The video could not be played');
+    if (s === 'error') setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
   });
   useEventListener(player, 'availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setEmbeddedSubs(availableSubtitleTracks));
   useEventListener(player, 'sourceLoad', ({ duration, availableSubtitleTracks }) => {
@@ -506,7 +507,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         onEnded();
       } else if (castStatus.idleReason === 'error') {
         castEndedFor.current = sid;
-        setError('The Chromecast could not play this stream');
+        setError(tx('app.videoPlayerScreen.theChromecastCouldNot'));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -540,7 +541,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       on('sessionTerminated', (e) => {
         if (e.sessionId === infoRef.current?.sessionId) {
           pauseAny();
-          setError(`Playback was stopped by the server${e.reason ? `: ${e.reason}` : ''}`);
+          setError(tx('app.videoPlayerScreen.playbackWasStoppedBy', { value: e.reason ? `: ${e.reason}` : '' }));
         }
       }),
     [pauseAny],
@@ -580,7 +581,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       .catch(() => {
         if (!alive) return;
         setCues([]);
-        flash('Subtitles could not be loaded');
+        flash(tx('app.videoPlayerScreen.subtitlesCouldNotBe'));
       });
     return () => {
       alive = false;
@@ -751,7 +752,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       }
       if (action === 'play') playAny();
       if (action === 'pause') pauseAny();
-      if (by) flash(action === 'play' ? `${by} pressed play` : action === 'pause' ? `${by} paused` : `${by} jumped to ${formatClock(positionMs)}`);
+      if (by) flash(action === 'play' ? tx('app.videoPlayerScreen.pressedPlay', { by }) : action === 'pause' ? tx('app.videoPlayerScreen.paused', { by }) : tx('app.videoPlayerScreen.jumpedTo', { by, value: formatClock(positionMs) }));
     },
     [seekTo, playAny, pauseAny, flash],
   );
@@ -833,7 +834,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       else await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
       setRotationLocked((x) => !x);
     } catch {
-      flash('Rotation lock is not available here');
+      flash(tx('app.videoPlayerScreen.rotationLockIsNot'));
     }
   }, [rotationLocked, flash]);
   useEffect(() => {
@@ -859,7 +860,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       return;
     }
     seekTo(activeMarker.endMs);
-    flash(({ commercial: 'Ad break skipped', recap: 'Recap skipped', preview: 'Preview skipped', intro: 'Intro skipped' } as Record<string, string>)[activeMarker.type] ?? 'Skipped');
+    flash(({ commercial: tx('app.player.adBreakSkipped'), recap: tx('app.player.recapSkipped'), preview: tx('app.player.previewSkipped'), intro: tx('app.player.introSkipped') } as Record<string, string>)[activeMarker.type] ?? tx('admin.serverImport.skipped'));
   }, [activeMarker, prefs, seekTo, flash, nextId, goNext, marathon.active]);
 
   useEffect(() => {
@@ -973,7 +974,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (exact) tune(exact.id);
       else {
         cancelSurf();
-        flash(`No channel ${num}`);
+        flash(tx('app.videoPlayerScreen.noChannel', { num }));
       }
     },
     // Show the channel you're heading for as you type.
@@ -1061,11 +1062,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const preferred = visibleSubtitles(all, prefs ?? {});
     const serverTracks = sub.kind === 'server' && !preferred.includes(sub.track) ? [...preferred, sub.track] : preferred;
     const sections: { title?: string; options: SheetOption<string>[] }[] = [
-      { options: [{ key: 'off', label: 'Off', selected: sub.kind === 'off', icon: 'close-circle-outline' }] },
+      { options: [{ key: 'off', label: tx('player.off'), selected: sub.kind === 'off', icon: 'close-circle-outline' }] },
     ];
     if (serverTracks.length)
       sections.push({
-        title: 'Subtitles',
+        title: tx('settings.subtitles'),
         options: serverTracks.map((s) => ({
           key: `s:${s.index}`,
           label: s.title ?? languageName(s.language),
@@ -1077,21 +1078,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const burnable = info?.burnInSubtitles ?? [];
     if (burnable.length && !casting)
       sections.push({
-        title: 'Burned in (bitmap)',
+        title: tx('app.videoPlayerScreen.burnedInBitmap'),
         options: burnable.map((s) => ({
           key: `b:${s.index}`,
           label: s.title ?? languageName(s.language),
-          description: [(s.format ?? s.codec ?? 'bitmap').toUpperCase(), 'drawn into the video by the server'].join(' · '),
+          description: [(s.format ?? s.codec ?? 'bitmap').toUpperCase(), tx('app.player.burnedInByServer')].join(' · '),
           selected: sub.kind === 'burn' && sub.index === s.index,
         })),
       });
     // The platform's own subtitle renderer is only used without a server (offline downloads) and for live captions.
     if (embeddedSubs.length && !casting && (!info || isLive))
       sections.push({
-        title: 'In stream',
+        title: tx('app.videoPlayerScreen.inStream'),
         options: embeddedSubs.map((s, i) => ({ key: `e:${i}`, label: s.label || languageName(s.language), selected: sub.kind === 'embedded' && sub.track.id === s.id && sub.track.language === s.language })),
       });
-    if (onlineVod) sections.push({ title: 'More', options: [{ key: 'online', label: 'Search online…', description: 'Find and download subtitles from OpenSubtitles', icon: 'cloud-download-outline' }] });
+    if (onlineVod) sections.push({ title: tx('nav.more'), options: [{ key: 'online', label: tx('player.searchOnline'), description: tx('app.videoPlayerScreen.findAndDownloadSubtitles'), icon: 'cloud-download-outline' }] });
     return sections;
   }, [info, embeddedSubs, sub, onlineVod, casting, prefs]);
   const selectSub = (key: string) => {
@@ -1117,8 +1118,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   };
 
   const qualityOptions: SheetOption<string>[] = [
-    { key: 'auto', label: 'Auto', selected: autoQuality, description: autoQuality && info ? `Adapts to your connection · ${info.method}` : 'Adapts to your connection' },
-    ...QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: !autoQuality && q.kbps === maxBitrate, description: !autoQuality && q.kbps == null && info ? `Currently: ${info.method}` : undefined })),
+    { key: 'auto', label: tx('player.auto'), selected: autoQuality, description: autoQuality && info ? tx('app.videoPlayerScreen.adaptsToYourConnection', { method: info.method }) : tx('player.adapts') },
+    ...QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: !autoQuality && q.kbps === maxBitrate, description: !autoQuality && q.kbps == null && info ? tx('app.videoPlayerScreen.currently', { method: info.method }) : undefined })),
   ];
   const selectQuality = (key: string) => {
     setSheet(null);
@@ -1140,7 +1141,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const onSubtitleDownloaded = (_item: Item, remote: RemoteSubtitle) => {
     setSheet(null);
     autoPickSub.current = { prev: new Set((infoRef.current?.subtitles ?? []).map((s) => s.index)), language: remote.language };
-    flash('Subtitles downloaded');
+    flash(tx('app.videoPlayerScreen.subtitlesDownloaded'));
     // Re-request playback at the current position so the new track is listed.
     void load(posRef.current, { audio: audioIndex });
   };
@@ -1149,9 +1150,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!channel?.nowPlaying) return;
     try {
       await api.createRecording({ channelId: channel.id, programId: channel.nowPlaying.id });
-      flash('Recording scheduled');
+      flash(tx('app.videoPlayerScreen.recordingScheduled'));
     } catch (e) {
-      flash(e instanceof Error ? e.message : 'Could not record');
+      flash(e instanceof Error ? e.message : tx('app.videoPlayerScreen.couldNotRecord'));
     }
   };
 
@@ -1179,15 +1180,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const subLift = ss?.verticalOffset ? (t.isTV ? t.s(1080) : 600) * (ss.verticalOffset / 100) : ss?.position === 'raised' ? (t.isTV ? t.s(80) : 50) : 0;
   const lastChannel = lastChannelRef.current ? channelList.find((c) => c.id === lastChannelRef.current) : undefined;
   const channelSheetOptions: SheetOption<string>[] = !isLive ? [] : [
-    ...(lastChannel ? [{ key: LAST_CHANNEL, label: `Back to ${channelLabel(lastChannel)}`, icon: 'return-up-back' as const }] : []),
-    ...(channelList.some((c) => c.favorite) ? [{ key: FAV_TOGGLE, label: favOnly ? 'Show all channels' : 'Favourites only', icon: (favOnly ? 'list' : 'star') as 'list' | 'star' }] : []),
+    ...(lastChannel ? [{ key: LAST_CHANNEL, label: tx('app.videoPlayerScreen.backTo', { value: channelLabel(lastChannel) }), icon: 'return-up-back' as const }] : []),
+    ...(channelList.some((c) => c.favorite) ? [{ key: FAV_TOGGLE, label: favOnly ? tx('app.videoPlayerScreen.showAllChannels') : tx('app.videoPlayerScreen.favouritesOnly'), icon: (favOnly ? 'list' : 'star') as 'list' | 'star' }] : []),
     ...surfChannels.map((c) => ({ key: c.id, label: `${c.number != null ? `${c.number}  ` : ''}${c.name}`, description: c.nowPlaying?.title, selected: c.id === channelId })),
   ];
   const title = info?.title ?? offlineItem?.title ?? channel?.name ?? '';
   // OSD clock: the time now and when this ends (at the current speed).
   const clockNow = new Date();
-  const clockText = `${clockNow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${dur > 0 && !isLive ? ` · ends ${new Date(clockNow.getTime() + Math.max(0, dur - pos) / (rate || 1)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
-  const subtitle = isLive ? (catchup ? `Catch-up · ${formatTime(catchup.start)}` : channel?.nowPlaying?.title ?? null) : info?.subtitle ?? null;
+  const clockText = `${clockNow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${dur > 0 && !isLive ? ` · ${tx('player.ends', { time: new Date(clockNow.getTime() + Math.max(0, dur - pos) / (rate || 1)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}` : ''}`;
+  const subtitle = isLive ? (catchup ? tx('web.livePlayer.catchUp2', { value: formatTime(catchup.start) }) : channel?.nowPlaying?.title ?? null) : info?.subtitle ?? null;
   // ----- remote control (other devices) -----
   const remoteInfo = useRef({ title, subtitle, poster: null as string | null });
   remoteInfo.current = { title, subtitle, poster: info?.posterUrl ?? offlineItem?.posterUrl ?? channel?.logoUrl ?? null };
@@ -1224,11 +1225,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           const v = Math.max(0, Math.min(1, cmd.volume / 100));
           if (castingRef.current) void castClientRef.current?.setStreamVolume(v).catch(() => undefined);
           else player.volume = v;
-          flash(`Volume ${Math.round(v * 100)}%`);
+          flash(tx('web.videoPlayer.volume', { value: Math.round(v * 100) }));
         }
         break;
     }
-    if (cmd.fromDeviceName && cmd.action !== 'setVolume' && cmd.action !== 'stop') flash(`${cmd.fromDeviceName}: ${cmd.action === 'togglePause' ? (playingRef.current ? 'pause' : 'play') : cmd.action}`);
+    if (cmd.fromDeviceName && cmd.action !== 'setVolume' && cmd.action !== 'stop') flash(`${cmd.fromDeviceName}: ${cmd.action === 'togglePause' ? (playingRef.current ? tx('player.pause') : tx('common.play')).toLowerCase() : cmd.action}`);
   };
   const { registerPlayer } = remote;
   useEffect(
@@ -1291,7 +1292,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           focusable
           {...({ hasTVPreferredFocus: true } as object)}
           onPress={() => undefined}
-          accessibilityLabel="Player"
+          accessibilityLabel={tx('settings.deviceCaps.player')}
         />
       ) : null}
 
@@ -1311,7 +1312,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       {/* Paused for a while: what this is (title, episode, synopsis). */}
       {pausedLong && !showControls && !sheet && vodItem ? (
         <View pointerEvents="none" style={{ position: 'absolute', left: t.space.gutter, right: '30%', bottom: t.isTV ? t.s(120) : 60, gap: 4 }}>
-          <T variant="caption" color="rgba(255,255,255,0.7)">Paused</T>
+          <T variant="caption" color="rgba(255,255,255,0.7)">{tx('player.paused')}</T>
           <T variant="title" color="#fff" numberOfLines={2}>{vodItem.title}</T>
           {vodItem.type === 'episode' ? <T color="rgba(255,255,255,0.85)">{`${vodItem.grandparentTitle ?? ''} · S${vodItem.parentIndex ?? '?'} E${vodItem.index ?? '?'}`}</T> : null}
           {vodItem.overview ? <T variant="small" color="rgba(255,255,255,0.8)" numberOfLines={4}>{vodItem.overview}</T> : null}
@@ -1372,7 +1373,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <View style={[StyleSheet.absoluteFill, { opacity: hdrControlsOpacity(ss, hdrOn) }]} pointerEvents="box-none">
           <LinearGradient colors={['rgba(0,0,0,0.75)', 'transparent']} pointerEvents="box-none" style={{ paddingTop: t.isTV ? t.s(40) : insets.top + 8, paddingHorizontal: t.isTV ? t.space.gutter : Math.max(insets.left, 12), paddingBottom: 40, flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
             {!t.isTV ? (
-              <Focusable onPress={exit} style={{ padding: 6 }} accessibilityLabel="Close player">
+              <Focusable onPress={exit} style={{ padding: 6 }} accessibilityLabel={tx('web.miniPlayer.closePlayer')}>
                 <Icon name="chevron-down" color="#fff" size={28} />
               </Focusable>
             ) : null}
@@ -1387,11 +1388,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                 </T>
               ) : null}
             </View>
-            <T variant="small" color="rgba(255,255,255,0.85)" accessibilityLabel={`Time ${clockText}`}>{clockText}</T>
+            <T variant="small" color="rgba(255,255,255,0.85)" accessibilityLabel={tx('app.videoPlayerScreen.time', { clockText })}>{clockText}</T>
             {isLive && !catchup ? (
               <View style={{ backgroundColor: t.colors.danger, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 4 }}>
                 <T variant="caption" color="#fff">
-                  LIVE
+                  {tx('web.livePlayer.live')}
                 </T>
               </View>
             ) : null}
@@ -1404,14 +1405,14 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
               </View>
             ) : null}
             {canPlayOn && !t.isTV ? (
-              <Focusable onPress={() => setSheet('playon')} style={{ padding: 6 }} accessibilityLabel="Play on another device">
+              <Focusable onPress={() => setSheet('playon')} style={{ padding: 6 }} accessibilityLabel={tx('app.music.playOnAnotherDevice')}>
                 <Icon name="phone-portrait-outline" color="#fff" />
               </Focusable>
             ) : null}
             {canCast ? <CastButton tint={casting ? t.colors.primary : '#fff'} /> : null}
             {Platform.OS === 'ios' && !t.isTV && !casting ? <VideoAirPlayButton tint="#fff" activeTint={t.colors.primary} style={{ width: 34, height: 34 }} /> : null}
             {pipSupported ? (
-              <Focusable onPress={() => viewRef.current?.startPictureInPicture().catch(() => undefined)} style={{ padding: 6 }} accessibilityLabel="Picture in picture">
+              <Focusable onPress={() => viewRef.current?.startPictureInPicture().catch(() => undefined)} style={{ padding: 6 }} accessibilityLabel={tx('player.pip')}>
                 <Icon name="albums-outline" color="#fff" />
               </Focusable>
             ) : null}
@@ -1421,23 +1422,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           {!t.isTV ? (
             <View pointerEvents="box-none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 48 }}>
               {canSeek ? (
-                <Focusable onPress={() => seekBy(-10000)} style={{ padding: 10 }} accessibilityLabel="Back 10 seconds">
+                <Focusable onPress={() => seekBy(-10000)} style={{ padding: 10 }} accessibilityLabel={tx('player.back10')}>
                   <Icon name="play-back" color="#fff" size={34} />
                 </Focusable>
               ) : isLive ? (
-                <Focusable onPress={() => zap(-1)} style={{ padding: 10 }} accessibilityLabel="Previous channel">
+                <Focusable onPress={() => zap(-1)} style={{ padding: 10 }} accessibilityLabel={tx('app.videoPlayerScreen.previousChannel')}>
                   <Icon name="chevron-up" color="#fff" size={34} />
                 </Focusable>
               ) : null}
-              <Focusable onPress={togglePlay} style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={playing ? 'Pause' : 'Play'}>
+              <Focusable onPress={togglePlay} style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={playing ? tx('player.pause') : tx('common.play')}>
                 <Icon name={playing ? 'pause' : 'play'} color="#fff" size={42} />
               </Focusable>
               {canSeek ? (
-                <Focusable onPress={() => seekBy(10000)} style={{ padding: 10 }} accessibilityLabel="Forward 10 seconds">
+                <Focusable onPress={() => seekBy(10000)} style={{ padding: 10 }} accessibilityLabel={tx('player.forward10')}>
                   <Icon name="play-forward" color="#fff" size={34} />
                 </Focusable>
               ) : isLive ? (
-                <Focusable onPress={() => zap(1)} style={{ padding: 10 }} accessibilityLabel="Next channel">
+                <Focusable onPress={() => zap(1)} style={{ padding: 10 }} accessibilityLabel={tx('app.videoPlayerScreen.nextChannel')}>
                   <Icon name="chevron-down" color="#fff" size={34} />
                 </Focusable>
               ) : null}
@@ -1452,7 +1453,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                 <View style={{ gap: 6 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <T variant="small" color="#fff" weight="700">
-                      Now · {channel.nowPlaying.title}
+                      {tx('app.channelBanner.now')} {channel.nowPlaying.title}
                     </T>
                     <T variant="small" color="rgba(255,255,255,0.75)">
                       {formatTime(channel.nowPlaying.start)} – {formatTime(channel.nowPlaying.end)}
@@ -1461,7 +1462,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                   <ProgressBar value={programProgress(channel.nowPlaying)} />
                   {channel.next ? (
                     <T variant="small" color="rgba(255,255,255,0.7)">
-                      Next · {formatTime(channel.next.start)} {channel.next.title}
+                      {tx('web.livePlayer.next')} {formatTime(channel.next.start)} {channel.next.title}
                     </T>
                   ) : null}
                 </View>
@@ -1473,27 +1474,27 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
               {t.isTV ? (
                 <>
-                  <Button icon={playing ? 'pause' : 'play'} variant="secondary" onPress={togglePlay} hasTVPreferredFocus accessibilityLabel={playing ? 'Pause' : 'Play'} />
-                  {canSeek ? <Button icon="play-back" variant="secondary" onPress={() => seekBy(-10000)} accessibilityLabel="Back 10 seconds" /> : null}
-                  {canSeek ? <Button icon="play-forward" variant="secondary" onPress={() => seekBy(10000)} accessibilityLabel="Forward 10 seconds" /> : null}
+                  <Button icon={playing ? 'pause' : 'play'} variant="secondary" onPress={togglePlay} hasTVPreferredFocus accessibilityLabel={playing ? tx('player.pause') : tx('common.play')} />
+                  {canSeek ? <Button icon="play-back" variant="secondary" onPress={() => seekBy(-10000)} accessibilityLabel={tx('player.back10')} /> : null}
+                  {canSeek ? <Button icon="play-forward" variant="secondary" onPress={() => seekBy(10000)} accessibilityLabel={tx('player.forward10')} /> : null}
                 </>
               ) : null}
               <View style={{ flex: 1 }} />
-              {!isLive && !inRoom ? <CtrlButton icon="speedometer" label={t.isTV || t.wide ? (rate === 1 ? 'Speed' : `${rate}×`) : rate === 1 ? undefined : `${rate}×`} onPress={() => setSheet('speed')} size={iconSize} /> : null}
+              {!isLive && !inRoom ? <CtrlButton icon="speedometer" label={t.isTV || t.wide ? (rate === 1 ? tx('player.speed') : `${rate}×`) : rate === 1 ? undefined : `${rate}×`} onPress={() => setSheet('speed')} size={iconSize} /> : null}
               {!casting ? <CtrlButton icon={FIT_ICON[fit]} label={t.isTV || t.wide ? FIT_LABEL[fit] : undefined} onPress={() => { const next = FITS[(FITS.indexOf(fit) + 1) % FITS.length]; setFit(next); flash(FIT_LABEL[next]); }} size={iconSize} /> : null}
               {!t.isTV ? <CtrlButton icon={rotationLocked ? 'lock-closed' : 'phone-landscape-outline'} onPress={() => void toggleRotationLock()} size={iconSize} color={rotationLocked ? t.colors.primary : undefined} /> : null}
-              {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" label={t.isTV || t.wide ? 'Episodes' : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
-              {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" label={t.isTV || t.wide ? 'Audio' : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
-              {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} label={t.isTV || t.wide ? 'Subtitles' : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
-              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" label={t.isTV || t.wide ? (autoQuality ? 'Auto' : maxBitrate ? `${Math.round(maxBitrate / 1000)} Mbps` : 'Quality') : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
-              {isLive && channelList.length > 1 ? <CtrlButton icon="list" label={t.isTV || t.wide ? 'Channels' : undefined} onPress={() => setSheet('channels')} size={iconSize} /> : null}
-              {isLive ? <CtrlButton icon="grid-outline" label={t.isTV || t.wide ? 'Guide' : undefined} onPress={() => router.push('/live/guide' as never)} size={iconSize} /> : null}
-              {isLive && caps.dvr && channel?.nowPlaying && !catchup ? <CtrlButton icon="radio-button-on" label={t.isTV || t.wide ? 'Record' : undefined} onPress={recordNow} size={iconSize} color={t.colors.danger} /> : null}
-              {syncOn ? <CtrlButton icon={inRoom ? 'people' : 'people-outline'} label={t.isTV || t.wide ? (inRoom ? `Together · ${sync.room!.members.length}` : 'Watch together') : undefined} onPress={() => setSheet('together')} size={iconSize} color={inRoom ? t.colors.primary : undefined} /> : null}
+              {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" label={t.isTV || t.wide ? tx('item.episodes') : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
+              {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" label={t.isTV || t.wide ? tx('item.audio') : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
+              {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} label={t.isTV || t.wide ? tx('settings.subtitles') : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
+              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" label={t.isTV || t.wide ? (autoQuality ? tx('player.auto') : maxBitrate ? `${Math.round(maxBitrate / 1000)} Mbps` : tx('player.quality')) : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
+              {isLive && channelList.length > 1 ? <CtrlButton icon="list" label={t.isTV || t.wide ? tx('admin.overview.channels') : undefined} onPress={() => setSheet('channels')} size={iconSize} /> : null}
+              {isLive ? <CtrlButton icon="grid-outline" label={t.isTV || t.wide ? tx('nav.guide') : undefined} onPress={() => router.push('/live/guide' as never)} size={iconSize} /> : null}
+              {isLive && caps.dvr && channel?.nowPlaying && !catchup ? <CtrlButton icon="radio-button-on" label={t.isTV || t.wide ? tx('web.livePlayer.record') : undefined} onPress={recordNow} size={iconSize} color={t.colors.danger} /> : null}
+              {syncOn ? <CtrlButton icon={inRoom ? 'people' : 'people-outline'} label={t.isTV || t.wide ? (inRoom ? tx('app.videoPlayerScreen.together', { members: sync.room!.members.length }) : tx('player.together')) : undefined} onPress={() => setSheet('together')} size={iconSize} color={inRoom ? t.colors.primary : undefined} /> : null}
               {!isLive && !offlineUri && target.kind === 'vod' ? (
                 <CtrlButton
                   icon="musical-notes-outline"
-                  label={t.isTV || t.wide ? 'Song?' : undefined}
+                  label={t.isTV || t.wide ? tx('app.videoPlayerScreen.song') : undefined}
                   onPress={() => {
                     setSong('busy');
                     setSheet('songid');
@@ -1505,9 +1506,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                   size={iconSize}
                 />
               ) : null}
-              {!isLive ? <CtrlButton icon={marathon.sleepOn ? 'moon' : 'moon-outline'} label={t.isTV || t.wide ? 'Sleep' : undefined} onPress={() => setSheet('sleep')} size={iconSize} color={marathon.sleepOn ? t.colors.primary : undefined} /> : null}
-              {nextId && !isLive ? <CtrlButton icon="play-skip-forward" label={t.isTV || t.wide ? 'Next' : undefined} onPress={() => goNext(nextId)} size={iconSize} /> : null}
-              {canPlayOn && t.isTV ? <CtrlButton icon="phone-portrait-outline" label="Play on…" onPress={() => setSheet('playon')} size={iconSize} /> : null}
+              {!isLive ? <CtrlButton icon={marathon.sleepOn ? 'moon' : 'moon-outline'} label={t.isTV || t.wide ? tx('app.music.sleep2') : undefined} onPress={() => setSheet('sleep')} size={iconSize} color={marathon.sleepOn ? t.colors.primary : undefined} /> : null}
+              {nextId && !isLive ? <CtrlButton icon="play-skip-forward" label={t.isTV || t.wide ? tx('player.next') : undefined} onPress={() => goNext(nextId)} size={iconSize} /> : null}
+              {canPlayOn && t.isTV ? <CtrlButton icon="phone-portrait-outline" label={tx('app.music.playOn')} onPress={() => setSheet('playon')} size={iconSize} /> : null}
             </View>
           </LinearGradient>
         </View>
@@ -1515,7 +1516,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       {intro && !error ? (
         <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 20), top: t.isTV ? t.s(60) : Math.max(insets.top, 16) + 56 }}>
-          <Button label="Skip to movie" icon="play-skip-forward" variant="secondary" size="lg" hasTVPreferredFocus onPress={intro.skip} />
+          <Button label={tx('player.skipToMovie')} icon="play-skip-forward" variant="secondary" size="lg" hasTVPreferredFocus onPress={intro.skip} />
         </View>
       ) : null}
 
@@ -1523,7 +1524,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       {skipShown ? (
         <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 20), bottom: controls ? (t.isTV ? t.s(200) : 140) : t.isTV ? t.s(60) : 40 }}>
           <Button
-            label={({ intro: 'Skip Intro', recap: 'Skip Recap', credits: 'Skip Credits', preview: 'Skip Preview', commercial: 'Skip Ad Break' } as const)[activeMarker.type]}
+            label={({ intro: tx('player.skip.intro'), recap: tx('player.skip.recap'), credits: tx('player.skip.credits'), preview: tx('player.skip.preview'), commercial: tx('player.skip.commercial') } as Record<string, string>)[activeMarker.type]}
             icon="play-skip-forward"
             variant="secondary"
             size="lg"
@@ -1551,21 +1552,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.85)', gap: t.space.md, padding: t.space.xl }]}>
           <Icon name="alert-circle-outline" size={t.s(48)} color={t.colors.danger} />
           <T variant="heading" color="#fff" center>
-            Playback problem
+            {tx('app.videoPlayerScreen.playbackProblem')}
           </T>
           <T color="rgba(255,255,255,0.8)" center style={{ maxWidth: 520 }}>
             {error}
           </T>
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button label="Retry" icon="refresh" onPress={() => load(posRef.current, { audio: audioIndex })} hasTVPreferredFocus />
-            {!offlineUri && !isLive && status === 'signed-in' ? <Button label="Lower quality" variant="secondary" onPress={() => selectQuality('3000')} /> : null}
-            <Button label="Close" variant="secondary" onPress={exit} />
+            <Button label={tx('settings.retry')} icon="refresh" onPress={() => load(posRef.current, { audio: audioIndex })} hasTVPreferredFocus />
+            {!offlineUri && !isLive && status === 'signed-in' ? <Button label={tx('app.videoPlayerScreen.lowerQuality')} variant="secondary" onPress={() => selectQuality('3000')} /> : null}
+            <Button label={tx('player.close')} variant="secondary" onPress={exit} />
           </View>
         </View>
       ) : null}
 
-      <OptionSheet visible={sheet === 'audio'} title="Audio" options={audioOptions} onSelect={selectAudio} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'subs'} title="Subtitles" sections={subSections} onSelect={selectSub} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'audio'} title={tx('item.audio')} options={audioOptions} onSelect={selectAudio} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'subs'} title={tx('settings.subtitles')} sections={subSections} onSelect={selectSub} onClose={() => setSheet(null)} />
       {onlineVod && vodItemId ? <OnlineSubtitlesSheet visible={sheet === 'online'} itemId={vodItemId} onClose={() => setSheet(null)} onDownloaded={onSubtitleDownloaded} /> : null}
       {canPlayOn ? (
         <PlayOnSheet
@@ -1578,16 +1579,16 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       {syncOn && vodItemId ? <WatchTogetherSheet visible={sheet === 'together'} itemId={vodItemId} onClose={() => setSheet(null)} /> : null}
       <OptionSheet
         visible={sheet === 'songid'}
-        title="What's this song?"
+        title={tx('app.videoPlayerScreen.whatsThisSong')}
         options={
           song === 'busy' || !song
-            ? [{ key: 'busy', label: 'Listening…', description: 'Identifying the music at this point of the film', icon: 'musical-notes-outline', disabled: true }]
+            ? [{ key: 'busy', label: tx('app.videoPlayerScreen.listening'), description: tx('app.videoPlayerScreen.identifyingTheMusicAt'), icon: 'musical-notes-outline', disabled: true }]
             : song.match
               ? [
                   { key: 'match', label: song.match.title, description: [song.match.artists.join(', '), song.match.album].filter(Boolean).join(' · '), icon: 'musical-note' },
-                  ...(song.match.libraryTrack?.albumId ? [{ key: 'album', label: 'Open the album', description: 'It is in your music library', icon: 'albums-outline' as const }] : []),
+                  ...(song.match.libraryTrack?.albumId ? [{ key: 'album', label: tx('app.videoPlayerScreen.openTheAlbum'), description: tx('app.videoPlayerScreen.itIsInYour'), icon: 'albums-outline' as const }] : []),
                 ]
-              : [{ key: 'none', label: song.available ? 'No match' : "Can't identify songs here", description: song.reason ?? 'Try again during a clearer part of the song.', icon: 'help-circle-outline', disabled: true }]
+              : [{ key: 'none', label: song.available ? tx('admin.serverImport.noMatch') : tx('app.videoPlayerScreen.cantIdentifySongsHere'), description: song.reason ?? tx('app.videoPlayerScreen.tryAgainDuringA'), icon: 'help-circle-outline', disabled: true }]
         }
         onSelect={(k) => {
           if (k === 'album' && song && song !== 'busy' && song.match?.libraryTrack?.albumId) {
@@ -1597,18 +1598,18 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         }}
         onClose={() => setSheet(null)}
       />
-      <OptionSheet visible={sheet === 'sleep'} title="Sleep timer" options={marathon.sleepOptions} onSelect={(k) => { setSheet(null); marathon.selectSleep(k); }} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'sleep'} title={tx('web.marathon.sleepTimer')} options={marathon.sleepOptions} onSelect={(k) => { setSheet(null); marathon.selectSleep(k); }} onClose={() => setSheet(null)} />
       {marathon.card && !error ? <UpNextCard item={marathon.card.item} seconds={marathon.card.seconds} onPlay={marathon.play} onCancel={marathon.cancel} /> : null}
       {marathon.stillWatching}
-      <OptionSheet visible={sheet === 'quality'} title="Quality" options={qualityOptions} onSelect={selectQuality} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'speed'} title="Playback speed" options={SPEEDS.map((s) => ({ key: String(s), label: s === 1 ? 'Normal' : `${s}×`, selected: s === rate }))}
+      <OptionSheet visible={sheet === 'quality'} title={tx('player.quality')} options={qualityOptions} onSelect={selectQuality} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'speed'} title={tx('player.speedLabel')} options={SPEEDS.map((s) => ({ key: String(s), label: s === 1 ? tx('player.normal') : `${s}×`, selected: s === rate }))}
         onSelect={(k) => { setSheet(null); setRate(Number(k)); }} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'episodes'} title={vodItem?.parentTitle ?? 'Episodes'}
-        options={episodes.map((e) => ({ key: e.id, label: `${e.index ?? '?'}. ${e.title}`, description: e.userData.played ? 'Watched' : undefined, selected: e.id === vodItemId }))}
+      <OptionSheet visible={sheet === 'episodes'} title={vodItem?.parentTitle ?? tx('item.episodes')}
+        options={episodes.map((e) => ({ key: e.id, label: `${e.index ?? '?'}. ${e.title}`, description: e.userData.played ? tx('item.watched') : undefined, selected: e.id === vodItemId }))}
         onSelect={(id) => { setSheet(null); if (id !== vodItemId) goNext(id); }} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'channels'}
-        title={tunedChannel?.radio ? 'Radio stations' : 'Channels'}
+        title={tunedChannel?.radio ? tx('app.videoPlayerScreen.radioStations') : tx('admin.overview.channels')}
         options={channelSheetOptions}
         onSelect={(id) => {
           if (id === FAV_TOGGLE) return toggleFavOnly();
@@ -1646,7 +1647,7 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
   return (
     <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 16), bottom: t.isTV ? t.s(60) : Math.max(insets.bottom, 16) + 8, width: w + t.space.md * 2, backgroundColor: 'rgba(20,20,28,0.94)', borderRadius: t.radius * 1.2, padding: t.space.md, gap: t.space.sm, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.4) }}>
       <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
-        Up next in {seconds}s
+        {tx('app.videoPlayerScreen.upNextIn')} {seconds}s
       </T>
       <View style={{ width: w, height: (w * 9) / 16, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#111' }}>
         {item ? <Img path={item.thumbUrl ?? item.backdropUrl ?? item.posterUrl} width={w} style={{ width: '100%', height: '100%' }} /> : null}
@@ -1654,12 +1655,12 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
       </View>
       {item ? (
         <T weight="700" color="#fff" numberOfLines={2}>
-          {item.type === 'episode' ? `S${item.parentIndex}E${item.index} · ${item.title}` : item.title}
+          {item.type === 'episode' ? tx('app.videoPlayerScreen.sE', { parentIndex: item.parentIndex, index: item.index, title: item.title }) : item.title}
         </T>
       ) : null}
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-        <Button label="Play now" icon="play" size="sm" onPress={onPlay} hasTVPreferredFocus />
-        <Button label="Cancel" variant="secondary" size="sm" onPress={onCancel} />
+        <Button label={tx('player.playNow')} icon="play" size="sm" onPress={onPlay} hasTVPreferredFocus />
+        <Button label={tx('player.cancel')} variant="secondary" size="sm" onPress={onCancel} />
       </View>
     </View>
   );
@@ -1674,7 +1675,7 @@ function CastingPanel({ deviceName, title, art }: { deviceName: string | null; t
       <View style={{ alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.xl }}>
         <Icon name="tv-outline" size={56} color={t.colors.primary} />
         <T variant="heading" color="#fff" center>
-          Casting to {deviceName ?? 'Chromecast'}
+          {tx('player.castingTo')} {deviceName ?? 'Chromecast'}
         </T>
         {title ? (
           <T color="rgba(255,255,255,0.75)" center numberOfLines={2}>

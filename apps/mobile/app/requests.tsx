@@ -21,6 +21,7 @@ import { T } from '@/components/Text';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDate } from '@/utils/format';
+import { t as tr } from '@/i18n';
 
 const STATUSES = Object.keys(REQUEST_STATUS) as RequestStatus[];
 
@@ -75,8 +76,8 @@ export default function RequestsScreen() {
   if (!caps.requests) {
     return (
       <Screen>
-        <ScreenHeader title="Requests" />
-        <EmptyState icon="paper-plane-outline" title="Requests are off" message="Your server doesn't take media requests." />
+        <ScreenHeader title={tr('admin.branding.requests')} />
+        <EmptyState icon="paper-plane-outline" title={tr('app.requests.requestsAreOff')} message={tr('app.discover.yourServerDoesntTake')} />
       </Screen>
     );
   }
@@ -85,11 +86,11 @@ export default function RequestsScreen() {
   const filters = admin ? (
     <View style={{ gap: t.space.sm, marginBottom: t.space.md }}>
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-        <Chip label="Everyone" icon="people-outline" selected={scope === 'all'} onPress={() => setScope('all')} hasTVPreferredFocus />
-        <Chip label="Mine" icon="person-outline" selected={scope === 'mine'} onPress={() => setScope('mine')} />
+        <Chip label={tr('web.requests.everyone')} icon="people-outline" selected={scope === 'all'} onPress={() => setScope('all')} hasTVPreferredFocus />
+        <Chip label={tr('app.requests.mine')} icon="person-outline" selected={scope === 'mine'} onPress={() => setScope('mine')} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingVertical: t.isTV ? t.s(6) : 0 }}>
-        <Chip label="All statuses" selected={!status} onPress={() => setStatus(null)} />
+        <Chip label={tr('app.requests.allStatuses')} selected={!status} onPress={() => setStatus(null)} />
         {STATUSES.map((s) => (
           <Chip key={s} label={REQUEST_STATUS[s].label} icon={REQUEST_STATUS[s].icon} selected={status === s} onPress={() => setStatus(s)} />
         ))}
@@ -100,9 +101,9 @@ export default function RequestsScreen() {
   return (
     <Screen>
       <ScreenHeader
-        title={admin ? 'Requests' : 'My requests'}
-        subtitle={admin ? 'Approve or decline what people asked for' : undefined}
-        right={t.isTV ? undefined : <Button icon="compass-outline" label="Discover" size="sm" variant="secondary" onPress={() => router.push('/(tabs)/discover' as never)} />}
+        title={admin ? tr('admin.branding.requests') : tr('web.requests.myRequests')}
+        subtitle={admin ? tr('app.requests.approveOrDeclineWhat') : undefined}
+        right={t.isTV ? undefined : <Button icon="compass-outline" label={tr('nav.discover')} size="sm" variant="secondary" onPress={() => router.push('/(tabs)/discover' as never)} />}
       />
       <FlatList
         data={list}
@@ -123,13 +124,13 @@ export default function RequestsScreen() {
           q.loading ? (
             <Loading />
           ) : q.error ? (
-            <EmptyState icon={describeRequestError(q.error).icon} title={describeRequestError(q.error).title} message={q.error.message} action="Try again" onAction={q.refresh} />
+            <EmptyState icon={describeRequestError(q.error).icon} title={describeRequestError(q.error).title} message={q.error.message} action={tr('web.discover.tryAgain')} onAction={q.refresh} />
           ) : (
             <EmptyState
               icon="paper-plane-outline"
-              title={status ? `No ${REQUEST_STATUS[status].label.toLowerCase()} requests` : 'No requests yet'}
-              message={mine ? 'Find a movie or show in Discover and request it.' : undefined}
-              action={mine ? 'Open Discover' : undefined}
+              title={status ? tr('app.requests.noRequests', { label: REQUEST_STATUS[status].label.toLowerCase() }) : tr('web.requests.noRequestsYet')}
+              message={mine ? tr('app.requests.findAMovieOr') : undefined}
+              action={mine ? tr('app.requests.openDiscover') : undefined}
               onAction={mine ? () => router.push('/(tabs)/discover' as never) : undefined}
             />
           )
@@ -155,20 +156,20 @@ export default function RequestsScreen() {
 
       <OptionSheet
         visible={!!withdrawing}
-        title={withdrawing ? `Withdraw “${withdrawing.title}”?` : undefined}
+        title={withdrawing ? tr('app.requests.withdraw', { title: withdrawing.title }) : undefined}
         options={[
-          { key: 'withdraw', label: withdrawing && withdrawing.requestedBy.id !== user?.id ? 'Delete request' : 'Withdraw request', icon: 'trash-outline', destructive: true },
-          { key: 'cancel', label: 'Keep it', icon: 'close' },
+          { key: 'withdraw', label: withdrawing && withdrawing.requestedBy.id !== user?.id ? tr('web.requests.deleteRequest') : tr('web.requests.withdrawRequest'), icon: 'trash-outline', destructive: true },
+          { key: 'cancel', label: tr('app.requests.keepIt'), icon: 'close' },
         ]}
         onSelect={(k) => (k === 'withdraw' ? withdraw() : setWithdrawing(null))}
         onClose={() => setWithdrawing(null)}
       />
 
-      <Sheet visible={!!declining} title={declining ? `Decline “${declining.title}”` : undefined} subtitle={declining ? `Requested by ${declining.requestedBy.displayName}` : undefined} onClose={() => setDeclining(null)}>
-        <Input label="Note for the requester (optional)" value={declineNote} onChangeText={setDeclineNote} placeholder="e.g. Not available in good quality yet" maxLength={500} multiline returnKeyType="done" />
+      <Sheet visible={!!declining} title={declining ? tr('app.requests.decline', { title: declining.title }) : undefined} subtitle={declining ? tr('app.requests.requestedBy', { displayName: declining.requestedBy.displayName }) : undefined} onClose={() => setDeclining(null)}>
+        <Input label={tr('app.requests.noteForTheRequester')} value={declineNote} onChangeText={setDeclineNote} placeholder={tr('app.requests.eGNotAvailable')} maxLength={500} multiline returnKeyType="done" />
         <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-          <Button label="Decline" icon="close-circle-outline" variant="danger" onPress={decline} hasTVPreferredFocus />
-          <Button label="Cancel" variant="secondary" onPress={() => setDeclining(null)} />
+          <Button label={tr('web.requests.decline')} icon="close-circle-outline" variant="danger" onPress={decline} hasTVPreferredFocus />
+          <Button label={tr('player.cancel')} variant="secondary" onPress={() => setDeclining(null)} />
         </View>
       </Sheet>
     </Screen>
@@ -240,10 +241,10 @@ function RequestRow({
         ) : null}
         {hasActions ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.xs }}>
-            {req.status === 'available' && req.itemId ? <Button label="Open" icon="play-circle-outline" size="sm" onPress={() => router.push(`/item/${req.itemId}` as never)} hasTVPreferredFocus={preferred} /> : null}
-            {canApprove ? <Button label={req.status === 'failed' ? 'Retry' : 'Approve'} icon="checkmark-circle-outline" size="sm" onPress={onApprove} loading={busy === 'approve'} disabled={!!busy} /> : null}
-            {canDecline ? <Button label="Decline" icon="close-circle-outline" size="sm" variant="secondary" onPress={onDecline} loading={busy === 'decline'} disabled={!!busy} /> : null}
-            {canWithdraw ? <Button label={showRequester ? 'Delete' : 'Withdraw'} icon="trash-outline" size="sm" variant="secondary" onPress={onWithdraw} loading={busy === 'delete'} disabled={!!busy} hasTVPreferredFocus={preferred && req.status !== 'available'} /> : null}
+            {req.status === 'available' && req.itemId ? <Button label={tr('admin.plugins.open')} icon="play-circle-outline" size="sm" onPress={() => router.push(`/item/${req.itemId}` as never)} hasTVPreferredFocus={preferred} /> : null}
+            {canApprove ? <Button label={req.status === 'failed' ? tr('settings.retry') : tr('web.requests.approve')} icon="checkmark-circle-outline" size="sm" onPress={onApprove} loading={busy === 'approve'} disabled={!!busy} /> : null}
+            {canDecline ? <Button label={tr('web.requests.decline')} icon="close-circle-outline" size="sm" variant="secondary" onPress={onDecline} loading={busy === 'decline'} disabled={!!busy} /> : null}
+            {canWithdraw ? <Button label={showRequester ? tr('item.delete') : tr('web.requests.withdraw')} icon="trash-outline" size="sm" variant="secondary" onPress={onWithdraw} loading={busy === 'delete'} disabled={!!busy} hasTVPreferredFocus={preferred && req.status !== 'available'} /> : null}
           </View>
         ) : null}
       </View>

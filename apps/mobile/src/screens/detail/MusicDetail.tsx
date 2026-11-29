@@ -28,6 +28,7 @@ import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
+import { t as tx } from '@/i18n';
 
 export function Header({ item, subtitle, children }: { item: Item; subtitle: string; children?: React.ReactNode }) {
   const t = useTheme();
@@ -82,7 +83,7 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
           {track.title}
         </T>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1} style={{ letterSpacing: 0 }}>
-          {track.type === 'bookpart' ? (track.index != null ? `Part ${track.index}` : 'Part') : track.type === 'podcastepisode' ? track.parentTitle ?? 'Episode' : isVideo ? track.type : track.grandparentTitle ?? track.parentTitle ?? ''}
+          {track.type === 'bookpart' ? (track.index != null ? tx('app.musicDetail.part', { index: track.index }) : tx('app.musicDetail.part2')) : track.type === 'podcastepisode' ? track.parentTitle ?? tx('web.smartListModal.episode') : isVideo ? track.type : track.grandparentTitle ?? track.parentTitle ?? ''}
         </T>
       </View>
       {isSpokenAudio(track.type) && track.userData.played ? <Icon name="checkmark-circle" size={16} color={t.colors.primary} /> : null}
@@ -125,7 +126,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const total = tracks.reduce((n, x) => n + (x.durationMs ?? 0), 0);
   const narrators = isBook ? (item.people ?? []).filter((p) => p.role?.toLowerCase() === 'narrator').map((p) => p.name) : [];
   const author = isBook ? item.parentTitle ?? item.people?.find((p) => p.role?.toLowerCase() === 'author')?.name ?? null : null;
-  const countLabel = isBook ? `${tracks.length} part${tracks.length === 1 ? '' : 's'}` : `${tracks.length} ${audio.length === tracks.length ? 'songs' : 'items'}`;
+  const countLabel = isBook ? tx('app.musicDetail.parts', { count: tracks.length }) : (audio.length === tracks.length ? tx('app.musicDetail.songs', { count: tracks.length }) : tx('app.addToPlaylistSheet.items', { count: tracks.length }));
   const subtitle = [item.type === 'album' ? item.parentTitle : author, narrators.length ? `Narrated by ${narrators.join(', ')}` : null, item.year, countLabel, formatDuration(total)].filter(Boolean).join(' · ');
   const started = isBook && tracks.some((x) => x.userData.positionMs > 0 || x.userData.played);
   const [resuming, setResuming] = useState(false);
@@ -152,7 +153,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       invalidate('playlists');
     } catch (e) {
       children.setData(() => before);
-      setEditError(e instanceof Error ? e.message : 'Could not remove that item');
+      setEditError(e instanceof Error ? e.message : tx('app.musicDetail.couldNotRemove'));
     }
   };
 
@@ -166,7 +167,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       if (router.canGoBack()) router.back();
       else router.replace('/(tabs)/libraries');
     } catch (e) {
-      setEditError(e instanceof Error ? e.message : 'Could not delete the playlist');
+      setEditError(e instanceof Error ? e.message : tx('app.musicDetail.couldNotDeletePlaylist'));
     }
   };
 
@@ -197,19 +198,19 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
         <Header item={item} subtitle={subtitle}>
           <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
             {isBook ? (
-              <Button label={started ? 'Resume' : 'Play'} icon="play" onPress={() => void playBook()} loading={resuming} disabled={!tracks.length} hasTVPreferredFocus />
+              <Button label={started ? tx('common.resume') : tx('common.play')} icon="play" onPress={() => void playBook()} loading={resuming} disabled={!tracks.length} hasTVPreferredFocus />
             ) : (
-              <Button label="Play" icon="play" onPress={() => playAt(0)} disabled={!tracks.length} hasTVPreferredFocus />
+              <Button label={tx('common.play')} icon="play" onPress={() => playAt(0)} disabled={!tracks.length} hasTVPreferredFocus />
             )}
-            {audio.length > 1 && !isBook ? <Button label="Shuffle" icon="shuffle" variant="secondary" onPress={() => playAt(Math.floor(Math.random() * tracks.length), true)} /> : null}
-            {caps.music && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label="Mix" icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixAll()} accessibilityLabel="Play as a continuous mix" /> : null}
-            {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label="Start DJ mix" icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
-            <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel="Favourite" />
-            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={() => downloads.download(audio, 'original')} accessibilityLabel="Download all" /> : null}
-            {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? 'Play on…' : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel="Play on another device" /> : null}
-            {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? 'Playlist' : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel="Add to playlist" /> : null}
-            {isPlaylist && isSmart ? <Button icon="options-outline" label={t.isTV ? 'Edit rules' : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel="Edit smart playlist rules" /> : null}
-            {isPlaylist ? <Button icon="trash-outline" label={t.isTV ? 'Delete' : undefined} variant="secondary" onPress={() => setConfirmDelete(true)} accessibilityLabel="Delete playlist" /> : null}
+            {audio.length > 1 && !isBook ? <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAt(Math.floor(Math.random() * tracks.length), true)} /> : null}
+            {caps.music && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixAll()} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} /> : null}
+            {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
+            <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />
+            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={() => downloads.download(audio, 'original')} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
+            {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
+            {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
+            {isPlaylist && isSmart ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
+            {isPlaylist ? <Button icon="trash-outline" label={t.isTV ? tx('item.delete') : undefined} variant="secondary" onPress={() => setConfirmDelete(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
           </View>
           {!isPlaylist ? <RatingStars rating={item.userData.rating} onRate={setRating} /> : null}
           {editError ? (
@@ -232,10 +233,10 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
           <AddToPlaylistSheet visible={playlistSheet} title={item.title} getItemIds={() => tracks.map((x) => x.id)} onClose={() => setPlaylistSheet(false)} />
           <OptionSheet
             visible={confirmDelete}
-            title={`Delete “${item.title}”?`}
+            title={tx('app.musicDetail.delete', { title: item.title })}
             options={[
-              { key: 'delete', label: 'Delete playlist', description: 'The media itself is not deleted', icon: 'trash-outline', destructive: true },
-              { key: 'cancel', label: 'Cancel', icon: 'close' },
+              { key: 'delete', label: tx('app.musicDetail.deletePlaylist'), description: tx('app.musicDetail.theMediaItselfIs'), icon: 'trash-outline', destructive: true },
+              { key: 'cancel', label: tx('player.cancel'), icon: 'close' },
             ]}
             onSelect={(k) => (k === 'delete' ? void deletePlaylist() : setConfirmDelete(false))}
             onClose={() => setConfirmDelete(false)}
@@ -247,13 +248,13 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
         <View style={{ paddingHorizontal: t.space.gutter - t.space.sm, flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
           <TrackRow track={tr} index={index} onPress={() => playAt(index)} showArt={isPlaylist} playingId={music.current?.id} />
           {isPlaylist && !isSmart ? (
-            <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={`Remove ${tr.title} from playlist`} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
+            <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={tx('app.musicDetail.removeFromPlaylist', { title: tr.title })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
               {({ focused }) => <Icon name="remove-circle-outline" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.danger : t.colors.textMuted} />}
             </Focusable>
           ) : null}
         </View>
       )}
-      ListFooterComponent={similar.data?.length ? <View style={{ marginTop: t.space.xl }}><ItemRow title="Similar albums" items={similar.data} variant="square" /></View> : undefined}
+      ListFooterComponent={similar.data?.length ? <View style={{ marginTop: t.space.xl }}><ItemRow title={tx('app.musicDetail.similarAlbums')} items={similar.data} variant="square" /></View> : undefined}
     />
   );
 }
@@ -292,13 +293,13 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   const w = Math.floor((t.width - t.space.gutter * 2 - t.card.gap * (cols - 1)) / cols);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl * 3 }}>
-      <Header item={item} subtitle={`${list.length} albums`}>
+      <Header item={item} subtitle={tx('app.musicDetail.albums', { list: list.length })}>
         <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
-          <Button label="Play" icon="play" onPress={() => playAll(false)} disabled={!list.length} hasTVPreferredFocus />
-          <Button label="Shuffle" icon="shuffle" variant="secondary" onPress={() => playAll(true)} disabled={!list.length} />
-          <Button label="Mix" icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixArtist()} disabled={!list.length} accessibilityLabel="Play as a continuous mix" />
-          {advancedDj ? <Button label="Start DJ mix" icon="disc-outline" variant="secondary" onPress={() => openDj(item)} disabled={!list.length} /> : null}
-          <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel="Favourite" />
+          <Button label={tx('common.play')} icon="play" onPress={() => playAll(false)} disabled={!list.length} hasTVPreferredFocus />
+          <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAll(true)} disabled={!list.length} />
+          <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixArtist()} disabled={!list.length} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} />
+          {advancedDj ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} disabled={!list.length} /> : null}
+          <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />
         </View>
         <RatingStars rating={item.userData.rating} onRate={setRating} />
       </Header>
@@ -312,7 +313,7 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
           <MediaCard key={al.id} item={al} variant="square" width={w} onPress={openItem} />
         ))}
       </View>
-      {similar.data?.length ? <ItemRow title="Similar artists" items={similar.data} variant="square" /> : null}
+      {similar.data?.length ? <ItemRow title={tx('app.musicDetail.similarArtists')} items={similar.data} variant="square" /> : null}
     </ScrollView>
   );
 }

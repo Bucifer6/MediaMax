@@ -11,6 +11,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { openItem } from '@/utils/nav';
+import { t as tr } from '@/i18n';
 
 export function RatingChips({ item }: { item: Item }) {
   const t = useTheme();
@@ -55,7 +56,7 @@ export function EpisodeRatingsGrid({ showId }: { showId: string }) {
   const maxEp = Math.min(60, Math.max(...data.seasons.flatMap((s) => s.episodes.map((e) => e.episode))));
   return (
     <View style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.xl, gap: t.space.sm }}>
-      <T variant="heading">Episode ratings <T variant="caption" tone="muted">{data.source === 'imdb' ? 'IMDb' : 'TMDB'}</T></T>
+      <T variant="heading">{tr('web.community.episodeRatings')} <T variant="caption" tone="muted">{data.source === 'imdb' ? 'IMDb' : 'TMDB'}</T></T>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View style={{ gap: 3 }}>
           {data.seasons.map((s) => (
@@ -64,7 +65,7 @@ export function EpisodeRatingsGrid({ showId }: { showId: string }) {
               {Array.from({ length: maxEp }, (_, i) => {
                 const e = s.episodes.find((x) => x.episode === i + 1);
                 if (!e) return <View key={i} style={{ width: cell, height: cell * 0.75 }} />;
-                const label = `Season ${s.season} episode ${e.episode}${e.title ? `, ${e.title}` : ''}: ${e.rating != null ? e.rating.toFixed(1) : 'no rating'}`;
+                const label = `${tr('app.community.seasonEpisode', { season: s.season, episode: e.episode })}${e.title ? `, ${e.title}` : ''}: ${e.rating != null ? e.rating.toFixed(1) : tr('web.community.noRating')}`;
                 return (
                   <Focusable key={i} onPress={e.itemId ? () => openItem({ id: e.itemId!, type: 'episode' } as Item) : undefined} accessibilityLabel={label}
                     style={{ width: cell, height: cell * 0.75, borderRadius: 5, backgroundColor: BAND(e.rating), alignItems: 'center', justifyContent: 'center' }}>
@@ -93,14 +94,14 @@ export function TraktComments({ item }: { item: Item }) {
   if (!list.length) return null;
   return (
     <View style={{ paddingHorizontal: t.space.gutter, marginBottom: t.space.xl, gap: t.space.sm }}>
-      <T variant="heading">Comments on Trakt</T>
+      <T variant="heading">{tr('web.community.commentsOnTrakt')}</T>
       {list.slice(0, 8).map((c) => {
         const hidden = c.spoiler && !shown.has(c.id);
         return (
           <Focusable key={c.id} onPress={hidden ? () => setShown((s) => new Set(s).add(c.id)) : undefined} style={{ padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, gap: 4 }}>
-            <T variant="small" weight="700">{c.user}{c.rating != null ? `  ★ ${c.rating}/10` : ''}{c.review ? '  · Review' : ''}</T>
-            <T variant="small" tone={hidden ? 'muted' : 'default'} numberOfLines={hidden ? 1 : 8}>{hidden ? 'Contains spoilers · tap to show' : c.comment}</T>
-            <T variant="caption" tone="muted">{c.likes} likes</T>
+            <T variant="small" weight="700">{c.user}{c.rating != null ? `  ★ ${c.rating}/10` : ''}{c.review ? ` ${tr('app.community.review')}` : ''}</T>
+            <T variant="small" tone={hidden ? 'muted' : 'default'} numberOfLines={hidden ? 1 : 8}>{hidden ? tr('app.community.containsSpoilersTapTo') : c.comment}</T>
+            <T variant="caption" tone="muted">{tr('web.community.likes', { count: c.likes })}</T>
           </Focusable>
         );
       })}

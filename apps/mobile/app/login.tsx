@@ -18,6 +18,7 @@ import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
 import { webBrowser } from '@/utils/browser';
+import { t as tr } from '@/i18n';
 
 // kinora:// is the app's primary scheme (mediamax:// stays registered for links from older servers).
 const OIDC_REDIRECT = 'kinora://oidc';
@@ -80,7 +81,7 @@ export default function LoginScreen() {
     };
   }, [api, features.profilePicker, features.linkCodes, t.isTV]);
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 401 ? 'Incorrect details — try again.' : e.message) : 'Could not sign in');
+  const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 401 ? tr('app.login.incorrectDetailsTryAgain') : e.message) : tr('app.login.couldNotSignIn'));
 
   const enterProfile = async (p: PublicProfile, pinValue?: string) => {
     if (!api) return;
@@ -145,7 +146,7 @@ export default function LoginScreen() {
       await completeLogin({ token: frag.token, user });
       router.replace('/(tabs)');
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : 'Single sign-on failed');
+      setError(e instanceof Error && e.message ? e.message : tr('app.login.singleSignOnFailed'));
     } finally {
       setBusy(false);
     }
@@ -177,9 +178,9 @@ export default function LoginScreen() {
   const serverName = branding?.serverName ?? info?.name ?? server?.name ?? 'Vibe';
 
   const modes: { key: Mode; label: string; icon: React.ComponentProps<typeof Chip>['icon'] }[] = [];
-  if (profiles?.length) modes.push({ key: 'profiles', label: 'Profiles', icon: 'people-outline' });
-  modes.push({ key: 'password', label: 'Password', icon: 'key-outline' });
-  if (features.linkCodes) modes.push({ key: 'link', label: t.isTV ? 'Use your phone' : 'Link code', icon: 'phone-portrait-outline' });
+  if (profiles?.length) modes.push({ key: 'profiles', label: tr('settings.profiles'), icon: 'people-outline' });
+  modes.push({ key: 'password', label: tr('settings.password'), icon: 'key-outline' });
+  if (features.linkCodes) modes.push({ key: 'link', label: t.isTV ? tr('app.login.useYourPhone') : tr('settings.linkDevice.linkCode'), icon: 'phone-portrait-outline' });
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
@@ -229,7 +230,7 @@ export default function LoginScreen() {
               {mode === 'pin' && selected ? (
                 <View style={{ alignItems: 'center', gap: t.space.lg }}>
                   <Avatar profile={selected} size={t.isTV ? t.s(96) : 80} />
-                  <T variant="heading">Enter PIN for {selected.displayName}</T>
+                  <T variant="heading">{tr('app.login.enterPinFor')} {selected.displayName}</T>
                   <PinPad value={pin} onChange={setPin} length={selected.pinLength ?? 4} onComplete={(p) => enterProfile(selected, p)} error={!!error} />
                   {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
                 </View>
@@ -237,10 +238,10 @@ export default function LoginScreen() {
 
               {mode === 'password' ? (
                 <View style={{ width: '100%', gap: t.space.md, padding: t.space.lg, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
-                  <T variant="heading">{selected ? `Sign in as ${selected.displayName}` : `Sign in to ${serverName}`}</T>
-                  <Input label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} textContentType="username" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} icon="person-outline" />
-                  <Input ref={passwordRef} label="Password" value={password} onChangeText={setPassword} secureTextEntry textContentType="password" returnKeyType="go" onSubmitEditing={signIn} icon="lock-closed-outline" />
-                  <Button label="Sign in" onPress={signIn} loading={busy} block size="lg" disabled={!username || !password} />
+                  <T variant="heading">{selected ? tr('app.login.signInAs', { displayName: selected.displayName }) : tr('app.login.signInTo', { serverName })}</T>
+                  <Input label={tr('settings.security.username')} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} textContentType="username" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} icon="person-outline" />
+                  <Input ref={passwordRef} label={tr('settings.password')} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" returnKeyType="go" onSubmitEditing={signIn} icon="lock-closed-outline" />
+                  <Button label={tr('admin.branding.signIn')} onPress={signIn} loading={busy} block size="lg" disabled={!username || !password} />
                 </View>
               ) : null}
 
@@ -248,10 +249,10 @@ export default function LoginScreen() {
                 <View style={{ width: '100%', gap: t.space.sm }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
                     <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
-                    <T variant="small" tone="muted">or</T>
+                    <T variant="small" tone="muted">{tr('app.common.or')}</T>
                     <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
                   </View>
-                  <Button label={oidc.buttonLabel || 'Sign in with SSO'} icon="shield-checkmark-outline" variant="secondary" size="lg" block onPress={() => void signInSso()} disabled={busy} />
+                  <Button label={!oidc.buttonLabel || oidc.buttonLabel === 'Sign in with SSO' ? tr('admin.serverSettings.signInWithSso') : oidc.buttonLabel} icon="shield-checkmark-outline" variant="secondary" size="lg" block onPress={() => void signInSso()} disabled={busy} />
                 </View>
               ) : null}
 
@@ -272,12 +273,12 @@ export default function LoginScreen() {
                 <Focusable onPress={() => router.push('/connect')} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, padding: t.space.sm }}>
                   <Icon name="swap-horizontal" size={t.isTV ? t.s(20) : 16} color={t.colors.textMuted} />
                   <T variant="small" tone="muted">
-                    {server?.url ?? 'Change server'} · Switch server
+                    {server?.url ?? tr('app.login.changeServer')} {tr('app.login.switchServer')}
                   </T>
                 </Focusable>
               ) : null}
               {sessionError ? (
-                <Button label="Server unreachable — retry" icon="refresh" variant="ghost" size="sm" onPress={retry} />
+                <Button label={tr('app.login.serverUnreachableRetry')} icon="refresh" variant="ghost" size="sm" onPress={retry} />
               ) : null}
             </View>
           )}
@@ -307,11 +308,11 @@ function TotpStep({ onSubmit, onBack }: { onSubmit: (code: string) => Promise<vo
       setError(
         e instanceof ApiError && e.code === 'totp_invalid'
           ? recovery
-            ? 'That recovery code is not valid.'
-            : 'That code is not valid. Check the time on your phone and try again.'
+            ? tr('web.login.thatRecoveryCodeIs')
+            : tr('web.login.thatCodeIsNot')
           : e instanceof Error && e.message
             ? e.message
-            : 'Could not sign in',
+            : tr('app.login.couldNotSignIn'),
       );
       setCode('');
       setTimeout(() => inputRef.current?.focus(), 0);
@@ -324,14 +325,14 @@ function TotpStep({ onSubmit, onBack }: { onSubmit: (code: string) => Promise<vo
     <View style={{ width: '100%', gap: t.space.md, padding: t.space.lg, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
         <Icon name="shield-checkmark-outline" size={t.isTV ? t.s(30) : 24} color={t.colors.primary} />
-        <T variant="heading">Two-factor authentication</T>
+        <T variant="heading">{tr('settings.security.twoFactorAuthentication')}</T>
       </View>
-      <T tone="muted">{recovery ? 'Enter one of the recovery codes you saved when you turned on two-factor.' : 'Enter the 6-digit code from your authenticator app.'}</T>
+      <T tone="muted">{recovery ? tr('web.login.enterOneOfThe') : tr('web.login.enterThe6Digit')}</T>
       {recovery ? (
         <Input
           key="rec"
           ref={inputRef}
-          label="Recovery code"
+          label={tr('web.login.recoveryCode')}
           value={code}
           onChangeText={setCode}
           autoCapitalize="none"
@@ -346,7 +347,7 @@ function TotpStep({ onSubmit, onBack }: { onSubmit: (code: string) => Promise<vo
         <Input
           key="otp"
           ref={inputRef}
-          label="Authentication code"
+          label={tr('web.login.authenticationCode')}
           value={code}
           onChangeText={(text) => {
             const v = text.replace(/\D/g, '').slice(0, 6);
@@ -364,11 +365,11 @@ function TotpStep({ onSubmit, onBack }: { onSubmit: (code: string) => Promise<vo
         />
       )}
       {error ? <T tone="danger">{error}</T> : null}
-      <Button label="Verify" onPress={() => void submit()} loading={busy} block size="lg" disabled={!ready} />
+      <Button label={tr('web.login.verify')} onPress={() => void submit()} loading={busy} block size="lg" disabled={!ready} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: t.space.sm }}>
-        <Button label="Back" icon="arrow-back" variant="ghost" size="sm" onPress={onBack} />
+        <Button label={tr('player.back')} icon="arrow-back" variant="ghost" size="sm" onPress={onBack} />
         <Button
-          label={recovery ? 'Use an authenticator code' : 'Use a recovery code'}
+          label={recovery ? tr('web.login.useAnAuthenticatorCode') : tr('web.login.useARecoveryCode')}
           variant="ghost"
           size="sm"
           onPress={() => {
@@ -404,7 +405,7 @@ function ProfileGrid({ profiles, onPick, busyId }: { profiles: PublicProfile[]; 
   return (
     <View style={{ alignItems: 'center', gap: t.space.lg }}>
       <T variant="title" center>
-        Who's watching?
+        {tr('web.login.whosWatching')}
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.isTV ? t.s(36) : 20 }}>
         {profiles.map((p, i) => (
@@ -452,7 +453,7 @@ function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: N
       setCode(c);
       return c;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not get a code');
+      setError(e instanceof Error ? e.message : tr('app.login.couldNotGetA'));
       return null;
     }
   }, [api]);
@@ -494,15 +495,15 @@ function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: N
   return (
     <View style={{ width: '100%', alignItems: 'center', gap: t.space.lg, padding: t.space.xl, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
       <T variant="heading" center>
-        Sign in with your phone or computer
+        {tr('app.login.signInWithYour')}
       </T>
       <T tone="muted" center>
-        Go to{' '}
+        {tr('settings.goTo')}{' '}
         <T weight="800" tone="primary">
           {base}/link
         </T>{' '}
-        — or open the app on your phone and choose{' '}
-        <T weight="800">Settings › Link a TV</T> — then enter:
+        {tr('app.login.orOpenTheApp')}{' '}
+        <T weight="800">{tr('app.login.settingsLinkATv')}</T> {tr('app.login.thenEnter')}
       </T>
       {code ? (
         <View style={{ flexDirection: 'row', gap: t.space.sm }}>
@@ -521,10 +522,10 @@ function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: N
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
         <ActivityIndicator color={t.colors.textMuted} size="small" />
         <T variant="small" tone="muted">
-          Waiting for approval…
+          {tr('app.login.waitingForApproval')}
         </T>
       </View>
-      <Button label="New code" icon="refresh" variant="secondary" size="sm" onPress={() => setNonce((n) => n + 1)} hasTVPreferredFocus />
+      <Button label={tr('app.login.newCode')} icon="refresh" variant="secondary" size="sm" onPress={() => setNonce((n) => n + 1)} hasTVPreferredFocus />
     </View>
   );
 }

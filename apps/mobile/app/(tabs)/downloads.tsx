@@ -17,6 +17,7 @@ import { useTheme } from '@/theme';
 import { formatBytes, itemSubtitle } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import { playItem } from '@/utils/nav';
+import { t as tr } from '@/i18n';
 
 export default function DownloadsScreen() {
   const t = useTheme();
@@ -39,24 +40,24 @@ export default function DownloadsScreen() {
   };
 
   const remove = (r: DownloadRecord) =>
-    Alert.alert('Remove download?', r.item.title, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => downloads.remove(r.id) },
+    Alert.alert(tr('app.downloads.removeDownload'), r.item.title, [
+      { text: tr('player.cancel'), style: 'cancel' },
+      { text: tr('item.remove'), style: 'destructive', onPress: () => downloads.remove(r.id) },
     ]);
 
   return (
     <Screen>
       <ScreenHeader
-        title="Downloads"
+        title={tr('settings.downloads')}
         back={false}
-        subtitle={downloads.totalBytes ? `${formatBytes(downloads.totalBytes)} on this device${downloads.smart.storageLimitGb ? ` of ${downloads.smart.storageLimitGb} GB` : ''}` : undefined}
+        subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` of ${downloads.smart.storageLimitGb} GB` : '' }) : undefined}
         right={
           downloads.supported ? (
             <View style={{ flexDirection: 'row', gap: t.space.xs }}>
               {list.some((r) => r.state === 'queued' || r.state === 'downloading') || downloads.smart.paused ? (
-                <Button icon={downloads.smart.paused ? 'play' : 'pause'} variant="secondary" size="sm" onPress={downloads.smart.paused ? downloads.resumeAll : downloads.pauseAll} accessibilityLabel={downloads.smart.paused ? 'Resume all' : 'Pause all'} />
+                <Button icon={downloads.smart.paused ? 'play' : 'pause'} variant="secondary" size="sm" onPress={downloads.smart.paused ? downloads.resumeAll : downloads.pauseAll} accessibilityLabel={downloads.smart.paused ? tr('app.downloads.resumeAll') : tr('app.downloads.pauseAll')} />
               ) : null}
-              <Button icon="settings-outline" variant="secondary" size="sm" onPress={() => router.push('/settings/downloads' as never)} accessibilityLabel="Download settings" />
+              <Button icon="settings-outline" variant="secondary" size="sm" onPress={() => router.push('/settings/downloads' as never)} accessibilityLabel={tr('app.downloads.downloadSettings')} />
             </View>
           ) : undefined
         }
@@ -73,13 +74,13 @@ export default function DownloadsScreen() {
         <View style={{ marginHorizontal: t.space.gutter, marginBottom: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.warning, 0.15), flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <Icon name="cloud-offline-outline" color={t.colors.warning} />
           <T variant="small" style={{ flex: 1 }}>
-            {server?.name ?? 'Your server'} is unreachable. Your downloads still play offline.
+            {server?.name ?? tr('app.downloads.yourServer')} {tr('app.downloads.isUnreachableYourDownloads')}
           </T>
-          <Button label="Retry" size="sm" variant="secondary" onPress={reconnect} />
+          <Button label={tr('settings.retry')} size="sm" variant="secondary" onPress={reconnect} />
         </View>
       ) : null}
       {!list.length ? (
-        <EmptyState icon="download-outline" title="No downloads" message={caps.downloads ? 'Tap the download button on a movie, episode, season or album to watch it offline.' : 'Downloads are not enabled for your account.'} />
+        <EmptyState icon="download-outline" title={tr('admin.invites.noDownloads')} message={caps.downloads ? tr('app.downloads.tapTheDownloadButton') : tr('app.downloads.downloadsAreNotEnabled')} />
       ) : (
         <FlatList
           data={list}
@@ -117,30 +118,30 @@ export default function DownloadsScreen() {
                         <ProgressBar value={r.progress} indeterminate={r.state === 'downloading' && !r.total} track={t.alpha(t.colors.text, 0.12)} />
                         <T variant="caption" tone="muted">
                           {r.state === 'queued'
-                            ? `Waiting…${r.quality && r.quality !== 'original' ? ` · ${qualityLabel(r.quality)}` : ''}`
+                            ? tr('app.downloads.waiting', { value: r.quality && r.quality !== 'original' ? ` · ${qualityLabel(r.quality)}` : '' })
                             : r.total
-                              ? `${formatBytes(r.bytes)} of ${formatBytes(r.total)}`
-                              : `${formatBytes(r.bytes) || '0 B'} downloaded${r.quality && r.quality !== 'original' ? ` · converting to ${qualityLabel(r.quality)}` : ''}`}
+                              ? tr('web.dj.of', { value: formatBytes(r.bytes), value2: formatBytes(r.total) })
+                              : tr('app.downloads.bytesDownloaded', { size: formatBytes(r.bytes) || '0 B' }) + (r.quality && r.quality !== 'original' ? ` ${tr('app.downloads.convertingTo', { value: qualityLabel(r.quality) })}` : '')}
                         </T>
                       </>
                     ) : r.state === 'error' ? (
                       <T variant="caption" tone="danger">
-                        {r.error ?? 'Failed'}
+                        {r.error ?? tr('admin.serverImport.failed')}
                       </T>
                     ) : (
                       <T variant="caption" tone="muted">
                         {formatBytes(r.bytes)}
                         {r.quality && r.quality !== 'original' ? ` · ${qualityLabel(r.quality)}` : ''}
-                        {r.pendingSync ? ' · progress will sync' : ''}
+                        {r.pendingSync ? ` ${tr('app.downloads.progressWillSync')}` : ''}
                       </T>
                     )}
                   </View>
                 </Focusable>
-                {r.state === 'error' ? <Button icon="refresh" variant="secondary" onPress={() => downloads.retry(r.id)} accessibilityLabel="Retry" /> : null}
+                {r.state === 'error' ? <Button icon="refresh" variant="secondary" onPress={() => downloads.retry(r.id)} accessibilityLabel={tr('settings.retry')} /> : null}
                 {r.state === 'downloading' || r.state === 'queued' ? (
-                  <Button icon="close" variant="secondary" onPress={() => downloads.cancel(r.id)} accessibilityLabel="Cancel" />
+                  <Button icon="close" variant="secondary" onPress={() => downloads.cancel(r.id)} accessibilityLabel={tr('player.cancel')} />
                 ) : (
-                  <Button icon="trash-outline" variant="secondary" onPress={() => remove(r)} accessibilityLabel="Remove" />
+                  <Button icon="trash-outline" variant="secondary" onPress={() => remove(r)} accessibilityLabel={tr('item.remove')} />
                 )}
               </View>
             );

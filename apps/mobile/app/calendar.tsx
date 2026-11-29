@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { itemHref } from '@/utils/nav';
+import { getLocale, t as tr } from '@/i18n';
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -25,11 +26,11 @@ export function dayLabel(date: string, now = new Date()): string {
   t.setDate(t.getDate() + 1);
   const y = new Date(now);
   y.setDate(y.getDate() - 1);
-  if (date === today) return 'Today';
-  if (date === ymd(t)) return 'Tomorrow';
-  if (date === ymd(y)) return 'Yesterday';
+  if (date === today) return tr('web.calendar.today');
+  if (date === ymd(t)) return tr('web.cards.tomorrow');
+  if (date === ymd(y)) return tr('web.cards.yesterday');
   const [yy, mm, dd] = date.split('-').map(Number);
-  return new Date(yy!, mm! - 1, dd!).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return new Date(yy!, mm! - 1, dd!).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 const epCode = (e: CalendarEntry) => (e.seasonNumber != null && e.episodeNumber != null ? `S${e.seasonNumber} · E${e.episodeNumber}` : null);
@@ -47,7 +48,7 @@ export default function CalendarScreen() {
       for (const e of list) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
       const days = [...byDay.keys()].sort();
       if (kind === 'added') days.reverse();
-      return days.map((d) => ({ title: kind === 'added' ? `Added ${dayLabel(d).toLowerCase() === 'today' ? 'today' : dayLabel(d)}` : dayLabel(d), data: byDay.get(d)! }));
+      return days.map((d) => ({ title: kind === 'added' ? tr('app.calendar.added', { value: d === today ? dayLabel(d).toLowerCase() : dayLabel(d) }) : dayLabel(d), data: byDay.get(d)! }));
     };
     return [
       ...group(entries.filter((e) => e.kind === 'upcoming' && e.date >= today), 'upcoming'),
@@ -58,17 +59,17 @@ export default function CalendarScreen() {
   const thumbW = t.isTV ? t.s(150) : 96;
   return (
     <Screen>
-      <ScreenHeader title="Coming soon" subtitle={data && !data.tmdbConfigured ? 'Upcoming episodes need a TMDB key on the server: showing recently added only' : undefined} />
+      <ScreenHeader title={tr('home.row.upcoming')} subtitle={data && !data.tmdbConfigured ? tr('app.calendar.upcomingEpisodesNeedA') : undefined} />
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
-        <Chip label="All shows" selected={!followingOnly} onPress={() => setFollowingOnly(false)} hasTVPreferredFocus />
-        <Chip label="Shows I follow" icon="heart-outline" selected={followingOnly} onPress={() => setFollowingOnly(true)} />
+        <Chip label={tr('app.calendar.allShows')} selected={!followingOnly} onPress={() => setFollowingOnly(false)} hasTVPreferredFocus />
+        <Chip label={tr('app.calendar.showsIFollow')} icon="heart-outline" selected={followingOnly} onPress={() => setFollowingOnly(true)} />
       </View>
       {loading && !data ? (
         <Loading />
       ) : error && !data ? (
         <ErrorState error={error} onRetry={refresh} />
       ) : !sections.length ? (
-        <EmptyState icon="calendar-outline" title="Nothing coming up" message={followingOnly ? 'No new episodes of the shows you follow in the next month.' : 'No upcoming or recently added episodes.'} />
+        <EmptyState icon="calendar-outline" title={tr('admin.downloads.nothingComingUp')} message={followingOnly ? tr('app.calendar.noNewEpisodesOf') : tr('app.calendar.noUpcomingOrRecently')} />
       ) : (
         <SectionList
           sections={sections}
@@ -93,10 +94,10 @@ export default function CalendarScreen() {
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T weight="700" numberOfLines={1}>{e.show.title}</T>
-                  <T variant="small" tone="muted" numberOfLines={1}>{[epCode(e), e.title].filter(Boolean).join(' · ') || (e.kind === 'added' ? 'New episodes' : 'New episode')}</T>
+                  <T variant="small" tone="muted" numberOfLines={1}>{[epCode(e), e.title].filter(Boolean).join(' · ') || (e.kind === 'added' ? tr('app.calendar.newEpisodes') : tr('web.cards.newEpisode'))}</T>
                   {e.overview && !t.isTV ? <T variant="small" tone="muted" numberOfLines={2}>{e.overview}</T> : null}
                 </View>
-                {e.kind === 'added' ? <T variant="caption" tone="primary" weight="800">NEW</T> : e.following ? <T variant="caption" tone="muted">Following</T> : null}
+                {e.kind === 'added' ? <T variant="caption" tone="primary" weight="800">{tr('app.calendar.newBadge')}</T> : e.following ? <T variant="caption" tone="muted">{tr('app.calendar.following')}</T> : null}
               </Focusable>
             );
           }}

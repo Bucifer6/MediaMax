@@ -21,6 +21,7 @@ import { Icon } from './Icon';
 import { Input } from './Input';
 import { Sheet } from './Sheet';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 /** The listener's presets and the one in use, plus a setter that saves the whole object. */
 export function useRulePresets() {
@@ -52,10 +53,10 @@ export function EnforcedChips({ rules }: { rules: DjRules }) {
   const chips = ruleChips(rules);
   if (!chips.length) return null;
   return (
-    <View style={{ gap: t.space.xs }} accessibilityLabel="Set by your admin">
+    <View style={{ gap: t.space.xs }} accessibilityLabel={tr('web.playRules.setByYourAdmin')}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Icon name="lock-closed" size={14} color={t.colors.textMuted} />
-        <T variant="caption" tone="muted">Set by your admin · always applies</T>
+        <T variant="caption" tone="muted">{tr('app.playRulesSheet.setByYourAdmin')}</T>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {chips.map((c) => (
@@ -93,14 +94,14 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
 
   const save = (p: DjRulesPrefs) => {
     setError(null);
-    setPrefs(p).catch(() => setError('Could not save your play rules. Check your connection and try again.'));
+    setPrefs(p).catch(() => setError(tr('app.playRulesSheet.couldNotSaveYour')));
   };
   const choose = (id: string | null) => save(setActivePreset(prefs, id));
   const remove = (p: DjRulePreset) =>
-    Alert.alert(`Delete "${p.name}"?`, 'Mixes and Your DJ will stop using these rules.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('web.playRules.deleteName', { name: p.name }), tr('app.playRules.stopUsing'), [
+      { text: tr('player.cancel'), style: 'cancel' },
       {
-        text: 'Delete',
+        text: tr('item.delete'),
         style: 'destructive',
         onPress: () => {
           save(removePreset(prefs, p.id));
@@ -112,7 +113,7 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
   // One sheet (a second Modal while the first one closes misbehaves on iOS): the list, or the editor.
   if (editing) {
     return (
-      <Sheet visible={visible} title={editing.id ? 'Edit preset' : 'New preset'} onClose={onClose}>
+      <Sheet visible={visible} title={editing.id ? tr('app.playRulesSheet.editPreset') : tr('web.playRules.newPreset')} onClose={onClose}>
       <PresetEditor
         key={editing.id || 'new'}
         visible={visible}
@@ -130,15 +131,15 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
   }
 
   return (
-    <Sheet visible={visible} title="Play rules" subtitle="What Your DJ, Mix and Endless may play. Requests and “Switch it up” stay within these rules too." onClose={onClose}>
+    <Sheet visible={visible} title={tr('settings.radioHost.playRules')} subtitle={tr('app.playRulesSheet.whatYourDjMix')} onClose={onClose}>
       {error ? <T tone="danger" variant="small">{error}</T> : null}
-      <PresetRow name="Everything" summary="Your whole music library" selected={!prefs.activePresetId} onPress={() => choose(null)} />
+      <PresetRow name="Everything" summary={tr('web.playRules.yourWholeMusicLibrary')} selected={!prefs.activePresetId} onPress={() => choose(null)} />
       {prefs.presets.map((p) => (
         <PresetRow key={p.id} name={p.name} summary={rulesSummary(p.rules, 3)} selected={prefs.activePresetId === p.id} onPress={() => choose(p.id)} onEdit={() => setEditing(p)} />
       ))}
-      <Button label="New preset" icon="add" variant="secondary" onPress={() => setEditing({ id: '', name: '', rules: {} })} />
+      <Button label={tr('web.playRules.newPreset')} icon="add" variant="secondary" onPress={() => setEditing({ id: '', name: '', rules: {} })} />
       <EnforcedChips rules={enforced} />
-      <T variant="caption" tone="muted">Changes apply from the next song.</T>
+      <T variant="caption" tone="muted">{tr('app.playRulesSheet.changesApplyFromThe')}</T>
       <View style={{ height: t.space.xs }} />
     </Sheet>
   );
@@ -161,7 +162,7 @@ function PresetRow({ name, summary, selected, onPress, onEdit }: { name: string;
         </View>
       </Focusable>
       {onEdit ? (
-        <Focusable onPress={onEdit} ringRadius={999} style={{ padding: 8 }} accessibilityLabel={`Edit ${name}`}>
+        <Focusable onPress={onEdit} ringRadius={999} style={{ padding: 8 }} accessibilityLabel={tr('settings.profiles.editNamed', { name })}>
           <Icon name="create-outline" size={20} color={t.colors.textMuted} />
         </Focusable>
       ) : null}
@@ -170,22 +171,22 @@ function PresetRow({ name, summary, selected, onPress, onEdit }: { name: string;
 }
 
 const ENERGY: { key: string; label: string; min?: number; max?: number }[] = [
-  { key: 'any', label: 'Any' },
-  { key: 'calm', label: 'Calm', max: 0.5 },
-  { key: 'lively', label: 'Lively', min: 0.6 },
+  { key: 'any', get label() { return tr('web.dj.any'); } },
+  { key: 'calm', get label() { return tr('app.playRulesSheet.calm'); }, max: 0.5 },
+  { key: 'lively', get label() { return tr('app.playRulesSheet.lively'); }, min: 0.6 },
 ];
 const RATINGS: { key: number; label: string }[] = [
-  { key: 0, label: 'Any' },
+  { key: 0, get label() { return tr('web.dj.any'); } },
   { key: 6, label: '3★+' },
   { key: 8, label: '4★+' },
   { key: 10, label: '5★' },
 ];
 const LENGTHS: { key: number; label: string }[] = [
-  { key: 0, label: 'Any' },
-  { key: 240, label: '4 min' },
-  { key: 300, label: '5 min' },
-  { key: 420, label: '7 min' },
-  { key: 600, label: '10 min' },
+  { key: 0, get label() { return tr('web.dj.any'); } },
+  { key: 240, get label() { return tr('app.playRulesSheet.4Min'); } },
+  { key: 300, get label() { return tr('app.playRulesSheet.5Min'); } },
+  { key: 420, get label() { return tr('app.playRulesSheet.7Min'); } },
+  { key: 600, get label() { return tr('app.playRulesSheet.10Min'); } },
 ];
 
 function PresetEditor({
@@ -224,7 +225,7 @@ function PresetEditor({
 
   const build = (): DjRulePreset => ({
     id: preset.id,
-    name: name.trim() || 'My rules',
+    name: name.trim() || tr('web.djRules.myRules'),
     rules: cleanRules({
       ...rules,
       includeArtists: splitList(incArtists),
@@ -238,18 +239,18 @@ function PresetEditor({
 
   return (
     <>
-      <Input label="Name" value={name} onChangeText={setName} placeholder="e.g. Kids, Focus, Party" maxLength={60} />
+      <Input label={tr('settings.profiles.name')} value={name} onChangeText={setName} placeholder={tr('app.playRulesSheet.eGKidsFocus')} maxLength={60} />
 
-      <Section title="Genres" hint="Tap once for “only”, twice for “never”.">
+      <Section title={tr('roulette.genres')} hint={tr('app.playRulesSheet.tapOnceForOnly')}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {genreChips.map((g) => {
             const st = genreState(rules, g);
-            return <Chip key={g} label={st === 'only' ? `Only ${g}` : st === 'never' ? `No ${g}` : g} icon={st === 'only' ? 'checkmark' : st === 'never' ? 'close' : undefined} selected={st !== 'any'} onPress={() => setRules((r) => cycleGenre(r, g))} />;
+            return <Chip key={g} label={st === 'only' ? tr('app.playRulesSheet.only', { value: g }) : st === 'never' ? tr('web.djRules.no', { value: g }) : g} icon={st === 'only' ? 'checkmark' : st === 'never' ? 'close' : undefined} selected={st !== 'any'} onPress={() => setRules((r) => cycleGenre(r, g))} />;
           })}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <View style={{ flex: 1 }}>
-            <Input value={extraGenre} onChangeText={setExtraGenre} placeholder="Another genre" returnKeyType="done"
+            <Input value={extraGenre} onChangeText={setExtraGenre} placeholder={tr('app.playRulesSheet.anotherGenre')} returnKeyType="done"
               onSubmitEditing={() => {
                 const g = extraGenre.trim();
                 if (g) setRules((r) => cycleGenre(r, g));
@@ -259,38 +260,38 @@ function PresetEditor({
         </View>
       </Section>
 
-      <Section title="Artists" hint="Names separated by commas.">
-        <Input value={incArtists} onChangeText={setIncArtists} placeholder="Only these artists" autoCapitalize="words" />
-        <Input value={excArtists} onChangeText={setExcArtists} placeholder="Never these artists" autoCapitalize="words" />
+      <Section title={tr('web.playRules.artists')} hint={tr('app.playRulesSheet.namesSeparatedByCommas')}>
+        <Input value={incArtists} onChangeText={setIncArtists} placeholder={tr('web.playRules.onlyTheseArtists')} autoCapitalize="words" />
+        <Input value={excArtists} onChangeText={setExcArtists} placeholder={tr('web.playRules.neverTheseArtists')} autoCapitalize="words" />
       </Section>
 
-      <Section title="Years">
+      <Section title={tr('app.playRulesSheet.years')}>
         <Row>
-          <View style={{ flex: 1 }}><Input value={yearMin} onChangeText={setYearMin} placeholder="From (e.g. 1990)" keyboardType="number-pad" maxLength={4} /></View>
-          <View style={{ flex: 1 }}><Input value={yearMax} onChangeText={setYearMax} placeholder="To (e.g. 1999)" keyboardType="number-pad" maxLength={4} /></View>
+          <View style={{ flex: 1 }}><Input value={yearMin} onChangeText={setYearMin} placeholder={tr('app.playRulesSheet.fromEG1990')} keyboardType="number-pad" maxLength={4} /></View>
+          <View style={{ flex: 1 }}><Input value={yearMax} onChangeText={setYearMax} placeholder={tr('app.playRulesSheet.toEG1999')} keyboardType="number-pad" maxLength={4} /></View>
         </Row>
       </Section>
 
-      <Section title="Tempo (BPM)" hint="Only analysed tracks are used while a range is set.">
+      <Section title={tr('app.dj.tempoBpm')} hint={tr('app.playRulesSheet.onlyAnalysedTracksAre')}>
         <Row>
-          <View style={{ flex: 1 }}><Input value={bpmMin} onChangeText={setBpmMin} placeholder="Min" keyboardType="number-pad" maxLength={3} /></View>
-          <View style={{ flex: 1 }}><Input value={bpmMax} onChangeText={setBpmMax} placeholder="Max" keyboardType="number-pad" maxLength={3} /></View>
+          <View style={{ flex: 1 }}><Input value={bpmMin} onChangeText={setBpmMin} placeholder={tr('web.playRules.min')} keyboardType="number-pad" maxLength={3} /></View>
+          <View style={{ flex: 1 }}><Input value={bpmMax} onChangeText={setBpmMax} placeholder={tr('web.playRules.max')} keyboardType="number-pad" maxLength={3} /></View>
         </Row>
       </Section>
 
-      <Section title="Energy">
+      <Section title={tr('web.dj.energy')}>
         <Row>
           {ENERGY.map((e) => <Chip key={e.key} label={e.label} selected={energyKey === e.key} onPress={() => set({ energyMin: e.min, energyMax: e.max })} />)}
         </Row>
       </Section>
 
-      <Section title="Your rating">
+      <Section title={tr('item.yourRating')}>
         <Row>
           {RATINGS.map((r) => <Chip key={r.key} label={r.label} selected={(rules.minRating ?? 0) === r.key} onPress={() => set({ minRating: r.key || undefined })} />)}
         </Row>
       </Section>
 
-      <Section title="Longest song">
+      <Section title={tr('web.playRules.longestSong')}>
         <Row>
           {LENGTHS.map((l) => <Chip key={l.key} label={l.label} selected={(rules.maxDurationSec ?? 0) === l.key} onPress={() => set({ maxDurationSec: l.key || undefined })} />)}
         </Row>
@@ -299,18 +300,18 @@ function PresetEditor({
       <Focusable onPress={() => set({ cleanOnly: !rules.cleanOnly })} accessibilityRole="switch" accessibilityState={{ checked: !!rules.cleanOnly }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm }}>
         <Icon name={rules.cleanOnly ? 'checkbox' : 'square-outline'} color={rules.cleanOnly ? t.colors.primary : t.colors.textMuted} />
         <View style={{ flex: 1 }}>
-          <T weight="700">Clean only</T>
-          <T variant="caption" tone="muted">Leave out songs tagged explicit.</T>
+          <T weight="700">{tr('web.playRules.cleanOnly')}</T>
+          <T variant="caption" tone="muted">{tr('web.playRules.leaveOutSongsTagged')}</T>
         </View>
       </Focusable>
 
       <EnforcedChips rules={enforced} />
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, marginTop: t.space.sm }}>
-        <Button label="Save and use" icon="checkmark" onPress={() => onSave(build(), true)} />
-        <Button label="Save" variant="secondary" onPress={() => onSave(build(), false)} />
-        <Button label="Cancel" variant="ghost" onPress={onCancel} />
-        {onDelete ? <Button label="Delete" icon="trash-outline" variant="danger" onPress={onDelete} /> : null}
+        <Button label={tr('web.playRules.saveAndUse')} icon="checkmark" onPress={() => onSave(build(), true)} />
+        <Button label={tr('settings.audio.save')} variant="secondary" onPress={() => onSave(build(), false)} />
+        <Button label={tr('player.cancel')} variant="ghost" onPress={onCancel} />
+        {onDelete ? <Button label={tr('item.delete')} icon="trash-outline" variant="danger" onPress={onDelete} /> : null}
       </View>
     </>
   );

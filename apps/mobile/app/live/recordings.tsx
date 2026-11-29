@@ -14,29 +14,30 @@ import { useTheme } from '@/theme';
 import { formatBytes, formatDay, formatTime } from '@/utils/format';
 import { on } from '@/utils/events';
 import { playItem } from '@/utils/nav';
+import { t as tr } from '@/i18n';
+import { weekdayNames } from '@/utils/format';
 
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Rule filters (priority, weekdays, time window, repeats) in one line. */
 function ruleFilters(rule: RecordingRule): string {
-  const parts: string[] = [`Priority ${rule.priority}`];
+  const parts: string[] = [tr('web.dvr.priorityN', { value: rule.priority })];
   const days = rule.daysOfWeek;
   if (days && days.length && days.length < 7) {
     const sorted = [...days].sort((a, b) => a - b);
     const key = sorted.join(',');
-    parts.push(key === '1,2,3,4,5' ? 'Weekdays' : key === '0,6' ? 'Weekends' : sorted.map((d) => DAY_NAMES[d] ?? '?').join(', '));
-  } else parts.push('Any day');
+    parts.push(key === '1,2,3,4,5' ? tr('app.recordings.weekdays') : key === '0,6' ? tr('app.recordings.weekends') : sorted.map((d) => weekdayNames('short')[d] ?? '?').join(', '));
+  } else parts.push(tr('app.recordings.anyDay'));
   if (rule.timeFrom || rule.timeTo) parts.push(`${rule.timeFrom ?? '00:00'}–${rule.timeTo ?? '24:00'}`);
-  else parts.push('Any time');
-  parts.push(rule.skipRepeats ? 'Skips repeats' : 'Records repeats');
+  else parts.push(tr('app.recordings.anyTime'));
+  parts.push(rule.skipRepeats ? tr('app.recordings.skipsRepeats') : tr('app.recordings.recordsRepeats'));
   return parts.join(' · ');
 }
 
 const GROUPS: { status: RecordingStatus; title: string }[] = [
-  { status: 'recording', title: 'Recording now' },
-  { status: 'scheduled', title: 'Scheduled' },
-  { status: 'completed', title: 'Recorded' },
-  { status: 'failed', title: 'Failed' },
+  { status: 'recording', get title() { return tr('web.dvr.recordingNow'); } },
+  { status: 'scheduled', get title() { return tr('admin.backups.scheduled'); } },
+  { status: 'completed', get title() { return tr('web.dvr.recorded'); } },
+  { status: 'failed', get title() { return tr('admin.serverImport.failed'); } },
 ];
 
 export default function RecordingsScreen() {
@@ -56,7 +57,7 @@ export default function RecordingsScreen() {
       await api.updateRecording(r.id, { priority: 100 });
       await recs.refresh();
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Could not change the priority');
+      setActionError(e instanceof Error ? e.message : tr('app.recordings.couldNotChangePriority'));
     } finally {
       setPrioritizing(null);
     }
@@ -89,18 +90,18 @@ export default function RecordingsScreen() {
       }
     };
     if (t.isTV) return void doIt();
-    Alert.alert(r.status === 'completed' ? 'Delete recording?' : 'Cancel recording?', r.title, [
-      { text: 'Keep', style: 'cancel' },
-      { text: r.status === 'completed' ? 'Delete' : 'Cancel recording', style: 'destructive', onPress: doIt },
+    Alert.alert(r.status === 'completed' ? tr('app.recordings.deleteRecording') : tr('app.recordings.cancelRecording'), r.title, [
+      { text: tr('app.recordings.keep'), style: 'cancel' },
+      { text: r.status === 'completed' ? tr('item.delete') : tr('web.dvr.cancelRecording'), style: 'destructive', onPress: doIt },
     ]);
   };
 
   return (
     <Screen>
-      <ScreenHeader title="Recordings" />
+      <ScreenHeader title={tr('nav.recordings')} />
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
-        <Chip label="Recordings" selected={tab === 'recordings'} onPress={() => setTab('recordings')} hasTVPreferredFocus />
-        <Chip label="Series rules" selected={tab === 'rules'} onPress={() => setTab('rules')} />
+        <Chip label={tr('nav.recordings')} selected={tab === 'recordings'} onPress={() => setTab('recordings')} hasTVPreferredFocus />
+        <Chip label={tr('web.dvr.seriesRules')} selected={tab === 'rules'} onPress={() => setTab('rules')} />
       </View>
       {tab === 'recordings' ? (
         recs.loading && !recs.data ? (
@@ -108,7 +109,7 @@ export default function RecordingsScreen() {
         ) : recs.error && !recs.data ? (
           <ErrorState error={recs.error} onRetry={recs.refresh} />
         ) : !grouped.length ? (
-          <EmptyState icon="recording-outline" title="No recordings" message="Open the TV guide and choose Record on any programme." />
+          <EmptyState icon="recording-outline" title={tr('app.recordings.noRecordings')} message={tr('app.recordings.openTheTvGuide')} />
         ) : (
           <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.space.lg }} refreshControl={t.isTV ? undefined : <RefreshControl refreshing={recs.refreshing} onRefresh={recs.refresh} tintColor={t.colors.primary} />}>
             {actionError ? <T tone="danger">{actionError}</T> : null}
@@ -130,8 +131,8 @@ export default function RecordingsScreen() {
                             <T weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>
                               {r.title}
                             </T>
-                            {r.conflict ? <Badge label="Conflict" color={t.colors.danger} /> : null}
-                            {r.priority >= 100 && r.status === 'scheduled' ? <Badge label="Top priority" color={t.colors.primary} /> : null}
+                            {r.conflict ? <Badge label={tr('web.dvr.conflict')} color={t.colors.danger} /> : null}
+                            {r.priority >= 100 && r.status === 'scheduled' ? <Badge label={tr('app.recordings.topPriority')} color={t.colors.primary} /> : null}
                           </View>
                           <T variant="small" tone="muted" numberOfLines={1}>
                             {r.channelName} · {formatDay(r.start)} {formatTime(r.start)}–{formatTime(r.end)}
@@ -144,15 +145,15 @@ export default function RecordingsScreen() {
                           ) : null}
                         </View>
                       </Focusable>
-                      <Button icon={r.status === 'completed' || r.status === 'failed' ? 'trash-outline' : 'close'} variant="secondary" onPress={() => remove(r)} accessibilityLabel="Remove" />
+                      <Button icon={r.status === 'completed' || r.status === 'failed' ? 'trash-outline' : 'close'} variant="secondary" onPress={() => remove(r)} accessibilityLabel={tr('item.remove')} />
                     </View>
                     {r.conflict && r.status === 'scheduled' ? (
                       <View style={{ gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.danger, 0.1), borderWidth: 1, borderColor: t.alpha(t.colors.danger, 0.35) }}>
                         <T variant="small">
-                          Not enough tuners or provider connections are free at this time, so this won't record unless another recording is cancelled
-                          {r.priority < 100 ? ' or you make it top priority (another recording may then miss out instead).' : '. Other top-priority recordings already take every slot.'}
+                          {tr('app.recordings.notEnoughTunersOr')}
+                          {r.priority < 100 ? ` ${tr('app.recordings.orYouMakeIt')}` : `. ${tr('app.recordings.otherTopPriority')}`}
                         </T>
-                        {r.priority < 100 ? <Button label="Make top priority" icon="arrow-up-circle-outline" size="sm" onPress={() => void makeTopPriority(r)} loading={prioritizing === r.id} /> : null}
+                        {r.priority < 100 ? <Button label={tr('web.dvr.makeTopPriority')} icon="arrow-up-circle-outline" size="sm" onPress={() => void makeTopPriority(r)} loading={prioritizing === r.id} /> : null}
                       </View>
                     ) : null}
                   </View>
@@ -163,16 +164,16 @@ export default function RecordingsScreen() {
         )
       ) : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, gap: t.space.sm }}>
-          {!rules.data?.length ? <EmptyState icon="repeat" title="No series rules" message="Choose Record series on a programme to record every episode." /> : null}
+          {!rules.data?.length ? <EmptyState icon="repeat" title={tr('web.dvr.noSeriesRules')} message={tr('app.recordings.chooseRecordSeriesOn')} /> : null}
           {rules.data?.map((rule) => (
             <View key={rule.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <Icon name="repeat" color={t.colors.primary} />
               <View style={{ flex: 1 }}>
                 <T weight="700">“{rule.titleMatch}”</T>
                 <T variant="small" tone="muted">
-                  {rule.channelId ? 'This channel' : 'Any channel'} · {rule.newOnly ? 'New episodes only' : 'All airings'}
-                  {rule.keepLatest ? ` · keep ${rule.keepLatest}` : ''}
-                  {!rule.enabled ? ' · paused' : ''}
+                  {rule.channelId ? tr('app.recordings.thisChannel') : tr('web.dvr.anyChannel')} · {rule.newOnly ? tr('web.dvr.newEpisodesOnly') : tr('web.dvr.allAirings')}
+                  {rule.keepLatest ? ` ${tr('app.recordings.keep2', { keepLatest: rule.keepLatest })}` : ''}
+                  {!rule.enabled ? ` ${tr('app.recordings.paused')}` : ''}
                 </T>
                 <T variant="small" tone="muted">
                   {ruleFilters(rule)}
@@ -181,7 +182,7 @@ export default function RecordingsScreen() {
               <Button
                 icon="trash-outline"
                 variant="secondary"
-                accessibilityLabel="Delete rule"
+                accessibilityLabel={tr('app.recordings.deleteRule')}
                 onPress={async () => {
                   rules.setData((prev) => prev?.filter((x) => x.id !== rule.id));
                   await api.deleteRule(rule.id).catch(() => rules.refresh());

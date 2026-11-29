@@ -8,9 +8,10 @@ import type { ParentalGuide } from '@/api/types';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
 
 const LABEL: Record<ParentalGuide['categories'][number]['category'], string> = {
-  violence: 'Violence', nudity: 'Sex & nudity', profanity: 'Language', alcohol: 'Alcohol & drugs', frightening: 'Frightening scenes',
+  get violence() { return tr('web.segmentTools.violence'); }, get nudity() { return tr('web.segmentTools.sexNudity'); }, get profanity() { return tr('settings.language'); }, get alcohol() { return tr('web.segmentTools.alcoholDrugs'); }, get frightening() { return tr('web.segmentTools.frighteningScenes'); },
 };
 const COLOR = { none: '#ffffff', mild: '#b9e6a1', moderate: '#ffd479', severe: '#ff8f8f' } as const;
 const SHOW_MS = 8000;

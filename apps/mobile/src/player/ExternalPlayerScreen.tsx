@@ -18,6 +18,7 @@ import { useBackHandler } from '@/tv';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { externalSubtitles } from './playerPrefs';
 import { externalPlayerLabel, externalPlayerProfile, externalProgress, externalSeekMs, type ExternalResult } from './external';
+import { t as tr } from '@/i18n';
 
 /** Keeps the server session alive while the other app plays (the server reaps sessions idle for 5 min). */
 const HEARTBEAT_MS = 60_000;
@@ -61,7 +62,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
     let heartbeat: ReturnType<typeof setInterval> | null = null;
     (async () => {
       const open = MediaMaxMedia?.openExternalPlayer;
-      if (!open) return setPhase({ kind: 'failed', message: 'This version of the app can’t open other players yet.' });
+      if (!open) return setPhase({ kind: 'failed', message: tr('app.externalPlayerScreen.thisVersionOfThe') });
       let pi: PlaybackInfo;
       try {
         pi = await api.playback(itemId, {
@@ -71,7 +72,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
           deviceProfile: externalPlayerProfile(user?.preferences.maxBitrate ?? null),
         });
       } catch (e) {
-        if (alive) setPhase({ kind: 'failed', message: e instanceof Error ? e.message : 'Playback failed' });
+        if (alive) setPhase({ kind: 'failed', message: e instanceof Error ? e.message : tr('app.externalPlayerScreen.playbackFailed') });
         return;
       }
       if (!alive) {
@@ -81,7 +82,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       infoRef.current = pi;
       const seekMs = externalSeekMs(pi);
       const mime = /^(video|application)\//.test(pi.mimeType ?? '') ? pi.mimeType : 'video/*';
-      setPhase({ kind: 'playing', label: packageName ? externalPlayerLabel(packageName) : 'another app' });
+      setPhase({ kind: 'playing', label: packageName ? externalPlayerLabel(packageName) : tr('app.externalPlayerScreen.anotherApp') });
       const ping = () => {
         const cur = infoRef.current;
         if (cur) api.sessionProgress(cur.sessionId, { positionMs: pi.startMs ?? 0, durationMs: pi.durationMs ?? undefined, state: 'playing', sessionId: cur.sessionId }).catch(() => undefined);
@@ -103,7 +104,7 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
       if (!result.launched) {
         await finish(null, false);
         doneRef.current = false;
-        setPhase({ kind: 'failed', message: 'No app on this device can open this video. Install VLC or Just Player, or play it here.' });
+        setPhase({ kind: 'failed', message: tr('app.externalPlayerScreen.noAppOnThis') });
         return;
       }
       // Finished in the other app: on to the next episode there too (when autoplay is on), as in our own player.
@@ -130,18 +131,18 @@ export function ExternalPlayerScreen({ itemId, startMs, mediaId, packageName, on
     return true;
   });
 
-  if (phase.kind === 'starting') return <Loading style={{ flex: 1, backgroundColor: '#000' }} label="Opening the player…" />;
+  if (phase.kind === 'starting') return <Loading style={{ flex: 1, backgroundColor: '#000' }} label={tr('app.externalPlayerScreen.openingThePlayer')} />;
   return (
     <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center', padding: t.space.xl, gap: t.space.lg }}>
       <T variant="title" style={{ color: '#fff', textAlign: 'center' }}>
-        {phase.kind === 'playing' ? `Playing in ${phase.label}` : 'Couldn’t open the player'}
+        {phase.kind === 'playing' ? tr('app.externalPlayerScreen.playingIn', { label: phase.label }) : tr('app.externalPlayerScreen.couldntOpenThePlayer')}
       </T>
       <T tone="muted" style={{ textAlign: 'center', maxWidth: t.isTV ? t.s(720) : undefined }}>
-        {phase.kind === 'playing' ? 'Close the player to come back here. Your position is saved when the player reports it.' : phase.message}
+        {phase.kind === 'playing' ? tr('app.externalPlayerScreen.closeThePlayerTo') : phase.message}
       </T>
       <View style={{ flexDirection: 'row', gap: t.space.md }}>
-        <Button label="Play here instead" icon="play" variant={phase.kind === 'failed' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'failed'} onPress={() => void finish(null, false).then(onPlayHere)} />
-        <Button label="Done" variant={phase.kind === 'playing' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'playing'} onPress={() => void finish(null)} />
+        <Button label={tr('app.externalPlayerScreen.playHereInstead')} icon="play" variant={phase.kind === 'failed' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'failed'} onPress={() => void finish(null, false).then(onPlayHere)} />
+        <Button label={tr('common.done')} variant={phase.kind === 'playing' ? 'primary' : 'secondary'} hasTVPreferredFocus={phase.kind === 'playing'} onPress={() => void finish(null)} />
       </View>
     </View>
   );

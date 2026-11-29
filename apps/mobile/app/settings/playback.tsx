@@ -23,61 +23,62 @@ import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSuppor
 import { mpvAvailable } from '../../modules/mediamax-player';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
+import { t as tr } from '@/i18n';
 
-const ENGINE_LABEL = { auto: 'Automatic', exo: 'ExoPlayer', mpv: 'mpv' } as const;
-const HWDEC_LABEL = { 'auto-safe': 'Automatic (safe)', 'hw-copy': 'Hardware (copy)', 'hw-direct': 'Hardware (direct)', sw: 'Software' } as const;
+const ENGINE_LABEL = { get auto() { return tr('settings.automatic'); }, exo: 'ExoPlayer', mpv: 'mpv' } as const;
+const HWDEC_LABEL = { get 'auto-safe'() { return tr('app.playback.automaticSafe'); }, get 'hw-copy'() { return tr('app.playback.hardwareCopy'); }, get 'hw-direct'() { return tr('app.playback.hardwareDirect'); }, get sw() { return tr('app.playback.software'); } } as const;
 
 const TRICKPLAY_MODES: { key: TrickplayMode; label: string; description: string }[] = [
-  { key: 'always', label: 'Always', description: 'Load preview images when a video starts (data saver kicks in on slow connections)' },
-  { key: 'saver', label: 'Data saver', description: 'Only load previews once you start scrubbing' },
-  { key: 'off', label: 'Off', description: 'No preview images on the seek bar' },
+  { key: 'always', get label() { return tr('settings.subtitles.always'); }, get description() { return tr('app.playback.loadPreviewImagesWhen'); } },
+  { key: 'saver', get label() { return tr('app.playback.dataSaver'); }, get description() { return tr('app.playback.onlyLoadPreviewsOnce'); } },
+  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.noPreviewImagesOn'); } },
 ];
 
 const SKIP_SEGMENTS: [SkipType, string][] = [['intro', 'intros'], ['recap', 'recaps'], ['commercial', 'ad breaks'], ['preview', 'previews'], ['credits', 'end credits']];
 
 const LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
 const SUB_MODES: { key: UserPreferences['subtitleMode']; label: string; description: string }[] = [
-  { key: 'auto', label: 'Smart', description: 'Your subtitle language on everything, else English. With None: English only for non-English audio, plus forced subtitles' },
-  { key: 'default', label: 'Default', description: 'The subtitles the file marks as default or forced' },
-  { key: 'always', label: 'Always', description: 'Show subtitles in your language' },
-  { key: 'forced', label: 'Only forced', description: 'Only foreign-language parts' },
-  { key: 'off', label: 'None', description: 'Never show subtitles automatically' },
+  { key: 'auto', get label() { return tr('item.smart'); }, get description() { return tr('app.playback.yourSubtitleLanguageOn'); } },
+  { key: 'default', get label() { return tr('item.default'); }, get description() { return tr('app.playback.theSubtitlesTheFile'); } },
+  { key: 'always', get label() { return tr('settings.subtitles.always'); }, get description() { return tr('app.playback.showSubtitlesInYour'); } },
+  { key: 'forced', get label() { return tr('settings.subtitles.forced'); }, get description() { return tr('app.playback.onlyForeignLanguageParts'); } },
+  { key: 'off', get label() { return tr('settings.subtitles.off'); }, get description() { return tr('app.playback.neverShowSubtitlesAutomatically'); } },
 ];
 
 const RG_MODES: { key: NonNullable<UserPreferences['replayGain']>; label: string; description: string }[] = [
-  { key: 'auto', label: 'Automatic', description: 'Album gain for whole albums, track gain otherwise' },
-  { key: 'track', label: 'Track', description: 'Every track at the same loudness' },
-  { key: 'album', label: 'Album', description: 'Keep the loudness differences within an album' },
-  { key: 'off', label: 'Off', description: 'Play files at their own level' },
+  { key: 'auto', get label() { return tr('settings.automatic'); }, get description() { return tr('app.playback.albumGainForWhole'); } },
+  { key: 'track', get label() { return tr('app.playback.track'); }, get description() { return tr('app.playback.everyTrackAtThe'); } },
+  { key: 'album', get label() { return tr('web.smartListModal.album'); }, get description() { return tr('app.playback.keepTheLoudnessDifferences'); } },
+  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.playFilesAtTheir'); } },
 ];
 
 /** Automix transition feel: the same choices (and preference) as the web app. */
 const MIX_STYLES: { key: DjTransitionPreference; label: string; description: string }[] = [
-  { key: 'auto', label: 'Automatic', description: 'Picks per pair: beat-matched blends when tempos are close, else a crossfade' },
-  { key: 'smooth', label: 'Smooth', description: 'Long, gentle blends' },
-  { key: 'energetic', label: 'Energetic', description: 'Short blends and quick swaps' },
-  { key: 'minimal', label: 'Minimal', description: 'Short, plain crossfades' },
+  { key: 'auto', get label() { return tr('settings.automatic'); }, get description() { return tr('app.playback.picksPerPairBeat'); } },
+  { key: 'smooth', get label() { return tr('settings.smooth'); }, get description() { return tr('app.playback.longGentleBlends'); } },
+  { key: 'energetic', get label() { return tr('settings.energetic'); }, get description() { return tr('app.playback.shortBlendsAndQuick'); } },
+  { key: 'minimal', get label() { return tr('settings.minimal'); }, get description() { return tr('web.dj.shortPlainCrossfades'); } },
 ];
 
 /** Radio Host levels (same choices as the web app). */
 const HOST_LEVELS: { key: HostChattiness; label: string; description: string }[] = [
-  { key: 'off', label: 'Off', description: 'No host' },
-  { key: 'intros', label: 'Just intros', description: 'A few words about the next song, now and then' },
-  { key: 'light', label: 'Light', description: 'Intros, plus the occasional fact, time or weather' },
-  { key: 'chatty', label: 'Chatty', description: 'More often, with a short break every so often' },
+  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('settings.radioHost.noHost'); } },
+  { key: 'intros', get label() { return tr('settings.radioHost.justIntros'); }, get description() { return tr('settings.radioHost.aFewWordsAbout'); } },
+  { key: 'light', get label() { return tr('settings.light'); }, get description() { return tr('settings.radioHost.introsPlusTheOccasional'); } },
+  { key: 'chatty', get label() { return tr('settings.radioHost.chatty'); }, get description() { return tr('settings.radioHost.moreOftenWithA'); } },
 ];
 const HOST_CATEGORIES: { key: keyof RadioHostPrefs['categories']; label: string; icon: React.ComponentProps<typeof SettingRow>['icon'] }[] = [
-  { key: 'announce', label: 'Song announcements', icon: 'megaphone-outline' },
-  { key: 'facts', label: 'Music facts', icon: 'bulb-outline' },
-  { key: 'jokes', label: 'Jokes', icon: 'happy-outline' },
-  { key: 'weather', label: 'Weather', icon: 'partly-sunny-outline' },
-  { key: 'time', label: 'Time checks', icon: 'time-outline' },
-  { key: 'stats', label: 'Your listening stats', icon: 'stats-chart-outline' },
+  { key: 'announce', get label() { return tr('settings.radioHost.songAnnouncements'); }, icon: 'megaphone-outline' },
+  { key: 'facts', get label() { return tr('settings.radioHost.musicFacts'); }, icon: 'bulb-outline' },
+  { key: 'jokes', get label() { return tr('settings.radioHost.jokes'); }, icon: 'happy-outline' },
+  { key: 'weather', get label() { return tr('settings.radioHost.weather'); }, icon: 'partly-sunny-outline' },
+  { key: 'time', get label() { return tr('settings.radioHost.timeChecks'); }, icon: 'time-outline' },
+  { key: 'stats', get label() { return tr('settings.radioHost.yourListeningStats'); }, icon: 'stats-chart-outline' },
 ];
 const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[] = [
-  { key: 'off', label: 'Off', description: 'No talking; a caption when you switch' },
-  { key: 'intros', label: 'Intros', description: 'A few words when a new segment starts' },
-  { key: 'full', label: 'Full', description: 'Intros, plus a little between songs' },
+  { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.noTalkingACaption'); } },
+  { key: 'intros', get label() { return tr('settings.skip.intro'); }, get description() { return tr('app.playback.aFewWordsWhen'); } },
+  { key: 'full', get label() { return tr('settings.full'); }, get description() { return tr('app.playback.introsPlusALittle'); } },
 ];
 
 type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
@@ -115,8 +116,8 @@ export default function PlaybackSettings() {
   const commentary = yourDjCommentary(p);
   // Server only: offline, or with the AI DJ off on the server, these can't be used (settings still show what's saved).
   const hostUsable = m.djAi.radioHost;
-  const hostNote = !m.djAi.on ? 'Needs a connection to your Vibe server with the AI DJ turned on.' : null;
-  const autoVoiceLabel = m.djAi.serverVoice ? `Automatic (${m.djAi.hostName || 'server'} voice)` : 'Automatic (this device)';
+  const hostNote = !m.djAi.on ? tr('app.playback.needsAiDj') : null;
+  const autoVoiceLabel = m.djAi.serverVoice ? tr('app.playback.automaticVoice', { value: m.djAi.hostName || 'server' }) : tr('settings.radioHost.automaticThisDevice');
 
   const set = async (patch: Partial<UserPreferences>) => {
     setSheet(null);
@@ -124,144 +125,136 @@ export default function PlaybackSettings() {
     try {
       await updatePreferences(patch);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save');
+      setError(e instanceof Error ? e.message : tr('app.settings.couldNotSave'));
     }
   };
   const audio = p.audio ?? {};
   const deviceId = deviceInfoSync()?.deviceId ?? null;
   const lipSync = (deviceId && p.audioDevices?.[deviceId]?.delayMs) || 0;
   const langOptions = (sel: string | null, original = false) => [
-    { key: '__none', label: 'No preference', selected: !sel },
-    ...(original ? [{ key: 'original', label: 'Original language', description: "The title's own language, e.g. Japanese for anime", selected: sel === 'original' }] : []),
+    { key: '__none', label: tr('app.playback.noPreference'), selected: !sel },
+    ...(original ? [{ key: 'original', label: tr('settings.originalLanguage'), description: tr('app.playback.theTitlesOwnLanguage'), selected: sel === 'original' }] : []),
     ...LANGS.map((l) => ({ key: l, label: languageName(l), selected: sel === l })),
   ];
-  const langLabel = (v: string | null, none = 'Default') => (v === 'original' ? 'Original language' : v ? languageName(v) : none);
+  const langLabel = (v: string | null, none = 'Default') => (v === 'original' ? tr('settings.originalLanguage') : v ? languageName(v) : none);
 
   return (
     <Screen>
-      <ScreenHeader title="Playback" />
+      <ScreenHeader title={tr('player.stat.playback')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? <T tone="danger">{error}</T> : null}
-          <SettingSection title="Streaming">
-            <SettingRow icon="speedometer-outline" label="Maximum quality" value={QUALITY_OPTIONS.find((q) => q.kbps === p.maxBitrate)?.label ?? `${p.maxBitrate} kbps`} onPress={() => setSheet('quality')} hasTVPreferredFocus />
+          <SettingSection title={tr('app.playback.streaming')}>
+            <SettingRow icon="speedometer-outline" label={tr('app.playback.maximumQuality')} value={QUALITY_OPTIONS.find((q) => q.kbps === p.maxBitrate)?.label ?? `${p.maxBitrate} kbps`} onPress={() => setSheet('quality')} hasTVPreferredFocus />
           </SettingSection>
-          <SettingSection title="Watching">
-            <SettingRow icon="play-skip-forward-outline" label="Autoplay next episode" toggle={p.autoplayNext} onToggle={(v) => set({ autoplayNext: v })} />
+          <SettingSection title={tr('app.playback.watching')}>
+            <SettingRow icon="play-skip-forward-outline" label={tr('settings.autoplayNextEpisode')} toggle={p.autoplayNext} onToggle={(v) => set({ autoplayNext: v })} />
             {SKIP_SEGMENTS.map(([type, label]) => (
-              <SettingRow key={type} icon="flash-outline" label={`Skip ${label} automatically`} toggle={shouldAutoSkip(p, type)} onToggle={(v) => set({ autoSkip: { [type]: v } })} />
+              <SettingRow key={type} icon="flash-outline" label={tr('app.playback.skipAutomatically', { label })} toggle={shouldAutoSkip(p, type)} onToggle={(v) => set({ autoSkip: { [type]: v } })} />
             ))}
-            <SettingRow icon="eye-off-outline" label="Blur unwatched episodes" toggle={!!p.blurUnwatchedEpisodes} onToggle={(v) => set({ blurUnwatchedEpisodes: v })} />
-            <SettingRow icon="eye-off-outline" label="Blur Continue watching / Next up" toggle={!!p.blurNextUp} onToggle={(v) => set({ blurNextUp: v })} />
-            <SettingRow icon="shield-checkmark-outline" label="Parental guide when a title starts" toggle={!!p.parentalGuideOverlay} onToggle={(v) => set({ parentalGuideOverlay: v })} />
-            <SettingRow icon="film-outline" label="Cinema mode (trailers before movies)" toggle={p.cinemaMode !== false} onToggle={(v) => set({ cinemaMode: v })} />
-            <SettingRow icon="images-outline" label="Scrub previews" value={TRICKPLAY_MODES.find((m) => m.key === trickMode)?.label} onPress={() => setSheet('trickplay')} />
+            <SettingRow icon="eye-off-outline" label={tr('settings.blurUnwatchedEpisodes')} toggle={!!p.blurUnwatchedEpisodes} onToggle={(v) => set({ blurUnwatchedEpisodes: v })} />
+            <SettingRow icon="eye-off-outline" label={tr('app.playback.blurContinueWatchingNext')} toggle={!!p.blurNextUp} onToggle={(v) => set({ blurNextUp: v })} />
+            <SettingRow icon="shield-checkmark-outline" label={tr('app.playback.parentalGuideWhenA')} toggle={!!p.parentalGuideOverlay} onToggle={(v) => set({ parentalGuideOverlay: v })} />
+            <SettingRow icon="film-outline" label={tr('app.playback.cinemaModeTrailersBefore')} toggle={p.cinemaMode !== false} onToggle={(v) => set({ cinemaMode: v })} />
+            <SettingRow icon="images-outline" label={tr('app.playback.scrubPreviews')} value={TRICKPLAY_MODES.find((m) => m.key === trickMode)?.label} onPress={() => setSheet('trickplay')} />
             {playerEngineSupported ? (
               <>
-                <SettingRow icon="hardware-chip-outline" label="Player engine" value={engine.player === 'vibe' ? `Vibe · ${ENGINE_LABEL[engine.engine]}` : 'Standard'} onPress={() => setSheet('engine')} />
-                {engine.player === 'vibe' ? <SettingRow icon="speedometer-outline" label="Hardware decoding" value={HWDEC_LABEL[engine.hwdec]} onPress={() => setSheet('hwdec')} /> : null}
+                <SettingRow icon="hardware-chip-outline" label={tr('app.playback.playerEngine')} value={engine.player === 'vibe' ? tr('app.playback.vibe', { value: ENGINE_LABEL[engine.engine] }) : tr('app.playback.standard')} onPress={() => setSheet('engine')} />
+                {engine.player === 'vibe' ? <SettingRow icon="speedometer-outline" label={tr('app.playback.hardwareDecoding')} value={HWDEC_LABEL[engine.hwdec]} onPress={() => setSheet('hwdec')} /> : null}
               </>
             ) : null}
             {frameRateMatchingSupported ? (
-              <SettingRow icon="tv-outline" label="Match frame rate" toggle={matchFrameRate} onToggle={(v) => void setMatchFrameRate(v)} />
+              <SettingRow icon="tv-outline" label={tr('app.playback.matchFrameRate')} toggle={matchFrameRate} onToggle={(v) => void setMatchFrameRate(v)} />
             ) : null}
             {frameRateMatchingSupported && matchFrameRate ? (
               <>
-                <SettingRow icon="scan-outline" label="Also match resolution" toggle={displayMode.matchResolution} onToggle={(v) => void setDisplayMode({ ...displayMode, matchResolution: v })} />
-                <SettingRow icon="repeat-outline" label="After playback" value={displayMode.afr === 'start' ? 'Keep the mode' : 'Switch back'} onPress={() => void setDisplayMode({ ...displayMode, afr: displayMode.afr === 'start' ? 'start-stop' : 'start' })} />
+                <SettingRow icon="scan-outline" label={tr('app.playback.alsoMatchResolution')} toggle={displayMode.matchResolution} onToggle={(v) => void setDisplayMode({ ...displayMode, matchResolution: v })} />
+                <SettingRow icon="repeat-outline" label={tr('app.playback.afterPlayback')} value={displayMode.afr === 'start' ? tr('app.playback.keepTheMode') : tr('app.playback.switchBack')} onPress={() => void setDisplayMode({ ...displayMode, afr: displayMode.afr === 'start' ? 'start-stop' : 'start' })} />
               </>
             ) : null}
           </SettingSection>
           {externalPlayerSupported ? (
-            <SettingSection title="External player">
-              <SettingRow icon="open-outline" label="Open videos in another app" toggle={ext.enabled} onToggle={(v) => void setExternalPlayer({ ...ext, enabled: v })} />
-              {ext.enabled ? <SettingRow icon="apps-outline" label="Player" value={externalPlayerLabel(ext.packageName)} onPress={() => setSheet('externalPlayer')} /> : null}
+            <SettingSection title={tr('app.playback.externalPlayer')}>
+              <SettingRow icon="open-outline" label={tr('app.playback.openVideosInAnother')} toggle={ext.enabled} onToggle={(v) => void setExternalPlayer({ ...ext, enabled: v })} />
+              {ext.enabled ? <SettingRow icon="apps-outline" label={tr('settings.deviceCaps.player')} value={externalPlayerLabel(ext.packageName)} onPress={() => setSheet('externalPlayer')} /> : null}
               <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-                For files the built-in player can’t handle: Vibe asks the server for the original file and hands it to VLC,
-                Kodi, Just Player, MX Player or mpv. VLC, Just Player, MX Player and mpv send the position back, so resume
-                and watched state stay right; with Kodi they don’t change. Downloads still play here. Dolby Vision plays
-                best in the built-in player.
+                {tr('app.playback.forFilesTheBuilt')}
               </T>
             </SettingSection>
           ) : null}
-          <SettingSection title="Audio">
-            <SettingRow icon="moon-outline" label="Night mode (softer loud scenes)" toggle={!!audio.nightMode} onToggle={(v) => set({ audio: { ...audio, nightMode: v } })} />
-            <SettingRow icon="chatbubbles-outline" label="Dialogue boost" toggle={!!audio.dialogueBoost} onToggle={(v) => set({ audio: { ...audio, dialogueBoost: v } })} />
-            <SettingRow icon="pulse-outline" label="Normalise volume" toggle={!!audio.normalize} onToggle={(v) => set({ audio: { ...audio, normalize: v } })} />
-            {deviceId ? <SettingRow icon="timer-outline" label="Lip-sync on this device" value={formatDelay(lipSync)} onPress={() => setSheet('lipSync')} /> : null}
+          <SettingSection title={tr('item.audio')}>
+            <SettingRow icon="moon-outline" label={tr('app.playback.nightModeSofterLoud')} toggle={!!audio.nightMode} onToggle={(v) => set({ audio: { ...audio, nightMode: v } })} />
+            <SettingRow icon="chatbubbles-outline" label={tr('player.dialogueBoost')} toggle={!!audio.dialogueBoost} onToggle={(v) => set({ audio: { ...audio, dialogueBoost: v } })} />
+            <SettingRow icon="pulse-outline" label={tr('player.normalize')} toggle={!!audio.normalize} onToggle={(v) => set({ audio: { ...audio, normalize: v } })} />
+            {deviceId ? <SettingRow icon="timer-outline" label={tr('settings.audio.lipSyncOnThis')} value={formatDelay(lipSync)} onPress={() => setSheet('lipSync')} /> : null}
             <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-              The server applies these by re-encoding the sound (the picture is untouched). While one is on, Dolby Atmos / DTS:X
-              passthrough to a receiver is replaced by E-AC-3 / AAC.
+              {tr('app.playback.theServerAppliesThese')}
             </T>
           </SettingSection>
-          <SettingSection title="Music">
-            <SettingRow icon="volume-medium-outline" label="Volume levelling (ReplayGain)" value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
-            <SettingRow icon="infinite-outline" label="Automix (blend tracks like a DJ)" toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
+          <SettingSection title={tr('settings.music')}>
+            <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
+            <SettingRow icon="infinite-outline" label={tr('app.playback.automixBlendTracksLike')} toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
             {p.automix ?? AUTOMIX_DEFAULT ? (
-              <SettingRow icon="git-merge-outline" label="Transition style" value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
+              <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
             ) : null}
-            <SettingRow icon="disc-outline" label="Advanced DJ (DJ screen, AI DJ and its voice)" toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
+            <SettingRow icon="disc-outline" label={tr('app.playback.advancedDjDjScreen')} toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
             <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-              Automix plays albums, playlists and your library as one continuous mix: beat-matched blends when tempos are close,
-              smooth crossfades otherwise. Albums that run straight on stay gapless. On the phone the DJ effects (bass swap,
-              filter, echo) play as volume fades. Everything comes from your Vibe server.
+              {tr('app.playback.automixPlaysAlbumsPlaylists')}
             </T>
           </SettingSection>
-          <SettingSection title="Radio Host">
-            <SettingRow icon="radio-outline" label="Radio Host" value={HOST_LEVELS.find((l) => l.key === host.chattiness)?.label} onPress={hostUsable || host.enabled ? () => setSheet('hostLevel') : undefined} />
+          <SettingSection title={tr('settings.radioHost.radioHost')}>
+            <SettingRow icon="radio-outline" label={tr('settings.radioHost.radioHost')} value={HOST_LEVELS.find((l) => l.key === host.chattiness)?.label} onPress={hostUsable || host.enabled ? () => setSheet('hostLevel') : undefined} />
             {host.enabled
               ? HOST_CATEGORIES.map((c) =>
                   c.key === 'weather' && m.djAi.weather === false ? (
-                    <SettingRow key={c.key} icon={c.icon} label="Weather" value="Needs a location from your admin" chevron={false} />
+                    <SettingRow key={c.key} icon={c.icon} label={tr('settings.radioHost.weather')} value={tr('app.playback.needsALocationFrom')} chevron={false} />
                   ) : (
                     <SettingRow key={c.key} icon={c.icon} label={c.label} toggle={host.categories[c.key]} onToggle={(v) => setHost({ categories: { ...host.categories, [c.key]: v } })} />
                   ),
                 )
               : null}
             {host.enabled || m.yourDj ? (
-              <SettingRow icon="mic-outline" label="Voice" value={wantsDeviceVoice(host.voice) ? 'This device' : autoVoiceLabel} onPress={() => setSheet('hostVoice')} />
+              <SettingRow icon="mic-outline" label={tr('settings.radioHost.voice')} value={wantsDeviceVoice(host.voice) ? tr('settings.thisDevice') : autoVoiceLabel} onPress={() => setSheet('hostVoice')} />
             ) : null}
-            <SettingRow icon="volume-mute-outline" label="Mute the host on this device" toggle={m.host.muted} onToggle={m.host.setMuted} />
+            <SettingRow icon="volume-mute-outline" label={tr('settings.radioHost.muteTheHostOn')} toggle={m.host.muted} onToggle={m.host.setMuted} />
             <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
-              Like listening to the radio, without the commercials: a host who introduces songs and shares a fact, the time or the
-              weather now and then, talking over song intros with the music turned down. Works with music streamed from your Vibe
-              server (not downloads or offline playback); what the host says comes from the server.
+              {tr('app.playback.likeListeningToThe')}
               {hostNote ? ` ${hostNote}` : ''}
             </T>
           </SettingSection>
-          <SettingSection title="Your DJ">
-            <SettingRow icon="chatbubble-ellipses-outline" label="DJ commentary" value={COMMENTARY.find((c) => c.key === commentary)?.label} onPress={() => setSheet('commentary')} />
-            <SettingRow icon="options-outline" label="Play rules" value={activeRules ? activeRules.name : 'Everything'} onPress={() => setRulesOpen(true)} />
+          <SettingSection title={tr('home.yourDj')}>
+            <SettingRow icon="chatbubble-ellipses-outline" label={tr('settings.radioHost.djCommentary')} value={COMMENTARY.find((c) => c.key === commentary)?.label} onPress={() => setSheet('commentary')} />
+            <SettingRow icon="options-outline" label={tr('settings.radioHost.playRules')} value={activeRules ? activeRules.name : tr('web.playRules.everything')} onPress={() => setRulesOpen(true)} />
             <View style={{ padding: t.space.md, gap: t.space.sm }}>
               <T variant="small" tone="muted">
-                {activeRules ? `${activeRules.name}: ${rulesSummary(activeRules.rules, 3)}.` : 'Everything in your music library.'}
-                {rulePrefs.presets.length ? ` ${rulePrefs.presets.length} preset${rulePrefs.presets.length > 1 ? 's' : ''} saved.` : ''} Used by Your DJ, Mix and Endless.
+                {activeRules ? `${activeRules.name}: ${rulesSummary(activeRules.rules, 3)}.` : tr('settings.radioHost.everythingInLibrary')}
+                {rulePrefs.presets.length ? ` ${tr('app.playback.presetSaved', { count: rulePrefs.presets.length })}` : ''} {tr('settings.radioHost.usedByYourDj')}
               </T>
               <EnforcedChips rules={enforced} />
             </View>
           </SettingSection>
-          <SettingSection title="Languages">
-            <SettingRow icon="musical-note-outline" label="Audio language" value={langLabel(p.audioLanguage)} onPress={() => setSheet('audioLang')} />
-            <SettingRow icon="musical-notes-outline" label="Second audio language" value={langLabel(p.secondaryAudioLanguage ?? null, 'None')} onPress={() => setSheet('audioLang2')} />
-            <SettingRow icon="chatbox-outline" label="Subtitles" value={SUB_MODES.find((m) => m.key === p.subtitleMode)?.label} onPress={() => setSheet('subMode')} />
-            <SettingRow icon="language-outline" label="Subtitle language" value={langLabel(p.subtitleLanguage)} onPress={() => setSheet('subLang')} />
-            <SettingRow icon="language-outline" label="Second subtitle language" value={langLabel(p.secondarySubtitleLanguage ?? null, 'None')} onPress={() => setSheet('subLang2')} />
-            <SettingRow icon="filter-outline" label="Only list subtitles in my languages" toggle={!!p.showOnlyPreferredSubtitles} onToggle={(v) => set({ showOnlyPreferredSubtitles: v })} />
-            <SettingRow icon="ear-outline" label="Hide hearing-impaired cues" toggle={!!p.subtitleStyle?.stripSdh} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, stripSdh: v } })} />
-            <SettingRow icon="sunny-outline" label="Dim subtitles during HDR" toggle={!!p.subtitleStyle?.hdrStyleEnabled} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, hdrStyleEnabled: v } })} />
+          <SettingSection title={tr('admin.subtitleSettings.languages')}>
+            <SettingRow icon="musical-note-outline" label={tr('app.playback.audioLanguage')} value={langLabel(p.audioLanguage)} onPress={() => setSheet('audioLang')} />
+            <SettingRow icon="musical-notes-outline" label={tr('settings.secondAudioLanguage')} value={langLabel(p.secondaryAudioLanguage ?? null, 'None')} onPress={() => setSheet('audioLang2')} />
+            <SettingRow icon="chatbox-outline" label={tr('settings.subtitles')} value={SUB_MODES.find((m) => m.key === p.subtitleMode)?.label} onPress={() => setSheet('subMode')} />
+            <SettingRow icon="language-outline" label={tr('app.playback.subtitleLanguage')} value={langLabel(p.subtitleLanguage)} onPress={() => setSheet('subLang')} />
+            <SettingRow icon="language-outline" label={tr('settings.secondSubtitleLanguage')} value={langLabel(p.secondarySubtitleLanguage ?? null, 'None')} onPress={() => setSheet('subLang2')} />
+            <SettingRow icon="filter-outline" label={tr('settings.onlyListSubtitlesIn')} toggle={!!p.showOnlyPreferredSubtitles} onToggle={(v) => set({ showOnlyPreferredSubtitles: v })} />
+            <SettingRow icon="ear-outline" label={tr('settings.hideHearingImpairedCues')} toggle={!!p.subtitleStyle?.stripSdh} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, stripSdh: v } })} />
+            <SettingRow icon="sunny-outline" label={tr('settings.dimSubtitlesDuringHdr')} toggle={!!p.subtitleStyle?.hdrStyleEnabled} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, hdrStyleEnabled: v } })} />
           </SettingSection>
         </View>
       </ScrollView>
-      <OptionSheet visible={sheet === 'quality'} title="Maximum quality" options={QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: q.kbps === p.maxBitrate }))} onSelect={(k) => set({ maxBitrate: k === 'orig' ? null : Number(k) })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'lipSync'} title="Lip-sync on this device" options={LIP_SYNC_OPTIONS.map((ms) => ({ key: String(ms), label: formatDelay(ms), selected: ms === lipSync }))} onSelect={(k) => deviceId && set({ audioDevices: { [deviceId]: Number(k) ? { delayMs: Number(k) } : {} } })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'trickplay'} title="Scrub previews" options={TRICKPLAY_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === trickMode }))} onSelect={(k) => { setSheet(null); void setTrickplayMode(k as TrickplayMode); }} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'quality'} title={tr('app.playback.maximumQuality')} options={QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: q.kbps === p.maxBitrate }))} onSelect={(k) => set({ maxBitrate: k === 'orig' ? null : Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'lipSync'} title={tr('settings.audio.lipSyncOnThis')} options={LIP_SYNC_OPTIONS.map((ms) => ({ key: String(ms), label: formatDelay(ms), selected: ms === lipSync }))} onSelect={(k) => deviceId && set({ audioDevices: { [deviceId]: Number(k) ? { delayMs: Number(k) } : {} } })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'trickplay'} title={tr('app.playback.scrubPreviews')} options={TRICKPLAY_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === trickMode }))} onSelect={(k) => { setSheet(null); void setTrickplayMode(k as TrickplayMode); }} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'externalPlayer'}
-        title="External player"
+        title={tr('app.playback.externalPlayer')}
         options={(sheet === 'externalPlayer' ? externalChoices() : EXTERNAL_PLAYERS).map((o) => ({
           key: o.packageName ?? '__ask',
           label: o.label,
-          description: o.packageName ? (o.returnsPosition ? 'Sends your position back' : 'Doesn’t send your position back') : 'Android asks which app to use',
+          description: o.packageName ? (o.returnsPosition ? tr('app.playback.sendsYourPositionBack') : tr('app.playback.doesntSendYourPosition')) : tr('app.playback.androidAsksWhichApp'),
           selected: o.packageName === ext.packageName,
         }))}
         onSelect={(k) => {
@@ -270,45 +263,45 @@ export default function PlaybackSettings() {
         }}
         onClose={() => setSheet(null)}
       />
-      <OptionSheet visible={sheet === 'mixStyle'} title="Transition style" options={MIX_STYLES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.automixStyle ?? 'auto') }))} onSelect={(k) => set({ automixStyle: k as DjTransitionPreference })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'hostLevel'} title="Radio Host" options={HOST_LEVELS.map((l) => ({ key: l.key, label: l.label, description: l.description, selected: l.key === host.chattiness }))} onSelect={(k) => setHost({ chattiness: k as HostChattiness })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'mixStyle'} title={tr('app.playback.transitionStyle')} options={MIX_STYLES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.automixStyle ?? 'auto') }))} onSelect={(k) => set({ automixStyle: k as DjTransitionPreference })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'hostLevel'} title={tr('settings.radioHost.radioHost')} options={HOST_LEVELS.map((l) => ({ key: l.key, label: l.label, description: l.description, selected: l.key === host.chattiness }))} onSelect={(k) => setHost({ chattiness: k as HostChattiness })} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'hostVoice'}
-        title="Host voice"
+        title={tr('app.playback.hostVoice')}
         options={[
-          { key: 'auto', label: autoVoiceLabel, description: m.djAi.serverVoice ? 'Your server’s voice, or this device’s when there is none' : 'Your server has no voice set up, so this device speaks', selected: !wantsDeviceVoice(host.voice) },
-          { key: DEVICE_VOICE, label: 'This device’s voice', description: 'Always speak with the phone’s own voice', selected: wantsDeviceVoice(host.voice) },
+          { key: 'auto', label: autoVoiceLabel, description: m.djAi.serverVoice ? tr('app.playback.yourServersVoiceOr') : tr('app.playback.yourServerHasNo'), selected: !wantsDeviceVoice(host.voice) },
+          { key: DEVICE_VOICE, label: tr('settings.radioHost.thisDevicesVoice'), description: tr('app.playback.alwaysSpeakWithThe'), selected: wantsDeviceVoice(host.voice) },
         ]}
         onSelect={(k) => setHost({ voice: k === DEVICE_VOICE ? DEVICE_VOICE : null })}
         onClose={() => setSheet(null)}
       />
-      <OptionSheet visible={sheet === 'commentary'} title="DJ commentary" options={COMMENTARY.map((c) => ({ key: c.key, label: c.label, description: c.description, selected: c.key === commentary }))} onSelect={(k) => set({ yourDj: { commentary: k as YourDjCommentary } })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'commentary'} title={tr('settings.radioHost.djCommentary')} options={COMMENTARY.map((c) => ({ key: c.key, label: c.label, description: c.description, selected: c.key === commentary }))} onSelect={(k) => set({ yourDj: { commentary: k as YourDjCommentary } })} onClose={() => setSheet(null)} />
       <PlayRulesSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} />
-      <OptionSheet visible={sheet === 'rg'} title="Volume levelling" options={RG_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.replayGain ?? 'auto') }))} onSelect={(k) => set({ replayGain: k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'rg'} title={tr('app.playback.volumeLevelling')} options={RG_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === (p.replayGain ?? 'auto') }))} onSelect={(k) => set({ replayGain: k })} onClose={() => setSheet(null)} />
       <OptionSheet
         visible={sheet === 'engine'}
-        title="Player engine"
+        title={tr('app.playback.playerEngine')}
         options={[
-          { key: 'default', label: 'Standard', description: 'The usual player (full controls)', selected: engine.player === 'default' },
-          { key: 'auto', label: 'Vibe · Automatic', description: mpvAvailable() ? 'ExoPlayer, moving to mpv when a file needs it' : 'ExoPlayer', selected: engine.player === 'vibe' && engine.engine === 'auto' },
-          { key: 'exo', label: 'Vibe · ExoPlayer', description: 'Best for HDR / Dolby Vision passthrough', selected: engine.player === 'vibe' && engine.engine === 'exo' },
-          ...(mpvAvailable() ? [{ key: 'mpv', label: 'Vibe · mpv', description: 'Plays almost anything; draws ASS and PGS subtitles itself', selected: engine.player === 'vibe' && engine.engine === 'mpv' }] : []),
+          { key: 'default', label: tr('app.playback.standard'), description: tr('app.playback.theUsualPlayerFull'), selected: engine.player === 'default' },
+          { key: 'auto', label: tr('app.playback.vibeAutomatic'), description: mpvAvailable() ? tr('app.playback.exoplayerMovingToMpv') : 'ExoPlayer', selected: engine.player === 'vibe' && engine.engine === 'auto' },
+          { key: 'exo', label: tr('app.playback.vibeExoplayer'), description: tr('app.playback.bestForHdrDolby'), selected: engine.player === 'vibe' && engine.engine === 'exo' },
+          ...(mpvAvailable() ? [{ key: 'mpv', label: tr('app.playback.vibeMpv'), description: tr('app.playback.playsAlmostAnythingDraws'), selected: engine.player === 'vibe' && engine.engine === 'mpv' }] : []),
         ]}
         onSelect={(k) => { setSheet(null); void setPlayerEngine(k === 'default' ? { ...engine, player: 'default' } : { ...engine, player: 'vibe', engine: k as 'auto' | 'exo' | 'mpv' }); }}
         onClose={() => setSheet(null)}
       />
       <OptionSheet
         visible={sheet === 'hwdec'}
-        title="Hardware decoding (mpv)"
+        title={tr('app.playback.hardwareDecodingMpv')}
         options={(['auto-safe', 'hw-copy', 'hw-direct', 'sw'] as const).map((k) => ({ key: k, label: HWDEC_LABEL[k], selected: engine.hwdec === k }))}
         onSelect={(k) => { setSheet(null); void setPlayerEngine({ ...engine, hwdec: k as typeof engine.hwdec }); }}
         onClose={() => setSheet(null)}
       />
-      <OptionSheet visible={sheet === 'subMode'} title="Subtitles" options={SUB_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === p.subtitleMode }))} onSelect={(k) => set({ subtitleMode: k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'audioLang'} title="Audio language" options={langOptions(p.audioLanguage, true)} onSelect={(k) => set({ audioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'audioLang2'} title="Second audio language" options={langOptions(p.secondaryAudioLanguage ?? null, true)} onSelect={(k) => set({ secondaryAudioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'subLang'} title="Subtitle language" options={langOptions(p.subtitleLanguage)} onSelect={(k) => set({ subtitleLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
-      <OptionSheet visible={sheet === 'subLang2'} title="Second subtitle language" options={langOptions(p.secondarySubtitleLanguage ?? null)} onSelect={(k) => set({ secondarySubtitleLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'subMode'} title={tr('settings.subtitles')} options={SUB_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === p.subtitleMode }))} onSelect={(k) => set({ subtitleMode: k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'audioLang'} title={tr('app.playback.audioLanguage')} options={langOptions(p.audioLanguage, true)} onSelect={(k) => set({ audioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'audioLang2'} title={tr('settings.secondAudioLanguage')} options={langOptions(p.secondaryAudioLanguage ?? null, true)} onSelect={(k) => set({ secondaryAudioLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'subLang'} title={tr('app.playback.subtitleLanguage')} options={langOptions(p.subtitleLanguage)} onSelect={(k) => set({ subtitleLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'subLang2'} title={tr('settings.secondSubtitleLanguage')} options={langOptions(p.secondarySubtitleLanguage ?? null)} onSelect={(k) => set({ secondarySubtitleLanguage: k === '__none' ? null : k })} onClose={() => setSheet(null)} />
     </Screen>
   );
 }

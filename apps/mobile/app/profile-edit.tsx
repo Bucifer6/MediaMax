@@ -18,6 +18,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
+import { t as tr } from '@/i18n';
 
 export default function ProfileEditScreen() {
   const t = useTheme();
@@ -64,7 +65,7 @@ export default function ProfileEditScreen() {
 
   const save = async (pinValue?: string) => {
     const displayName = name.trim();
-    if (!displayName) return setError('Give the profile a name');
+    if (!displayName) return setError(tr('web.profileEditor.giveTheProfileA'));
     setBusy(true);
     setError(null);
     try {
@@ -84,10 +85,10 @@ export default function ProfileEditScreen() {
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(`Delete ${existing.displayName}?`, 'Its watch history, My List and settings are deleted too.', [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('admin.users.deleteDisplayname', { displayName: existing.displayName }), tr('app.profileEdit.deletedToo'), [
+      { text: tr('player.cancel'), style: 'cancel' },
       {
-        text: 'Delete',
+        text: tr('item.delete'),
         style: 'destructive',
         onPress: () => {
           void api.deleteProfile(existing.id).then(() => router.back()).catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -102,7 +103,7 @@ export default function ProfileEditScreen() {
   if (pinMode === 'set') {
     return (
       <Screen>
-        <ScreenHeader title="Choose a PIN" subtitle="4 digits, asked when someone opens this profile" />
+        <ScreenHeader title={tr('app.profileedit.chooseAPin')} subtitle={tr('app.profileedit.4DigitsAskedWhen')} />
         <View style={{ alignItems: 'center', gap: t.space.lg, marginTop: t.space.lg }}>
           <PinPad value={pin} onChange={setPin} length={4} onComplete={(v) => void save(v)} error={!!error} />
           {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
@@ -114,19 +115,19 @@ export default function ProfileEditScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={existing ? `Edit ${existing.displayName}` : 'Add profile'} />
+      <ScreenHeader title={existing ? tr('web.profileEditor.edit', { displayName: existing.displayName }) : tr('settings.profiles.addProfile')} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, gap: t.space.lg, maxWidth: t.isTV ? t.s(1100) : undefined }}>
-        <Input label="Name" value={name} onChangeText={setName} placeholder="Who's this for?" autoFocus={!existing && !t.isTV} maxLength={40} returnKeyType="done" />
+        <Input label={tr('settings.profiles.name')} value={name} onChangeText={setName} placeholder={tr('app.profileedit.whosThisFor')} autoFocus={!existing && !t.isTV} maxLength={40} returnKeyType="done" />
         {avatars.length ? (
           <View style={{ gap: t.space.sm }}>
-            <T variant="small" tone="muted" weight="700">Avatar</T>
+            <T variant="small" tone="muted" weight="700">{tr('web.profileEditor.avatar')}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
               {avatars.map((a) => (
                 <Focusable
                   key={a.id}
                   onPress={() => setAvatarId(a.id)}
                   ringRadius={tile * 0.3}
-                  accessibilityLabel={`Avatar ${a.name}${avatarId === a.id ? ', selected' : ''}`}
+                  accessibilityLabel={`${tr('web.profileEditor.avatar')} ${a.name}${avatarId === a.id ? tr('app.profileedit.selected') : ''}`}
                   style={{ width: tile, height: tile, borderRadius: tile * 0.26, overflow: 'hidden', backgroundColor: a.color, borderWidth: 3, borderColor: avatarId === a.id ? t.colors.primary : 'transparent' }}
                 >
                   <Img path={a.url} width={tile * 2} style={{ width: '100%', height: '100%' }} />
@@ -136,20 +137,20 @@ export default function ProfileEditScreen() {
           </View>
         ) : null}
         <View>
-          <SettingRow icon="happy-outline" label="Kids profile" value="Family-friendly titles only, no Live TV unless the server allows it" toggle={kids} onToggle={setKids} />
+          <SettingRow icon="happy-outline" label={tr('admin.users.kidsProfile')} value={tr('app.profileedit.familyFriendlyTitlesOnly')} toggle={kids} onToggle={setKids} />
           {existing?.hasPin && pinMode !== 'remove' ? (
             <>
-              <SettingRow icon="keypad-outline" label="Change PIN" onPress={() => setPinMode('set')} />
-              <SettingRow icon="lock-open-outline" label="Remove PIN" onPress={() => setPinMode('remove')} />
+              <SettingRow icon="keypad-outline" label={tr('app.profileedit.changePin')} onPress={() => setPinMode('set')} />
+              <SettingRow icon="lock-open-outline" label={tr('settings.removePin')} onPress={() => setPinMode('remove')} />
             </>
           ) : (
-            <SettingRow icon="lock-closed-outline" label={pinMode === 'remove' ? 'PIN will be removed: add one again' : 'Add a PIN'} onPress={() => setPinMode('set')} />
+            <SettingRow icon="lock-closed-outline" label={pinMode === 'remove' ? tr('app.profileedit.pinWillBeRemoved') : tr('app.profileedit.addAPin')} onPress={() => setPinMode('set')} />
           )}
         </View>
         {error ? <T tone="danger">{error}</T> : null}
         <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
-          <Button label={busy ? 'Saving…' : existing ? 'Save' : 'Add profile'} icon="checkmark" onPress={() => void save()} disabled={busy} />
-          {existing ? <Button label="Delete profile" icon="trash-outline" variant="ghost" onPress={remove} /> : null}
+          <Button label={busy ? tr('admin.guideAdmin.saving') : existing ? tr('settings.audio.save') : tr('settings.profiles.addProfile')} icon="checkmark" onPress={() => void save()} disabled={busy} />
+          {existing ? <Button label={tr('web.profileEditor.deleteProfile')} icon="trash-outline" variant="ghost" onPress={remove} /> : null}
         </View>
       </ScrollView>
     </Screen>
