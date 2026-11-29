@@ -92,3 +92,15 @@ export function useBackHandler(handler: () => boolean, enabled = true) {
     };
   }, [enabled]);
 }
+
+/**
+ * A row (chips, seasons) that focus can always enter from above or below. Android's focus search goes straight up or
+ * down, so from a button on the right (a channel's favourite star) it skipped a row of chips on the left and landed
+ * on the header. On TV a full-width TVFocusGuideView catches focus entering its area and hands it to the row (the
+ * last focused item, else the first); elsewhere it is a plain View.
+ */
+export function FocusGuide({ children, style }: { children: React.ReactNode; style?: ViewProps['style'] }) {
+  const Guide = isTV ? tv.TVFocusGuideView : undefined;
+  if (Guide) return <Guide autoFocus style={style}>{children}</Guide>;
+  return <RN.View style={style}>{children}</RN.View>;
+}

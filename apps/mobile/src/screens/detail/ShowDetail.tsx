@@ -4,6 +4,7 @@ import { FlatList, ScrollView, View } from 'react-native';
 import type { Item, UserItemData } from '@/api/types';
 import { invalidate, useQuery } from '@/api/useQuery';
 import { Chip } from '@/components/Chip';
+import { FocusGuide } from '@/tv';
 import { Focusable } from '@/components/Focusable';
 import { Img } from '@/components/Img';
 import { MediaCard } from '@/components/MediaCard';
@@ -90,11 +91,13 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const play = next ? () => playItem(next.id, { startMs: nextP > 0.01 && nextP < 0.95 ? next.userData.positionMs : 0 }) : undefined;
 
   const seasonChips = seasonList.length > 1 ? (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
-      {seasonList.map((s) => (
-        <Chip key={s.id} label={s.title || tr('web.itemDetail.season', { index: s.index })} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
-      ))}
-    </ScrollView>
+    <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+        {seasonList.map((s) => (
+          <Chip key={s.id} label={s.title || tr('web.itemDetail.season', { index: s.index })} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
+        ))}
+      </ScrollView>
+    </FocusGuide>
   ) : null;
 
   const actions = (

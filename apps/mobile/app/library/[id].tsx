@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, ScrollView } from 'react-native';
 import type { Item, ItemQuery, ItemSort } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Chip } from '@/components/Chip';
+import { FocusGuide } from '@/tv';
 import { MediaCard, cardVariantFor } from '@/components/MediaCard';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
@@ -119,6 +120,7 @@ export default function LibraryScreen() {
   return (
     <Screen>
       <ScreenHeader title={lib.name} subtitle={total ? `${total.toLocaleString()} ${tabs[tab]?.label.toLowerCase() ?? tr('app.libraryItem.items')}` : undefined} />
+      <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }} style={{ flexGrow: 0, flexShrink: 0 }}>
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
@@ -142,6 +144,7 @@ export default function LibraryScreen() {
         ) : null}
         {lib.type === 'music' && advancedDj ? <Chip label="DJ" icon="disc-outline" onPress={() => openDj()} /> : null}
       </ScrollView>
+      </FocusGuide>
 
       {loading && !items.length ? (
         <Loading />
