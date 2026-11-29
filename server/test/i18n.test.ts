@@ -58,9 +58,10 @@ test('resolveLocale: choice, then device languages, then server default, then En
 });
 
 test('keys built at run time exist: Home row titles, skip buttons, picture modes, playback methods, moods', () => {
+  // Built-in row titles map to keys in the shared core; items.ts also names one directly (per-library rows).
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../src/services/items.ts'), 'utf8');
-  const rowKeys = [...src.matchAll(/'(home\.row\.[\w]+)'/g)].map((m) => m[1]!);
-  assert.ok(rowKeys.length >= 15, 'found the Home row keys in items.ts');
+  const rowKeys = [...Object.values(core.BUILTIN_ROW_TITLE_KEYS), ...[...src.matchAll(/'(home\.row\.[\w]+)'/g)].map((m) => m[1]!)];
+  assert.ok(rowKeys.length >= 15, 'found the Home row keys');
   const families = [
     ...rowKeys,
     ...['intro', 'recap', 'preview', 'commercial', 'credits'].map((k) => `player.skip.${k}`),

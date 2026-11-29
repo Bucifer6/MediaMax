@@ -46,7 +46,14 @@ const fill = (text: string, vars: Vars | undefined, locale: string) =>
   }) : text;
 
 const pluralRules = new Map<string, Intl.PluralRules>();
+/** Where Intl.PluralRules is missing (some Hermes builds on phones and TVs): the rules of the languages we ship. */
+function basicPlural(locale: string, n: number): Intl.LDMLPluralRule {
+  if (n === 1) return 'one';
+  if (locale.startsWith('ro') && (n === 0 || (n % 100 >= 1 && n % 100 <= 19))) return 'few';
+  return 'other';
+}
 function pluralForm(locale: string, n: number): Intl.LDMLPluralRule {
+  if (typeof Intl === 'undefined' || typeof Intl.PluralRules !== 'function') return basicPlural(locale, n);
   let r = pluralRules.get(locale);
   if (!r) pluralRules.set(locale, (r = new Intl.PluralRules(locale)));
   return r.select(n);
@@ -73,3 +80,16 @@ export function placeholders(msg: Message): string[] {
   const texts = typeof msg === 'string' ? [msg] : Object.values(msg);
   return [...new Set(texts.flatMap((t) => [...(t ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]!)))].sort();
 }
+
+/**
+ * Built-in Home row titles (server defaults and branding presets) → their translation key, so every app shows them in
+ * the viewer's language. A title an admin typed in has no key and is shown as typed.
+ */
+export const BUILTIN_ROW_TITLE_KEYS: Readonly<Record<string, string>> = {
+  Featured: 'home.row.hero', 'Continue Watching': 'home.row.continue', 'Next Up': 'home.row.nextup', 'Recently Added': 'home.row.recent',
+  Favourites: 'home.row.favorites', 'Your Favourites': 'home.row.yourFavourites', 'On Now': 'home.row.liveNow',
+  'Favourite Channels': 'home.row.favoriteChannels', Recordings: 'home.row.recordings', 'Recent Recordings': 'home.row.recentRecordings',
+  'Recommended for you': 'home.row.recommended', 'Because you watched {title}': 'home.row.because', 'Top 10 on {server} this week': 'home.row.top10',
+  'Popular right now': 'home.row.trending', 'My List': 'home.row.watchlist', 'Coming soon': 'home.row.upcoming', Spotlight: 'home.row.spotlight',
+  'From MDBList': 'home.row.mdblist',
+};

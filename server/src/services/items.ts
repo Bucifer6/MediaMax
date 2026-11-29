@@ -11,6 +11,7 @@ import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
 import { mdblistRowIds } from './mdblist.js';
+import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
 /* ----------------------------- access ------------------------------ */
 
@@ -793,20 +794,9 @@ const DEFAULT_TITLES: Record<string, string> = {
   watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
 };
 
-/**
- * Built-in row titles (the defaults above and the ones in branding.ts DEFAULT_HOME_ROWS) → their interface-translation
- * key, so apps can show them in the viewer's language. A title the admin typed in has no key and is shown as typed.
- */
-const TITLE_KEYS: Record<string, string> = {
-  Featured: 'home.row.hero', 'Continue Watching': 'home.row.continue', 'Next Up': 'home.row.nextup', 'Recently Added': 'home.row.recent',
-  Favourites: 'home.row.favorites', 'Your Favourites': 'home.row.yourFavourites', 'On Now': 'home.row.liveNow',
-  'Favourite Channels': 'home.row.favoriteChannels', Recordings: 'home.row.recordings', 'Recent Recordings': 'home.row.recentRecordings',
-  'Recommended for you': 'home.row.recommended', 'Because you watched {title}': 'home.row.because', 'Top 10 on {server} this week': 'home.row.top10',
-  'Popular right now': 'home.row.trending', 'My List': 'home.row.watchlist', 'Coming soon': 'home.row.upcoming', Spotlight: 'home.row.spotlight',
-  'From MDBList': 'home.row.mdblist',
-};
+/** A built-in row title (the defaults above or branding.ts DEFAULT_HOME_ROWS) → its interface-translation key. */
 const builtInTitleKey = (cfg: HomeRowConfig): string | undefined =>
-  TITLE_KEYS[cfg.title || DEFAULT_TITLES[cfg.type] || (cfg.type === 'mdblist' ? 'From MDBList' : '')];
+  BUILTIN_ROW_TITLE_KEYS[cfg.title || DEFAULT_TITLES[cfg.type] || (cfg.type === 'mdblist' ? 'From MDBList' : '')];
 
 /** 32-bit FNV-1a, for seeding the daily spotlight shuffle. */
 function hash32(s: string): number {
