@@ -71,6 +71,9 @@ jobs:
           fi
       - run: npm ci
       - run: npx tsc --noEmit
+      # Unit tests under plain Node (tests/ts-resolve.mjs resolves imports the way Metro does). The job keeps its
+      # name: "Mobile/TV app typecheck" is a required check on main.
+      - run: npm test
 
   docker:
     name: Docker image build
