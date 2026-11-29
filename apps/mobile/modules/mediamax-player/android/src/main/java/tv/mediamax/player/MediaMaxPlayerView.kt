@@ -58,6 +58,24 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     val live: MutableSet<MediaMaxPlayerView> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
   }
 
+  /**
+   * React Native lays out its own views only, so a player view added after the first layout (a new engine for a
+   * subtitle change or an mpv switch) stayed 0×0: sound, black picture. Measure and lay out the children here.
+   */
+  private var layoutPending = false
+
+  override fun requestLayout() {
+    super.requestLayout()
+    // One pass per frame at most (player views ask for layout often, e.g. on every subtitle cue).
+    if (layoutPending) return
+    layoutPending = true
+    post {
+      layoutPending = false
+      measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+      layout(left, top, right, bottom)
+    }
+  }
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     main.removeCallbacks(ticker)
@@ -85,7 +103,8 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
     if (next == prev) return
     source = next
     val running = engine
-    if (prev != null && running != null && next.copy(subtitles = prev.subtitles) == prev) {
+    // The start position may differ too: the app sends where it is now, so a full reload also lands there.
+    if (prev != null && running != null && next.copy(subtitles = prev.subtitles, startMs = prev.startMs) == prev) {
       // Only the subtitle files changed: reload them on the engine that's playing (keeping an mpv switch), from here.
       start(running.name, next.copy(startMs = running.positionMs().takeIf { it > 0 } ?: next.startMs))
       return
