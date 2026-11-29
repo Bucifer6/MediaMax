@@ -284,6 +284,10 @@ test('normalisation strips prefixes, quality tags, +1 and punctuation', () => {
   // "Prima TV HD" and "Prima 4K" both normalise to "prima": the 4K feed must not win.
   const prima = new GuideIndex([{ id: 'Prima.4K.ro', names: ['Prima.4K.ro'] }, { id: 'Prima.TV.HD.ro', names: ['Prima.TV.HD.ro'] }]);
   assert.equal(prima.best({ id: 'p', name: 'Prima TV HD' })?.guideId, 'Prima.TV.HD.ro');
+  // A multi-country list says which country a channel is: the other country's channel is only a suggestion.
+  const cz = new GuideIndex([{ id: 'Prima.cz', names: ['Prima'] }]);
+  assert.ok((cz.best({ id: 'r', name: 'RO: Prima' })?.confidence ?? 0) < AUTO_THRESHOLD);
+  assert.ok((cz.best({ id: 'c', name: 'CZ: Prima' })?.confidence ?? 0) >= AUTO_THRESHOLD);
 });
 
 test('fuzzy matcher accuracy on realistic IPTV names', () => {

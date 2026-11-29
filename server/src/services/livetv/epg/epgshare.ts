@@ -53,29 +53,68 @@ const keysOf = (s: string) => {
   return bare && bare !== k ? [k, bare] : [k];
 };
 
-/** Channel names as IPTV lists write them: "RO: PRO TV HD", "RO | Antena 1" → without the country prefix. */
-const stripPrefix = (s: string) => s.replace(/^\s*[A-Z]{2,3}\s*[:|\-]\s*/, '');
+/** Channel names as IPTV lists write them: "RO: PRO TV HD", "RO | Antena 1", "[CZ] Prima" → without the country prefix. */
+const PREFIX = /^\s*[[(|]?\s*([A-Za-z]{2,3})\s*[\])|:\-]\s*/;
+const stripPrefix = (s: string) => s.replace(PREFIX, '');
+const PREFIX_ALIASES: Record<string, string> = { UK: 'GB', EN: 'GB', USA: 'US' };
+const COUNTRIES = new Set<string>(FILES.map((f) => f[1]));
+/** The country a multi-country provider put in front of the name ("RO: PRO TV" → RO), when it is one epgshare01 has. */
+export function prefixCountry(s: string): string | null {
+  const m = s.match(PREFIX);
+  if (!m) return null;
+  const c = PREFIX_ALIASES[m[1].toUpperCase()] ?? m[1].toUpperCase();
+  return COUNTRIES.has(c) ? c : null;
+}
+const countryOf = (file: string) => FILES.find((f) => f[0] === file)?.[1] ?? file;
 
-/** How many of `channelNames` a guide's channel list (the .txt) carries. */
-export function scoreList(channelNames: string[], listText: string): number {
+/**
+ * Which of `channelNames` a guide's channel list (the .txt) carries. With `country` (the file's), a channel whose
+ * name says it belongs to another country ("CZ: Prima" against the Romanian list) is not counted.
+ */
+export function matchList(channelNames: string[], listText: string, country?: string): string[] {
   const ids = new Set<string>();
   for (const line of listText.split(/\r?\n/)) {
     const l = line.trim();
     if (!l || l.startsWith('--') || /^\d+$/.test(l)) continue;
     for (const k of keysOf(l)) ids.add(k);
   }
-  let n = 0;
-  for (const name of new Set(channelNames)) if ([...keysOf(name), ...keysOf(stripPrefix(name))].some((k) => ids.has(k))) n++;
-  return n;
+  return [...new Set(channelNames)].filter((name) => {
+    const own = country ? prefixCountry(name) : null;
+    if (own && own !== country) return false;
+    return [...keysOf(name), ...keysOf(stripPrefix(name))].some((k) => ids.has(k));
+  });
 }
+/** How many of `channelNames` a guide's channel list carries. */
+export const scoreList = (channelNames: string[], listText: string, country?: string) => matchList(channelNames, listText, country).length;
 
-/** The files worth adding: enough matches, and close to the best one (a country often has two files). */
-export function pickFiles(scores: { file: string; score: number }[], channelCount: number): string[] {
+/**
+ * The files worth adding: enough matches and close to the best one (a country often has two files). Another
+ * country's file must also bring enough channels the files already picked don't carry: Romanian "Prima TV" and
+ * "Kanal D" share names with Czech Prima and Turkish Kanal D, and those overlaps alone must not pull in the
+ * Czech or Turkish guide (it then competes for the same channels with the wrong programmes). A multi-country
+ * list ("RO: …", "CZ: …") still gets each country's files: their channels don't overlap.
+ */
+export function pickFiles(scores: { file: string; score: number; matched?: string[] }[], channelCount: number): string[] {
   const best = Math.max(0, ...scores.map((s) => s.score));
   // 5% of the channels, but at most 15: a big IPTV list (thousands of channels) never reaches 5% in one country file.
   const min = Math.max(3, Math.min(15, Math.ceil(channelCount * 0.05)));
   if (best < min) return [];
-  return scores.filter((s) => s.score >= min && s.score >= best * 0.25).sort((a, b) => b.score - a.score).slice(0, 4).map((s) => s.file);
+  const picked: string[] = [];
+  const countries = new Set<string>();
+  const covered = new Set<string>();
+  for (const s of scores.filter((x) => x.score >= min).sort((a, b) => b.score - a.score)) {
+    if (picked.length >= 4) break;
+    const country = countryOf(s.file);
+    const fresh = s.matched ? s.matched.filter((n) => !covered.has(n)).length : s.score;
+    if (picked.length && countries.has(country)) {
+      // The same country's second file: kept when it is close to the best one.
+      if (s.score < best * 0.25) continue;
+    } else if (picked.length && (fresh < min || (!s.matched && s.score < best * 0.25))) continue;
+    picked.push(s.file);
+    countries.add(country);
+    for (const n of s.matched ?? []) covered.add(n);
+  }
+  return picked;
 }
 
 type Fetcher = (url: string) => Promise<string>;
@@ -96,13 +135,14 @@ async function detect(fetcher: Fetcher = defaultFetch): Promise<{ scores: { file
     `SELECT COALESCE(json_extract(c.custom, '$.name'), c.name) name FROM channels c JOIN live_sources s ON s.id = c.source_id
      WHERE s.enabled = 1 AND c.hidden = 0 AND COALESCE(json_extract(c.custom, '$.radio'), c.radio, 0) = 0`).map((r) => r.name);
   if (!names.length) return { scores: [], channels: 0, failed: 0 };
-  const scores: { file: string; score: number }[] = [];
+  const scores: { file: string; score: number; matched: string[] }[] = [];
   let failed = 0;
   const queue = [...FILES];
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let f = queue.shift(); f; f = queue.shift()) {
       try {
-        scores.push({ file: f[0], score: scoreList(names, await fetcher(`${EPGSHARE_BASE}epg_ripper_${f[0]}.txt`)) });
+        const matched = matchList(names, await fetcher(`${EPGSHARE_BASE}epg_ripper_${f[0]}.txt`), f[1]);
+        scores.push({ file: f[0], score: matched.length, matched });
       } catch (e) {
         failed++;
         log.debug?.(`epgshare01 ${f[0]}: ${(e as Error).message}`);
@@ -110,7 +150,7 @@ async function detect(fetcher: Fetcher = defaultFetch): Promise<{ scores: { file
     }
   }));
   const picked = new Set(pickFiles(scores, new Set(names).size));
-  return { scores: scores.filter((s) => picked.has(s.file)).sort((a, b) => b.score - a.score), channels: names.length, failed };
+  return { scores: scores.filter((s) => picked.has(s.file)).sort((a, b) => b.score - a.score).map(({ file, score }) => ({ file, score })), channels: names.length, failed };
 }
 
 const KV = 'epgshare01.auto';

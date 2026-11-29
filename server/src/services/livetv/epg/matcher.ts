@@ -252,8 +252,11 @@ export class GuideIndex {
       const names = [...new Set([...c.names, ...(c.callsign ? [c.callsign] : []), c.id])].filter(Boolean);
       const vs: Variant[] = [];
       const seen = new Set<string>();
-      for (const name of names) {
-        const n = normalizeName(name);
+      // The country usually shows only in the id ("Prima.cz" next to the display name "Prima"): it belongs to every name.
+      const normalized = names.map(normalizeName);
+      const country = normalized.find((n) => n.country)?.country ?? null;
+      for (const n of normalized) {
+        n.country ??= country;
         if (!n.compact || seen.has(n.compact + '|' + n.plus)) continue;
         seen.add(n.compact + '|' + n.plus);
         vs.push({ idx: i, n });
@@ -312,7 +315,9 @@ export class GuideIndex {
               offset = lv.plus * 60;
             } else conf *= 0.5;
           }
-          if (lv.country && gv.n.country && lv.country !== gv.n.country) conf *= 0.85;
+          // Both say which country they are ("RO: Prima TV" vs "Prima.cz"): a different country is a different channel
+          // more often than not, so it stays a suggestion (below the automatic threshold) instead of being applied.
+          if (lv.country && gv.n.country && lv.country !== gv.n.country) conf *= 0.75;
           // A 4K feed and a regular one share a name once "4K" is dropped, but are different channels.
           if (lv.uhd !== gv.n.uhd) conf *= 0.9;
           if (lv.quality === gv.n.quality) conf += 0.001; // tie-break HD ↔ HD feeds

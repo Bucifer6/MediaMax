@@ -969,6 +969,24 @@ export function resolveMatches(channelIds?: string[]) {
   const cands = new Map<string, Row[]>();
   for (const c of candRows) (cands.get(c.channel_id) ?? cands.set(c.channel_id, []).get(c.channel_id)!).push(c);
   const byPriority = [...guides.values()].sort((a, b) => b.priority - a.priority);
+  // The country most of a live source's channels match (from guide ids such as "Antena.1.HD.ro"). Tuner names carry
+  // no country, so a Romanian "Prima TV HD" can tie with Czech "Prima": the source's own country breaks the tie.
+  const countryOfGuideId = (id: string) => id.match(/\.([a-z]{2})$/i)?.[1].toLowerCase() ?? null;
+  const sourceCountry = new Map<string, string | null>();
+  const countryOfSource = (sourceId: string) => {
+    if (sourceCountry.has(sourceId)) return sourceCountry.get(sourceId)!;
+    const counts = new Map<string, number>();
+    for (const c of db.all<{ g: string }>('SELECT m.guide_channel_id g FROM epg_match_candidates m JOIN channels c ON c.id = m.channel_id WHERE c.source_id = ? AND m.confidence >= ?', sourceId, AUTO_THRESHOLD)) {
+      const k = countryOfGuideId(c.g);
+      if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+    // Only a clear majority: a multi-country list has no single country (its names carry prefixes instead).
+    const country = top && n >= total * 0.6 ? top : null;
+    sourceCountry.set(sourceId, country);
+    return country;
+  };
 
   db.tx(() => {
     for (const r of rows) {
@@ -987,7 +1005,14 @@ export function resolveMatches(channelIds?: string[]) {
       } else {
         const list = (cands.get(r.id) ?? []).filter((c) => applies(c.epg_source_id, r.source_id));
         const prio = (c: Row) => guides.get(c.epg_source_id)!.priority;
-        const autos = list.filter((c) => c.confidence >= AUTO_THRESHOLD).sort((a, b) => prio(b) - prio(a) || b.confidence - a.confidence);
+        const home = countryOfSource(r.source_id);
+        // Within a priority, a guide channel from another country than the source's counts as slightly less
+        // confident (ids without a country, such as a tuner's own guide, are not marked down).
+        const score = (c: Row) => {
+          const k = countryOfGuideId(c.guide_channel_id);
+          return c.confidence - (home && k && k !== home ? 0.06 : 0);
+        };
+        const autos = list.filter((c) => c.confidence >= AUTO_THRESHOLD).sort((a, b) => prio(b) - prio(a) || score(b) - score(a));
         const pick =
           autos.find((c) => hasUpcoming(c.epg_source_id, c.guide_channel_id)) ??
           autos.find((c) => (progCount(c.epg_source_id, c.guide_channel_id) ?? 0) > 0) ??

@@ -35,6 +35,20 @@ test('no live channels yet: nothing to look for, and the automatic setup is not 
   assert.deepEqual(getKv('epgshare01.auto', {}), {}, 'no state saved');
 });
 
+test('another country is only added for channels the picked files do not carry; prefixes keep countries apart', () => {
+  const ro = Array.from({ length: 40 }, (_, i) => `ro${i}`);
+  // A Romanian tuner: the Czech list shares a few names ("Prima", "Nova") the Romanian files already carry.
+  assert.deepEqual(es.pickFiles([{ file: 'RO1', score: 40, matched: ro }, { file: 'CZ1', score: 12, matched: ro.slice(0, 12) }], 60), ['RO1']);
+  // A multi-country IPTV list: the Czech channels are new, so the Czech guide is added too.
+  const cz = Array.from({ length: 12 }, (_, i) => `cz${i}`);
+  assert.deepEqual(es.pickFiles([{ file: 'RO1', score: 40, matched: ro }, { file: 'CZ1', score: 12, matched: cz }], 60), ['RO1', 'CZ1']);
+  // "CZ: Prima" is not counted for the Romanian list; "RO: Prima TV" and an unprefixed name are.
+  const list = ['Prima.TV.HD.ro', 'Prima.ro'].join('\n');
+  assert.deepEqual(es.matchList(['CZ: Prima', 'RO: Prima TV HD', 'Prima'], list, 'RO'), ['RO: Prima TV HD', 'Prima']);
+  assert.equal(es.prefixCountry('UK: BBC One'), 'GB');
+  assert.equal(es.prefixCountry('Prima TV'), null);
+});
+
 test('setup adds the matching files once, then leaves the admin in charge', async () => {
   db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('es-src', 'HDHR', 'hdhomerun', 'http://127.0.0.1:9', 1, 1, ?)", new Date().toISOString());
   const names = ['PRO TV HD', 'Antena 1 HD', 'Antena Stars HD', 'Kanal D', 'Prima TV', 'TVR 1 HD', 'National TV', 'Digi 24', 'Realitatea Plus', 'B1 TV'];
