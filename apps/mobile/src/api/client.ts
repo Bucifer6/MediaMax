@@ -198,7 +198,8 @@ export interface ClientOptions {
   baseUrl: string;
   token: string | null;
   device: DeviceInfo;
-  onUnauthorized?: () => void;
+  /** A request was refused as not signed in; `token` is the token that request used. */
+  onUnauthorized?: (token: string | null) => void;
 }
 
 export interface RequestOptions {
@@ -214,7 +215,7 @@ export class MediaMaxClient {
   readonly baseUrl: string;
   readonly token: string | null;
   readonly device: DeviceInfo;
-  private onUnauthorized?: () => void;
+  private onUnauthorized?: (token: string | null) => void;
 
   constructor(opts: ClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
@@ -302,7 +303,7 @@ export class MediaMaxClient {
     }
     if (!res.ok) {
       const body = (data && typeof data === 'object' ? data : {}) as Partial<ApiErrorBody>;
-      if (res.status === 401 && !opts.allow401) this.onUnauthorized?.();
+      if (res.status === 401 && !opts.allow401) this.onUnauthorized?.(this.token);
       throw new ApiError(res.status, body.error ?? 'http', body.message ?? `Request failed (${res.status})`);
     }
     return data as T;
@@ -404,7 +405,7 @@ export class MediaMaxClient {
     }
     const data = (await res.json().catch(() => null)) as (User & Partial<ApiErrorBody>) | null;
     if (!res.ok) {
-      if (res.status === 401) this.onUnauthorized?.();
+      if (res.status === 401) this.onUnauthorized?.(this.token);
       throw new ApiError(res.status, data?.error ?? 'http', data?.message ?? `Upload failed (${res.status})`);
     }
     return data as User;

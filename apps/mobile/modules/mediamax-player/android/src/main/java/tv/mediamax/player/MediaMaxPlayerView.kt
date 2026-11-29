@@ -41,6 +41,21 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
 
   init {
     addView(host, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    live.add(this)
+  }
+
+  /**
+   * The app went to the background (Home on a TV remote): pause now. The JS side sets `paused` too, but with the
+   * window hidden that prop change may only reach the view on return, and playback went on behind the home screen.
+   */
+  fun pauseForBackground() {
+    paused = true
+    engine?.setPaused(true)
+  }
+
+  companion object {
+    /** Views currently on screen, so the module can pause them all when the app goes to the background. */
+    val live: MutableSet<MediaMaxPlayerView> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
   }
 
   override fun onAttachedToWindow() {
@@ -121,6 +136,7 @@ class MediaMaxPlayerView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   fun release() {
+    live.remove(this)
     main.removeCallbacks(ticker)
     keepScreenOn = false
     engine?.release()

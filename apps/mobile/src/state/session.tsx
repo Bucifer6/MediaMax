@@ -87,11 +87,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [needsProfilePick, setNeedsProfilePick] = useState(false);
   const serversRef = useRef<SavedServer[]>([]);
   serversRef.current = servers;
-  const handleUnauthorizedRef = useRef<() => void>(() => undefined);
+  const handleUnauthorizedRef = useRef<(token: string | null) => void>(() => undefined);
+  const tokenRef = useRef<string | null>(null);
 
   const api = useMemo(() => {
     if (!server || !device) return null;
-    return new MediaMaxClient({ baseUrl: server.url, token, device, onUnauthorized: () => handleUnauthorizedRef.current() });
+    return new MediaMaxClient({ baseUrl: server.url, token, device, onUnauthorized: (tok) => handleUnauthorizedRef.current(tok) });
   }, [server, device, token]);
 
   const persistServers = useCallback(async (list: SavedServer[]) => {
@@ -215,8 +216,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStatus((s) => (s === 'no-server' ? s : 'signed-out'));
   }, [server]);
 
-  handleUnauthorizedRef.current = () => {
-    if (status === 'signed-in') void clearToken();
+  tokenRef.current = token;
+  // Only a 401 for the token in use signs out. Switching profile ends the previous session on the server, and a
+  // request still in flight with the old token (a background refresh, the realtime socket) came back 401 and signed
+  // the new profile out too (seen on a Fire TV after entering a Kids profile's PIN).
+  handleUnauthorizedRef.current = (tok) => {
+    if (status === 'signed-in' && tok === tokenRef.current) void clearToken();
   };
 
   // Realtime socket while signed in.
