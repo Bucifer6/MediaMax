@@ -10,6 +10,13 @@ class MediaMaxPlayerModule : Module() {
 
     Function("mpvAvailable") { MpvSupport.available }
 
+    // Home / another app in front: stop playback straight away (see MediaMaxPlayerView.pauseForBackground).
+    OnActivityEntersBackground {
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        MediaMaxPlayerView.live.toList().forEach { it.pauseForBackground() }
+      }
+    }
+
     View(MediaMaxPlayerView::class) {
       Events("onStatus", "onError", "onEngine", "onEnd")
 

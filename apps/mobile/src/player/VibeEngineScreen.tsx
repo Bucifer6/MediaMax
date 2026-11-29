@@ -20,7 +20,7 @@ import { useBackHandler, useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
-import { pickSubtitle } from './playerPrefs';
+import { pickAudio, pickSubtitle } from './playerPrefs';
 import { matchDisplayFor } from './remoteKeys';
 import { t as tr } from '@/i18n';
 
@@ -168,7 +168,10 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
 
   // The viewer's subtitle choice. ExoPlayer gets the server's WebVTT (`url`), mpv the original format (`rawUrl`).
   // Stable per session: the on / off button only flips `subtitlesVisible`, so it never reloads the stream.
-  const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}) : null;
+  // With the audio's language, like the standard player: a file's forced track for another dub (Spanish forced on an
+  // English soundtrack) is not switched on.
+  const audioLang = info ? (pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
+  const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}, audioLang) : null;
   const source = useMemo(() => {
     if (!info) return null;
     const subs = pick
