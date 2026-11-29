@@ -169,7 +169,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: androidPackage,
-      versionCode: versionCodeOf(releaseVersion),
+      // CI test builds (no release version) count up with the workflow run, so each one installs as a newer version:
+      // the Fire TV launcher only redraws a sideloaded app's tile when the version changes. Release codes start at 80099.
+      versionCode: versionCodeOf(releaseVersion) ?? (Number(process.env.VIBE_BUILD_NUMBER) || undefined),
       adaptiveIcon: {
         backgroundColor: splashBg,
         foregroundImage: asset('android-icon-foreground.png', './assets/android-icon-foreground.png'),
