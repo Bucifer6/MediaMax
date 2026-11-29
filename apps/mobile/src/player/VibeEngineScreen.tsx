@@ -12,12 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
 import type { DeviceProfile, PlaybackInfo } from '@/api/types';
 import { Button } from '@/components/Button';
+import { Focusable } from '@/components/Focusable';
+import { OptionSheet, type SheetOption } from '@/components/OptionSheet';
 import { Icon } from '@/components/Icon';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useBackHandler, useTVRemote } from '@/tv';
-import { formatClock } from '@/utils/format';
+import { formatClock, languageName } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
 import { pickAudio, pickSubtitle } from './playerPrefs';
@@ -52,7 +54,9 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
   const [engine, setEngine] = useState<string | null>(null);
-  const [subsOn, setSubsOn] = useState(true);
+  /** The viewer's subtitle: null = the default choice (preferences), 'off', or a track index. */
+  const [subChoice, setSubChoice] = useState<number | 'off' | null>(null);
+  const [subSheet, setSubSheet] = useState(false);
   const [controls, setControls] = useState(true);
   const [active, setActive] = useState(AppState.currentState !== 'background');
   /** Bumped by remote keys so the controls stay up while you use them. */
@@ -121,10 +125,10 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
 
   // Controls fade after a few seconds.
   useEffect(() => {
-    if (!controls || paused) return;
+    if (!controls || paused || subSheet) return;
     const t = setTimeout(() => setControls(false), 4000);
     return () => clearTimeout(t);
-  }, [controls, paused, poked]);
+  }, [controls, paused, poked, subSheet]);
 
   const onEnd = useCallback(() => {
     // Only a stream that actually played can have ended (the standard player saw an empty player report "ended").
@@ -151,6 +155,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   };
   useTVRemote((evt) => {
     const type = evt.eventType;
+    if (subSheet) return; // the subtitle list has the keys
     if (type === 'playPause') {
       setPaused((p) => !p);
       return showControls();
@@ -172,14 +177,37 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   // English soundtrack) is not switched on.
   const audioLang = info ? (pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
   const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}, audioLang) : null;
+  // ExoPlayer only shows text subtitles; mpv also draws image ones (PGS, VobSub, DVB).
+  const onMpv = engine === 'mpv' || (engine == null && setting.engine === 'mpv' && mpv);
+  const choosable = (info?.subtitles ?? []).filter((s) => onMpv || !s.isImage);
+  const shown = subChoice === 'off' ? null : subChoice != null ? choosable.find((s) => s.index === subChoice) ?? null : pick;
+  // Turning subtitles off keeps the last track loaded and only hides it (no reload); picking another one reloads the
+  // subtitle on the engine that is playing, at the current position (MediaMaxPlayerView.setSource).
+  const loadedRef = useRef<typeof shown>(null);
+  if (shown) loadedRef.current = shown;
+  const track = shown ?? loadedRef.current;
+  // A new subtitle starts from where we are (the native view keeps the position too; this covers a full reload).
+  const startRef = useRef<number | null>(null);
   const source = useMemo(() => {
     if (!info) return null;
-    const subs = pick
-      ? [{ uri: api.withAuthQuery(pick.url), rawUri: pick.rawUrl ? api.withAuthQuery(pick.rawUrl) : null, image: !!pick.isImage, language: pick.language, title: pick.title }]
+    const offset = info.streamStartMs ?? 0;
+    const from = startRef.current == null ? Math.max(0, (info.startMs ?? 0) - offset) : Math.max(0, posRef.current - offset);
+    startRef.current = from;
+    const subs = track
+      ? [{ uri: api.withAuthQuery(track.url), rawUri: track.rawUrl ? api.withAuthQuery(track.rawUrl) : null, image: !!track.isImage, language: track.language, title: track.title }]
       : [];
-    return { uri: api.withAuthQuery(info.url), startMs: Math.max(0, (info.startMs ?? 0) - (info.streamStartMs ?? 0)), title: info.title, subtitles: subs };
+    return { uri: api.withAuthQuery(info.url), startMs: from, title: info.title, subtitles: subs };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, pick?.url, pick?.rawUrl, api]);
+  }, [info, track?.url, track?.rawUrl, api]);
+  const subOptions: SheetOption<string>[] = [
+    { key: 'off', label: tr('player.off'), selected: !shown, icon: 'close-circle-outline' },
+    ...choosable.map((s) => ({
+      key: String(s.index),
+      label: s.title ?? languageName(s.language),
+      description: [s.language ? languageName(s.language) : null, s.forced ? 'Forced' : null, s.isImage ? 'Image' : null].filter(Boolean).join(' · ') || undefined,
+      selected: shown?.index === s.index,
+    })),
+  ];
 
   if (error) {
     // Hand the same title to the standard player (server transcoding, full feature set) from where we were.
@@ -207,7 +235,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         ref={ref}
         style={StyleSheet.absoluteFill}
         source={source}
-        subtitlesVisible={subsOn}
+        subtitlesVisible={!!shown}
         engine={setting.engine}
         hwdec={setting.hwdec}
         autoSwitch
@@ -225,23 +253,44 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         onEnd={onEnd}
       />
       {/* On TV this layer only holds focus: OK is handled by the remote handler above (play / pause). */}
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} />
+      {/* TV: only while the controls are hidden, so it holds focus for the remote keys; once they show, focus goes to
+          Pause (it kept focus before, and the buttons could not be reached). Phones: tap to show / hide. */}
+      {!Platform.isTV || !controls ? (
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} {...(Platform.isTV ? { hasTVPreferredFocus: true } : null)} />
+      ) : null}
       {controls ? (
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 12, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' }}>
             <View style={{ width: `${dur ? Math.min(100, (pos / dur) * 100) : 0}%`, height: 4, borderRadius: 2, backgroundColor: '#fff' }} />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
-            <Pressable onPress={() => void ref.current?.seekTo(Math.max(0, pos - offset - 10000))} accessibilityLabel={tr('player.back10')}><Icon name="play-back" size={28} color="#fff" /></Pressable>
-            <Pressable onPress={() => setPaused((p) => !p)} accessibilityLabel={paused ? tr('common.play') : tr('player.pause')} hasTVPreferredFocus><Icon name={paused ? 'play' : 'pause'} size={34} color="#fff" /></Pressable>
-            <Pressable onPress={() => void ref.current?.seekTo(pos - offset + 10000)} accessibilityLabel={tr('player.forward10')}><Icon name="play-forward" size={28} color="#fff" /></Pressable>
+            {/* Focusable: the TV focus ring shows which control OK will press. */}
+            <Focusable onPress={() => void ref.current?.seekTo(Math.max(0, pos - offset - 10000))} accessibilityLabel={tr('player.back10')} ringRadius={999} style={{ padding: 6, borderRadius: 999 }}><Icon name="play-back" size={28} color="#fff" /></Focusable>
+            <Focusable onPress={() => setPaused((p) => !p)} accessibilityLabel={paused ? tr('common.play') : tr('player.pause')} hasTVPreferredFocus ringRadius={999} style={{ padding: 6, borderRadius: 999 }}><Icon name={paused ? 'play' : 'pause'} size={34} color="#fff" /></Focusable>
+            <Focusable onPress={() => void ref.current?.seekTo(pos - offset + 10000)} accessibilityLabel={tr('player.forward10')} ringRadius={999} style={{ padding: 6, borderRadius: 999 }}><Icon name="play-forward" size={28} color="#fff" /></Focusable>
             <T color="#fff" variant="small">{formatClock(pos)} / {formatClock(dur)}</T>
             <View style={{ flex: 1 }} />
-            {pick ? <Pressable onPress={() => setSubsOn((s) => !s)} accessibilityLabel={subsOn ? tr('web.videoPlayer.subtitlesOff') : tr('app.vibeEngineScreen.subtitlesOn')}><Icon name={subsOn ? 'chatbox' : 'chatbox-outline'} size={24} color="#fff" /></Pressable> : null}
+            {choosable.length ? (
+              <Focusable onPress={() => setSubSheet(true)} accessibilityLabel={tr('settings.subtitles')} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.12)' }}>
+                <Icon name={shown ? 'chatbox' : 'chatbox-outline'} size={22} color="#fff" />
+                <T variant="small" color="#fff">{shown ? (shown.title ?? languageName(shown.language)) : tr('settings.subtitles')}</T>
+              </Focusable>
+            ) : null}
             {engine ? <T variant="caption" color="rgba(255,255,255,0.7)">{engine === 'mpv' ? 'mpv' : 'ExoPlayer'}</T> : null}
           </View>
         </View>
       ) : null}
+      <OptionSheet
+        visible={subSheet}
+        title={tr('settings.subtitles')}
+        options={subOptions}
+        onSelect={(k) => {
+          setSubSheet(false);
+          setSubChoice(k === 'off' ? 'off' : Number(k));
+          showControls();
+        }}
+        onClose={() => setSubSheet(false)}
+      />
     </View>
   );
 }
