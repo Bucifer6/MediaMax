@@ -323,7 +323,11 @@ export function createMatch(user: User, device: { rowId?: string | null; name?: 
   return stateFor(s, user.id);
 }
 
-/** Remove deck cards the current group may no longer see (or has watched), then top the deck back up. */
+/**
+ * Remove deck cards the current group may no longer see (or has watched), then top the deck back up. Matches already
+ * found stay found (with their votes); they only leave the deck, so a new member's cursor doesn't stop on a card
+ * it can't be shown.
+ */
 function reconcileDeck(s: Session) {
   const users = memberUsers(s);
   if (!users.length || !s.deck.length) return;
@@ -331,10 +335,7 @@ function reconcileDeck(s: Session) {
   const removed = s.deck.filter((id) => !ok.has(id));
   if (removed.length) {
     s.deck = s.deck.filter((id) => ok.has(id));
-    for (const id of removed) {
-      s.votes.delete(id);
-      s.matched.delete(id);
-    }
+    for (const id of removed) if (!s.matched.has(id)) s.votes.delete(id);
   }
   topUp(s);
 }
@@ -343,7 +344,7 @@ function topUp(s: Session, force = false) {
   const furthest = Math.max(0, ...[...s.members.keys()].map((u) => cursorOf(s, u)));
   if (!force && s.deck.length - furthest > 10) return;
   if (s.deck.length >= DECK_MAX) return;
-  const more = buildDeck(memberUsers(s), s.settings, s.deck, Math.min(DECK_EXTEND, DECK_MAX - s.deck.length), s.rng);
+  const more = buildDeck(memberUsers(s), s.settings, [...s.deck, ...s.matched.keys()], Math.min(DECK_EXTEND, DECK_MAX - s.deck.length), s.rng);
   s.deck.push(...more);
 }
 

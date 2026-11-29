@@ -42,6 +42,10 @@ export interface Normalized {
   country: string | null;
   plus: number;
   quality: boolean;
+  /** A 4K / UHD feed: a different channel from the HD one more often than not ("Prima 4K" vs "Prima TV"). */
+  uhd: boolean;
+  /** Every word before stop words were dropped ("prima tv"), to break ties between names that normalise alike. */
+  words: string[];
 }
 
 /* ------------------------------ normalisation ------------------------------ */
@@ -60,6 +64,7 @@ const AMBIGUOUS_COUNTRY = new Set(['in', 'is', 'no', 'it', 'my', 'id', 'en', 'ex
 
 const QUALITY = new Set(['hd', 'fhd', 'uhd', 'sd', '4k', '8k', 'hevc', 'h264', 'h265', 'x265', '1080p', '1080i', '720p', '576i', '576p', '2160p', '50fps', '60fps', 'fps', 'hdr', 'hq', 'lq', 'backup', 'raw', 'vip', 'dt', 'hd1', 'hd2', 'orig', 'original', 'source', 'multi', 'aac', 'ac3', 'dd', '51']);
 const STOP = new Set(['the', 'a', 'of', 'tv', 'channel', 'network']);
+const UHD = new Set(['4k', '8k', 'uhd', '2160p']);
 const NUMBER_WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12' };
 
 /** Split camelCase ids: "BBCOneHD" → "BBC One HD", "SkySportsMainEvent" → "Sky Sports Main Event". */
@@ -95,6 +100,7 @@ export function normalizeName(raw: string): Normalized {
   });
   s = splitCamel(s).replace(/&/g, ' and ').replace(/[^A-Za-z0-9]+/g, ' ').toLowerCase();
   let quality = false;
+  let uhd = false;
   const tokens: string[] = [];
   for (const raw of s.split(' ')) {
     if (!raw) continue;
@@ -102,10 +108,17 @@ export function normalizeName(raw: string): Normalized {
       if (!t) continue;
       if (QUALITY.has(t)) {
         quality = true;
+        if (UHD.has(t)) uhd = true;
         continue;
       }
       tokens.push(NUMBER_WORDS[t] ?? t);
     }
+  }
+  // HDHomeRun lineups cut names at 15 characters: "Happy Channel HD" arrives as "Happy Channel H". A lone trailing
+  // "h" after a cut-length name is the start of "HD".
+  if (tokens.length > 1 && tokens[tokens.length - 1] === 'h' && (raw ?? '').trim().length >= 14) {
+    tokens.pop();
+    quality = true;
   }
   // Trailing country word ("BBC One UK", "ESPN US"), only if something else is left.
   if (tokens.length > 1) {
@@ -117,7 +130,7 @@ export function normalizeName(raw: string): Normalized {
   }
   const meaningful = tokens.filter((t) => !STOP.has(t));
   const final = meaningful.length ? meaningful : tokens;
-  return { tokens: final, compact: final.join(''), country, plus, quality };
+  return { tokens: final, compact: final.join(''), country, plus, quality, uhd, words: tokens };
 }
 
 /* ------------------------------ similarity ------------------------------ */
@@ -239,8 +252,11 @@ export class GuideIndex {
       const names = [...new Set([...c.names, ...(c.callsign ? [c.callsign] : []), c.id])].filter(Boolean);
       const vs: Variant[] = [];
       const seen = new Set<string>();
-      for (const name of names) {
-        const n = normalizeName(name);
+      // The country usually shows only in the id ("Prima.cz" next to the display name "Prima"): it belongs to every name.
+      const normalized = names.map(normalizeName);
+      const country = normalized.find((n) => n.country)?.country ?? null;
+      for (const n of normalized) {
+        n.country ??= country;
         if (!n.compact || seen.has(n.compact + '|' + n.plus)) continue;
         seen.add(n.compact + '|' + n.plus);
         vs.push({ idx: i, n });
@@ -299,8 +315,15 @@ export class GuideIndex {
               offset = lv.plus * 60;
             } else conf *= 0.5;
           }
-          if (lv.country && gv.n.country && lv.country !== gv.n.country) conf *= 0.85;
+          // Both say which country they are ("RO: Prima TV" vs "Prima.cz"): a different country is a different channel
+          // more often than not, so it stays a suggestion (below the automatic threshold) instead of being applied.
+          if (lv.country && gv.n.country && lv.country !== gv.n.country) conf *= 0.75;
+          // A 4K feed and a regular one share a name once "4K" is dropped, but are different channels.
+          if (lv.uhd !== gv.n.uhd) conf *= 0.9;
           if (lv.quality === gv.n.quality) conf += 0.001; // tie-break HD ↔ HD feeds
+          // Tie-break on the words normalisation drops ("Prima TV" is nearer "Prima.TV.HD" than "Prima.4K").
+          const shared = lv.words.filter((w) => gv.n.words.includes(w)).length;
+          conf += 0.0005 * Math.min(shared, 4) - 0.0005 * Math.min(Math.abs(lv.words.length - gv.n.words.length), 4);
           const r: MatchResult = { guideId: g[i].id, confidence: Math.min(conf, 0.95), method: sim === 1 ? 'name' : 'fuzzy', offsetMinutes: offset };
           if (!best || r.confidence > best.confidence) best = r;
         }

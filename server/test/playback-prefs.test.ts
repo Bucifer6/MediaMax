@@ -59,6 +59,19 @@ test('subtitle choice by mode, with secondary language and foreign-audio auto', 
   assert.equal(pp.pickSubtitle(tracks, { subtitleMode: 'default', subtitleLanguage: 'en' })?.index, 10, 'Default mode: forced in the language first');
   assert.deepEqual(pp.visibleSubtitles(tracks, { showOnlyPreferredSubtitles: true, subtitleLanguage: 'en', secondarySubtitleLanguage: 'es' }).map((t) => t.index), [10, 11, 13]);
   assert.equal(pp.visibleSubtitles(tracks, { showOnlyPreferredSubtitles: true, subtitleLanguage: 'ko' }).length, 4, 'never filters down to nothing');
+  // Seen on a Fire TV: English audio, no subtitle language set, and the file's Spanish forced track flagged default.
+  const film = [
+    { index: 2, language: 'spa', default: true, forced: true },
+    { index: 3, language: 'fre', default: false, forced: true },
+    { index: 4, language: 'eng', default: false, forced: false },
+  ];
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'auto' }, 'eng'), null, 'no Spanish forced subtitles over English audio');
+  assert.equal(pp.pickSubtitle([...film, { index: 5, language: 'eng', default: false, forced: true }], { subtitleMode: 'auto' }, 'eng')?.index, 5, 'the English forced track is used');
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'auto' }, 'spa')?.index, 4, 'Smart: foreign audio with no language chosen → English');
+  // The same file in Default mode (the file's flags): the Spanish forced track only over Spanish audio.
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'default' }, 'eng'), null, 'Default: no Spanish forced subtitles over English audio');
+  assert.equal(pp.pickSubtitle([...film, { index: 5, language: 'eng', default: false, forced: true }], { subtitleMode: 'default' }, 'eng')?.index, 5, 'Default: the English forced track');
+  assert.equal(pp.pickSubtitle(film, { subtitleMode: 'default' }, 'spa')?.index, 2, 'Default: Spanish audio keeps its forced track');
 });
 
 test('Smart subtitles: chosen language always on, else English; None = English only for foreign audio', () => {
@@ -79,7 +92,8 @@ test('Smart subtitles: chosen language always on, else English; None = English o
   assert.equal(pp.pickSubtitle([t(2, 'eng'), t(3, 'rum')], none, 'eng'), null);
   assert.equal(pp.pickSubtitle([t(2, 'eng'), t(3, 'rum')], none, null), null);
   assert.equal(pp.pickSubtitle(film, none, 'eng')?.index, 1, 'forced English');
-  assert.equal(pp.pickSubtitle([t(5, 'jpn', true), t(2, 'eng')], none, 'eng')?.index, 5, 'any forced track');
+  assert.equal(pp.pickSubtitle([t(5, 'jpn', true), t(2, 'eng')], none, 'eng'), null, 'a Japanese forced track is not for English audio');
+  assert.equal(pp.pickSubtitle([t(5, 'und', true), t(2, 'eng')].map((x) => ({ ...x, language: '' })), none, 'eng')?.index, 5, 'a forced track with no language still shows');
   // None with non-English audio: English subtitles.
   assert.equal(pp.pickSubtitle(film, none, 'jpn')?.index, 2);
   assert.equal(pp.pickSubtitle([t(3, 'rum'), t(6, 'jpn', true)], none, 'jpn')?.index, 6, 'no English: the forced track');

@@ -1378,6 +1378,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       if (ni < 0) ni = queue.length - 1;
       loadedId.current = null;
+      // Same index (Repeat All with one track): setIndex alone changes nothing, so force the reload as playItems does.
+      if (ni === index) setReloadTick((n) => n + 1);
       setIndex(ni);
     },
     [queue.length, index, repeat, livePlayer, report],

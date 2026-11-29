@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { FlatList, ScrollView, View } from 'react-native';
 import type { Item, UserItemData } from '@/api/types';
-import { useQuery } from '@/api/useQuery';
+import { invalidate, useQuery } from '@/api/useQuery';
 import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
 import { Img } from '@/components/Img';
@@ -16,6 +17,7 @@ import { prepareVideo } from '@/player/warmup';
 import { SmartDownloadButton } from './SmartDownloadButton';
 import { useTheme } from '@/theme';
 import { formatDuration, progressFraction } from '@/utils/format';
+import { on } from '@/utils/events';
 import { openItem, playItem } from '@/utils/nav';
 import { EpisodeRatingsGrid, RatingChips, TraktComments } from './Community';
 import { ActionBar, CastRow, DetailBackdrop, Overview, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
@@ -39,7 +41,43 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
 
   const episodes = useQuery(seasonId ? `children:${seasonId}` : null, (a) => a.children(seasonId!, { sort: 'index', order: 'asc', limit: 500 }));
   const eps = episodes.data?.items ?? [];
-  const { togglePlayed, toggleFavorite, toggleWatchlist, toggleNotInterested, setRating } = useUserDataActions(show, onUserData);
+  const { togglePlayed: togglePlayedRaw, toggleFavorite, toggleWatchlist, toggleNotInterested, setRating } = useUserDataActions(show, onUserData);
+
+  // Watching an episode or marking the show / a season watched changes episode progress, season counts and next up,
+  // none of which the show's own userdata event carries: re-fetch them (debounced) when that happens.
+  const refreshers = useRef({ seasons: seasons.refresh, nextUp: nextUp.refresh, episodes: episodes.refresh });
+  refreshers.current = { seasons: seasons.refresh, nextUp: nextUp.refresh, episodes: episodes.refresh };
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seasonIdsRef = useRef<string[]>([]);
+  seasonIdsRef.current = seasonList.map((s) => s.id);
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      // Other seasons' cached episode lists are stale too; they re-fetch when picked.
+      for (const id of seasonIdsRef.current) invalidate(`children:${id}`);
+      const r = refreshers.current;
+      void r.seasons();
+      void r.nextUp();
+      void r.episodes();
+    }, 800);
+  }, []);
+  useEffect(() => () => { if (refreshTimer.current) clearTimeout(refreshTimer.current); }, []);
+  const watchedIds = useRef(new Set<string>());
+  watchedIds.current = new Set([show.id, ...seasonList.map((s) => s.id), ...eps.map((e) => e.id)]);
+  useEffect(() => on('userdata', (e) => watchedIds.current.has(e.itemId) && scheduleRefresh()), [scheduleRefresh]);
+  // Back from the player: progress events carry only the episode, and may have arrived while this page was hidden.
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) scheduleRefresh();
+      focusedOnce.current = true;
+    }, [scheduleRefresh]),
+  );
+  const togglePlayed = useCallback(async () => {
+    await togglePlayedRaw();
+    scheduleRefresh();
+  }, [togglePlayedRaw, scheduleRefresh]);
 
   const next = useMemo(() => nextUp.data ?? eps.find((e) => !e.userData.played) ?? eps[0] ?? null, [nextUp.data, eps]);
   const nextP = next ? progressFraction(next) : 0;
@@ -52,7 +90,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const play = next ? () => playItem(next.id, { startMs: nextP > 0.01 && nextP < 0.95 ? next.userData.positionMs : 0 }) : undefined;
 
   const seasonChips = seasonList.length > 1 ? (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
       {seasonList.map((s) => (
         <Chip key={s.id} label={s.title || tr('web.itemDetail.season', { index: s.index })} selected={s.id === seasonId} onPress={() => setSeasonId(s.id)} onFocus={t.isTV ? () => setSeasonId(s.id) : undefined} />
       ))}
@@ -70,6 +108,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
       toggleNotInterested={toggleNotInterested}
       toggleFavorite={toggleFavorite}
       downloadable={!!seasonId}
+      downloadIds={eps.map((e) => e.id)}
       downloadItems={async () => (await api.children(seasonId!, { sort: 'index', order: 'asc', limit: 500 })).items}
       onRate={setRating}
       playlistItems={async () => (await api.items({ ancestorId: show.id, type: 'episode', sort: 'index', order: 'asc', limit: 2000 })).items.map((e) => e.id)}

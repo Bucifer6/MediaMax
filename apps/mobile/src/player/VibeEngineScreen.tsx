@@ -16,7 +16,7 @@ import { Icon } from '@/components/Icon';
 import { Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
-import { useBackHandler } from '@/tv';
+import { useBackHandler, useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
@@ -55,7 +55,10 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   const [subsOn, setSubsOn] = useState(true);
   const [controls, setControls] = useState(true);
   const [active, setActive] = useState(AppState.currentState !== 'background');
+  /** Bumped by remote keys so the controls stay up while you use them. */
+  const [poked, setPoked] = useState(0);
   const posRef = useRef(0);
+  const durRef = useRef(0);
   const infoRef = useRef<PlaybackInfo | null>(null);
   const mpv = mpvAvailable() && setting.engine !== 'exo';
 
@@ -121,9 +124,11 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     if (!controls || paused) return;
     const t = setTimeout(() => setControls(false), 4000);
     return () => clearTimeout(t);
-  }, [controls, paused]);
+  }, [controls, paused, poked]);
 
   const onEnd = useCallback(() => {
+    // Only a stream that actually played can have ended (the standard player saw an empty player report "ended").
+    if (!(durRef.current > 0 || posRef.current > 0)) return;
     const next = infoRef.current?.nextItemId;
     if (next && user?.preferences.autoplayNext !== false) router.replace(`/player/${next}?start=0` as never);
     else router.back();
@@ -133,6 +138,33 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     router.back();
     return true;
   });
+
+  // TV remote, as in the standard player: play/pause key; with the controls hidden OK plays / pauses and
+  // left / right seek 10 s (long press / rewind / fast-forward 30 s). With them up the focused button handles OK.
+  const seekBy = (delta: number) => {
+    const offset = infoRef.current?.streamStartMs ?? 0;
+    void ref.current?.seekTo(Math.max(0, posRef.current - offset + delta));
+  };
+  const showControls = () => {
+    setControls(true);
+    setPoked((n) => n + 1);
+  };
+  useTVRemote((evt) => {
+    const type = evt.eventType;
+    if (type === 'playPause') {
+      setPaused((p) => !p);
+      return showControls();
+    }
+    if (controls) {
+      if (['up', 'down', 'left', 'right', 'select'].includes(type)) showControls();
+      return;
+    }
+    if (type === 'select') setPaused((p) => !p);
+    else if (type === 'left' || type === 'right') seekBy(type === 'right' ? 10000 : -10000);
+    else if (type === 'longLeft' || type === 'longRight' || type === 'rewind' || type === 'fastForward') seekBy(type === 'longRight' || type === 'fastForward' ? 30000 : -30000);
+    else if (type !== 'up' && type !== 'down') return;
+    showControls();
+  }, !error);
 
   // The viewer's subtitle choice. ExoPlayer gets the server's WebVTT (`url`), mpv the original format (`rawUrl`).
   // Stable per session: the on / off button only flips `subtitlesVisible`, so it never reloads the stream.
@@ -180,13 +212,17 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         onStatus={(e) => {
           posRef.current = e.nativeEvent.positionMs + offset;
           setPos(e.nativeEvent.positionMs + offset);
-          if (e.nativeEvent.durationMs) setDur(e.nativeEvent.durationMs + offset);
+          if (e.nativeEvent.durationMs) {
+            durRef.current = e.nativeEvent.durationMs + offset;
+            setDur(durRef.current);
+          }
         }}
         onEngine={(e) => setEngine(e.nativeEvent.engine)}
         onError={(e) => setError(e.nativeEvent.message)}
         onEnd={onEnd}
       />
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => setControls((c) => !c)} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} />
+      {/* On TV this layer only holds focus: OK is handled by the remote handler above (play / pause). */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => (Platform.isTV ? undefined : setControls((c) => !c))} accessibilityLabel={tr('app.vibeEngineScreen.showControls')} />
       {controls ? (
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 12, backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' }}>

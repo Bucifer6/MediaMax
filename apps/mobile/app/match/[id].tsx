@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Animated, Easing, Modal, PanResponder, ScrollView, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { Item, MatchResult, MatchSessionState, MatchVote } from '@/api/types';
+import { ApiError } from '@/api/client';
 import { decide, swipeVote } from '@/api/decide';
 import { useApi, useSession } from '@/state/session';
 import { Button } from '@/components/Button';
@@ -23,6 +24,9 @@ import { t as tr } from '@/i18n';
 
 /** Fills the card slot (StyleSheet.absoluteFillObject is gone from current React Native). */
 const FILL = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+/** Only a missing / forbidden session ends the screen; a network blip or server hiccup is retried by the next poll. */
+const sessionGone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
 export default function MatchSessionScreen() {
   const t = useTheme();
@@ -47,13 +51,13 @@ export default function MatchSessionScreen() {
       setCards((c) => (replace ? fresh : [...c, ...fresh.filter((x) => !c.some((y) => y.id === x.id))]));
       setOffset(r.offset + r.cards.length);
     } catch (e) {
-      setEnded((e as Error).message);
+      if (sessionGone(e)) setEnded((e as Error).message);
     } finally {
       loading.current = false;
     }
   }, [d, id]);
 
-  const refresh = useCallback(() => d.match(id).then((s) => { setState(s); return s; }).catch((e) => { setEnded((e as Error).message); return null; }), [d, id]);
+  const refresh = useCallback(() => d.match(id).then((s) => { setState(s); return s; }).catch((e) => { if (sessionGone(e)) setEnded((e as Error).message); return null; }), [d, id]);
 
   useEffect(() => {
     void refresh().then((s) => s && load(s.myCursor, true));
@@ -165,13 +169,17 @@ function Deck({ cards, onVote }: { cards: Item[]; onVote: (item: Item, v: MatchV
   const top = cards[0];
   const topRef = useRef(top);
   topRef.current = top;
+  // One fling at a time: a second OK press / swipe during the animation must not vote twice on the same card.
+  const flinging = useRef(false);
   const fling = useCallback((v: MatchVote) => {
     const item = topRef.current;
-    if (!item) return;
+    if (!item || flinging.current) return;
+    flinging.current = true;
     const to = v === 'super' ? { x: 0, y: -height } : { x: (v === 'yes' ? 1 : -1) * width * 1.5, y: 40 };
-    Animated.timing(pos, { toValue: to, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(() => {
+    Animated.timing(pos, { toValue: to, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(({ finished }) => {
+      flinging.current = false;
       pos.setValue({ x: 0, y: 0 });
-      onVote(item, v);
+      if (finished) onVote(item, v);
     });
   }, [pos, width, height, onVote]);
   const responder = useMemo(() => PanResponder.create({

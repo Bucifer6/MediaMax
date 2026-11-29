@@ -110,18 +110,20 @@ export function useQuery<T>(
     let attempt = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ctrl: AbortController | null = null;
-    const retry = () => {
-      if (timer) clearTimeout(timer);
-      ctrl?.abort();
-      ctrl = new AbortController();
-      void run(ctrl.signal, false);
-    };
     const schedule = () => {
+      if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         attempt++;
         retry();
-        schedule();
       }, NETWORK_RECOVERY_DELAYS_MS[Math.min(attempt, NETWORK_RECOVERY_DELAYS_MS.length - 1)]);
+    };
+    // Every retry (timer, foreground, network back) re-arms the backoff timer: if it fails again, the error stays a
+    // network error (this effect is not re-run), so without this nothing would ever retry again.
+    const retry = () => {
+      ctrl?.abort();
+      ctrl = new AbortController();
+      void run(ctrl.signal, false);
+      schedule();
     };
     schedule();
     const appSub = AppState.addEventListener('change', (s) => {

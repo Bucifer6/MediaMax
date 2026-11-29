@@ -162,9 +162,9 @@ export default function GuideScreen() {
   const nowX = ((now - windowStart) / 60000) * PX;
   const renderRow = useCallback(
     ({ item, index }: { item: Channel; index: number }) => (
-      <GuideRow channel={item} programs={programs.get(item.id) ?? []} windowStart={windowStart} windowEnd={windowEnd} px={PX} rowH={ROW} chW={CH_W} scrollX={scrollX} onSelect={onSelect} onFocusProgram={onFocusProgram} preferred={index === 0} now={now} />
+      <GuideRow channel={item} programs={programs.get(item.id) ?? []} windowStart={windowStart} windowEnd={windowEnd} px={PX} rowH={ROW} chW={CH_W} scrollX={scrollX} onSelect={onSelect} onFocusProgram={onFocusProgram} preferred={index === 0} now={now} categoryId={params.category} />
     ),
-    [programs, windowStart, windowEnd, PX, ROW, CH_W, scrollX, onSelect, onFocusProgram, now],
+    [programs, windowStart, windowEnd, PX, ROW, CH_W, scrollX, onSelect, onFocusProgram, now, params.category],
   );
 
   return (
@@ -283,6 +283,7 @@ const GuideRow = memo(function GuideRow({
   onFocusProgram,
   preferred,
   now,
+  categoryId,
 }: {
   channel: Channel;
   programs: Program[];
@@ -296,13 +297,14 @@ const GuideRow = memo(function GuideRow({
   onFocusProgram: (p: Program, c: Channel) => void;
   preferred: boolean;
   now: number;
+  categoryId?: string;
 }) {
   const t = useTheme();
   const pad = 2;
   return (
     <View style={{ height: rowH, flexDirection: 'row' }}>
       <Animated.View style={{ width: chW, height: rowH, zIndex: 3, transform: [{ translateX: scrollX }], backgroundColor: t.colors.background, paddingRight: pad, paddingBottom: pad }}>
-        <Focusable onPress={() => playChannel(channel)} focusScale={1} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, backgroundColor: t.colors.surface, borderRadius: t.radius / 2 }}>
+        <Focusable containerStyle={{ flex: 1 }} onPress={() => playChannel(channel, { categoryId })} focusScale={1} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, backgroundColor: t.colors.surface, borderRadius: t.radius / 2 }}>
           {channel.logoUrl ? <Img path={channel.logoUrl} width={chW * 0.4} contentFit="contain" style={{ width: chW * 0.38, height: rowH * 0.6 }} /> : null}
           <View style={{ flex: 1 }}>
             <T variant="caption" tone="muted">

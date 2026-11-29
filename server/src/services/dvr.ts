@@ -574,7 +574,11 @@ export function updateRule(user: User, id: string, req: Partial<CreateRecordingR
   if (r.created_by !== user.id && !user.isAdmin) throw forbidden('You can only change your own recording rules');
   const p: Row = {};
   if (req.titleMatch !== undefined) p.title_match = req.titleMatch;
-  if (req.channelId !== undefined) p.channel_id = req.channelId;
+  if (req.channelId !== undefined) {
+    // Same check as createRule: a rule may only target a channel the user can watch.
+    if (req.channelId && req.channelId !== r.channel_id) accessibleChannelRow(user, req.channelId);
+    p.channel_id = req.channelId;
+  }
   if (req.newOnly !== undefined) p.new_only = req.newOnly;
   if (req.keepLatest !== undefined) p.keep_latest = req.keepLatest ? Math.max(1, Math.min(1000, req.keepLatest)) : null;
   if (req.paddingBeforeMin !== undefined) p.padding_before = clampPad(req.paddingBeforeMin, 1);
@@ -618,13 +622,16 @@ export function applyRules() {
       const slot = `${p.title}|${p.start}`;
       if (seenSlots.has(slot)) continue;
       seenSlots.add(slot);
-      if (db.get("SELECT 1 FROM recordings WHERE (program_id = ? OR (title LIKE ? AND start = ?)) AND status != 'cancelled'", p.id, p.title + '%', new Date(Date.parse(p.start) - rule.padding_before * 60000).toISOString())) continue;
+      const recStart = new Date(Date.parse(p.start) - rule.padding_before * 60000).toISOString();
+      if (db.get("SELECT 1 FROM recordings WHERE (program_id = ? OR (title LIKE ? AND start = ?)) AND status != 'cancelled'", p.id, p.title + '%', recStart)) continue;
+      // An airing of this rule the user cancelled stays cancelled (not rescheduled on the next guide refresh or rule edit).
+      if (db.get("SELECT 1 FROM recordings WHERE rule_id = ? AND status = 'cancelled' AND (program_id = ? OR (channel_id = ? AND title LIKE ? AND start = ?))", rule.id, p.id, ch.id, p.title + '%', recStart)) continue;
       const days = parseJson<number[] | null>(rule.days, null);
       if (days && !days.includes(new Date(p.start).getDay())) continue;
       if (!inWindow(p.start, rule.time_from, rule.time_to)) continue;
       if (rule.skip_repeats !== 0) {
-        if (p.episode_num && db.get("SELECT 1 FROM recordings r JOIN programs pp ON pp.id = r.program_id WHERE r.rule_id = ? AND pp.episode_num = ? AND pp.title = ? AND r.status IN ('completed','scheduled','recording')", rule.id, p.episode_num, p.title)) continue;
-        if (!p.episode_num && p.subtitle && db.get("SELECT 1 FROM recordings WHERE rule_id = ? AND title = ? AND status IN ('completed','scheduled','recording')", rule.id, `${p.title} - ${p.subtitle}`)) continue;
+        if (p.episode_num && db.get("SELECT 1 FROM recordings r JOIN programs pp ON pp.id = r.program_id WHERE r.rule_id = ? AND pp.episode_num = ? AND pp.title = ? AND r.status IN ('completed','scheduled','recording','cancelled')", rule.id, p.episode_num, p.title)) continue;
+        if (!p.episode_num && p.subtitle && db.get("SELECT 1 FROM recordings WHERE rule_id = ? AND title = ? AND status IN ('completed','scheduled','recording','cancelled')", rule.id, `${p.title} - ${p.subtitle}`)) continue;
       }
       try {
         const owner = db.get('SELECT * FROM users WHERE id = ?', rule.created_by);

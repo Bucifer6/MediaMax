@@ -85,7 +85,9 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
   const [djrDirty, setDjrDirty] = useState(false);
   useEffect(() => {
     if (initial) aiApi.djRestrictions(initial.id).then(setDjr).catch(() => setDjr({}));
-  }, [initial]);
+    // The id, not the object: an avatar change replaces `initial` and must not wipe unsaved restriction edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial?.id]);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
   const toggleLib = (id: string) => {
     const cur = f.libraryIds ?? libraries.map((l) => l.id);

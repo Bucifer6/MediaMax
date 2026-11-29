@@ -5885,6 +5885,10 @@ export const en = {
   'common.episodes': { one: '{count} episode', other: '{count} episodes' },
   'web.downloadRules.nextUnwatched': { one: 'Next {count} unwatched', other: 'Next {count} unwatched' },
   'web.downloadRules.wifiOnly': 'Wi-Fi only',
+  'app.common.downloadingGroup': 'Downloading {done} of {total}',
+  'app.common.groupDownloaded': '{done} of {total} downloaded',
+  'admin.guideAdmin.epgshareNoChannels': 'Add a live TV source with channels first — guides are matched to your channels.',
+  'admin.guideAdmin.epgshareUnreachable': 'Couldn’t reach epgshare01. Try again later.',
 } as const;
 
 export type MessageKey = keyof typeof en;

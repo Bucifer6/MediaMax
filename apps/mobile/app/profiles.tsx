@@ -96,13 +96,18 @@ export default function ProfilesScreen() {
   const [managing, setManaging] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadProfiles = useCallback(() => {
+    if (!api) return;
+    setLoadFailed(false);
+    setError(null);
+    api.accountProfiles().then(setList).catch((e) => {
+      setLoadFailed(true);
+      setError(e instanceof Error ? e.message : tr('app.profiles.couldNotLoadProfiles'));
+    });
+  }, [api]);
   // Reloaded whenever the screen shows again (after adding or editing a profile).
-  useFocusEffect(
-    useCallback(() => {
-      if (!api) return;
-      api.accountProfiles().then(setList).catch((e) => setError(e instanceof Error ? e.message : tr('app.profiles.couldNotLoadProfiles')));
-    }, [api]),
-  );
+  useFocusEffect(loadProfiles);
   // Only the account owner manages profiles, while the server allows them and there is room for another.
   const isOwner = !!list?.find((p) => p.current)?.isOwner;
   useEffect(() => {
@@ -156,6 +161,14 @@ export default function ProfilesScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: t.colors.background }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.lg, paddingTop: insets.top + t.space.lg, paddingBottom: insets.bottom + t.space.lg, gap: t.space.lg }}>
       {!list && !error ? (
         <ActivityIndicator color={t.colors.primary} size="large" />
+      ) : !list && loadFailed ? (
+        <View style={{ alignItems: 'center', gap: t.space.md }}>
+          <T variant="heading" center>{tr('app.profiles.couldNotLoadProfiles')}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
+            <Button label={tr('settings.retry')} icon="refresh" onPress={loadProfiles} hasTVPreferredFocus />
+            <Button label={tr('settings.signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+          </View>
+        </View>
       ) : pinFor ? (
         <View style={{ alignItems: 'center', gap: t.space.lg }}>
           <T variant="heading" center>{pinFor.isOwner && user?.isKids ? tr('app.profiles.enterSPinTo', { displayName: pinFor.displayName }) : tr('app.profiles.enterThePinFor', { displayName: pinFor.displayName })}</T>

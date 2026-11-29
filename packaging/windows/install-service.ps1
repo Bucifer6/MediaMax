@@ -164,9 +164,15 @@ function Stop-Vibe {
   }
   # Also stop copies started by hand (Vibe.cmd, the tray app) from the install folder, so files can be replaced.
   $dir = $InstallDir.TrimEnd('\')
-  Get-Process -Name 'vibe', 'kinora' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and ((Split-Path $_.Path -Parent) -ieq $dir) } |
-    Stop-Process -Force -ErrorAction SilentlyContinue
+  # Read each process's path once: a process that exits between two reads returns a null path the second time,
+  # which made Split-Path throw and the upgrade fail.
+  foreach ($p in @(Get-Process -Name 'vibe', 'kinora' -ErrorAction SilentlyContinue)) {
+    $exe = $null
+    try { $exe = $p.Path } catch { }
+    if ($exe -and ((Split-Path $exe -Parent) -ieq $dir)) {
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    }
+  }
   Start-Sleep -Seconds 2
 }
 

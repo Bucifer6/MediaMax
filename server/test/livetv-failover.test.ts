@@ -86,6 +86,11 @@ test('fallback mode: one entry per channel, the other tuner takes over when the 
   assert.equal(live.listChannels(admin, {}).total, 3, 'no kind: both, as older apps expect');
   assert.equal(live.listChannels(admin, { sourceId: srcB.id }).total, 3, "a source's own list (admin) is not merged");
   assert.equal(live.listCategories(admin, srcA.id).some((c) => c.name === 'Radio'), true);
+  // Both tuners bring "HD" and "SD": one of each in fallback mode, and a merged category lists the channel once.
+  const cats = live.listCategories(admin);
+  for (const n of ['hd', 'sd']) assert.equal(cats.filter((c) => c.name.toLowerCase() === n).length, 1, `one ${n} category`);
+  const hd = cats.find((c) => c.name.toLowerCase() === 'hd')!;
+  assert.deepEqual(live.listChannels(admin, { categoryId: hd.id, kind: 'tv' }).items.map((c) => c.name), ['Pro TV']);
 
   // Device A's tuners are all in use: B's copy comes first.
   const tvr = tv.items[0]!;

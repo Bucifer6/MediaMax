@@ -205,6 +205,7 @@ export function ActionBar({
   extra,
   downloadable,
   downloadItems,
+  downloadIds,
   onRate,
   playlistItems,
   playOn,
@@ -223,6 +224,8 @@ export function ActionBar({
   downloadable?: boolean;
   /** For seasons/albums: what "Download" grabs. */
   downloadItems?: () => Promise<Item[]>;
+  /** For shows / seasons: the episode ids whose downloads the button reflects (downloads are per episode). */
+  downloadIds?: string[];
   /** Show the star rating row. */
   onRate?: (rating: number | null) => void;
   /** Show "Add to playlist"; resolves the item ids to add (default: this item). */
@@ -237,7 +240,21 @@ export function ActionBar({
   const [playOnSheet, setPlayOnSheet] = useState(false);
   const canPlayOn = !!playOn && remote.enabled && status === 'signed-in';
   const downloads = useDownloads();
-  const rec = downloads.get(item.id);
+  const single = downloads.get(item.id);
+  // A show / season has no download record of its own: sum up its episodes' records instead.
+  const groupRecs = downloadIds?.length ? downloadIds.map((id) => downloads.get(id)).filter((r) => !!r && r.state !== 'error') : null;
+  const groupActive = groupRecs?.filter((r) => r!.state === 'downloading' || r!.state === 'queued').map((r) => r!.id) ?? [];
+  const groupDone = groupRecs?.filter((r) => r!.state === 'done').length ?? 0;
+  const groupTotal = downloadIds?.length ?? 0;
+  const rec: { state: 'done' | 'downloading' | 'queued'; progress: number; total: number } | undefined = groupRecs
+    ? groupActive.length
+      ? { state: 'downloading', progress: 0, total: 0 }
+      : groupDone === groupTotal
+        ? { state: 'done', progress: 1, total: 0 }
+        : undefined
+    : single?.state === 'done' || single?.state === 'downloading' || single?.state === 'queued'
+      ? { state: single.state, progress: single.progress, total: single.total }
+      : undefined;
   const [busy, setBusy] = useState(false);
   const [pickQuality, setPickQuality] = useState(false);
   const [playlistSheet, setPlaylistSheet] = useState(false);
@@ -248,6 +265,18 @@ export function ActionBar({
   const isAudio = item.type === 'track' || item.type === 'album' || item.type === 'audiobook' || item.type === 'bookpart' || item.type === 'podcast' || item.type === 'podcastepisode';
 
   const onDownload = async () => {
+    if (groupRecs) {
+      if (rec?.state === 'done') {
+        Alert.alert('Remove downloads?', `${groupDone} episodes`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Remove', style: 'destructive', onPress: () => downloadIds!.forEach((id) => downloads.get(id) && downloads.remove(id)) },
+        ]);
+        return;
+      }
+      if (rec?.state === 'downloading') return groupActive.forEach((id) => downloads.cancel(id));
+      // Some or none downloaded: fetch the rest (already-downloaded episodes are skipped).
+      return setPickQuality(true);
+    }
     if (rec?.state === 'done') {
       Alert.alert(tr('app.downloads.removeDownload'), item.title, [
         { text: tr('player.cancel'), style: 'cancel' },
@@ -274,7 +303,15 @@ export function ActionBar({
   const iosConverts = !downloadItems && effectiveQuality(item, 'original') !== 'original';
 
   const dlIcon = rec?.state === 'done' ? 'checkmark-circle' : rec?.state === 'downloading' || rec?.state === 'queued' ? 'close-circle-outline' : 'arrow-down-circle-outline';
-  const dlLabel = rec?.state === 'downloading' ? (rec.total ? `${Math.round(rec.progress * 100)}%` : tr('admin.updates.downloading')) : rec?.state === 'queued' ? tr('app.common.queued') : rec?.state === 'done' ? tr('admin.downloads.downloaded') : undefined;
+  const dlLabel = groupRecs
+    ? rec?.state === 'downloading'
+      ? tr('app.common.downloadingGroup', { done: groupDone, total: groupTotal })
+      : rec?.state === 'done'
+        ? tr('admin.downloads.downloaded')
+        : groupDone
+          ? tr('app.common.groupDownloaded', { done: groupDone, total: groupTotal })
+          : undefined
+    : rec?.state === 'downloading' ? (rec.total ? `${Math.round(rec.progress * 100)}%` : tr('admin.updates.downloading')) : rec?.state === 'queued' ? tr('app.common.queued') : rec?.state === 'done' ? tr('admin.downloads.downloaded') : undefined;
 
   return (
     <View style={{ gap: t.space.md }}>

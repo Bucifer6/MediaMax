@@ -105,6 +105,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const isLive = target.kind === 'live';
   const sync = useSyncPlay();
   const remote = useRemote();
+  // Callbacks read the target through a ref: a route that builds a new target object on every render would
+  // otherwise recreate them all and keep resetting the progress, Up Next and still-watching timers.
+  const targetRef = useRef(target);
+  targetRef.current = target;
 
   // ----- what we're playing -----
   const [channelId, setChannelId] = useState(target.kind === 'live' ? target.channelId : '');
@@ -240,15 +244,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const report = useCallback(
     (state: ProgressReport['state']) => {
       const positionMs = Math.round(posRef.current);
-      if (target.kind === 'vod' && offlineUri) {
-        downloadsRef.current.updateLocalPosition(target.itemId, positionMs);
+      if (vodItemId && offlineUri) {
+        downloadsRef.current.updateLocalPosition(vodItemId, positionMs);
         return;
       }
       const pi = infoRef.current;
       if (!pi) return;
-      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: target.kind === 'vod' ? target.itemId : undefined }).catch(() => undefined);
+      api.sessionProgress(pi.sessionId, { positionMs, durationMs: durRef.current || undefined, state, sessionId: pi.sessionId, itemId: vodItemId ?? undefined }).catch(() => undefined);
     },
-    [api, target, offlineUri],
+    [api, vodItemId, offlineUri],
   );
 
   /** Pick subtitles for fresh PlaybackInfo: a just-downloaded track, or the user's defaults on first load. */
@@ -274,7 +278,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // ----- casting -----
   /** Request a Chromecast-friendly stream and load it on the receiver. */
-  const castLoadRef = useRef<(startMs: number, opts: { audio?: number; bitrate?: number | null }) => Promise<void>>(async () => undefined);
+  const castLoadRef = useRef<(startMs: number | undefined, opts: { audio?: number; bitrate?: number | null }) => Promise<void>>(async () => undefined);
   castLoadRef.current = async (startMs, opts) => {
     const client = castClientRef.current;
     if (!client) return;
@@ -297,7 +301,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
           ? await api.playChannel(channelId, { ...(catchup ? { catchupStart: catchup.start, catchupDurationMin: catchup.durationMin } : {}), forceHls: true })
           : await api.playback(target.itemId, {
               mediaId: target.mediaId,
-              startMs: Math.round(startMs),
+              startMs: startMs != null ? Math.round(startMs) : undefined,
               audioStreamIndex: opts.audio,
               subtitleStreamIndex: null, // sidecar WebVTT tracks are sent to the receiver instead
               deviceProfile: castDeviceProfile('video', opts.bitrate === undefined ? maxBitrate : opts.bitrate),
@@ -318,7 +322,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         posterPath: pi.posterUrl ?? pi.backdropUrl ?? channel?.logoUrl,
       });
       castUrlRef.current = mediaInfo.contentUrl;
-      const from = pi.startMs || startMs;
+      const from = pi.startMs || startMs || 0;
       await client.loadMedia({ mediaInfo, autoplay: true, startTime: liveNow ? undefined : Math.max(0, (from - castOffsetRef.current) / 1000) });
       if (!liveNow) setPos(from);
       setCastTick((n) => n + 1);
@@ -331,12 +335,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
   // ----- loading -----
   const loadGen = useRef(0);
+  /** The load whose source is on the player (errors from an older source, whose session we stopped, are ignored). */
+  const attachedGen = useRef(0);
+  /** The current load's source has loaded: until then a "played to end" is not real (see the playToEnd listener). */
+  const sourceReady = useRef(false);
+  /** Where the last load was asked to start (undefined = the server's resume point), for reloads before the first timeUpdate. */
+  const lastStartRef = useRef<number | undefined>(undefined);
+  /** Position to reload at: posRef is still 0 until the first timeUpdate, which would lose the resume point. */
+  const resumeAt = () => posRef.current || lastStartRef.current;
   const load = useCallback(
-    async (startMs: number, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
+    async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
+      lastStartRef.current = startMs;
       if (castingRef.current) return castLoadRef.current(startMs, opts);
       // Only the newest load may attach: a slower earlier one (fast zapping, a change while Auto
       // quality measures, leaving mid-request) stops its own session instead.
       const gen = ++loadGen.current;
+      sourceReady.current = false;
+      const target = targetRef.current;
       const stale = (p: PlaybackInfo | null) => {
         if (gen === loadGen.current) return false;
         if (p) api.stopSession(p.sessionId).catch(() => undefined);
@@ -374,7 +389,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         infoRef.current = pi;
         setInfo(pi);
         if (pi) applySubtitleDefaults(pi);
-        pendingStartRef.current = pi ? pi.startMs ?? startMs : startMs;
+        pendingStartRef.current = (pi ? pi.startMs ?? startMs : startMs) ?? null;
+        if (pi?.startMs != null) lastStartRef.current = pi.startMs;
+        attachedGen.current = gen;
         offsetRef.current = 0;
         if (pi?.durationMs) setDur(pi.durationMs);
         else if (offlineItem?.durationMs) setDur(offlineItem.durationMs);
@@ -392,13 +409,14 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         setLoading(false);
       }
     },
-    [api, target, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults],
+    [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults],
   );
 
   // Initial load + live channel changes.
   useEffect(() => {
     music.pause();
-    void load(target.kind === 'vod' ? target.startMs ?? 0 : 0);
+    // No start given (Continue Watching deep links, the next episode): undefined lets the server resume.
+    void load(target.kind === 'vod' ? target.startMs : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, catchup]);
 
@@ -431,11 +449,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'statusChange', ({ status: s, error: err }) => {
     if (castingRef.current) return;
     setLoading(s === 'loading');
-    if (s === 'error') setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
+    // The old source can still fail after a quality / audio change stopped its session: only the attached load counts.
+    if (s === 'error' && attachedGen.current === loadGen.current) setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
+    if (s === 'readyToPlay') setError(null);
   });
   useEventListener(player, 'availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setEmbeddedSubs(availableSubtitleTracks));
   useEventListener(player, 'sourceLoad', ({ duration, availableSubtitleTracks }) => {
     if (castingRef.current) return;
+    sourceReady.current = true;
+    setError(null);
     setEmbeddedSubs(availableSubtitleTracks);
     const start = pendingStartRef.current;
     pendingStartRef.current = null;
@@ -471,8 +493,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   };
   useEventListener(player, 'playToEnd', () => {
     if (castingRef.current) return;
+    // expo-video's Android player is prepared empty when it is created, and an empty ExoPlayer reports "ended" at
+    // once (seen ~0.6 s after mount, before the playback info arrived): a marathon then moved on to the next title.
+    // Only a source that has loaded and has a length can really have ended.
+    let length = 0;
+    try {
+      length = player.duration;
+    } catch {
+      /* released */
+    }
+    if (!sourceReady.current || !(length > 0 || posRef.current > 0)) return;
     onEnded();
   });
+  // A broken cinema intro would leave the error panel up with no way on: go to the next intro or the movie.
+  useEffect(() => {
+    if (error && intro) intro.next();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error]);
 
   // ----- Chromecast session / status -----
   // Connect: move playback to the receiver at the current position. Disconnect: back to this device, paused.
@@ -481,11 +518,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (casting === wasCasting.current) return;
     wasCasting.current = casting;
     if (casting) {
-      void castLoadRef.current(posRef.current, { audio: audioIndex });
+      void castLoadRef.current(resumeAt(), { audio: audioIndex });
     } else {
       castUrlRef.current = null;
       setControls(true);
-      void load(posRef.current, { audio: audioIndex, paused: true });
+      void load(resumeAt(), { audio: audioIndex, paused: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [casting]);
@@ -696,6 +733,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (!canSeek) return;
       const d = durRef.current;
       const target = Math.max(0, d > 0 ? Math.min(ms, d - 1000) : ms);
+      lastStartRef.current = target;
       const pi = infoRef.current;
       if (castingRef.current) {
         void castClientRef.current?.seek({ position: Math.max(0, (target - castOffsetRef.current) / 1000) }).catch(() => undefined);
@@ -863,13 +901,20 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     flash(({ commercial: tx('app.player.adBreakSkipped'), recap: tx('app.player.recapSkipped'), preview: tx('app.player.previewSkipped'), intro: tx('app.player.introSkipped') } as Record<string, string>)[activeMarker.type] ?? tx('admin.serverImport.skipped'));
   }, [activeMarker, prefs, seekTo, flash, nextId, goNext, marathon.active]);
 
+  const inCredits = !isLive && dur > 0 && (credits ? pos >= credits.startMs : dur > 120000 && dur - pos < 25000);
+  /** The Up Next card takes over in the credits (autoplay on, not dismissed, no marathon / sleep timer). */
+  const upNextDue = inCredits && !!nextId && !upNextDismissed && prefs?.autoplayNext !== false && !marathon.active && !marathon.sleepOn;
   useEffect(() => {
-    if (isLive || !nextId || upNext || upNextDismissed || prefs?.autoplayNext === false || dur <= 0 || marathon.active || marathon.sleepOn) return;
-    const inCredits = credits ? pos >= credits.startMs : dur > 120000 && dur - pos < 25000;
-    if (!inCredits) return;
+    if (!upNextDue || upNext || !nextId) return;
     setUpNext({ item: null, secondsLeft: 10 });
     api.item(nextId).then((it) => setUpNext((u) => (u ? { ...u, item: it } : u))).catch(() => undefined);
-  }, [pos, dur, credits, nextId, upNext, upNextDismissed, isLive, prefs?.autoplayNext, api]);
+  }, [upNextDue, upNext, nextId, api]);
+  // Seeking back out of the credits takes the card away (it comes back when they do).
+  useEffect(() => {
+    if (upNext && !inCredits) setUpNext(null);
+  }, [upNext, inCredits]);
+  // The credits' Skip button hides only while the Up Next card is (about to be) showing.
+  const skipShown = !!activeMarker && !error && !marathon.card && !(upNext || (activeMarker.type === 'credits' && upNextDue));
 
   useEffect(() => {
     if (!upNext || !playing) return;
@@ -882,17 +927,19 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   }, [upNext, playing, nextId, goNext]);
 
   /** TV: move the pending seek target (preview + time shown on the bar) and commit it after a short pause. */
+  // The pending value lives in a ref too: the commit (a seek, a room broadcast) must not run inside a state updater.
+  const pendingSeekRef = useRef<number | null>(null);
   const dialSeek = (delta: number) => {
-    setPendingSeek((p) => {
-      const base = p ?? posRef.current;
-      return Math.max(0, Math.min(durRef.current || base, base + delta));
-    });
+    const base = pendingSeekRef.current ?? posRef.current;
+    const next = Math.max(0, Math.min(durRef.current || base, base + delta));
+    pendingSeekRef.current = next;
+    setPendingSeek(next);
     if (seekDialTimer.current) clearTimeout(seekDialTimer.current);
     seekDialTimer.current = setTimeout(() => {
-      setPendingSeek((p) => {
-        if (p != null) userSeek(p);
-        return null;
-      });
+      const p = pendingSeekRef.current;
+      pendingSeekRef.current = null;
+      setPendingSeek(null);
+      if (p != null) userSeek(p);
     }, 900);
   };
 
@@ -930,7 +977,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!controls) {
       if (type === 'select') {
         // A visible Skip / Up Next button has focus and handles select itself.
-        if ((activeMarker && (activeMarker.type !== 'credits' || !nextId)) || upNext || intro || marathon.card) return;
+        if (skipShown || upNext || intro || marathon.card) return;
         togglePlay();
         return poke();
       }
@@ -1052,7 +1099,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (!castingRef.current && (!pi || pi.method === 'direct' || pi.method === 'remux') && native.length === audioStreams.length && native[pos0]) {
       player.audioTrack = native[pos0];
     } else {
-      void load(posRef.current, { audio: index });
+      void load(resumeAt(), { audio: index });
     }
   };
 
@@ -1103,7 +1150,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const wantBurn = kind === 'b' ? Number(idx) : null;
     if (wantBurn !== burnRef.current) {
       burnRef.current = wantBurn;
-      void load(posRef.current, { audio: audioIndex, burn: wantBurn });
+      void load(resumeAt(), { audio: audioIndex, burn: wantBurn });
     }
     if (key === 'off') return setSub({ kind: 'off' });
     if (kind === 'b') {
@@ -1127,7 +1174,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (autoQuality) return;
       setAutoQuality(true);
       autoRef.current = true;
-      void load(posRef.current, { audio: audioIndex, auto: true });
+      void load(resumeAt(), { audio: audioIndex, auto: true });
       return;
     }
     const kbps = key === 'orig' ? null : Number(key);
@@ -1135,7 +1182,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     setAutoQuality(false);
     autoRef.current = false;
     setMaxBitrate(kbps);
-    void load(posRef.current, { audio: audioIndex, bitrate: kbps, auto: false });
+    void load(resumeAt(), { audio: audioIndex, bitrate: kbps, auto: false });
   };
 
   const onSubtitleDownloaded = (_item: Item, remote: RemoteSubtitle) => {
@@ -1143,7 +1190,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     autoPickSub.current = { prev: new Set((infoRef.current?.subtitles ?? []).map((s) => s.index)), language: remote.language };
     flash(tx('app.videoPlayerScreen.subtitlesDownloaded'));
     // Re-request playback at the current position so the new track is listed.
-    void load(posRef.current, { audio: audioIndex });
+    void load(resumeAt(), { audio: audioIndex });
   };
 
   const recordNow = async () => {
@@ -1265,7 +1312,6 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const pipSupported = !t.isTV && !casting && isPictureInPictureSupported();
   // The receiver is the screen while casting: keep the remote-control UI up.
   const showControls = (controls || casting) && !error;
-  const skipShown = !!activeMarker && !upNext && !error && (activeMarker.type !== 'credits' || !nextId);
   const iconSize = t.isTV ? t.s(30) : 26;
 
   return (
@@ -1558,7 +1604,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
             {error}
           </T>
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
-            <Button label={tx('settings.retry')} icon="refresh" onPress={() => load(posRef.current, { audio: audioIndex })} hasTVPreferredFocus />
+            <Button label={tx('settings.retry')} icon="refresh" onPress={() => load(resumeAt(), { audio: audioIndex })} hasTVPreferredFocus />
             {!offlineUri && !isLive && status === 'signed-in' ? <Button label={tx('app.videoPlayerScreen.lowerQuality')} variant="secondary" onPress={() => selectQuality('3000')} /> : null}
             <Button label={tx('player.close')} variant="secondary" onPress={exit} />
           </View>

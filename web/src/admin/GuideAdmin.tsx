@@ -87,7 +87,10 @@ function SourcesTab({ liveSources }: { liveSources: LiveSource[] }) {
     setFinding(true);
     try {
       const r = await epgApi.auto();
-      toast.show(r.added.length ? tr('admin.guideAdmin.addedEpgshare01GuidesChannels', { value: r.added.join(', ') }) : r.scores.length ? tr('admin.guideAdmin.theMatchingEpgshare01Guides') : tr('admin.guideAdmin.noEpgshare01GuideCarries'));
+      toast.show(r.added.length ? tr('admin.guideAdmin.addedEpgshare01GuidesChannels', { value: r.added.join(', ') })
+        : r.reason === 'no-channels' ? tr('admin.guideAdmin.epgshareNoChannels')
+        : r.reason === 'unreachable' ? tr('admin.guideAdmin.epgshareUnreachable')
+        : r.scores.length ? tr('admin.guideAdmin.theMatchingEpgshare01Guides') : tr('admin.guideAdmin.noEpgshare01GuideCarries'));
       sources.reload();
     } catch (e) {
       toast.error(e);

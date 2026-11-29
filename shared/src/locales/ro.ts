@@ -5733,4 +5733,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'common.episodes': { one: '{count} episod', few: '{count} episoade', other: '{count} de episoade' },
   'web.downloadRules.nextUnwatched': { one: 'Următorul {count} nevizionat', few: 'Următoarele {count} nevizionate', other: 'Următoarele {count} de nevizionate' },
   'web.downloadRules.wifiOnly': 'Doar pe Wi-Fi',
+  'app.common.downloadingGroup': 'Se descarcă {done} din {total}',
+  'app.common.groupDownloaded': '{done} din {total} descărcate',
+  'admin.guideAdmin.epgshareNoChannels': 'Adaugă mai întâi o sursă Live TV cu canale — ghidurile sunt potrivite cu canalele tale.',
+  'admin.guideAdmin.epgshareUnreachable': 'Nu s-a putut accesa epgshare01. Încearcă din nou mai târziu.',
 };

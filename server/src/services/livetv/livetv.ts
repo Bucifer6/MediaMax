@@ -15,7 +15,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob } from '../transcoder.js';
-import { assertCanStartSession, registerSession, stopSession, type PlaySession } from '../playback.js';
+import { assertCanStartSession, registerSession, replacedSessionIds, stopSession, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import type { AuthContext } from '../auth.js';
@@ -610,7 +610,18 @@ export function listCategories(user: User, sourceId?: string): ChannelCategory[]
     `SELECT cat.*, (SELECT COUNT(*) FROM channels c WHERE c.category_id = cat.id AND c.hidden = 0) n FROM channel_categories cat JOIN live_sources s ON s.id = cat.source_id
      WHERE s.enabled = 1 AND cat.kind = 'live' ${sourceId ? 'AND cat.source_id = ?' : ''} ${user.isAdmin ? '' : 'AND cat.hidden = 0'} ORDER BY s.name, cat.sort_order, cat.name`,
     ...(sourceId ? [sourceId] : []));
-  return rows.map((r) => ({ id: r.id, sourceId: r.source_id, name: r.name, channelCount: r.n, hidden: !!r.hidden, sortOrder: r.sort_order }));
+  const list = rows.map((r) => ({ id: r.id, sourceId: r.source_id, name: r.name, channelCount: r.n, hidden: !!r.hidden, sortOrder: r.sort_order }));
+  if (sourceId || !failoverMode()) return list;
+  // Fallback mode shows each channel once across sources, so categories with the same name ("HD" on both
+  // HDHomeRuns) are one category too: the first source's entry stands for all of them (see channelWhere).
+  const byName = new Map<string, ChannelCategory>();
+  for (const c of list) {
+    const k = c.name.trim().toLowerCase();
+    const seen = byName.get(k);
+    if (!seen) byName.set(k, { ...c });
+    else seen.channelCount = Math.max(seen.channelCount, c.channelCount);
+  }
+  return [...byName.values()];
 }
 
 export function updateCategory(id: string, patch: { hidden?: boolean; sortOrder?: number; name?: string }): ChannelCategory {
@@ -631,7 +642,11 @@ function channelWhere(user: User, q: ChannelQuery & { favorite?: boolean | strin
   const params: any[] = [];
   if (!user.isAdmin) where.push('c.hidden = 0', 'COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0');
   if (q.sourceId) where.push('c.source_id = ?'), params.push(q.sourceId);
-  if (q.categoryId) where.push('c.category_id = ?'), params.push(q.categoryId);
+  if (q.categoryId && !q.sourceId && failoverMode()) {
+    // A category merged by name across sources (listCategories): channels from any source's category of that name.
+    where.push(`c.category_id IN (SELECT x.id FROM channel_categories x WHERE lower(trim(x.name)) = (SELECT lower(trim(y.name)) FROM channel_categories y WHERE y.id = ?))`);
+    params.push(q.categoryId);
+  } else if (q.categoryId) where.push('c.category_id = ?'), params.push(q.categoryId);
   if (q.search) where.push('c.name LIKE ?'), params.push(`%${q.search}%`);
   if (String(q.favorite) === 'true') where.push('EXISTS (SELECT 1 FROM channel_favorites f WHERE f.channel_id = c.id AND f.user_id = ?)'), params.push(user.id);
   if (q.kind === 'radio' || q.kind === 'tv') where.push(`${RADIO_SQL('c')} ${q.kind === 'radio' ? '<>' : '='} 0`);
@@ -782,6 +797,8 @@ interface SharedLive {
   job: TranscodeJob;
   refs: number;
   sourceId: string;
+  /** Resolves once the playlist is up; rejects (502) when the channel does not start. */
+  ready: Promise<unknown>;
 }
 /** Tuner sharing: one upstream connection per channel, shared by every viewer. */
 const sharedLive = new Map<string, SharedLive>();
@@ -804,9 +821,38 @@ export const activeUpstreams = (sourceId: string) => (upstreamCounts.get(sourceI
 /** Transcode job ids (directories) of live remuxes in use: shared channel jobs and the jobs viewers still hold. */
 export const liveJobIds = (): string[] => [...new Set([...[...sharedLive.values()].map((s) => s.job.id), ...[...liveJobBySession.values()].map((j) => j.id)])];
 
-export function checkConnectionLimit(src: Row) {
+/** Proxied MPEG-TS connections by the play session they serve; one is closed when its session stops (routes/livetv). */
+export const proxiedStreams = new Map<string, { sourceId: string; close: () => void }[]>();
+bus.on('playback.stop', (s: PlaySession) => {
+  for (const c of proxiedStreams.get(s.id) ?? []) c.close();
+  proxiedStreams.delete(s.id);
+});
+
+/**
+ * Refuse a new upstream connection when the source is at its limit. Before refusing, channels kept warm for
+ * channel-flipping (no viewers) give their connection up, and with `ctx` the requesting device's own live
+ * session, which the new one replaces, doesn't count: its shared channel (when nobody else watches it) stops
+ * now, and its proxied stream closes when the session is replaced.
+ */
+export function checkConnectionLimit(src: Row, ctx?: AuthContext, multiview = false) {
   const max = src.max_connections;
-  if (max && activeUpstreams(src.id) >= max) {
+  if (!max || activeUpstreams(src.id) < max) return;
+  const drop = (key: string, sh: SharedLive) => {
+    sharedLive.delete(key);
+    sh.job.stop();
+  };
+  for (const [key, sh] of [...sharedLive]) if (sh.sourceId === src.id && sh.refs <= 0) drop(key, sh);
+  let own = 0;
+  if (ctx) {
+    const mine = replacedSessionIds(ctx.deviceRowId, { multiview });
+    for (const [key, sh] of [...sharedLive]) {
+      if (sh.sourceId !== src.id || activeUpstreams(src.id) < max) continue;
+      const held = [...mine].filter((id) => liveJobBySession.get(id) === sh.job).length;
+      if (held && held >= sh.refs) drop(key, sh);
+    }
+    for (const id of mine) own += (proxiedStreams.get(id) ?? []).filter((c) => c.sourceId === src.id).length;
+  }
+  if (activeUpstreams(src.id) - own >= max) {
     throw new HttpError(503, `All ${max} connection(s) to "${src.name}" are in use. Stop another live stream and try again.`, 'tuner_busy');
   }
 }
@@ -915,7 +961,7 @@ async function playChannelOn(
       const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
       return info(s, upstream, 'video/mp2t', false);
     }
-    checkConnectionLimit(src);
+    checkConnectionLimit(src, ctx, base.multiview);
     const s = registerSession({ ...base, method: 'live', job: null, details: det('MPEG-TS (proxied)', 'Restreamed through Vibe') });
     const extra = catchup ? `&catchupStart=${encodeURIComponent(catchup.start.toISOString())}&duration=${catchup.durationMin}` : '';
     return info(s, `/api/v1/livetv/stream/${channelId}${q}&session=${s.id}${extra}`, 'video/mp2t', false);
@@ -925,42 +971,52 @@ async function playChannelOn(
   const key = catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id;
   let shared = liveShared(key);
   if (!shared) {
-    checkConnectionLimit(src);
+    checkConnectionLimit(src, ctx, base.multiview);
     const job = new TranscodeJob(newId(), {
       input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live',
       audioIndex: null, audioCopy: false, videoCopy: true, bitrate: 8000, maxHeight: null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
     });
     job.start(0);
-    shared = { job, refs: 0, sourceId: src.id };
-    sharedLive.set(key, shared);
-    try {
-      await job.waitForPlaylist(30000);
-    } catch (e) {
-      sharedLive.delete(key);
+    const created: SharedLive = { job, refs: 0, sourceId: src.id, ready: Promise.resolve() };
+    // Every viewer who joins while it starts waits for the same startup.
+    created.ready = job.waitForPlaylist(30000).catch((e) => {
+      if (sharedLive.get(key) === created) sharedLive.delete(key);
       job.stop();
       throw new HttpError(502, `The channel did not start: ${(e as Error).message}`, 'stream_failed');
-    }
+    });
+    sharedLive.set(key, created);
+    shared = created;
   }
-  shared.refs++;
   const sh = shared;
-  const s = registerSession({
-    ...base, method: 'live', job: null, details: det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
-    onStop: () => {
-      sh.refs--;
-      if (sh.refs <= 0 && sharedLive.get(key) !== sh) {
-        // Dropped after its ffmpeg stopped (a fresh job serves the channel now): nothing to keep warm.
-        sh.job.stop();
-      } else if (sh.refs <= 0) {
-        // Keep the tuner warm briefly so channel-flipping back is instant.
-        setTimeout(() => {
-          if (sh.refs <= 0 && sharedLive.get(key) === sh) {
-            sharedLive.delete(key);
-            sh.job.stop();
-          }
-        }, 15000);
-      }
-    },
-  });
+  // Counted before waiting, so a channel still starting is never taken for a warm one and stopped.
+  sh.refs++;
+  const release = () => {
+    sh.refs--;
+    if (sh.refs <= 0 && sharedLive.get(key) !== sh) {
+      // Dropped after its ffmpeg stopped (a fresh job serves the channel now): nothing to keep warm.
+      sh.job.stop();
+    } else if (sh.refs <= 0) {
+      // Keep the tuner warm briefly so channel-flipping back is instant.
+      setTimeout(() => {
+        if (sh.refs <= 0 && sharedLive.get(key) === sh) {
+          sharedLive.delete(key);
+          sh.job.stop();
+        }
+      }, 15000);
+    }
+  };
+  let s: PlaySession;
+  try {
+    await sh.ready;
+    s = registerSession({
+      ...base, method: 'live', job: null, details: det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
+      onStop: release,
+    });
+  } catch (e) {
+    // Startup failed or the session was refused: give the reference back (the job and upstream must not leak).
+    release();
+    throw e;
+  }
   liveJobBySession.set(s.id, sh.job);
   return info(s, `/api/v1/livetv/hls/${s.id}/index.m3u8${q}`, 'application/x-mpegURL', true);
 }

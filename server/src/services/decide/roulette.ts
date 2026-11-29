@@ -8,6 +8,7 @@ import type { Item, RouletteDecoy, RouletteFilters, RouletteKind, RouletteMood, 
 import { db, type Param } from '../../db.js';
 import { accessClause, itemsByIds, selectItems, nextItem } from '../items.js';
 import { imageUrl } from '../images.js';
+import { ensureIptvDetails } from '../livetv/livetv.js';
 import { MOODS, clampList, filterSql, numOrNull, pickWeight, rngFor, shuffle, weightedIndex } from './common.js';
 
 /** Upper bound on candidates considered per spin (keeps big libraries fast). */
@@ -89,21 +90,33 @@ export function chooseEpisode(user: User, showId: string, mode: 'next' | 'random
   return selectItems(user, `i.grandparent_id = ? AND i.type = 'episode'`, [showId], `${order} LIMIT 1`)[0] ?? null;
 }
 
-export function spin(user: User, req: Partial<RouletteSpinRequest> | undefined): RouletteSpinResponse {
+export async function spin(user: User, req: Partial<RouletteSpinRequest> | undefined): Promise<RouletteSpinResponse> {
   const f = parseFilters(req);
   const exclude = clampList(req?.excludeIds, 500);
   const seeded = typeof req?.seed === 'number' && Number.isFinite(req.seed);
   const rng = rngFor(seeded ? req!.seed : null);
   const pool = candidates(user, f, exclude, seeded);
   if (!pool.length) return { pick: null, episode: null, decoys: [], poolSize: 0 };
-  const idx = f.weighted ? weightedIndex(pool.map((c) => pickWeight(c)), rng) : Math.floor(rng() * pool.length);
-  const chosen = pool[idx];
-  const pick = itemsByIds(user, [chosen.id])[0] ?? null;
+  // IPTV (Xtream) shows only get their episodes when first opened: load them for the chosen show, and pick another
+  // show (a few tries) when one still has none (the provider could not be reached).
+  const left = [...pool];
+  let chosen: Candidate;
+  let pick: Item | null;
+  let episode: Item | null = null;
+  for (let tries = 0; ; tries++) {
+    const idx = f.weighted ? weightedIndex(left.map((c) => pickWeight(c)), rng) : Math.floor(rng() * left.length);
+    chosen = left[idx];
+    pick = itemsByIds(user, [chosen.id])[0] ?? null;
+    if (!pick || f.kind !== 'series') break;
+    await ensureIptvDetails(pick.id);
+    episode = chooseEpisode(user, pick.id, f.randomEpisode ? 'random' : 'next', rng, !!f.unwatchedOnly);
+    if (episode || tries >= 4 || left.length <= 1) break;
+    left.splice(idx, 1);
+  }
   const others = pool.filter((c) => c.id !== chosen.id);
   const withPosters = others.filter((c) => c.poster);
   const decoys: RouletteDecoy[] = shuffle(withPosters.length >= Math.min(DECOYS, others.length) ? withPosters : others, rng)
     .slice(0, DECOYS)
     .map((c) => ({ id: c.id, title: c.title, posterUrl: imageUrl(c.poster) }));
-  const episode = pick && f.kind === 'series' ? chooseEpisode(user, pick.id, f.randomEpisode ? 'random' : 'next', rng, !!f.unwatchedOnly) : null;
   return { pick, episode, decoys, poolSize: pool.length };
 }

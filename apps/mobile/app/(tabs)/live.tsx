@@ -38,7 +38,9 @@ export default function LiveScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const loadingMore = useRef(false);
-  const [, setTick] = useState(0);
+  // Bumped by every category change / reload: a response for an older request must not land in the current list.
+  const reqGen = useRef(0);
+  const [now, setNow] = useState(() => Date.now());
 
   const query = useCallback(
     (offset: number) =>
@@ -50,27 +52,35 @@ export default function LiveScreen() {
   );
 
   const reload = useCallback(async () => {
+    const gen = ++reqGen.current;
     setError(null);
     try {
       const r = await query(0);
+      if (gen !== reqGen.current) return;
       setChannels(r.items);
       setTotal(r.total);
     } catch (e) {
-      setError(e as Error);
+      if (gen === reqGen.current) setError(e as Error);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (gen === reqGen.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setNow(Date.now());
+      }
     }
   }, [query]);
 
   useEffect(() => {
+    // A new category starts from an empty list, not the previous category's channels.
+    setChannels([]);
+    setTotal(0);
     setLoading(true);
     void reload();
   }, [reload]);
 
-  // Re-render progress bars every 30 s; refresh now/next every 5 min.
+  // Re-render progress bars every 30 s (rows are memoized, so `now` goes to them as a prop); refresh now/next every 5 min.
   useEffect(() => {
-    const a = setInterval(() => setTick((n) => n + 1), 30000);
+    const a = setInterval(() => setNow(Date.now()), 30000);
     const b = setInterval(() => void reload(), 300000);
     return () => {
       clearInterval(a);
@@ -81,8 +91,10 @@ export default function LiveScreen() {
   const loadMore = async () => {
     if (loadingMore.current || channels.length >= total) return;
     loadingMore.current = true;
+    const gen = reqGen.current;
     try {
       const r = await query(channels.length);
+      if (gen !== reqGen.current) return;
       setChannels((prev) => [...prev, ...r.items.filter((c) => !prev.some((p) => p.id === c.id))]);
     } finally {
       loadingMore.current = false;
@@ -117,7 +129,7 @@ export default function LiveScreen() {
           </View>
         }
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
         <Chip label={tr('web.guide.allChannels')} selected={cat === 'all'} onPress={() => setCat('all')} hasTVPreferredFocus />
         <Chip label={tr('home.row.favorites')} icon="star" selected={cat === 'fav'} onPress={() => setCat('fav')} />
         {hasRadio ? <Chip label={tr('web.sourceForm.radio')} icon="radio-outline" selected={cat === 'radio'} onPress={() => setCat('radio')} /> : null}
@@ -136,7 +148,8 @@ export default function LiveScreen() {
         <FlatList
           data={channels}
           keyExtractor={(c) => c.id}
-          renderItem={({ item }) => <ChannelListRow channel={item} onToggleFav={toggleFav} categoryId={categoryId} />}
+          extraData={now}
+          renderItem={({ item }) => <ChannelListRow channel={item} onToggleFav={toggleFav} categoryId={categoryId} now={now} />}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, gap: t.isTV ? t.space.sm : 2 }}
           onEndReached={loadMore}
           onEndReachedThreshold={1}
@@ -151,9 +164,13 @@ export default function LiveScreen() {
   );
 }
 
-const ChannelListRow = memo(function ChannelListRow({ channel, onToggleFav, categoryId }: { channel: Channel; onToggleFav: (c: Channel) => void; categoryId?: string }) {
+const ChannelListRow = memo(function ChannelListRow({ channel, onToggleFav, categoryId, now: nowMs }: { channel: Channel; onToggleFav: (c: Channel) => void; categoryId?: string; now: number }) {
   const t = useTheme();
-  const now = channel.nowPlaying;
+  // Between 5-minute reloads, a programme that has ended hands over to the one listed as next.
+  const ended = !!channel.nowPlaying && new Date(channel.nowPlaying.end).getTime() <= nowMs;
+  const handover = ended && !!channel.next && new Date(channel.next.start).getTime() <= nowMs;
+  const now = handover ? channel.next : ended ? null : channel.nowPlaying;
+  const upNext = handover ? null : channel.next;
   const logo = t.isTV ? t.s(80) : 56;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
@@ -181,16 +198,16 @@ const ChannelListRow = memo(function ChannelListRow({ channel, onToggleFav, cate
               <T variant="small" tone="muted" numberOfLines={1}>
                 {formatTime(now.start)} {now.title}
               </T>
-              <ProgressBar value={programProgress(now)} style={{ maxWidth: t.s(320) }} track={t.alpha(t.colors.text, 0.12)} />
+              <ProgressBar value={programProgress(now, nowMs)} style={{ maxWidth: t.s(320) }} track={t.alpha(t.colors.text, 0.12)} />
             </>
           ) : (
             <T variant="small" tone="muted">
               {channel.categoryName ?? tr('web.guide.noGuideData')}
             </T>
           )}
-          {channel.next && (t.isTV || t.wide) ? (
+          {upNext && (t.isTV || t.wide) ? (
             <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
-              {tr('web.livePlayer.next')} {formatTime(channel.next.start)} {channel.next.title}
+              {tr('web.livePlayer.next')} {formatTime(upNext.start)} {upNext.title}
             </T>
           ) : null}
         </View>
