@@ -680,6 +680,16 @@ const MIGRATIONS: string[] = [
   /* Notifications: the title and body as translation keys, rendered in the reader's language when read. */ `
   ALTER TABLE notifications ADD COLUMN i18n TEXT;
   `,
+  /* Subtitle OCR: one job per bitmap subtitle track (PGS / VobSub / DVB) to read into a text track with Tesseract. */ `
+  CREATE TABLE IF NOT EXISTS subtitle_ocr_jobs (
+    id TEXT PRIMARY KEY, item_id TEXT NOT NULL, media_id TEXT NOT NULL, stream_index INTEGER NOT NULL, language TEXT,
+    format TEXT NOT NULL, status TEXT NOT NULL, phase TEXT, progress INTEGER NOT NULL DEFAULT 0, ocr_language TEXT,
+    cues INTEGER, error TEXT, source TEXT NOT NULL DEFAULT 'task', priority INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_subtitle_ocr_jobs_track ON subtitle_ocr_jobs(media_id, stream_index);
+  CREATE INDEX IF NOT EXISTS idx_subtitle_ocr_jobs_queue ON subtitle_ocr_jobs(status, priority, created_at);
+  `,
 ];
 
 function migrate(db: Database) {

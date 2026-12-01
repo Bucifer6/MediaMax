@@ -33,13 +33,20 @@ const labels = new Map<string, string>([['opensubtitles', 'OpenSubtitles'], ['su
 export const setProviderLabel = (id: string, name: string) => labels.set(id, name);
 export const providerLabel = (id: string) => labels.get(id) ?? id;
 
-function recorded(mediaId: string): Map<string, { provider: string }> {
+interface DownloadRecord { provider: string; provider_file_id?: string | null; release?: string | null }
+
+function recorded(mediaId: string): Map<string, DownloadRecord> {
   try {
-    return new Map(db.all<{ path: string; provider: string }>('SELECT path, provider FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
+    return new Map(db.all<DownloadRecord & { path: string }>('SELECT path, provider, provider_file_id, release FROM subtitle_downloads WHERE media_id = ?', mediaId).map((r) => [r.path, r]));
   } catch {
     return new Map();
   }
 }
+
+/** Generated text tracks: whisper (AI) and OCR of a bitmap track. They sort after every real download. */
+const GENERATED = new Set(['ai-whisper', 'ocr']);
+/** An OCR track's source: its record's file id is "s<stream index>". */
+const ocrSource = (r: DownloadRecord | undefined) => (r?.provider === 'ocr' && /^s\d+$/.test(r.provider_file_id ?? '') ? Number(r.provider_file_id!.slice(1)) : null);
 
 const flagTitle = (flag: string | undefined) => (flag === 'hi' ? ' (SDH)' : flag === 'forced' ? ' (Forced)' : '');
 const codecFor = (f: string) => (f.endsWith('.vtt') ? 'webvtt' : f.endsWith('.ass') ? 'ass' : 'subrip');
@@ -49,17 +56,20 @@ export function downloadedSubs(mediaId: string, startIndex: number): StoredSub[]
   const dir = subtitlesDir(mediaId);
   if (!fs.existsSync(dir)) return [];
   const rec = recorded(mediaId);
-  // Auto-generated (AI) subtitles sort after every downloaded one, so players that pick "the first subtitle in my
-  // language" prefer a real download.
-  const isAi = (f: string) => rec.get(path.join(dir, f))?.provider === 'ai-whisper';
-  return fs.readdirSync(dir).filter((f) => /\.(srt|vtt|ass)$/i.test(f)).sort((a, b) => Number(isAi(a)) - Number(isAi(b)) || (a < b ? -1 : a > b ? 1 : 0)).map((f, i) => {
+  // Auto-generated (AI, OCR) subtitles sort after every downloaded one, so players that pick "the first subtitle in
+  // my language" prefer a real download.
+  const generated = (f: string) => GENERATED.has(rec.get(path.join(dir, f))?.provider ?? '');
+  return fs.readdirSync(dir).filter((f) => /\.(srt|vtt|ass)$/i.test(f)).sort((a, b) => Number(generated(a)) - Number(generated(b)) || (a < b ? -1 : a > b ? 1 : 0)).map((f, i) => {
     const [lang, flag] = f.split('.');
     const p = path.join(dir, f);
     // Files from before providers existed have no record: they all came from OpenSubtitles.
-    const provider = rec.get(p)?.provider ?? 'opensubtitles';
+    const r = rec.get(p);
+    const provider = r?.provider ?? 'opensubtitles';
+    const ocrOf = ocrSource(r);
     return {
-      index: startIndex + i, codec: codecFor(f), language: normLang(lang), title: providerLabel(provider) + flagTitle(flag),
-      default: false, forced: flag === 'forced', external: true, path: p,
+      // An OCR track is titled after its source ("English (OCR)", kept in the record's release field).
+      index: startIndex + i, codec: codecFor(f), language: normLang(lang), title: ocrOf != null && r?.release ? r.release : providerLabel(provider) + flagTitle(flag),
+      default: false, forced: flag === 'forced', external: true, path: p, ...(ocrOf != null ? { ocrOf } : {}),
     };
   });
 }
@@ -113,7 +123,7 @@ export async function sidecarSubsAsync(videoPath: string, mediaId?: string, list
 function subsFromCandidates(videoPath: string, candidates: string[], mediaId?: string): SubtitleStream[] {
   const dir = path.dirname(videoPath);
   const base = stripExt(path.basename(videoPath));
-  const rec = mediaId ? recorded(mediaId) : new Map<string, { provider: string }>();
+  const rec = mediaId ? recorded(mediaId) : new Map<string, DownloadRecord>();
   const out: StoredSub[] = [];
   let n = 0;
   let own = 0;

@@ -2303,6 +2303,26 @@ export interface SubtitleOcrStatus {
   recent: SubtitleOcrJob[];
 }
 
+/** One bitmap subtitle track of a title, with its text copy and OCR job (GET /items/:id/subtitles/ocr, admins). */
+export interface SubtitleOcrTrack {
+  index: number;
+  language: string | null;
+  title: string | null;
+  /** pgs, vobsub or dvb. */
+  format: string;
+  forced: boolean;
+  /** Index of the text copy OCR made, null when there is none yet. */
+  textIndex: number | null;
+  job: SubtitleOcrJob | null;
+}
+
+export interface SubtitleOcrItemStatus {
+  /** Tesseract is installed with language data. */
+  ready: boolean;
+  problems: string[];
+  tracks: SubtitleOcrTrack[];
+}
+
 /**
  * Per-profile subtitle text filter, applied by every Vibe player to text subtitles (SRT, WebVTT, ASS, OCR'd tracks)
  * next to the hearing-impaired clean-up. Bitmap subtitles drawn as pictures can't be filtered.
