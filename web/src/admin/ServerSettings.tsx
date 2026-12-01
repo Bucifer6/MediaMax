@@ -2,6 +2,7 @@ import { KaraokeSettingsPanel } from './KaraokeSettings';
 import { AiDjSettingsPanel } from './AiDjSettings';
 import { HardwareDetect } from './HardwareDetect';
 import { ToneMapSettings } from './ToneMapSettings';
+import { TranscodeTargets } from './TranscodeTargets';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -13,7 +14,7 @@ import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
-import { ErrorState, Field, Skeleton, Spinner, Switch, Tabs } from '../components/ui';
+import { ErrorState, Field, Segmented, Skeleton, Spinner, Switch, Tabs } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { AdminHeader } from './AdminRoutes';
 import { NotificationAgentsPanel } from './NotificationAgents';
@@ -210,6 +211,11 @@ export function ServerSettingsAdmin() {
         {tab === 'transcoding' && (
           <div className="form-grid">
             <Switch checked={s.transcoding.enabled} onChange={(v) => setT({ enabled: v })} label={tr('admin.serverSettings.enableTranscoding')} hint={tr('admin.serverSettings.whenOffClientsMust')} />
+            <Field label={tr('admin.targets.mode')} hint={s.transcoding.mode === 'advanced' ? tr('admin.targets.modeAdvancedHint') : tr('admin.targets.modeBasicHint')}>
+              <Segmented label={tr('admin.targets.mode')} value={s.transcoding.mode ?? 'basic'} onChange={(v) => setT({ mode: v })}
+                options={[{ value: 'basic', label: tr('admin.targets.modeBasic') }, { value: 'advanced', label: tr('admin.targets.modeAdvanced') }]} />
+            </Field>
+            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} /> : (
             <div className="form-row">
               <Field label={tr('admin.serverSettings.hardwareAcceleration')}>
                 <select className="select" value={s.transcoding.hwAccel} onChange={(e) => setT({ hwAccel: e.target.value as HwAccel })}>
@@ -231,6 +237,7 @@ export function ServerSettingsAdmin() {
                 </Field>
               )}
             </div>
+            )}
             <HardwareDetect value={s.transcoding} onUse={setT} />
             <div className="form-row">
               <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>

@@ -19,6 +19,24 @@ order: 6
 
 Results are kept until the ffmpeg build or the GPUs change. The scheduled task **Detect transcoding hardware** (Admin → Scheduled tasks) checks every 6 hours and tests again by itself when a GPU is added, removed or swapped, or a driver changes; press **Run now** there, or **Re-run detection** here, to test again at any time.
 
+## Several GPUs: Advanced mode
+
+**Basic** mode uses one hardware method for every transcode, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once, for example low-latency H.264 for Live TV and higher-quality H.264 for films. In **Detect hardware**, **Add to list** adds a working method as a new entry.
+
+Each new transcode goes to the first entry that matches and has room:
+
+| Per entry | What it does |
+|---|---|
+| **Max transcodes** | How many may run on the entry at once. Entries on the same GPU also share the GPU's session limit (NVIDIA GeForce cards: 8). |
+| **Encoder settings** | *Standard*, *Faster*, *Higher quality* or *Low latency* presets for the GPU's encoder. |
+| **Decode on the CPU when this GPU can't** | When the GPU can't decode a source (seen in Detect hardware, or a failed start), decode on the CPU and still encode on the GPU. When off, those sources skip the entry. |
+| **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
+| **Conditions** | Use the entry only for films/shows or Live TV, for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
+
+**Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, full entries are used anyway.
+
+Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
+
 ## Giving the server the GPU
 
 | Setup | What to do |

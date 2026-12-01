@@ -1,0 +1,192 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget } from '@mediamax/shared';
+
+const sel = await import('../src/services/gpuSelect.ts');
+const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY } = sel;
+const det = await import('../src/services/hwdetect.ts');
+
+type T = ServerSettings['transcoding'];
+const base = (p: Partial<T> = {}): T => ({
+  enabled: true, hwAccel: 'nvenc', vaapiDevice: '/dev/dri/renderD128', maxConcurrent: 4, defaultBitrate: 8000, preset: 'veryfast', threads: 0,
+  segmentSeconds: 4, toneMapHdr: true, gpuIndex: 1, preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true, allowAv1Encoding: false, hardwareToneMapping: true, ...p,
+});
+const req = (p: Partial<Parameters<typeof conditionsMatch>[1]> = {}) => ({ operation: 'playback' as const, codec: 'h264' as const, hdr: false, sourceHeight: 1080, burnIn: false, userId: 'u1', libraryId: 'l1', ...p });
+const method = (p: Partial<HwMethodResult>): HwMethodResult => ({
+  id: 'x', hwAccel: 'nvenc', label: 'NVIDIA NVENC', device: null, gpuIndex: 0, deviceName: 'RTX 3060', available: true, works: true, error: null,
+  encode: { h264: { works: true, error: null, fps: 400, encoder: 'h264_nvenc' }, hevc: { works: true, error: null, fps: 300, encoder: 'hevc_nvenc' }, av1: { works: false, error: 'no', fps: null, encoder: 'av1_nvenc' } },
+  decode: null, tenBit: null, toneMapping: { path: null, tried: [] }, fps: 400, recommended: false, notes: [], ...p,
+});
+const report = (methods: HwMethodResult[]): HwDetectReport => ({
+  ranAt: '', durationMs: 0, platform: 'linux', arch: 'x64', ffmpeg: { path: 'ffmpeg', version: null, hwaccels: [], encoders: [], filters: [] }, devices: [], methods,
+  recommendation: { id: 'x', hwAccel: 'nvenc', device: null, gpuIndex: 0, reason: '' },
+});
+
+/* ------------------------------ entries ------------------------------ */
+
+test('Basic mode is one entry from the hwAccel/device settings (none for software)', () => {
+  assert.deepEqual(configuredTargets(base()).map((t) => [t.id, t.hwAccel, t.gpuIndex]), [['basic', 'nvenc', 1]]);
+  assert.deepEqual(configuredTargets(base({ hwAccel: 'none' })), []);
+  const adv = base({ mode: 'advanced', targets: [
+    { id: 'a', enabled: true, hwAccel: 'nvenc', gpuIndex: 0 },
+    { id: 'b', enabled: false, hwAccel: 'qsv', vaapiDevice: '/dev/dri/renderD129' },
+    { id: 'c', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD128' },
+  ] });
+  assert.deepEqual(configuredTargets(adv).map((t) => t.id), ['a', 'c'], 'disabled entries are left out');
+});
+
+test('conditions: every listed condition must match; empty lists match anything', () => {
+  assert.ok(conditionsMatch(undefined, req()));
+  assert.ok(conditionsMatch({ operations: [] }, req()));
+  assert.ok(conditionsMatch({ operations: ['live'] }, req({ operation: 'live' })));
+  assert.ok(!conditionsMatch({ operations: ['live'] }, req()));
+  assert.ok(conditionsMatch({ range: 'hdr' }, req({ hdr: true })));
+  assert.ok(!conditionsMatch({ range: 'hdr' }, req()));
+  assert.ok(!conditionsMatch({ range: 'sdr' }, req({ hdr: true })));
+  assert.ok(conditionsMatch({ minSourceHeight: 1600 }, req({ sourceHeight: 2160 })));
+  assert.ok(!conditionsMatch({ minSourceHeight: 1600 }, req({ sourceHeight: 1080 })));
+  assert.ok(!conditionsMatch({ minSourceHeight: 1600 }, req({ sourceHeight: null })), 'unknown height does not pass a minimum');
+  assert.ok(!conditionsMatch({ maxSourceHeight: 1080 }, req({ sourceHeight: 2160 })));
+  assert.ok(conditionsMatch({ burnIn: 'with' }, req({ burnIn: true })));
+  assert.ok(!conditionsMatch({ burnIn: 'without' }, req({ burnIn: true })));
+  assert.ok(conditionsMatch({ userIds: ['u1', 'u2'] }, req()));
+  assert.ok(!conditionsMatch({ userIds: ['u2'] }, req()));
+  assert.ok(!conditionsMatch({ libraryIds: ['l2'] }, req()));
+  assert.ok(!conditionsMatch({ libraryIds: ['l1'] }, req({ libraryId: null })), 'a library rule does not match Live TV');
+});
+
+test('an entry follows its device key when GPUs are renumbered', () => {
+  const r = report([
+    method({ id: 'nvenc:0', gpuIndex: 0, deviceKey: 'pci:0000:02:00.0', deviceName: 'RTX A2000' }),
+    method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:0000:01:00.0', deviceName: 'RTX 3060' }),
+  ]);
+  const t: TranscodeTarget = { id: 'a', enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:0000:01:00.0', gpuIndex: 0 };
+  const rt = resolveTarget(t, r, base());
+  assert.equal(rt.gpuIndex, 1, 'the card moved from index 0 to 1');
+  assert.equal(rt.method?.deviceName, 'RTX 3060');
+  assert.equal(rt.physicalKey, 'local:pci:0000:01:00.0');
+  assert.equal(rt.physicalLimit, 8, 'GeForce NVENC session cap');
+  assert.equal(rt.label, 'RTX 3060');
+  // Without a report (or a key) the stored index is used.
+  assert.equal(resolveTarget(t, null, base()).gpuIndex, 0);
+  // VA-API keys resolve to the current render node.
+  const va = report([method({ id: 'vaapi:/dev/dri/renderD129', hwAccel: 'vaapi', device: '/dev/dri/renderD129', gpuIndex: null, deviceKey: 'pci:0000:00:02.0', deviceName: 'Intel iHD' })]);
+  const v = resolveTarget({ id: 'v', enabled: true, hwAccel: 'vaapi', deviceKey: 'pci:0000:00:02.0', vaapiDevice: '/dev/dri/renderD128' }, va, base());
+  assert.equal(v.vaapiDevice, '/dev/dri/renderD129');
+  assert.equal(v.physicalLimit, null);
+  // Same GPU twice: one physical key.
+  const q = resolveTarget({ id: 'q', enabled: true, hwAccel: 'qsv', deviceKey: 'pci:0000:00:02.0' }, va, base());
+  assert.equal(q.physicalKey, v.physicalKey);
+  assert.equal(resolveTarget({ id: 'n', enabled: true, hwAccel: 'nvenc', name: 'Live TV', gpuIndex: 0 }, null, base()).label, 'Live TV');
+});
+
+test('entry codec: the wanted one when the entry allows and can encode it, else H.264', () => {
+  const works = (c: string) => c !== 'av1';
+  assert.equal(entryCodec('nvenc', 'hevc', works), 'hevc');
+  assert.equal(entryCodec('nvenc', 'av1', works), 'h264');
+  assert.equal(entryCodec('nvenc', 'hevc', works, ['h264']), 'h264');
+  assert.equal(entryCodec('nvenc', 'hevc', works, ['hevc']), 'hevc');
+  assert.equal(entryCodec('nvenc', 'h264', works, ['hevc']), null, 'only HEVC allowed, H.264 wanted');
+  assert.equal(entryCodec('nvenc', 'h264', () => false), null, 'H.264 failed the hardware test');
+  assert.equal(entryCodec('v4l2m2m', 'av1', () => true), 'h264', 'no AV1 encoder on V4L2');
+});
+
+/* ------------------------------ balancing ----------------------------- */
+
+const E = (entryId: string, p: Record<string, unknown> = {}) => ({
+  entryId, label: entryId, hw: 'nvenc' as const, vaapiDevice: '', gpuIndex: 0, workerId: null, physicalKey: `local:${entryId}`, physicalLimit: null,
+  maxJobs: null, encoderProfile: 'default' as const, softwareDecode: true, onFailure: 'next' as const, codec: 'h264' as const, method: null, ...p,
+});
+const SW = E(SOFTWARE_ENTRY, { hw: 'none', physicalKey: 'local:cpu' });
+const load = (entries: Record<string, number>, physical: Record<string, number> = {}) => ({ entry: (id: string) => entries[id] ?? 0, physical: (k: string) => physical[k] ?? 0 });
+
+test('priority fills the first entry to its limit, then the next, then software', () => {
+  const a = E('a', { maxJobs: 2 });
+  const b = E('b', { maxJobs: 1 });
+  const ids = (l: ReturnType<typeof load>) => planChain([a, b], l, 'priority', SW).map((x) => x.entryId);
+  assert.deepEqual(ids(load({})), ['a', 'b', 'software']);
+  assert.deepEqual(ids(load({ a: 2 })), ['b', 'software']);
+  assert.deepEqual(ids(load({ a: 2, b: 1 })), ['software']);
+  // No software fallback: full entries are still used rather than refusing the stream.
+  assert.deepEqual(planChain([a, b], load({ a: 2, b: 1 }), 'priority', null).map((x) => x.entryId), ['a', 'b']);
+});
+
+test('a physical GPU limit is shared by every entry on that GPU', () => {
+  const a = E('a', { physicalKey: 'local:pci:1', physicalLimit: 8 });
+  const b = E('b', { physicalKey: 'local:pci:1', physicalLimit: 8 });
+  assert.deepEqual(planChain([a, b], load({}, { 'local:pci:1': 8 }), 'priority', SW).map((x) => x.entryId), ['software']);
+  assert.deepEqual(planChain([a, b], load({}, { 'local:pci:1': 7 }), 'priority', SW).map((x) => x.entryId), ['a', 'b', 'software']);
+});
+
+test('least-busy and proportional balancing', () => {
+  const a = E('a', { maxJobs: 10 });
+  const b = E('b', { maxJobs: 2 });
+  assert.deepEqual(planChain([a, b], load({ a: 1, b: 0 }), 'least-busy', SW).map((x) => x.entryId), ['b', 'a', 'software']);
+  assert.deepEqual(planChain([a, b], load({ a: 1, b: 1 }), 'least-busy', SW).map((x) => x.entryId), ['a', 'b', 'software'], 'ties keep the list order');
+  // Proportional: a is at 3/10, b at 1/2.
+  assert.deepEqual(planChain([a, b], load({ a: 3, b: 1 }), 'proportional', SW).map((x) => x.entryId), ['a', 'b', 'software']);
+  assert.deepEqual(planChain([a, b], load({ a: 6, b: 1 }), 'proportional', SW).map((x) => x.entryId), ['b', 'a', 'software']);
+});
+
+test('job load registry counts running jobs per entry and per physical GPU', () => {
+  jobLoad.set('j1', { entryId: 'a', physicalKey: 'local:pci:1' });
+  jobLoad.set('j2', { entryId: 'b', physicalKey: 'local:pci:1' });
+  jobLoad.set('j3', { entryId: 'a', physicalKey: 'local:pci:1' });
+  const v = jobLoad.view();
+  assert.equal(v.entry('a'), 2);
+  assert.equal(v.physical('local:pci:1'), 3);
+  jobLoad.delete('j1');
+  jobLoad.delete('j2');
+  jobLoad.delete('j3');
+  assert.equal(jobLoad.view().entry('a'), 0);
+});
+
+/* --------------------------- device identity --------------------------- */
+
+test('PCI addresses and Windows adapters are parsed into stable device keys', () => {
+  assert.equal(det.normPci('00000000:01:00.0'), '0000:01:00.0');
+  assert.equal(det.normPci('0000:00:02.0'), '0000:00:02.0');
+  assert.equal(det.normPci('card0'), null);
+  assert.deepEqual([...det.parseNvidiaPci('0, 00000000:01:00.0\n1, 00000000:02:00.0\n')], [[0, '0000:01:00.0'], [1, '0000:02:00.0']]);
+  const w = det.parseWindowsAdapters('NVIDIA GeForce RTX 3060|PCI\\VEN_10DE&DEV_2504&SUBSYS_397D1462&REV_A1\\4&2283F6E1&0&0008\r\nMicrosoft Basic Display Adapter|ROOT\\BASICDISPLAY\\0000\r\nIntel(R) UHD Graphics 770|PCI\\VEN_8086&DEV_4680&SUBSYS_00000000&REV_0C\\3&11583659&0&10\r\n');
+  assert.deepEqual(w.map((d) => [d.index, d.vendor, d.pciId]), [[0, 'nvidia', '10de:2504'], [1, 'intel', '8086:4680']]);
+  assert.equal(det.deviceKeyOf(w[0]), 'pnp:PCI\\VEN_10DE&DEV_2504&SUBSYS_397D1462&REV_A1\\4&2283F6E1&0&0008');
+  assert.deepEqual(det.parseWindowsAdapters('Name\r\nNVIDIA GeForce GTX 1050\r\n').map((d) => [d.name, d.pci]), [['NVIDIA GeForce GTX 1050', null]], 'wmic names only');
+  assert.equal(det.deviceKeyOf({ kind: 'dri', path: '/dev/dri/renderD128', index: null, pci: '0000:00:02.0' }), 'pci:0000:00:02.0');
+  assert.equal(det.deviceKeyOf({ kind: 'dri', path: '/dev/dri/renderD128', index: null, pci: null }), 'dri:/dev/dri/renderD128');
+  assert.equal(det.deviceKeyOf(null, 'none'), 'cpu');
+  const c = det.planCandidates('linux', [{ kind: 'nvidia', path: null, name: 'RTX 3060', driver: 'nvidia', vendor: 'nvidia', index: 0, pci: '0000:01:00.0' }], new Set(['h264_nvenc', 'libx264']));
+  assert.equal(c.find((x) => x.hwAccel === 'nvenc')?.deviceKey, 'pci:0000:01:00.0');
+  assert.equal(c.find((x) => x.hwAccel === 'none')?.deviceKey, 'cpu');
+});
+
+/* ------------------------------ settings ------------------------------ */
+
+test('settings keep only valid transcoding entries', async () => {
+  const { normaliseTargets, updateSettings, getSettings } = await import('../src/services/settings.ts');
+  const out = normaliseTargets([
+    { id: 'a', enabled: true, hwAccel: 'nvenc', name: '  RTX  ', maxJobs: '3', encoderProfile: 'quality', onFailure: 'stop', conditions: { operations: ['live', 'bogus'], codecs: ['hevc', 'vp9'], range: 'hdr', minSourceHeight: '1600', burnIn: 'nope', userIds: ['u1', 'u1', 'bad id!'] } },
+    { id: 'a', enabled: false, hwAccel: 'qsv', gpuIndex: 99, qsvApi: 'dxva2' },
+    { hwAccel: 'cuda' },
+    null,
+  ] as any);
+  assert.equal(out.length, 2);
+  assert.deepEqual({ ...out[0] }, {
+    id: 'a', enabled: true, hwAccel: 'nvenc', name: 'RTX', maxJobs: 3, encoderProfile: 'quality', softwareDecode: true, onFailure: 'stop',
+    conditions: { operations: ['live'], codecs: ['hevc'], range: 'hdr', minSourceHeight: 1600, userIds: ['u1'] },
+  });
+  assert.notEqual(out[1].id, 'a', 'duplicate ids get a new one');
+  assert.equal(out[1].gpuIndex, 15);
+  assert.equal(out[1].qsvApi, 'dxva2');
+  const prev = getSettings().transcoding;
+  try {
+    updateSettings({ transcoding: { ...prev, mode: 'expert' as any, balancing: 'random' as any, softwareFallback: false, targets: out } });
+    const t = getSettings().transcoding;
+    assert.equal(t.mode, 'basic');
+    assert.equal(t.balancing, 'priority');
+    assert.equal(t.softwareFallback, false);
+    assert.equal(t.targets?.length, 2);
+  } finally {
+    updateSettings({ transcoding: prev });
+  }
+});

@@ -971,6 +971,8 @@ export interface ActiveSession {
     toneMap?: string | null;
     /** Tone-mapping curve the path applies (null: the driver's own curve, or no tone-mapping). */
     toneMapAlgorithm?: string | null;
+    /** The transcoding entry (GPU) running it, e.g. "RTX 3060 · quality" (Advanced mode). */
+    target?: string | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
@@ -1691,6 +1693,10 @@ export interface HwDevice {
   vendor: 'intel' | 'amd' | 'nvidia' | 'apple' | 'broadcom' | 'rockchip' | 'unknown';
   /** GPU / adapter index (NVIDIA, Windows). */
   index: number | null;
+  /** PCI address (Linux "0000:01:00.0"; NVIDIA bus id; Windows PNP location when known): identifies the card across renumbering. */
+  pci?: string | null;
+  /** PCI vendor:device ids, e.g. "10de:2504". */
+  pciId?: string | null;
 }
 
 export interface HwTestResult {
@@ -1715,6 +1721,8 @@ export interface HwMethodResult {
   /** QSV on Windows: the graphics API the tests passed with. */
   qsvApi?: QsvWindowsApi;
   deviceName: string | null;
+  /** Stable identity of the physical device (TranscodeTarget.deviceKey), e.g. "pci:0000:01:00.0", "apple", "cpu". */
+  deviceKey?: string | null;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */
@@ -1744,6 +1752,58 @@ export interface HwDetectReport {
   devices: HwDevice[];
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
+}
+
+/** What a transcode is for (TranscodeTarget conditions). */
+export type TranscodeOperation = 'playback' | 'live';
+/** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */
+export type EncoderProfile = 'default' | 'speed' | 'quality' | 'lowLatency';
+/** How new transcodes are spread over the entries that may take them (Advanced mode). */
+export type TranscodeBalancing = 'priority' | 'least-busy' | 'proportional';
+
+/** When an entry may be used; every listed condition must match (an empty or missing list matches anything). */
+export interface TranscodeTargetConditions {
+  operations?: TranscodeOperation[];
+  /** Output codecs this entry may produce (H.264, HEVC, AV1). */
+  codecs?: TranscodeVideoCodec[];
+  /** Source dynamic range. */
+  range?: 'any' | 'hdr' | 'sdr';
+  /** Source height limits in lines (e.g. only 4K sources: min 1600). */
+  minSourceHeight?: number | null;
+  maxSourceHeight?: number | null;
+  /** Subtitles burned into the picture. */
+  burnIn?: 'any' | 'with' | 'without';
+  /** Only for these users / libraries (ids). */
+  userIds?: string[];
+  libraryIds?: string[];
+}
+
+/**
+ * One transcoding entry in Advanced mode: a GPU (or the CPU) with its own settings, limits and conditions. The same GPU
+ * may appear more than once with different settings (e.g. low-latency H.264 for Live TV, quality H.264 for films).
+ */
+export interface TranscodeTarget {
+  id: string;
+  name?: string | null;
+  enabled: boolean;
+  hwAccel: HwAccel;
+  /** Stable device identity from Detect hardware (PCI address, "apple", "cpu"): followed when render nodes or adapter indexes change. */
+  deviceKey?: string | null;
+  /** Render node (VA-API / QSV on Linux) when the device key can't be resolved. */
+  vaapiDevice?: string | null;
+  /** GPU / adapter index (NVENC; QSV / AMF on Windows) when the device key can't be resolved. */
+  gpuIndex?: number | null;
+  qsvApi?: QsvWindowsApi;
+  /** Remote transcoding worker that owns this GPU (null: this server). */
+  workerId?: string | null;
+  /** At most this many transcodes at once on this entry (null: no own limit). */
+  maxJobs?: number | null;
+  encoderProfile?: EncoderProfile;
+  /** When the GPU can't decode a source: decode on the CPU and still encode here (true), or skip this entry (false). */
+  softwareDecode?: boolean;
+  /** After this entry fails to start a transcode: try the next entries (default), or stop (no further attempts). */
+  onFailure?: 'next' | 'stop';
+  conditions?: TranscodeTargetConditions;
 }
 
 export interface ServerSettings {
@@ -1787,6 +1847,14 @@ export interface ServerSettings {
     toneMapAlgorithms?: Partial<Record<ToneMapFormat, ToneMapAlgorithm>>;
     /** Tone-map HDR in scrub previews (trickplay) and extracted thumbnails, so they aren't washed out. */
     toneMapImages?: boolean;
+    /** basic: one method (hwAccel + device above). advanced: the ordered `targets` list. */
+    mode?: 'basic' | 'advanced';
+    /** Advanced mode: transcoding entries, best first. */
+    targets?: TranscodeTarget[];
+    /** Advanced mode: how new transcodes are spread over the entries that may take them. */
+    balancing?: TranscodeBalancing;
+    /** Advanced mode: when no entry can take a transcode (all full, failed or excluded), encode on the CPU. */
+    softwareFallback?: boolean;
   };
   dvr: {
     recordingsPath: string;

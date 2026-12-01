@@ -581,3 +581,14 @@ a.health:hover { border-color: var(--line-strong); background: var(--surface-2);
 /* Settings → Transcoding: curve per HDR format (collapsed by default). */
 .tonemap-formats > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--s-2); }
 .tonemap-formats > .form-row { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+
+/* Settings → Transcoding → Advanced: transcoding entries. */
+.tt { display: grid; gap: var(--s-4); }
+.tt-entry { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; padding: var(--s-4); display: grid; gap: var(--s-3); }
+.tt-entry-off { opacity: .6; }
+.tt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.tt-pos { font-weight: 700; min-width: 1.5em; text-align: center; }
+.tt-name { flex: 1 1 200px; min-width: 0; }
+.tt-details > summary { cursor: pointer; font-weight: 600; }
+.tt-conditions { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.tt-empty { margin: 0; }
