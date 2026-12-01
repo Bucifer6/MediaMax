@@ -39,6 +39,8 @@ export interface SelectionRequest {
   /** Source video codec (h264, hevc …) and whether it is 10-bit, for the decode check. */
   sourceCodec?: string | null;
   tenBit?: boolean;
+  /** A remote worker can run it (a local file read over HTTP, no live input, no text-subtitle file to burn in). */
+  remoteOk?: boolean;
 }
 
 /** An entry resolved to a concrete device for one transcode. */
@@ -219,7 +221,12 @@ export const jobLoad = {
 /* ------------------------------ assembly ----------------------------- */
 
 export interface ChainDeps {
+  /** This server's detect report. */
   report: HwDetectReport | null;
+  /** A remote worker's detect report, whether it is connected, and its name (entries with a workerId). */
+  workerReport?: (workerId: string) => HwDetectReport | null;
+  workerOnline?: (workerId: string) => boolean;
+  workerName?: (workerId: string) => string;
   /** This build has the encoder and it passed the detect step, for this resolved device. */
   codecWorks: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
   load: LoadView;
@@ -231,8 +238,18 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const skipped: string[] = [];
   const entries: ResolvedTarget[] = [];
   for (const target of configuredTargets(t)) {
-    const rt = resolveTarget(target, deps.report, t, deps.platform);
     if (!conditionsMatch(target.conditions, r)) continue;
+    if (target.workerId) {
+      const name = deps.workerName?.(target.workerId) ?? 'Remote worker';
+      if (!r.remoteOk) continue; // live input, text-subtitle file, remote URL: only this server can run it
+      if (!deps.workerOnline?.(target.workerId)) {
+        skipped.push(`${name}: offline`);
+        continue;
+      }
+    }
+    const report = target.workerId ? deps.workerReport?.(target.workerId) ?? null : deps.report;
+    const rt = resolveTarget(target, report, t, target.workerId ? report?.platform ?? deps.platform : deps.platform);
+    if (target.workerId) rt.label = `${deps.workerName?.(target.workerId) ?? 'Remote worker'} · ${rt.label}`;
     const codec = entryCodec(rt.hw, r.codec, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
     if (!codec) {
       skipped.push(`${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`);

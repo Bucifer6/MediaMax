@@ -62,6 +62,9 @@ const PUBLIC = new Set([
   'POST /api/v1/arr/webhook/:token', // the random token in the path is the secret
   'GET /api/v1/renderers/stream/:key/:file', // HMAC-signed, expiring, LAN only
   'GET /api/v1/stems/ort/:file', // public onnxruntime-web files
+  // Remote transcoding workers: the socket checks the worker's pairing key; media and uploads need a live job's random token
+  'GET /api/v1/workers/connect', 'GET /api/v1/workers/media/:token',
+  'PUT /api/v1/workers/out/:token/:file', 'POST /api/v1/workers/out/:token/:file', 'DELETE /api/v1/workers/out/:token/:file',
   // plugin namespace: each plugin route declares public/user/admin, enforced by the dispatcher
   'GET /api/v1/plugins/:id/*', 'POST /api/v1/plugins/:id/*', 'PUT /api/v1/plugins/:id/*', 'PATCH /api/v1/plugins/:id/*', 'DELETE /api/v1/plugins/:id/*',
   // DLNA: no login by protocol design, refused unless enabled and the TCP peer is on the LAN with no proxy headers
@@ -92,6 +95,15 @@ test('route table: every route needs a session unless it is on the public allow-
   // The allow-list only names routes that exist (a renamed route must be re-reviewed).
   const keys = new Set(list.map(([k]) => k));
   for (const k of PUBLIC) assert.ok(keys.has(k) || k === 'GET /*' || k === 'HEAD /*', `allow-listed route no longer exists: ${k}`);
+});
+
+test('remote worker endpoints refuse unknown keys and job tokens', async () => {
+  for (const [method, url] of [['GET', '/api/v1/workers/media/nope'], ['PUT', '/api/v1/workers/out/nope/seg0.ts'], ['POST', '/api/v1/workers/out/nope/seg0.ts'], ['DELETE', '/api/v1/workers/out/nope/ff.m3u8']]) {
+    assert.equal((await call(method, url)).statusCode, 404, `${method} ${url}`);
+  }
+  assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
+  // Without the WebSocket upgrade the socket route is not served at all.
+  assert.notEqual((await call('GET', '/api/v1/workers/connect?key=vw_wrong')).statusCode, 200);
 });
 
 test('route table: admin areas refuse a signed-in non-admin', async () => {

@@ -558,7 +558,7 @@ async function runDetection(progress?: (p: number) => void): Promise<HwDetectRep
     devices, methods, recommendation,
   };
   // Observed build features (not part of the shared type; kept in the persisted report for diagnostics).
-  Object.assign(report.ffmpeg, { features: { openclBt2390: !!features.openclBt2390 } });
+  Object.assign(report.ffmpeg, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
   setDetectReport(report);
   autoApplyRecommendation(report);
   log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${recommendation.hwAccel} (${report.durationMs} ms)`);

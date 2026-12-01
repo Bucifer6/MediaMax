@@ -13,6 +13,7 @@ import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
+import { startRemoteJob, workerName, workerOnline, workerReport } from './workers/registry.js';
 
 const log = logger('transcoder');
 
@@ -171,8 +172,14 @@ export interface BuildContext {
   decode?: boolean;
   /** false: burn subtitles in on CPU frames even when the GPU overlay works (fallback after it failed). */
   gpuOverlay?: boolean;
-  /** The device to run on (a transcoding entry); default: the Basic-mode device settings. */
-  device?: { vaapiDevice: string; gpuIndex: number; qsvApi?: QsvWindowsApi; method?: HwMethodResult | null; encoderProfile?: EncoderProfile };
+  /**
+   * The device to run on (a transcoding entry); default: the Basic-mode device settings. `caps`: the ffmpeg build that
+   * will run the command when it is not this server's (a remote worker's, from its detect report).
+   */
+  device?: {
+    vaapiDevice: string; gpuIndex: number; qsvApi?: QsvWindowsApi; method?: HwMethodResult | null; encoderProfile?: EncoderProfile;
+    caps?: { hasFilter: (f: string) => boolean; features: Required<Omit<FfmpegFeatures, 'hasFilter'>> };
+  };
 }
 
 /**
@@ -315,7 +322,7 @@ export function encoderLowPower(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMe
  * `preferPlacebo` (Dolby Vision profile 5: only libplacebo applies the RPU reshaping) puts libplacebo first when the
  * detect step saw it work; otherwise the order is unchanged.
  */
-export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boolean, preferPlacebo = false, method: HwMethodResult | null | undefined = undefined): ToneMapPath | null {
+export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boolean, preferPlacebo = false, method: HwMethodResult | null | undefined = undefined, has: (f: string) => boolean = hasFilter): ToneMapPath | null {
   const s = getSettings().transcoding;
   const m = method !== undefined && hw !== 'none' ? method : hw === 'none' ? getDetectReport()?.methods.find((x) => x.hwAccel === 'none') ?? null : detectedMethod(hw);
   let cands = toneMapCandidates(hw, platform, s.hardwareToneMapping && gpuPathsPossible);
@@ -327,7 +334,7 @@ export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boo
   if (preferPlacebo && cands.includes('libplacebo')) cands = ['libplacebo', ...cands.filter((c) => c !== 'libplacebo')];
   // libplacebo needs a working Vulkan device: only use it once the detect step has seen it work.
   const confirmed = (c: ToneMapPath) => c !== 'libplacebo' || !!m?.toneMapping.tried.some((t) => t.path === 'libplacebo' && t.works);
-  return cands.find((c) => TONEMAP_FILTERS[c].every(hasFilter) && confirmed(c)) ?? null;
+  return cands.find((c) => TONEMAP_FILTERS[c].every(has) && confirmed(c)) ?? null;
 }
 
 /* ------------------------------- args -------------------------------- */
@@ -383,20 +390,22 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     // GPU burn-in: the accelerator's overlay passed the detect step, the frame size is known, and (text) libass can draw
     // on a transparent canvas. The frames then stay on the GPU; otherwise subtitles are drawn on CPU frames (hybrid).
     const method = dev ? dev.method ?? null : detectedMethod(hw);
+    const has = dev?.caps?.hasFilter ?? hasFilter;
+    const feats = dev?.caps ? { ...dev.caps.features, hasFilter: has } : ffmpegFeatures();
     const ovFilter = GPU_OVERLAY_FILTER[hw];
     const size = overlayFrameSize(o.sourceWidth, o.sourceHeight, h && o.sourceHeight && h < o.sourceHeight ? h : null);
-    if ((overlay || subFilter) && ctx.gpuOverlay !== false && ovFilter && hasFilter(ovFilter) && method?.overlay?.works && size && (overlay || ffmpegFeatures().subtitlesAlpha)) {
+    if ((overlay || subFilter) && ctx.gpuOverlay !== false && ovFilter && has(ovFilter) && method?.overlay?.works && size && (overlay || feats.subtitlesAlpha)) {
       gpuSub = { ...size, text: !overlay };
     }
     const gpuPossible = !!gpuSub || (!overlay && swFilters.length === 0);
     const dv5 = o.videoRange?.dolbyVision?.profile === 5;
-    const toneMap = !wantToneMap ? null : ctx.toneMap === undefined || ctx.toneMap === 'auto' ? pickToneMap(hw, platform, gpuPossible, dv5, dev ? dev.method ?? null : undefined) : ctx.toneMap;
+    const toneMap = !wantToneMap ? null : ctx.toneMap === undefined || ctx.toneMap === 'auto' ? pickToneMap(hw, platform, gpuPossible, dv5, dev ? dev.method ?? null : undefined, has) : ctx.toneMap;
     const target = dev ? { hw, platform, vaapiDevice: dev.vaapiDevice, gpuIndex: dev.gpuIndex, qsvApi: dev.qsvApi } : { hw, platform, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, qsvApi: s.qsvApi };
     // Image subtitles are overlaid on the CPU (hybrid pipeline): the hardware decoder still decodes, into system memory.
     const vr = o.videoRange;
     const sourceColor = vr ? { transfer: vr.colorTransfer, primaries: vr.colorPrimaries, matrix: vr.colorSpace } : null;
     const toneMapAlgorithm = ctx.toneMapAlgorithm ?? toneMapAlgorithmFor(o.videoRange, s);
-    const common = { target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, decode: ctx.decode ?? true, deinterlace, features: ffmpegFeatures() };
+    const common = { target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, decode: ctx.decode ?? true, deinterlace, features: feats };
     if (gpuSub) {
       pipeline = buildVideoPipeline({ ...common, swFilters: [], gpuOverlay: gpuSub });
       if (!pipeline.overlay) gpuSub = null; // no full pipeline (CPU decoding, CPU deinterlacing …): burn in on CPU frames
@@ -500,6 +509,28 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
 
 /* ----------------------------- entry choice ---------------------------- */
 
+/**
+ * Whether a remote worker can run a job: it reads a local media file through this server, and the command names no other
+ * local file (an external or text subtitle file to burn in). Live TV and remote-URL inputs stay on this server.
+ */
+export function remoteEligible(o: Pick<TranscodeOptions, 'input' | 'mode' | 'burnSubtitle' | 'hasVideo' | 'videoCopy'>): boolean {
+  return path.isAbsolute(o.input) && o.mode === 'transcode' && o.hasVideo && !o.videoCopy && (!o.burnSubtitle || o.burnSubtitle.kind === 'embedded-image');
+}
+
+/** An encoder on a worker: in its ffmpeg build (its report lists the encoders) and not failed in its detect step. */
+export function workerEncoderWorks(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodResult | null, report: HwDetectReport | null): boolean {
+  const enc = encoderFor(hw, codec);
+  if (!enc || !report?.ffmpeg.encoders.includes(enc)) return false;
+  return m ? m.encode[codec].works : false;
+}
+
+/** The ffmpeg build of a worker, from its detect report (filters it lists, features it recorded). */
+export function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<BuildContext['device']>['caps']> {
+  const filters = new Set(report?.ffmpeg.filters ?? []);
+  const f = (report?.ffmpeg as { features?: { openclBt2390?: boolean; subtitlesAlpha?: boolean } } | undefined)?.features;
+  return { hasFilter: (x) => filters.has(x), features: { openclBt2390: !!f?.openclBt2390, subtitlesAlpha: !!f?.subtitlesAlpha } };
+}
+
 /** The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load). */
 export function selectChain(o: TranscodeOptions): ResolvedTarget[] {
   const t = getSettings().transcoding;
@@ -508,9 +539,11 @@ export function selectChain(o: TranscodeOptions): ResolvedTarget[] {
     codec: o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
+    remoteOk: remoteEligible(o),
   }, {
     report: getDetectReport(),
-    codecWorks: (rt, c) => encoderWorksOn(rt.hw, c, rt.method),
+    workerReport, workerOnline, workerName,
+    codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
     load: jobLoad.view(),
   });
   if (skipped.length && t.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
@@ -519,12 +552,21 @@ export function selectChain(o: TranscodeOptions): ResolvedTarget[] {
 
 /* ------------------------------- jobs ------------------------------- */
 
+/** What a job needs from its ffmpeg: a local child process, or a RemoteProcess on a worker. */
+interface ProcLike {
+  stderr: { on(ev: 'data', fn: (d: Buffer) => void): unknown } | null;
+  on(ev: 'error', fn: (e: Error) => void): unknown;
+  on(ev: 'exit', fn: (code: number | null, signal: string | null) => void): unknown;
+  kill(signal?: NodeJS.Signals | number): boolean;
+}
+
+
 /** Polling interval while waiting for output: tight for the first seconds (playback start), relaxed after. */
 export const pollDelay = (waitedMs: number) => (waitedMs < 3000 ? 40 : waitedMs < 10000 ? 100 : 200);
 
 export class TranscodeJob {
   readonly dir: string;
-  private proc: ChildProcess | null = null;
+  private proc: ProcLike | null = null;
   private startNumber = 0;
   /** Highest complete segment seen in the current run (segments only appear, so later scans resume here). */
   private latestKnown = -1;
@@ -606,18 +648,28 @@ export class TranscodeJob {
     const { args, info } = buildArgs(opts, this.dir, this.opts.mode === 'transcode' ? fromSegment : 0, {
       hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, toneMapAlgorithm: this.toneMapAlgorithmOverride, segmentType: this.segmentType, decode: this.decodeOverride,
       gpuOverlay: this.gpuOverlayOverride,
-      ...(e.entryId !== SOFTWARE_ENTRY && this.hw !== 'none' ? { device: { vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile } } : {}),
+      ...(e.entryId !== SOFTWARE_ENTRY && (this.hw !== 'none' || e.workerId) ? {
+        device: {
+          vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile,
+          ...(e.workerId ? { caps: workerCaps(workerReport(e.workerId)) } : {}),
+        },
+        ...(e.workerId ? { platform: workerReport(e.workerId)?.platform ?? process.platform } : {}),
+      } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
     const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm);
-    this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && info.hwAccel !== 'none' ? { target: e.label } : {}) };
+    this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}) };
     if (changed) this.onInfoChange?.();
-    if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) jobLoad.set(this.id, { entryId: info.hwAccel === 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: info.hwAccel === 'none' ? 'local:cpu' : e.physicalKey });
+    const onCpuHere = info.hwAccel === 'none' && !e.workerId;
+    if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) jobLoad.set(this.id, { entryId: onCpuHere ? SOFTWARE_ENTRY : e.entryId, physicalKey: onCpuHere ? 'local:cpu' : e.physicalKey });
     log.debug(`ffmpeg ${args.join(' ')}`);
     // Run in the session folder: ffmpeg writes the fMP4 init segment (-hls_fmp4_init_filename) relative to its working
     // directory when the playlist path uses backslashes (Windows), so it landed in the program folder (Permission
     // denied, or a stream that never starts) instead of next to the segments.
-    const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
+    const remote = e.workerId ?? null;
+    const p: ProcLike = remote
+      ? startRemoteJob(remote, this.id, args, { input: this.opts.input, outDir: this.dir })
+      : spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: this.dir });
     this.proc = p;
     p.stderr?.on('data', (d) => {
       this.stderr = (this.stderr + d.toString()).slice(-4000);
@@ -653,7 +705,10 @@ export class TranscodeJob {
     if (!this.info) return false;
     const produced = this.latestSegment() >= fromSegment;
     const early = Date.now() - this.runStartedAt < 10000;
-    if (produced && !early) return false;
+    // A remote worker that went away (or was never there): nothing is wrong with the command, so carry on with the next
+    // entry from the next segment, however far the stream got.
+    const workerLost = !!this.entry.workerId && /worker disconnected|is offline/.test(msg);
+    if (produced && !early && !workerLost) return false;
     const resumeAt = produced ? this.latestSegment() + 1 : fromSegment;
     const retry = (reason: string) => {
       this.fallbackReason = `${reason}: ${msg}`.slice(0, 300);
@@ -662,29 +717,30 @@ export class TranscodeJob {
       return true;
     };
     // A curve the filter build doesn't accept (e.g. an older libplacebo without the ST 2094 curves).
-    if (this.info.toneMap && this.toneMapAlgorithmOverride === undefined && toneMapAlgorithmFor(this.opts.videoRange, getSettings().transcoding) !== 'auto') {
+    if (!workerLost && this.info.toneMap && this.toneMapAlgorithmOverride === undefined && toneMapAlgorithmFor(this.opts.videoRange, getSettings().transcoding) !== 'auto') {
       this.toneMapAlgorithmOverride = 'auto';
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
-    if (this.hw === 'none' || this.info.hwAccel === 'none') return false;
-    if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
+    // The CPU on this server is the last entry; a worker's CPU entry can still hand over to the next one.
+    if ((this.hw === 'none' || this.info.hwAccel === 'none') && !this.entry.workerId) return false;
+    if (!workerLost && this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
       this.gpuOverlayOverride = false;
       return retry(`${this.hw} subtitle overlay failed, burned in on the CPU`);
     }
-    const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
+    const gpuToneMap = !workerLost && isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';
       return retry(`${this.hw} ${this.info.toneMap} tone-mapping failed, used CPU tone-mapping`);
     }
     // Switching codec mid-stream would not match segments/init the player already has.
     const codecSwitchOk = !produced && !this.initServed;
-    if (this.codec !== 'h264' && codecSwitchOk && encoderWorks(this.hw, 'h264')) {
+    if (!workerLost && this.codec !== 'h264' && codecSwitchOk && encoderWorks(this.hw, 'h264')) {
       const failedCodec = this.codec;
       this.codec = 'h264';
       fs.rmSync(path.join(this.dir, 'init.mp4'), { force: true });
       return retry(`${this.hw} ${failedCodec.toUpperCase()} encoding failed, used ${this.hw} H.264`);
     }
-    if (this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
+    if (!workerLost && this.usedHwDecode && this.decodeOverride !== false && this.entry.softwareDecode) {
       this.decodeOverride = false;
       return retry(`${this.hw} hardware decoding failed, decoded on the CPU and encoded with ${this.hw}`);
     }
@@ -695,7 +751,10 @@ export class TranscodeJob {
     const from = this.entry;
     const next = this.chain[nextPos];
     const nextCodec: TranscodeVideoCodec = next.hw === 'none' ? 'h264' : next.codec;
-    if (next.hw === 'none') {
+    if (from.workerId) {
+      this.fallbackReason = `${from.label}: ${msg.trim()}; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`.slice(0, 300);
+      log.warn(`Transcode ${this.id}: ${this.fallbackReason}`);
+    } else if (next.hw === 'none') {
       log.warn(`Hardware transcode (${this.hw}) failed, retrying in software: ${msg}`);
       this.fallbackReason = `${this.hw} failed, used software: ${msg}`.slice(0, 300);
     } else {
