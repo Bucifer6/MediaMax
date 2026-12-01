@@ -62,6 +62,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
   clamped; a free-form field sent as `null` is cleared. Language prefs are only checked when they change, so old stored values survive.
 
+### Transcoding entries (`server/src/services/gpuSelect.ts`)
+- Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
+- Uses: detect report methods (`deviceKey` from hwdetect `deviceKeyOf`), `maxEncoderSessions` for GPU session limits.
+- Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). TranscodeJob registers in `jobLoad` while its ffmpeg runs and removes itself on exit/stop; a job only moves to an entry that produces the same codec once segments were served.
+
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.

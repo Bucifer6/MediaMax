@@ -1,0 +1,252 @@
+/**
+ * Which GPU (transcoding entry) runs a transcode: Basic mode has one entry (the hwAccel + device settings), Advanced
+ * mode an ordered list of entries with conditions, limits and fallbacks (ServerSettings.transcoding.targets).
+ *
+ * For each new transcode, buildChain() returns the entries that may run it, in the order to try them:
+ *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
+ *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source;
+ *   2. entries with room (own maxJobs and the physical GPU's session limit, shared by every entry on that GPU), ordered
+ *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
+ *      share of its limit);
+ *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
+ *      refusing the stream.
+ * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
+ * entry says onFailure: 'stop'.
+ *
+ * Everything except jobLoad (the running-job registry) is pure and unit tested (test/gpu-select.test.ts).
+ */
+import type {
+  EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget,
+  TranscodeTargetConditions, TranscodeVideoCodec,
+} from '@mediamax/shared';
+import { HW_LABELS, encoderFor, maxEncoderSessions } from './hwaccel.js';
+
+type Transcoding = ServerSettings['transcoding'];
+
+export const BASIC_ENTRY = 'basic';
+export const SOFTWARE_ENTRY = 'software';
+
+/** What the transcode needs, for entry conditions. */
+export interface SelectionRequest {
+  operation: TranscodeOperation;
+  /** Output codec the client wants (HEVC/AV1 only from hardware; H.264 always possible). */
+  codec: TranscodeVideoCodec;
+  hdr: boolean;
+  sourceHeight: number | null;
+  burnIn: boolean;
+  userId?: string | null;
+  libraryId?: string | null;
+  /** Source video codec (h264, hevc …) and whether it is 10-bit, for the decode check. */
+  sourceCodec?: string | null;
+  tenBit?: boolean;
+}
+
+/** An entry resolved to a concrete device for one transcode. */
+export interface ResolvedTarget {
+  entryId: string;
+  label: string;
+  hw: HwAccel;
+  vaapiDevice: string;
+  gpuIndex: number;
+  qsvApi?: QsvWindowsApi;
+  /** Remote worker that runs it (null: this server). */
+  workerId: string | null;
+  /** Identity of the physical device; entries sharing a GPU share its session limit. */
+  physicalKey: string;
+  /** Concurrent encode sessions the physical device allows (null: no fixed limit). */
+  physicalLimit: number | null;
+  maxJobs: number | null;
+  encoderProfile: EncoderProfile;
+  softwareDecode: boolean;
+  onFailure: 'next' | 'stop';
+  /** Output codec this entry produces for the request. */
+  codec: TranscodeVideoCodec;
+  /** Decode on the CPU from the start (the GPU's decoder failed this kind of source in the detect step). */
+  cpuDecode?: boolean;
+  /** Detect result for this device (null: not detected). */
+  method: HwMethodResult | null;
+}
+
+/** Running jobs per entry and per physical device. */
+export interface LoadView {
+  entry: (entryId: string) => number;
+  physical: (physicalKey: string) => number;
+}
+
+/* ------------------------------ entries ------------------------------ */
+
+/** The entries in effect: Basic mode → one from hwAccel/device (none for software); Advanced → the enabled targets. */
+export function configuredTargets(t: Transcoding): TranscodeTarget[] {
+  if (t.mode !== 'advanced') {
+    return t.hwAccel === 'none' ? [] : [{ id: BASIC_ENTRY, enabled: true, hwAccel: t.hwAccel, vaapiDevice: t.vaapiDevice, gpuIndex: t.gpuIndex ?? 0, qsvApi: t.qsvApi }];
+  }
+  return (t.targets ?? []).filter((x) => x.enabled);
+}
+
+const listed = <T>(l: T[] | undefined, v: T) => !l?.length || l.includes(v);
+
+/** Every listed condition must match; an empty or missing list matches anything. */
+export function conditionsMatch(c: TranscodeTargetConditions | undefined, r: SelectionRequest): boolean {
+  if (!c) return true;
+  if (!listed(c.operations, r.operation)) return false;
+  if (c.range === 'hdr' && !r.hdr) return false;
+  if (c.range === 'sdr' && r.hdr) return false;
+  if (c.minSourceHeight != null && (r.sourceHeight == null || r.sourceHeight < c.minSourceHeight)) return false;
+  if (c.maxSourceHeight != null && r.sourceHeight != null && r.sourceHeight > c.maxSourceHeight) return false;
+  if (c.burnIn === 'with' && !r.burnIn) return false;
+  if (c.burnIn === 'without' && r.burnIn) return false;
+  if (c.userIds?.length && (!r.userId || !c.userIds.includes(r.userId))) return false;
+  if (c.libraryIds?.length && (!r.libraryId || !c.libraryIds.includes(r.libraryId))) return false;
+  return true;
+}
+
+/** The detect result of an entry's device: by device key first (it follows the card when it is renumbered), else by node/index. */
+export function methodFor(t: Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): HwMethodResult | null {
+  if (!report || t.hwAccel === 'none') return report?.methods.find((m) => m.hwAccel === 'none') ?? null;
+  const same = report.methods.filter((m) => m.hwAccel === t.hwAccel && m.available);
+  if (t.deviceKey) {
+    const byKey = same.filter((m) => m.deviceKey === t.deviceKey);
+    const pick = byKey.find((m) => !t.qsvApi || !m.qsvApi || m.qsvApi === t.qsvApi) ?? byKey[0];
+    if (pick) return pick;
+  }
+  const dev = t.vaapiDevice ?? s.vaapiDevice;
+  const idx = t.gpuIndex ?? s.gpuIndex ?? 0;
+  const api = t.qsvApi ?? s.qsvApi ?? 'd3d11';
+  const win = platform === 'win32';
+  return same.find((m) => (m.device ? m.device === dev : m.gpuIndex == null || m.gpuIndex === idx || (!win && t.hwAccel !== 'nvenc')) && (!m.qsvApi || m.qsvApi === api)) ?? null;
+}
+
+/** Physical identity of a device that has no device key: where it is now. */
+function fallbackDeviceKey(hw: HwAccel, dev: string, idx: number, platform: string): string {
+  switch (hw) {
+    case 'none': return 'cpu';
+    case 'videotoolbox': return 'apple';
+    case 'rkmpp': return 'rockchip';
+    case 'v4l2m2m': return 'v4l2';
+    case 'nvenc': return `nvidia:${idx}`;
+    case 'amf': return `windows-gpu:${idx}`;
+    default: return platform === 'win32' ? `windows-gpu:${idx}` : `dri:${dev}`;
+  }
+}
+
+/** Resolve an entry to the device it uses now (render node / adapter index from its device key) and its limits. */
+export function resolveTarget(t: TranscodeTarget, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): Omit<ResolvedTarget, 'codec'> {
+  const m = methodFor(t, report, s, platform);
+  const vaapiDevice = m?.device ?? t.vaapiDevice ?? s.vaapiDevice;
+  const gpuIndex = m?.gpuIndex ?? t.gpuIndex ?? s.gpuIndex ?? 0;
+  const qsvApi = t.qsvApi ?? m?.qsvApi ?? s.qsvApi;
+  const key = t.deviceKey ?? m?.deviceKey ?? fallbackDeviceKey(t.hwAccel, vaapiDevice, gpuIndex, platform);
+  return {
+    entryId: t.id,
+    label: t.name?.trim() || m?.deviceName || HW_LABELS[t.hwAccel],
+    hw: t.hwAccel, vaapiDevice, gpuIndex, ...(t.hwAccel === 'qsv' ? { qsvApi } : {}),
+    workerId: t.workerId ?? null,
+    physicalKey: `${t.workerId ? `worker:${t.workerId}` : 'local'}:${key}`,
+    physicalLimit: maxEncoderSessions(t.hwAccel, m?.deviceName ?? null),
+    maxJobs: t.maxJobs != null && t.maxJobs > 0 ? t.maxJobs : null,
+    encoderProfile: t.encoderProfile ?? 'default',
+    softwareDecode: t.softwareDecode !== false,
+    onFailure: t.onFailure === 'stop' ? 'stop' : 'next',
+    method: m,
+  };
+}
+
+/** The CPU as the last resort. */
+export function softwareTarget(): ResolvedTarget {
+  return {
+    entryId: SOFTWARE_ENTRY, label: HW_LABELS.none, hw: 'none', vaapiDevice: '', gpuIndex: 0, workerId: null, physicalKey: 'local:cpu', physicalLimit: null,
+    maxJobs: null, encoderProfile: 'default', softwareDecode: true, onFailure: 'next', codec: 'h264', method: null,
+  };
+}
+
+/**
+ * Output codec of an entry for a wanted codec: the wanted one when the entry allows it and can encode it, else H.264
+ * (null: neither is allowed or works). `works`: this build has the encoder and it passed the detect step.
+ */
+export function entryCodec(hw: HwAccel, wanted: TranscodeVideoCodec, works: (c: TranscodeVideoCodec) => boolean, allowed?: TranscodeVideoCodec[]): TranscodeVideoCodec | null {
+  const ok = (c: TranscodeVideoCodec) => listed(allowed, c) && !!encoderFor(hw, c) && works(c);
+  if (ok(wanted)) return wanted;
+  if (wanted !== 'h264' && ok('h264')) return 'h264';
+  return null;
+}
+
+/** Whether the detect step saw this device's decoder fail for this kind of source (8-bit H.264 / 10-bit HEVC). */
+export function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'sourceCodec' | 'tenBit'>): boolean {
+  const failed = (x: HwMethodResult['decode']) => !!x && !x.works && !x.skipped;
+  if (!m) return false;
+  if (r.tenBit && failed(m.tenBit)) return true;
+  return /^(h264|avc)/i.test(r.sourceCodec ?? '') && failed(m.decode);
+}
+
+/* ------------------------------ balancing ----------------------------- */
+
+/**
+ * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
+ * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
+ */
+export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4): ResolvedTarget[] {
+  const hasRoom = (e: ResolvedTarget) => (e.maxJobs == null || load.entry(e.entryId) < e.maxJobs) && (e.physicalLimit == null || load.physical(e.physicalKey) < e.physicalLimit);
+  const open = entries.filter(hasRoom);
+  const full = entries.filter((e) => !hasRoom(e));
+  const pos = new Map(entries.map((e, i) => [e.entryId, i]));
+  const byOrder = (a: ResolvedTarget, b: ResolvedTarget) => pos.get(a.entryId)! - pos.get(b.entryId)!;
+  const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
+  if (balancing === 'least-busy') open.sort((a, b) => load.entry(a.entryId) - load.entry(b.entryId) || byOrder(a, b));
+  else if (balancing === 'proportional') open.sort((a, b) => share(a) - share(b) || byOrder(a, b));
+  return software ? [...open, software] : [...open, ...full];
+}
+
+/* -------------------------- running-job registry ------------------------- */
+
+const running = new Map<string, { entryId: string; physicalKey: string }>();
+
+/** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs). */
+export const jobLoad = {
+  set: (jobId: string, v: { entryId: string; physicalKey: string }) => void running.set(jobId, v),
+  delete: (jobId: string) => void running.delete(jobId),
+  view: (): LoadView => ({
+    entry: (id) => [...running.values()].filter((v) => v.entryId === id).length,
+    physical: (k) => [...running.values()].filter((v) => v.physicalKey === k).length,
+  }),
+  /** Running jobs per entry id (admin dashboard). */
+  counts: (): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const v of running.values()) out[v.entryId] = (out[v.entryId] ?? 0) + 1;
+    return out;
+  },
+};
+
+/* ------------------------------ assembly ----------------------------- */
+
+export interface ChainDeps {
+  report: HwDetectReport | null;
+  /** This build has the encoder and it passed the detect step, for this resolved device. */
+  codecWorks: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
+  load: LoadView;
+  platform?: string;
+}
+
+/** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
+export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[] } {
+  const skipped: string[] = [];
+  const entries: ResolvedTarget[] = [];
+  for (const target of configuredTargets(t)) {
+    const rt = resolveTarget(target, deps.report, t, deps.platform);
+    if (!conditionsMatch(target.conditions, r)) continue;
+    const codec = entryCodec(rt.hw, r.codec, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
+    if (!codec) {
+      skipped.push(`${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`);
+      continue;
+    }
+    const cpuDecode = decodeFails(rt.method, r);
+    if (cpuDecode && !rt.softwareDecode) {
+      skipped.push(`${rt.label}: can't decode this source`);
+      continue;
+    }
+    entries.push({ ...rt, codec, ...(cpuDecode ? { cpuDecode } : {}) });
+  }
+  const advanced = t.mode === 'advanced';
+  const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
+  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent);
+  return { chain: chain.length ? chain : [softwareTarget()], skipped };
+}

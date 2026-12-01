@@ -564,6 +564,50 @@ test('job: VA-API without a device falls back to software and reports why', asyn
   }
 });
 
+test('job (Advanced mode): a failing GPU entry hands over to the next entry, then the CPU; the dashboard names the entry', async () => {
+  updateSettings({ transcoding: {
+    hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true,
+    targets: [
+      { id: 'gpu-a', name: 'Missing card A', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD997', softwareDecode: false },
+      { id: 'gpu-b', name: 'Missing card B', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD998', softwareDecode: false },
+    ],
+  } as any });
+  const job = new TranscodeJob('adv-' + process.pid, jobOpts({ videoCodec: 'h264' }) as any);
+  const seen: string[] = [];
+  const start = job.start.bind(job);
+  job.start = (n?: number) => { start(n); seen.push(`${job.entry.entryId}|${job.info?.target ?? ''}`); };
+  job.start(0);
+  try {
+    if (!hasEncoder('h264_vaapi')) {
+      // Without the VA-API encoder in this ffmpeg build both entries are skipped: straight to the CPU.
+      assert.equal(seen[0], 'software|');
+    } else {
+      await job.waitForSegment(0, 30000);
+      assert.deepEqual(seen, ['gpu-a|Missing card A', 'gpu-b|Missing card B', 'software|']);
+      assert.equal(job.info!.hwAccel, 'none');
+      assert.match(job.info!.hwFallback ?? '', /vaapi failed, used software/);
+    }
+  } finally {
+    job.stop();
+  }
+});
+
+test('job (Advanced mode): an entry set to stop on failure ends the attempts', { skip: !hasEncoder('h264_vaapi') && 'no h264_vaapi' }, async () => {
+  updateSettings({ transcoding: {
+    hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', softwareFallback: true,
+    targets: [{ id: 'gpu-a', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD997', softwareDecode: false, onFailure: 'stop' }],
+  } as any });
+  const job = new TranscodeJob('stop-' + process.pid, jobOpts({ videoCodec: 'h264' }) as any);
+  job.start(0);
+  try {
+    await assert.rejects(job.waitForSegment(0, 30000));
+    assert.equal(job.entry.entryId, 'gpu-a');
+  } finally {
+    job.stop();
+    updateSettings({ transcoding: { mode: 'basic', targets: [], hwAccel: 'none', vaapiDevice: DEV } as any });
+  }
+});
+
 test('job: HEVC remux produces fMP4 HLS with an init segment', { skip: !has('libx265') && 'no libx265' }, async () => {
   const job = new TranscodeJob('remux-' + process.pid, jobOpts({ mode: 'remux', videoCopy: true, audioCopy: true }) as any);
   job.start(0);

@@ -12,7 +12,8 @@ import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { TranscodeJob, encoderWorks, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
@@ -385,11 +386,13 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight'>
 /** Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). */
 export function transcodeCodecFor(profile: DeviceProfile | undefined) {
   const t = getSettings().transcoding;
-  return chooseVideoCodec({
-    clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'],
-    allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false, hw: t.hwAccel,
-    codecWorks: (c) => encoderWorks(t.hwAccel, c),
-  });
+  const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
+  if (t.mode !== 'advanced') return chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
+  // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
+  const report = getDetectReport();
+  const entries = configuredTargets(t).map((x) => ({ rt: resolveTarget(x, report, t), allowed: x.conditions?.codecs }));
+  if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
+  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, (x) => encoderWorksOn(e.rt.hw, x, e.rt.method), e.allowed) === c) });
 }
 
 /* -------------------------------- start ----------------------------- */
@@ -567,6 +570,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
         : null,
     };
     if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile);
+    opts.selection = { operation: 'playback', userId: ctx.user.parentUserId ?? ctx.user.id, libraryId: item.libraryId ?? null };
     if (decision.toneMap !== undefined) opts.toneMap = decision.toneMap;
     if (decision.videoCopy && decision.videoBsf) opts.videoBsf = decision.videoBsf;
     if (decision.videoCopy && decision.dolbyVision) {

@@ -13,7 +13,7 @@
  *            surfaces → hardware encode. Used for burn-in, CPU tone-mapping, and for accelerators that take
  *            system-memory frames anyway (VideoToolbox, AMF, V4L2 M2M).
  */
-import type { HwAccel, QsvWindowsApi, ToneMapAlgorithm, ToneMapFormat, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
+import type { EncoderProfile, HwAccel, QsvWindowsApi, ToneMapAlgorithm, ToneMapFormat, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 
 export interface HwTarget {
   hw: HwAccel;
@@ -429,7 +429,15 @@ export interface EncoderOptions {
   fps?: number | null;
   /** VA-API / QSV low-power (VDEnc) entrypoint: the only one on Jasper Lake / Alder Lake-N (N100) / Arc (from the detect step). */
   lowPower?: boolean;
+  /** Encoder tuning of the transcoding entry (default: the built-in settings below). */
+  profile?: EncoderProfile;
 }
+
+/** Hardware encoder presets per entry profile (`default` keeps the built-in ones). */
+const NVENC_PRESET: Record<EncoderProfile, string> = { default: 'p4', speed: 'p2', quality: 'p6', lowLatency: 'p2' };
+const QSV_PRESET: Record<EncoderProfile, string> = { default: 'veryfast', speed: 'veryfast', quality: 'medium', lowLatency: 'veryfast' };
+const AMF_QUALITY: Record<EncoderProfile, string> = { default: 'speed', speed: 'speed', quality: 'quality', lowLatency: 'speed' };
+const X26X_PRESET: Partial<Record<EncoderProfile, string>> = { speed: 'superfast', quality: 'medium', lowLatency: 'veryfast' };
 
 /** H.264 level for libx264: 4.1 up to 1080p30, 4.2 for 1080p50/60, 5.1 above 1080p. */
 export function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
@@ -441,29 +449,30 @@ export function h264Level(height: number | null | undefined, fps: number | null 
 /** Encoder-specific arguments, starting with -c:v. Rate control and keyframes are added by the caller. */
 export function encoderArgs(encoder: string, o: EncoderOptions): string[] {
   const a = ['-c:v', encoder];
+  const prof: EncoderProfile = o.profile ?? 'default';
   switch (encoder) {
     case 'libx264':
       // -tune zerolatency (no B-frames, no lookahead) costs quality at the same bitrate; VOD gains nothing from it, since
       // a segment is only served once complete. Live keeps it: the first segment is ready a little sooner.
-      a.push('-preset', o.preset, '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live ? ['-tune', 'zerolatency'] : []));
+      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live || prof === 'lowLatency' ? ['-tune', 'zerolatency'] : []));
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libx265':
-      a.push('-preset', o.preset, '-x265-params', 'log-level=error');
+      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-x265-params', 'log-level=error');
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libsvtav1':
       a.push('-preset', '10');
       break;
     case 'h264_nvenc': case 'hevc_nvenc': case 'av1_nvenc':
-      a.push('-preset', 'p4', '-forced-idr', '1');
+      a.push('-preset', NVENC_PRESET[prof], ...(prof === 'lowLatency' ? ['-tune', 'll'] : []), '-forced-idr', '1');
       break;
     case 'h264_qsv': case 'hevc_qsv': case 'av1_qsv':
-      a.push('-preset', 'veryfast', '-forced_idr', '1');
+      a.push('-preset', QSV_PRESET[prof], '-forced_idr', '1', ...(prof === 'lowLatency' ? ['-async_depth', '1'] : []));
       if (o.lowPower) a.push('-low_power', '1');
       break;
     case 'h264_amf': case 'hevc_amf': case 'av1_amf':
-      a.push('-usage', 'transcoding', '-quality', 'speed', '-rc', 'vbr_peak');
+      a.push('-usage', prof === 'lowLatency' ? 'lowlatency' : 'transcoding', '-quality', AMF_QUALITY[prof], '-rc', 'vbr_peak');
       break;
     case 'h264_rkmpp': case 'hevc_rkmpp':
       a.push('-rc_mode', 'VBR');
@@ -506,7 +515,8 @@ export interface CodecChoiceInput {
   preferred: TranscodeVideoCodec[];
   allowHevc: boolean;
   allowAv1: boolean;
-  hw: HwAccel;
+  /** The accelerator; 'any' (Advanced mode, several entries): `codecWorks` alone decides. */
+  hw: HwAccel | 'any';
   /** Whether this ffmpeg build / the detect step says the hardware encoder for this codec works. */
   codecWorks: (codec: TranscodeVideoCodec) => boolean;
 }
@@ -524,7 +534,7 @@ export function chooseVideoCodec(i: CodecChoiceInput): TranscodeVideoCodec {
     if (c === 'hevc' && !i.allowHevc) continue;
     if (c === 'av1' && !i.allowAv1) continue;
     if (!client.has(c)) continue;
-    if (encoderFor(i.hw, c) && i.codecWorks(c)) return c;
+    if ((i.hw === 'any' || encoderFor(i.hw, c)) && i.codecWorks(c)) return c;
   }
   return 'h264';
 }
