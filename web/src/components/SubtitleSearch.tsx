@@ -10,6 +10,7 @@ import { isVideo } from '../utils/items';
 import { Icon, type IconName } from './Icon';
 import { Badge, Modal, Spinner } from './ui';
 import { AiSubtitleOffer } from './AiSubtitleOffer';
+import { OcrSubtitleOffer } from './OcrSubtitleOffer';
 import { t as tr } from '../i18n';
 
 /** Downloaded subtitles are stored with a high index (2000+ data folder, 3000+ sidecars Vibe wrote). */
@@ -207,6 +208,8 @@ export function SubtitleSearchModal({
           </ul>
         </div>
       )}
+
+      {isAdmin && <OcrSubtitleOffer itemId={item.id} onUpdated={onUpdated} />}
 
       {problem && (
         <div className="subsearch-problem" role="alert">

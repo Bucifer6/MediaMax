@@ -2201,6 +2201,8 @@ export interface SubtitleToolsReport {
   alass: string | null;
   unrar: string | null;
   sevenZip: string | null;
+  /** Tesseract, for reading bitmap subtitles into text (OCR); VIBE_TESSERACT or the PATH. */
+  tesseract?: string | null;
 }
 
 export interface SubtitleSettings {
