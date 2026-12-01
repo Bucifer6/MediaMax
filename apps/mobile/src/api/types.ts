@@ -1758,6 +1758,36 @@ export interface HwDetectReport {
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
 }
 
+/**
+ * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
+ * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
+ */
+export interface TranscodeWorkerInfo {
+  id: string;
+  name: string;
+  online: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+  host: string | null;
+  platform: string | null;
+  arch: string | null;
+  /** Vibe version of the worker program. */
+  version: string | null;
+  ffmpegVersion: string | null;
+  /** The address the worker uses to reach this server (job URLs are built from it). */
+  serverUrl: string | null;
+  /** The worker's last Detect hardware report (its GPUs and what works). */
+  report: HwDetectReport | null;
+  detecting: boolean;
+  activeJobs: number;
+}
+
+/** Answer to creating a worker: the pairing key is shown once. */
+export interface CreatedTranscodeWorker {
+  worker: TranscodeWorkerInfo;
+  key: string;
+}
+
 /** What a transcode is for (TranscodeTarget conditions). */
 export type TranscodeOperation = 'playback' | 'live';
 /** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */

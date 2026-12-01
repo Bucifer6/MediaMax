@@ -67,6 +67,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Uses: detect report methods (`deviceKey` from hwdetect `deviceKeyOf`), `maxEncoderSessions` for GPU session limits.
 - Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). TranscodeJob registers in `jobLoad` while its ffmpeg runs and removes itself on exit/stop; a job only moves to an entry that produces the same codec once segments were served.
 
+### Remote transcoding workers (`server/src/services/workers/`, `server/src/worker/`, `routes/workers.ts`)
+- Does: pairing keys, worker connections and RemoteProcess (registry.ts); command rewrite to HTTP input/PUT output and the worker's command check (protocol.ts); the `vibe worker` program (worker/main.ts, worker/mode.ts picks its own data folder before config loads). See docs/REMOTE_TRANSCODING.md.
+- Watch out: worker entries are only chosen for `remoteEligible` jobs (local file, VOD, no text-subtitle file); the job builds the command with the worker's detect report (`workerCaps`). Uploads are read in full before writing (ffmpeg closes without waiting for the answer).
+
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.

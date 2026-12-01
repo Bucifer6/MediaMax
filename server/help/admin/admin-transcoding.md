@@ -37,6 +37,16 @@ Each new transcode goes to the first entry that matches and has room:
 
 Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
 
+## Other computers' GPUs: remote workers
+
+In Advanced mode, **Remote workers** lets the GPUs of other Windows, Linux or Mac computers transcode for this server:
+
+1. Press **Pair a worker**, give it a name, and copy the command it shows (the key is shown only once).
+2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …` (`vibe.exe` on Windows). Keep it running, for example as a service.
+3. The worker connects, tests its own hardware and appears as *Connected*. Its GPUs are then in the **GPU / method** list of an entry, named after the worker.
+
+The worker reads films from this server and sends the stream back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server. If a worker goes offline during a film, the stream carries on with the next entry or this server's CPU.
+
 ## Burned-in subtitles
 
 When a device can't show a subtitle track by itself, the server draws it into the picture. With VA-API, Quick Sync or NVIDIA, and when **Detect hardware** shows *Subtitle burn-in on the GPU* working, this happens on the GPU and the video never leaves it, which matters for 4K films. Otherwise the subtitles are drawn on the CPU (the GPU still decodes and encodes). If the GPU overlay fails to start, {{product}} switches to the CPU for that stream by itself. The dashboard shows *Subtitles burned in on the GPU* or *on the CPU*.

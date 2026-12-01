@@ -1,0 +1,158 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
+import type { FastifyInstance } from 'fastify';
+import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import { requireAdmin } from '../http.js';
+import { badRequest, notFound, unauthorized } from '../util/errors.js';
+import { sendFileRange } from './playback.js';
+import {
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
+} from '../services/workers/registry.js';
+import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+
+/** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
+const MAX_UPLOAD = 512 * 1024 * 1024;
+
+const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
+
+/**
+ * Remote transcoding workers: the worker program's socket, report upload, media download and stream upload (all by the
+ * worker's pairing key or a per-job token, never a user session), and the admin API to pair and manage workers.
+ */
+export default async function workerRoutes(app: FastifyInstance) {
+  // Uploaded segments arrive as raw bodies (ffmpeg's HTTP PUT): hand the stream to the route instead of buffering it.
+  app.addContentTypeParser('*', (_req, payload, done) => done(null, payload));
+
+  /* --------------------------- worker side --------------------------- */
+
+  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
+    const w = workerForKey(req.query.key);
+    if (!w) {
+      socket.close(4001, 'unknown worker key');
+      return;
+    }
+    const send = (m: ServerToWorker) => {
+      if (socket.readyState === 1) socket.send(JSON.stringify(m));
+    };
+    let attached = false;
+    socket.on('message', (raw: Buffer) => {
+      let m: WorkerToServer;
+      try {
+        m = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (m?.type === 'hello') {
+        if (typeof m.serverUrl !== 'string' || !/^https?:\/\/\S+$/i.test(m.serverUrl)) {
+          socket.close(4002, 'hello needs the server URL');
+          return;
+        }
+        attach(w.id, { ...m, host: String(m.host ?? '').slice(0, 120), serverUrl: m.serverUrl.replace(/\/+$/, '') }, send, () => socket.close(4003, 'replaced'));
+        attached = true;
+        send({ type: 'welcome', workerId: w.id, name: w.name });
+        return;
+      }
+      if (attached && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
+    });
+    const ping = setInterval(() => send({ type: 'ping' }), 25000);
+    socket.on('close', () => {
+      clearInterval(ping);
+      if (attached) detach(w.id, send);
+    });
+  });
+
+  /** The worker's Detect hardware report (too large for the socket). */
+  app.post<{ Body: { report?: HwDetectReport } }>('/workers/report', async (req) => {
+    const key = req.headers['x-worker-key'];
+    const w = workerForKey(typeof key === 'string' ? key : null);
+    if (!w) throw unauthorized();
+    const report = req.body?.report;
+    if (!report || !Array.isArray(report.methods) || !report.ffmpeg) throw badRequest('report expected');
+    saveReport(w.id, report);
+    return { ok: true };
+  });
+
+  /** A job's input file, with range requests (ffmpeg seeks in it). */
+  app.get<{ Params: { token: string } }>('/workers/media/:token', async (req, reply) => {
+    const job = jobAccess(req.params.token);
+    if (!job) throw notFound('No such job');
+    return sendFileRange(req, reply, job.input, MIME[path.extname(job.input).toLowerCase()] ?? 'application/octet-stream');
+  });
+
+  /** HLS output from the worker (playlist, segments, init): written atomically into the job folder. */
+  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable }) => {
+    const job = jobAccess(req.params.token);
+    if (!job) throw notFound('No such job');
+    if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
+    const dest = path.join(job.outDir, req.params.file);
+    const part = `${dest}.part`;
+    const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
+    // Read the whole upload at once, then write it. ffmpeg closes its connection right after the last chunk without
+    // waiting for the answer; with a file stream applying backpressure the rest of the body was still unread then, and
+    // Node dropped it as "aborted" (verified with ffmpeg 6.1's HLS PUT). A segment is a few MB.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        body.on('data', (d: Buffer) => {
+          size += d.length;
+          if (size > MAX_UPLOAD) {
+            reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
+            body.destroy();
+          } else chunks.push(d);
+        });
+        body.on('end', () => resolve());
+        body.on('error', reject);
+      });
+    } catch (e) {
+      if ((e as { statusCode?: number }).statusCode) throw e;
+      throw badRequest(`Upload of ${req.params.file} did not finish`);
+    }
+    await fs.promises.writeFile(part, Buffer.concat(chunks, size));
+    await fs.promises.rename(part, dest);
+    return { ok: true };
+  };
+  app.put<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
+  app.post<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
+  app.delete<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', async (req) => {
+    const job = jobAccess(req.params.token);
+    if (!job) throw notFound('No such job');
+    if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
+    await fs.promises.rm(path.join(job.outDir, req.params.file), { force: true });
+    return { ok: true };
+  });
+
+  /* ---------------------------- admin side ---------------------------- */
+
+  app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {
+    requireAdmin(req);
+    return listWorkers();
+  });
+
+  /** Pair a new worker. The key is only ever shown in this answer. */
+  app.post<{ Body: { name?: string } }>('/admin/workers', async (req): Promise<CreatedTranscodeWorker> => {
+    requireAdmin(req);
+    return createWorker(String(req.body?.name ?? ''));
+  });
+
+  app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
+    requireAdmin(req);
+    const w = renameWorker(req.params.id, String(req.body?.name ?? ''));
+    if (!w) throw notFound('No such worker');
+    return w;
+  });
+
+  app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {
+    requireAdmin(req);
+    if (!deleteWorker(req.params.id)) throw notFound('No such worker');
+    return { ok: true };
+  });
+
+  /** Ask the worker to run Detect hardware; its report arrives a minute or so later. */
+  app.post<{ Params: { id: string } }>('/admin/workers/:id/detect', async (req) => {
+    requireAdmin(req);
+    if (!requestDetection(req.params.id)) throw badRequest('The worker is offline');
+    return { ok: true };
+  });
+}

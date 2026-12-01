@@ -183,6 +183,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register((await import('./routes/arr.js')).default);
     await api.register((await import('./routes/requests.js')).default);
     await api.register((await import('./routes/transcoding.js')).default);
+    await api.register((await import('./routes/workers.js')).default);
     await api.register((await import('./routes/smarthome.js')).default);
     await api.register((await import('./routes/renderers.js')).default);
     await api.register((await import('./routes/profiles.js')).default);

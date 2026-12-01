@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type {
   EncoderProfile, HwDetectReport, HwMethodResult, Library, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget, TranscodeTargetConditions,
-  TranscodeVideoCodec, User,
+  TranscodeVideoCodec, TranscodeWorkerInfo, User,
 } from '@mediamax/shared';
 import { http } from '../api/client';
 import { api } from '../api/endpoints';
@@ -9,6 +9,7 @@ import { useAsync } from '../hooks';
 import { Badge, Chip, Field, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
+import { RemoteWorkers } from './RemoteWorkers';
 
 type Transcoding = ServerSettings['transcoding'];
 
@@ -161,6 +162,7 @@ function Entry({ t, index, count, options, running, onChange, onMove, onRemove, 
 export function TranscodeTargets({ value: t, onChange, extraOptions = [] }: { value: Transcoding; onChange: (p: Partial<Transcoding>) => void; extraOptions?: DeviceOption[] }) {
   const [report, setReport] = useState<HwDetectReport | null>(null);
   const [load, setLoad] = useState<Record<string, number>>({});
+  const [workers, setWorkers] = useState<TranscodeWorkerInfo[]>([]);
   const users = useAsync(() => api.users.list(), []);
   const libs = useAsync(() => api.libraries.list(), []);
 
@@ -173,7 +175,11 @@ export function TranscodeTargets({ value: t, onChange, extraOptions = [] }: { va
     return () => { alive = false; clearInterval(id); };
   }, []);
 
-  const options = useMemo(() => [...methodOptions(report), ...extraOptions], [report, extraOptions]);
+  const options = useMemo(() => [
+    ...methodOptions(report),
+    ...workers.flatMap((w) => methodOptions(w.report, w.id, `${w.name}${w.online ? '' : ` (${tr('admin.workers.offline')})`}: `)),
+    ...extraOptions,
+  ], [report, workers, extraOptions]);
   const targets = t.targets ?? [];
   const setTargets = (targets: TranscodeTarget[]) => onChange({ targets });
   const add = () => {
@@ -208,6 +214,7 @@ export function TranscodeTargets({ value: t, onChange, extraOptions = [] }: { va
       <button type="button" className="btn" onClick={add} disabled={!options.length}><Icon name="plus" size={16} /> {tr('admin.targets.add')}</button>
       {!options.length && <p className="muted">{tr('admin.targets.detectFirst')}</p>}
       {(load.software ?? 0) > 0 && <p className="muted">{tr('admin.targets.softwareRunning', { count: load.software })}</p>}
+      <RemoteWorkers onWorkers={setWorkers} />
     </section>
   );
 }
