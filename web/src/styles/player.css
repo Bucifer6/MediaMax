@@ -304,6 +304,7 @@ body:has(.miniplayer) .renderer-bar { bottom: 92px; }
 .subtitle-fine { margin-top: 12px; }
 .subtitle-fine summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .subtitle-fine input[type='color'] { inline-size: 44px; block-size: 32px; padding: 0; border: 0; background: none; }
+.word-replacement { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 8px; max-inline-size: 560px; }
 
 /* Spoiler blur (Settings → Playback → Spoilers). */
 .tp-ep.spoiler .tp-ep-still img { filter: blur(16px) brightness(0.8); transform: scale(1.08); }

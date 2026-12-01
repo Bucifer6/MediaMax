@@ -3,7 +3,7 @@ import { DeviceCapabilitiesCard } from '../components/DeviceCapabilities';
 import { AudioSettingsCard } from '../components/AudioSettings';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { SimklPin, TrackingSyncResult } from '@mediamax/shared';
-import type { Device, SubtitleStyle, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
+import type { Device, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
@@ -481,7 +481,7 @@ function SubtitleSettings() {
           </Field>
         ))}
       </div>
-      <SubtitleFineTuning style={style} set={set} />
+      <SubtitleFineTuning style={style} set={set} filter={prefs.subtitleFilter ?? {}} setFilter={(f) => save({ subtitleFilter: { ...(prefs.subtitleFilter ?? {}), ...f } })} />
       <p className="muted small">
         {tr('settings.subtitleNote')} <kbd>G</kbd> / <kbd>H</kbd> {tr('settings.subtitleNoteKeys')}
         {!isDefault && <> <button type="button" className="btn btn-ghost btn-sm" onClick={() => save({ subtitleStyle: RESET_SUBTITLE_STYLE })}>{tr('settings.resetToDefault')}</button></>}
@@ -493,8 +493,10 @@ function SubtitleSettings() {
 type RangeField = 'fontScale' | 'backgroundOpacity' | 'outlineWidth' | 'shadowOpacity' | 'shadowBlur' | 'cornerRadius' | 'hdrBrightness';
 type ColourField = 'textColor' | 'backgroundColor' | 'outlineColor' | 'hdrTextColor';
 
-/** Free-form subtitle look, hearing-impaired / right-to-left text and HDR comfort. */
-function SubtitleFineTuning({ style, set }: { style: SubtitleStyle; set: (p: Partial<SubtitleStyle>) => void }) {
+/** Free-form subtitle look, hearing-impaired / right-to-left text, the text filter and HDR comfort. */
+function SubtitleFineTuning({ style, set, filter, setFilter }: {
+  style: SubtitleStyle; set: (p: Partial<SubtitleStyle>) => void; filter: SubtitleTextFilter; setFilter: (f: Partial<SubtitleTextFilter>) => void;
+}) {
   const range = (k: RangeField, label: string, min: number, max: number, def: number, unit = '') => (
     <Field label={`${label}: ${style[k] ?? def}${unit}`}>
       <input type="range" min={min} max={max} value={style[k] ?? def} aria-label={label} onChange={(e) => set({ [k]: Number(e.target.value) })} />
@@ -525,8 +527,20 @@ function SubtitleFineTuning({ style, set }: { style: SubtitleStyle; set: (p: Par
       <div className="switch-group">
         <Switch checked={style.bold !== false} onChange={(v) => set({ bold: v })} label={tr('settings.boldText')} />
         <Switch checked={!!style.stripSdh} onChange={(v) => set({ stripSdh: v })} label={tr('settings.hideHearingImpairedCues')} hint={tr('settings.removesMusicSighsAnd')} />
+        <Switch checked={!!filter.profanity} onChange={(v) => setFilter({ profanity: v })} label={tr('settings.hideSwearWords')} hint={tr('settings.hideSwearWordsHint')} />
         <Switch checked={style.rtlFix !== false} onChange={(v) => set({ rtlFix: v })} label={tr('settings.fixRightToLeft')} hint={tr('settings.arabicHebrewAndPersian')} />
       </div>
+      {filter.profanity && (
+        <div className="subtitle-fields">
+          <Field label={tr('settings.swearWordStyle')}>
+            <select className="select" value={filter.mask ?? 'first'} onChange={(e) => setFilter({ mask: e.target.value === 'full' ? 'full' : 'first' })}>
+              <option value="first">{tr('settings.swearWordFirstLetter')}</option>
+              <option value="full">{tr('settings.swearWordStars')}</option>
+            </select>
+          </Field>
+        </div>
+      )}
+      <WordReplacements list={filter.replacements ?? []} onChange={(replacements) => setFilter({ replacements })} />
       <h3>{tr('settings.hdrComfort')}</h3>
       <p className="muted small">{tr('settings.brightWhiteSubtitlesCan')}</p>
       <div className="switch-group">
@@ -540,6 +554,39 @@ function SubtitleFineTuning({ style, set }: { style: SubtitleStyle; set: (p: Par
         </div>
       )}
     </details>
+  );
+}
+
+/** The viewer's own subtitle word replacements (plain text, whole words): saved when a row is left or removed. */
+function WordReplacements({ list, onChange }: { list: { from: string; to: string }[]; onChange: (l: { from: string; to: string }[]) => void }) {
+  const [rows, setRows] = useState(list);
+  const saved = JSON.stringify(list);
+  useEffect(() => setRows(JSON.parse(saved) as typeof list), [saved]);
+  const commit = (next: typeof rows) => {
+    const clean = next.map((r) => ({ from: r.from.trim(), to: r.to.trim() })).filter((r) => r.from);
+    if (JSON.stringify(clean) !== saved) onChange(clean);
+  };
+  const edit = (i: number, patch: Partial<{ from: string; to: string }>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <>
+      <h3>{tr('settings.wordReplacements')}</h3>
+      <p className="muted small">{tr('settings.wordReplacementsHint')}</p>
+      {rows.map((r, i) => (
+        <div key={i} className="word-replacement">
+          <input className="input" value={r.from} maxLength={60} placeholder={tr('settings.replaceWord')} aria-label={tr('settings.replaceWord')} onChange={(e) => edit(i, { from: e.target.value })} onBlur={() => commit(rows)} />
+          <Icon name="chevronRight" size={16} />
+          <input className="input" value={r.to} maxLength={60} placeholder={tr('settings.replaceWith')} aria-label={tr('settings.replaceWith')} onChange={(e) => edit(i, { to: e.target.value })} onBlur={() => commit(rows)} />
+          <button type="button" className="btn-icon" aria-label={tr('settings.removeReplacement', { from: r.from || '…' })} title={tr('item.delete')} onClick={() => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next); }}>
+            <Icon name="trash" size={16} />
+          </button>
+        </div>
+      ))}
+      {rows.length < 50 && (
+        <button type="button" className="btn btn-sm" onClick={() => setRows([...rows, { from: '', to: '' }])}>
+          <Icon name="plus" size={14} /> {tr('settings.addReplacement')}
+        </button>
+      )}
+    </>
   );
 }
 

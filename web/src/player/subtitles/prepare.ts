@@ -1,12 +1,15 @@
 /**
  * The viewer's subtitle preferences applied to a parsed track before it is drawn: hearing-impaired annotations
- * stripped (SDH) and AutoSync's time map applied to every cue. Pure data, runs under node:test (web/test/).
+ * stripped (SDH), the subtitle text filter (swear words, word replacements; profanity.ts) and AutoSync's time map
+ * applied to every cue. Pure data, runs under node:test (web/test/).
  */
 import { applySyncMap, stripSdh, type SyncMap } from '../playerPrefs';
 import type { ParsedText, TextCue } from './types';
 
 export interface PrepareOptions {
   stripSdh?: boolean;
+  /** The viewer's text filter (profanity.ts `textFilter`), null when off. */
+  filter?: ((text: string) => string) | null;
   syncMap?: SyncMap | null;
 }
 
@@ -25,13 +28,27 @@ function stripCue(c: TextCue): TextCue | null {
   return { ...c, runs };
 }
 
+/** The text filter applied run by run, so every run keeps its own styling (masking never changes word boundaries). */
+function filterCue(c: TextCue, filter: (text: string) => string): TextCue {
+  let changed = false;
+  const runs = c.runs.map((r) => {
+    if (r.br || !r.text) return r;
+    const text = filter(r.text);
+    if (text === r.text) return r;
+    changed = true;
+    return { ...r, text };
+  });
+  return changed ? { ...c, runs } : c;
+}
+
 export function prepareText(parsed: ParsedText, o: PrepareOptions): ParsedText {
-  if (!o.stripSdh && !o.syncMap) return parsed;
+  if (!o.stripSdh && !o.syncMap && !o.filter) return parsed;
   const cues: TextCue[] = [];
   for (const c of parsed.cues) {
     // ASS drawn with the file's own styling keeps its text (signs, karaoke); only dialogue in "my style" is stripped.
-    const s = o.stripSdh && !c.ass ? stripCue(c) : c;
+    let s = o.stripSdh && !c.ass ? stripCue(c) : c;
     if (!s) continue;
+    if (o.filter) s = filterCue(s, o.filter);
     cues.push(o.syncMap ? { ...s, start: applySyncMap(s.start, o.syncMap), end: applySyncMap(s.end, o.syncMap) } : s);
   }
   return { ...parsed, cues };

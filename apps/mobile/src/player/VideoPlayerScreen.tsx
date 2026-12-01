@@ -51,6 +51,7 @@ import { BANNER_MS, SURF_TUNE_MS, channelLabel, matchNumber, stepChannel, surfLi
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activeCues, parseVtt, type Cue } from './vtt';
 import { cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles } from './playerPrefs';
+import { textFilter, textFilterKey } from './profanity';
 import { ParentalGuideCard } from './ParentalGuide';
 import { PlayerGestures } from './PlayerGestures';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -131,6 +132,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const [sub, setSub] = useState<SubChoice>({ kind: 'off' });
   const [embeddedSubs, setEmbeddedSubs] = useState<NativeSubtitleTrack[]>([]);
   const [cues, setCues] = useState<Cue[]>([]);
+  // The viewer's subtitle text filter (swear words, word replacements), applied once per loaded track.
+  const filterKey = textFilterKey(prefs?.subtitleFilter);
+  const shownCues = useMemo(() => {
+    const f = textFilter(prefs?.subtitleFilter);
+    return f ? cues.map((c) => ({ ...c, text: f(c.text) })) : cues;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cues, filterKey]);
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
   const [buffered, setBuffered] = useState(0);
@@ -1207,7 +1215,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // The user's subtitle style (Settings → Subtitles), as on the web/TV players.
   const ss = prefs?.subtitleStyle;
   const subtitleText = sub.kind === 'server' && !casting
-    ? activeCues(cues, pos).map((c) => cleanCueText(c.text, ss)).filter(Boolean).join('\n')
+    ? activeCues(shownCues, pos).map((c) => cleanCueText(c.text, ss)).filter(Boolean).join('\n')
     : '';
   const hdrOn = hdrActive(info?.videoRange);
   const boxColor = (opacity: number) => {

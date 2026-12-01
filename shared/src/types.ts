@@ -2226,6 +2226,101 @@ export interface ServerSettings {
 }
 
 /* ------------------------------------------------------------------ */
+/* Subtitle OCR and the subtitle text filter (transcoding phase 5)     */
+/* ------------------------------------------------------------------ */
+
+/** Text tracks made from bitmap subtitles (PGS, VobSub, DVB) with the Tesseract OCR program. */
+export interface SubtitleOcrSettings {
+  /** Run the "OCR bitmap subtitles" scheduled task (daily). Default false; per-title conversions work either way. */
+  scheduled: boolean;
+  /**
+   * When a bitmap track has an OCR'd text copy, clients that would need the server to burn the bitmap in get the
+   * text copy instead (the bitmap is no longer offered for burn-in). Default true.
+   */
+  preferOverBurnIn: boolean;
+}
+
+export interface SubtitleSettings {
+  /** Bitmap subtitles → text (OCR). Missing = defaults. */
+  ocr?: SubtitleOcrSettings;
+}
+
+export interface SubtitleStream {
+  /** A text track Vibe made by OCR from the bitmap stream with this index (same media file). */
+  ocrOf?: number;
+}
+
+export interface SubtitleTrack {
+  /** A text track made by OCR from the bitmap track with this index. */
+  ocrOf?: number;
+}
+
+/** The OCR program (Tesseract) as found on this server. */
+export interface OcrEngineReport {
+  ready: boolean;
+  /** Absolute path of `tesseract`, or null when it isn't installed. */
+  binary: string | null;
+  version: string | null;
+  /** Installed language data (Tesseract codes such as "eng", "ron"). */
+  languages: string[];
+  /** What is missing, in the reader's language. */
+  problems: string[];
+}
+
+export type SubtitleOcrJobStatus = 'queued' | 'running' | 'done' | 'error' | 'skipped';
+
+export interface SubtitleOcrJob {
+  id: string;
+  itemId: string;
+  mediaId: string;
+  title: string;
+  /** The bitmap stream's index in the media file (or its sidecar index). */
+  streamIndex: number;
+  /** The track's language as probed (ISO 639-2), null when unknown. */
+  language: string | null;
+  /** Source format: pgs, vobsub or dvb. */
+  format: string;
+  status: SubtitleOcrJobStatus;
+  /** "reading the track", "recognising 40/700"… */
+  phase: string | null;
+  /** 0-100 */
+  progress: number;
+  /** Tesseract language data used (e.g. "eng"). */
+  ocrLanguage: string | null;
+  cues: number | null;
+  /** Note for the admin (e.g. the language data that was missing) or the error. */
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** GET /admin/subtitles/ocr */
+export interface SubtitleOcrStatus {
+  engine: OcrEngineReport;
+  running: SubtitleOcrJob | null;
+  queued: SubtitleOcrJob[];
+  recent: SubtitleOcrJob[];
+}
+
+/**
+ * Per-profile subtitle text filter, applied by every Vibe player to text subtitles (SRT, WebVTT, ASS, OCR'd tracks)
+ * next to the hearing-impaired clean-up. Bitmap subtitles drawn as pictures can't be filtered.
+ */
+export interface SubtitleTextFilter {
+  /** Mask swear words (built-in English and Romanian lists, whole words). Default off; on for Kids profiles. */
+  profanity?: boolean;
+  /** 'first' keeps the first letter (f***), 'full' masks the whole word (****). Default 'first'. */
+  mask?: 'first' | 'full';
+  /** The viewer's own replacements: plain text, whole words, any letter case; applied before masking. At most 50. */
+  replacements?: { from: string; to: string }[];
+}
+
+export interface UserPreferences {
+  subtitleFilter?: SubtitleTextFilter;
+}
+
+/* ------------------------------------------------------------------ */
 /* Trakt                                                               */
 /* ------------------------------------------------------------------ */
 

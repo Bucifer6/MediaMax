@@ -34,3 +34,18 @@ test('AutoSync map moves every cue (and bitmap events)', () => {
   assert.deepEqual(prepareTimed([{ start: 10000, end: 12000 }], map), [{ start: 9750, end: 11750 }]);
   assert.equal(prepareText(parsed, {}), parsed, 'nothing to do → same object');
 });
+
+test('the text filter masks swear words run by run, keeping styling', async () => {
+  const { textFilter } = await import('../src/player/profanity');
+  const parsed = parseSrt(`1
+00:00:01,000 --> 00:00:02,000
+<i>Oh shit,</i> <b>fuck</b> that
+
+2
+00:00:03,000 --> 00:00:04,000
+A classic.
+`);
+  const out = prepareText(parsed, { filter: textFilter({ profanity: true }) });
+  assert.deepEqual(out.cues[0].runs.filter((r) => r.text.trim()).map((r) => [r.text, !!r.i, !!r.b]), [['Oh s***,', true, false], ['f***', false, true], [' that', false, false]]);
+  assert.equal(out.cues[1], parsed.cues[1], 'clean cues are reused as they are');
+});

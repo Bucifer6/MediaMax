@@ -11,8 +11,8 @@
  * Timing follows the video every animation frame: subtitle time = stream start + video.currentTime − user delay, so
  * playback rate, seeking and HLS transcodes that start mid-file (streamStartMs) are all handled.
  */
-import { useEffect, useRef, useState } from 'react';
-import type { SubtitleStyle, SubtitleTrack } from '@mediamax/shared';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { SubtitleStyle, SubtitleTextFilter, SubtitleTrack } from '@mediamax/shared';
 import { getToken } from '../../api/client';
 import { parseAss } from './ass';
 import { parseSrt, parseVtt, sniffTextFormat } from './text';
@@ -24,6 +24,7 @@ import { LibassRenderer, libassSupported } from './assRenderer';
 import type { ParsedText, TextCue } from './types';
 import { prepareText, prepareTimed } from './prepare';
 import type { SyncMap } from '../playerPrefs';
+import { filterAss, textFilter, textFilterKey } from '../profanity';
 import { t as tr } from '../../i18n';
 
 export type RendererKind = 'text' | 'libass' | 'ass-fallback' | 'pgs';
@@ -46,6 +47,8 @@ export interface SubtitleOverlayProps {
   /** User subtitle delay (ms, positive = later). */
   delayMs: number;
   style: SubtitleStyle;
+  /** The viewer's subtitle text filter (swear words, word replacements); null / unset = off. */
+  textFilter?: SubtitleTextFilter | null;
   tv: boolean;
   /** Raise bottom subtitles above the visible control bar. */
   controlsVisible?: boolean;
@@ -118,8 +121,11 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
   // The track as fetched; what is drawn is this with the viewer's SDH / AutoSync preferences applied.
   const rawText = useRef<ParsedText | null>(null);
   const rawPgs = useRef<PgsEvent[] | null>(null);
-  const prep = useRef({ stripSdh: !!p.style.stripSdh, syncMap: p.syncMap ?? null });
-  prep.current = { stripSdh: !!p.style.stripSdh, syncMap: p.syncMap ?? null };
+  const filterKey = textFilterKey(p.textFilter);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const filter = useMemo(() => textFilter(p.textFilter), [filterKey]);
+  const prep = useRef({ stripSdh: !!p.style.stripSdh, filter, syncMap: p.syncMap ?? null });
+  prep.current = { stripSdh: !!p.style.stripSdh, filter, syncMap: p.syncMap ?? null };
   const applyPrepared = () => {
     if (rawText.current) {
       const parsed = prepareText(rawText.current, prep.current);
@@ -130,12 +136,17 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
     if (rawPgs.current) pgsIndex.current = new CueIndex(prepareTimed(rawPgs.current, prep.current.syncMap));
   };
 
-  // SDH / AutoSync changes re-time or re-filter the cues already loaded: no refetch, no restart.
+  // SDH / text filter / AutoSync changes re-time or re-filter the cues already loaded: no refetch, no restart.
   const syncKey = p.syncMap ? JSON.stringify(p.syncMap) : '';
   useEffect(() => {
     applyPrepared();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!p.style.stripSdh, syncKey]);
+  }, [!!p.style.stripSdh, syncKey, filterKey]);
+  // libass draws the script itself: the filter goes into its Dialogue lines. Live captions are filtered as they come.
+  const shownAss = useMemo(() => (assContent != null && filter ? filterAss(assContent, filter) : assContent), [assContent, filter]);
+  const liveShown = useMemo(() => (p.liveCues && filter ? prepareText({ cues: p.liveCues }, { filter }).cues : p.liveCues ?? null), [p.liveCues, filter]);
+  const liveShownRef = useRef(liveShown);
+  liveShownRef.current = liveShown;
 
   /* ------------------------- fetch + parse (with partial polling) ------------------------- */
   useEffect(() => {
@@ -249,10 +260,10 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
   // libass takes one constant offset, so only AutoSync's constant delay reaches it (rate / group fixes switch to text mode above).
   const libassOffset = (p.streamStartMs - p.delayMs - (p.syncMap && !syncNeedsText ? p.syncMap.offsetMs : 0)) / 1000;
   useEffect(() => {
-    if (effectiveKind !== 'libass' || !p.video || assContent == null) return;
+    if (effectiveKind !== 'libass' || !p.video || shownAss == null) return;
     const r = new LibassRenderer({
       video: p.video,
-      content: assContent,
+      content: shownAss,
       fonts,
       timeOffset: libassOffset,
       lowPower: live.current.tv,
@@ -274,8 +285,8 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveKind, p.video, fonts.join('|')]);
   useEffect(() => {
-    if (assContent != null) libassRef.current?.setContent(assContent);
-  }, [assContent]);
+    if (shownAss != null) libassRef.current?.setContent(shownAss);
+  }, [shownAss]);
   useEffect(() => {
     libassRef.current?.setTimeOffset(libassOffset);
   }, [libassOffset]);
@@ -291,7 +302,7 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
       if (!v || !layer) return;
       const rect = videoContentRect(v);
       if (cur.liveCues) {
-        textRef.current?.render(cur.liveCues, 0, rect);
+        textRef.current?.render(liveShownRef.current ?? cur.liveCues, 0, rect);
         return;
       }
       const t = subtitleClock(cur.streamStartMs + v.currentTime * 1000, cur.delayMs);

@@ -14,6 +14,11 @@ for (const dest of ['server/src/services/playerPrefs.ts', 'web/src/player/player
   copyFileSync('shared/src/playerPrefs.ts', dest);
   console.log(`Synced shared/src/playerPrefs.ts -> ${dest}`);
 }
+// Subtitle text filter (swear words, the viewer's word replacements) for every player; standalone, like playerPrefs.ts.
+for (const dest of ['server/src/services/profanity.ts', 'web/src/player/profanity.ts', 'apps/mobile/src/player/profanity.ts']) {
+  copyFileSync('shared/src/profanity.ts', dest);
+  console.log(`Synced shared/src/profanity.ts -> ${dest}`);
+}
 // Interface translations: the translator and every language's catalogue.
 for (const dir of ['server/src/services/i18n', 'web/src/i18n', 'apps/mobile/src/i18n']) {
   mkdirSync(`${dir}/locales`, { recursive: true });
