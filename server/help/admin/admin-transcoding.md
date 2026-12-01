@@ -17,7 +17,7 @@ order: 6
 3. The server lists the GPUs it can see and runs a 2-second test transcode with every method (H.264, HEVC and AV1 encoding, hardware decoding, 10-bit HEVC decoding and HDR tone-mapping). Each card shows what works, with its speed, or ffmpeg's error.
 4. Press **Use this** on the recommended card, then **Save changes**.
 
-Results are kept until the server restarts. Press **Re-run detection** after changing drivers or devices.
+Results are kept until the ffmpeg build or the GPUs change. The scheduled task **Detect transcoding hardware** (Admin → Scheduled tasks) checks every 6 hours and tests again by itself when a GPU is added, removed or swapped, or a driver changes; press **Run now** there, or **Re-run detection** here, to test again at any time.
 
 ## Giving the server the GPU
 
@@ -39,5 +39,7 @@ Results are kept until the server restarts. Press **Re-run detection** after cha
 | **Max concurrent transcodes** | Further transcodes wait or are refused. |
 | **Encoder preset** | CPU encoding only: faster presets use less CPU but give a softer picture. |
 | **Tone-map HDR to SDR** and **Tone-map on the GPU when possible** | Keeps colours right on SDR screens. |
+| **Tone-mapping curve** | How HDR brightness is squeezed into SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 and ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear or Gamma. *Automatic* keeps each path's default. libplacebo (Vulkan) has every curve; the CPU and OpenCL paths have Hable, Reinhard, Möbius, Clip, Linear and Gamma (and BT.2390 with jellyfin-ffmpeg); VA-API and Quick Sync always use the driver's curve. A path without the chosen curve uses its default. **Curve per HDR format** sets a different one for HDR10, HDR10+, HLG or Dolby Vision. |
+| **Tone-map scrub previews and thumbnails** | HDR films get correct colours in the seek-bar previews and episode thumbnails instead of grey, washed-out ones. Previews made before are made again by the next **Generate scrub previews** run. |
 
-If a hardware transcode fails to start, {{product}} retries in software automatically and shows *"Hardware transcoding failed, used software"* on the dashboard. See [Hardware transcoding isn't working](help:hwaccel-problems).
+If a chosen tone-mapping curve fails (an older libplacebo may not have every curve), {{product}} retries with the default curve. If a hardware transcode fails to start, {{product}} retries in software automatically and shows *"Hardware transcoding failed, used software"* on the dashboard. See [Hardware transcoding isn't working](help:hwaccel-problems).

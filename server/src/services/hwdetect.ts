@@ -428,13 +428,34 @@ export function autoApplyRecommendation(report: HwDetectReport, env: NodeJS.Proc
   return true;
 }
 
-/** Run detection (concurrent callers share one run). The result is cached until the next run. */
-export function detectHardware(): Promise<HwDetectReport> {
-  inflight ??= runDetection().finally(() => { inflight = null; });
+/** Run detection (concurrent callers share one run; `progress` gets 0–100 from the caller that started it). */
+export function detectHardware(progress?: (p: number) => void): Promise<HwDetectReport> {
+  inflight ??= runDetection(progress).finally(() => { inflight = null; });
   return inflight;
 }
 
-async function runDetection(): Promise<HwDetectReport> {
+/** Identity of the GPUs/adapters and their drivers (VA-API driver strings carry the version), for change detection. */
+export function devicesFingerprint(devices: HwDevice[]): string {
+  return JSON.stringify(devices.map((d) => [d.kind, d.path, d.index, d.vendor, d.name, d.driver].join('|')).sort());
+}
+
+/**
+ * The scheduled "Detect transcoding hardware" task: re-test only when there is no valid report (ffmpeg build or device
+ * settings changed) or the GPUs/drivers differ from the ones the report saw (a card added, removed or swapped, a driver
+ * update). `force` (Run now) always re-tests. Returns whether detection ran.
+ */
+export async function detectIfChanged(progress?: (p: number) => void, force = false, devices: () => HwDevice[] = () => findDevices(process.platform)): Promise<boolean> {
+  const cached = getDetectReport(false);
+  if (!force && cached && devicesFingerprint(devices()) === devicesFingerprint(cached.devices)) {
+    log.debug('Hardware unchanged since the last detection');
+    return false;
+  }
+  if (cached && !force) log.info('GPUs or drivers changed since the last hardware detection: testing again');
+  await detectHardware(progress);
+  return true;
+}
+
+async function runDetection(progress?: (p: number) => void): Promise<HwDetectReport> {
   const t0 = Date.now();
   const platform = process.platform;
   const versionOut = cmd(config.ffmpeg, ['-hide_banner', '-version']);
@@ -448,10 +469,12 @@ async function runDetection(): Promise<HwDetectReport> {
   const candidates = planCandidates(platform, devices, encoders);
   const samples = versionOut ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   const methods: HwMethodResult[] = [];
-  for (const cand of candidates) {
+  progress?.(5);
+  for (const [i, cand] of candidates.entries()) {
     if (!versionOut) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
     const ctx = { platform, encoders, filters, pixFmts, features, samples };
     methods.push(await withQsvFallback(await testMethod(cand, ctx), cand, (c) => testMethod(c, ctx)));
+    progress?.(Math.round(5 + ((i + 1) / candidates.length) * 95));
   }
   const recommendation = recommend(methods);
   for (const m of methods) m.recommended = m.id === recommendation.id;

@@ -1,4 +1,4 @@
-import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleSettings } from '@mediamax/shared';
+import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
@@ -45,6 +45,9 @@ export const DEFAULT_SETTINGS: ServerSettings = {
     allowHevcEncoding: true,
     allowAv1Encoding: false,
     hardwareToneMapping: true,
+    toneMapAlgorithm: 'auto',
+    toneMapAlgorithms: {},
+    toneMapImages: true,
   },
   dvr: { recordingsPath: config.recordingsDir, paddingBeforeMin: 1, paddingAfterMin: 5, commercialDetection: false, comskipPath: null, comskipIni: null },
   webhooks: [],
@@ -394,6 +397,9 @@ export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<Subtitl
 
 const HW_ACCELS = ['none', 'vaapi', 'nvenc', 'qsv', 'videotoolbox', 'v4l2m2m', 'amf', 'rkmpp'];
 const OUT_CODECS = ['h264', 'hevc', 'av1'];
+const TONEMAP_CURVES: ToneMapAlgorithm[] = ['auto', 'bt2390', 'bt2446a', 'spline', 'st2094-40', 'st2094-10', 'hable', 'reinhard', 'mobius', 'clip', 'linear', 'gamma'];
+const TONEMAP_FORMATS: ToneMapFormat[] = ['hdr10', 'hdr10plus', 'hlg', 'dolbyVision'];
+const curveOr = (v: unknown, d: ToneMapAlgorithm) => (TONEMAP_CURVES.includes(v as ToneMapAlgorithm) ? (v as ToneMapAlgorithm) : d);
 
 function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings['transcoding'] {
   const codecs = Array.isArray(t.preferredCodecs) ? t.preferredCodecs.filter((c) => OUT_CODECS.includes(c)) : DEFAULT_SETTINGS.transcoding.preferredCodecs;
@@ -403,6 +409,12 @@ function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings[
     gpuIndex: Math.max(0, Math.min(15, Math.floor(Number(t.gpuIndex) || 0))),
     qsvApi: t.qsvApi === 'dxva2' ? 'dxva2' : 'd3d11',
     preferredCodecs: [...new Set(codecs)],
+    toneMapAlgorithm: curveOr(t.toneMapAlgorithm, 'auto'),
+    toneMapAlgorithms: Object.fromEntries(TONEMAP_FORMATS.flatMap((f) => {
+      const v = (t.toneMapAlgorithms as Record<string, unknown> | undefined)?.[f];
+      return TONEMAP_CURVES.includes(v as ToneMapAlgorithm) ? [[f, v as ToneMapAlgorithm]] : [];
+    })),
+    toneMapImages: t.toneMapImages !== false,
   };
 }
 

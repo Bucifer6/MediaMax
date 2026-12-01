@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import type { HwAccel, HwDetectReport, HwMethodResult, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, HwMethodResult, ToneMapAlgorithm, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapCandidates,
+  TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -132,6 +132,8 @@ export interface TranscodeInfo {
   /** Set when the hardware transcode failed and the job fell back. */
   hwFallback?: string | null;
   toneMap?: string | null;
+  /** Tone-mapping curve in use (null: none, or the driver's own curve). */
+  toneMapAlgorithm?: string | null;
   /** RFC 6381 audio codec of the output (HLS CODECS), when known. */
   audioCodecString?: string | null;
   /** Audio output and why, for the dashboard (see audio.ts planDetail). */
@@ -149,6 +151,8 @@ export interface BuildContext {
   codec?: TranscodeVideoCodec;
   /** 'auto' picks the best working path; a value forces it; null disables tone-mapping. */
   toneMap?: ToneMapPath | null | 'auto';
+  /** Tone-mapping curve; default: the curve set for the source's HDR format (toneMapAlgorithmFor). */
+  toneMapAlgorithm?: ToneMapAlgorithm;
   segmentType?: SegmentType;
   /** false: decode on the CPU even with a hardware encoder (fallback after a hardware decode failure). */
   decode?: boolean;
@@ -219,8 +223,11 @@ export function loadDetectReport() {
   } catch { /* no cache yet */ }
 }
 
-/** The detect report for the current settings and ffmpeg build (loads the persisted one on first use), else null. */
-export function getDetectReport(): HwDetectReport | null {
+/**
+ * The detect report for the current settings and ffmpeg build (loads the persisted one on first use), else null.
+ * Without a valid one, detection is started in the background unless `schedule` is false.
+ */
+export function getDetectReport(schedule = true): HwDetectReport | null {
   if (!reportLoaded) loadDetectReport();
   const key = detectCacheKey();
   if (detectReport && detectKey !== key) {
@@ -228,7 +235,7 @@ export function getDetectReport(): HwDetectReport | null {
     detectReport = null;
     detectKey = null;
   }
-  if (!detectReport) scheduleDetection(key, 'no valid cached report');
+  if (!detectReport && schedule) scheduleDetection(key, 'no valid cached report');
   return detectReport;
 }
 
@@ -250,6 +257,11 @@ export function setDetectReport(r: HwDetectReport | null) {
 /** Load the persisted report and, when none is valid, start detection in the background. Call once at startup. */
 export function initDetectReport() {
   getDetectReport();
+}
+
+/** The detect step saw libplacebo (Vulkan) tone-mapping work with any method. */
+export function placeboConfirmed(): boolean {
+  return !!getDetectReport()?.methods.some((m) => m.toneMapping.tried.some((t) => t.path === 'libplacebo' && t.works));
 }
 
 /** The detect result for the configured accelerator/device, if detection has run (or a valid report was cached). */
@@ -352,7 +364,8 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     // Image subtitles are overlaid on the CPU (hybrid pipeline): the hardware decoder still decodes, into system memory.
     const vr = o.videoRange;
     const sourceColor = vr ? { transfer: vr.colorTransfer, primaries: vr.colorPrimaries, matrix: vr.colorSpace } : null;
-    pipeline = buildVideoPipeline({ target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, swFilters, cpuFrames: overlay, decode: ctx.decode ?? true, deinterlace, features: ffmpegFeatures() });
+    const toneMapAlgorithm = ctx.toneMapAlgorithm ?? toneMapAlgorithmFor(o.videoRange, s);
+    pipeline = buildVideoPipeline({ target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, swFilters, cpuFrames: overlay, decode: ctx.decode ?? true, deinterlace, features: ffmpegFeatures() });
   }
 
   if (o.mode === 'live') args.push('-fflags', '+genpts+discardcorrupt', ...httpReconnectArgs(o.input, 5));
@@ -427,7 +440,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     args,
     segmentType,
     info: {
-      videoCodec: pipeline?.encoder ?? 'copy', audioCodec, bitrate: videoBitrate, hwAccel: hw, toneMap: pipeline?.toneMap ?? null, hwFallback: null,
+      videoCodec: pipeline?.encoder ?? 'copy', audioCodec, bitrate: videoBitrate, hwAccel: hw, toneMap: pipeline?.toneMap ?? null, toneMapAlgorithm: pipeline?.toneMapAlgorithm ?? null, hwFallback: null,
       height: pipeline ? h : null,
       // Audio decision details (only with an audio plan, so other callers see the same info as before).
       ...(o.audioPlan && o.hasVideo ? {
@@ -455,6 +468,8 @@ export class TranscodeJob {
   private hw: HwAccel;
   private codec: TranscodeVideoCodec;
   private toneMapOverride: ToneMapPath | null | 'auto' = 'auto';
+  /** 'auto' after the chosen tone-mapping curve failed: the path's default curve. */
+  private toneMapAlgorithmOverride: ToneMapAlgorithm | undefined;
   /** false after a failure with hardware decoding: keep the hardware encoder, decode on the CPU. */
   private decodeOverride: boolean | undefined;
   /** The last run's command used hardware decoding (-hwaccel). */
@@ -511,10 +526,10 @@ export class TranscodeJob {
     const seg = this.segmentSeconds;
     const opts = { ...this.opts, startSec: this.opts.mode === 'transcode' ? this.opts.startSec + fromSegment * seg : this.opts.startSec };
     const { args, info } = buildArgs(opts, this.dir, this.opts.mode === 'transcode' ? fromSegment : 0, {
-      hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, segmentType: this.segmentType, decode: this.decodeOverride,
+      hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, toneMapAlgorithm: this.toneMapAlgorithmOverride, segmentType: this.segmentType, decode: this.decodeOverride,
     });
     this.usedHwDecode = args.includes('-hwaccel');
-    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap);
+    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm);
     this.info = { ...info, hwFallback: this.fallbackReason };
     if (changed) this.onInfoChange?.();
     log.debug(`ffmpeg ${args.join(' ')}`);
@@ -545,6 +560,7 @@ export class TranscodeJob {
   /**
    * Hardware transcodes that fail to start (or die in the first seconds) are retried, one step at a time, staying on
    * the hardware as long as possible:
+   *  0. a chosen tone-mapping curve → the path's default curve (also for CPU transcodes);
    *  1. GPU tone-mapping → CPU tone-mapping;
    *  2. HEVC/AV1 → H.264 on the same hardware (only while nothing of the stream has been served);
    *  3. hardware decoding → CPU decoding with the same hardware encoder (same codec, so also after segments were served);
@@ -552,7 +568,7 @@ export class TranscodeJob {
    * Returns true when restarted.
    */
   private tryFallback(fromSegment: number, msg: string): boolean {
-    if (this.hw === 'none' || !this.info || this.info.hwAccel === 'none') return false;
+    if (!this.info) return false;
     const produced = this.latestSegment() >= fromSegment;
     const early = Date.now() - this.runStartedAt < 10000;
     if (produced && !early) return false;
@@ -563,6 +579,12 @@ export class TranscodeJob {
       this.start(resumeAt);
       return true;
     };
+    // A curve the filter build doesn't accept (e.g. an older libplacebo without the ST 2094 curves).
+    if (this.info.toneMap && this.toneMapAlgorithmOverride === undefined && toneMapAlgorithmFor(this.opts.videoRange, getSettings().transcoding) !== 'auto') {
+      this.toneMapAlgorithmOverride = 'auto';
+      return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
+    }
+    if (this.hw === 'none' || this.info.hwAccel === 'none') return false;
     const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';

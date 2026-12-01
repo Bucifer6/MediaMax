@@ -78,6 +78,31 @@ by the usual path and colours will be off.
 
 Older apps that don't send `videoRange` keep the previous behaviour: the server's HDR tone-mapping setting (`transcoding.toneMapHdr`) decides.
 
+### Tone-mapping curves
+
+`transcoding.toneMapAlgorithm` picks the curve (default `auto`), and `transcoding.toneMapAlgorithms` overrides it per HDR
+format (`hdr10`, `hdr10plus`, `hlg`, `dolbyVision`). Each path uses the requested curve when its filter has it and its
+own default otherwise (`hwaccel.ts effectiveToneMapAlgorithm`; the curve lists come from the filters' option lists):
+
+| Path | Curves | `auto` |
+|---|---|---|
+| libplacebo (Vulkan) | BT.2390, BT.2446a, Spline, ST 2094-40, ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear, Gamma | BT.2390 |
+| CPU (`zscale` + `tonemap`) | Hable, Reinhard, Möbius, Clip, Linear, Gamma | Hable |
+| OpenCL | as the CPU, plus BT.2390 on jellyfin-ffmpeg | BT.2390 / Hable |
+| CUDA (jellyfin-ffmpeg) | BT.2390, Hable, Reinhard, Möbius, Clip, Linear, Gamma | BT.2390 |
+| VA-API, Quick Sync | the driver's own curve | — |
+
+The dashboard shows the path and curve in use (*HDR → SDR tone-mapping (opencl, reinhard)*). When a transcode with a
+chosen curve fails to start, the job retries once with the default curve before any other fallback.
+
+### Scrub previews and thumbnails
+
+Trickplay sprites and extracted episode thumbnails of HDR files are tone-mapped too (`transcoding.toneMapImages`, on by
+default): CPU `zscale` + `tonemap` at the image height, after the frames are picked, so it costs little; Dolby Vision
+profile 5 uses libplacebo when detection saw it work. Sprites made before this have no `toneMapped` flag in their
+manifest and are made again by the next **Generate scrub previews** run. An ffmpeg without `zscale` keeps the old,
+untone-mapped images rather than failing.
+
 ## Real Dolby Vision over HLS (remux)
 
 When the video is copied for a Dolby Vision device, the fMP4 init segment keeps the Dolby Vision configuration box

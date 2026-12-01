@@ -1,6 +1,7 @@
 import { KaraokeSettingsPanel } from './KaraokeSettings';
 import { AiDjSettingsPanel } from './AiDjSettings';
 import { HardwareDetect } from './HardwareDetect';
+import { ToneMapSettings } from './ToneMapSettings';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -253,8 +254,7 @@ export function ServerSettingsAdmin() {
               <Field label={tr('admin.serverSettings.threads')} hint={tr('admin.serverSettings.0Automatic')}><input className="input" type="number" min={0} value={s.transcoding.threads} onChange={(e) => setT({ threads: Number(e.target.value) })} /></Field>
               <Field label={tr('admin.serverSettings.hlsSegmentLengthS')}><input className="input" type="number" min={1} max={10} value={s.transcoding.segmentSeconds} onChange={(e) => setT({ segmentSeconds: Number(e.target.value) })} /></Field>
             </div>
-            <Switch checked={s.transcoding.toneMapHdr} onChange={(v) => setT({ toneMapHdr: v })} label={tr('admin.serverSettings.toneMapHdrTo')} hint={tr('admin.serverSettings.keepsColoursCorrectOn')} />
-            <Switch checked={s.transcoding.hardwareToneMapping ?? true} onChange={(v) => setT({ hardwareToneMapping: v })} disabled={!s.transcoding.toneMapHdr} label={tr('admin.serverSettings.toneMapOnThe')} hint={tr('admin.serverSettings.vaApiQuickSync')} />
+            <ToneMapSettings value={s.transcoding} onChange={setT} />
             <h3 className="section-title">{tr('admin.serverSettings.adaptiveStreaming')}</h3>
             <Switch
               checked={st.adaptive}
