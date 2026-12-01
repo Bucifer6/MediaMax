@@ -6,11 +6,15 @@ import { Badge, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
+import { deviceFromMethod } from './TranscodeTargets';
 
 type T = ServerSettings['transcoding'];
 
-/** True when this result card describes the accelerator and device currently set in the form. */
+/** True when this result card describes the accelerator and device currently set in the form (Advanced: in the list). */
 function isCurrent(m: HwMethodResult, t: T) {
+  if (t.mode === 'advanced') {
+    return (t.targets ?? []).some((x) => x.hwAccel === m.hwAccel && !x.workerId && (m.deviceKey && x.deviceKey ? m.deviceKey === x.deviceKey : (x.vaapiDevice ?? null) === (m.device ?? null) && (x.gpuIndex ?? null) === (m.gpuIndex ?? null)));
+  }
   if (m.hwAccel !== t.hwAccel) return false;
   if (m.qsvApi && m.qsvApi !== (t.qsvApi ?? 'd3d11')) return false;
   if (m.device && (m.hwAccel === 'vaapi' || m.hwAccel === 'qsv')) return m.device === t.vaapiDevice;
@@ -30,7 +34,7 @@ function Test({ label, r }: { label: string; r: HwTestResult | null }) {
   );
 }
 
-function Card({ m, current, onUse }: { m: HwMethodResult; current: boolean; onUse: () => void }) {
+function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boolean; onUse: () => void; advanced?: boolean }) {
   const tm = m.toneMapping;
   return (
     <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${m.recommended ? ' hwd-card-rec' : ''}`}>
@@ -41,7 +45,7 @@ function Card({ m, current, onUse }: { m: HwMethodResult; current: boolean; onUs
         </div>
         <div className="hwd-badges">
           {m.recommended && <Badge tone="primary">{tr('admin.hardwareDetect.recommended')}</Badge>}
-          {current && <Badge tone="accent">{tr('admin.hardwareDetect.inUse')}</Badge>}
+          {current && <Badge tone="accent">{advanced ? tr('admin.hardwareDetect.inList') : tr('admin.hardwareDetect.inUse')}</Badge>}
           <Badge tone={m.works ? 'success' : m.available ? 'danger' : 'muted'}>{m.works ? tr('admin.hardwareDetect.works') : m.available ? tr('admin.serverImport.failed') : tr('admin.hardwareDetect.notAvailable')}</Badge>
         </div>
       </div>
@@ -52,6 +56,7 @@ function Card({ m, current, onUse }: { m: HwMethodResult; current: boolean; onUs
           {m.hwAccel !== 'none' && <Test label={tr('admin.hardwareDetect.av1Encode')} r={m.encode.av1} />}
           <Test label={m.hwAccel === 'none' ? tr('admin.hardwareDetect.decodeEncode') : tr('admin.hardwareDetect.hardwareDecodeEncode')} r={m.decode} />
           <Test label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
+          <Test label={tr('admin.hardwareDetect.gpuBurnIn')} r={m.overlay ?? null} />
           <li className="hwd-test" title={tm.tried.map((x) => `${x.path}: ${x.works ? 'works' : x.error}`).join('\n')}>
             <Icon name={tm.path ? 'check' : 'x'} size={14} className={tm.path ? 'hwd-success' : 'hwd-danger'} />
             <span>{tr('admin.hardwareDetect.hdrSdrToneMapping')}</span>
@@ -62,7 +67,7 @@ function Card({ m, current, onUse }: { m: HwMethodResult; current: boolean; onUs
       {m.error && !m.works && <p className="hwd-error">{m.error}</p>}
       {m.notes.map((n) => <p key={n} className="muted hwd-note">{n}</p>)}
       {m.works && !current && (
-        <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name="check" size={14} /> {tr('admin.hardwareDetect.useThis')}</button>
+        <button type="button" className="btn btn-sm hwd-use" onClick={onUse}><Icon name={advanced ? 'plus' : 'check'} size={14} /> {advanced ? tr('admin.hardwareDetect.addToList') : tr('admin.hardwareDetect.useThis')}</button>
       )}
     </div>
   );
@@ -92,6 +97,12 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
   };
 
   const use = (m: HwMethodResult) => {
+    if (value.mode === 'advanced') {
+      const id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      onUse({ targets: [...(value.targets ?? []), { id, enabled: true, softwareDecode: true, onFailure: 'next', encoderProfile: 'default', ...deviceFromMethod(m) }] });
+      toast.success(tr('admin.hardwareDetect.addedToList', { label: m.label }));
+      return;
+    }
     const patch: Partial<T> = { hwAccel: m.hwAccel };
     if (m.device && (m.hwAccel === 'vaapi' || m.hwAccel === 'qsv')) patch.vaapiDevice = m.device;
     if (m.gpuIndex != null) patch.gpuIndex = m.gpuIndex;
@@ -123,7 +134,7 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
         <>
           <p className="hwd-rec"><Icon name="info" size={14} /> {report.recommendation.reason}</p>
           <div className="hwd-grid">
-            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} />)}
+            {visible.map((m) => <Card key={m.id} m={m} current={isCurrent(m, value)} onUse={() => use(m)} advanced={value.mode === 'advanced'} />)}
           </div>
           {(hidden > 0 || showAll) && (
             <button type="button" className="btn btn-sm hwd-more" onClick={() => setShowAll(!showAll)}>

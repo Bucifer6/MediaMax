@@ -15,7 +15,7 @@ import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { ffmpegFeatures, initDetectReport, listCaps, setDetectReport, getDetectReport } from './transcoder.js';
-import { HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -83,7 +83,7 @@ export function parseHwaccels(out: string): string[] {
 }
 
 const RELEVANT_ENCODER = /^(h264|hevc|av1)_(vaapi|nvenc|qsv|videotoolbox|v4l2m2m|amf|rkmpp|mf)$|^(libx264|libx265|libsvtav1|libaom-av1)$/;
-const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_vaapi|_opencl|_cuda|_videotoolbox)?|libplacebo|zscale|hwupload(_cuda)?|hwmap|hwdownload|overlay_(vaapi|cuda|qsv)|deinterlace_vaapi|yadif_cuda|bwdif(_cuda)?)$/;
+const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_vaapi|_opencl|_cuda|_videotoolbox)?|libplacebo|zscale|hwupload(_cuda)?|hwmap|hwdownload|overlay_(vaapi|cuda|qsv)|deinterlace_vaapi|yadif_cuda|bwdif(_cuda)?|subtitles)$/;
 
 /* ------------------------------ devices ------------------------------ */
 
@@ -105,6 +105,53 @@ export function parseNvidiaSmi(out: string): HwDevice[] {
   }));
 }
 
+/** Normalise a PCI address ("00000000:01:00.0" from nvidia-smi, "0000:01:00.0" from sysfs) to "0000:01:00.0". */
+export function normPci(addr: string | null | undefined): string | null {
+  const m = addr?.trim().toLowerCase().match(/^(?:[0-9a-f]*?)([0-9a-f]{0,4}):([0-9a-f]{2}):([0-9a-f]{2})\.([0-7])$/);
+  return m ? `${m[1].padStart(4, '0')}:${m[2]}:${m[3]}.${m[4]}` : null;
+}
+
+/** Parse `nvidia-smi --query-gpu=index,pci.bus_id --format=csv,noheader`: GPU index → PCI address. */
+export function parseNvidiaPci(out: string): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const m of out.matchAll(/^\s*(\d+)\s*,\s*(\S+)\s*$/gm)) {
+    const pci = normPci(m[2]);
+    if (pci) map.set(Number(m[1]), pci);
+  }
+  return map;
+}
+
+/**
+ * Windows adapters from PowerShell ("Name|PNPDeviceID" per line) or wmic (names only). The PNP id
+ * ("PCI\VEN_10DE&DEV_2504&…\4&2283F6E1&0&0008") names the card and its slot, so it survives adapter reordering.
+ */
+export function parseWindowsAdapters(out: string): HwDevice[] {
+  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name')
+    .map((l) => { const [name, pnp] = l.split('|').map((x) => x.trim()); return { name, pnp: pnp || null }; })
+    .filter((a) => a.name && !/basic display|remote display/i.test(a.name))
+    .map((a, index) => {
+      const ids = a.pnp?.match(/VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})/i);
+      return {
+        kind: 'windows-gpu' as const, path: null, name: a.name, driver: null, vendor: vendorFromName(a.name), index,
+        pci: a.pnp ? a.pnp.toUpperCase() : null, pciId: ids ? `${ids[1]}:${ids[2]}`.toLowerCase() : null,
+      };
+    });
+}
+
+/**
+ * Stable identity of a device for TranscodeTarget.deviceKey: its PCI address (or Windows PNP id) when known, else
+ * the kind of device and where it is now. CPU and Apple are single devices.
+ */
+export function deviceKeyOf(d: Pick<HwDevice, 'kind' | 'path' | 'index' | 'pci'> | null, hw?: HwAccel): string | null {
+  if (hw === 'none') return 'cpu';
+  if (!d) return null;
+  if (d.pci) return d.kind === 'windows-gpu' ? `pnp:${d.pci}` : `pci:${d.pci}`;
+  if (d.kind === 'apple') return 'apple';
+  if (d.kind === 'rockchip') return 'rockchip';
+  if (d.path) return `${d.kind}:${d.path}`;
+  return d.index != null ? `${d.kind}:${d.index}` : null;
+}
+
 /** VA-API driver name from vainfo output, e.g. "Intel iHD driver …" or "Mesa Gallium driver … for AMD Radeon …". */
 export function parseVainfo(out: string): string | null {
   const m = out.match(/Driver version:\s*(.+)/i);
@@ -120,13 +167,22 @@ function linuxDevices(): HwDevice[] {
     let driver: string | null = null;
     try { driver = path.basename(fs.readlinkSync(`${sys}/driver`)); } catch { /* unknown */ }
     const vendorId = readText(`${sys}/vendor`);
+    const deviceId = readText(`${sys}/device`);
+    let pci: string | null = null;
+    try { pci = normPci(path.basename(fs.realpathSync(sys))); } catch { /* not a PCI device (ARM SoC) */ }
     const vendor = (vendorId && VENDORS[vendorId]) || (driver && DRIVER_VENDOR[driver]) || 'unknown';
     const va = cmd('vainfo', ['--display', 'drm', '--device', `/dev/dri/${n}`]);
     const vaDriver = va ? parseVainfo(va) : null;
-    devs.push({ kind: 'dri', path: `/dev/dri/${n}`, name: vaDriver ?? `${vendor === 'unknown' ? 'GPU' : vendor.toUpperCase()} (${driver ?? 'unknown driver'})`, driver: vaDriver ? `${driver ?? '?'} / ${vaDriver}` : driver, vendor, index: null });
+    devs.push({
+      kind: 'dri', path: `/dev/dri/${n}`, name: vaDriver ?? `${vendor === 'unknown' ? 'GPU' : vendor.toUpperCase()} (${driver ?? 'unknown driver'})`, driver: vaDriver ? `${driver ?? '?'} / ${vaDriver}` : driver, vendor, index: null,
+      pci, pciId: vendorId && deviceId ? `${vendorId.replace(/^0x/, '')}:${deviceId.replace(/^0x/, '')}` : null,
+    });
   }
   const smi = cmd('nvidia-smi', ['-L']);
-  if (smi) devs.push(...parseNvidiaSmi(smi));
+  if (smi) {
+    const pcis = parseNvidiaPci(cmd('nvidia-smi', ['--query-gpu=index,pci.bus_id', '--format=csv,noheader']) ?? '');
+    devs.push(...parseNvidiaSmi(smi).map((d) => ({ ...d, pci: pcis.get(d.index ?? -1) ?? null })));
+  }
   else if (fs.existsSync('/dev/nvidia0')) devs.push({ kind: 'nvidia', path: '/dev/nvidia0', name: 'NVIDIA GPU (nvidia-smi not found)', driver: 'nvidia', vendor: 'nvidia', index: 0 });
   // V4L2 memory-to-memory encoders (Raspberry Pi 4 and other ARM boards).
   try {
@@ -142,11 +198,9 @@ function linuxDevices(): HwDevice[] {
 }
 
 function windowsDevices(): HwDevice[] {
-  const out = cmd('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name'], 10000)
+  const out = cmd('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)|$($_.PNPDeviceID)" }'], 10000)
     ?? cmd('wmic', ['path', 'win32_VideoController', 'get', 'name'], 10000);
-  if (!out) return [];
-  return out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.toLowerCase() !== 'name' && !/basic display|remote display/i.test(l))
-    .map((name, index) => ({ kind: 'windows-gpu' as const, path: null, name, driver: null, vendor: vendorFromName(name), index }));
+  return out ? parseWindowsAdapters(out) : [];
 }
 
 export function findDevices(platform = process.platform): HwDevice[] {
@@ -167,6 +221,8 @@ export interface Candidate {
   deviceName: string | null;
   /** QSV on Windows: the graphics API to test on. */
   qsvApi?: QsvWindowsApi;
+  /** Stable device identity (deviceKeyOf). */
+  deviceKey?: string | null;
   /** Why it can't be tested here (null = test it). */
   unavailable: string | null;
 }
@@ -182,19 +238,19 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
     if (!dri.length) out.push(c('vaapi', { unavailable: 'No /dev/dri/renderD* device found. In Docker, pass --device /dev/dri (and add the render group).' }));
     for (const d of dri) {
       const amd = d.vendor === 'amd';
-      out.push(c('vaapi', { label: amd ? 'VA-API (AMD Radeon)' : d.vendor === 'intel' ? 'VA-API (Intel)' : HW_LABELS.vaapi, device: d.path, deviceName: d.name, unavailable: missingEnc('vaapi') }));
+      out.push(c('vaapi', { label: amd ? 'VA-API (AMD Radeon)' : d.vendor === 'intel' ? 'VA-API (Intel)' : HW_LABELS.vaapi, device: d.path, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('vaapi') }));
     }
     const intel = dri.filter((d) => d.vendor === 'intel');
     if (!intel.length) out.push(c('qsv', { unavailable: dri.length ? 'No Intel GPU found (Quick Sync needs an Intel iGPU or Arc card).' : 'No /dev/dri render device found.' }));
-    for (const d of intel) out.push(c('qsv', { device: d.path, deviceName: d.name, unavailable: missingEnc('qsv') }));
+    for (const d of intel) out.push(c('qsv', { device: d.path, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('qsv') }));
     const nv = devices.filter((d) => d.kind === 'nvidia');
     if (!nv.length) out.push(c('nvenc', { unavailable: 'No NVIDIA GPU found (nvidia-smi not available). In Docker, use the NVIDIA Container Toolkit (--gpus all).' }));
-    for (const d of nv) out.push(c('nvenc', { gpuIndex: d.index ?? 0, deviceName: d.name, unavailable: missingEnc('nvenc') }));
+    for (const d of nv) out.push(c('nvenc', { gpuIndex: d.index ?? 0, deviceName: d.name, deviceKey: deviceKeyOf(d), unavailable: missingEnc('nvenc') }));
     const v4l = devices.filter((d) => d.kind === 'v4l2');
-    out.push(c('v4l2m2m', v4l.length ? { device: v4l[0].path, deviceName: v4l[0].name, unavailable: missingEnc('v4l2m2m') } : { unavailable: 'No V4L2 memory-to-memory encoder found (/dev/video*). Raspberry Pi 5 has no hardware H.264 encoder.' }));
+    out.push(c('v4l2m2m', v4l.length ? { device: v4l[0].path, deviceName: v4l[0].name, deviceKey: deviceKeyOf(v4l[0]), unavailable: missingEnc('v4l2m2m') } : { unavailable: 'No V4L2 memory-to-memory encoder found (/dev/video*). Raspberry Pi 5 has no hardware H.264 encoder.' }));
     const rk = devices.find((d) => d.kind === 'rockchip');
     out.push(c('rkmpp', rk
-      ? { deviceName: rk.name, device: rk.path, unavailable: has('h264_rkmpp') ? null : `${rk.name} detected, but this ffmpeg build has no rkmpp encoders — use an ffmpeg-rockchip / jellyfin-ffmpeg build.` }
+      ? { deviceName: rk.name, device: rk.path, deviceKey: deviceKeyOf(rk), unavailable: has('h264_rkmpp') ? null : `${rk.name} detected, but this ffmpeg build has no rkmpp encoders — use an ffmpeg-rockchip / jellyfin-ffmpeg build.` }
       : { unavailable: has('h264_rkmpp') ? 'No Rockchip MPP device (/dev/mpp_service) found.' : 'Not a Rockchip device (and this ffmpeg build has no rkmpp encoders).' }));
   } else if (platform === 'win32') {
     const gpus = devices.filter((d) => d.kind === 'windows-gpu');
@@ -202,15 +258,15 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
     const add = (hw: HwAccel, vendor: HwDevice['vendor'], none: string) => {
       const list = pick(vendor);
       if (!list.length) out.push(c(hw, { unavailable: none }));
-      for (const g of list) out.push(c(hw, { gpuIndex: g.index ?? 0, deviceName: g.name, unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
+      for (const g of list) out.push(c(hw, { gpuIndex: g.index ?? 0, deviceName: g.name, deviceKey: deviceKeyOf(g), unavailable: missingEnc(hw), ...(hw === 'qsv' ? { qsvApi: 'd3d11' as const } : {}) }));
     };
     add('nvenc', 'nvidia', 'No NVIDIA GPU found.');
     add('qsv', 'intel', 'No Intel GPU found.');
     add('amf', 'amd', 'No AMD GPU found.');
   } else if (platform === 'darwin') {
-    out.push(c('videotoolbox', { deviceName: devices[0]?.name ?? null, unavailable: missingEnc('videotoolbox') }));
+    out.push(c('videotoolbox', { deviceName: devices[0]?.name ?? null, deviceKey: 'apple', unavailable: missingEnc('videotoolbox') }));
   }
-  out.push(c('none', { deviceName: `CPU (${os.cpus()[0]?.model?.trim() ?? os.arch()}, ${os.cpus().length} threads)`, unavailable: has('libx264') ? null : 'This ffmpeg build has no libx264 encoder.' }));
+  out.push(c('none', { deviceName: `CPU (${os.cpus()[0]?.model?.trim() ?? os.arch()}, ${os.cpus().length} threads)`, deviceKey: 'cpu', unavailable: has('libx264') ? null : 'This ffmpeg build has no libx264 encoder.' }));
   return out;
 }
 
@@ -268,6 +324,15 @@ export function testArgs(t: HwTarget, o: { codec: TranscodeVideoCodec; input: st
   return ['-y', ...pipe.inputArgs, ...input, '-t', '2', '-an', '-vf', pipe.filters.join(','), ...encoderArgs(pipe.encoder, { bitrate: 4000, preset: 'veryfast', threads: 0, lowPower: o.lowPower }), ...rateArgs(4000), '-f', 'null', '-'];
 }
 
+/** GPU subtitle-overlay test: the full pipeline with a translucent RGBA picture overlaid on the GPU. null: no GPU overlay. */
+export function overlayTestArgs(t: HwTarget, input: string, lowPower = false, features?: FfmpegFeatures): string[] | null {
+  const pipe = buildVideoPipeline({ target: t, codec: 'h264', height: 720, sourceHeight: 1080, toneMap: null, decode: true, features, gpuOverlay: { w: 1280, h: 720, text: false } });
+  if (!pipe.overlay) return null;
+  return ['-y', ...pipe.inputArgs, '-i', input, '-f', 'lavfi', '-i', 'color=c=white@0.5:s=1280x720:r=30,format=rgba', '-t', '2', '-an',
+    '-filter_complex', `[0:v:0]${pipe.filters.join(',')}[mv];[1:v]${pipe.overlay.sub.join(',')}[sv];[mv][sv]${pipe.overlay.filter}[v]`, '-map', '[v]',
+    ...encoderArgs(pipe.encoder, { bitrate: 4000, preset: 'veryfast', threads: 0, lowPower }), ...rateArgs(4000), '-f', 'null', '-'];
+}
+
 /**
  * Hardware-decode-only test command. ffmpeg silently falls back to software decoding when the hardware decoder can't
  * set up, and the playback pipeline's `format=…|vaapi,hwupload` prefix would upload those frames anyway, so a full
@@ -300,7 +365,7 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
   const emptyEncode = Object.fromEntries(CODECS.map((c) => [c, { ...skipped('not tested'), encoder: encoderFor(cand.hwAccel, c) }])) as HwMethodResult['encode'];
   const base: HwMethodResult = {
     id, hwAccel: cand.hwAccel, label: cand.label, device: cand.device, gpuIndex: cand.gpuIndex, deviceName: cand.deviceName,
-    ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}),
+    ...(cand.qsvApi ? { qsvApi: cand.qsvApi } : {}), ...(cand.deviceKey ? { deviceKey: cand.deviceKey } : {}),
     available: !cand.unavailable, works: false, error: cand.unavailable, encode: emptyEncode, decode: null, tenBit: null,
     toneMapping: { path: null, tried: [] }, fps: null, recommended: false, notes: [],
   };
@@ -356,6 +421,14 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
     const r = fromRun(await runFfmpeg(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
     base.toneMapping.tried.push({ path, ...r });
     if (r.works && !base.toneMapping.path) base.toneMapping.path = path;
+  }
+  // 5) Subtitle burn-in on the GPU: hardware decode → overlay of a translucent RGBA picture (what an image subtitle or a
+  //    libass canvas becomes) → encode. Playback only overlays on the GPU after this passed.
+  const ovFilter = GPU_OVERLAY_FILTER[cand.hwAccel];
+  if (ovFilter) {
+    const a = ctx.samples.h264 ? overlayTestArgs(target, ctx.samples.h264, h264LowPower, ctx.features) : null;
+    base.overlay = !ctx.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : fromRun(await runFfmpeg(a));
+    if (base.overlay && !base.overlay.works && !base.overlay.skipped) base.notes.push('Subtitles are burned in on the CPU: the GPU overlay test failed.');
   }
   if (base.decode && !base.decode.works && !base.decode.skipped) base.notes.push('Hardware decoding failed; encoding still works (frames are decoded on the CPU).');
   if (base.tenBit && !base.tenBit.works && !base.tenBit.skipped) base.notes.push('10-bit HEVC could not be decoded on this device.');
@@ -428,13 +501,34 @@ export function autoApplyRecommendation(report: HwDetectReport, env: NodeJS.Proc
   return true;
 }
 
-/** Run detection (concurrent callers share one run). The result is cached until the next run. */
-export function detectHardware(): Promise<HwDetectReport> {
-  inflight ??= runDetection().finally(() => { inflight = null; });
+/** Run detection (concurrent callers share one run; `progress` gets 0–100 from the caller that started it). */
+export function detectHardware(progress?: (p: number) => void): Promise<HwDetectReport> {
+  inflight ??= runDetection(progress).finally(() => { inflight = null; });
   return inflight;
 }
 
-async function runDetection(): Promise<HwDetectReport> {
+/** Identity of the GPUs/adapters and their drivers (VA-API driver strings carry the version), for change detection. */
+export function devicesFingerprint(devices: HwDevice[]): string {
+  return JSON.stringify(devices.map((d) => [d.kind, d.path, d.index, d.vendor, d.name, d.driver].join('|')).sort());
+}
+
+/**
+ * The scheduled "Detect transcoding hardware" task: re-test only when there is no valid report (ffmpeg build or device
+ * settings changed) or the GPUs/drivers differ from the ones the report saw (a card added, removed or swapped, a driver
+ * update). `force` (Run now) always re-tests. Returns whether detection ran.
+ */
+export async function detectIfChanged(progress?: (p: number) => void, force = false, devices: () => HwDevice[] = () => findDevices(process.platform)): Promise<boolean> {
+  const cached = getDetectReport(false);
+  if (!force && cached && devicesFingerprint(devices()) === devicesFingerprint(cached.devices)) {
+    log.debug('Hardware unchanged since the last detection');
+    return false;
+  }
+  if (cached && !force) log.info('GPUs or drivers changed since the last hardware detection: testing again');
+  await detectHardware(progress);
+  return true;
+}
+
+async function runDetection(progress?: (p: number) => void): Promise<HwDetectReport> {
   const t0 = Date.now();
   const platform = process.platform;
   const versionOut = cmd(config.ffmpeg, ['-hide_banner', '-version']);
@@ -448,10 +542,12 @@ async function runDetection(): Promise<HwDetectReport> {
   const candidates = planCandidates(platform, devices, encoders);
   const samples = versionOut ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   const methods: HwMethodResult[] = [];
-  for (const cand of candidates) {
+  progress?.(5);
+  for (const [i, cand] of candidates.entries()) {
     if (!versionOut) cand.unavailable = `ffmpeg not found at ${config.ffmpeg}`;
     const ctx = { platform, encoders, filters, pixFmts, features, samples };
     methods.push(await withQsvFallback(await testMethod(cand, ctx), cand, (c) => testMethod(c, ctx)));
+    progress?.(Math.round(5 + ((i + 1) / candidates.length) * 95));
   }
   const recommendation = recommend(methods);
   for (const m of methods) m.recommended = m.id === recommendation.id;
@@ -462,7 +558,7 @@ async function runDetection(): Promise<HwDetectReport> {
     devices, methods, recommendation,
   };
   // Observed build features (not part of the shared type; kept in the persisted report for diagnostics).
-  Object.assign(report.ffmpeg, { features: { openclBt2390: !!features.openclBt2390 } });
+  Object.assign(report.ffmpeg, { features: { openclBt2390: !!features.openclBt2390, subtitlesAlpha: ffmpegFeatures().subtitlesAlpha } });
   setDetectReport(report);
   autoApplyRecommendation(report);
   log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${recommendation.hwAccel} (${report.durationMs} ms)`);

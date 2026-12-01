@@ -4,7 +4,10 @@ import { pullAllSimkl } from './simkl.js';
 import { refreshAllMdbRatings } from './mdblist.js';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import type { ScheduledTask } from '@mediamax/shared';
+import type { ScheduledTask, VideoRangeInfo } from '@mediamax/shared';
+import { imageToneMapFilters, toneMapAlgorithmFor } from './hwaccel.js';
+import { autoDetectEnabled, hasFilter, placeboConfirmed } from './transcoder.js';
+import { detectIfChanged } from './hwdetect.js';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { getKv, setKv, getSettings } from './settings.js';
@@ -55,8 +58,11 @@ interface TaskDef {
   name: string;
   description: string;
   interval: () => number | null; // minutes
-  /** `filter` (disk-friendly mode): only touch media whose path passes, i.e. files on disks that are awake. */
-  run: (progress: (p: number) => void, filter?: PathFilter) => Promise<void>;
+  /**
+   * `filter` (disk-friendly mode): only touch media whose path passes, i.e. files on disks that are awake.
+   * `ctx.scheduled`: started by the scheduler rather than an admin's Run now.
+   */
+  run: (progress: (p: number) => void, filter?: PathFilter, ctx?: { scheduled: boolean }) => Promise<void>;
   /** The task honours `filter`, so it can run one disk's share (piggybacking on a disk that is awake). */
   diskFilter?: boolean;
 }
@@ -68,9 +74,16 @@ interface TaskState {
   lastError: string | null;
 }
 
-function grabThumb(file: string, atSec: number, dest: string): Promise<boolean> {
+/** ffmpeg arguments for an episode/video thumbnail; HDR sources are tone-mapped (at 360 lines) so they aren't washed out. */
+export function thumbArgs(file: string, atSec: number, dest: string, range: VideoRangeInfo | null, o: { toneMap: boolean; hasFilter?: (f: string) => boolean; placeboWorks?: boolean } = { toneMap: false }): string[] {
+  const tm = o.toneMap ? imageToneMapFilters(range, 360, { hasFilter: o.hasFilter ?? hasFilter, placeboWorks: o.placeboWorks, algorithm: toneMapAlgorithmFor(range, getSettings().transcoding) }) : [];
+  return ['-v', 'error', '-y', '-threads', '1', '-ss', String(atSec), '-i', file, '-frames:v', '1', '-vf', [...tm, "scale='min(640,iw)':-2"].join(','), '-q:v', '4', dest];
+}
+
+function grabThumb(file: string, atSec: number, dest: string, range: VideoRangeInfo | null = null): Promise<boolean> {
+  const toneMap = !!range && range.hdrFormat !== 'sdr' && getSettings().transcoding.toneMapImages !== false;
   return new Promise((resolve) => {
-    const p = lowPriority(spawn(config.ffmpeg, ['-v', 'error', '-y', '-threads', '1', '-ss', String(atSec), '-i', file, '-frames:v', '1', '-vf', "scale='min(640,iw)':-2", '-q:v', '4', dest]));
+    const p = lowPriority(spawn(config.ffmpeg, thumbArgs(file, atSec, dest, range, { toneMap, placeboWorks: toneMap && placeboConfirmed() })));
     p.on('error', () => resolve(false));
     p.on('exit', (c) => resolve(c === 0 && fs.existsSync(dest)));
   });
@@ -145,14 +158,14 @@ const DEFS: TaskDef[] = [
     interval: () => 12 * 60,
     diskFilter: true,
     run: async (progress, filter) => {
-      const rows = db.all(`SELECT i.id, m.path, m.duration_ms FROM items i JOIN media m ON m.item_id = i.id
+      const rows = db.all(`SELECT i.id, m.path, m.duration_ms, m.video_range FROM items i JOIN media m ON m.item_id = i.id
         WHERE i.type IN ('episode','video') AND i.thumb IS NULL AND m.path IS NOT NULL AND m.duration_ms > 0 GROUP BY i.id LIMIT 2000`).filter((r) => !filter || filter(r.path));
       const dir = path.join(config.cacheDir, 'thumbs');
       fs.mkdirSync(dir, { recursive: true });
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
         const dest = path.join(dir, `${r.id}.jpg`);
-        if (fs.existsSync(dest) || (await grabThumb(r.path, Math.round((r.duration_ms / 1000) * 0.2), dest))) {
+        if (fs.existsSync(dest) || (await grabThumb(r.path, Math.round((r.duration_ms / 1000) * 0.2), dest, parseJson<VideoRangeInfo | null>(r.video_range, null)))) {
           db.run('UPDATE items SET thumb = ? WHERE id = ?', registerImage(dest), r.id);
         }
         if (i % 10 === 0) progress(Math.round(((i + 1) / rows.length) * 100));
@@ -275,6 +288,16 @@ const DEFS: TaskDef[] = [
     interval: () => 30,
     run: async () => {
       await flushListenBrainz();
+    },
+  },
+  {
+    id: 'hardware-detection', name: 'Detect transcoding hardware',
+    description: 'Test which GPUs, encoders, decoders and tone-mapping filters work for transcoding (Settings → Transcoding). Scheduled runs only test again when GPUs, drivers or ffmpeg change; Run now always does.',
+    interval: () => 6 * 60,
+    run: async (progress, _filter, ctx) => {
+      // Scheduled runs follow the same rules as background detection (never under node --test or MEDIAMAX_NO_HWDETECT).
+      if (ctx?.scheduled && !autoDetectEnabled()) return;
+      await detectIfChanged(progress, !ctx?.scheduled);
     },
   },
   {
@@ -422,7 +445,7 @@ export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): 
         lastEmit = Date.now();
         events.toAdmins({ type: 'task.updated', task: toTask(d) });
       }
-    }, filter);
+    }, filter, { scheduled: !!plan });
     if (filter && !plan) setKv(`task:${id}`, { ...state(id), lastResult: 'ok', lastError: null });
     else setKv(`task:${id}`, { lastRunAt: new Date().toISOString(), lastDurationMs: Date.now() - started, lastResult: 'ok', lastError: null });
     if (!filter || plan) taskRunFinished(id, plan);

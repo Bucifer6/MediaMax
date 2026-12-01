@@ -12,7 +12,8 @@ import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { TranscodeJob, encoderWorks, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
@@ -385,11 +386,13 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight'>
 /** Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). */
 export function transcodeCodecFor(profile: DeviceProfile | undefined) {
   const t = getSettings().transcoding;
-  return chooseVideoCodec({
-    clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'],
-    allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false, hw: t.hwAccel,
-    codecWorks: (c) => encoderWorks(t.hwAccel, c),
-  });
+  const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
+  if (t.mode !== 'advanced') return chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
+  // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
+  const report = getDetectReport();
+  const entries = configuredTargets(t).map((x) => ({ rt: resolveTarget(x, report, t), allowed: x.conditions?.codecs }));
+  if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
+  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, (x) => encoderWorksOn(e.rt.hw, x, e.rt.method), e.allowed) === c) });
 }
 
 /* -------------------------------- start ----------------------------- */
@@ -553,7 +556,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
       input: mediaRow.path ?? mediaRow.remote_url, inputArgs: mediaRow.remote_url ? remoteInputArgs(mediaRow) : [], startSec: 0, durationSec: media.durationMs ? media.durationMs / 1000 : null,
       mode: decision.method === 'remux' ? 'remux' : 'transcode',
       audioIndex: audio?.index ?? null, audioCopy: decision.audioCopy, videoCopy: decision.videoCopy,
-      bitrate: Math.round(target), maxHeight: outputMaxHeight(p, media.width, media.height), sourceHeight: media.height,
+      bitrate: Math.round(target), maxHeight: outputMaxHeight(p, media.width, media.height), sourceHeight: media.height, sourceWidth: media.width,
       // Decoding Dolby Vision 8.2 / 9 gives its SDR base layer: nothing to tone-map.
       // Frame rate (GOP, H.264 level), Dolby Vision profile (tone-map choice) and field order (deinterlacing).
       videoRange: media.videoRange ?? null,
@@ -567,6 +570,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
         : null,
     };
     if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile);
+    opts.selection = { operation: 'playback', userId: ctx.user.parentUserId ?? ctx.user.id, libraryId: item.libraryId ?? null };
     if (decision.toneMap !== undefined) opts.toneMap = decision.toneMap;
     if (decision.videoCopy && decision.videoBsf) opts.videoBsf = decision.videoBsf;
     if (decision.videoCopy && decision.dolbyVision) {

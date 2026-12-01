@@ -1,3 +1,4 @@
+import { WORKER_MODE } from './worker/mode.js'; // first: `vibe worker` gets its own data folder before config.ts loads
 import './threadpool.js'; // before any async fs call: sizes libuv's thread pool (see the file)
 import './bootstrap-restore.js'; // must stay first after the thread pool: applies staged restores before the DB opens
 import { config } from './config.js';
@@ -28,6 +29,10 @@ import { startWatchdog } from './util/watchdog.js';
 const log = logger('main');
 
 async function main() {
+  if (WORKER_MODE) {
+    await (await import('./worker/main.js')).runWorker();
+    return;
+  }
   startWatchdog(config.logDir); // first: stalls and crashes during start-up are recorded too
   if (!ffmpegAvailable()) log.warn('ffmpeg was not found — transcoding, live TV remuxing and DVR will not work. Set KINORA_FFMPEG.');
   cleanupTranscodeDir();

@@ -1,6 +1,8 @@
 import { KaraokeSettingsPanel } from './KaraokeSettings';
 import { AiDjSettingsPanel } from './AiDjSettings';
 import { HardwareDetect } from './HardwareDetect';
+import { ToneMapSettings } from './ToneMapSettings';
+import { TranscodeTargets } from './TranscodeTargets';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -12,7 +14,7 @@ import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useAsync } from '../hooks';
 import { useToast } from '../state/toast';
-import { ErrorState, Field, Skeleton, Spinner, Switch, Tabs } from '../components/ui';
+import { ErrorState, Field, Segmented, Skeleton, Spinner, Switch, Tabs } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { AdminHeader } from './AdminRoutes';
 import { NotificationAgentsPanel } from './NotificationAgents';
@@ -209,6 +211,11 @@ export function ServerSettingsAdmin() {
         {tab === 'transcoding' && (
           <div className="form-grid">
             <Switch checked={s.transcoding.enabled} onChange={(v) => setT({ enabled: v })} label={tr('admin.serverSettings.enableTranscoding')} hint={tr('admin.serverSettings.whenOffClientsMust')} />
+            <Field label={tr('admin.targets.mode')} hint={s.transcoding.mode === 'advanced' ? tr('admin.targets.modeAdvancedHint') : tr('admin.targets.modeBasicHint')}>
+              <Segmented label={tr('admin.targets.mode')} value={s.transcoding.mode ?? 'basic'} onChange={(v) => setT({ mode: v })}
+                options={[{ value: 'basic', label: tr('admin.targets.modeBasic') }, { value: 'advanced', label: tr('admin.targets.modeAdvanced') }]} />
+            </Field>
+            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} /> : (
             <div className="form-row">
               <Field label={tr('admin.serverSettings.hardwareAcceleration')}>
                 <select className="select" value={s.transcoding.hwAccel} onChange={(e) => setT({ hwAccel: e.target.value as HwAccel })}>
@@ -230,6 +237,7 @@ export function ServerSettingsAdmin() {
                 </Field>
               )}
             </div>
+            )}
             <HardwareDetect value={s.transcoding} onUse={setT} />
             <div className="form-row">
               <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>
@@ -253,8 +261,7 @@ export function ServerSettingsAdmin() {
               <Field label={tr('admin.serverSettings.threads')} hint={tr('admin.serverSettings.0Automatic')}><input className="input" type="number" min={0} value={s.transcoding.threads} onChange={(e) => setT({ threads: Number(e.target.value) })} /></Field>
               <Field label={tr('admin.serverSettings.hlsSegmentLengthS')}><input className="input" type="number" min={1} max={10} value={s.transcoding.segmentSeconds} onChange={(e) => setT({ segmentSeconds: Number(e.target.value) })} /></Field>
             </div>
-            <Switch checked={s.transcoding.toneMapHdr} onChange={(v) => setT({ toneMapHdr: v })} label={tr('admin.serverSettings.toneMapHdrTo')} hint={tr('admin.serverSettings.keepsColoursCorrectOn')} />
-            <Switch checked={s.transcoding.hardwareToneMapping ?? true} onChange={(v) => setT({ hardwareToneMapping: v })} disabled={!s.transcoding.toneMapHdr} label={tr('admin.serverSettings.toneMapOnThe')} hint={tr('admin.serverSettings.vaApiQuickSync')} />
+            <ToneMapSettings value={s.transcoding} onChange={setT} />
             <h3 className="section-title">{tr('admin.serverSettings.adaptiveStreaming')}</h3>
             <Switch
               checked={st.adaptive}

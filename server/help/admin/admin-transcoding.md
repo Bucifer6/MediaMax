@@ -17,7 +17,39 @@ order: 6
 3. The server lists the GPUs it can see and runs a 2-second test transcode with every method (H.264, HEVC and AV1 encoding, hardware decoding, 10-bit HEVC decoding and HDR tone-mapping). Each card shows what works, with its speed, or ffmpeg's error.
 4. Press **Use this** on the recommended card, then **Save changes**.
 
-Results are kept until the server restarts. Press **Re-run detection** after changing drivers or devices.
+Results are kept until the ffmpeg build or the GPUs change. The scheduled task **Detect transcoding hardware** (Admin → Scheduled tasks) checks every 6 hours and tests again by itself when a GPU is added, removed or swapped, or a driver changes; press **Run now** there, or **Re-run detection** here, to test again at any time.
+
+## Several GPUs: Advanced mode
+
+**Basic** mode uses one hardware method for every transcode, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once, for example low-latency H.264 for Live TV and higher-quality H.264 for films. In **Detect hardware**, **Add to list** adds a working method as a new entry.
+
+Each new transcode goes to the first entry that matches and has room:
+
+| Per entry | What it does |
+|---|---|
+| **Max transcodes** | How many may run on the entry at once. Entries on the same GPU also share the GPU's session limit (NVIDIA GeForce cards: 8). |
+| **Encoder settings** | *Standard*, *Faster*, *Higher quality* or *Low latency* presets for the GPU's encoder. |
+| **Decode on the CPU when this GPU can't** | When the GPU can't decode a source (seen in Detect hardware, or a failed start), decode on the CPU and still encode on the GPU. When off, those sources skip the entry. |
+| **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
+| **Conditions** | Use the entry only for films/shows or Live TV, for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
+
+**Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, full entries are used anyway.
+
+Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
+
+## Other computers' GPUs: remote workers
+
+In Advanced mode, **Remote workers** lets the GPUs of other Windows, Linux or Mac computers transcode for this server:
+
+1. Press **Pair a worker**, give it a name, and copy the command it shows (the key is shown only once).
+2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …` (`vibe.exe` on Windows). Keep it running, for example as a service.
+3. The worker connects, tests its own hardware and appears as *Connected*. Its GPUs are then in the **GPU / method** list of an entry, named after the worker.
+
+The worker reads films from this server and sends the stream back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server. If a worker goes offline during a film, the stream carries on with the next entry or this server's CPU.
+
+## Burned-in subtitles
+
+When a device can't show a subtitle track by itself, the server draws it into the picture. With VA-API, Quick Sync or NVIDIA, and when **Detect hardware** shows *Subtitle burn-in on the GPU* working, this happens on the GPU and the video never leaves it, which matters for 4K films. Otherwise the subtitles are drawn on the CPU (the GPU still decodes and encodes). If the GPU overlay fails to start, {{product}} switches to the CPU for that stream by itself. The dashboard shows *Subtitles burned in on the GPU* or *on the CPU*.
 
 ## Giving the server the GPU
 
@@ -39,5 +71,7 @@ Results are kept until the server restarts. Press **Re-run detection** after cha
 | **Max concurrent transcodes** | Further transcodes wait or are refused. |
 | **Encoder preset** | CPU encoding only: faster presets use less CPU but give a softer picture. |
 | **Tone-map HDR to SDR** and **Tone-map on the GPU when possible** | Keeps colours right on SDR screens. |
+| **Tone-mapping curve** | How HDR brightness is squeezed into SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 and ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear or Gamma. *Automatic* keeps each path's default. libplacebo (Vulkan) has every curve; the CPU and OpenCL paths have Hable, Reinhard, Möbius, Clip, Linear and Gamma (and BT.2390 with jellyfin-ffmpeg); VA-API and Quick Sync always use the driver's curve. A path without the chosen curve uses its default. **Curve per HDR format** sets a different one for HDR10, HDR10+, HLG or Dolby Vision. |
+| **Tone-map scrub previews and thumbnails** | HDR films get correct colours in the seek-bar previews and episode thumbnails instead of grey, washed-out ones. Previews made before are made again by the next **Generate scrub previews** run. |
 
-If a hardware transcode fails to start, {{product}} retries in software automatically and shows *"Hardware transcoding failed, used software"* on the dashboard. See [Hardware transcoding isn't working](help:hwaccel-problems).
+If a chosen tone-mapping curve fails (an older libplacebo may not have every curve), {{product}} retries with the default curve. If a hardware transcode fails to start, {{product}} retries in software automatically and shows *"Hardware transcoding failed, used software"* on the dashboard. See [Hardware transcoding isn't working](help:hwaccel-problems).

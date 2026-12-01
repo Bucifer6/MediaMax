@@ -969,6 +969,12 @@ export interface ActiveSession {
     hwFallback?: string | null;
     /** HDR → SDR tone-mapping path in use, when tone-mapping. */
     toneMap?: string | null;
+    /** Tone-mapping curve the path applies (null: the driver's own curve, or no tone-mapping). */
+    toneMapAlgorithm?: string | null;
+    /** The transcoding entry (GPU) running it, e.g. "RTX 3060 · quality" (Advanced mode). */
+    target?: string | null;
+    /** Where burned-in subtitles are drawn: on the GPU (frames stay there) or on CPU frames. */
+    subtitleOverlay?: 'gpu' | 'cpu' | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
@@ -1670,6 +1676,14 @@ export type QsvWindowsApi = 'd3d11' | 'dxva2';
 export type TranscodeVideoCodec = 'h264' | 'hevc' | 'av1';
 /** How HDR is tone-mapped to SDR: on the GPU (vaapi/qsv/cuda/opencl/libplacebo) or on the CPU (`software` = zscale+tonemap). */
 export type ToneMapPath = 'software' | 'libplacebo' | 'vaapi' | 'opencl' | 'qsv' | 'cuda';
+/**
+ * HDR → SDR tone-mapping curve. `auto` keeps each path's own default (BT.2390 where the filter has it, else Hable).
+ * libplacebo has all eleven; the CPU and OpenCL filters have Hable, Reinhard, Möbius, clip, linear and gamma (OpenCL also
+ * BT.2390 on jellyfin-ffmpeg); CUDA adds BT.2390; VA-API and Quick Sync use the driver's fixed curve.
+ */
+export type ToneMapAlgorithm = 'auto' | 'bt2390' | 'bt2446a' | 'spline' | 'st2094-40' | 'st2094-10' | 'hable' | 'reinhard' | 'mobius' | 'clip' | 'linear' | 'gamma';
+/** HDR formats a tone-mapping curve can be chosen for (transcoding.toneMapAlgorithms). */
+export type ToneMapFormat = 'hdr10' | 'hdr10plus' | 'hlg' | 'dolbyVision';
 
 export interface HwDevice {
   kind: 'dri' | 'nvidia' | 'v4l2' | 'rockchip' | 'apple' | 'windows-gpu';
@@ -1681,6 +1695,10 @@ export interface HwDevice {
   vendor: 'intel' | 'amd' | 'nvidia' | 'apple' | 'broadcom' | 'rockchip' | 'unknown';
   /** GPU / adapter index (NVIDIA, Windows). */
   index: number | null;
+  /** PCI address (Linux "0000:01:00.0"; NVIDIA bus id; Windows PNP location when known): identifies the card across renumbering. */
+  pci?: string | null;
+  /** PCI vendor:device ids, e.g. "10de:2504". */
+  pciId?: string | null;
 }
 
 export interface HwTestResult {
@@ -1705,6 +1723,8 @@ export interface HwMethodResult {
   /** QSV on Windows: the graphics API the tests passed with. */
   qsvApi?: QsvWindowsApi;
   deviceName: string | null;
+  /** Stable identity of the physical device (TranscodeTarget.deviceKey), e.g. "pci:0000:01:00.0", "apple", "cpu". */
+  deviceKey?: string | null;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */
@@ -1719,6 +1739,8 @@ export interface HwMethodResult {
   tenBit: HwTestResult | null;
   /** The first tone-mapping path that works for this method, and everything tried. */
   toneMapping: { path: ToneMapPath | null; tried: (HwTestResult & { path: ToneMapPath })[] };
+  /** Subtitle burn-in on the GPU (overlay_vaapi / overlay_qsv / overlay_cuda) with GPU decoding; absent: not tested. */
+  overlay?: HwTestResult | null;
   /** H.264 encode speed (fps) — same as encode.h264.fps. */
   fps: number | null;
   recommended: boolean;
@@ -1734,6 +1756,88 @@ export interface HwDetectReport {
   devices: HwDevice[];
   methods: HwMethodResult[];
   recommendation: { id: string; hwAccel: HwAccel; device: string | null; gpuIndex: number | null; qsvApi?: QsvWindowsApi; reason: string };
+}
+
+/**
+ * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
+ * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
+ */
+export interface TranscodeWorkerInfo {
+  id: string;
+  name: string;
+  online: boolean;
+  createdAt: string;
+  lastSeenAt: string | null;
+  host: string | null;
+  platform: string | null;
+  arch: string | null;
+  /** Vibe version of the worker program. */
+  version: string | null;
+  ffmpegVersion: string | null;
+  /** The address the worker uses to reach this server (job URLs are built from it). */
+  serverUrl: string | null;
+  /** The worker's last Detect hardware report (its GPUs and what works). */
+  report: HwDetectReport | null;
+  detecting: boolean;
+  activeJobs: number;
+}
+
+/** Answer to creating a worker: the pairing key is shown once. */
+export interface CreatedTranscodeWorker {
+  worker: TranscodeWorkerInfo;
+  key: string;
+}
+
+/** What a transcode is for (TranscodeTarget conditions). */
+export type TranscodeOperation = 'playback' | 'live';
+/** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */
+export type EncoderProfile = 'default' | 'speed' | 'quality' | 'lowLatency';
+/** How new transcodes are spread over the entries that may take them (Advanced mode). */
+export type TranscodeBalancing = 'priority' | 'least-busy' | 'proportional';
+
+/** When an entry may be used; every listed condition must match (an empty or missing list matches anything). */
+export interface TranscodeTargetConditions {
+  operations?: TranscodeOperation[];
+  /** Output codecs this entry may produce (H.264, HEVC, AV1). */
+  codecs?: TranscodeVideoCodec[];
+  /** Source dynamic range. */
+  range?: 'any' | 'hdr' | 'sdr';
+  /** Source height limits in lines (e.g. only 4K sources: min 1600). */
+  minSourceHeight?: number | null;
+  maxSourceHeight?: number | null;
+  /** Subtitles burned into the picture. */
+  burnIn?: 'any' | 'with' | 'without';
+  /** Only for these users / libraries (ids). */
+  userIds?: string[];
+  libraryIds?: string[];
+}
+
+/**
+ * One transcoding entry in Advanced mode: a GPU (or the CPU) with its own settings, limits and conditions. The same GPU
+ * may appear more than once with different settings (e.g. low-latency H.264 for Live TV, quality H.264 for films).
+ */
+export interface TranscodeTarget {
+  id: string;
+  name?: string | null;
+  enabled: boolean;
+  hwAccel: HwAccel;
+  /** Stable device identity from Detect hardware (PCI address, "apple", "cpu"): followed when render nodes or adapter indexes change. */
+  deviceKey?: string | null;
+  /** Render node (VA-API / QSV on Linux) when the device key can't be resolved. */
+  vaapiDevice?: string | null;
+  /** GPU / adapter index (NVENC; QSV / AMF on Windows) when the device key can't be resolved. */
+  gpuIndex?: number | null;
+  qsvApi?: QsvWindowsApi;
+  /** Remote transcoding worker that owns this GPU (null: this server). */
+  workerId?: string | null;
+  /** At most this many transcodes at once on this entry (null: no own limit). */
+  maxJobs?: number | null;
+  encoderProfile?: EncoderProfile;
+  /** When the GPU can't decode a source: decode on the CPU and still encode here (true), or skip this entry (false). */
+  softwareDecode?: boolean;
+  /** After this entry fails to start a transcode: try the next entries (default), or stop (no further attempts). */
+  onFailure?: 'next' | 'stop';
+  conditions?: TranscodeTargetConditions;
 }
 
 export interface ServerSettings {
@@ -1771,6 +1875,20 @@ export interface ServerSettings {
     allowAv1Encoding: boolean;
     /** Tone-map HDR on the GPU when possible (else the CPU zscale+tonemap path). */
     hardwareToneMapping: boolean;
+    /** Tone-mapping curve for HDR sources ('auto' = each path's default). */
+    toneMapAlgorithm?: ToneMapAlgorithm;
+    /** Curve per HDR format; a format that isn't listed uses toneMapAlgorithm. */
+    toneMapAlgorithms?: Partial<Record<ToneMapFormat, ToneMapAlgorithm>>;
+    /** Tone-map HDR in scrub previews (trickplay) and extracted thumbnails, so they aren't washed out. */
+    toneMapImages?: boolean;
+    /** basic: one method (hwAccel + device above). advanced: the ordered `targets` list. */
+    mode?: 'basic' | 'advanced';
+    /** Advanced mode: transcoding entries, best first. */
+    targets?: TranscodeTarget[];
+    /** Advanced mode: how new transcodes are spread over the entries that may take them. */
+    balancing?: TranscodeBalancing;
+    /** Advanced mode: when no entry can take a transcode (all full, failed or excluded), encode on the CPU. */
+    softwareFallback?: boolean;
   };
   dvr: {
     recordingsPath: string;

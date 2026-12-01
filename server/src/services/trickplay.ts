@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { lowPriority } from '../util/lowPriority.js';
-import type { TrickplayInfo } from '@mediamax/shared';
+import type { TrickplayInfo, VideoRangeInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
+import { parseJson } from '../util/misc.js';
+import { imageToneMapFilters, toneMapAlgorithmFor } from './hwaccel.js';
+import { hasFilter, placeboConfirmed } from './transcoder.js';
 
 const log = logger('trickplay');
 const COLS = 10;
@@ -21,6 +24,8 @@ interface Manifest {
   count: number;
   sheets: number;
   mtime: number;
+  /** The sprites were tone-mapped from HDR (older manifests of HDR files lack it and are made again). */
+  toneMapped?: boolean;
 }
 
 const dirFor = (mediaId: string) => path.join(config.dataDir, 'trickplay', mediaId);
@@ -48,8 +53,37 @@ export function sheetPath(mediaId: string, n: number): string | null {
   return fs.existsSync(p) ? p : null;
 }
 
+const isHdr = (range: VideoRangeInfo | null | undefined) => !!range && range.hdrFormat !== 'sdr';
+
+export interface TrickplayArgsInput {
+  file: string;
+  /** Output pattern, e.g. <dir>/%d.jpg. */
+  outPattern: string;
+  interval: number;
+  width: number;
+  height: number;
+  /** The source's probed video range; HDR is tone-mapped when `toneMap` is on. */
+  range: VideoRangeInfo | null;
+  toneMap: boolean;
+  hasFilter?: (name: string) => boolean;
+  placeboWorks?: boolean;
+}
+
+/**
+ * ffmpeg arguments for one file's sprite sheets: keyframes only, one frame per interval, HDR tone-mapped at the sprite
+ * height (cheap: frames are picked before the float conversion), scaled and tiled.
+ */
+export function trickplayArgs(o: TrickplayArgsInput): string[] {
+  const tm = o.toneMap ? imageToneMapFilters(o.range, o.height, {
+    hasFilter: o.hasFilter ?? hasFilter, placeboWorks: o.placeboWorks, algorithm: toneMapAlgorithmFor(o.range, getSettings().transcoding),
+  }) : [];
+  const vf = [`fps=1/${o.interval}`, ...tm, `scale=${o.width}:${o.height}`, `tile=${COLS}x${ROWS}`].join(',');
+  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-skip_frame', 'nokey', '-i', o.file, '-an', '-sn',
+    '-vf', vf, '-fps_mode', 'vfr', '-q:v', '5', o.outPattern];
+}
+
 /** Generate sprite sheets for one media file. Uses keyframe-only decoding so it is fast even for 4K. */
-export function generate(mediaId: string, file: string, durationMs: number, width: number, height: number | null, mtime: number): Promise<boolean> {
+export function generate(mediaId: string, file: string, durationMs: number, width: number, height: number | null, mtime: number, range: VideoRangeInfo | null = null): Promise<boolean> {
   const s = getSettings().trickplay;
   const interval = Math.max(2, s.intervalSeconds);
   const w = Math.max(120, Math.min(480, s.width));
@@ -58,8 +92,9 @@ export function generate(mediaId: string, file: string, durationMs: number, widt
   const tmp = dir + '.tmp';
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(tmp, { recursive: true });
-  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2', '-skip_frame', 'nokey', '-i', file, '-an', '-sn',
-    '-vf', `fps=1/${interval},scale=${w}:${h},tile=${COLS}x${ROWS}`, '-fps_mode', 'vfr', '-q:v', '5', path.join(tmp, '%d.jpg')];
+  const toneMap = isHdr(range) && getSettings().transcoding.toneMapImages !== false;
+  const args = trickplayArgs({ file, outPattern: path.join(tmp, '%d.jpg'), interval, width: w, height: h, range, toneMap, placeboWorks: toneMap && placeboConfirmed() });
+  const toneMapped = toneMap && args[args.indexOf('-vf') + 1].includes('tonemap');
   return new Promise((resolve) => {
     const p = lowPriority(spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] }));
     let err = '';
@@ -76,7 +111,7 @@ export function generate(mediaId: string, file: string, durationMs: number, widt
       for (const f of files) fs.renameSync(path.join(tmp, f), path.join(tmp, `${parseInt(f, 10) - 1}.jpg.tmp`));
       for (const f of fs.readdirSync(tmp)) fs.renameSync(path.join(tmp, f), path.join(tmp, f.replace(/\.tmp$/, '')));
       const count = Math.floor(durationMs / 1000 / interval) + 1;
-      const manifest: Manifest = { intervalMs: interval * 1000, width: w, height: h, columns: COLS, rows: ROWS, count, sheets: files.length, mtime };
+      const manifest: Manifest = { intervalMs: interval * 1000, width: w, height: h, columns: COLS, rows: ROWS, count, sheets: files.length, mtime, ...(toneMapped ? { toneMapped } : {}) };
       fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(manifest));
       fs.rmSync(dir, { recursive: true, force: true });
       fs.renameSync(tmp, dir);
@@ -88,17 +123,19 @@ export function generate(mediaId: string, file: string, durationMs: number, widt
 /** Background task: generate for every local video missing (or with stale) thumbnails. */
 export async function generateMissing(progress: (p: number) => void, limit = 500, filter?: (mediaPath: string) => boolean): Promise<number> {
   if (!getSettings().trickplay.enabled) return 0;
-  const rows = db.all(`SELECT m.id, m.path, m.duration_ms, m.width, m.height, m.mtime FROM media m JOIN items i ON i.id = m.item_id
+  const rows = db.all(`SELECT m.id, m.path, m.duration_ms, m.width, m.height, m.mtime, m.video_range FROM media m JOIN items i ON i.id = m.item_id
     WHERE m.path IS NOT NULL AND m.video_codec IS NOT NULL AND m.duration_ms > 60000 AND i.type IN ('movie','episode','video') ORDER BY i.added_at DESC`);
+  const toneMapImages = getSettings().transcoding.toneMapImages !== false;
+  for (const r of rows) r.range = parseJson<VideoRangeInfo | null>(r.video_range, null);
   const todo = rows.filter((r) => {
     if (filter && !filter(r.path)) return false;
     const m = readManifest(r.id);
-    return !m || m.mtime !== r.mtime || m.intervalMs !== getSettings().trickplay.intervalSeconds * 1000;
+    return !m || m.mtime !== r.mtime || m.intervalMs !== getSettings().trickplay.intervalSeconds * 1000 || (toneMapImages && isHdr(r.range) && !m.toneMapped);
   }).slice(0, limit);
   let done = 0;
   for (let i = 0; i < todo.length; i++) {
     const r = todo[i];
-    if (await generate(r.id, r.path, r.duration_ms, r.width, r.height, r.mtime)) done++;
+    if (await generate(r.id, r.path, r.duration_ms, r.width, r.height, r.mtime, r.range)) done++;
     progress(Math.round(((i + 1) / todo.length) * 100));
   }
   // Remove thumbnails for media that no longer exist.

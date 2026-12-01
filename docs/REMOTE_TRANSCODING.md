@@ -1,0 +1,74 @@
+# Remote transcoding workers
+
+Another computer's GPU (or CPU) can transcode for a Vibe server. The other computer runs the same Vibe program in
+**worker mode**; it needs no access to the library and no open ports.
+
+```
+server ── WebSocket (worker connects out) ── worker
+   ▲  job.start {args}, job.signal, detect          │
+   │  hello, job.stderr, job.exit, detecting         │
+   │                                                 ▼
+   │  GET  /api/v1/workers/media/<job token>  ◄── ffmpeg reads the film (range requests)
+   └─ PUT  /api/v1/workers/out/<job token>/…  ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
+```
+
+## Setting one up
+
+1. **Admin → Server settings → Transcoding → Advanced → Remote workers → Pair a worker.** The server shows a key once
+   (only its SHA-256 is stored) and the command to run.
+2. On the other computer, install Vibe (it brings ffmpeg) and run
+   `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). Options: `--ffmpeg <path>`,
+   `--data <folder>` (default `~/.vibe-worker`), or the environment variables `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`,
+   `VIBE_WORKER_DATA`. Run it as a service to keep it up (a systemd unit, a Windows scheduled task at start-up, launchd).
+3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
+   the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
+   limits, encoder settings and fallbacks all apply).
+
+The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
+
+## What runs remotely
+
+A job goes to a worker entry only when it reads a **local media file** through the server, encodes video, and names no
+other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in. These stay on the server:
+
+- Live TV and remote-URL sources (the input is not a library file);
+- remuxes (cheap; nothing to gain);
+- burn-in of text subtitles from a file or an embedded text track (the subtitles filter reads the file itself).
+
+## How a job runs
+
+`TranscodeJob` builds the command as for a local GPU, with the **worker's** detect results and ffmpeg capabilities
+(its report's encoder and filter lists: tone-mapping paths, GPU overlay, curves). `startRemoteJob` (registry.ts)
+rewrites it (`protocol.ts rewriteArgsForWorker`): the input becomes `…/workers/media/<token>` and the HLS output
+`…/workers/out/<token>/` with `-method PUT` (`temp_file` is dropped: HTTP has no rename; the server writes each upload
+to `<file>.part` and renames it). The job token is random, per job, and only valid while the job runs. A
+`RemoteProcess` stands in for the ffmpeg child process: stderr and exit come from the worker, and kill / SIGSTOP /
+SIGCONT (the throttle) are relayed (Windows workers ignore SIGSTOP/SIGCONT).
+
+Uploads are read in full before they are written: ffmpeg 6.1 closes its connection right after the last chunk without
+waiting for the answer, and with a file stream applying backpressure Node dropped the unread rest as "aborted".
+
+## Failures
+
+- **Worker offline** when a job starts: the entry is skipped.
+- **Worker lost during a job** (disconnect, crash, network): the job continues on the next entry (or this server's CPU
+  with CPU fallback on) from the next segment, however far it got. The dashboard reason reads
+  *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*.
+- **Command fails on the worker**: the same fallback chain as a local GPU (tone-mapping, codec, decoding, next entry).
+
+## Security
+
+- The worker connects with its key; a removed worker's key stops working at once (socket closed, code 4001 → the worker
+  program exits and asks to be paired again).
+- The media and upload endpoints accept only a live job's token; uploads are limited to HLS output file names and
+  512 MB.
+- The worker only runs commands whose inputs and outputs are URLs under the worker API of the server it was paired
+  with (`validateWorkerArgs`): no local paths other than GPU device nodes, no other protocols, no file-reading filters.
+- Use HTTPS (or a private network) between server and worker: media and keys travel over this connection.
+
+## Verified
+
+An end-to-end run in CI-like conditions (no GPU): a server and a worker as two processes, a film transcoded on the
+worker's CPU (segments fetched by the player, dashboard naming the worker), then the worker killed mid-stream and the
+stream continuing on the server from the next segment. GPU paths on a worker use the same pipeline builders as local
+GPUs and its own detect report; they were not run on real remote GPUs here.

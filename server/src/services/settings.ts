@@ -1,4 +1,4 @@
-import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings } from '@mediamax/shared';
+import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
@@ -45,6 +45,13 @@ export const DEFAULT_SETTINGS: ServerSettings = {
     allowHevcEncoding: true,
     allowAv1Encoding: false,
     hardwareToneMapping: true,
+    toneMapAlgorithm: 'auto',
+    toneMapAlgorithms: {},
+    toneMapImages: true,
+    mode: 'basic',
+    targets: [],
+    balancing: 'priority',
+    softwareFallback: true,
   },
   dvr: { recordingsPath: config.recordingsDir, paddingBeforeMin: 1, paddingAfterMin: 5, commercialDetection: false, comskipPath: null, comskipIni: null },
   webhooks: [],
@@ -401,6 +408,68 @@ export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<Subtitl
 
 const HW_ACCELS = ['none', 'vaapi', 'nvenc', 'qsv', 'videotoolbox', 'v4l2m2m', 'amf', 'rkmpp'];
 const OUT_CODECS = ['h264', 'hevc', 'av1'];
+const TONEMAP_CURVES: ToneMapAlgorithm[] = ['auto', 'bt2390', 'bt2446a', 'spline', 'st2094-40', 'st2094-10', 'hable', 'reinhard', 'mobius', 'clip', 'linear', 'gamma'];
+const TONEMAP_FORMATS: ToneMapFormat[] = ['hdr10', 'hdr10plus', 'hlg', 'dolbyVision'];
+const curveOr = (v: unknown, d: ToneMapAlgorithm) => (TONEMAP_CURVES.includes(v as ToneMapAlgorithm) ? (v as ToneMapAlgorithm) : d);
+const oneOf = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
+const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const ids = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && /^[\w.:-]{1,64}$/.test(x)))].slice(0, 200) : []);
+const height = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) || Number(v) <= 0 ? null : Math.min(10000, Math.floor(Number(v))));
+
+function normaliseConditions(c: unknown): TranscodeTargetConditions | undefined {
+  if (!c || typeof c !== 'object') return undefined;
+  const x = c as Record<string, unknown>;
+  const out: TranscodeTargetConditions = {};
+  const ops = Array.isArray(x.operations) ? [...new Set(x.operations.filter((o) => o === 'playback' || o === 'live'))] : [];
+  if (ops.length) out.operations = ops as TranscodeTargetConditions['operations'];
+  const codecs = Array.isArray(x.codecs) ? [...new Set(x.codecs.filter((o) => OUT_CODECS.includes(o as string)))] : [];
+  if (codecs.length) out.codecs = codecs as TranscodeTargetConditions['codecs'];
+  if (x.range === 'hdr' || x.range === 'sdr') out.range = x.range;
+  const min = height(x.minSourceHeight);
+  const max = height(x.maxSourceHeight);
+  if (min != null) out.minSourceHeight = min;
+  if (max != null) out.maxSourceHeight = max;
+  if (x.burnIn === 'with' || x.burnIn === 'without') out.burnIn = x.burnIn;
+  const users = ids(x.userIds);
+  const libs = ids(x.libraryIds);
+  if (users.length) out.userIds = users;
+  if (libs.length) out.libraryIds = libs;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Advanced-mode entries: known accelerators only, unique ids, bounded strings and numbers, at most 32 entries. */
+export function normaliseTargets(list: unknown): TranscodeTarget[] {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: TranscodeTarget[] = [];
+  for (const raw of list.slice(0, 32)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const x = raw as Record<string, unknown>;
+    if (!HW_ACCELS.includes(x.hwAccel as string)) continue;
+    let id = typeof x.id === 'string' && /^[\w-]{1,64}$/.test(x.id) ? x.id : newId();
+    if (seen.has(id)) id = newId();
+    seen.add(id);
+    const t: TranscodeTarget = { id, enabled: x.enabled !== false, hwAccel: x.hwAccel as TranscodeTarget['hwAccel'] };
+    const name = str(x.name, 80);
+    if (name) t.name = name;
+    const deviceKey = str(x.deviceKey, 300);
+    if (deviceKey) t.deviceKey = deviceKey;
+    const dev = str(x.vaapiDevice, 200);
+    if (dev) t.vaapiDevice = dev;
+    if (x.gpuIndex != null && Number.isFinite(Number(x.gpuIndex))) t.gpuIndex = Math.max(0, Math.min(15, Math.floor(Number(x.gpuIndex))));
+    if (x.qsvApi === 'dxva2' || x.qsvApi === 'd3d11') t.qsvApi = x.qsvApi;
+    const worker = str(x.workerId, 64);
+    if (worker) t.workerId = worker;
+    if (x.maxJobs != null && Number(x.maxJobs) > 0) t.maxJobs = Math.min(64, Math.floor(Number(x.maxJobs)));
+    t.encoderProfile = oneOf(x.encoderProfile, ['default', 'speed', 'quality', 'lowLatency'] as const, 'default');
+    t.softwareDecode = x.softwareDecode !== false;
+    t.onFailure = x.onFailure === 'stop' ? 'stop' : 'next';
+    const cond = normaliseConditions(x.conditions);
+    if (cond) t.conditions = cond;
+    out.push(t);
+  }
+  return out;
+}
 
 function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings['transcoding'] {
   const codecs = Array.isArray(t.preferredCodecs) ? t.preferredCodecs.filter((c) => OUT_CODECS.includes(c)) : DEFAULT_SETTINGS.transcoding.preferredCodecs;
@@ -410,6 +479,16 @@ function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings[
     gpuIndex: Math.max(0, Math.min(15, Math.floor(Number(t.gpuIndex) || 0))),
     qsvApi: t.qsvApi === 'dxva2' ? 'dxva2' : 'd3d11',
     preferredCodecs: [...new Set(codecs)],
+    toneMapAlgorithm: curveOr(t.toneMapAlgorithm, 'auto'),
+    toneMapAlgorithms: Object.fromEntries(TONEMAP_FORMATS.flatMap((f) => {
+      const v = (t.toneMapAlgorithms as Record<string, unknown> | undefined)?.[f];
+      return TONEMAP_CURVES.includes(v as ToneMapAlgorithm) ? [[f, v as ToneMapAlgorithm]] : [];
+    })),
+    toneMapImages: t.toneMapImages !== false,
+    mode: t.mode === 'advanced' ? 'advanced' : 'basic',
+    targets: normaliseTargets(t.targets),
+    balancing: oneOf(t.balancing, ['priority', 'least-busy', 'proportional'] as const, 'priority'),
+    softwareFallback: t.softwareFallback !== false,
   };
 }
 

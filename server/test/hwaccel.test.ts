@@ -304,7 +304,7 @@ test('buildArgs: software H.264 on MPEG-TS (unchanged default path)', () => {
     '-f', 'hls', '-hls_time', '4', '-hls_segment_type', 'mpegts', '-start_number', '0', '-hls_segment_filename', '/t/seg%d.ts',
     '-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file', '/t/ff.m3u8',
   ]);
-  assert.deepEqual(info, { videoCodec: 'libx264', audioCodec: 'aac', bitrate: 8000, hwAccel: 'none', toneMap: null, hwFallback: null, height: 1080 });
+  assert.deepEqual(info, { videoCodec: 'libx264', audioCodec: 'aac', bitrate: 8000, hwAccel: 'none', toneMap: null, toneMapAlgorithm: null, hwFallback: null, height: 1080 });
 });
 
 test('buildArgs: VA-API HEVC with GPU tone-mapping on fMP4 HLS', () => {
@@ -322,7 +322,7 @@ test('buildArgs: VA-API HEVC with GPU tone-mapping on fMP4 HLS', () => {
     '-f', 'hls', '-hls_time', '4', '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-start_number', '2', '-hls_segment_filename', '/t/seg%d.m4s',
     '-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file', '/t/ff.m3u8',
   ]);
-  assert.deepEqual(info, { videoCodec: 'hevc_vaapi', audioCodec: 'aac', bitrate: 5200, hwAccel: 'vaapi', toneMap: 'vaapi', hwFallback: null, height: 1080 });
+  assert.deepEqual(info, { videoCodec: 'hevc_vaapi', audioCodec: 'aac', bitrate: 5200, hwAccel: 'vaapi', toneMap: 'vaapi', toneMapAlgorithm: null, hwFallback: null, height: 1080 });
 });
 
 test('buildArgs: image subtitle overlay with NVENC, Windows QSV, AMF', () => {
@@ -561,6 +561,50 @@ test('job: VA-API without a device falls back to software and reports why', asyn
   } finally {
     job.stop();
     updateSettings({ transcoding: { hwAccel: 'none', vaapiDevice: DEV } as any });
+  }
+});
+
+test('job (Advanced mode): a failing GPU entry hands over to the next entry, then the CPU; the dashboard names the entry', async () => {
+  updateSettings({ transcoding: {
+    hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true,
+    targets: [
+      { id: 'gpu-a', name: 'Missing card A', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD997', softwareDecode: false },
+      { id: 'gpu-b', name: 'Missing card B', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD998', softwareDecode: false },
+    ],
+  } as any });
+  const job = new TranscodeJob('adv-' + process.pid, jobOpts({ videoCodec: 'h264' }) as any);
+  const seen: string[] = [];
+  const start = job.start.bind(job);
+  job.start = (n?: number) => { start(n); seen.push(`${job.entry.entryId}|${job.info?.target ?? ''}`); };
+  job.start(0);
+  try {
+    if (!hasEncoder('h264_vaapi')) {
+      // Without the VA-API encoder in this ffmpeg build both entries are skipped: straight to the CPU.
+      assert.equal(seen[0], 'software|');
+    } else {
+      await job.waitForSegment(0, 30000);
+      assert.deepEqual(seen, ['gpu-a|Missing card A', 'gpu-b|Missing card B', 'software|']);
+      assert.equal(job.info!.hwAccel, 'none');
+      assert.match(job.info!.hwFallback ?? '', /vaapi failed, used software/);
+    }
+  } finally {
+    job.stop();
+  }
+});
+
+test('job (Advanced mode): an entry set to stop on failure ends the attempts', { skip: !hasEncoder('h264_vaapi') && 'no h264_vaapi' }, async () => {
+  updateSettings({ transcoding: {
+    hwAccel: 'none', segmentSeconds: 4, mode: 'advanced', softwareFallback: true,
+    targets: [{ id: 'gpu-a', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD997', softwareDecode: false, onFailure: 'stop' }],
+  } as any });
+  const job = new TranscodeJob('stop-' + process.pid, jobOpts({ videoCodec: 'h264' }) as any);
+  job.start(0);
+  try {
+    await assert.rejects(job.waitForSegment(0, 30000));
+    assert.equal(job.entry.entryId, 'gpu-a');
+  } finally {
+    job.stop();
+    updateSettings({ transcoding: { mode: 'basic', targets: [], hwAccel: 'none', vaapiDevice: DEV } as any });
   }
 });
 
