@@ -1,34 +1,24 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 0.8.0
+version: 0.9.0
 ---
 
-**Watching**
+**Picture**
 
-- **Smart subtitles**: the new default. Pick your subtitle language and it comes on for every movie and episode, falling back to English when a title doesn't have it. With the language set to None, English subtitles only come on when the audio isn't English, and forced subtitles for foreign dialogue still show. Choose it, or Default, Always, Only forced or None, in **Settings → Playback**.
-- **Two languages each for audio and subtitles**, plus an **Original language** audio choice that follows each title.
-- **Skip intros, recaps, previews and credits automatically**, one switch per segment. Admins can turn on community skip times (IntroDB, AniSkip).
-- **Subtitle AutoSync**: subtitles that drift out of time are lined up with the film without restarting it. Subtitles for the hard of hearing can have their [sound descriptions] removed, and HDR films dim the subtitles so they don't glare.
-- **Player**: picture modes with automatic black-bar removal, an episodes list inside the player, pause info, a clock with the end time, and suggestions near the end of a movie. On phones, swipe for brightness and volume.
-- **Spoiler blur** for unwatched episodes, and an optional parental guide card when a title starts.
-- **Continue watching** now only lists a movie once you've watched at least 10% of it.
+- **HDR looks right everywhere**: seek-bar previews and episode thumbnails of HDR films now have their real colours instead of a grey, washed-out look.
+- **Choose how HDR is turned into SDR**: eleven tone-mapping curves (BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094, Hable, Reinhard, Möbius and more), with a different one per HDR format if you like.
 
-**Your lists and ratings**
+**Subtitles**
 
-- **Trakt and SIMKL**, both ways: your history, resume points, My List and ratings, with Trakt comments on detail pages.
-- **More ratings** from IMDb, Rotten Tomatoes, Metacritic, Letterboxd and more, an episode ratings grid for each show, and studio logos that lead to more of their titles.
-- **Roulette**: **Shuffle play** now starts with the title the wheel landed on.
-
-**TV and apps**
-
-- **TV**: an ambient slideshow when idle, trailers on the focused poster, and Continue watching in the Android TV **Play Next** row.
-- **Watch together** stays in sync better and waits for anyone who is buffering.
-- **Apps update themselves** when installed outside a store, and phones can alert you when a new episode arrives.
-- **Live TV**: radio stations, channel surfing and a backup tuner when one is busy.
+- **Subtitles burned in on the GPU**: when a device can't show a subtitle track itself, Intel, AMD and NVIDIA graphics now draw it into the picture without the video leaving the GPU, so 4K films play smoothly. Blu-ray subtitles also fill a 4K picture properly now.
+- **Bitmap subtitles become text**: Blu-ray, DVD and DVB subtitle tracks can be converted to text, so devices that can't draw them get clean text instead of burned-in pictures (needs Tesseract on the server).
+- **Swear-word filter and word replacements** for subtitles, per profile, on by default for Kids profiles (**Settings → Subtitles**).
 
 **For admins**
 
-- **Bring your own sources**: plugins can add streams and catalogs, with a per-user switch. Examples are included.
-- **Windows**: a setup program with a tray app, an optional service mode, and updates from **Admin → Updates**.
+- **Several GPUs**: **Advanced** transcoding mode lists GPUs in the order to use them, each with its own limit, encoder settings and conditions (Live TV only, HDR only, some users or libraries…), with load balancing and fallbacks when one fails. The same GPU can be listed twice with different settings.
+- **Other computers' GPUs**: pair a Windows, Linux or Mac computer as a **remote worker** and its GPU transcodes for this server. It reads films from the server, so no shared folders are needed, and if it goes away mid-film the stream carries on.
+- **Detect transcoding hardware** is now a scheduled task that tests again by itself when GPUs or drivers change, and it also tests subtitle burn-in on the GPU.
+- The dashboard shows which GPU runs each transcode, the tone-mapping curve, and where subtitles are burned in.
 
-See [What is {{product}}?](help:welcome) for a tour.
+See [Hardware transcoding and Detect hardware](help:admin-transcoding) for the details.
