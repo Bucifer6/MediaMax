@@ -14,8 +14,9 @@ player in every browser, to TV mode on Samsung (Tizen) and LG (webOS), and to th
 |---|---|---|
 | SRT, WebVTT (incl. positions, `line`/`position`/`align`, `<i> <b> <u>`, `<c.class>` colours, voices) | Our parser, drawn as text in your subtitle style | Our overlay, in your subtitle style |
 | ASS / SSA | **libass** (full styling: fonts, colours, outlines, positioning, karaoke, rotation, animation), with fonts embedded in the MKV. Falls back to a simplified styled-text renderer on devices without WebAssembly | Text in your subtitle style |
-| PGS (Blu-ray `.sup`) | Decoded by the player and drawn on a canvas | Burned in by the server (choose it under *Burned in (bitmap)*) |
-| VobSub (DVD), DVB bitmap | Burned in by the server (marked *burn-in* in the menu) | Burned in by the server |
+| PGS (Blu-ray `.sup`) | Decoded by the player and drawn on a canvas | Its OCR text copy when there is one, else burned in by the server (choose it under *Burned in (bitmap)*) |
+| VobSub (DVD), DVB bitmap | Its OCR text copy when there is one, else burned in by the server (marked *burn-in* in the menu) | Its OCR text copy, else burned in by the server |
+| Text copy of a bitmap track (OCR, e.g. *English (OCR)*) | Like SRT (top lines stay at the top) | Like SRT |
 | DVB teletext (recordings) | Converted to text by the server | Converted to text by the server |
 | Live TV captions (CEA-608/708) | Parsed by the stream engine, drawn by our renderer | Platform player |
 
@@ -34,6 +35,46 @@ cannot render. That needs a transcode:
 
 Either way the bitmap subtitle canvas is scaled to the video frame when the source size is known, so a 1080p PGS track
 on a 4K film covers the whole picture instead of its top-left quarter. The dashboard says where the subtitles are drawn.
+
+### Bitmap subtitles as text (OCR)
+
+Admins can have the server read bitmap subtitles (PGS, VobSub, DVB) into text tracks with the Tesseract OCR program
+(optional, see the Help Centre article *Subtitles from pictures (OCR)*): per title from the subtitle search, or for the
+whole library with the *OCR bitmap subtitles* task (off by default). The result is stored like a downloaded subtitle
+(SRT in the data folder), titled after its source (*English (OCR)*) and linked to it (`ocrOf` in the track list), so
+every client lists it with no change.
+
+How a track is read: one ffmpeg pass that decodes only the subtitle stream (`-discard:v all -discard:a all`), draws it
+through ffmpeg's sub2video on the subtitle's own canvas, premultiplied onto black, gray and negated (black text on
+white), one PGM frame per change of what is shown, timed by `showinfo`:
+
+```
+ffmpeg -hide_banner -nostdin -nostats -loglevel info -discard:v all -discard:a all -i <file> \
+  -filter_complex "[0:<index>]premultiply=inplace=1,format=gray,negate,showinfo[ocr]" \
+  -map "[ocr]" -fps_mode passthrough -c:v pgm -f image2pipe pipe:1
+```
+
+The server reads the frames from the pipe as they come: repeats of the same picture (ffmpeg's heartbeat frames, fade
+steps) are one subtitle, a blank frame ends it. Each text block (a sign at the top and dialogue at the bottom are
+separate blocks) is cut out with a white margin, doubled in size when small (DVD), and read by
+`tesseract <list> stdout -l <lang> --psm 6` in batches of 24 (one thread, lowest priority). The text is cleaned up
+(`|` read for I or l, stray marks), blocks in the upper part of the picture get SRT's `{\an8}` (shown at the top), and
+the SRT goes through the same clean-up as downloads (encoding, Romanian ș/ț).
+
+**Instead of burn-in**: with *Show the text copy instead of burning in* (Server settings → Subtitles, on by default)
+a bitmap track that has a text copy is left out of `burnInSubtitles`, so a client that can't draw it picks the text
+copy (same language) and no transcode is needed. A client that draws the format itself (web player and PGS) still
+lists the bitmap track first. An explicit burn-in request for the bitmap track is still honoured.
+
+### Swear words and word replacements
+
+*Hide swear words* (per profile, on by default for Kids profiles) masks strong language from small built-in English
+and Romanian lists (`f***`, or `****`); *Word replacements* swap the viewer's own words or phrases first. Matching is
+by whole word in any letter case, so words that only contain a swear word are left alone. The players apply it to
+text subtitles next to the hearing-impaired clean-up: the web player (and TV mode) cue by cue with styling kept, to ASS
+scripts drawn by libass and to live captions; the phone and TV app to its cues. Subtitles drawn as pictures can't be
+filtered (use the OCR text copy), and subtitles burned in by the server, handed to an external player or a Cast device,
+or drawn by the Roku channel itself are not filtered.
 
 ### Changing how subtitles look
 

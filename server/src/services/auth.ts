@@ -3,7 +3,7 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type {
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, ProfileSettings, PublicProfile, SubtitleStyle, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
@@ -115,17 +115,63 @@ export function normalizeSubtitleStyle(input: unknown, base: SubtitleStyle = DEF
   return out as unknown as SubtitleStyle;
 }
 
+/** Subtitle text filter limits: replacement rules per profile and characters per side of a rule. */
+export const TEXT_FILTER_MAX_RULES = 50;
+const TEXT_FILTER_MAX_CHARS = 60;
+
+/** One replacement side: plain text on one line, spaces collapsed, control characters removed. */
+const filterText = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_FILTER_MAX_CHARS) : null);
+
+/**
+ * Validate / merge the subtitle text filter (swear words, word replacements). Fields sent as null are cleared; the
+ * replacement list is replaced as a whole (empty `from` dropped, duplicates by letter case dropped, at most 50 rules).
+ */
+export function normalizeTextFilter(input: unknown, base: SubtitleTextFilter = {}): SubtitleTextFilter {
+  const src = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const out = { ...base } as Record<string, unknown>;
+  for (const [k, ok] of [['profanity', (v: unknown) => typeof v === 'boolean'], ['mask', (v: unknown) => v === 'first' || v === 'full']] as const) {
+    if (ok(src[k])) out[k] = src[k];
+    else if (src[k] === null) delete out[k];
+    if (out[k] !== undefined && !ok(out[k])) delete out[k];
+  }
+  if (src.replacements === null) delete out.replacements;
+  else if (Array.isArray(src.replacements)) out.replacements = src.replacements;
+  if (out.replacements !== undefined) {
+    const seen = new Set<string>();
+    const list: { from: string; to: string }[] = [];
+    for (const r of Array.isArray(out.replacements) ? out.replacements : []) {
+      const from = filterText((r as { from?: unknown })?.from);
+      const to = filterText((r as { to?: unknown })?.to) ?? '';
+      if (!from || seen.has(from.toLowerCase())) continue;
+      seen.add(from.toLowerCase());
+      list.push({ from, to });
+      if (list.length >= TEXT_FILTER_MAX_RULES) break;
+    }
+    out.replacements = list;
+  }
+  return out as SubtitleTextFilter;
+}
+
 const LANGUAGE_PREF = /^(original|[a-z]{2,3}(-[a-z0-9]{2,8})?)$/i;
 /** A language preference: an ISO code, 'original' where allowed, or null; anything else → null. */
 const languagePref = (v: unknown, allowOriginal: boolean): string | null =>
   typeof v === 'string' && LANGUAGE_PREF.test(v) && (allowOriginal || v.toLowerCase() !== 'original') ? v.toLowerCase() : null;
 const SKIP_KEYS = ['intro', 'recap', 'preview', 'commercial', 'credits'] as const;
 
-/** Stored preferences merged over the defaults (nested objects merged field by field). */
-function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPreferences> = {}): UserPreferences {
+/**
+ * Stored preferences merged over the defaults (nested objects merged field by field). `kids`: the profile is a Kids
+ * profile, whose subtitle swear-word filter is on unless the profile turned it off.
+ */
+export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPreferences> = {}, opts: { kids?: boolean } = {}): UserPreferences {
   const prefs: UserPreferences = { ...DEFAULT_PREFS, ...stored, ...patch };
   const base = normalizeSubtitleStyle(stored.subtitleStyle);
   prefs.subtitleStyle = patch.subtitleStyle ? normalizeSubtitleStyle(patch.subtitleStyle, base) : base;
+  // Subtitle text filter: swear words and the viewer's own replacements.
+  if (prefs.subtitleFilter !== undefined || opts.kids) {
+    const stf = normalizeTextFilter(stored.subtitleFilter);
+    prefs.subtitleFilter = patch.subtitleFilter === null ? {} : patch.subtitleFilter !== undefined ? normalizeTextFilter(patch.subtitleFilter, stf) : stf;
+    if (opts.kids && prefs.subtitleFilter.profanity === undefined) prefs.subtitleFilter.profanity = true;
+  }
   // Track languages: primary + secondary, 'original' (the title's own language) for audio only.
   // Checked when they change, so a value stored by an older version is never dropped on read.
   for (const [k, original] of [['audioLanguage', true], ['secondaryAudioLanguage', true], ['subtitleLanguage', false], ['secondarySubtitleLanguage', false]] as const) {
@@ -205,7 +251,7 @@ export function toUser(r: Row): User {
     maxStreams: r.max_streams ?? null,
     totpEnabled: !!r.totp_enabled,
     showOnSignIn: !r.parent_user_id && !!r.show_on_signin,
-    preferences: mergePrefs(parseJson<Partial<UserPreferences>>(r.preferences, {})),
+    preferences: mergePrefs(parseJson<Partial<UserPreferences>>(r.preferences, {}), {}, { kids: !!r.profile_kids }),
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at ?? null,
     parentUserId: r.parent_user_id ?? null,
@@ -453,7 +499,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
   }
   if (req.preferences !== undefined && req.preferences !== null) {
     if (typeof req.preferences !== 'object' || Array.isArray(req.preferences)) throw badRequest('preferences must be an object');
-    const prefs = mergePrefs(parseJson<Partial<UserPreferences>>(cur.preferences, {}), req.preferences);
+    const prefs = mergePrefs(parseJson<Partial<UserPreferences>>(cur.preferences, {}), req.preferences, { kids: !!cur.profile_kids });
     if (prefs.themeId && !getBranding().themes.some((t) => t.id === prefs.themeId)) prefs.themeId = null;
     const json = JSON.stringify(prefs);
     // Parsed on every authenticated request (toUser): keep it small. A blob already over the cap may still shrink.

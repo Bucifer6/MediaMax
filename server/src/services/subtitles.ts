@@ -59,9 +59,11 @@ type StoredSub = SubtitleStream & { path?: string };
 /**
  * Subtitle list for PlaybackInfo. Text tracks keep their WebVTT `url` (older clients, Cast, DLNA) and gain `rawUrl`.
  * Bitmap tracks are listed only for clients that render that format (`clientFormats`), otherwise they appear in
- * `burnIn` — the explicit last-resort path where the server draws them into the video.
+ * `burnIn` — the explicit last-resort path where the server draws them into the video. With `preferOcr`, a bitmap
+ * track that has a text copy made by OCR (listed like any text track) is not offered for burn-in: such a client
+ * shows the text copy instead of costing a transcode.
  */
-export function subtitleTrackList(tokenQuery: string, mediaId: string, subs: StoredSub[], clientFormats?: SubtitleFormat[] | null): { tracks: SubtitleTrack[]; burnIn: SubtitleTrack[] } {
+export function subtitleTrackList(tokenQuery: string, mediaId: string, subs: StoredSub[], clientFormats?: SubtitleFormat[] | null, opts: { preferOcr?: boolean } = {}): { tracks: SubtitleTrack[]; burnIn: SubtitleTrack[] } {
   const tracks: SubtitleTrack[] = [];
   const burnIn: SubtitleTrack[] = [];
   const base = `/api/v1/stream/subtitles/${mediaId}`;
@@ -76,10 +78,11 @@ export function subtitleTrackList(tokenQuery: string, mediaId: string, subs: Sto
       codec: s.codec, format, isImage: image, external: !!s.external,
       ...(ext ? { rawUrl: `${base}/${s.index}.${ext}${tokenQuery}` } : {}),
       ...(format === 'ass' ? { fontsUrl: `${base}/fonts${tokenQuery}` } : {}),
+      ...(s.ocrOf != null ? { ocrOf: s.ocrOf } : {}),
     };
     if (!image) tracks.push(t);
     else if (clientFormats?.includes(format) && ext) tracks.push(t);
-    else burnIn.push(t);
+    else if (!(opts.preferOcr && subs.some((o) => o.ocrOf === s.index && !isImageFormat(formatForCodec(o.codec))))) burnIn.push(t);
   }
   return { tracks, burnIn };
 }

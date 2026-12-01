@@ -75,7 +75,7 @@ A remux is nothing to worry about. A transcode is normal for older devices and s
 
 ## Burned-in subtitles {#subtitles-burn-in}
 
-Picture-based subtitles (DVD, some broadcasts) that the player can't draw itself are drawn into the video by the server, which needs a transcode. Turn the subtitles off, or pick a text subtitle track, to avoid it.
+Picture-based subtitles (DVD, some broadcasts) that the player can't draw itself are drawn into the video by the server, which needs a transcode. Turn the subtitles off, or pick a text subtitle track, to avoid it. Admins can turn picture subtitles into text tracks once, so they never need burning in: see [Subtitles from pictures (OCR)](help:admin-subtitles).
 
 ## Too many transcodes?
 

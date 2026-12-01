@@ -28,7 +28,7 @@ export const DEFAULT_STORAGE: StorageSettings = {
 };
 
 /** Scheduled tasks that read media files (and so spin disks up). Manual runs are never held back. */
-export const DISK_TASKS = ['scan-libraries', 'episode-thumbnails', 'trickplay', 'detect-intros', 'dj-analysis', 'subtitles', 'hdr-formats'];
+export const DISK_TASKS = ['scan-libraries', 'episode-thumbnails', 'trickplay', 'detect-intros', 'dj-analysis', 'subtitles', 'hdr-formats', 'subtitle-ocr'];
 export const isDiskTask = (id: string) => DISK_TASKS.includes(id);
 
 const KV = 'storage';

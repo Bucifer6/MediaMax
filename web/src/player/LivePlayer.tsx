@@ -486,7 +486,7 @@ export default function LivePlayer() {
     <div ref={shellRef} className={`player live-player ${controls ? 'show-controls' : 'hide-controls'}`} onMouseMove={poke} onTouchStart={poke}>
       <video ref={videoRef} className="player-video" playsInline onClick={togglePlay} onDoubleClick={toggleFs} />
       {ccOn && !casting && (
-        <SubtitleOverlay track={null} video={videoRef.current} streamStartMs={0} delayMs={0} style={subStyle} tv={document.documentElement.classList.contains('tv')} controlsVisible={controls} liveCues={liveCues} />
+        <SubtitleOverlay track={null} video={videoRef.current} streamStartMs={0} delayMs={0} style={subStyle} textFilter={user?.preferences.subtitleFilter} tv={document.documentElement.classList.contains('tv')} controlsVisible={controls} liveCues={liveCues} />
       )}
       {buffering && !error && !casting && <div className="player-center"><Spinner size={56} /></div>}
       {casting && (

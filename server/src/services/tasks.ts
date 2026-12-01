@@ -34,6 +34,7 @@ import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
 import { autoDownload, autoDownloadEnabled } from './subtitleProviders/index.js';
 import { runAutoSubtitles } from './autosubs/queue.js';
+import { ocrSettings, runOcrQueue } from './subocr/queue.js';
 import { buildEmbeddings, embeddingsEnabled } from './ask/embed.js';
 import { pruneRecaps } from './recap.js';
 import { featureEnabled } from './ai/llm.js';
@@ -196,6 +197,16 @@ const DEFS: TaskDef[] = [
     run: async (progress) => {
       const n = await runAutoSubtitles(progress);
       if (n) log.info(`Generated subtitles for ${n} title(s)`);
+    },
+  },
+  {
+    id: 'subtitle-ocr', name: 'OCR bitmap subtitles',
+    description: 'Read bitmap subtitles (Blu-ray PGS, DVD, DVB) into text tracks with Tesseract, so players that can\'t draw them show text instead of a burned-in transcode. One track at a time, low priority. Turn it on in Server settings → Subtitles.',
+    interval: () => (ocrSettings().scheduled ? 24 * 60 : null),
+    diskFilter: true,
+    run: async (progress, filter) => {
+      const n = await runOcrQueue(progress, { enqueueMissing: true, filter });
+      if (n) log.info(`Read ${n} bitmap subtitle track(s) into text`);
     },
   },
   {

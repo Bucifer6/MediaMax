@@ -1,6 +1,6 @@
 /**
- * Optional external tools for the subtitle pipeline, found on PATH: alass (re-timing against the video) and
- * unrar / 7z (RAR and 7-Zip archives; ZIP is handled in-process).
+ * Optional external tools for the subtitle pipeline, found on PATH: alass (re-timing against the video),
+ * unrar / 7z (RAR and 7-Zip archives; ZIP is handled in-process) and Tesseract (OCR of bitmap subtitles, subocr/).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,6 +38,8 @@ export function subtitleTools(force = false): SubtitleToolsReport {
     alass: process.env.MEDIAMAX_ALASS || findOnPath(['alass', 'alass-cli']),
     unrar: findOnPath(['unrar', 'unrar-free']),
     sevenZip: findOnPath(['7z', '7zz', '7za']),
+    // Same lookup as subocr/engine.ts resolveTesseract (not imported: engine.ts uses findOnPath from here).
+    tesseract: process.env.MEDIAMAX_TESSERACT ? (fs.existsSync(process.env.MEDIAMAX_TESSERACT) ? process.env.MEDIAMAX_TESSERACT : findOnPath([process.env.MEDIAMAX_TESSERACT])) : findOnPath(['tesseract']),
   };
   cached = { at: Date.now(), report };
   return report;

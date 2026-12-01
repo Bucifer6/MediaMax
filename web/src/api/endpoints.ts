@@ -13,7 +13,7 @@ import type {
 } from '@mediamax/shared';
 import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
-import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse } from '@mediamax/shared';
+import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
 import type { ApplyMatchRequest, MatchSearchResponse, MetadataProviderId, MetadataSettings, MetadataSettingsResponse, MetadataTestResult } from '@mediamax/shared';
@@ -149,6 +149,9 @@ export const api = {
     remove: (itemId: string, index: number) => http.del<Item>(`/items/${enc(itemId)}/subtitles/${index}`),
     /** Retime a track against a correctly timed one of the same file; the players apply the returned map in place. */
     autoSync: (itemId: string, body: AutoSyncRequest) => http.post<AutoSyncResponse>(`/items/${enc(itemId)}/subtitles/autosync`, body),
+    /** Admins: the title's bitmap tracks with their OCR text copy and job; queue one (or all) for reading. */
+    ocr: (itemId: string) => http.get<SubtitleOcrItemStatus>(`/items/${enc(itemId)}/subtitles/ocr`),
+    ocrQueue: (itemId: string, index?: number) => http.post<SubtitleOcrJob[]>('/admin/subtitles/ocr/queue', { itemId, index }),
   },
 
   segments: {

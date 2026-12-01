@@ -23,7 +23,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # tesseract-ocr (with English data): the subtitle OCR test reads a small PGS file for real.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng
       - run: npm ci
       - run: npm run build -w shared
       - run: npx tsc --noEmit -p server

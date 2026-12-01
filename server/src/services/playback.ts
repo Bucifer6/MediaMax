@@ -860,7 +860,8 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     isHls = true;
     log.info(`${ctx.user.displayName} → ${decision.method}${warm ? ' (warm)' : ''} "${item.title}": ${decision.reasons.join('; ')}`);
   }
-  const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats);
+  // A bitmap track with an OCR'd text copy is shown as text rather than burned in (Server settings → Subtitles).
+  const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });
   const markers = await markersP;
   return {
     sessionId: session.id,

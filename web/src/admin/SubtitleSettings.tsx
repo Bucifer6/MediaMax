@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
-import type { SubtitleProviderInfo, SubtitleSettings, SubtitleToolsReport } from '@mediamax/shared';
+import { useCallback, useEffect, useState } from 'react';
+import type { SubtitleOcrJob, SubtitleOcrStatus, SubtitleProviderInfo, SubtitleSettings, SubtitleToolsReport } from '@mediamax/shared';
 import { http } from '../api/client';
-import { Badge, Field, Spinner, Switch } from '../components/ui';
+import { useToast } from '../state/toast';
+import { Badge, Field, ProgressBar, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { formatDateTime, languageName } from '../utils/format';
 import { t as tr } from '../i18n';
 
 export const SUBTITLE_DEFAULTS: SubtitleSettings = {
@@ -12,6 +14,7 @@ export const SUBTITLE_DEFAULTS: SubtitleSettings = {
   sync: false,
   minScore: 0,
   saveMode: 'data',
+  ocr: { scheduled: false, preferOverBurnIn: true },
 };
 
 /** "ro, en ,fr" → ["ro","en","fr"] */
@@ -32,6 +35,7 @@ function ToolsStatus() {
     { key: 'alass', name: 'alass', what: tr('admin.subtitleSettings.alassWhat') },
     { key: 'unrar', name: 'unrar', what: tr('admin.subtitleSettings.unrarWhat') },
     { key: 'sevenZip', name: tr('admin.subtitleSettings.7Zip7z'), what: tr('admin.subtitleSettings.sevenZipWhat') },
+    { key: 'tesseract', name: 'Tesseract', what: tr('admin.subtitleSettings.tesseractWhat') },
   ];
   return (
     <section className="hwd">
@@ -60,9 +64,83 @@ function ToolsStatus() {
   );
 }
 
-/** Server settings → Subtitles: providers (order + enable), Subs.ro, languages, matching, sync and storage. */
+const ocrApi = {
+  status: (refresh = false) => http.get<SubtitleOcrStatus>('/admin/subtitles/ocr', refresh ? { refresh: '1' } : {}),
+  run: () => http.post<{ ok: boolean }>('/admin/subtitles/ocr/run'),
+  stop: () => http.post<{ ok: boolean }>('/admin/subtitles/ocr/stop'),
+  remove: (id: string) => http.del<{ ok: boolean }>(`/admin/subtitles/ocr/jobs/${encodeURIComponent(id)}`),
+  clear: () => http.post<{ ok: boolean }>('/admin/subtitles/ocr/clear', { status: 'all' }),
+};
+
+function OcrJobRow({ j, onRemove }: { j: SubtitleOcrJob; onRemove?: () => void }) {
+  const tone = j.status === 'done' ? 'success' : j.status === 'error' ? 'danger' : j.status === 'skipped' ? 'warning' : j.status === 'running' ? 'primary' : 'muted';
+  return (
+    <li className="ai-job">
+      <div className="ai-job-main">
+        <strong>{j.title}</strong>
+        <span className="muted">
+          {[j.language ? languageName(j.language) : null, j.format.toUpperCase(), j.ocrLanguage ? tr('admin.subtitleSettings.ocrReadWith', { language: j.ocrLanguage }) : null,
+            j.cues ? tr('admin.subtitleSettings.ocrLines', { count: j.cues }) : null, j.finishedAt ? formatDateTime(j.finishedAt) : null].filter(Boolean).join(' · ')}
+        </span>
+        {j.status === 'running' && <ProgressBar value={j.progress} />}
+        {j.error && <span className={j.status === 'error' ? 'form-error' : 'muted'}>{j.error}</span>}
+      </div>
+      <Badge tone={tone}>{tr(`status.job.${j.status}`)}</Badge>
+      {onRemove && <button type="button" className="btn-icon" onClick={onRemove} aria-label={tr('admin.aiSettings.removeFromTheList')}><Icon name="x" size={16} /></button>}
+    </li>
+  );
+}
+
+/** Tesseract's state and the OCR queue (live while something runs). */
+function OcrQueue() {
+  const toast = useToast();
+  const [st, setSt] = useState<SubtitleOcrStatus | null>(null);
+  const load = useCallback((refresh = false) => ocrApi.status(refresh).then(setSt).catch(() => setSt(null)), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const busy = !!st?.running || !!st?.queued.length;
+  useEffect(() => {
+    if (!busy) return;
+    const t = window.setInterval(() => void load(), 3000);
+    return () => window.clearInterval(t);
+  }, [busy, load]);
+  const act = async (fn: () => Promise<unknown>, msg?: string) => {
+    try {
+      await fn();
+      if (msg) toast.success(msg);
+      void load();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  if (!st) return null;
+  const e = st.engine;
+  return (
+    <div className="ai-queue">
+      <div className="row-gap">
+        {e.ready
+          ? <Badge tone="success">{tr('admin.subtitleSettings.ocrEngine', { version: e.version ?? '?', languages: e.languages.join(', ') })}</Badge>
+          : e.problems.map((p) => <Badge key={p} tone="warning">{p}</Badge>)}
+        <button type="button" className="btn btn-sm" onClick={() => void load(true)}><Icon name="refresh" size={14} /> {tr('admin.subtitleSettings.checkAgain')}</button>
+        <button type="button" className="btn btn-sm" onClick={() => void act(ocrApi.run, tr('admin.subtitleSettings.ocrStarted'))} disabled={!e.ready || !!st.running || !st.queued.length}><Icon name="play" size={14} /> {tr('admin.serverSettings.runNow')}</button>
+        {st.running && <button type="button" className="btn btn-sm" onClick={() => void act(ocrApi.stop, tr('admin.subtitleSettings.ocrStopping'))}><Icon name="stop" size={14} /> {tr('settings.downloadRules.stop')}</button>}
+        {st.recent.length > 0 && <button type="button" className="btn btn-sm" onClick={() => void act(ocrApi.clear)}><Icon name="trash" size={14} /> {tr('admin.subtitleSettings.ocrClear')}</button>}
+      </div>
+      {st.running && <ul className="ai-jobs"><OcrJobRow j={st.running} /></ul>}
+      <h4>{tr('admin.subtitleSettings.ocrQueue')} <span className="muted">{st.queued.length}</span></h4>
+      {st.queued.length
+        ? <ul className="ai-jobs">{st.queued.slice(0, 20).map((j) => <OcrJobRow key={j.id} j={j} onRemove={() => void act(() => ocrApi.remove(j.id))} />)}</ul>
+        : <p className="muted">{tr('admin.subtitleSettings.ocrNothingQueued')}</p>}
+      <h4>{tr('admin.subtitleSettings.ocrRecent')}</h4>
+      {st.recent.length ? <ul className="ai-jobs">{st.recent.slice(0, 30).map((j) => <OcrJobRow key={j.id} j={j} />)}</ul> : <p className="muted">{tr('admin.subtitleSettings.ocrNothingYet')}</p>}
+    </div>
+  );
+}
+
+/** Server settings → Subtitles: providers (order + enable), Subs.ro, languages, matching, sync and storage, OCR. */
 export function SubtitleSettingsPanel({ value, onChange }: { value: SubtitleSettings | undefined; onChange: (v: SubtitleSettings) => void }) {
-  const v: SubtitleSettings = { ...SUBTITLE_DEFAULTS, ...(value ?? {}), subsRo: { ...SUBTITLE_DEFAULTS.subsRo, ...(value?.subsRo ?? {}) } };
+  const v: SubtitleSettings = { ...SUBTITLE_DEFAULTS, ...(value ?? {}), subsRo: { ...SUBTITLE_DEFAULTS.subsRo, ...(value?.subsRo ?? {}) }, ocr: { ...SUBTITLE_DEFAULTS.ocr!, ...(value?.ocr ?? {}) } };
   const set = (p: Partial<SubtitleSettings>) => onChange({ ...v, ...p });
   const [infos, setInfos] = useState<SubtitleProviderInfo[] | null>(null);
   const [langText, setLangText] = useState<string | null>(null);
@@ -145,6 +223,12 @@ export function SubtitleSettingsPanel({ value, onChange }: { value: SubtitleSett
         </select>
       </Field>
       <ToolsStatus />
+
+      <h3 className="section-title">{tr('admin.subtitleSettings.ocrTitle')}</h3>
+      <p className="muted">{tr('admin.subtitleSettings.ocrIntro')}</p>
+      <Switch checked={v.ocr!.preferOverBurnIn} onChange={(on) => set({ ocr: { ...v.ocr!, preferOverBurnIn: on } })} label={tr('admin.subtitleSettings.ocrPreferText')} hint={tr('admin.subtitleSettings.ocrPreferTextHint')} />
+      <Switch checked={v.ocr!.scheduled} onChange={(on) => set({ ocr: { ...v.ocr!, scheduled: on } })} label={tr('admin.subtitleSettings.ocrScheduled')} hint={tr('admin.subtitleSettings.ocrScheduledHint')} />
+      <OcrQueue />
     </div>
   );
 }

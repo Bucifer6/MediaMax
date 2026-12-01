@@ -1,4 +1,4 @@
-import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
+import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
     sync: false,
     minScore: 0,
     saveMode: 'data',
+    ocr: { scheduled: false, preferOverBurnIn: true },
   },
   trakt: { clientId: process.env.TRAKT_CLIENT_ID ?? null, clientSecret: process.env.TRAKT_CLIENT_SECRET ?? null },
   dlna: { enabled: false, friendlyName: null, userId: null },
@@ -389,6 +390,8 @@ export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<Subtitl
     .map((x) => ({ id: x.id, enabled: x.enabled !== false }));
   for (const d of DEFAULT_SETTINGS.subtitles!.providers) if (!seen.has(d.id)) providers.push({ ...d });
   const languages = Array.isArray(p.languages) ? p.languages : cur.languages ?? [];
+  const ocrPatch = (p.ocr ?? {}) as Partial<SubtitleOcrSettings>;
+  const ocrCur = { ...DEFAULT_SETTINGS.subtitles!.ocr!, ...(cur.ocr ?? {}) };
   return {
     providers,
     subsRo: { apiKey, baseUrl },
@@ -396,6 +399,10 @@ export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<Subtitl
     sync: p.sync !== undefined ? !!p.sync : !!cur.sync,
     minScore: clampInt(p.minScore !== undefined ? p.minScore : cur.minScore, 0, 100, cur.minScore ?? 0),
     saveMode: (p.saveMode ?? cur.saveMode) === 'sidecar' ? 'sidecar' : 'data',
+    ocr: {
+      scheduled: typeof ocrPatch.scheduled === 'boolean' ? ocrPatch.scheduled : !!ocrCur.scheduled,
+      preferOverBurnIn: typeof ocrPatch.preferOverBurnIn === 'boolean' ? ocrPatch.preferOverBurnIn : ocrCur.preferOverBurnIn !== false,
+    },
   };
 }
 

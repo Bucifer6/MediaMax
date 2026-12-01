@@ -1487,6 +1487,7 @@ export default function VideoPlayer() {
           streamStartMs={info?.streamStartMs ?? 0}
           delayMs={subDelayMs}
           style={subStyle}
+          textFilter={prefs.subtitleFilter}
           tv={isTvMode()}
           controlsVisible={controls}
           onStatus={onSubStatus}
