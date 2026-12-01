@@ -253,12 +253,20 @@ export interface PipelineInput {
   deinterlace?: DeinterlaceMode;
   /** What this ffmpeg build supports (see FfmpegFeatures); defaults assume a stock build. */
   features?: FfmpegFeatures;
+  /**
+   * Burn subtitles in on the GPU at this frame size (the output size): only in the full pipeline, which then returns
+   * `overlay`; otherwise the caller burns in on CPU frames. `text`: a libass canvas (ends with the video) rather than
+   * an image-subtitle stream.
+   */
+  gpuOverlay?: { w: number; h: number; text: boolean };
 }
 
 /** Build-dependent filter capabilities the pipeline needs to know about. */
 export interface FfmpegFeatures {
   /** tonemap_opencl accepts tonemap=bt2390 (jellyfin-ffmpeg); stock FFmpeg uses hable. */
   openclBt2390?: boolean;
+  /** The subtitles filter has `alpha` (draws on a transparent canvas): text subtitles can be overlaid on the GPU. */
+  subtitlesAlpha?: boolean;
   /** Whether a filter is in this build (used for the GPU deinterlacers); default: assume present. */
   hasFilter?: (name: string) => boolean;
 }
@@ -276,6 +284,8 @@ export interface VideoPipeline {
   toneMapAlgorithm: ToneMapCurve | null;
   /** The deinterlacer outputs one frame per field (frame rate doubled): keyframe intervals in frames double too. */
   fieldRate: boolean;
+  /** GPU subtitle overlay (when requested and the full pipeline runs): filters for the subtitle input, and the overlay. */
+  overlay?: { sub: string[]; filter: string };
 }
 
 /** Arguments before -i: device creation and (optionally) hardware decoding. */
@@ -321,17 +331,58 @@ export function hwInputArgs(t: HwTarget, mode: 'full' | 'hybrid', decode: boolea
   }
 }
 
-/** GPU scaling filter for the full pipeline (always outputs 8-bit 4:2:0). */
-function hwScale(hw: HwAccel, h: number | null): string {
+/** GPU scaling filter for the full pipeline (always outputs 8-bit 4:2:0; CUDA as yuv420p under an alpha overlay). */
+function hwScale(hw: HwAccel, h: number | null, cudaFormat: 'nv12' | 'yuv420p' = 'nv12'): string {
   switch (hw) {
     case 'vaapi': return h ? `scale_vaapi=w=-2:h=${h}:format=nv12` : 'scale_vaapi=format=nv12';
     // scale_qsv/vpp_qsv reject -2 ("Size values less than -1 are not acceptable", FFmpeg 5.1 … 7.1) and -1 can give an
     // odd width: compute the aspect-preserving width rounded to even (same result as -2 in the other scalers).
     case 'qsv': return h ? `scale_qsv=w=round(iw*${h}/ih/2)*2:h=${h}:format=nv12` : 'scale_qsv=format=nv12';
-    case 'nvenc': return h ? `scale_cuda=w=-2:h=${h}:format=nv12` : 'scale_cuda=format=nv12';
+    case 'nvenc': return h ? `scale_cuda=w=-2:h=${h}:format=${cudaFormat}` : `scale_cuda=format=${cudaFormat}`;
     case 'rkmpp': return h ? `scale_rkrga=w=-2:h=${h}:format=nv12` : 'scale_rkrga=format=nv12';
     default: throw new Error(`no GPU scaler for ${hw}`);
   }
+}
+
+/* ------------------------- GPU subtitle overlay ------------------------ */
+
+/** Overlay filter per accelerator: subtitles are blended into frames that stay on the GPU. */
+export const GPU_OVERLAY_FILTER: Partial<Record<HwAccel, string>> = { vaapi: 'overlay_vaapi', qsv: 'overlay_qsv', nvenc: 'overlay_cuda' };
+
+/**
+ * Output frame size for an overlay: the scaled size (av_rescale rounding to an even width, as scale -2 and the QSV
+ * expression compute it), or the source size when not scaling. null when the source size is unknown.
+ */
+export function overlayFrameSize(srcW: number | null | undefined, srcH: number | null | undefined, outH: number | null): { w: number; h: number } | null {
+  if (!srcW || !srcH) return null;
+  if (!outH || outH >= srcH) return { w: srcW, h: srcH };
+  return { w: Math.round((outH * srcW) / srcH / 2) * 2, h: outH };
+}
+
+/**
+ * The subtitle input of a GPU overlay: the subtitle canvas scaled to the frame (a 1080p PGS track on a 4K film fills the
+ * picture instead of its top-left quarter), a pixel format with alpha the overlay takes, and the upload. null: no overlay.
+ */
+export function gpuOverlaySubFilters(hw: HwAccel, w: number, h: number): string[] | null {
+  switch (hw) {
+    case 'vaapi': return [`scale=${w}:${h}`, 'format=bgra', 'hwupload'];
+    case 'qsv': return [`scale=${w}:${h}`, 'format=bgra', 'hwupload=derive_device=qsv:extra_hw_frames=64'];
+    // overlay_cuda blends an alpha overlay only as yuva420p onto yuv420p (vf_overlay_cuda formats_match).
+    case 'nvenc': return [`scale=${w}:${h}`, 'format=yuva420p', 'hwupload'];
+    default: return null;
+  }
+}
+
+/** The overlay: pass the video through once the subtitles end; a text canvas never ends, so stop with the video. */
+export const gpuOverlayFilter = (hw: HwAccel, text: boolean) => `${GPU_OVERLAY_FILTER[hw]}=eof_action=pass${text ? ':shortest=1' : ''}`;
+
+/**
+ * Text subtitles for a GPU overlay: libass (the subtitles filter, `alpha=1`) draws on a transparent canvas of the frame
+ * size at `rate` fps; with input seeking the canvas is shifted to source time around it, like the CPU path.
+ */
+export function textSubtitleCanvas(w: number, h: number, rate: number, subFilter: string, seekSec: string | null): string {
+  const draw = `${subFilter}:alpha=1`;
+  return [`color=c=black@0:s=${w}x${h}:r=${rate}`, 'format=rgba', ...(seekSec ? [`setpts=PTS+${seekSec}/TB`, draw, `setpts=PTS-${seekSec}/TB`] : [draw])].join(',');
 }
 
 /** GPU tone-mapping filters for the full pipeline. */
@@ -398,9 +449,13 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     // QSV deinterlaces in vpp_qsv: merged into the tone-mapping vpp_qsv when there is one.
     if (gpuDeint && hw === 'qsv' && p.toneMap !== 'qsv') filters.push('vpp_qsv=deinterlace=2');
     if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv', algo));
-    filters.push(hwScale(hw, needScale ? h : null));
+    const ov = p.gpuOverlay ? gpuOverlaySubFilters(hw, p.gpuOverlay.w, p.gpuOverlay.h) : null;
+    filters.push(hwScale(hw, needScale ? h : null, ov ? 'yuv420p' : 'nv12'));
     // vpp_qsv=deinterlace=2 keeps the frame rate (FFmpeg 5.1's vpp_qsv has no rate=field); VA-API and CUDA output field rate.
-    return { mode: 'full', inputArgs: hwInputArgs(t, 'full', true), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv' };
+    return {
+      mode: 'full', inputArgs: hwInputArgs(t, 'full', true), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv',
+      ...(ov ? { overlay: { sub: ov, filter: gpuOverlayFilter(hw, p.gpuOverlay!.text) } } : {}),
+    };
   }
 
   // Hybrid: CPU filters, then hand frames to the hardware encoder. Hardware decoding (when used) has no

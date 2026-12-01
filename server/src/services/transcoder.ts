@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -40,18 +40,22 @@ export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')
 /** Whether `ffmpeg -h filter=tonemap_opencl` lists tonemap=bt2390 (jellyfin-ffmpeg; stock FFmpeg 5.1 … 7.x does not). */
 export const parseOpenclBt2390 = (help: string | null | undefined) => !!help && /^\s*bt2390\b/m.test(help);
 
-let featureCache: { openclBt2390: boolean } | null = null;
+/** Whether `ffmpeg -h filter=subtitles` lists the `alpha` option (FFmpeg 5.0+). */
+export const parseSubtitlesAlpha = (help: string | null | undefined) => !!help && /^\s*alpha\s/m.test(help);
+
+let featureCache: { openclBt2390: boolean; subtitlesAlpha: boolean } | null = null;
 /** Build-dependent filter options (observed from this ffmpeg build, never assumed from its name). Cached per process. */
 export function ffmpegFeatures(): Required<FfmpegFeatures> {
   if (!featureCache) {
-    let help = '';
-    if (hasFilter('tonemap_opencl')) {
+    const help = (filter: string) => {
+      if (!hasFilter(filter)) return '';
       try {
-        const r = spawnSync(config.ffmpeg, ['-hide_banner', '-h', 'filter=tonemap_opencl'], { encoding: 'utf8', timeout: 10000 });
-        help = `${r.stdout ?? ''}`;
-      } catch { /* ignore */ }
-    }
-    featureCache = { openclBt2390: parseOpenclBt2390(help) };
+        return `${spawnSync(config.ffmpeg, ['-hide_banner', '-h', `filter=${filter}`], { encoding: 'utf8', timeout: 10000 }).stdout ?? ''}`;
+      } catch {
+        return '';
+      }
+    };
+    featureCache = { openclBt2390: parseOpenclBt2390(help('tonemap_opencl')), subtitlesAlpha: parseSubtitlesAlpha(help('subtitles')) };
   }
   return { ...featureCache, hasFilter };
 }
@@ -95,6 +99,8 @@ export interface TranscodeOptions {
   bitrate: number;
   maxHeight: number | null;
   sourceHeight: number | null;
+  /** Source width (subtitle burn-in scales the subtitle canvas to the frame; GPU burn-in needs it). */
+  sourceWidth?: number | null;
   sourceCodec: string | null;
   hdr: boolean;
   /** Burn-in subtitle: absolute stream index (embedded) or external file path. */
@@ -139,6 +145,8 @@ export interface TranscodeInfo {
   toneMapAlgorithm?: string | null;
   /** The transcoding entry running it (Advanced mode), e.g. "RTX 3060". */
   target?: string | null;
+  /** Where burned-in subtitles are drawn (only with burn-in). */
+  subtitleOverlay?: 'gpu' | 'cpu' | null;
   /** RFC 6381 audio codec of the output (HLS CODECS), when known. */
   audioCodecString?: string | null;
   /** Audio output and why, for the dashboard (see audio.ts planDetail). */
@@ -161,6 +169,8 @@ export interface BuildContext {
   segmentType?: SegmentType;
   /** false: decode on the CPU even with a hardware encoder (fallback after a hardware decode failure). */
   decode?: boolean;
+  /** false: burn subtitles in on CPU frames even when the GPU overlay works (fallback after it failed). */
+  gpuOverlay?: boolean;
   /** The device to run on (a transcoding entry); default: the Basic-mode device settings. */
   device?: { vaapiDevice: string; gpuIndex: number; qsvApi?: QsvWindowsApi; method?: HwMethodResult | null; encoderProfile?: EncoderProfile };
 }
@@ -366,18 +376,32 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   // Probed interlaced → deinterlace; live inputs with unknown field order → CPU bwdif that only touches interlaced frames.
   const deinterlace: DeinterlaceMode = isInterlacedFieldOrder(fieldOrder) ? 'interlaced' : o.mode === 'live' && !fieldOrder ? 'auto' : null;
   const srcFps = o.frameRate ?? o.videoRange?.frameRate ?? null;
+  let gpuSub: { w: number; h: number; text: boolean } | null = null;
   if (encodeVideo) {
     const wantToneMap = shouldToneMap(o, s.toneMapHdr);
-    const gpuPossible = !overlay && swFilters.length === 0;
-    const dv5 = o.videoRange?.dolbyVision?.profile === 5;
     const dev = ctx.device;
+    // GPU burn-in: the accelerator's overlay passed the detect step, the frame size is known, and (text) libass can draw
+    // on a transparent canvas. The frames then stay on the GPU; otherwise subtitles are drawn on CPU frames (hybrid).
+    const method = dev ? dev.method ?? null : detectedMethod(hw);
+    const ovFilter = GPU_OVERLAY_FILTER[hw];
+    const size = overlayFrameSize(o.sourceWidth, o.sourceHeight, h && o.sourceHeight && h < o.sourceHeight ? h : null);
+    if ((overlay || subFilter) && ctx.gpuOverlay !== false && ovFilter && hasFilter(ovFilter) && method?.overlay?.works && size && (overlay || ffmpegFeatures().subtitlesAlpha)) {
+      gpuSub = { ...size, text: !overlay };
+    }
+    const gpuPossible = !!gpuSub || (!overlay && swFilters.length === 0);
+    const dv5 = o.videoRange?.dolbyVision?.profile === 5;
     const toneMap = !wantToneMap ? null : ctx.toneMap === undefined || ctx.toneMap === 'auto' ? pickToneMap(hw, platform, gpuPossible, dv5, dev ? dev.method ?? null : undefined) : ctx.toneMap;
     const target = dev ? { hw, platform, vaapiDevice: dev.vaapiDevice, gpuIndex: dev.gpuIndex, qsvApi: dev.qsvApi } : { hw, platform, vaapiDevice: s.vaapiDevice, gpuIndex: s.gpuIndex ?? 0, qsvApi: s.qsvApi };
     // Image subtitles are overlaid on the CPU (hybrid pipeline): the hardware decoder still decodes, into system memory.
     const vr = o.videoRange;
     const sourceColor = vr ? { transfer: vr.colorTransfer, primaries: vr.colorPrimaries, matrix: vr.colorSpace } : null;
     const toneMapAlgorithm = ctx.toneMapAlgorithm ?? toneMapAlgorithmFor(o.videoRange, s);
-    pipeline = buildVideoPipeline({ target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, swFilters, cpuFrames: overlay, decode: ctx.decode ?? true, deinterlace, features: ffmpegFeatures() });
+    const common = { target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, decode: ctx.decode ?? true, deinterlace, features: ffmpegFeatures() };
+    if (gpuSub) {
+      pipeline = buildVideoPipeline({ ...common, swFilters: [], gpuOverlay: gpuSub });
+      if (!pipeline.overlay) gpuSub = null; // no full pipeline (CPU decoding, CPU deinterlacing …): burn in on CPU frames
+    }
+    if (!gpuSub) pipeline = buildVideoPipeline({ ...common, swFilters, cpuFrames: overlay });
   }
 
   if (o.mode === 'live') args.push('-fflags', '+genpts+discardcorrupt', ...httpReconnectArgs(o.input, 5));
@@ -389,12 +413,21 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
 
   // Stream mapping
   const audioMap = o.audioIndex != null ? `0:${o.audioIndex}` : '0:a:0?';
-  if (pipeline && overlay) {
-    // Deinterlace the video before the (progressive) subtitle bitmap is drawn on it.
+  if (pipeline?.overlay && gpuSub) {
+    // GPU burn-in: the video chain ends on the GPU at the output size; the subtitles join it there.
+    const subIn = gpuSub.text
+      ? `${textSubtitleCanvas(gpuSub.w, gpuSub.h, Math.min(30, Math.max(1, Math.round(srcFps ?? 24))), subFilter!, seekSec)},${pipeline.overlay.sub.filter((f) => !f.startsWith('scale=')).join(',')}`
+      : `[0:${o.burnSubtitle!.streamIndex}]${pipeline.overlay.sub.join(',')}`;
+    args.push('-filter_complex', `[0:v:0]${pipeline.filters.join(',')}[mv];${subIn}[sv];[mv][sv]${pipeline.overlay.filter}[v]`, '-map', '[v]');
+  } else if (pipeline && overlay) {
+    // Deinterlace the video before the (progressive) subtitle bitmap is drawn on it. With the source size known, the
+    // subtitle canvas is scaled to the frame (a 1080p PGS track on a 4K film would otherwise fill its top-left quarter).
     const [first, ...rest] = pipeline.filters;
     const pre = first?.startsWith('bwdif=') ? `[0:v:0]${first}[dv];[dv]` : '[0:v:0]';
     const post = pre === '[0:v:0]' ? pipeline.filters : rest;
-    args.push('-filter_complex', `${pre}[0:${o.burnSubtitle!.streamIndex}]overlay=eof_action=pass${post.length ? `,${post.join(',')}` : ''}[v]`, '-map', '[v]');
+    const idx = o.burnSubtitle!.streamIndex;
+    const scaled = o.sourceWidth && o.sourceHeight ? `[0:${idx}]scale=${o.sourceWidth}:${o.sourceHeight}[sub];` : '';
+    args.push('-filter_complex', `${scaled}${pre}${scaled ? '[sub]' : `[0:${idx}]`}overlay=eof_action=pass${post.length ? `,${post.join(',')}` : ''}[v]`, '-map', '[v]');
   }
   else if (o.hasVideo) args.push('-map', '0:v:0');
   args.push('-map', audioMap, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1');
@@ -407,7 +440,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
       if (o.dolbyVision && o.videoCopy) args.push(...doviMuxArgs(o.dolbyVision.sampleEntry));
       else if (normCodec(o.sourceCodec) === 'hevc') args.push('-tag:v', 'hvc1');
     } else {
-      if (!overlay && pipeline.filters.length) args.push('-vf', pipeline.filters.join(','));
+      if (!overlay && !gpuSub && pipeline.filters.length) args.push('-vf', pipeline.filters.join(','));
       videoBitrate = codecBitrate(o.bitrate, codec);
       const fps = srcFps ? srcFps * (pipeline.fieldRate ? 2 : 1) : null;
       args.push(...encoderArgs(pipeline.encoder, {
@@ -455,6 +488,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     info: {
       videoCodec: pipeline?.encoder ?? 'copy', audioCodec, bitrate: videoBitrate, hwAccel: hw, toneMap: pipeline?.toneMap ?? null, toneMapAlgorithm: pipeline?.toneMapAlgorithm ?? null, hwFallback: null,
       height: pipeline ? h : null,
+      ...(pipeline && (overlay || subFilter) ? { subtitleOverlay: gpuSub ? 'gpu' as const : 'cpu' as const } : {}),
       // Audio decision details (only with an audio plan, so other callers see the same info as before).
       ...(o.audioPlan && o.hasVideo ? {
         audioCodecString: o.audioCopy && o.audioPlan.codec !== 'copy' ? null : o.audioPlan.codecString,
@@ -505,6 +539,8 @@ export class TranscodeJob {
   private toneMapOverride: ToneMapPath | null | 'auto' = 'auto';
   /** 'auto' after the chosen tone-mapping curve failed: the path's default curve. */
   private toneMapAlgorithmOverride: ToneMapAlgorithm | undefined;
+  /** false after the GPU subtitle overlay failed: burn in on CPU frames. */
+  private gpuOverlayOverride: boolean | undefined;
   /** false after a failure with hardware decoding: keep the hardware encoder, decode on the CPU. */
   private decodeOverride: boolean | undefined;
   /** The last run's command used hardware decoding (-hwaccel). */
@@ -569,6 +605,7 @@ export class TranscodeJob {
     const e = this.entry;
     const { args, info } = buildArgs(opts, this.dir, this.opts.mode === 'transcode' ? fromSegment : 0, {
       hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, toneMapAlgorithm: this.toneMapAlgorithmOverride, segmentType: this.segmentType, decode: this.decodeOverride,
+      gpuOverlay: this.gpuOverlayOverride,
       ...(e.entryId !== SOFTWARE_ENTRY && this.hw !== 'none' ? { device: { vaapiDevice: e.vaapiDevice, gpuIndex: e.gpuIndex, qsvApi: e.qsvApi, method: e.method, encoderProfile: e.encoderProfile } } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
@@ -630,6 +667,10 @@ export class TranscodeJob {
       return retry(`${this.info.toneMap} tone-mapping curve ${this.info.toneMapAlgorithm ?? ''} failed, used the default curve`);
     }
     if (this.hw === 'none' || this.info.hwAccel === 'none') return false;
+    if (this.info.subtitleOverlay === 'gpu' && this.gpuOverlayOverride === undefined) {
+      this.gpuOverlayOverride = false;
+      return retry(`${this.hw} subtitle overlay failed, burned in on the CPU`);
+    }
     const gpuToneMap = isHwToneMap((this.info.toneMap ?? null) as ToneMapPath | null, this.hw, process.platform);
     if (gpuToneMap && this.toneMapOverride === 'auto') {
       this.toneMapOverride = 'software';

@@ -37,6 +37,10 @@ Each new transcode goes to the first entry that matches and has room:
 
 Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
 
+## Burned-in subtitles
+
+When a device can't show a subtitle track by itself, the server draws it into the picture. With VA-API, Quick Sync or NVIDIA, and when **Detect hardware** shows *Subtitle burn-in on the GPU* working, this happens on the GPU and the video never leaves it, which matters for 4K films. Otherwise the subtitles are drawn on the CPU (the GPU still decodes and encodes). If the GPU overlay fails to start, {{product}} switches to the CPU for that stream by itself. The dashboard shows *Subtitles burned in on the GPU* or *on the CPU*.
+
 ## Giving the server the GPU
 
 | Setup | What to do |
