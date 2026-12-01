@@ -577,3 +577,7 @@ a.health:hover { border-color: var(--line-strong); background: var(--surface-2);
 .update-progress { display: grid; gap: 6px; margin-top: 12px; }
 .update-manual { margin-top: 14px; }
 .update-manual h3 { margin: 0 0 6px; font-size: 1rem; }
+
+/* Settings → Transcoding: curve per HDR format (collapsed by default). */
+.tonemap-formats > summary { cursor: pointer; font-weight: 600; margin-bottom: var(--s-2); }
+.tonemap-formats > .form-row { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }

@@ -13,7 +13,7 @@
  *            surfaces → hardware encode. Used for burn-in, CPU tone-mapping, and for accelerators that take
  *            system-memory frames anyway (VideoToolbox, AMF, V4L2 M2M).
  */
-import type { HwAccel, QsvWindowsApi, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
+import type { HwAccel, QsvWindowsApi, ToneMapAlgorithm, ToneMapFormat, ToneMapPath, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 
 export interface HwTarget {
   hw: HwAccel;
@@ -96,6 +96,50 @@ export function toneMapCandidates(hw: HwAccel, platform: string, allowHardware =
 
 export const isHwToneMap = (path: ToneMapPath | null, hw: HwAccel, platform: string) => !!path && hwToneMapPaths(hw, platform).includes(path);
 
+/** A concrete tone-mapping curve (never 'auto'). */
+export type ToneMapCurve = Exclude<ToneMapAlgorithm, 'auto'>;
+
+const BASIC_CURVES: readonly ToneMapCurve[] = ['hable', 'reinhard', 'mobius', 'clip', 'linear', 'gamma'];
+/**
+ * Curves each tone-mapping path can apply, from the filters' own option lists (FFmpeg 6.1 … 7.1): `tonemap` and stock
+ * `tonemap_opencl` have none|linear|gamma|clip|reinhard|hable|mobius; jellyfin-ffmpeg's tonemap_cuda adds bt2390 (and so
+ * does its tonemap_opencl: FfmpegFeatures.openclBt2390); libplacebo has all eleven. VA-API and QSV take no curve.
+ */
+export const TONEMAP_PATH_ALGORITHMS: Record<ToneMapPath, readonly ToneMapCurve[]> = {
+  software: BASIC_CURVES,
+  libplacebo: ['bt2390', 'bt2446a', 'spline', 'st2094-40', 'st2094-10', ...BASIC_CURVES],
+  opencl: BASIC_CURVES,
+  cuda: ['bt2390', ...BASIC_CURVES],
+  vaapi: [],
+  qsv: [],
+};
+
+/**
+ * The curve a path actually applies for a requested one: the request when the path has it, otherwise the path's
+ * default (the curve every path used before curves could be chosen). null: the driver's fixed curve (VA-API, QSV).
+ */
+export function effectiveToneMapAlgorithm(path: ToneMapPath, requested: ToneMapAlgorithm = 'auto', f: FfmpegFeatures = {}): ToneMapCurve | null {
+  const curves = path === 'opencl' && f.openclBt2390 ? [...TONEMAP_PATH_ALGORITHMS.opencl, 'bt2390' as const] : TONEMAP_PATH_ALGORITHMS[path];
+  if (!curves.length) return null;
+  if (requested !== 'auto' && curves.includes(requested)) return requested;
+  if (path === 'software') return 'hable';
+  return curves.includes('bt2390') ? 'bt2390' : 'hable';
+}
+
+const FORMAT_KEY: Partial<Record<VideoRangeInfo['hdrFormat'], ToneMapFormat>> = { hdr10: 'hdr10', hdr10plus: 'hdr10plus', hlg: 'hlg', dolbyvision: 'dolbyVision' };
+
+/** The requested curve for a source: its HDR format's own curve when one is set, else the default curve. */
+export function toneMapAlgorithmFor(
+  range: Pick<VideoRangeInfo, 'hdrFormat'> | null | undefined,
+  t: { toneMapAlgorithm?: ToneMapAlgorithm; toneMapAlgorithms?: Partial<Record<ToneMapFormat, ToneMapAlgorithm>> },
+): ToneMapAlgorithm {
+  const key = range ? FORMAT_KEY[range.hdrFormat] : undefined;
+  return (key && t.toneMapAlgorithms?.[key]) || t.toneMapAlgorithm || 'auto';
+}
+
+/** Option value for a curve: libplacebo spells BT.2390/2446a with a dot. */
+const placeboCurve = (c: ToneMapCurve) => (c === 'bt2390' ? 'bt.2390' : c === 'bt2446a' ? 'bt.2446a' : c);
+
 /**
  * CPU-side tone-mapping filters (software frames in, 8-bit BT.709 yuv420p out). With `height`, the zscale/tonemap path
  * downscales in its first zscale, so the float (gbrpf32le) tone-mapping runs at the output size, not the source size
@@ -124,10 +168,33 @@ function zscaleInput(src: SourceColor | null): string {
   return `${out.join(':')}:`;
 }
 
-export function softwareToneMap(path: 'software' | 'libplacebo', height: number | null = null, src: SourceColor | null = null): string[] {
-  if (path === 'libplacebo') return ['libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p'];
+export function softwareToneMap(path: 'software' | 'libplacebo', height: number | null = null, src: SourceColor | null = null, algorithm: ToneMapAlgorithm = 'auto'): string[] {
+  const curve = effectiveToneMapAlgorithm(path, algorithm)!;
+  if (path === 'libplacebo') return [`libplacebo=tonemapping=${placeboCurve(curve)}:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p`];
   const input = zscaleInput(src);
-  return [height ? `zscale=w=-2:h=${height}:f=bilinear:${input}t=linear:npl=100` : `zscale=${input}t=linear:npl=100`, 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p'];
+  return [height ? `zscale=w=-2:h=${height}:f=bilinear:${input}t=linear:npl=100` : `zscale=${input}t=linear:npl=100`, 'format=gbrpf32le', 'zscale=p=bt709', `tonemap=tonemap=${curve}:desat=0`, 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p'];
+}
+
+/** What imageToneMapFilters needs to know about this ffmpeg build and server. */
+export interface ImageToneMapOptions {
+  /** Whether a filter is in this build. */
+  hasFilter: (name: string) => boolean;
+  /** The detect step saw libplacebo (Vulkan) work: used for Dolby Vision profile 5, which only it reshapes correctly. */
+  placeboWorks?: boolean;
+  algorithm?: ToneMapAlgorithm;
+}
+
+/**
+ * Tone-mapping for still images (trickplay sprites, episode thumbnails): HDR sources otherwise come out grey and washed
+ * out. CPU zscale/tonemap at the image's (small) height, so it is cheap; libplacebo for Dolby Vision profile 5 when the
+ * detect step saw it work. Empty for SDR, unknown ranges, and builds without the filters (the image is still made).
+ */
+export function imageToneMapFilters(range: Pick<VideoRangeInfo, 'hdrFormat' | 'colorTransfer' | 'colorPrimaries' | 'colorSpace' | 'dolbyVision'> | null | undefined, height: number, o: ImageToneMapOptions): string[] {
+  if (!range || range.hdrFormat === 'sdr') return [];
+  const algorithm = o.algorithm ?? 'auto';
+  if (range.dolbyVision?.profile === 5 && o.placeboWorks && o.hasFilter('libplacebo')) return softwareToneMap('libplacebo', null, null, algorithm);
+  if (!TONEMAP_FILTERS.software.every(o.hasFilter)) return [];
+  return softwareToneMap('software', height, { transfer: range.colorTransfer, primaries: range.colorPrimaries, matrix: range.colorSpace }, algorithm);
 }
 
 /**
@@ -135,9 +202,9 @@ export function softwareToneMap(path: 'software' | 'libplacebo', height: number 
  * has none|linear|gamma|clip|reinhard|hable|mobius and rejects the whole filter graph otherwise, so bt2390 is used only
  * when the build lists it (ffmpegFeatures().openclBt2390, from `ffmpeg -h filter=tonemap_opencl`).
  */
-const openclToneMap = (back: 'vaapi' | 'rkmpp', bt2390: boolean) => [
+const openclToneMap = (back: 'vaapi' | 'rkmpp', curve: ToneMapCurve) => [
   'hwmap=derive_device=opencl:mode=read',
-  `tonemap_opencl=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=${bt2390 ? 'bt2390' : 'hable'}:desat=0`,
+  `tonemap_opencl=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=${curve}:desat=0`,
   `hwmap=derive_device=${back}:mode=write:reverse=1`,
   `format=${back === 'vaapi' ? 'vaapi' : 'drm_prime'}`,
 ];
@@ -174,6 +241,8 @@ export interface PipelineInput {
   sourceHeight: number | null;
   /** Tone-map HDR → SDR with this path (null = no tone-mapping). */
   toneMap: ToneMapPath | null;
+  /** Requested tone-mapping curve (default 'auto'); each path uses it when it has it (effectiveToneMapAlgorithm). */
+  toneMapAlgorithm?: ToneMapAlgorithm;
   /** Filters that must run on CPU frames (subtitle burn-in), placed after scaling. */
   swFilters?: string[];
   /** Use the hardware decoder (false for lavfi test sources, and after a hardware decode failure). */
@@ -203,6 +272,8 @@ export interface VideoPipeline {
   encoder: string;
   /** The tone-mapping path actually used (hardware paths fall back to CPU in the hybrid pipeline). */
   toneMap: ToneMapPath | null;
+  /** The curve that path applies (null: no tone-mapping, or the driver's own curve). */
+  toneMapAlgorithm: ToneMapCurve | null;
   /** The deinterlacer outputs one frame per field (frame rate doubled): keyframe intervals in frames double too. */
   fieldRate: boolean;
 }
@@ -264,13 +335,13 @@ function hwScale(hw: HwAccel, h: number | null): string {
 }
 
 /** GPU tone-mapping filters for the full pipeline. */
-function hwToneMap(hw: HwAccel, path: ToneMapPath, f: FfmpegFeatures, qsvDeinterlace = false): string[] {
+function hwToneMap(hw: HwAccel, path: ToneMapPath, f: FfmpegFeatures, qsvDeinterlace = false, algorithm: ToneMapAlgorithm = 'auto'): string[] {
   switch (path) {
     case 'vaapi': return ['tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709'];
     case 'qsv': return [`vpp_qsv=${qsvDeinterlace ? 'deinterlace=2:' : ''}tonemap=1:format=nv12`];
     // tonemap_cuda only exists in jellyfin-ffmpeg (the 'cuda' path needs it in the filter list), which has bt2390.
-    case 'cuda': return ['tonemap_cuda=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390'];
-    case 'opencl': return openclToneMap(hw === 'rkmpp' ? 'rkmpp' : 'vaapi', !!f.openclBt2390);
+    case 'cuda': return [`tonemap_cuda=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=${effectiveToneMapAlgorithm('cuda', algorithm, f)}`];
+    case 'opencl': return openclToneMap(hw === 'rkmpp' ? 'rkmpp' : 'vaapi', effectiveToneMapAlgorithm('opencl', algorithm, f)!);
     default: throw new Error(`${path} is not a GPU tone-mapping path`);
   }
 }
@@ -289,11 +360,13 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   const needScale = !!h && (!p.sourceHeight || h < p.sourceHeight);
   const f = p.features ?? {};
   const deint = p.deinterlace ?? null;
+  const algo = p.toneMapAlgorithm ?? 'auto';
+  const curve = (tm: ToneMapPath | null) => (tm ? effectiveToneMapAlgorithm(tm, algo, f) : null);
 
   /** CPU chain: deinterlace → tone-map (scaling inside zscale) or scale → CPU-only filters. */
   const cpuChain = (tm: 'software' | 'libplacebo' | null): string[] => [
     ...(deint ? [cpuDeinterlace(deint)] : []),
-    ...(tm ? softwareToneMap(tm, tm === 'software' && needScale ? h : null, p.sourceColor ?? null) : []),
+    ...(tm ? softwareToneMap(tm, tm === 'software' && needScale ? h : null, p.sourceColor ?? null, algo) : []),
     ...(needScale && tm !== 'software' ? [`scale=-2:${h}`] : []),
     ...swFilters,
   ];
@@ -302,7 +375,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     const tm = p.toneMap === 'software' || p.toneMap === 'libplacebo' ? p.toneMap : p.toneMap ? 'software' : null;
     const filters = cpuChain(tm);
     if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p');
-    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, fieldRate: deint === 'interlaced' };
+    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
   }
 
   // A probed-interlaced source needs the accelerator's GPU deinterlacer in the full pipeline (else: hybrid with bwdif).
@@ -320,14 +393,14 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     if (gpuDeint && hw === 'vaapi') filters.push('deinterlace_vaapi=rate=field');
     if (gpuDeint && hw === 'nvenc') filters.push('yadif_cuda=mode=send_field:parity=auto:deint=interlaced');
     // QSV on Linux can tone-map on the VA-API side before mapping to QSV.
-    if (hw === 'qsv' && p.toneMap && p.toneMap !== 'qsv') filters.push(...hwToneMap('vaapi', p.toneMap, f));
+    if (hw === 'qsv' && p.toneMap && p.toneMap !== 'qsv') filters.push(...hwToneMap('vaapi', p.toneMap, f, false, algo));
     if (hw === 'qsv') filters.push('hwmap=derive_device=qsv', 'format=qsv');
     // QSV deinterlaces in vpp_qsv: merged into the tone-mapping vpp_qsv when there is one.
     if (gpuDeint && hw === 'qsv' && p.toneMap !== 'qsv') filters.push('vpp_qsv=deinterlace=2');
-    if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv'));
+    if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv', algo));
     filters.push(hwScale(hw, needScale ? h : null));
     // vpp_qsv=deinterlace=2 keeps the frame rate (FFmpeg 5.1's vpp_qsv has no rate=field); VA-API and CUDA output field rate.
-    return { mode: 'full', inputArgs: hwInputArgs(t, 'full', true), filters, encoder, toneMap: p.toneMap, fieldRate: gpuDeint && hw !== 'qsv' };
+    return { mode: 'full', inputArgs: hwInputArgs(t, 'full', true), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv' };
   }
 
   // Hybrid: CPU filters, then hand frames to the hardware encoder. Hardware decoding (when used) has no
@@ -338,7 +411,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   else if (hw === 'qsv') filters.push('format=nv12', 'hwupload=extra_hw_frames=64');
   else if (hw === 'videotoolbox' || hw === 'v4l2m2m') { if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p'); }
   else filters.push('format=nv12'); // amf, rkmpp
-  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, fieldRate: deint === 'interlaced' };
+  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
 }
 
 /* ------------------------------ encoder ------------------------------ */
@@ -470,6 +543,7 @@ export interface RenditionInput {
   /** H.264-equivalent target bitrate; scaled for HEVC/AV1 with codecBitrate(). */
   bitrateKbps: number;
   toneMap: ToneMapPath | null;
+  toneMapAlgorithm?: ToneMapAlgorithm;
   preset: string;
   threads: number;
   /** Keyframe interval in seconds, aligned across renditions (forced keyframes at n × segmentSeconds). */
@@ -489,7 +563,7 @@ export interface RenditionInput {
  */
 export function buildRenditionVideoArgs(r: RenditionInput): { inputArgs: string[]; filters: string[]; videoArgs: string[]; encoder: string; bitrateKbps: number; toneMap: ToneMapPath | null } {
   const pipe = buildVideoPipeline({
-    target: r.target, codec: r.codec, height: r.height, sourceHeight: r.sourceHeight, toneMap: r.toneMap, swFilters: r.swFilters, decode: r.decode ?? true,
+    target: r.target, codec: r.codec, height: r.height, sourceHeight: r.sourceHeight, toneMap: r.toneMap, toneMapAlgorithm: r.toneMapAlgorithm, swFilters: r.swFilters, decode: r.decode ?? true,
     deinterlace: r.deinterlace, features: r.features,
   });
   const kbps = codecBitrate(r.bitrateKbps, r.codec);

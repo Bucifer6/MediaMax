@@ -969,6 +969,8 @@ export interface ActiveSession {
     hwFallback?: string | null;
     /** HDR → SDR tone-mapping path in use, when tone-mapping. */
     toneMap?: string | null;
+    /** Tone-mapping curve the path applies (null: the driver's own curve, or no tone-mapping). */
+    toneMapAlgorithm?: string | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
@@ -1670,6 +1672,14 @@ export type QsvWindowsApi = 'd3d11' | 'dxva2';
 export type TranscodeVideoCodec = 'h264' | 'hevc' | 'av1';
 /** How HDR is tone-mapped to SDR: on the GPU (vaapi/qsv/cuda/opencl/libplacebo) or on the CPU (`software` = zscale+tonemap). */
 export type ToneMapPath = 'software' | 'libplacebo' | 'vaapi' | 'opencl' | 'qsv' | 'cuda';
+/**
+ * HDR → SDR tone-mapping curve. `auto` keeps each path's own default (BT.2390 where the filter has it, else Hable).
+ * libplacebo has all eleven; the CPU and OpenCL filters have Hable, Reinhard, Möbius, clip, linear and gamma (OpenCL also
+ * BT.2390 on jellyfin-ffmpeg); CUDA adds BT.2390; VA-API and Quick Sync use the driver's fixed curve.
+ */
+export type ToneMapAlgorithm = 'auto' | 'bt2390' | 'bt2446a' | 'spline' | 'st2094-40' | 'st2094-10' | 'hable' | 'reinhard' | 'mobius' | 'clip' | 'linear' | 'gamma';
+/** HDR formats a tone-mapping curve can be chosen for (transcoding.toneMapAlgorithms). */
+export type ToneMapFormat = 'hdr10' | 'hdr10plus' | 'hlg' | 'dolbyVision';
 
 export interface HwDevice {
   kind: 'dri' | 'nvidia' | 'v4l2' | 'rockchip' | 'apple' | 'windows-gpu';
@@ -1771,6 +1781,12 @@ export interface ServerSettings {
     allowAv1Encoding: boolean;
     /** Tone-map HDR on the GPU when possible (else the CPU zscale+tonemap path). */
     hardwareToneMapping: boolean;
+    /** Tone-mapping curve for HDR sources ('auto' = each path's default). */
+    toneMapAlgorithm?: ToneMapAlgorithm;
+    /** Curve per HDR format; a format that isn't listed uses toneMapAlgorithm. */
+    toneMapAlgorithms?: Partial<Record<ToneMapFormat, ToneMapAlgorithm>>;
+    /** Tone-map HDR in scrub previews (trickplay) and extracted thumbnails, so they aren't washed out. */
+    toneMapImages?: boolean;
   };
   dvr: {
     recordingsPath: string;
