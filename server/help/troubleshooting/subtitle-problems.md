@@ -28,4 +28,8 @@ Use **Sync & delay** in the subtitle menu, or press <kbd>G</kbd> (earlier) and <
 
 ## Picking subtitles makes the video restart or reload
 
-DVD and some broadcast subtitles are pictures that the player can't draw, so the server draws them into the video. That needs a conversion, which restarts the stream and uses more server power. Choose a text track if there is one.
+DVD and some broadcast subtitles are pictures that the player can't draw, so the server draws them into the video. That needs a conversion, which restarts the stream and uses more server power. Choose a text track if there is one: a track marked *(OCR)* is a text copy of the pictures. Admins can make one with [Subtitles from pictures (OCR)](help:admin-subtitles).
+
+## Swear words show as f*** or ****
+
+**Hide swear words** is on (it is on by default for Kids profiles). Turn it off in **Settings → Playback → Subtitles → Fine-tune**.

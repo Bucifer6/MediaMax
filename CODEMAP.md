@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-11-29 (branch claude/localisation)
+Updated: 2026-12-01 (branch transcoding/phase-5-subtitle-ocr)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -31,9 +31,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Shared contract (`shared/src/`)
 - Does: API types; pure code copied verbatim into the other projects.
 - Key files: `types.ts` (API contract), `playerPrefs.ts` (track choice, auto-skip, SDH/RTL clean-up, HDR colours, AutoSync map),
-  `lrc.ts`, `stems/`.
+  `profanity.ts` (subtitle text filter: swear words from small English/Romanian lists, whole words only; the viewer's
+  plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`.
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
-  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` and `apps/mobile/src/api/types.ts`.
+  `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`) and
+  `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
 - Does: dependency-free translator (`{name}` placeholders, Intl.PluralRules plural forms, English then key fallback),
@@ -97,9 +100,19 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   that set `allowPrivateUrls` (admin's own servers) may reach the LAN. Never build a RegExp from user input (auto-play words
   are plain text). Plugin unload calls `unregisterSources`.
 
-### Subtitles (`server/src/services/subtitles.ts`, `autosync.ts`, `subtitleProviders/`)
-- Does: extraction/conversion and serving of tracks; online search/download; AutoSync (`autosync.ts`, pure alignment + route glue).
-- Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md.
+### Subtitles (`server/src/services/subtitles.ts`, `autosync.ts`, `subtitleProviders/`, `subocr/`)
+- Does: extraction/conversion and serving of tracks; online search/download; AutoSync (`autosync.ts`, pure alignment + route glue);
+  OCR of bitmap tracks (PGS/VobSub/DVB) into text tracks with Tesseract (`subocr/`).
+- OCR key files: `subocr/image.ts` (pure: PGM stream, text blocks, crops), `subocr/text.ts` (pure: Tesseract language
+  choice, OCR clean-up, cues, SRT), `subocr/engine.ts` (ffmpeg sub2video → PGM pipe, Tesseract batches, `EventCollector`),
+  `subocr/queue.ts` (jobs in `subtitle_ocr_jobs`, pipeline, runner), `routes/subtitleOcr.ts` (admin API). Task
+  `subtitle-ocr` (off unless `ServerSettings.subtitles.ocr.scheduled`; a disk task). Web: `admin/SubtitleSettings.tsx`
+  (settings + queue), `components/OcrSubtitleOffer.tsx` (per title, in the subtitle search). Tests: `server/test/subtitle-ocr.test.ts`.
+- Owns data: OCR results are saved like downloads (`subtitle_downloads`, provider `ocr`, file id `s<stream index>`, title in
+  `release`); `downloadedSubs` turns them into tracks with `ocrOf`. `subtitleTrackList(…, { preferOcr })` leaves a bitmap
+  track with a text copy out of `burnIn` (setting `subtitles.ocr.preferOverBurnIn`, default on).
+- Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md. Tesseract is optional and
+  comes only from `VIBE_TESSERACT` or the PATH (never a web setting). Don't touch the transcoder for OCR: burn-in itself is unchanged.
 
 ### Watch together (`server/src/services/syncplay.ts`, `web/src/player/syncplay.ts`, `apps/mobile/src/state/syncplay.tsx`)
 - Does: rooms over the WebSocket; ping/pong clock offset, buffering wait (room `waiting`), drift correction by rate.
@@ -110,7 +123,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 
 ### Web player (`web/src/player/`)
 - Key files: `VideoPlayer.tsx` (the player), `subtitles/SubtitleOverlay.tsx` + `textRenderer.ts` (our own subtitle renderer),
-  `subtitles/prepare.ts` (SDH + AutoSync map applied to parsed cues), `SegmentTools.tsx` (parental guide card, admin segment marking),
+  `subtitles/prepare.ts` (SDH, the text filter and AutoSync map applied to parsed cues), `SegmentTools.tsx` (parental guide card, admin segment marking),
   `subtitleStyle.ts` (style presets / preview), `PlayerExtras.tsx` (episodes drawer, pause overlay, clock, post-play, letterbox
   hook), `letterbox.ts` (picture modes, black-bar detection; test `web/test/letterbox.test.ts`). TV ambient mode: `tv/Ambient.tsx`
   (mounted in `components/Layout.tsx`); focus trailers: `components/Cards.tsx` PosterCard `focusTrailer`. Spoiler blur: `components/Cards.tsx`, `pages/Home.tsx`, `pages/ItemDetail.tsx`
@@ -150,7 +163,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | If you change... | Also check... | Tests to run |
 |---|---|---|
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
-| `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts` |
+| `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle` / `normalizeTextFilter`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts`, `subtitle-filter.test.ts` |
+| `shared/src/profanity.ts` | run sync-types; web `prepare.ts` / `SubtitleOverlay.tsx`, mobile `VideoPlayerScreen.tsx` | `subtitle-filter.test.ts`, `web/test/subtitle-prepare.test.ts` |
+| `services/subocr/*`, `subtitleTrackList` | the ffmpeg command on a real file (test needs `tesseract`), burn-in list in PlaybackInfo | `server/test/subtitle-ocr.test.ts` |
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
