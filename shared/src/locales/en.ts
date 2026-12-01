@@ -3483,6 +3483,7 @@ export const en = {
   'admin.hardwareDetect.hevcEncode': 'HEVC encode',
   'admin.hardwareDetect.av1Encode': 'AV1 encode',
   'admin.hardwareDetect.10BitHevcDecode': '10-bit HEVC decode',
+  'admin.hardwareDetect.gpuBurnIn': 'Subtitle burn-in on the GPU',
   'admin.hardwareDetect.recommended': 'Recommended',
   'admin.hardwareDetect.inUse': 'In use',
   'admin.hardwareDetect.hdrSdrToneMapping': 'HDR → SDR tone-mapping',

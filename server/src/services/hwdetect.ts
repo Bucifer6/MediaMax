@@ -15,7 +15,7 @@ import { config } from '../config.js';
 import { logger } from '../util/log.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { ffmpegFeatures, initDetectReport, listCaps, setDetectReport, getDetectReport } from './transcoder.js';
-import { HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, encoderArgs, encoderFor, hwInputArgs, rateArgs, toneMapCandidates, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -83,7 +83,7 @@ export function parseHwaccels(out: string): string[] {
 }
 
 const RELEVANT_ENCODER = /^(h264|hevc|av1)_(vaapi|nvenc|qsv|videotoolbox|v4l2m2m|amf|rkmpp|mf)$|^(libx264|libx265|libsvtav1|libaom-av1)$/;
-const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_vaapi|_opencl|_cuda|_videotoolbox)?|libplacebo|zscale|hwupload(_cuda)?|hwmap|hwdownload|overlay_(vaapi|cuda|qsv)|deinterlace_vaapi|yadif_cuda|bwdif(_cuda)?)$/;
+const RELEVANT_FILTER = /^(scale_(vaapi|cuda|qsv|rkrga|vt|npp)|vpp_qsv|tonemap(_vaapi|_opencl|_cuda|_videotoolbox)?|libplacebo|zscale|hwupload(_cuda)?|hwmap|hwdownload|overlay_(vaapi|cuda|qsv)|deinterlace_vaapi|yadif_cuda|bwdif(_cuda)?|subtitles)$/;
 
 /* ------------------------------ devices ------------------------------ */
 
@@ -324,6 +324,15 @@ export function testArgs(t: HwTarget, o: { codec: TranscodeVideoCodec; input: st
   return ['-y', ...pipe.inputArgs, ...input, '-t', '2', '-an', '-vf', pipe.filters.join(','), ...encoderArgs(pipe.encoder, { bitrate: 4000, preset: 'veryfast', threads: 0, lowPower: o.lowPower }), ...rateArgs(4000), '-f', 'null', '-'];
 }
 
+/** GPU subtitle-overlay test: the full pipeline with a translucent RGBA picture overlaid on the GPU. null: no GPU overlay. */
+export function overlayTestArgs(t: HwTarget, input: string, lowPower = false, features?: FfmpegFeatures): string[] | null {
+  const pipe = buildVideoPipeline({ target: t, codec: 'h264', height: 720, sourceHeight: 1080, toneMap: null, decode: true, features, gpuOverlay: { w: 1280, h: 720, text: false } });
+  if (!pipe.overlay) return null;
+  return ['-y', ...pipe.inputArgs, '-i', input, '-f', 'lavfi', '-i', 'color=c=white@0.5:s=1280x720:r=30,format=rgba', '-t', '2', '-an',
+    '-filter_complex', `[0:v:0]${pipe.filters.join(',')}[mv];[1:v]${pipe.overlay.sub.join(',')}[sv];[mv][sv]${pipe.overlay.filter}[v]`, '-map', '[v]',
+    ...encoderArgs(pipe.encoder, { bitrate: 4000, preset: 'veryfast', threads: 0, lowPower }), ...rateArgs(4000), '-f', 'null', '-'];
+}
+
 /**
  * Hardware-decode-only test command. ffmpeg silently falls back to software decoding when the hardware decoder can't
  * set up, and the playback pipeline's `format=…|vaapi,hwupload` prefix would upload those frames anyway, so a full
@@ -412,6 +421,14 @@ async function testMethod(cand: Candidate, ctx: { platform: string; encoders: Se
     const r = fromRun(await runFfmpeg(testArgs(target, { codec: 'h264', input: ctx.samples.hdr, toneMap: path, decode: true, lowPower: h264LowPower, features: ctx.features })));
     base.toneMapping.tried.push({ path, ...r });
     if (r.works && !base.toneMapping.path) base.toneMapping.path = path;
+  }
+  // 5) Subtitle burn-in on the GPU: hardware decode → overlay of a translucent RGBA picture (what an image subtitle or a
+  //    libass canvas becomes) → encode. Playback only overlays on the GPU after this passed.
+  const ovFilter = GPU_OVERLAY_FILTER[cand.hwAccel];
+  if (ovFilter) {
+    const a = ctx.samples.h264 ? overlayTestArgs(target, ctx.samples.h264, h264LowPower, ctx.features) : null;
+    base.overlay = !ctx.filters.has(ovFilter) ? skipped(`ffmpeg has no ${ovFilter} filter`) : !a ? skipped('No H.264 test clip') : fromRun(await runFfmpeg(a));
+    if (base.overlay && !base.overlay.works && !base.overlay.skipped) base.notes.push('Subtitles are burned in on the CPU: the GPU overlay test failed.');
   }
   if (base.decode && !base.decode.works && !base.decode.skipped) base.notes.push('Hardware decoding failed; encoding still works (frames are decoded on the CPU).');
   if (base.tenBit && !base.tenBit.works && !base.tenBit.skipped) base.notes.push('10-bit HEVC could not be decoded on this device.');

@@ -973,6 +973,8 @@ export interface ActiveSession {
     toneMapAlgorithm?: string | null;
     /** The transcoding entry (GPU) running it, e.g. "RTX 3060 · quality" (Advanced mode). */
     target?: string | null;
+    /** Where burned-in subtitles are drawn: on the GPU (frames stay there) or on CPU frames. */
+    subtitleOverlay?: 'gpu' | 'cpu' | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
     audioDetail?: string | null;
     /** Output frame height when encoding video. */
@@ -1737,6 +1739,8 @@ export interface HwMethodResult {
   tenBit: HwTestResult | null;
   /** The first tone-mapping path that works for this method, and everything tried. */
   toneMapping: { path: ToneMapPath | null; tried: (HwTestResult & { path: ToneMapPath })[] };
+  /** Subtitle burn-in on the GPU (overlay_vaapi / overlay_qsv / overlay_cuda) with GPU decoding; absent: not tested. */
+  overlay?: HwTestResult | null;
   /** H.264 encode speed (fps) — same as encode.h264.fps. */
   fps: number | null;
   recommended: boolean;

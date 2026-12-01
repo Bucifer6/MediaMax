@@ -56,6 +56,7 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
           {m.hwAccel !== 'none' && <Test label={tr('admin.hardwareDetect.av1Encode')} r={m.encode.av1} />}
           <Test label={m.hwAccel === 'none' ? tr('admin.hardwareDetect.decodeEncode') : tr('admin.hardwareDetect.hardwareDecodeEncode')} r={m.decode} />
           <Test label={tr('admin.hardwareDetect.10BitHevcDecode')} r={m.tenBit} />
+          <Test label={tr('admin.hardwareDetect.gpuBurnIn')} r={m.overlay ?? null} />
           <li className="hwd-test" title={tm.tried.map((x) => `${x.path}: ${x.works ? 'works' : x.error}`).join('\n')}>
             <Icon name={tm.path ? 'check' : 'x'} size={14} className={tm.path ? 'hwd-success' : 'hwd-danger'} />
             <span>{tr('admin.hardwareDetect.hdrSdrToneMapping')}</span>

@@ -20,9 +20,20 @@ player in every browser, to TV mode on Samsung (Tizen) and LG (webOS), and to th
 | Live TV captions (CEA-608/708) | Parsed by the stream engine, drawn by our renderer | Platform player |
 
 **Burn-in** is a last resort: the player only asks the server to draw subtitles into the picture for bitmap formats it
-cannot render. That needs a transcode, so it uses more server CPU: the bitmap is overlaid on the CPU, but with
-hardware transcoding the GPU still decodes the video (the frames are copied to system memory for the overlay) and
-encodes the result, so a 4K HEVC source is not decoded on the CPU.
+cannot render. That needs a transcode:
+
+- **On the GPU** (VA-API, Quick Sync, NVENC), when **Detect hardware** saw that GPU's overlay work: the video is decoded,
+  scaled and encoded on the GPU and never copied to system memory; only the subtitles are uploaded and blended there
+  (`overlay_vaapi` / `overlay_qsv` / `overlay_cuda`). Bitmap subtitles are uploaded as they are; text subtitles
+  (SRT, ASS) are drawn by libass on a transparent canvas of the output size (`subtitles=…:alpha=1`, at the video's
+  frame rate up to 30 fps) and that canvas is overlaid. Needs the source size (probed) and, for text, an FFmpeg whose
+  `subtitles` filter has `alpha` (5.0+).
+- **On the CPU** otherwise (other accelerators, CPU decoding, CPU deinterlacing or CPU tone-mapping in the same
+  transcode, or after the GPU overlay failed to start — the job then retries on the CPU path by itself): with hardware
+  transcoding the GPU still decodes and encodes, and the frames are copied to system memory for the overlay.
+
+Either way the bitmap subtitle canvas is scaled to the video frame when the source size is known, so a 1080p PGS track
+on a 4K film covers the whole picture instead of its top-left quarter. The dashboard says where the subtitles are drawn.
 
 ### Changing how subtitles look
 

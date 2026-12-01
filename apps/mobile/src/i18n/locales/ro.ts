@@ -3408,6 +3408,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.hardwareDetect.hevcEncode': 'Codare HEVC',
   'admin.hardwareDetect.av1Encode': 'Codare AV1',
   'admin.hardwareDetect.10BitHevcDecode': 'Decodare HEVC pe 10 biți',
+  'admin.hardwareDetect.gpuBurnIn': 'Subtitrări încorporate pe placa video',
   'admin.hardwareDetect.recommended': 'Recomandat',
   'admin.hardwareDetect.inUse': 'În uz',
   'admin.hardwareDetect.hdrSdrToneMapping': 'Tone mapping HDR → SDR',
