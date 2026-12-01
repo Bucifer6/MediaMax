@@ -24,18 +24,24 @@ const DEV = { deviceId: 'd1', deviceName: 'Test', platform: 'web' } as const;
 const call = (token: string, method: string, url: string, payload?: unknown, extra: Record<string, unknown> = {}) =>
   app.inject({ method: method as any, url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}` }, ...(payload !== undefined ? { payload: payload as any } : {}), ...extra });
 
+/**
+ * Turn 2FA on; returns the secret, the code that enabled it (its time step is now consumed) and when it was made.
+ * Tests replay that exact code and derive later codes from `at`: computing "the current code" again could land in the
+ * next 30 s step, which is a fresh, valid code (the test failed whenever a step boundary fell in between).
+ */
 async function enable2fa(userId: string) {
   const { secret } = auth.totpSetup(userId);
-  await auth.totpEnable(userId, totp(secret)); // consumes the current step
-  return secret;
+  const at = Date.now();
+  const code = totp(secret, at);
+  await auth.totpEnable(userId, code); // consumes this step
+  return { secret, code, at };
 }
 
 test('TOTP: a code is accepted once; it and earlier steps are rejected afterwards (login, profile login, disable)', async () => {
   await auth.createUser({ username: 'tina', password: 'pass1234' });
   const id = db.get('SELECT id FROM users WHERE username = ?', 'tina')!.id;
-  const secret = await enable2fa(id);
-  const now = totp(secret);
-  const next = totp(secret, Date.now() + 30000);
+  const { secret, code: now, at } = await enable2fa(id);
+  const next = totp(secret, at + 30000);
   // The enabling code can't be replayed to sign in.
   await assert.rejects(auth.login('tina', 'pass1234', DEV, undefined, now), (e: any) => e.code === 'totp_invalid');
   auth._resetSignInLockouts();
@@ -50,8 +56,8 @@ test('TOTP: a code is accepted once; it and earlier steps are rejected afterward
 test('TOTP: disabling consumes the code', async () => {
   await auth.createUser({ username: 'tom', password: 'pass1234' });
   const id = db.get('SELECT id FROM users WHERE username = ?', 'tom')!.id;
-  const secret = await enable2fa(id);
-  const next = totp(secret, Date.now() + 30000);
+  const { secret, at } = await enable2fa(id);
+  const next = totp(secret, at + 30000);
   auth.totpDisable(id, next);
   assert.equal(auth.getUser(id).totpEnabled, false);
 });
