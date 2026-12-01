@@ -226,6 +226,29 @@ test('pipeline: a bitmap track becomes a linked text track, titled after its sou
   assert.deepEqual(item.tracks.map((t) => [t.index, t.textIndex != null, t.job?.status]), [[3, true, 'skipped'], [4, true, 'done']]);
 });
 
+test('runner: works through the queue one job at a time; a cancelled job doesn\'t stop the others', async () => {
+  const [a, b] = queue.enqueueOcr('ocr-film');
+  const order: string[] = [];
+  const deps = fakeDeps(['One.', 'Two.', 'Three.'], order);
+  const slow: queue.OcrDeps = {
+    ...deps,
+    read: async (input, index, opts) => {
+      if (index === 3) {
+        // The first job is cancelled while it reads.
+        queue.cancelOcrJob(a.id);
+        await new Promise((r) => setTimeout(r, 5));
+        if (opts.signal?.aborted) throw new Error('stopped');
+      }
+      return deps.read(input, index, opts);
+    },
+  };
+  assert.equal(await queue.runOcrQueue(() => {}, { deps: slow }), 1);
+  assert.equal(queue.ocrRunning(), false);
+  assert.equal(queue.getOcrJob(a.id), null, 'cancelled job is gone');
+  assert.equal(queue.getOcrJob(b.id)!.status, 'done');
+  assert.ok(order.includes('read:Film.2001.mkv:4'));
+});
+
 test('scheduled task: only tracks without a copy, in languages Tesseract can read (and the server\'s languages)', async () => {
   db.insert('items', { id: 'ocr-film2', library_id: 'ocr-lib', type: 'movie', title: 'Film 2', sort_title: 'Film 2', added_at: now, updated_at: now });
   const video2 = path.join(tmp, 'Film.2.mkv');
@@ -271,4 +294,31 @@ test('real run: ffmpeg + Tesseract read a small PGS file (640x360, two cues, one
   assert.deepEqual(events.map((e) => [e.startMs, e.endMs, e.blocks.map((b) => b.top)]), [[0, 2000, [false]], [2500, 4500, [true]]]);
   const texts = await engine.recognise(events.flatMap((e) => e.blocks.map((b) => b.image)), 'eng', path.join(tmp, 'rec'));
   assert.deepEqual(texts.map((t) => text.cleanOcrText(t)), ['Where were you last night?', 'EXIT']);
+});
+
+/* --------------------------------- routes ---------------------------------- */
+
+test('routes: admins only; a title\'s bitmap tracks with their copy and job; titles without bitmap tracks are refused', async () => {
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const { buildApp } = await import('../src/app.ts');
+  const app = await buildApp();
+  try {
+    const admin = await createUser({ username: 'ocr-admin', password: 'pass1234', isAdmin: true });
+    const viewer = await createUser({ username: 'ocr-viewer', password: 'pass1234' });
+    const auth = (id: string) => ({ authorization: `Bearer ${issueToken(id, { deviceId: `d-${id}`, deviceName: 'test', platform: 'web' }).token}` });
+    assert.equal((await app.inject({ url: '/api/v1/admin/subtitles/ocr', headers: auth(viewer.id) })).statusCode, 403);
+    const st = await app.inject({ url: '/api/v1/admin/subtitles/ocr', headers: auth(admin.id) });
+    assert.equal(st.statusCode, 200);
+    assert.equal(typeof st.json().engine.ready, 'boolean');
+    const item = (await app.inject({ url: '/api/v1/items/ocr-film/subtitles/ocr', headers: auth(admin.id) })).json();
+    assert.deepEqual(item.tracks.map((t: { index: number; format: string }) => [t.index, t.format]), [[3, 'pgs'], [4, 'vobsub']]);
+    db.insert('items', { id: 'ocr-plain', library_id: 'ocr-lib', type: 'movie', title: 'Plain', sort_title: 'Plain', added_at: now, updated_at: now });
+    db.insert('media', { id: 'ocr-plain-m', item_id: 'ocr-plain', path: path.join(tmp, 'plain.mkv'), audio: '[]', subs: '[]' });
+    const q = await app.inject({ method: 'POST', url: '/api/v1/admin/subtitles/ocr/queue', headers: auth(admin.id), payload: { itemId: 'ocr-plain' } });
+    assert.equal(q.statusCode, 400);
+    assert.match(q.json().message, /no bitmap subtitles/);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/admin/subtitles/ocr/queue', headers: auth(viewer.id), payload: { itemId: 'ocr-film' } })).statusCode, 403);
+  } finally {
+    await app.close();
+  }
 });

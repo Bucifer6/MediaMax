@@ -144,7 +144,8 @@ export function enqueueMissingOcr(installed: string[], opts: { limit?: number; f
 }
 
 export function cancelOcrJob(id: string) {
-  if (current?.jobId === id) current.ctrl.abort();
+  // Only this job stops; the runner goes on with the next one.
+  if (current?.jobId === id) current.jobCtrl?.abort();
   db.run('DELETE FROM subtitle_ocr_jobs WHERE id = ?', id);
   fs.rmSync(workDir(id), { recursive: true, force: true });
 }
@@ -295,7 +296,7 @@ export async function processOcrJob(jobId: string, deps: OcrDeps = defaultOcrDep
 
 /* ------------------------------------ runner ----------------------------------- */
 
-let current: { jobId: string | null; ctrl: AbortController } | null = null;
+let current: { jobId: string | null; ctrl: AbortController; jobCtrl: AbortController | null } | null = null;
 
 export const ocrRunning = () => !!current;
 
@@ -311,7 +312,7 @@ export function stopOcr() {
 export async function runOcrQueue(progress: (p: number) => void = () => {}, opts: { enqueueMissing?: boolean; filter?: PathFilter; deps?: OcrDeps; maxJobs?: number } = {}): Promise<number> {
   if (current) return 0;
   const ctrl = new AbortController();
-  current = { jobId: null, ctrl };
+  current = { jobId: null, ctrl, jobCtrl: null };
   let done = 0;
   try {
     const deps = opts.deps ?? defaultOcrDeps();
@@ -333,9 +334,15 @@ export async function runOcrQueue(progress: (p: number) => void = () => {}, opts
         "SELECT j.id, m.path FROM subtitle_ocr_jobs j LEFT JOIN media m ON m.id = j.media_id WHERE j.status = 'queued' ORDER BY j.priority DESC, j.created_at LIMIT 50",
       ).find((r) => !skipped.has(r.id) && (!opts.filter || !r.path || opts.filter(r.path)));
       if (!next) break;
+      // Stopping the runner stops the job; cancelling the job (cancelOcrJob) stops only it.
+      const jobCtrl = new AbortController();
+      const stop = () => jobCtrl.abort();
+      ctrl.signal.addEventListener('abort', stop, { once: true });
       current.jobId = next.id;
-      const r = await processOcrJob(next.id, deps, ctrl.signal);
-      if (r === 'queued') break;
+      current.jobCtrl = jobCtrl;
+      const r = await processOcrJob(next.id, deps, jobCtrl.signal).finally(() => ctrl.signal.removeEventListener('abort', stop));
+      current.jobCtrl = null;
+      if (r === 'queued' && ctrl.signal.aborted) break;
       if (r === 'done') done++;
       else skipped.add(next.id);
       progress(Math.min(99, Math.round(((n + 1) / Math.max(1, startCount)) * 100)));

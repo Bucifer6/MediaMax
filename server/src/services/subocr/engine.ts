@@ -233,6 +233,7 @@ export async function readBitmapTrack(
   input: string, streamIndex: number | null,
   opts: { durationMs?: number | null; signal?: AbortSignal; onEvent: (e: RawEvent) => Promise<void> | void; onTime?: (ms: number) => void },
 ): Promise<number> {
+  if (opts.signal?.aborted) throw new Error('stopped');
   const proc = spawn(config.ffmpeg, ocrExtractArgs(input, streamIndex), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   try {
     if (proc.pid) os.setPriority(proc.pid, os.constants.priority.PRIORITY_LOW);
@@ -263,8 +264,21 @@ export async function readBitmapTrack(
     stderrDone = true;
     waiting?.();
   });
+  // showinfo logs a frame before ffmpeg writes it, so its time is there at once. If it never comes (an ffmpeg that logs
+  // differently), stop: waiting here would hold ffmpeg on a full pipe for ever, and guessed times would be wrong.
   const nextTime = async (): Promise<number | null> => {
-    while (!times.length && !stderrDone) await new Promise<void>((r) => (waiting = r));
+    const deadline = Date.now() + 30_000;
+    while (!times.length && !stderrDone) {
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error('ffmpeg did not report the subtitle frame times (showinfo)');
+      await new Promise<void>((r) => {
+        const t = setTimeout(r, left);
+        waiting = () => {
+          clearTimeout(t);
+          r();
+        };
+      });
+    }
     waiting = null;
     return times.shift() ?? null;
   };
