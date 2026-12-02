@@ -32,6 +32,13 @@ version: 0.9.0
 - The swear-word filter and word replacements also apply on Cast and in the app's Vibe player.
 - A paused film no longer keeps the server encoding to the end; switching quality starts where you are; a stopped stream answers at once instead of after 45 seconds.
 - Pairing a remote worker from the server's own computer shows its network address, not "localhost"; Copy works on plain-http pages.
+- Renaming or moving a film or show folder keeps everyone's watched state, resume points, favourites, My List and collections.
+- Library scans: scene-named episodes ("S01E05.720p") get their real titles, year-less films in a shared folder are separate films, a show called "Extras" or a "Shorts" folder of films are no longer hidden, and a show split across two library folders is one show.
+- The Watched filter and Last played sort work for shows; Random no longer repeats titles while scrolling; collections count only what each profile may see.
+- Live TV: a provider's empty reply no longer wipes the channel list (with your numbers and names) or the IPTV films; new Xtream series episodes appear; programmes without an end time stay in the guide.
+- Recordings: a stream that drops mid-way is resumed and joined instead of being saved short; the same programme on two channels records to two files; channel-specific series rules find all their airings.
+- Compilation albums stay one album; podcast titles show their apostrophes.
+- Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".
 

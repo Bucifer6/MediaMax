@@ -88,8 +88,12 @@ export function m3uCatchupUrl(e: { url: string; catchup: string | null; catchupS
   const startSec = Math.floor(start.getTime() / 1000);
   const endSec = startSec + durationMin * 60;
   const pad = (n: number) => String(n).padStart(2, '0');
+  // Kodi-style formatted times: {utc:YmdHMS}, ${start:Y-m-d H:M:S}, {utcend:…}, {lutc:…} (UTC).
+  const fmt = (d: Date, f: string) => f.replace(/[YmdHMS]/g, (c) => ({ Y: String(d.getUTCFullYear()), m: pad(d.getUTCMonth() + 1), d: pad(d.getUTCDate()), H: pad(d.getUTCHours()), M: pad(d.getUTCMinutes()), S: pad(d.getUTCSeconds()) })[c]!);
+  const at = (k: string) => (/^(utcend|end)$/.test(k) ? new Date(endSec * 1000) : /^(lutc|now|timestamp)$/.test(k) ? new Date() : start);
   const fill = (tpl: string) =>
     tpl
+      .replace(/\$?\{(utc|utcend|start|end|lutc|now|timestamp):([^}]+)\}/g, (_m, k: string, f: string) => fmt(at(k), f))
       .replace(/\$?\{utc\}|\$\{start\}/g, String(startSec))
       .replace(/\$?\{utcend\}|\$\{end\}/g, String(endSec))
       .replace(/\$?\{lutc\}|\$?\{now\}|\$\{timestamp\}/g, String(Math.floor(Date.now() / 1000)))
@@ -103,6 +107,11 @@ export function m3uCatchupUrl(e: { url: string; catchup: string | null; catchupS
     return type === 'append' ? e.url + src : /^https?:/.test(src) ? src : e.url + src;
   }
   if (type === 'shift' || type === 'timeshift') return `${e.url}${e.url.includes('?') ? '&' : '?'}utc=${startSec}&lutc=${Math.floor(Date.now() / 1000)}`;
-  if (type === 'flussonic' || type === 'fs') return e.url.replace(/\/(index|video|mono)(\.m3u8|\.ts)/, `/$1-${startSec}-${durationMin * 60}$2`);
+  if (type === 'flussonic' || type === 'fs') {
+    // /index.m3u8 → /index-<start>-<duration>.m3u8; an MPEG-TS stream (/mpegts) → /timeshift_abs-<start>.ts. A URL of
+    // neither shape has no catch-up form: null, rather than the live URL (which played live TV instead).
+    const u = /\/mpegts(\?|$)/.test(e.url) ? e.url.replace(/\/mpegts(\?|$)/, `/timeshift_abs-${startSec}.ts$1`) : e.url.replace(/\/(index|video|mono)(\.m3u8|\.ts)/, `/$1-${startSec}-${durationMin * 60}$2`);
+    return u === e.url ? null : u;
+  }
   return null;
 }

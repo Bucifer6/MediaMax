@@ -570,7 +570,11 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
     const parts = f.rel.split(path.sep);
     const folderArtist = parts.length >= 3 ? parts[parts.length - 3] : parts.length === 2 ? parts[0] : 'Unknown Artist';
     const folderAlbum = parts.length >= 2 ? parts[parts.length - 2] : 'Unknown Album';
-    const artistName = tags.album_artist || tags.albumartist || tags['album artist'] || tags.artist || folderArtist;
+    // Without an album-artist tag: a compilation is "Various Artists", and a guest credit ("Band feat. Guest") is not
+    // another album artist (each split the album into one album per artist).
+    const compilation = /^(1|true|yes)$/i.test(String(tags.compilation ?? tags.TCMP ?? tags.cpil ?? '').trim());
+    const trackArtist = tags.artist ? tags.artist.replace(/\s+[([]?(?:feat\.?|ft\.?|featuring)\s+.*$/i, '').trim() || tags.artist : '';
+    const artistName = tags.album_artist || tags.albumartist || tags['album artist'] || (compilation ? 'Various Artists' : trackArtist) || folderArtist;
     const albumName = tags.album || folderAlbum;
     const trackNo = parseInt(tags.track ?? '', 10) || parseEpisodeName(path.basename(f.path)).episode || null;
     const discNo = parseInt(tags.disc ?? tags.discnumber ?? '', 10) || 1;

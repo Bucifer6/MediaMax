@@ -109,7 +109,8 @@ test('when the parts cannot be joined nothing is lost: the leftover is tracked, 
 });
 
 test('a recording resumed after a restart records a new part and joins it when the programme ends', async (tt) => {
-  // The "channel": an HTTP server sending a short TS clip (ffmpeg stops at its end, like a programme ending).
+  // The "channel": an HTTP server sending a short TS clip. The programme ends seconds from now, so the clip ending is
+  // the programme ending (a stream that stops long before the end is resumed instead: see the next test).
   const clip = path.join(work, 'live.ts');
   makeTs(clip, 2, 660);
   const server = http.createServer((_req, res) => {
@@ -125,7 +126,7 @@ test('a recording resumed after a restart records a new part and joins it when t
   // State after a restart: still 'recording', the first part on disk, no ffmpeg (rows from before parts were tracked
   // only have `path`).
   const start = new Date(Date.now() - 10 * 60000).toISOString();
-  const end = new Date(Date.now() + 20 * 60000).toISOString();
+  const end = new Date(Date.now() + 10000).toISOString();
   const stamp = start.slice(0, 16).replace('T', ' ').replace(':', '');
   const p1 = path.join(recRoot, 'Quiz', `Quiz (${stamp}).ts`);
   fs.mkdirSync(path.dirname(p1), { recursive: true });
@@ -147,9 +148,36 @@ test('a recording resumed after a restart records a new part and joins it when t
   assert.equal(r.status, 'completed');
   assert.equal(r.path, p1);
   assert.deepEqual(fs.readdirSync(path.dirname(p1)), [path.basename(p1)], 'one file, parts removed');
-  assert.ok(Math.abs(duration(p1) - 5) < 0.6, `joined duration ${duration(p1)}`);
+  // Part 1 (3 s) + part 2: the channel asked again whenever it closed the stream (reconnect at EOF), up to the
+  // programme's end (ffmpeg's -t, at least 10 s).
+  assert.ok(duration(p1) > 4.4 && duration(p1) < 13.8, `joined duration ${duration(p1)}`);
   assert.ok(r.gap_seconds >= 290 && r.gap_seconds <= 320, `gap ${r.gap_seconds}`);
   assert.equal(r.title, 'Quiz', 'no "(resumed)" in the title');
+});
+
+test('a stream that drops long before the programme ends is resumed as a new part, not saved as complete', async (tt) => {
+  const clip = path.join(work, 'drop.ts');
+  makeTs(clip, 2, 440);
+  let requests = 0;
+  const server = http.createServer((_req, res) => {
+    requests++;
+    res.writeHead(200, { 'content-type': 'video/mp2t', 'content-length': fs.statSync(clip).size });
+    fs.createReadStream(clip).pipe(res);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  tt.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/live.ts`;
+  db.run("INSERT INTO live_sources (id, name, type, url, created_at) VALUES ('src-drop', 'Src', 'm3u', 'http://x', ?)", t(0));
+  db.run("INSERT INTO channels (id, source_id, remote_id, name, stream_url) VALUES ('ch-drop', 'src-drop', '1', 'Chan', ?)", url);
+  db.run("INSERT INTO recordings (id, channel_id, channel_name, title, start, end, status, created_by, created_at) VALUES ('rec-drop', 'ch-drop', 'Chan', 'Drop', ?, ?, 'scheduled', ?, ?)",
+    new Date(Date.now() - 1000).toISOString(), new Date(Date.now() + 20 * 60000).toISOString(), admin.id, t(0));
+  await tick();
+  // The clip ends after ~2 s: the recording stays "recording" (not completed) and is not finished.
+  for (let i = 0; i < 100 && requests < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 4000));
+  assert.equal(row('rec-drop').status, 'recording', 'kept for resuming');
+  stopActiveRecordings();
+  db.run("UPDATE recordings SET status = 'cancelled' WHERE id = 'rec-drop'");
 });
 
 test('parts left by older versions ("(resumed)" files) are attached to their recording; unrelated files are not', () => {

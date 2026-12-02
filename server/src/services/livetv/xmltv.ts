@@ -139,6 +139,8 @@ export function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { onChan
     const parser = sax.createStream(false, { lowercase: true, trim: true });
     let channels = 0;
     let programmes = 0;
+    // Programmes without a "stop", per channel, until the channel's next programme gives their end.
+    const openEnded = new Map<string, XmltvProgramme>();
     let curChan: XmltvChannel | null = null;
     let curProg: Partial<XmltvProgramme> | null = null;
     let textTarget: string | null = null;
@@ -185,9 +187,21 @@ export function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { onChan
         opts.onChannel(curChan);
         curChan = null;
       } else if (name === 'programme' && curProg) {
-        if (curProg.channel && curProg.start && curProg.end && curProg.title) {
-          programmes++;
-          opts.onProgramme(curProg as XmltvProgramme);
+        if (curProg.channel && curProg.start && curProg.title) {
+          // "stop" is optional in XMLTV: such a programme runs until the channel's next one starts.
+          const open = openEnded.get(curProg.channel);
+          if (open) {
+            openEnded.delete(curProg.channel);
+            if (curProg.start > open.start) {
+              open.end = curProg.start;
+              programmes++;
+              opts.onProgramme(open);
+            }
+          }
+          if (curProg.end) {
+            programmes++;
+            opts.onProgramme(curProg as XmltvProgramme);
+          } else openEnded.set(curProg.channel, curProg as XmltvProgramme);
         }
         curProg = null;
       }
@@ -198,7 +212,15 @@ export function parseXmltvReadable(stream: NodeJS.ReadableStream, opts: { onChan
       this._parser.resume();
       void e;
     });
-    parser.on('end', () => resolve({ channels, programmes }));
+    parser.on('end', () => {
+      // The last programme of a channel without a "stop": an hour (the guide shows it rather than a gap).
+      for (const p of openEnded.values()) {
+        p.end = new Date(Date.parse(p.start) + 3600000).toISOString();
+        programmes++;
+        opts.onProgramme(p);
+      }
+      resolve({ channels, programmes });
+    });
     stream.on('error', reject);
     stream.pipe(parser);
   });
