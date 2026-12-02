@@ -320,6 +320,9 @@ interface ChannelIn {
 function syncChannels(sourceId: string, cats: { remoteId: string; name: string }[], allChans: ChannelIn[]) {
   const chans = allChans.filter((c) => isSafeRemoteUrl(c.streamUrl));
   if (chans.length < allChans.length) log.warn(`Ignored ${allChans.length - chans.length} channel(s) with unsupported stream URLs`);
+  // An empty answer from a busy provider (a blank reply, an HTML error page read as a playlist) must not delete every
+  // channel with its numbers, names, favourites and recordings rules: keep them and report the refresh as failed.
+  if (!chans.length && db.get('SELECT 1 FROM channels WHERE source_id = ? LIMIT 1', sourceId)) throw new Error('The provider returned no channels; the current list was kept');
   db.tx(() => {
     const catIds = new Map<string, string>();
     const seenCats = new Set<string>();
@@ -462,6 +465,9 @@ async function importVod(src: Row) {
   const c = creds(src);
   const libId = ensureIptvLibrary(src, 'iptv-movies');
   const [cats, vods] = await Promise.all([xt.vodCategories(c), xt.vodStreams(c)]);
+  if (!(vods ?? []).length && db.get("SELECT 1 FROM items i JOIN libraries l ON l.id = i.library_id WHERE l.source_id = ? AND l.type = 'iptv-movies' LIMIT 1", src.id)) {
+    throw new Error('The provider returned no films; the current library was kept');
+  }
   const catName = new Map((cats ?? []).map((x) => [String(x.category_id), x.category_name]));
   const now = nowIso();
   const seen = new Set<string>();
@@ -496,6 +502,9 @@ async function importSeries(src: Row) {
   const c = creds(src);
   const libId = ensureIptvLibrary(src, 'iptv-shows');
   const [cats, list] = await Promise.all([xt.seriesCategories(c), xt.seriesList(c)]);
+  if (!(list ?? []).length && db.get("SELECT 1 FROM items i JOIN libraries l ON l.id = i.library_id WHERE l.source_id = ? AND l.type = 'iptv-shows' LIMIT 1", src.id)) {
+    throw new Error('The provider returned no series; the current library was kept');
+  }
   const catName = new Map((cats ?? []).map((x) => [String(x.category_id), x.category_name]));
   const now = nowIso();
   const seen = new Set<string>();
@@ -518,8 +527,8 @@ async function importSeries(src: Row) {
         db.insert('items', { id, library_id: libId, type: 'show', ...fields, added_at: modified, updated_at: now, remote_ref: String(s.series_id),
           external_ids: JSON.stringify({ xtream: String(s.series_id), ...(s.tmdb ? { tmdb: String(s.tmdb) } : {}) }), extra: JSON.stringify({ modified }) });
       } else {
-        const prev = parseJson<{ modified?: string }>(ex.extra, {});
-        db.update('items', id, { ...fields, updated_at: now, extra: JSON.stringify({ ...prev, modified, stale: prev.modified !== modified }) });
+        const prev = parseJson<{ modified?: string; stale?: boolean }>(ex.extra, {});
+        db.update('items', id, { ...fields, updated_at: now, extra: JSON.stringify({ ...prev, modified, stale: !!prev.stale || prev.modified !== modified }) });
       }
     }
     for (const r of db.all<{ id: string }>("SELECT id FROM items WHERE library_id = ? AND type = 'show'", libId)) if (!seen.has(r.id)) db.run('DELETE FROM items WHERE id = ? OR grandparent_id = ? OR parent_id = ?', r.id, r.id, r.id);
@@ -593,6 +602,12 @@ export async function ensureIptvDetails(itemId: string): Promise<void> {
           if (db.get('SELECT 1 FROM items WHERE id = ?', eid)) db.update('items', eid, { ...fields, updated_at: now });
           else db.insert('items', { id: eid, ...fields, added_at: now, updated_at: now });
           db.upsert('media', { id: stableId('xmedia', eid), item_id: eid, path: null, remote_url: xt.episodeUrl(c, e.id, e.container_extension || 'mp4'), container: (e.container_extension || 'mp4').toLowerCase(), duration_ms: fields.duration_ms });
+        }
+        // Episodes and seasons the provider no longer lists are gone (an empty answer removes nothing).
+        if (eps.length) {
+          const listed = new Set(eps.map((e) => stableId(stableId(target.id, 'season', Number(e.season) || 1), 'xep', e.id)));
+          for (const old of db.all<{ id: string }>("SELECT id FROM items WHERE grandparent_id = ? AND type = 'episode'", target.id)) if (!listed.has(old.id)) db.run('DELETE FROM items WHERE id = ?', old.id);
+          db.run("DELETE FROM items WHERE parent_id = ? AND type = 'season' AND NOT EXISTS (SELECT 1 FROM items e WHERE e.parent_id = items.id)", target.id);
         }
         db.update('items', target.id, { metadata_fetched_at: now, extra: JSON.stringify({ ...extra, stale: false }) });
       });

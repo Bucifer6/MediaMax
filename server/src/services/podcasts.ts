@@ -16,7 +16,8 @@ import { logger } from '../util/log.js';
 import { safeFetch } from '../util/net.js';
 
 const log = logger('podcasts');
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', isArray: (n) => n === 'item' || n === 'category' || n === 'itunes:category' || n === 'outline' });
+// htmlEntities: "Don&#8217;t" reads as "Don’t"; parseTagValue off: "007", "2.10" and guids stay text, not numbers.
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', htmlEntities: true, parseTagValue: false, isArray: (n) => n === 'item' || n === 'category' || n === 'itunes:category' || n === 'outline' });
 
 const text = (v: any): string | null => {
   if (v == null) return null;

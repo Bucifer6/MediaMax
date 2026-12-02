@@ -796,6 +796,8 @@ export interface ItemQuery {
   favorite?: boolean;
   sort?: ItemSort;
   order?: 'asc' | 'desc';
+  /** sort=random: the shuffle's seed, so every page of one list follows the same order (no repeats or gaps). */
+  seed?: number;
   limit?: number;
   offset?: number;
   /** Return items whose sortTitle starts with this letter ('#' for digits). */

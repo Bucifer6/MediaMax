@@ -70,7 +70,9 @@ export interface ParsedEpisode {
 export function parseEpisodeName(name: string): ParsedEpisode {
   const s = stripExt(name);
   // S01E02, S01E02E03, S01E02-E03, s1e2
-  let m = s.match(/^(.*?)[\s._-]*s(\d{1,4})[\s._-]*e(\d{1,4})(?:[\s._-]*-?e?(\d{1,4}))?(.*)$/i);
+  // The second number of a multi-episode file needs an "e" or a "-" before it, and is not a resolution: "S01E05.720p"
+  // and "S01E09 10 Things" are one episode.
+  let m = s.match(/^(.*?)[\s._-]*s(\d{1,4})[\s._-]*e(\d{1,4})(?:[\s._]*(?:-[\s._]*e?|e)(\d{1,4})(?![\dpi]))?(.*)$/i);
   if (m) {
     const end = m[4] && +m[4] > +m[3] ? +m[4] : null;
     return { show: cleanTitle(m[1]) || null, season: +m[2], episode: +m[3], episodeEnd: end, title: epTitle(m[5]), airDate: null };
@@ -117,9 +119,16 @@ export function parseShowFolder(name: string): { title: string; year: number | n
  * theme videos (Movie/backdrops/theme.mp4) and "theme-music" folders hold theme songs; neither is a title.
  */
 export function isExtra(relPath: string): boolean {
-  return /(^|[\\/])(extras?|featurettes?|behind the scenes|deleted scenes|interviews?|scenes|shorts|trailers?|samples?|backdrops|theme-music|other|@eaDir|\.[^\\/]+)([\\/]|$)/i.test(relPath)
-    || /[-._ ](sample|trailer)$/i.test(stripExt(relPath.split(/[\\/]/).pop() ?? ''))
-    || /-(featurette|behindthescenes|deleted|interview|scene|short|other)$/i.test(stripExt(relPath.split(/[\\/]/).pop() ?? ''));
+  const parts = relPath.split(/[\\/]/);
+  const name = stripExt(parts.pop() ?? '');
+  // System and hidden folders, and theme media (Emby/Kodi backdrops/theme-music), anywhere.
+  if (parts.some((d) => /^(@eaDir|\..+|backdrops|theme-music)$/i.test(d))) return true;
+  // Extras folders only inside a title's folder ("Movie (2010)/Extras/…"): a show named "Extras" or a "Shorts" folder
+  // of films at the top of the library are titles.
+  if (parts.slice(1).some((d) => /^(extras?|featurettes?|behind the scenes|deleted scenes|interviews?|scenes|shorts|trailers?|samples?|backdrops|theme-music|other)$/i.test(d))) return true;
+  // An episode is never an extra, whatever its title ("S01E02 - The Trailer").
+  if (/s\d{1,4}[\s._-]*e\d{1,4}/i.test(name)) return false;
+  return /[-._ ](sample|trailer)$/i.test(name) || /-(featurette|behindthescenes|deleted|interview|scene|short|other)$/i.test(name);
 }
 
 /** Sidecar subtitle language from "Movie.en.forced.srt" style names. */

@@ -24,7 +24,10 @@ export function normaliseFilter(f: Partial<SmartFilter> | undefined): SmartFilte
   if (f.rules.length > 25) throw badRequest('Too many rules (max 25)');
   return {
     match: f.match === 'any' ? 'any' : 'all',
-    rules: f.rules.map((r) => ({ field: r.field, op: r.op, value: r.value }) as SmartRule),
+    rules: f.rules.map((r) => {
+      if (!r || typeof r !== 'object') throw badRequest('Each rule needs a field, an operator and a value');
+      return { field: r.field, op: r.op, value: r.value } as SmartRule;
+    }),
     sort: SORTS.has(f.sort as string) ? f.sort! : 'addedAt',
     order: f.order === 'asc' ? 'asc' : 'desc',
     limit: f.limit ? toInt(f.limit, 100, 1, 1000) : null,
@@ -65,7 +68,8 @@ function ruleSql(r: SmartRule): { sql: string; params: Param[] } {
     case 'durationMin': return compare('i.duration_ms', r.op, r.value, 60000);
     case 'addedDays': {
       // "added in the last N days" (lte) / "added more than N days ago" (gte)
-      const days = Math.max(0, num(r.value));
+      // Up to a century: a bigger number made an invalid date (RangeError, a 500).
+      const days = Math.min(36500, Math.max(0, num(r.value)));
       const cutoff = new Date(Date.now() - days * 86400000).toISOString();
       if (r.op === 'lte') return { sql: 'i.added_at >= ?', params: [cutoff] };
       if (r.op === 'gte') return { sql: 'i.added_at < ?', params: [cutoff] };
@@ -118,7 +122,8 @@ export function buildSmartWhere(filter: SmartFilter): { sql: string; params: Par
   const allowed = filter.match === 'all' && typeRules.length ? typeRules : [...new Set([...DEFAULT_TYPES, ...typeRules])];
   const typeSql = `i.type IN (${allowed.map(() => '?').join(',')})`;
   params.unshift(...allowed);
-  return { sql: `${typeSql} AND (${joined || '1'})`, params };
+  // Trailers, featurettes and other extras belong to their film, never to a list on their own.
+  return { sql: `${typeSql} AND NOT (i.type = 'video' AND i.parent_id IS NOT NULL) AND (${joined || '1'})`, params };
 }
 
 export function evaluateSmart(user: User, filter: SmartFilter, limit = 100, offset = 0): Paged<Item> {

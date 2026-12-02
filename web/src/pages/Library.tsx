@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { Item, ItemQuery, ItemSort, Library } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -180,12 +180,15 @@ export function LibraryPage() {
     setParams(p, { replace: true });
   };
 
+  // One shuffle per list: a new seed whenever the list changes, the same one for every page of it.
+  const seed = useMemo(() => Math.floor(Math.random() * 2 ** 31), [libraryId, type, sort, order, genre, year, played, fav, letter, series]);
   const query = useCallback(
     (offset: number): ItemQuery => ({
       libraryId,
       type,
       sort: seriesOrder ? undefined : sort,
       order: seriesOrder ? undefined : order,
+      seed: sort === 'random' ? seed : undefined,
       series: series || undefined,
       genre: genre || undefined,
       year: year ? Number(year) : undefined,
@@ -195,7 +198,7 @@ export function LibraryPage() {
       limit: PAGE,
       offset,
     }),
-    [libraryId, type, sort, order, genre, year, played, fav, letter, series, seriesOrder],
+    [libraryId, type, sort, order, genre, year, played, fav, letter, series, seriesOrder, seed],
   );
 
   const load = useCallback(

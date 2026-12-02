@@ -721,6 +721,12 @@ const cachedLevel = (r: unknown): number | null => {
   return v;
 };
 db.raw.function('mm_rating_level', { deterministic: true }, (r: unknown) => cachedLevel(r));
+/** A stable shuffle key (FNV-1a of id + seed): one "Random" order that every page of a list agrees on. */
+db.raw.function('mm_shuffle', { deterministic: true }, (id: unknown, seed: unknown) => {
+  let h = 0x811c9dc5;
+  for (const ch of `${id}|${seed}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
+  return h >>> 0;
+});
 /** 1 if a rating is allowed for a max age: known ratings compare by age; unrated/unknown use `unratedOk`. */
 db.raw.function('mm_rating_ok', { deterministic: true }, (r: unknown, max: unknown, unratedOk: unknown) => {
   const lvl = cachedLevel(r);

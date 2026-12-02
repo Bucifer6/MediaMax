@@ -209,7 +209,11 @@ const stampOf = (start: string) => new Date(start).toISOString().slice(0, 16).re
 
 function basePathFor(r: Row): string {
   const dir = path.join(getSettings().dvr.recordingsPath, safe(r.title.split(' - ')[0]));
-  return path.join(dir, `${safe(r.title)} (${stampOf(r.start)}).ts`);
+  // The same programme recorded on two channels at once ("News" at 18:00): each gets its own file (one file shared
+  // by two ffmpeg processes, and one library item, deleting both when either was removed).
+  const twin = db.get("SELECT 1 FROM recordings WHERE id != ? AND title = ? AND start = ? AND status != 'cancelled'", r.id, r.title, r.start);
+  const channel = twin ? db.get<{ name: string }>('SELECT name FROM channels WHERE id = ?', r.channel_id)?.name ?? String(r.channel_id ?? r.id) : null;
+  return path.join(dir, `${safe(r.title)} (${stampOf(r.start)})${channel ? ` - ${safe(channel)}` : ''}.ts`);
 }
 
 function partsOf(r: Row): Part[] {
@@ -246,6 +250,10 @@ function gapBetween(parts: Part[]): number | null {
   return Math.round(gap);
 }
 
+/** Recordings whose stream dropped mid-way: how often they were resumed, and not before when (backoff). */
+const resumeTries = new Map<string, number>();
+const resumeNotBefore = new Map<string, number>();
+
 function startRecording(r: Row) {
   const ch = db.get('SELECT * FROM channels WHERE id = ?', r.channel_id);
   if (!ch) {
@@ -268,7 +276,9 @@ function startRecording(r: Row) {
   parts.push({ path: file, startedAt: nowIso() });
   const durationSec = Math.max(10, Math.round((Date.parse(r.end) - Date.now()) / 1000));
   const url = channelStreamUrl(ch);
-  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...channelInputArgs(ch, url), ...httpReconnectArgs(url, 10),
+  // reconnect_at_eof: a provider that closes a live stream is asked again (a file would loop, a channel doesn't end).
+  const reconnect = httpReconnectArgs(url, 10);
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...channelInputArgs(ch, url), ...reconnect, ...(reconnect.length ? ['-reconnect_at_eof', '1'] : []),
     ...REMOTE_PROTOCOLS, '-i', url, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-t', String(durationSec), '-f', 'mpegts', file];
   log.info(`${parts.length > 1 ? `Resuming recording "${r.title}" (part ${parts.length})` : `Recording "${r.title}"`} for ${durationSec}s → ${file}`);
   const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -284,6 +294,20 @@ function startRecording(r: Row) {
     ended = true;
     active.delete(r.id);
     trackUpstream(ch.source_id, -1);
+    // The stream dropped mid-way (this part recorded something) while the programme is still on, and nobody cancelled
+    // it: stay "recording" so tick() resumes it as a new part, waiting a little longer after each try. A recording
+    // that can't start at all (no ffmpeg, nothing received) fails as before.
+    const still = db.get<{ status: string }>('SELECT status FROM recordings WHERE id = ?', r.id)?.status === 'recording';
+    const recorded = code !== null && sizeOf(file) > MIN_PART_BYTES;
+    if (still && recorded && !shuttingDown && Date.now() < Date.parse(r.end) - 15000 && (resumeTries.get(r.id) ?? 0) < 20) {
+      const tries = (resumeTries.get(r.id) ?? 0) + 1;
+      resumeTries.set(r.id, tries);
+      resumeNotBefore.set(r.id, Date.now() + Math.min(5 * 60000, 15000 * tries));
+      log.warn(`Recording "${r.title}" stopped early (${(error || `ffmpeg exited with ${code}`).trim().split('\n').pop()?.slice(0, 200)}); trying again`);
+      return;
+    }
+    resumeTries.delete(r.id);
+    resumeNotBefore.delete(r.id);
     void finishRecording(r.id, code, error).catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
   };
   p.on('exit', (code) => end(code, err));
@@ -513,6 +537,7 @@ export async function tick() {
   // still on, otherwise save what was recorded (joining the parts).
   for (const r of db.all("SELECT * FROM recordings WHERE status = 'recording'")) {
     if (active.has(r.id) || finishing.has(r.id) || shuttingDown) continue;
+    if (r.end > now && Date.now() < (resumeNotBefore.get(r.id) ?? 0)) continue;
     if (r.end > now) startRecording(r);
     else void finishRecording(r.id, null, '').catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
   }
@@ -613,7 +638,12 @@ export function applyRules() {
       if (e && !epgToChannel.has(e)) epgToChannel.set(e, c);
     }
     if (!epgToChannel.size) continue;
-    const progs = db.all(`SELECT * FROM programs WHERE title LIKE ? AND start > ? AND start < ? ${rule.new_only ? 'AND is_new = 1' : ''} ORDER BY start LIMIT 200`, `%${rule.title_match}%`, now, horizon);
+    // Only this rule's channels: a LIMIT over every channel could fill up with other channels' airings first.
+    // (A rule for any channel keeps the plain query: its channel list is every visible channel.)
+    const keys = [...epgToChannel.keys()];
+    const chanSql = rule.channel_id && keys.length <= 500 ? `AND epg_channel_id IN (${keys.map(() => '?').join(',')})` : '';
+    const progs = db.all(`SELECT * FROM programs WHERE title LIKE ? AND start > ? AND start < ? ${rule.new_only ? 'AND is_new = 1' : ''} ${chanSql} ORDER BY start LIMIT 200`,
+      `%${rule.title_match}%`, now, horizon, ...(chanSql ? keys : []));
     const seenSlots = new Set<string>();
     for (const p of progs) {
       const ch = epgToChannel.get(p.epg_channel_id);

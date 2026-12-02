@@ -4,7 +4,7 @@ import type {
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
 import { stableId } from '../util/ids.js';
-import { forbidden, notFound } from '../util/errors.js';
+import { badRequest, forbidden, notFound } from '../util/errors.js';
 import { nowIso, parseJson, ratingLevel, resolutionLabel, sortTitle, toInt } from '../util/misc.js';
 import { getBranding } from './branding.js';
 import { events, bus } from './events.js';
@@ -133,7 +133,21 @@ function rowsByIds(user: User, ids: string[]): Row[] {
     const chunk = ids.slice(k, k + 400);
     for (const r of db.all(`${SELECT()} WHERE i.id IN (${chunk.map(() => '?').join(',')})`, ...userParams(user), ...chunk)) byId.set(r.id, r);
   }
-  return ids.map((id) => byId.get(id)).filter((r): r is Row => !!r);
+  return visibleChildCounts(user, ids.map((id) => byId.get(id)).filter((r): r is Row => !!r));
+}
+
+/**
+ * Collections and playlists count only the titles this viewer may see (a Kids profile was told "5 items" and shown 2,
+ * which also gave away how many restricted titles there are).
+ */
+function visibleChildCounts(user: User, rows: Row[]): Row[] {
+  const lists = rows.filter((r) => r.type === 'collection' || r.type === 'playlist');
+  if (!lists.length) return rows;
+  const a = accessClause(user, 'c');
+  for (const r of lists) {
+    r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items c ON c.id = ci.item_id WHERE ci.collection_id = ? AND ${a.sql}`, r.id, ...a.params)?.n ?? r.child_count;
+  }
+  return rows;
 }
 
 /** SELECT() binds the viewer's id this many times, before any other parameter. */
@@ -271,7 +285,8 @@ const SORTS: Record<ItemSort, string[]> = {
   year: ['COALESCE(i.year, 0)'],
   releaseDate: ["COALESCE(i.release_date, '')"],
   rating: ['COALESCE(i.community_rating, 0)'],
-  lastPlayed: ["COALESCE(ud.last_played_at, '')"],
+  // A show was last played when one of its episodes was (it has no plays of its own). Binds the viewer's id.
+  lastPlayed: ["COALESCE(CASE WHEN i.type = 'show' THEN (SELECT MAX(eu.last_played_at) FROM items e JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ? WHERE e.grandparent_id = i.id) ELSE ud.last_played_at END, '')"],
   random: ['RANDOM()'],
   index: ['COALESCE(i.parent_idx, 0)', 'COALESCE(i.idx, 0)'],
 };
@@ -318,8 +333,8 @@ export function queryItems(user: User, q: ItemQuery): Paged<Item> {
     params.push(Number(q.year));
   }
   if (q.search) {
-    where.push('(i.title LIKE ? OR i.original_title LIKE ?)');
-    params.push(`%${q.search}%`, `%${q.search}%`);
+    where.push("(i.title LIKE ? ESCAPE '\\' OR i.original_title LIKE ? ESCAPE '\\')");
+    params.push(`%${likeText(q.search)}%`, `%${likeText(q.search)}%`);
   }
   if (q.series) {
     where.push("json_extract(i.extra, '$.series.name') = ?");
@@ -333,7 +348,13 @@ export function queryItems(user: User, q: ItemQuery): Paged<Item> {
     }
   }
   // `ud.x = 1` (not COALESCE(ud.x,0) = 1, same rows) lets SQLite start from the viewer's user_data rows.
-  if (q.played !== undefined) where.push(String(q.played) === 'true' ? 'ud.played = 1' : 'COALESCE(ud.played,0) = 0');
+  // A show is watched when all its episodes are (marking it watched marks them; it has no state of its own).
+  if (q.played !== undefined) {
+    const showDone = `(EXISTS (SELECT 1 FROM items e WHERE e.grandparent_id = i.id AND e.type = 'episode') AND NOT EXISTS (SELECT 1 FROM items e
+      LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ? WHERE e.grandparent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0))`;
+    where.push(String(q.played) === 'true' ? `(CASE WHEN i.type = 'show' THEN ${showDone} ELSE ud.played = 1 END)` : `(CASE WHEN i.type = 'show' THEN NOT ${showDone} ELSE COALESCE(ud.played,0) = 0 END)`);
+    params.push(user.id);
+  }
   if (q.favorite !== undefined && String(q.favorite) === 'true') where.push('ud.favorite = 1');
   // Own keys only: `sort=constructor` must not pick up Object.prototype members.
   let sort = (q.sort && Object.hasOwn(SORTS, q.sort) ? SORTS[q.sort as ItemSort] : null) ?? (q.parentId || q.ancestorId ? SORTS.index : SORTS.title);
@@ -345,7 +366,11 @@ export function queryItems(user: User, q: ItemQuery): Paged<Item> {
   const dir = q.order === 'desc' ? 'DESC' : q.order === 'asc' ? 'ASC' : q.sort === 'addedAt' || q.sort === 'rating' || q.sort === 'lastPlayed' ? 'DESC' : 'ASC';
   const whereParams = params.slice(userParams(user).length);
   const total = countWhere(user, where.join(' AND '), whereParams);
-  const rows = offset >= total ? [] : pagedRows(user, where.join(' AND '), whereParams, `ORDER BY ${orderBy(sort, dir)} LIMIT ? OFFSET ?`, [limit, offset]);
+  // A seeded shuffle: pages of one "Random" list agree (RANDOM() reshuffled every page: repeats and gaps).
+  const seed = Number(q.seed);
+  if (sort === SORTS.random && q.seed !== undefined && Number.isFinite(seed)) sort = ['mm_shuffle(i.id, ?)'];
+  const sortParams: Param[] = sort === SORTS.lastPlayed ? [user.id] : sort[0] === 'mm_shuffle(i.id, ?)' ? [Math.trunc(seed)] : [];
+  const rows = offset >= total ? [] : pagedRows(user, where.join(' AND '), whereParams, `ORDER BY ${orderBy(sort, dir)} LIMIT ? OFFSET ?`, [...sortParams, limit, offset]);
   return { items: rows.map(rowToItem), total, limit, offset };
 }
 
@@ -359,7 +384,7 @@ export function queryWhere(user: User, whereSql: string, params: Param[], sort: 
   if (lim <= 0) return { items: [], total, limit, offset };
   const s = (Object.hasOwn(SORTS, sort) ? SORTS[sort] : null) ?? SORTS.title;
   const dir = order === 'desc' ? 'DESC' : 'ASC';
-  const rows = pagedRows(user, where, [...a.params, ...params], `ORDER BY ${orderBy(s, dir)} LIMIT ? OFFSET ?`, [lim, offset]);
+  const rows = pagedRows(user, where, [...a.params, ...params], `ORDER BY ${orderBy(s, dir)} LIMIT ? OFFSET ?`, [...(s === SORTS.lastPlayed ? [user.id] : []), lim, offset]);
   return { items: rows.map(rowToItem), total, limit, offset };
 }
 
@@ -368,7 +393,7 @@ export function selectItems(user: User, whereSql: string, params: Param[], tail 
   const a = accessClause(user);
   // Sorted/limited selections fetch ids first (see pagedRows); unbounded ones are loaded in one go.
   if (/\bLIMIT\b/i.test(tail)) return pagedRows(user, `${a.sql} AND (${whereSql})`, [...a.params, ...params], tail).map(rowToItem);
-  return db.all(`${SELECT()} WHERE ${a.sql} AND (${whereSql}) ${tail}`, ...userParams(user), ...a.params, ...params).map(rowToItem);
+  return visibleChildCounts(user, db.all(`${SELECT()} WHERE ${a.sql} AND (${whereSql}) ${tail}`, ...userParams(user), ...a.params, ...params)).map(rowToItem);
 }
 
 /** Items by id, in the given order (unknown or hidden ids are skipped). */
@@ -673,6 +698,7 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
     ['contentRating', 'content_rating', (v) => v || null], ['communityRating', 'community_rating', (v) => (v == null ? null : Number(v))],
     ['genres', 'genres', (v) => JSON.stringify(v ?? [])], ['studios', 'studios', (v) => JSON.stringify(v ?? [])],
   ];
+  if (req.title !== undefined && (typeof req.title !== 'string' || !req.title.trim())) throw badRequest('Title can\'t be empty');
   for (const [k, col, fn] of map) {
     if (req[k] !== undefined) {
       patch[col] = fn(req[k]);
@@ -695,6 +721,9 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
 /* ------------------------- collections/playlists ------------------- */
 
 export function createContainer(type: 'collection' | 'playlist', title: string, ownerId: string | null, itemIds: string[] = [], overview?: string): string {
+  if (typeof title !== 'string' || !title.trim()) throw badRequest('Title required');
+  title = title.trim().slice(0, 200);
+  if (overview !== undefined && overview !== null && typeof overview !== 'string') throw badRequest('Overview must be text');
   const id = `${type === 'collection' ? 'c' : 'p'}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const now = nowIso();
   db.insert('items', { id, library_id: null, type, title, sort_title: sortTitle(title), overview: overview ?? null, added_at: now, updated_at: now, owner_id: ownerId });
@@ -703,6 +732,7 @@ export function createContainer(type: 'collection' | 'playlist', title: string, 
 }
 
 export function addToContainer(id: string, itemIds: string[]) {
+  if (!Array.isArray(itemIds) || itemIds.some((x) => typeof x !== 'string')) throw badRequest('itemIds must be a list of item ids');
   const max = db.get<{ m: number | null }>('SELECT MAX(sort) m FROM collection_items WHERE collection_id = ?', id)?.m ?? 0;
   let sort = max ?? 0;
   db.tx(() => {
@@ -1003,18 +1033,22 @@ function buildHomeRows(user: User): HomeRow[] {
   return rows;
 }
 
+/** Text for a LIKE pattern with ESCAPE '\\': "100%" and "_" match themselves, not any text. */
+const likeText = (s: string) => s.replace(/[\\%_]/g, '\\$&');
+
 export function searchItems(user: User, q: string, limit = 30): Item[] {
   const term = q.trim();
   if (!term) return [];
-  const like = `%${term}%`;
+  const lit = likeText(term);
+  const like = `%${lit}%`;
   // People match by name inside the cast JSON. A plain substring test on the raw JSON first skips the JSON parse for
   // the (nearly all) rows that can't match; it is exact for terms without characters JSON escapes (quotes, backslashes, control characters).
   // eslint-disable-next-line no-control-regex
   const rawOk = !/["\\\u0000-\u001f]/.test(term);
   // Tracks are also found by their featured / credited artists (track_artists, position > 0).
   return withCredits(selectItems(user,
-    `(i.title LIKE ? OR i.original_title LIKE ? OR (${rawOk ? 'i.people LIKE ? AND ' : '? IS NOT NULL AND '}EXISTS (SELECT 1 FROM json_each(i.people) WHERE json_extract(json_each.value,'$.name') LIKE ?)) OR (i.type = 'track' AND EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = i.id AND ta.position > 0 AND ta.name LIKE ?))) AND i.type IN ('movie','show','episode','artist','album','track','collection','video','audiobook','podcast','podcastepisode') AND NOT (i.type = 'video' AND i.parent_id IS NOT NULL)`,
-    [like, like, like, like, like, term, `${term}%`],
-    `ORDER BY CASE WHEN i.title LIKE ? THEN 0 WHEN i.title LIKE ? THEN 1 ELSE 2 END, CASE i.type WHEN 'movie' THEN 0 WHEN 'show' THEN 0 WHEN 'artist' THEN 1 ELSE 2 END, i.sort_title LIMIT ${toInt(limit, 30, 1, 200)}`))
+    `(i.title LIKE ? ESCAPE '\\' OR i.original_title LIKE ? ESCAPE '\\' OR (${rawOk ? "i.people LIKE ? ESCAPE '\\' AND " : '? IS NOT NULL AND '}EXISTS (SELECT 1 FROM json_each(i.people) WHERE json_extract(json_each.value,'$.name') LIKE ? ESCAPE '\\')) OR (i.type = 'track' AND EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id = i.id AND ta.position > 0 AND ta.name LIKE ? ESCAPE '\\'))) AND i.type IN ('movie','show','episode','artist','album','track','collection','video','audiobook','podcast','podcastepisode') AND NOT (i.type = 'video' AND i.parent_id IS NOT NULL)`,
+    [like, like, like, like, like, lit, `${lit}%`],
+    `ORDER BY CASE WHEN i.title LIKE ? ESCAPE '\\' THEN 0 WHEN i.title LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, CASE i.type WHEN 'movie' THEN 0 WHEN 'show' THEN 0 WHEN 'artist' THEN 1 ELSE 2 END, i.sort_title LIMIT ${toInt(limit, 30, 1, 200)}`))
 
 }
