@@ -21,7 +21,7 @@ Results are kept until the ffmpeg build or the GPUs change. The scheduled task *
 
 ## Several GPUs: Advanced mode
 
-**Basic** mode uses one hardware method for every transcode, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once, for example low-latency H.264 for Live TV and higher-quality H.264 for films. In **Detect hardware**, **Add to list** adds a working method as a new entry.
+**Basic** mode uses one hardware method for every transcode, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once with different settings, for example a speed preset for some users or libraries and a quality preset for everything else. In **Detect hardware**, **Add to list** adds a working method as a new entry.
 
 Each new transcode goes to the first entry that matches and has room:
 
@@ -31,7 +31,7 @@ Each new transcode goes to the first entry that matches and has room:
 | **Encoder settings** | *Standard*, *Faster*, *Higher quality* or *Low latency* presets for the GPU's encoder. |
 | **Decode on the CPU when this GPU can't** | When the GPU can't decode a source (seen in Detect hardware, or a failed start), decode on the CPU and still encode on the GPU. When off, those sources skip the entry. |
 | **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
-| **Conditions** | Use the entry only for films/shows or Live TV, for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
+| **Conditions** | Use the entry only for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
 
 **Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, the entries are used anyway, even when they are full or their conditions don't match.
 

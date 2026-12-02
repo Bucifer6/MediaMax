@@ -617,7 +617,10 @@ export class TranscodeJob {
     this.hw = first.hw;
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
-    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
+    // fMP4 when any entry the job may fall back to encodes HEVC/AV1 (the chain only has those when the client asked for
+    // them), so a fallback never has to put them in MPEG-TS segments.
+    const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
+    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
   }
 
   get segmentSeconds() {
@@ -678,6 +681,8 @@ export class TranscodeJob {
     p.on('error', (e) => {
       this.failed = e.message;
       this.exited = true;
+      // A process that never started emits no exit: release its slot here.
+      if (this.proc === p) jobLoad.delete(this.id);
     });
     p.on('exit', (code, signal) => {
       if (this.proc !== p) return;
@@ -775,11 +780,13 @@ export class TranscodeJob {
 
   /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
-   * stream was served). -1 when there is none.
+   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. -1 when
+   * there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
       const c = this.chain[i].hw === 'none' ? 'h264' : this.chain[i].codec;
+      if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;
     }
     return -1;

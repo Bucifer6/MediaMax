@@ -173,7 +173,8 @@ test('settings keep only valid transcoding entries', async () => {
   assert.equal(out.length, 2);
   assert.deepEqual({ ...out[0] }, {
     id: 'a', enabled: true, hwAccel: 'nvenc', name: 'RTX', maxJobs: 3, encoderProfile: 'quality', softwareDecode: true, onFailure: 'stop',
-    conditions: { operations: ['live'], codecs: ['hevc'], range: 'hdr', minSourceHeight: 1600, userIds: ['u1'] },
+    // No operations: Live TV is copied, never encoded, so a "Live TV only" condition would make an entry unusable.
+    conditions: { codecs: ['hevc'], range: 'hdr', minSourceHeight: 1600, userIds: ['u1'] },
   });
   assert.notEqual(out[1].id, 'a', 'duplicate ids get a new one');
   assert.equal(out[1].gpuIndex, 15);

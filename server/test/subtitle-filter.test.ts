@@ -25,6 +25,8 @@ test('innocent words that contain a swear word are left alone (Scunthorpe)', () 
     // Romanian: pulover (sweater), muiere (woman), futurist, cacao, curvatură (curvature), computer.
     'un pulover pentru muiere', 'stil futurist', 'cacao fierbinte', 'curvatură mare', 'computer nou',
     'Dick Grayson and Moby Dick', 'the cock crowed', 'Wankel engine',
+    // Both lists apply to every subtitle: no word that is ordinary in the other language.
+    'Pâinile sunt arse.', 'Watch the curve ahead.', 'Mind the curve!',
   ];
   for (const t of clean) assert.equal(pf.maskProfanity(t), t, t);
   assert.equal(pf.isProfane('ass'), true);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type {
-  EncoderProfile, HwDetectReport, HwMethodResult, Library, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget, TranscodeTargetConditions,
+  EncoderProfile, HwDetectReport, HwMethodResult, Library, ServerSettings, TranscodeBalancing, TranscodeTarget, TranscodeTargetConditions,
   TranscodeVideoCodec, TranscodeWorkerInfo, User,
 } from '@mediamax/shared';
 import { http } from '../api/client';
@@ -47,10 +47,6 @@ const PROFILES: { value: EncoderProfile; label: () => string }[] = [
   { value: 'quality', label: () => tr('admin.targets.profileQuality') },
   { value: 'lowLatency', label: () => tr('admin.targets.profileLowLatency') },
 ];
-const OPERATIONS: { value: TranscodeOperation; label: () => string }[] = [
-  { value: 'playback', label: () => tr('admin.targets.opPlayback') },
-  { value: 'live', label: () => tr('admin.targets.opLive') },
-];
 const CODECS: { value: TranscodeVideoCodec; label: string }[] = [{ value: 'h264', label: 'H.264' }, { value: 'hevc', label: 'HEVC' }, { value: 'av1', label: 'AV1' }];
 
 function toggle<T>(list: T[] | undefined, v: T): T[] {
@@ -64,9 +60,6 @@ function Conditions({ value: c, onChange, users, libraries }: { value: Transcode
   return (
     <div className="tt-conditions">
       <p className="muted">{tr('admin.targets.conditionsHint')}</p>
-      <Field label={tr('admin.targets.operations')}>
-        <div className="cluster">{OPERATIONS.map((o) => <Chip key={o.value} size="sm" active={c.operations?.includes(o.value)} onClick={() => set({ operations: toggle(c.operations, o.value) })}>{o.label()}</Chip>)}</div>
-      </Field>
       <Field label={tr('admin.targets.codecs')}>
         <div className="cluster">{CODECS.map((o) => <Chip key={o.value} size="sm" active={c.codecs?.includes(o.value)} onClick={() => set({ codecs: toggle(c.codecs, o.value) })}>{o.label}</Chip>)}</div>
       </Field>

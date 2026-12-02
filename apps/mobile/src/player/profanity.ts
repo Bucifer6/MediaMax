@@ -24,9 +24,11 @@ export interface TextFilterPrefs {
 
 /* --------------------------------- word lists -------------------------------- */
 
-// Kept modest on purpose: strong swear words and slurs, not every rude word. Lower case, without diacritics.
+// Kept modest on purpose: strong swear words and slurs, not every rude word. Lower case, without diacritics. Both lists
+// apply to every subtitle, so no word that is innocent in the other language ("arse" is "burnt" in Romanian, "curve"
+// an English word).
 const EN_WORDS = [
-  'ass', 'asshole', 'assholes', 'arse', 'arsehole', 'arseholes', 'dumbass', 'jackass', 'smartass',
+  'ass', 'asshole', 'assholes', 'arsehole', 'arseholes', 'dumbass', 'jackass', 'smartass',
   'bastard', 'bastards', 'bollocks', 'cocksucker', 'cocksuckers', 'dickhead', 'dickheads',
   'damn', 'damnit', 'dammit', 'goddamn', 'goddamned', 'goddammit', 'goddam',
   'piss', 'pissed', 'pisses', 'pissing', 'pussy', 'pussies', 'slut', 'sluts', 'slutty', 'whore', 'whores', 'twat', 'twats', 'tits',
@@ -38,7 +40,7 @@ const RO_WORDS = [
   'pula', 'pulii', 'pulei', 'pule', 'pulamea', 'pizda', 'pizdei', 'pizde', 'pizdo', 'pizdos', 'pizdoasa',
   'muie', 'muist', 'muisti', 'muista', 'muistule',
   'fut', 'futu', 'fute', 'futi', 'futem', 'futeti', 'futea', 'futeai', 'futut', 'fututi', 'futai', 'futui', 'futa', 'futacios',
-  'cacat', 'cacatul', 'cacaturi', 'curva', 'curve', 'curvei', 'curvele', 'curvo', 'tarfa', 'tarfe', 'tarfei', 'tarfo',
+  'cacat', 'cacatul', 'cacaturi', 'curva', 'curvei', 'curvele', 'curvo', 'tarfa', 'tarfe', 'tarfei', 'tarfo',
   'coaie', 'coaiele', 'bulangiu', 'bulangii', 'poponar', 'poponari', 'labagiu', 'labagii', 'sloboz',
 ];
 /** Every word that starts with one of these is masked (no innocent English word does). */

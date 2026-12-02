@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
   SubtitleStream, SubtitleTrack, Marker, User,
+  TranscodeVideoCodec,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { config } from '../config.js';
@@ -12,7 +13,8 @@ import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
@@ -389,10 +391,16 @@ export function transcodeCodecFor(profile: DeviceProfile | undefined) {
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
   if (t.mode !== 'advanced') return chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
   // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
+  // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online.
   const report = getDetectReport();
-  const entries = configuredTargets(t).map((x) => ({ rt: resolveTarget(x, report, t), allowed: x.conditions?.codecs }));
+  const entries = configuredTargets(t).filter((x) => !x.workerId || workerOnline(x.workerId)).map((x) => {
+    const wr = x.workerId ? workerReport(x.workerId) : null;
+    const rt = resolveTarget(x, x.workerId ? wr : report, t, x.workerId ? wr?.platform ?? process.platform : process.platform);
+    const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));
+    return { rt, works, allowed: x.conditions?.codecs };
+  });
   if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
-  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, (x) => encoderWorksOn(e.rt.hw, x, e.rt.method), e.allowed) === c) });
+  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) });
 }
 
 /* -------------------------------- start ----------------------------- */
