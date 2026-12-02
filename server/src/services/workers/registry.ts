@@ -36,7 +36,12 @@ interface Connection {
 }
 
 const connections = new Map<string, Connection>();
+/** Running remote runs by run id. A job that restarts (seek, fallback) gets a new run id, so messages about an earlier
+ * run (its exit after we killed it, late stderr) can never end or feed the current one. */
 const remoteJobs = new Map<string, RemoteProcess>();
+/** The current run of each job. */
+const currentRun = new Map<string, RemoteProcess>();
+let runSeq = 0;
 /** Per-job access tokens for the media and upload endpoints. */
 const jobTokens = new Map<string, { jobId: string; workerId: string; input: string; outDir: string }>();
 
@@ -57,7 +62,8 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
 }
 
 export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
-export const workerReport = (id: string): HwDetectReport | null => records().find((r) => r.id === id)?.report ?? null;
+/** A worker's report, normalised (reports stored by 0.9.0/0.9.1 were saved as sent). */
+export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
 export const workerOnline = (id: string): boolean => connections.has(id);
 export const workerPlatform = (id: string): string | null => connections.get(id)?.hello.platform ?? null;
@@ -128,6 +134,57 @@ export function onWorkerMessage(id: string, m: WorkerToServer): void {
   }
 }
 
+const HW = ['none', 'vaapi', 'nvenc', 'qsv', 'videotoolbox', 'v4l2m2m', 'amf', 'rkmpp'];
+const TONEMAP_PATHS = ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda'];
+const strs = (v: unknown, max = 500): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200)).slice(0, max) : []);
+const str = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 300) : null);
+const test = (v: unknown) => {
+  const t = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  return { works: t.works === true, error: str(t.error), fps: typeof t.fps === 'number' && Number.isFinite(t.fps) ? t.fps : null, ...(t.skipped === true ? { skipped: true } : {}) };
+};
+const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
+
+/**
+ * A worker's Detect hardware report in the shape the selection code reads, whatever the worker sent (an older version,
+ * a bug, tampering): every method gets all encode/decode/tone-mapping fields, unknown accelerators are dropped, and a
+ * missing or malformed test counts as "did not work". null when it isn't a report at all.
+ */
+export function normaliseReport(raw: unknown): HwDetectReport | null {
+  const r = (raw && typeof raw === 'object' ? raw : null) as Record<string, any> | null;
+  if (!r || !Array.isArray(r.methods) || !r.ffmpeg || typeof r.ffmpeg !== 'object') return null;
+  const methods = (r.methods as unknown[]).slice(0, 64).flatMap((x) => {
+    const m = (x && typeof x === 'object' ? x : null) as Record<string, any> | null;
+    if (!m || !HW.includes(m.hwAccel)) return [];
+    const enc = (m.encode && typeof m.encode === 'object' ? m.encode : {}) as Record<string, unknown>;
+    const encode = Object.fromEntries((['h264', 'hevc', 'av1'] as const).map((c) => {
+      const e = (enc[c] && typeof enc[c] === 'object' ? enc[c] : {}) as Record<string, unknown>;
+      return [c, { ...test(e), encoder: str(e.encoder), ...(e.lowPower === true ? { lowPower: true } : {}) }];
+    })) as HwDetectReport['methods'][number]['encode'];
+    const tm = (m.toneMapping && typeof m.toneMapping === 'object' ? m.toneMapping : {}) as Record<string, unknown>;
+    const tried = (Array.isArray(tm.tried) ? tm.tried : []).flatMap((t: any) => (t && TONEMAP_PATHS.includes(t.path) ? [{ path: t.path, ...test(t) }] : []));
+    return [{
+      id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
+      gpuIndex: Number.isInteger(m.gpuIndex) ? m.gpuIndex : null, deviceName: str(m.deviceName), deviceKey: str(m.deviceKey),
+      ...(m.qsvApi === 'dxva2' || m.qsvApi === 'd3d11' ? { qsvApi: m.qsvApi } : {}),
+      available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
+      decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
+      toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
+      fps: typeof m.fps === 'number' ? m.fps : null, recommended: m.recommended === true, notes: strs(m.notes, 20),
+    }];
+  });
+  const f = r.ffmpeg as Record<string, unknown>;
+  const feats = (f.features && typeof f.features === 'object' ? f.features : {}) as Record<string, unknown>;
+  const rec = (r.recommendation && typeof r.recommendation === 'object' ? r.recommendation : {}) as Record<string, unknown>;
+  return {
+    ranAt: str(r.ranAt) ?? new Date().toISOString(), durationMs: typeof r.durationMs === 'number' ? r.durationMs : 0,
+    platform: str(r.platform) ?? 'unknown', arch: str(r.arch) ?? 'unknown',
+    ffmpeg: Object.assign({ path: str(f.path) ?? 'ffmpeg', version: str(f.version), hwaccels: strs(f.hwaccels), encoders: strs(f.encoders), filters: strs(f.filters) },
+      { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
+    devices: [], methods,
+    recommendation: { id: str(rec.id) ?? 'none', hwAccel: HW.includes(rec.hwAccel as string) ? (rec.hwAccel as HwDetectReport['recommendation']['hwAccel']) : 'none', device: str(rec.device), gpuIndex: Number.isInteger(rec.gpuIndex) ? (rec.gpuIndex as number) : null, reason: str(rec.reason) ?? '' },
+  };
+}
+
 export function saveReport(id: string, report: HwDetectReport): void {
   update(id, { report });
   const c = connections.get(id);
@@ -149,7 +206,8 @@ export function requestDetection(id: string): boolean {
 export class RemoteProcess extends EventEmitter {
   readonly stderr = new EventEmitter();
   exited = false;
-  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null) {
+  /** @param jobId the run id sent to the worker (job id plus a run number). */
+  constructor(readonly jobId: string, readonly workerId: string, private readonly token: string | null, readonly job: string = jobId) {
     super();
   }
 
@@ -169,6 +227,7 @@ export class RemoteProcess extends EventEmitter {
     if (error) this.stderr.emit('data', Buffer.from(`${error}\n`));
     if (this.token) jobTokens.delete(this.token);
     remoteJobs.delete(this.jobId);
+    if (currentRun.get(this.job) === this) currentRun.delete(this.job);
     this.emit('exit', code, signal);
   }
 }
@@ -181,17 +240,19 @@ export const jobAccess = (token: string) => jobTokens.get(token) ?? null;
  * that fails at once, so the job moves to its next transcoding entry.
  */
 export function startRemoteJob(workerId: string, jobId: string, args: string[], o: { input: string; outDir: string }): RemoteProcess {
-  remoteJobs.get(jobId)?.finish(null, 'SIGKILL');
+  currentRun.get(jobId)?.kill('SIGKILL');
+  const runId = `${jobId}.${++runSeq}`;
   const c = connections.get(workerId);
   if (!c?.hello.serverUrl) {
-    const p = new RemoteProcess(jobId, workerId, null);
+    const p = new RemoteProcess(runId, workerId, null, jobId);
     setImmediate(() => p.finish(1, null, `${workerName(workerId)} is offline`));
     return p;
   }
   const token = crypto.randomBytes(24).toString('base64url');
   jobTokens.set(token, { jobId, workerId, input: o.input, outDir: o.outDir });
-  const p = new RemoteProcess(jobId, workerId, token);
-  remoteJobs.set(jobId, p);
-  c.send({ type: 'job.start', jobId, args: rewriteArgsForWorker(args, { input: o.input, outDir: o.outDir, base: c.hello.serverUrl, token }) });
+  const p = new RemoteProcess(runId, workerId, token, jobId);
+  remoteJobs.set(runId, p);
+  currentRun.set(jobId, p);
+  c.send({ type: 'job.start', jobId: runId, args: rewriteArgsForWorker(args, { input: o.input, outDir: o.outDir, base: c.hello.serverUrl, token }) });
   return p;
 }

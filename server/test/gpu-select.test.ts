@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 
 const sel = await import('../src/services/gpuSelect.ts');
-const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY } = sel;
+const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain } = sel;
 const det = await import('../src/services/hwdetect.ts');
 
 type T = ServerSettings['transcoding'];
@@ -189,4 +189,12 @@ test('settings keep only valid transcoding entries', async () => {
   } finally {
     updateSettings({ transcoding: prev });
   }
+});
+
+test('CPU fallback off: when no entry\'s conditions match, the entries are used rather than this server\'s CPU', () => {
+  const t = base({ mode: 'advanced', softwareFallback: false, targets: [{ id: 'live', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, conditions: { operations: ['live'] } }] });
+  const deps = { report: null, codecWorks: () => true, load: load({}) };
+  assert.deepEqual(buildChain(t, req(), deps as any).chain.map((e) => e.entryId), ['live']);
+  // With CPU fallback on, unmatched transcodes still go to the CPU.
+  assert.deepEqual(buildChain({ ...t, softwareFallback: true }, req(), deps as any).chain.map((e) => e.entryId), ['software']);
 });

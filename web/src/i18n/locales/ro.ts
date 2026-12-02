@@ -1133,7 +1133,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.targets.balancing.least-busy.hint': 'Transcodările noi merg la intrarea care rulează cele mai puține; la egalitate contează ordinea listei.',
   'admin.targets.balancing.proportional.hint': 'Transcodările noi merg la intrarea care folosește cel mai mic procent din limita ei (numărul maxim de transcodări sau limita de sesiuni a plăcii video).',
   'admin.targets.softwareFallback': 'Revino la procesor',
-  'admin.targets.softwareFallbackHint': 'Când nicio intrare nu poate prelua o transcodare (toate sunt pline, au eșuat sau sunt excluse de condiții), codează pe procesor. Când e oprit, intrările pline sunt folosite oricum.',
+  'admin.targets.softwareFallbackHint': 'Când nicio intrare nu poate prelua o transcodare (toate sunt pline, au eșuat sau sunt excluse de condiții), codează pe procesor. Când e oprit, intrările sunt folosite oricum (chiar dacă sunt pline sau excluse de condiții).',
   'admin.targets.empty': 'Nicio intrare încă: toate transcodările rulează pe procesor. Adaugă o placă video mai jos sau cu Adaugă în listă din Detectează hardware.',
   'admin.targets.add': 'Adaugă o intrare',
   'admin.targets.detectFirst': 'Rulează întâi Detectează hardware ca să apară plăcile video pe care le poți adăuga.',

@@ -1144,7 +1144,7 @@ export const en = {
   'admin.targets.balancing.least-busy.hint': 'New transcodes go to the entry running the fewest; ties keep the list order.',
   'admin.targets.balancing.proportional.hint': 'New transcodes go to the entry using the smallest share of its limit (max transcodes, or the GPU\'s session limit).',
   'admin.targets.softwareFallback': 'Fall back to the CPU',
-  'admin.targets.softwareFallbackHint': 'When no entry can take a transcode (all full, failed or excluded by their conditions), encode on the CPU. When off, full entries are used anyway.',
+  'admin.targets.softwareFallbackHint': 'When no entry can take a transcode (all full, failed or excluded by their conditions), encode on the CPU. When off, the entries are used anyway (even when full or excluded by their conditions).',
   'admin.targets.empty': 'No entries yet: every transcode runs on the CPU. Add a GPU below or with Add to list in Detect hardware.',
   'admin.targets.add': 'Add entry',
   'admin.targets.detectFirst': 'Run Detect hardware first to list the GPUs you can add.',

@@ -9,7 +9,7 @@ import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
 import { parseJson } from '../util/misc.js';
 import { imageToneMapFilters, toneMapAlgorithmFor } from './hwaccel.js';
-import { hasFilter, placeboConfirmed } from './transcoder.js';
+import { ffmpegVersionString, hasFilter, placeboConfirmed } from './transcoder.js';
 
 const log = logger('trickplay');
 const COLS = 10;
@@ -24,8 +24,13 @@ interface Manifest {
   count: number;
   sheets: number;
   mtime: number;
-  /** The sprites were tone-mapped from HDR (older manifests of HDR files lack it and are made again). */
+  /**
+   * HDR source: whether the sprites were tone-mapped. Absent in manifests made before tone-mapping (those are made again);
+   * false when this ffmpeg build couldn't (no zscale): made again only once the build changes.
+   */
   toneMapped?: boolean;
+  /** The ffmpeg build (\`ffmpeg -version\` first line) that could not tone-map. */
+  toneMapFfmpeg?: string | null;
 }
 
 const dirFor = (mediaId: string) => path.join(config.dataDir, 'trickplay', mediaId);
@@ -111,7 +116,10 @@ export function generate(mediaId: string, file: string, durationMs: number, widt
       for (const f of files) fs.renameSync(path.join(tmp, f), path.join(tmp, `${parseInt(f, 10) - 1}.jpg.tmp`));
       for (const f of fs.readdirSync(tmp)) fs.renameSync(path.join(tmp, f), path.join(tmp, f.replace(/\.tmp$/, '')));
       const count = Math.floor(durationMs / 1000 / interval) + 1;
-      const manifest: Manifest = { intervalMs: interval * 1000, width: w, height: h, columns: COLS, rows: ROWS, count, sheets: files.length, mtime, ...(toneMapped ? { toneMapped } : {}) };
+      const manifest: Manifest = {
+        intervalMs: interval * 1000, width: w, height: h, columns: COLS, rows: ROWS, count, sheets: files.length, mtime,
+        ...(toneMap ? { toneMapped, ...(toneMapped ? {} : { toneMapFfmpeg: ffmpegVersionString() }) } : {}),
+      };
       fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(manifest));
       fs.rmSync(dir, { recursive: true, force: true });
       fs.renameSync(tmp, dir);
@@ -130,7 +138,9 @@ export async function generateMissing(progress: (p: number) => void, limit = 500
   const todo = rows.filter((r) => {
     if (filter && !filter(r.path)) return false;
     const m = readManifest(r.id);
-    return !m || m.mtime !== r.mtime || m.intervalMs !== getSettings().trickplay.intervalSeconds * 1000 || (toneMapImages && isHdr(r.range) && !m.toneMapped);
+    // HDR sprites made without tone-mapping: again when tone-mapping was never tried, or the build that couldn't has changed.
+    const retone = toneMapImages && isHdr(r.range) && (m?.toneMapped === undefined || (m.toneMapped === false && m.toneMapFfmpeg !== ffmpegVersionString()));
+    return !m || m.mtime !== r.mtime || m.intervalMs !== getSettings().trickplay.intervalSeconds * 1000 || retone;
   }).slice(0, limit);
   let done = 0;
   for (let i = 0; i < todo.length; i++) {

@@ -7,7 +7,7 @@ import { requireAdmin } from '../http.js';
 import { badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
@@ -26,9 +26,14 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /* --------------------------- worker side --------------------------- */
 
+  /**
+   * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
+   * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. A worker that sends nothing
+   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry.
+   */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
-    const w = workerForKey(req.query.key);
-    if (!w) {
+    let w = req.query.key ? workerForKey(req.query.key) : null;
+    if (req.query.key && !w) {
       socket.close(4001, 'unknown worker key');
       return;
     }
@@ -36,7 +41,9 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (socket.readyState === 1) socket.send(JSON.stringify(m));
     };
     let attached = false;
+    let lastHeard = Date.now();
     socket.on('message', (raw: Buffer) => {
+      lastHeard = Date.now();
       let m: WorkerToServer;
       try {
         m = JSON.parse(String(raw));
@@ -44,21 +51,34 @@ export default async function workerRoutes(app: FastifyInstance) {
         return;
       }
       if (m?.type === 'hello') {
+        w ??= workerForKey(typeof m.key === 'string' ? m.key : null);
+        if (!w) {
+          socket.close(4001, 'unknown worker key');
+          return;
+        }
         if (typeof m.serverUrl !== 'string' || !/^https?:\/\/\S+$/i.test(m.serverUrl)) {
           socket.close(4002, 'hello needs the server URL');
           return;
         }
-        attach(w.id, { ...m, host: String(m.host ?? '').slice(0, 120), serverUrl: m.serverUrl.replace(/\/+$/, '') }, send, () => socket.close(4003, 'replaced'));
+        const { key: _key, ...hello } = m;
+        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: m.serverUrl.replace(/\/+$/, '') }, send, () => socket.close(4003, 'replaced'));
         attached = true;
         send({ type: 'welcome', workerId: w.id, name: w.name });
         return;
       }
-      if (attached && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
+      if (attached && w && m && typeof m.type === 'string') onWorkerMessage(w.id, m);
     });
-    const ping = setInterval(() => send({ type: 'ping' }), 25000);
+    const ping = setInterval(() => {
+      // No hello within the first minute, or silence since: a dead or half-open connection.
+      if (Date.now() - lastHeard > 60000) {
+        socket.terminate();
+        return;
+      }
+      send({ type: 'ping' });
+    }, 20000);
     socket.on('close', () => {
       clearInterval(ping);
-      if (attached) detach(w.id, send);
+      if (attached && w) detach(w.id, send);
     });
   });
 
@@ -67,8 +87,8 @@ export default async function workerRoutes(app: FastifyInstance) {
     const key = req.headers['x-worker-key'];
     const w = workerForKey(typeof key === 'string' ? key : null);
     if (!w) throw unauthorized();
-    const report = req.body?.report;
-    if (!report || !Array.isArray(report.methods) || !report.ffmpeg) throw badRequest('report expected');
+    const report = normaliseReport(req.body?.report);
+    if (!report) throw badRequest('report expected');
     saveReport(w.id, report);
     return { ok: true };
   });

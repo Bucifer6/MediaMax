@@ -33,7 +33,7 @@ Each new transcode goes to the first entry that matches and has room:
 | **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
 | **Conditions** | Use the entry only for films/shows or Live TV, for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
 
-**Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, full entries are used anyway.
+**Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, the entries are used anyway, even when they are full or their conditions don't match.
 
 Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
 

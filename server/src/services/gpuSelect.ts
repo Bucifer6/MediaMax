@@ -236,9 +236,21 @@ export interface ChainDeps {
 /** The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). */
 export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[] } {
   const skipped: string[] = [];
+  const advanced = t.mode === 'advanced';
+  const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
+  const entries = matchingEntries(t, r, deps, skipped, true);
+  // CPU fallback off and no entry's conditions match: use the entries anyway (as when they are all full) rather than
+  // this server's CPU, which the admin asked to keep free.
+  if (!entries.length && !software) entries.push(...matchingEntries(t, r, deps, [], false));
+  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent);
+  return { chain: chain.length ? chain : [softwareTarget()], skipped };
+}
+
+/** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
+function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, skipped: string[], withConditions: boolean): ResolvedTarget[] {
   const entries: ResolvedTarget[] = [];
   for (const target of configuredTargets(t)) {
-    if (!conditionsMatch(target.conditions, r)) continue;
+    if (withConditions && !conditionsMatch(target.conditions, r)) continue;
     if (target.workerId) {
       const name = deps.workerName?.(target.workerId) ?? 'Remote worker';
       if (!r.remoteOk) continue; // live input, text-subtitle file, remote URL: only this server can run it
@@ -262,8 +274,5 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
     }
     entries.push({ ...rt, codec, ...(cpuDecode ? { cpuDecode } : {}) });
   }
-  const advanced = t.mode === 'advanced';
-  const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
-  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent);
-  return { chain: chain.length ? chain : [softwareTarget()], skipped };
+  return entries;
 }

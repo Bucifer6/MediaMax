@@ -17,7 +17,8 @@ server ── WebSocket (worker connects out) ── worker
 1. **Admin → Server settings → Transcoding → Advanced → Remote workers → Pair a worker.** The server shows a key once
    (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
-   `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). Options: `--ffmpeg <path>`,
+   `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). The worker sends the key in its
+   first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Options: `--ffmpeg <path>`,
    `--data <folder>` (default `~/.vibe-worker`), or the environment variables `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`,
    `VIBE_WORKER_DATA`. Run it as a service to keep it up (a systemd unit, a Windows scheduled task at start-up, launchd).
 3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
@@ -62,8 +63,14 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
   program exits and asks to be paired again).
 - The media and upload endpoints accept only a live job's token; uploads are limited to HLS output file names and
   512 MB.
-- The worker only runs commands whose inputs and outputs are URLs under the worker API of the server it was paired
-  with (`validateWorkerArgs`): no local paths other than GPU device nodes, no other protocols, no file-reading filters.
+- The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`): only the options the transcoder
+  produces for a remote job, each with the values it can take; exactly one input (a media URL of its server's worker
+  API) and one output (an upload URL there); filter graphs made only of the pipeline's filters, with no option that names
+  a file. ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds through the check.
+- A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs continue on the
+  next entry.
+- Each restart of a job (a seek, a fallback) is a new run id on the worker, so the exit of a killed run can't end the
+  run that replaced it.
 - Use HTTPS (or a private network) between server and worker: media and keys travel over this connection.
 
 ## Verified
