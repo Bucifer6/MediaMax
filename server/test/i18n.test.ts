@@ -43,6 +43,8 @@ test('translator: placeholders, plurals and fallbacks', () => {
   assert.equal(t('nav.open', { count: 1 }), '1 deschisă');
   assert.equal(t('nav.open', { count: 3 }), '3 deschise');
   assert.equal(t('nav.open', { count: 1200 }), '1.200 deschise', 'numbers in the language\'s own format');
+  assert.equal(t('web.wrapped.in', { year: 2026 }), 'în 2026', 'years are not grouped (not 2.026)');
+  assert.equal(core.createTranslator('en', en, en)('web.cards.timeInYear', { year: 2026 }), 'Your 2026 in time');
   const partial = core.createTranslator('ro', { 'nav.home': 'Acasă' }, en);
   assert.equal(partial('nav.search'), 'Search', 'missing → English');
   assert.equal(partial('nav.pending', { count: 1 }), '1 pending', 'English plural rules for an English fallback');

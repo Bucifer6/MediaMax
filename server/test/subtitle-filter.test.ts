@@ -25,6 +25,8 @@ test('innocent words that contain a swear word are left alone (Scunthorpe)', () 
     // Romanian: pulover (sweater), muiere (woman), futurist, cacao, curvatură (curvature), computer.
     'un pulover pentru muiere', 'stil futurist', 'cacao fierbinte', 'curvatură mare', 'computer nou',
     'Dick Grayson and Moby Dick', 'the cock crowed', 'Wankel engine',
+    // Both lists apply to every subtitle: no word that is ordinary in the other language.
+    'Pâinile sunt arse.', 'Watch the curve ahead.', 'Mind the curve!',
   ];
   for (const t of clean) assert.equal(pf.maskProfanity(t), t, t);
   assert.equal(pf.isProfane('ass'), true);
@@ -83,4 +85,21 @@ test('profile preference: validated, merged, and on by default for Kids profiles
   const off = await updateMe(kid.id, { preferences: { subtitleFilter: { profanity: false } } as never });
   assert.equal(off.preferences.subtitleFilter?.profanity, false, 'and can turn it off');
   assert.equal(getUser(kid.id).preferences.subtitleFilter?.profanity, false);
+});
+
+test('a longer replacement that only half-matches leaves room for a shorter one', () => {
+  const list = [{ from: 'hell', to: 'heck' }, { from: 'hell no', to: 'heck no' }];
+  assert.equal(pf.replaceWords('Hell nope', list), 'Heck nope');
+  assert.equal(pf.replaceWords('Hell no!', list), 'Heck no!');
+  assert.equal(pf.replaceWords('hello', list), 'hello');
+});
+
+test('subtitle files for players that load them themselves: only cue text is filtered', () => {
+  const f = pf.textFilter({ profanity: true, mask: 'first' })!;
+  const vtt = 'WEBVTT\n\nNOTE damn this note stays\n\n1\n00:00:01.000 --> 00:00:04.000\n<i>This is a damn</i> test\n\nSTYLE\n::cue { color: damn }\n';
+  assert.equal(pf.filterCueDocument(vtt, f), 'WEBVTT\n\nNOTE damn this note stays\n\n1\n00:00:01.000 --> 00:00:04.000\n<i>This is a d***</i> test\n\nSTYLE\n::cue { color: damn }\n');
+  const srt = '1\r\n00:00:01,000 --> 00:00:04,000\r\nWhat the fuck\r\n\r\n';
+  assert.equal(pf.filterCueDocument(srt, f), '1\r\n00:00:01,000 --> 00:00:04,000\r\nWhat the f***\r\n\r\n');
+  assert.equal(pf.withTextFilter('/api/v1/stream/subtitles/m/3.vtt?token=x', { profanity: true }), '/api/v1/stream/subtitles/m/3.vtt?token=x&filter=1');
+  assert.equal(pf.withTextFilter('/s/3.vtt', {}), '/s/3.vtt', 'unchanged when the filter is off');
 });

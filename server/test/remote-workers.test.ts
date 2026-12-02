@@ -218,6 +218,50 @@ test('a restarted remote job gets a new run id; the old run\'s exit does not end
   }
 });
 
+test('a worker that reconnects before its old socket closes: the old connection\'s jobs end and move on', async () => {
+  const { worker } = reg.createWorker('Flaky');
+  const hello = { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE } as const;
+  const sendA = () => {};
+  const sendB = () => {};
+  reg.attach(worker.id, hello, sendA, () => {});
+  try {
+    const p = reg.startRemoteJob(worker.id, 'job-flaky', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
+    let exit: unknown[] | null = null;
+    p.on('exit', (...a: unknown[]) => (exit = a));
+    // The worker lost its socket (and killed its ffmpeg), then said hello on a new one before the server noticed.
+    reg.attach(worker.id, hello, sendB, () => {});
+    reg.detach(worker.id, sendA); // the old socket's close, after it was replaced: ignored
+    assert.ok(p.exited, 'the old run ended');
+    assert.deepEqual(exit, [1, null]);
+    assert.equal(reg.listWorkers().find((w) => w.id === worker.id)!.activeJobs, 0);
+    assert.ok(reg.workerOnline(worker.id), 'the new connection stays');
+  } finally {
+    reg.detach(worker.id, sendB);
+    reg.deleteWorker(worker.id);
+  }
+});
+
+test('the playback codec choice judges a worker\'s entry by that worker\'s own encoders, and only while it is online', async () => {
+  const { transcodeCodecFor } = await import('../src/services/playback.ts');
+  const { worker } = reg.createWorker('Mac');
+  const ok = { works: true, error: null, fps: 200 };
+  const m = { id: 'vt', hwAccel: 'videotoolbox', label: 'VT', device: null, gpuIndex: null, deviceName: 'Apple M2', deviceKey: 'apple', available: true, works: true, error: null,
+    encode: { h264: { ...ok, encoder: 'h264_videotoolbox' }, hevc: { ...ok, encoder: 'hevc_videotoolbox' }, av1: { works: false, error: 'n/a', fps: null, encoder: null } },
+    decode: ok, tenBit: ok, overlay: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: true, notes: [] };
+  reg.saveReport(worker.id, reg.normaliseReport({ platform: 'darwin', arch: 'arm64', ffmpeg: { path: 'ffmpeg', version: 'x', hwaccels: [], encoders: ['h264_videotoolbox', 'hevc_videotoolbox', 'libx264'], filters: [] }, methods: [m], recommendation: {} })!);
+  updateSettings({ transcoding: { mode: 'advanced', allowHevcEncoding: true, preferredCodecs: ['hevc', 'h264'], softwareFallback: true, targets: [{ id: 'mac', enabled: true, hwAccel: 'videotoolbox', deviceKey: 'apple', workerId: worker.id }] } as any });
+  const send = () => {};
+  try {
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'offline worker: not counted');
+    reg.attach(worker.id, { type: 'hello', version: 't', host: 'mac', platform: 'darwin', arch: 'arm64', ffmpegVersion: 'x', serverUrl: BASE }, send, () => {});
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', "the Mac's VideoToolbox HEVC, though this server's ffmpeg has none");
+  } finally {
+    reg.detach(worker.id, send);
+    reg.deleteWorker(worker.id);
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], allowHevcEncoding: false, preferredCodecs: ['h264'] } as any });
+  }
+});
+
 test('worker reports are normalised: missing tests read as "did not work", unknown accelerators are dropped', async () => {
   const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
   const r = reg.normaliseReport({ ffmpeg: { encoders: ['h264_nvenc', 42], filters: 'x' }, methods: [
@@ -234,4 +278,26 @@ test('worker reports are normalised: missing tests read as "did not work", unkno
   assert.equal(workerEncoderWorks('nvenc', 'h264', r.methods[0], r), true);
   assert.equal(reg.normaliseReport({ methods: 'x' }), null);
   assert.equal(reg.normaliseReport(null), null);
+});
+
+test('a job whose fallback entries may encode HEVC writes fMP4 from the start (never HEVC in MPEG-TS)', async () => {
+  const { TranscodeJob } = await import('../src/services/transcoder.ts');
+  updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, balancing: 'priority', allowHevcEncoding: true, targets: [
+    { id: 'A', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD128', conditions: { codecs: ['h264'] } },
+    { id: 'B', enabled: true, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD129' },
+  ] } as any });
+  try {
+    const job = new TranscodeJob('seg-type-test', { ...opts(), videoCodec: 'hevc' } as any);
+    assert.deepEqual((job as any).chain.map((e: any) => `${e.entryId}:${e.codec}`), ['A:h264', 'B:hevc', 'software:h264']);
+    assert.equal(job.segmentType, 'fmp4');
+    // And a job already on MPEG-TS never moves to an HEVC entry.
+    (job as any).segmentType = 'mpegts';
+    assert.equal((job as any).nextEntry(true), 2, 'skips B (HEVC), takes the CPU');
+    job.stop();
+    const h264 = new TranscodeJob('seg-type-test2', opts() as any);
+    assert.equal(h264.segmentType, 'mpegts', 'an H.264-only chain keeps MPEG-TS');
+    h264.stop();
+  } finally {
+    updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], allowHevcEncoding: false } as any });
+  }
 });

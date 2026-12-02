@@ -79,8 +79,9 @@ function lowerTags(t: Record<string, string> | undefined): Record<string, string
   return o;
 }
 
-export async function probe(input: string, filePath?: string): Promise<ProbeResult> {
-  const j = await ffprobeJson(input);
+/** `extraArgs` / `timeoutMs`: for URLs (a provider's user agent, a shorter wait than for local files). */
+export async function probe(input: string, filePath?: string, extraArgs: string[] = [], timeoutMs?: number): Promise<ProbeResult> {
+  const j = await ffprobeJson(input, extraArgs, timeoutMs);
   const streams: any[] = j.streams ?? [];
   const fmt = j.format ?? {};
   const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);

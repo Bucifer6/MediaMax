@@ -7,7 +7,7 @@ import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, User, Webhook, WebhookEvent } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, User, Webhook, WebhookEvent } from '@mediamax/shared';
 import { ArrSettingsPanel } from './ArrSettings';
 import { ARR_ICON, ARR_NAME } from './Downloads';
 import { api } from '../api/endpoints';
@@ -78,6 +78,8 @@ export function ServerSettingsAdmin() {
   const tab = asTab(params.get('tab'));
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); if (t === 'general') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
   const [saving, setSaving] = useState(false);
+  // A detection run on the Transcoding tab: the entry list offers its GPUs without a reload.
+  const [hwReport, setHwReport] = useState<HwDetectReport | null>(null);
   const [dirty, setDirty] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [runningTp, setRunningTp] = useState(false);
@@ -215,7 +217,7 @@ export function ServerSettingsAdmin() {
               <Segmented label={tr('admin.targets.mode')} value={s.transcoding.mode ?? 'basic'} onChange={(v) => setT({ mode: v })}
                 options={[{ value: 'basic', label: tr('admin.targets.modeBasic') }, { value: 'advanced', label: tr('admin.targets.modeAdvanced') }]} />
             </Field>
-            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} /> : (
+            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} freshReport={hwReport} /> : (
             <div className="form-row">
               <Field label={tr('admin.serverSettings.hardwareAcceleration')}>
                 <select className="select" value={s.transcoding.hwAccel} onChange={(e) => setT({ hwAccel: e.target.value as HwAccel })}>
@@ -238,7 +240,7 @@ export function ServerSettingsAdmin() {
               )}
             </div>
             )}
-            <HardwareDetect value={s.transcoding} onUse={setT} />
+            <HardwareDetect value={s.transcoding} onUse={setT} onReport={setHwReport} />
             <div className="form-row">
               <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>
                 <select className="select" value={codecOrderValue(s.transcoding.preferredCodecs)} onChange={(e) => setT({ preferredCodecs: e.target.value.split(',') as TranscodeVideoCodec[] })}>

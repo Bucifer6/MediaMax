@@ -88,3 +88,18 @@ test('a conversion whose result cannot be moved into place rejects instead of ha
   assert.match(fs.readFileSync(await subtitleVtt(id, 100), 'utf8'), /Hello/);
   assert.match(fs.readFileSync(await extractSubtitle(id, 100, 'vtt').done, 'utf8'), /Hello/);
 });
+
+test('a Windows-1252 sidecar keeps its accented lines (converted to UTF-8 first, served as UTF-8)', async () => {
+  const side = path.join(dir, 'film.fr.srt');
+  fs.writeFileSync(side, Buffer.from('1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nD\xe9j\xe0 vu, caf\xe9 cr\xe8me\r\n\r\n', 'latin1'));
+  const id = media(side);
+  const vtt = fs.readFileSync(await extractSubtitle(id, 100, 'vtt').done, 'utf8');
+  assert.match(vtt, /Hello/);
+  assert.match(vtt, /Déjà vu, café crème/, 'the non-ASCII cue survives the conversion');
+  const raw = fs.readFileSync(await extractSubtitle(id, 100, 'srt').done, 'utf8');
+  assert.match(raw, /Déjà vu, café crème/, 'the .srt is served as UTF-8');
+  const { utf8Sidecar } = await import('../src/services/subtitles.ts');
+  const utf = path.join(dir, 'already.en.srt');
+  fs.writeFileSync(utf, srt('Plain UTF-8 — ok'));
+  assert.equal(utf8Sidecar(utf), utf, 'UTF-8 files are used as they are');
+});

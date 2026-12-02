@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
   SubtitleStream, SubtitleTrack, Marker, User,
+  TranscodeVideoCodec,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { config } from '../config.js';
@@ -12,7 +13,8 @@ import { newId } from '../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../util/errors.js';
 import { httpReconnectArgs, nowIso, parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
-import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, encoderWorks, encoderWorksOn, getDetectReport, hasEncoder, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
+import { workerOnline, workerReport } from './workers/registry.js';
 import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
@@ -21,12 +23,12 @@ import { pickAudio } from './playerPrefs.js';
 import { markersForPlayback } from './skipSegments.js';
 import type { AuthContext } from './auth.js';
 import { events, bus } from './events.js';
-import { TEXT_SUB_CODECS } from './probe.js';
+import { TEXT_SUB_CODECS, probe } from './probe.js';
 import { isLocalAddress } from './dlna.js';
 import { outputRange, rangeDecision, type RangeDecision } from './hdr.js';
 import { doviCodecStyle, doviMuxCapability, doviMuxSupported, doviSignal, type DoviSignal } from './dovi.js';
 import { refreshVideoRange } from './hdrBackfill.js';
-import { sidecarStamp, subtitleCacheName, subtitleTrackList } from './subtitles.js';
+import { sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
 import { mediaDetails, withJob, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
@@ -240,6 +242,17 @@ export function stopUserSessions(userId: string, reason = 'user_deleted') {
 }
 
 /** Reap idle sessions (no progress / segment requests). */
+/**
+ * Throttle every session's encoder (tasks.ts, every 5 s). The throttle otherwise only ran on segment requests, so a
+ * paused player that stopped fetching let ffmpeg encode to the end of the film.
+ */
+export function tickSessions() {
+  for (const s of sessions.values()) {
+    s.job?.tick();
+    s.abr?.tick();
+  }
+}
+
 export function reapSessions() {
   const now = Date.now();
   for (const s of sessions.values()) {
@@ -389,10 +402,16 @@ export function transcodeCodecFor(profile: DeviceProfile | undefined) {
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
   if (t.mode !== 'advanced') return chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
   // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
+  // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online.
   const report = getDetectReport();
-  const entries = configuredTargets(t).map((x) => ({ rt: resolveTarget(x, report, t), allowed: x.conditions?.codecs }));
+  const entries = configuredTargets(t).filter((x) => !x.workerId || workerOnline(x.workerId)).map((x) => {
+    const wr = x.workerId ? workerReport(x.workerId) : null;
+    const rt = resolveTarget(x, x.workerId ? wr : report, t, x.workerId ? wr?.platform ?? process.platform : process.platform);
+    const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));
+    return { rt, works, allowed: x.conditions?.codecs };
+  });
   if (!entries.some((e) => e.rt.hw !== 'none')) return 'h264';
-  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, (x) => encoderWorksOn(e.rt.hw, x, e.rt.method), e.allowed) === c) });
+  return chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => entries.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) });
 }
 
 /* -------------------------------- start ----------------------------- */
@@ -487,6 +506,20 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
   if (mediaRow.path && !mediaRow.remote_url && (mediaRow.size === 0 || (!mediaRow.probed_at && !mediaRow.video_codec && !parseJson<unknown[]>(mediaRow.audio, []).length))) {
     throw new HttpError(422, 'This file could not be read. It may be damaged or still being copied; rescan the library once it is complete.', 'unreadable_media');
   }
+  // IPTV (Xtream) films and episodes are stored without probing: probe the URL once, on first play. Without it the
+  // film was taken for audio-only (its video dropped) and, with no duration, got a one-segment playlist.
+  if (mediaRow.remote_url && !mediaRow.path && !mediaRow.video_codec && (item.type === 'movie' || item.type === 'episode')) {
+    try {
+      const pr = await probe(mediaRow.remote_url, undefined, remoteInputArgs(mediaRow).slice(0, 2), 20000);
+      db.run(`UPDATE media SET video_codec = ?, width = ?, height = ?, bitrate = ?, hdr = ?, video_range = ?, audio = ?, subs = ?,
+        duration_ms = COALESCE(?, duration_ms), container = COALESCE(?, container), probed_at = ? WHERE id = ?`,
+        pr.videoCodec ?? null, pr.width ?? null, pr.height ?? null, pr.bitrate ?? null, pr.hdr ? 1 : 0, pr.videoRange ? JSON.stringify(pr.videoRange) : null,
+        JSON.stringify(pr.audio ?? []), JSON.stringify(pr.subs ?? []), pr.durationMs ?? null, pr.container ?? null, new Date().toISOString(), mediaRow.id);
+      Object.assign(mediaRow, db.get('SELECT * FROM media WHERE id = ?', mediaRow.id));
+    } catch (e) {
+      log.warn(`Could not probe ${item.title} from its provider: ${(e as Error).message}`);
+    }
+  }
   // Files scanned before HDR detection: identify the HDR format now (one quick ffprobe, stored for next time).
   if (mediaRow.hdr && mediaRow.video_range == null && mediaRow.path) {
     try {
@@ -523,7 +556,8 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
   const imageSubSelected = req.subtitleStreamIndex != null ? rawSubs.find((s) => s.index === req.subtitleStreamIndex && !TEXT_SUB_CODECS.has(s.codec)) ?? null : null;
   const effectiveBurn = burnSub ?? imageSubSelected;
 
-  const isAudioOnly = item.type === 'track' || !media.videoCodec;
+  // A provider film that could not be probed is still a film: never drop its video for want of a codec name.
+  const isAudioOnly = item.type === 'track' || (!media.videoCodec && !(mediaRow.remote_url && (item.type === 'movie' || item.type === 'episode')));
   // Bitrate limits: device profile, user preference, the remote cap (non-LAN clients) and — for the direct-play
   // decision only — the client's measured bandwidth (abr.ts). LAN clients are unlimited unless they measured otherwise.
   const isLocal = !!remoteAddr && isLocalAddress(remoteAddr);
@@ -563,7 +597,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
       sourceCodec: media.videoCodec, hdr: media.hdr && !(media.videoRange?.dolbyVision && media.videoRange.fallback === 'sdr'), audioChannels: audio?.channels, hasVideo: !isAudioOnly,
       burnSubtitle: effectiveBurn
         ? effectiveBurn.external
-          ? { kind: 'external', file: effectiveBurn.path }
+          ? { kind: 'external', file: effectiveBurn.path ? utf8Sidecar(effectiveBurn.path, effectiveBurn.language ?? null) : effectiveBurn.path }
           : TEXT_SUB_CODECS.has(effectiveBurn.codec)
             ? { kind: 'embedded-text', relIndex: rawSubs.filter((s) => !s.external).findIndex((s) => s.index === effectiveBurn.index) }
             : { kind: 'embedded-image', streamIndex: effectiveBurn.index }
@@ -947,7 +981,7 @@ export async function subtitleVtt(mediaId: string, index: number): Promise<strin
   let p = subInflight.get(out);
   if (!p) {
     p = new Promise<string>((resolve, reject) => {
-      const input = s.external ? s.path! : m.path ?? m.remote_url;
+      const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : m.path ?? m.remote_url;
       const args = ['-v', 'error', '-y', ...(path.isAbsolute(input) ? [] : REMOTE_PROTOCOLS), '-i', input];
       if (!s.external) args.push('-map', `0:${s.index}`);
       args.push('-f', 'webvtt', out + '.tmp');

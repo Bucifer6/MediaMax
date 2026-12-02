@@ -46,9 +46,11 @@ import { useMarathon } from './Marathon';
 import { buildPlaybackRequest } from './warmupCore';
 import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
+import { withTextFilter } from './profanity';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
+const SKIP_TYPES = new Set(['intro', 'recap', 'preview', 'commercial', 'credits']);
 
 /** Subtitle formats our own renderer draws (SubtitleOverlay). VobSub/DVB still need server burn-in. */
 /** Seamless switches start the new stream this far ahead of the playhead, so it is ready when the old one gets there. */
@@ -442,7 +444,8 @@ export default function VideoPlayer() {
         subtitle: pi.subtitle ?? (it?.type === 'episode' ? it.grandparentTitle : it?.year ? String(it.year) : null),
         imageUrl: absoluteUrl(pi.posterUrl ?? it?.posterUrl ?? pi.backdropUrl, base),
         startSeconds: Math.max(0, (opts.startMs - castOffsetRef.current) / 1000),
-        subtitles: subs.map((x) => ({ url: absoluteUrl(x.url, base)!, language: x.language, label: x.title || languageName(x.language) })),
+        // The Cast device loads the files itself: ask the server for them with this viewer's word filter applied.
+        subtitles: subs.map((x) => ({ url: withTextFilter(absoluteUrl(x.url, base)!, prefs.subtitleFilter), language: x.language, label: x.title || languageName(x.language) })),
         activeSubtitle: active >= 0 ? active : null,
       });
       reportCast('playing');
@@ -769,12 +772,12 @@ export default function VideoPlayer() {
   const nudgeSubtitles = useCallback((delta: number | null) => {
     const next = delta == null ? 0 : Math.max(-SUB_DELAY_MAX, Math.min(SUB_DELAY_MAX, Math.round((subDelayRef.current + delta) / SUB_DELAY_STEP) * SUB_DELAY_STEP));
     setSync(next, audioDelayMs);
-    showSyncToast(`Subtitles ${formatDelay(next)}`);
+    showSyncToast(tr('web.videoPlayer.subtitleDelay', { delay: formatDelay(next) }));
   }, [audioDelayMs, setSync, showSyncToast]);
   const nudgeAudio = useCallback((delta: number | null) => {
     const next = delta == null ? 0 : Math.max(0, Math.min(AUDIO_DELAY_MAX, Math.round((audioDelayMs + delta) / AUDIO_DELAY_STEP) * AUDIO_DELAY_STEP));
     setSync(subDelayRef.current, next);
-    showSyncToast(`Audio ${formatDelay(next)}`);
+    showSyncToast(tr('web.videoPlayer.audioDelay', { delay: formatDelay(next) }));
   }, [audioDelayMs, setSync, showSyncToast]);
 
   /* ---------------- audio delay + comforts (Web Audio, audioFx.ts) ---------------- */
@@ -1383,7 +1386,7 @@ export default function VideoPlayer() {
     if (skippedMarkers.current.has(key)) return;
     skippedMarkers.current.add(key);
     seekTo(activeSkip.endMs);
-    flash(tr('web.videoPlayer.skipped', { type: activeSkip.type }));
+    flash(SKIP_TYPES.has(activeSkip.type) ? tr(`web.videoPlayer.skippedSegment.${activeSkip.type}` as MessageKey) : tr('web.videoPlayer.skipped', { type: activeSkip.type }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSkip?.startMs]);
 

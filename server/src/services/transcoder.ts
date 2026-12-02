@@ -11,6 +11,7 @@ import { config } from '../config.js';
 import { getSettings } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
+import { HttpError } from '../util/errors.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { SOFTWARE_ENTRY, buildChain, jobLoad, softwareTarget, type ResolvedTarget } from './gpuSelect.js';
 import { startRemoteJob, workerName, workerOnline, workerReport } from './workers/registry.js';
@@ -617,7 +618,10 @@ export class TranscodeJob {
     this.hw = first.hw;
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
-    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
+    // fMP4 when any entry the job may fall back to encodes HEVC/AV1 (the chain only has those when the client asked for
+    // them), so a fallback never has to put them in MPEG-TS segments.
+    const laterFmp4 = encodes && this.chain.some((e) => e.hw !== 'none' && needsFmp4(e.codec));
+    this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
   }
 
   get segmentSeconds() {
@@ -678,6 +682,8 @@ export class TranscodeJob {
     p.on('error', (e) => {
       this.failed = e.message;
       this.exited = true;
+      // A process that never started emits no exit: release its slot here.
+      if (this.proc === p) jobLoad.delete(this.id);
     });
     p.on('exit', (code, signal) => {
       if (this.proc !== p) return;
@@ -775,11 +781,13 @@ export class TranscodeJob {
 
   /**
    * The next entry the job may move to after a failure: one producing the same codec (or any codec while nothing of the
-   * stream was served). -1 when there is none.
+   * stream was served). Never HEVC/AV1 into MPEG-TS segments: the segment type is fixed when the job starts. -1 when
+   * there is none.
    */
   private nextEntry(codecSwitchOk: boolean): number {
     for (let i = this.chainPos + 1; i < this.chain.length; i++) {
       const c = this.chain[i].hw === 'none' ? 'h264' : this.chain[i].codec;
+      if (this.segmentType === 'mpegts' && needsFmp4(c)) continue;
       if (codecSwitchOk || c === this.codec) return i;
     }
     return -1;
@@ -825,6 +833,7 @@ export class TranscodeJob {
     const stable = path.join(this.dir, 'init.served.mp4');
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
+      if (this.killed) throw streamStopped();
       if (fs.existsSync(stable)) {
         this.initServed = true;
         return stable;
@@ -851,7 +860,7 @@ export class TranscodeJob {
     const outside = n < this.startNumber || n > latest + 4;
     if (this.opts.mode === 'transcode' && outside && !this.segmentExists(n)) {
       // A stopped job never restarts (a late segment request after stop would leave a stray ffmpeg).
-      if (this.killed) throw new Error('Transcoder stopped');
+      if (this.killed) throw streamStopped();
       log.debug(`Seek: restarting transcode ${this.id} at segment ${n} (window ${this.startNumber}-${latest})`);
       this.start(n);
     }
@@ -862,11 +871,15 @@ export class TranscodeJob {
     const ready = (k: number) => this.segmentExists(k) && (this.opts.mode !== 'live' || this.segmentExists(k + 1) || this.exited);
     while (Date.now() < deadline) {
       if (ready(n)) return this.segmentPath(n);
+      if (this.killed) throw streamStopped();
       if (this.failed) throw new Error(this.failed);
       if (this.exited && !this.segmentExists(n)) {
-        if (this.opts.mode === 'transcode' && !this.failed && !this.killed) {
+        // The player has moved on (sought elsewhere) since this request: restarting here would encode from an old
+        // position and pull the run away from where it is watching now.
+        if (Math.abs(this.lastRequested - n) > SUPERSEDED_SEGMENTS) throw new HttpError(404, 'Segment no longer requested', 'segment_superseded');
+        if (this.opts.mode === 'transcode' && !this.failed) {
           this.start(n);
-        } else throw new Error('Transcoder stopped');
+        } else throw streamStopped();
       }
       await sleep(pollDelay(Date.now() - t0));
     }
@@ -939,6 +952,7 @@ export class TranscodeJob {
     const t0 = Date.now();
     while (Date.now() < deadline) {
       if (fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes('#EXTINF')) return p;
+      if (this.killed) throw streamStopped();
       if (this.failed) throw new Error(this.failed);
       if (this.exited && !fs.existsSync(p)) throw new Error('Transcoder stopped before producing output');
       await sleep(pollDelay(Date.now() - t0));
@@ -982,6 +996,11 @@ export class TranscodeJob {
     }, 2000);
   }
 }
+
+/** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
+const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
+/** A waiting request this far from the player's latest one belongs to a position the player has left. */
+const SUPERSEDED_SEGMENTS = 8;
 
 export function cleanupTranscodeDir() {
   try {

@@ -105,7 +105,13 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 
 /** A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker. */
 export function attach(id: string, hello: Extract<WorkerToServer, { type: 'hello' }>, send: Connection['send'], close: () => void): void {
-  connections.get(id)?.close();
+  const old = connections.get(id);
+  if (old) {
+    // The worker reconnected before the old socket closed here: it killed its ffmpeg when it lost that socket, and the
+    // old socket's close (detach) is ignored once it has been replaced, so end those jobs now (they move on).
+    old.close();
+    endJobsOf(id);
+  }
   connections.set(id, { send, close, hello, detecting: !!hello.detecting });
   update(id, { hello, lastSeenAt: new Date().toISOString() });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
@@ -117,9 +123,13 @@ export function detach(id: string, send: Connection['send']): void {
   if (!c || c.send !== send) return;
   connections.delete(id);
   update(id, { lastSeenAt: new Date().toISOString() });
-  for (const j of remoteJobs.values()) if (j.workerId === id) j.finish(1, null, 'the worker disconnected');
+  endJobsOf(id);
   log.info(`Worker ${workerName(id)} disconnected`);
 }
+
+const endJobsOf = (id: string) => {
+  for (const j of remoteJobs.values()) if (j.workerId === id) j.finish(1, null, 'the worker disconnected');
+};
 
 /** A message from a connected worker. */
 export function onWorkerMessage(id: string, m: WorkerToServer): void {

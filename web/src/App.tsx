@@ -16,7 +16,6 @@ import { PRODUCT_NAME } from './brand/product';
 import { Home } from './pages/Home';
 import { NotFound } from './pages/NotFound';
 import { ShortcutsHost } from './components/Shortcuts';
-import { WhatsNew } from './components/WhatsNew';
 import { RemoteHost } from './remote/RemoteHost';
 import './livetv/reminders'; // arms programme-reminder timers app-wide so they survive a reload
 
@@ -210,7 +209,6 @@ function Gate() {
         </Route>
       </Routes>
       <ShortcutsHost />
-      <WhatsNew />
       <ServerMessages />
       <RemoteHost />
     </Suspense>

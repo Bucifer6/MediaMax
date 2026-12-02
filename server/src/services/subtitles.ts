@@ -16,6 +16,8 @@ import { config } from '../config.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
+import { decodeAs, detectEncoding } from './subtitleProviders/cleanup.js';
+import crypto from 'node:crypto';
 
 const log = logger('subtitles');
 
@@ -104,6 +106,34 @@ export interface Extraction {
 const extractions = new Map<string, Extraction>();
 const cacheDir = () => path.join(config.cacheDir, 'subs');
 
+const TEXT_SIDECAR = /\.(srt|vtt|ass|ssa|sub|txt)$/i;
+/**
+ * A text sidecar as UTF-8: the file itself when it already is, otherwise a converted copy in the cache (keyed by path,
+ * size and mtime). ffmpeg reads subtitles as UTF-8 and silently drops cues it can't decode, so a Windows-1252 or
+ * ISO-8859 .srt lost every line with an accented letter, and that truncated result was cached.
+ */
+export function utf8Sidecar(file: string, language: string | null = null): string {
+  if (!TEXT_SIDECAR.test(file)) return file;
+  try {
+    const st = fs.statSync(file);
+    if (st.size > 20 * 1024 * 1024) return file;
+    const buf = fs.readFileSync(file);
+    const enc = detectEncoding(buf, language);
+    if (enc === 'utf-8' || enc === 'utf-8-bom') return file;
+    const key = crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16);
+    const out = path.join(cacheDir(), `utf8-${key}${path.extname(file).toLowerCase()}`);
+    if (!fs.existsSync(out)) {
+      fs.mkdirSync(cacheDir(), { recursive: true });
+      fs.writeFileSync(`${out}.tmp`, decodeAs(buf, enc));
+      fs.renameSync(`${out}.tmp`, out);
+      log.debug(`Subtitle ${path.basename(file)} is ${enc}: serving a UTF-8 copy`);
+    }
+    return out;
+  } catch {
+    return file;
+  }
+}
+
 interface MediaRowLite { id: string; path: string | null; remote_url: string | null; subs: string | null; mtime: number | null; duration_ms: number | null }
 
 function mediaRow(mediaId: string): MediaRowLite {
@@ -130,7 +160,8 @@ export function sidecarStamp(s: { external?: boolean; path?: string }): string {
   if (!s.external || !s.path) return '';
   try {
     const st = fs.statSync(s.path);
-    return `.s${Math.floor(st.mtimeMs)}x${st.size}`;
+    // 'u': conversions made since sidecars are decoded to UTF-8 first (older cached ones may be missing cues).
+    return `.s${Math.floor(st.mtimeMs)}x${st.size}u`;
   } catch {
     return '';
   }
@@ -194,13 +225,14 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
   if (existing && !existing.failed) return existing;
   // A sidecar already in the wanted format is served as is.
   if (s.external && s.path && path.extname(s.path).slice(1).toLowerCase() === (ext === 'sup' ? 'sup' : ext) && fs.existsSync(s.path)) {
-    return { file: s.path, part: s.path, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(s.path) };
+    const served = utf8Sidecar(s.path, s.language ?? null);
+    return { file: served, part: served, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(served) };
   }
   if (fs.existsSync(file)) {
     const ready: Extraction = { file, part: file, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(file) };
     return ready;
   }
-  const input = s.external ? s.path! : m.path ?? m.remote_url;
+  const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : m.path ?? m.remote_url;
   if (!input) throw notFound('Media file not available');
   const part = `${file}.part`;
   const durUs = (m.duration_ms ?? 0) * 1000;

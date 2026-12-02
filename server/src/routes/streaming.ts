@@ -11,6 +11,7 @@ import { assertCanSee } from '../services/items.js';
 import { badRequest, HttpError, notFound } from '../util/errors.js';
 import { extractSubtitle, fontFile, listFonts, partialContent, rawMime, settle, type RawExt } from '../services/subtitles.js';
 import { streamingSettings } from '../services/abr.js';
+import { filterAss, filterCueDocument, textFilter } from '../services/profanity.js';
 
 const tokenQuery = (token: string) => `?token=${encodeURIComponent(token)}`;
 
@@ -22,11 +23,13 @@ function assertMedia(req: FastifyRequest, mediaId: string) {
 }
 
 /**
- * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1]
+ * GET /stream/subtitles/:mediaId/:index[.vtt|.srt|.ass|.ssa|.sup][?partial=1][&filter=1]
  * Without `partial` the response waits for the whole track (the legacy WebVTT behaviour). With it, the response is
  * whatever has been extracted after ~1.5 s, flagged with X-Subtitle-Complete / X-Subtitle-Progress.
+ * `filter=1`: the viewer's swear-word filter and word replacements applied to text tracks, for players that load the
+ * file themselves (Cast, ExoPlayer/mpv in the phone app) instead of drawing cues the app has filtered.
  */
-export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string } }>, reply: FastifyReply) {
+export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; filter?: string } }>, reply: FastifyReply) {
   assertMedia(req, req.params.mediaId);
   const m = req.params.index.match(/^(\d+)(?:\.(vtt|srt|ass|ssa|sup))?$/i);
   if (!m) throw notFound();
@@ -47,6 +50,13 @@ export async function serveSubtitle(req: FastifyRequest<{ Params: { mediaId: str
   reply.header('X-Subtitle-Complete', ex.complete ? '1' : '0');
   if (ex.progress != null) reply.header('X-Subtitle-Progress', ex.progress.toFixed(3));
   reply.header('Access-Control-Expose-Headers', 'X-Subtitle-Complete, X-Subtitle-Progress');
+  const filter = (req.query.filter === '1' || req.query.filter === 'true') && ext !== 'sup' ? textFilter(requireUser(req).user.preferences?.subtitleFilter) : null;
+  if (filter) {
+    // Per viewer and per settings: never cached.
+    reply.header('Cache-Control', 'no-store');
+    const text = partialContent(ex).toString('utf8');
+    return reply.send(ext === 'ass' ? filterAss(text, filter) : filterCueDocument(text, filter));
+  }
   if (!ex.complete) {
     reply.header('Cache-Control', 'no-store');
     return reply.send(partialContent(ex));

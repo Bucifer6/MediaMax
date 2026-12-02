@@ -255,6 +255,11 @@ export default async function playbackRoutes(app: FastifyInstance) {
     if (file.endsWith('.m3u8')) {
       reply.type('application/vnd.apple.mpegurl');
       if (s.state === 'buffering') s.state = 'playing';
+      // Unknown duration (a provider film that could not be probed): ffmpeg's growing playlist, not a one-segment VOD.
+      if (job.opts.mode === 'transcode' && !job.opts.durationSec) {
+        await job.waitForPlaylist();
+        return job.rewrittenPlaylist(q);
+      }
       if (job.opts.mode === 'transcode') return job.vodPlaylist(q);
       if (job.opts.mode === 'live') {
         await job.waitForPlaylist();
@@ -280,7 +285,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       segPath = job.segmentPath(n);
       const t0 = Date.now();
       const deadline = t0 + 20000;
-      while (!fs.existsSync(segPath) && Date.now() < deadline) await new Promise((r) => setTimeout(r, pollDelay(Date.now() - t0)));
+      while (!fs.existsSync(segPath) && Date.now() < deadline && !job.killed) await new Promise((r) => setTimeout(r, pollDelay(Date.now() - t0)));
       if (!fs.existsSync(segPath)) throw notFound('Segment not available');
     }
     reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');

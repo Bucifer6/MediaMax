@@ -420,8 +420,7 @@ function normaliseConditions(c: unknown): TranscodeTargetConditions | undefined 
   if (!c || typeof c !== 'object') return undefined;
   const x = c as Record<string, unknown>;
   const out: TranscodeTargetConditions = {};
-  const ops = Array.isArray(x.operations) ? [...new Set(x.operations.filter((o) => o === 'playback' || o === 'live'))] : [];
-  if (ops.length) out.operations = ops as TranscodeTargetConditions['operations'];
+  // `operations` is not kept: Live TV is never re-encoded (it is copied), so a "Live TV only" entry was never used.
   const codecs = Array.isArray(x.codecs) ? [...new Set(x.codecs.filter((o) => OUT_CODECS.includes(o as string)))] : [];
   if (codecs.length) out.codecs = codecs as TranscodeTargetConditions['codecs'];
   if (x.range === 'hdr' || x.range === 'sdr') out.range = x.range;

@@ -10,7 +10,7 @@ Restart the server after editing them.
 ```
 server/help/
   sections.json                 section order, titles, icons, audience
-  whats-new.md                  release notes shown once per user after an upgrade
+  whats-new.md                  release notes of this version, shown on Admin → Updates
   getting-started/welcome.md    one file per article; the file name is the slug (/help/welcome)
   watching/…  requests/…  tv/…  admin/…  troubleshooting/…
 ```

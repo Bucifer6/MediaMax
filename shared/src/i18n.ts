@@ -42,7 +42,8 @@ const fill = (text: string, vars: Vars | undefined, locale: string) =>
   vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => {
     const v = vars[k];
     if (v === undefined || v === null) return m;
-    return typeof v === 'number' ? v.toLocaleString(locale) : v;
+    // Years are written as they are ("2026", not "2,026"); other numbers in the locale's style.
+    return typeof v === 'number' ? (/year/i.test(k) ? String(v) : v.toLocaleString(locale)) : v;
   }) : text;
 
 const pluralRules = new Map<string, Intl.PluralRules>();

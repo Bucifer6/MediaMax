@@ -74,7 +74,8 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
 }
 
 /** Server settings → Transcoding: run the hardware detection and apply a working method. */
-export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Partial<T>) => void }) {
+/** `onReport`: a new detection finished (the entry list above offers its GPUs at once). */
+export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (patch: Partial<T>) => void; onReport?: (r: HwDetectReport) => void }) {
   const toast = useToast();
   const [report, setReport] = useState<HwDetectReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -89,6 +90,7 @@ export function HardwareDetect({ value, onUse }: { value: T; onUse: (patch: Part
     try {
       const r = await http.post<{ report: HwDetectReport }>('/admin/transcoding/detect');
       setReport(r.report);
+      onReport?.(r.report);
     } catch (e) {
       toast.error(e);
     } finally {
