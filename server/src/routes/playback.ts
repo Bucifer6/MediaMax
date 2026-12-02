@@ -295,7 +295,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
   app.get<{ Params: { sessionId: string; file: string } }>('/livetv/hls/:sessionId/:file', hlsHandler);
 
   // WebVTT (default, legacy) or the original format for the clients' own renderers: .srt / .ass / .ssa / .sup (streaming.ts).
-  app.get<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string; filter?: string } }>('/stream/subtitles/:mediaId/:index', serveSubtitle);
+  app.get<{ Params: { mediaId: string; index: string }; Querystring: { partial?: string } }>('/stream/subtitles/:mediaId/:index', serveSubtitle);
 
   app.get<{ Params: { itemId: string }; Querystring: { mediaId?: string; quality?: DownloadQuality } }>('/stream/download/:itemId', async (req, reply) => {
     const { user } = requireUser(req);
