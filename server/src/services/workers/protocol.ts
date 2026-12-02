@@ -101,6 +101,10 @@ const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   // Checked below: the one input, the segment pattern and the filter graphs.
   '-i': () => true, '-hls_segment_filename': () => true, '-vf': () => true, '-af': () => true, '-filter_complex': () => true,
 };
+/** An option of the allow-list: own keys only, so names like \`constructor\` or \`__proto__\` never match inherited members. */
+const optionCheck = (a: string) => (Object.hasOwn(VALUE_OPTIONS, a) ? VALUE_OPTIONS[a] : undefined);
+/** Longest argument accepted (the longest real filter graph is a few hundred characters). */
+const MAX_ARG = 4096;
 
 /** Filters the pipeline builders use (video: scaling, tone-mapping, deinterlacing, GPU upload, subtitle overlay; audio plan). */
 const FILTERS = new Set([
@@ -115,7 +119,8 @@ const FILE_OPTION = /(^|[=:])\w*(file|path|shader|model|lib|dir)\w*=/i;
 /** Why a filter graph is refused, or null: only known filters, no file-naming options. */
 function badFilterGraph(graph: string): string | null {
   if (graph.includes('..')) return 'filter graph names a path';
-  for (const chunk of graph.replace(/\[[^\]]*\]/g, '').split(/[,;]/)) {
+  // Labels: "[" up to the next "]" with no "[" inside, so a run of "[" can't make the scan quadratic.
+  for (const chunk of graph.replace(/\[[^\][]*\]/g, '').split(/[,;]/)) {
     const c = chunk.trim();
     if (!c) continue;
     const name = c.split('=')[0];
@@ -137,13 +142,13 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
   const media = `${base}/api/v1/workers/media/`;
   const out = `${base}/api/v1/workers/out/`;
   const ours = (v: string, prefix: string) => v.startsWith(prefix) && /^[\w-]+(\/[\w%.-]+)?$/.test(v.slice(prefix.length)) && !v.includes('..');
-  if (!Array.isArray(args) || args.length < 3 || !args.every((a) => typeof a === 'string')) return 'arguments must be strings';
+  if (!Array.isArray(args) || args.length < 3 || args.length > 200 || !args.every((a) => typeof a === 'string' && a.length <= MAX_ARG)) return 'arguments must be strings of a sensible length';
   let inputs = 0;
   const last = args.length - 1;
   for (let i = 0; i < last; i++) {
     const a = args[i];
     if (FLAGS.has(a)) continue;
-    const check = VALUE_OPTIONS[a];
+    const check = optionCheck(a);
     if (!check) return a.startsWith('-') ? `option refused: ${a}` : `unexpected argument: ${a}`;
     const v = args[++i];
     if (v === undefined || i >= last) return `${a} needs a value`;

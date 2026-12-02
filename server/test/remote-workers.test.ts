@@ -58,7 +58,16 @@ test('the worker refuses local paths, other servers, other protocols and file-re
     ['-y', '-i', M, '-x265-params', 'stats=/tmp/s', '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', M, '-i', M, '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', `${BASE}/api/v1/workers/media/../../../etc`, '-f', 'hls', '-method', 'PUT', O],
+    // Inherited object members are not options (CodeQL: unvalidated dynamic method call).
+    ['-y', '-i', M, 'constructor', '../../../.bashrc', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, 'toString', '../../../.bashrc', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '__proto__', 'x', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', `scale=${'1'.repeat(5000)}`, '-f', 'hls', '-method', 'PUT', O],
   ]) assert.notEqual(validateWorkerArgs(bad, BASE), null, bad.join(' '));
+  // A run of "[" in a filter graph is refused quickly (no quadratic label scan).
+  const t0 = Date.now();
+  assert.notEqual(validateWorkerArgs(['-i', M, '-vf', '['.repeat(4000), '-f', 'hls', '-method', 'PUT', O], BASE), null);
+  assert.ok(Date.now() - t0 < 50, 'linear label scan');
 });
 
 test('every command the transcoder builds for a remote job passes the worker check', async () => {
