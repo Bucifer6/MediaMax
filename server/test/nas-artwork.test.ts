@@ -57,10 +57,24 @@ test('a share that does not answer in time gives "unavailable" instead of holdin
   fs.mkdirSync(path.dirname(poster), { recursive: true });
   fs.writeFileSync(poster, 'slow-jpg');
   const id = images.registerImage(poster)!;
-  // No time at all to answer: the request is told the disk is not responding...
-  await assert.rejects(images._localArtwork(id, poster, 0), (e: any) => e.statusCode === 404 && /not responding/.test(e.message));
-  // ...while the copy carries on, so the next request is served from the data dir.
-  await new Promise((r) => setTimeout(r, 200));
+  // A share that doesn't answer: the copy is held until the request has been answered. (Racing a real 8-byte copy against
+  // a 0 ms timer failed whenever the copy won, which it did most of the time on a warm disk cache.)
+  const realCopy = fs.promises.copyFile;
+  let answer!: () => void;
+  const shareAnswers = new Promise<void>((r) => (answer = r));
+  fs.promises.copyFile = (async (...a: Parameters<typeof realCopy>) => {
+    await shareAnswers;
+    return realCopy(...a);
+  }) as typeof realCopy;
+  try {
+    // The request is told the disk is not responding...
+    await assert.rejects(images._localArtwork(id, poster, 50), (e: any) => e.statusCode === 404 && /not responding/.test(e.message));
+  } finally {
+    fs.promises.copyFile = realCopy;
+    answer();
+  }
+  // ...while the copy carries on (waiting for the same copy), so the next request is served from the data dir.
+  await images._localArtwork(id, poster);
   const r = await images.resolveImage(id);
   assert.ok(r.path.startsWith(config.imageCacheDir), r.path);
 });
