@@ -42,7 +42,43 @@ test('the worker refuses local paths, other servers, other protocols and file-re
   assert.match(validateWorkerArgs(['-i', `${BASE}/api/v1/workers/media/T`, '-vf', "movie=/etc/x[s];[0][s]overlay", ...ok.slice(3)], BASE)!, /refused/);
   assert.match(validateWorkerArgs(['-i', 'file:secret.mkv', ...ok.slice(3)], BASE)!, /input is not on this server|protocol/);
   assert.match(validateWorkerArgs(['-i', `${BASE}/api/v1/workers/media/T`, '-f', 'hls', 'C:\\Users\\x\\out.m3u8'], BASE)!, /local path|output/);
-  assert.equal(validateWorkerArgs(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720', '-f', 'hls', '-method', 'PUT', `${BASE}/api/v1/workers/out/T/ff.m3u8`], BASE), null, 'lavfi test sources');
+  assert.match(validateWorkerArgs(['-f', 'lavfi', '-i', 'movie=/home/u/private.mkv', '-f', 'hls', '-method', 'PUT', `${BASE}/api/v1/workers/out/T/ff.m3u8`], BASE)!, /refused/, 'no lavfi inputs');
+  // Bypasses of the earlier deny-list: relative paths, extra outputs, file options, file-reading or code-loading filters.
+  const M = `${BASE}/api/v1/workers/media/T`;
+  const O = `${BASE}/api/v1/workers/out/T/ff.m3u8`;
+  for (const bad of [
+    ['-y', '-dump_attachment:t:0', '../../../../home/user/.bashrc', '-i', M, '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-c:v', 'copy', '-f', 'hls', '../../.ssh/authorized_keys', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-attach', '../../../../etc/shadow', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-lavfi', 'movie=/etc/x[m];[0:v][m]overlay', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', 'drawtext=textfile=/home/u/.ssh/id_rsa', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', 'frei0r=filter_name=/tmp/x.so', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', 'libplacebo=custom_shader_path=/tmp/x.glsl', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-progress', '/tmp/p', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-x265-params', 'stats=/tmp/s', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-i', M, '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', `${BASE}/api/v1/workers/media/../../../etc`, '-f', 'hls', '-method', 'PUT', O],
+  ]) assert.notEqual(validateWorkerArgs(bad, BASE), null, bad.join(' '));
+});
+
+test('every command the transcoder builds for a remote job passes the worker check', async () => {
+  const { buildArgs: build } = await import('../src/services/transcoder.ts');
+  const { updateSettings: set } = await import('../src/services/settings.ts');
+  set({ transcoding: { hwAccel: 'vaapi', segmentSeconds: 4, toneMapHdr: true } as any });
+  const variants: any[] = [
+    {}, { startSec: 120 }, { hdr: true, toneMap: true }, { burnSubtitle: { kind: 'embedded-image', streamIndex: 4 } },
+    { audioCopy: false, audioPlan: { codec: 'eac3', channels: 6, bitrateKbps: 640, filters: ['pan=5.1|FL=FL|FR=FR|FC=FC|LFE=LFE|BL=SL|BR=SR', 'loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000', 'alimiter=limit=0.891:attack=5:release=50:level=disabled'], codecString: 'ec-3' } },
+    { videoCodec: 'hevc', sourceCodec: 'hevc', fieldOrder: 'tt', frameRate: 25 },
+  ];
+  for (const hw of ['none', 'vaapi', 'nvenc', 'qsv']) for (const v of variants) {
+    const o = { ...opts(), ...v };
+    for (const ctx of [{ hw }, { hw, decode: false }, { hw, toneMap: 'software' as const }]) {
+      const { args } = build(o as any, '/data/transcodes/j', 3, ctx as any);
+      const r = rewriteArgsForWorker(args, { input: o.input, outDir: '/data/transcodes/j', base: BASE, token: 'TOK' });
+      assert.equal(validateWorkerArgs(r, BASE), null, `${hw} ${JSON.stringify(v)} ${JSON.stringify(ctx)}: ${r.join(' ')}`);
+    }
+  }
+  set({ transcoding: { hwAccel: 'none' } as any });
 });
 
 test('uploads are limited to HLS output names', () => {
@@ -114,4 +150,44 @@ test('pairing keys: only the hash is stored, wrong keys are refused, an offline 
   assert.match(err, /Garage PC is offline/);
   assert.ok(reg.deleteWorker(worker.id));
   assert.equal(reg.workerForKey(key), null);
+});
+
+test('a restarted remote job gets a new run id; the old run\'s exit does not end the new one', () => {
+  const { worker } = reg.createWorker('Runner');
+  const sent: any[] = [];
+  reg.attach(worker.id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE }, (m) => sent.push(m), () => {});
+  try {
+    const run1 = reg.startRemoteJob(worker.id, 'job-r', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
+    const run2 = reg.startRemoteJob(worker.id, 'job-r', ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
+    const starts = sent.filter((m) => m.type === 'job.start').map((m) => m.jobId);
+    assert.equal(starts.length, 2);
+    assert.notEqual(starts[0], starts[1], 'each run has its own id');
+    assert.ok(run1.exited, 'starting run 2 ended run 1');
+    assert.ok(sent.some((m) => m.type === 'job.signal' && m.jobId === starts[0] && m.signal === 'SIGKILL'));
+    reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts[0], code: null, signal: 'SIGKILL' });
+    assert.equal(run2.exited, false, 'the late exit of run 1 is ignored');
+    reg.onWorkerMessage(worker.id, { type: 'job.exit', jobId: starts[1], code: 0, signal: null });
+    assert.equal(run2.exited, true);
+  } finally {
+    reg.detach(worker.id, sent.push.bind(sent));
+    reg.deleteWorker(worker.id);
+  }
+});
+
+test('worker reports are normalised: missing tests read as "did not work", unknown accelerators are dropped', async () => {
+  const { workerEncoderWorks } = await import('../src/services/transcoder.ts');
+  const r = reg.normaliseReport({ ffmpeg: { encoders: ['h264_nvenc', 42], filters: 'x' }, methods: [
+    { hwAccel: 'nvenc', works: true, encode: { h264: { works: true } } },
+    { hwAccel: 'evil', works: true },
+    null,
+  ] })!;
+  assert.equal(r.methods.length, 1);
+  assert.equal(r.methods[0].encode.av1.works, false);
+  assert.deepEqual(r.methods[0].toneMapping, { path: null, tried: [] });
+  assert.deepEqual(r.ffmpeg.encoders, ['h264_nvenc']);
+  assert.deepEqual(r.ffmpeg.filters, []);
+  assert.equal(workerEncoderWorks('nvenc', 'av1', r.methods[0], r), false, 'no TypeError on a missing codec');
+  assert.equal(workerEncoderWorks('nvenc', 'h264', r.methods[0], r), true);
+  assert.equal(reg.normaliseReport({ methods: 'x' }), null);
+  assert.equal(reg.normaliseReport(null), null);
 });

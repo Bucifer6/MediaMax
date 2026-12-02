@@ -4,7 +4,9 @@
  * services/workers/protocol.ts). Started with `vibe worker --server http://server:8096 --key vw_…` (or the environment
  * variables VIBE_WORKER_SERVER and VIBE_WORKER_KEY); `--ffmpeg <path>` and `--data <folder>` are optional.
  */
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { config } from '../config.js';
 import { logger } from '../util/log.js';
@@ -30,6 +32,7 @@ export async function runWorker(): Promise<void> {
   const { ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
   const { detectHardware } = await import('../services/hwdetect.js');
   const jobs = new Map<string, ChildProcess>();
+  const sandbox = path.join(config.dataDir, 'worker-jobs');
   let ws: WebSocket | null = null;
   let backoff = 1000;
   let detecting = false;
@@ -73,16 +76,21 @@ export async function runWorker(): Promise<void> {
       return;
     }
     jobs.get(jobId)?.kill('SIGKILL');
-    const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    // An empty working folder: a relative name in a command (should one ever pass the check) points nowhere useful.
+    fs.mkdirSync(sandbox, { recursive: true });
+    const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'], cwd: sandbox });
     jobs.set(jobId, p);
     send({ type: 'job.started', jobId });
-    p.stderr?.on('data', (d) => send({ type: 'job.stderr', jobId, data: String(d).slice(-2000) }));
+    p.stderr?.on('data', (d) => { if (jobs.get(jobId) === p) send({ type: 'job.stderr', jobId, data: String(d).slice(-2000) }); });
     p.on('error', (e) => {
-      if (jobs.get(jobId) === p) jobs.delete(jobId);
+      if (jobs.get(jobId) !== p) return;
+      jobs.delete(jobId);
       send({ type: 'job.error', jobId, message: e.message });
     });
     p.on('exit', (code, signal) => {
-      if (jobs.get(jobId) === p) jobs.delete(jobId);
+      // A run killed because the server restarted it under the same id must not end the new one.
+      if (jobs.get(jobId) !== p) return;
+      jobs.delete(jobId);
       send({ type: 'job.exit', jobId, code, signal });
     });
   };
@@ -112,12 +120,13 @@ export async function runWorker(): Promise<void> {
   };
 
   const connect = () => {
-    const url = `${base.replace(/^http/i, 'ws')}${WORKER_API.connect}?key=${encodeURIComponent(key)}`;
+    // The key goes in the hello, not the URL: URLs end up in proxy access logs.
+    const url = `${base.replace(/^http/i, 'ws')}${WORKER_API.connect}`;
     const sock = new WebSocket(url);
     ws = sock;
     sock.onopen = () => {
       backoff = 1000;
-      send({ type: 'hello', version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting });
+      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting });
     };
     sock.onmessage = (ev) => {
       try {

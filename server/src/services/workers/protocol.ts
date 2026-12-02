@@ -20,7 +20,7 @@ export type ServerToWorker =
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string }
   | { type: 'job.started'; jobId: string }
   | { type: 'job.stderr'; jobId: string; data: string }
   | { type: 'job.exit'; jobId: string; code: number | null; signal: string | null }
@@ -66,30 +66,96 @@ export function rewriteArgsForWorker(args: string[], o: { input: string; outDir:
 }
 
 /** Device nodes a hardware command may name. */
-const DEVICE_PATH = /^(\/dev\/dri\/renderD\d+|\/dev\/video\d+|\/dev\/mpp_service)$/;
-const OTHER_PROTOCOL = /(^|[=:,'"\s])(file|pipe|tcp|udp|rtmp|rtp|unix|data|concat|subfile|crypto|async|cache|ftp|sftp|smb):/i;
+const DEVICE_PATH = /^\/dev\/(dri\/renderD\d+|video\d+|mpp_service)$/;
+
+/** Options without a value. */
+const FLAGS = new Set(['-hide_banner', '-nostdin', '-y', '-sn', '-dn']);
+/**
+ * Options that take a value, with the values allowed (a pattern, or a check). These are exactly the options buildArgs
+ * produces for a job a worker may run (remoteEligible: a local file, VOD, no text-subtitle file).
+ */
+const word = /^[\w.:+-]{1,64}$/;
+const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
+  '-loglevel': /^(error|warning|info|quiet)$/,
+  '-init_hw_device': (v) => /^\w+=\w+[:@][\w/]*$/.test(v) && (!v.includes('/') || DEVICE_PATH.test(v.replace(/^\w+=\w+:/, ''))),
+  '-filter_hw_device': /^\w{1,16}$/,
+  '-hwaccel': /^\w{1,16}$/,
+  '-hwaccel_device': (v) => /^\w{1,16}$/.test(v) || DEVICE_PATH.test(v),
+  '-hwaccel_output_format': /^\w{1,16}$/,
+  '-ss': /^\d+(\.\d+)?$/,
+  '-map': /^(\[\w+\]|0:[\w:]+\??)$/,
+  '-map_metadata': /^-?\d+$/,
+  '-map_chapters': /^-?\d+$/,
+  '-c:v': word, '-c:a': word, '-tag:v': word, '-profile:v': word, '-level': word, '-preset': word, '-tune': word,
+  '-threads': /^\d+$/, '-forced-idr': /^\d$/, '-forced_idr': /^\d$/, '-low_power': /^\d$/, '-async_depth': /^\d+$/,
+  '-usage': word, '-quality': word, '-rc': word, '-rc_mode': word,
+  '-x265-params': /^log-level=error$/,
+  '-b:v': /^\d+k$/, '-maxrate': /^\d+k$/, '-bufsize': /^\d+k$/, '-b:a': /^\d+k$/,
+  '-force_key_frames': /^expr:gte\(t,n_forced\*[\d.]+\)$/,
+  '-sc_threshold': /^\d+$/, '-g': /^\d+$/, '-keyint_min': /^\d+$/,
+  '-strict': /^-?\d+$/, '-copypriorss:a': /^\d$/, '-ac': /^\d+$/, '-ar': /^\d+$/,
+  '-output_ts_offset': /^\d+(\.\d+)?$/, '-max_muxing_queue_size': /^\d+$/,
+  '-hls_segment_options': /^movflags=\+frag_discont$/,
+  '-f': /^hls$/, '-hls_time': /^\d+$/, '-hls_segment_type': /^(mpegts|fmp4)$/, '-hls_fmp4_init_filename': /^init\.mp4$/,
+  '-start_number': /^\d+$/, '-hls_list_size': /^\d+$/, '-hls_playlist_type': /^(event|vod)$/, '-hls_flags': /^[\w+]+$/, '-method': /^PUT$/,
+  // Checked below: the one input, the segment pattern and the filter graphs.
+  '-i': () => true, '-hls_segment_filename': () => true, '-vf': () => true, '-af': () => true, '-filter_complex': () => true,
+};
+
+/** Filters the pipeline builders use (video: scaling, tone-mapping, deinterlacing, GPU upload, subtitle overlay; audio plan). */
+const FILTERS = new Set([
+  'scale', 'scale_vaapi', 'scale_qsv', 'scale_cuda', 'scale_rkrga', 'format', 'hwupload', 'hwupload_cuda', 'hwmap', 'hwdownload',
+  'zscale', 'tonemap', 'tonemap_vaapi', 'tonemap_opencl', 'tonemap_cuda', 'libplacebo', 'vpp_qsv', 'deinterlace_vaapi', 'yadif_cuda',
+  'bwdif', 'bwdif_cuda', 'overlay', 'overlay_vaapi', 'overlay_qsv', 'overlay_cuda', 'setpts', 'fps',
+  'aformat', 'pan', 'equalizer', 'acompressor', 'loudnorm', 'aresample', 'alimiter', 'adelay', 'atrim', 'asetpts',
+]);
+/** Filter options that name files or load code (libplacebo custom shaders and the like). */
+const FILE_OPTION = /(^|[=:])\w*(file|path|shader|model|lib|dir)\w*=/i;
+
+/** Why a filter graph is refused, or null: only known filters, no file-naming options. */
+function badFilterGraph(graph: string): string | null {
+  if (graph.includes('..')) return 'filter graph names a path';
+  for (const chunk of graph.replace(/\[[^\]]*\]/g, '').split(/[,;]/)) {
+    const c = chunk.trim();
+    if (!c) continue;
+    const name = c.split('=')[0];
+    if (!FILTERS.has(name)) return `filter refused: ${name}`;
+    if (FILE_OPTION.test(c)) return `filter option refused: ${c}`;
+  }
+  return null;
+}
 
 /**
- * Whether a worker may run this ffmpeg command for the server at \`serverUrl\`: every input and output is a URL under that
- * server's worker API (or a lavfi test source / GPU device node), and nothing names a local path or another protocol.
+ * Whether a worker may run this ffmpeg command for the server at `serverUrl`. Strict allow-list: only the options
+ * buildArgs produces for a remote job, each with the values it can have; exactly one input (a media URL of this server's
+ * worker API), and exactly one output, the last argument (an upload URL there); filter graphs only use the pipeline's
+ * filters. Nothing else can name a file, so a compromised server can't make the worker read, write or load local files.
  * Returns the reason when it is refused.
  */
 export function validateWorkerArgs(args: string[], serverUrl: string): string | null {
   const base = trimBase(serverUrl);
-  const ours = (v: string) => v.startsWith(`${base}/api/v1/workers/`);
-  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) return 'arguments must be strings';
-  for (let i = 0; i < args.length; i++) {
+  const media = `${base}/api/v1/workers/media/`;
+  const out = `${base}/api/v1/workers/out/`;
+  const ours = (v: string, prefix: string) => v.startsWith(prefix) && /^[\w-]+(\/[\w%.-]+)?$/.test(v.slice(prefix.length)) && !v.includes('..');
+  if (!Array.isArray(args) || args.length < 3 || !args.every((a) => typeof a === 'string')) return 'arguments must be strings';
+  let inputs = 0;
+  const last = args.length - 1;
+  for (let i = 0; i < last; i++) {
     const a = args[i];
-    const prev = args[i - 1];
-    if (prev === '-i' && !ours(a) && !(args[i - 2] === 'lavfi' && args[i - 3] === '-f')) return `input is not on this server: ${a}`;
-    if ((prev === '-hls_segment_filename' || prev === '-hls_fmp4_init_filename') && !ours(a) && a.includes('/')) return `output is not on this server: ${a}`;
-    if (/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(a) && !DEVICE_PATH.test(a)) return `local path refused: ${a}`;
-    if (/^https?:/i.test(a) && !ours(a)) return `URL is not on this server: ${a}`;
-    if (OTHER_PROTOCOL.test(a)) return `protocol refused: ${a}`;
-    // Filter graphs may not name files (movie=, subtitles=, ass=, sendcmd …).
-    if ((prev === '-vf' || prev === '-filter_complex' || prev === '-af') && /(^|[,;\]])\s*(movie|amovie|subtitles|ass|sendcmd|asendcmd|zmq|azmq)\s*=/.test(a)) return 'filter reading files refused';
+    if (FLAGS.has(a)) continue;
+    const check = VALUE_OPTIONS[a];
+    if (!check) return a.startsWith('-') ? `option refused: ${a}` : `unexpected argument: ${a}`;
+    const v = args[++i];
+    if (v === undefined || i >= last) return `${a} needs a value`;
+    if (typeof check === 'function' ? !check(v) : !check.test(v)) return `value refused for ${a}: ${v}`;
+    if (a === '-i') {
+      inputs++;
+      if (!ours(v, media)) return `input is not on this server: ${v}`;
+    }
+    if (a === '-hls_segment_filename' && !ours(v, out)) return `output is not on this server: ${v}`;
+    if ((a === '-vf' || a === '-af' || a === '-filter_complex') && badFilterGraph(v)) return badFilterGraph(v);
   }
-  const output = args[args.length - 1];
-  if (!output || !ours(output)) return 'output is not on this server';
+  if (inputs !== 1) return 'exactly one input expected';
+  if (!ours(args[last], out)) return 'output is not on this server';
   return null;
 }
