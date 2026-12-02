@@ -448,3 +448,64 @@ test('?filter=1 returns the subtitle file with the viewer\'s word filter applied
     await updateMe(viewer.id, { preferences: { subtitleFilter: null } } as any);
   }
 });
+
+test('an unprobed provider (Xtream) film is probed on first play: its video is kept and the playlist is full length', { skip: !fx && 'ffmpeg not installed' }, async () => {
+  const http = await import('node:http');
+  const srv = http.createServer((req, res) => {
+    const size = fs.statSync(fx!.file).size;
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+    const start = m ? +m[1] : 0;
+    const end = m && m[2] ? +m[2] : size - 1;
+    res.writeHead(m ? 206 : 200, { 'content-length': end - start + 1, 'accept-ranges': 'bytes', 'content-type': 'video/x-matroska', ...(m ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}) });
+    fs.createReadStream(fx!.file, { start, end }).pipe(res);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}/vod/1.mkv`;
+  const now = new Date().toISOString();
+  db.run("INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES ('iptv-lib', 'IPTV Movies', 'iptv-movies', '[]', ?)", now);
+  db.run("INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at) VALUES ('xvod-1', 'iptv-lib', 'movie', 'Provider film', 'provider film', ?, ?)", now, now);
+  db.run("INSERT INTO media (id, item_id, path, remote_url, container, probed_at) VALUES ('xmedia-1', 'xvod-1', NULL, ?, 'mkv', NULL)", url);
+  try {
+    const start = await app.inject({
+      method: 'POST', url: '/api/v1/playback/xvod-1', headers: auth(atok),
+      payload: { deviceProfile: { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] } },
+    });
+    assert.equal(start.statusCode, 200, start.body);
+    const info = start.json();
+    assert.ok(info.method === 'remux' || info.method === 'transcode', `mkv is not playable on this client: ${info.method}`);
+    const row = db.get<{ video_codec: string | null; duration_ms: number | null; probed_at: string | null }>("SELECT video_codec, duration_ms, probed_at FROM media WHERE id = 'xmedia-1'")!;
+    assert.equal(row.video_codec, 'h264', 'probed and stored');
+    assert.ok(row.duration_ms && row.duration_ms > 2000, `duration ${row.duration_ms}`);
+    const { getSession } = await import('../src/services/playback.ts');
+    const job = getSession(info.sessionId)?.job;
+    assert.equal(job?.opts.hasVideo, true, 'the video is kept');
+    const pl = (await app.inject({ method: 'GET', url: `/api/v1/stream/hls/${info.sessionId}/stream.m3u8`, headers: auth(atok) })).body;
+    const segs = pl.split('\n').filter((l) => /^seg\d+/.test(l)).length;
+    assert.ok(segs >= 1 && !/#EXT-X-ENDLIST[\s\S]*seg/.test(pl), pl);
+    await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${info.sessionId}`, headers: auth(atok) });
+  } finally {
+    srv.close();
+  }
+});
+
+test('a segment request waiting when its session stops gets a quick 404; bad rendition names are 404s', { skip: !fx && 'ffmpeg not installed' }, async () => {
+  const start = await app.inject({
+    method: 'POST', url: `/api/v1/playback/${fx!.itemId}`, headers: auth(atok),
+    payload: { adaptive: true, measuredBandwidth: 1200, deviceProfile: { videoCodecs: ['vp9'], containers: ['mp4'], audioCodecs: ['aac'] } },
+  });
+  const info = start.json();
+  const sid = info.sessionId;
+  const hls = (f: string) => app.inject({ method: 'GET', url: `/api/v1/stream/hls/${sid}/${f}`, headers: auth(atok) });
+  const lo = info.renditions.at(-1).id;
+  assert.equal((await hls('r99.m3u8')).statusCode, 404, 'unknown rendition playlist');
+  assert.equal((await hls('r99_seg0.ts')).statusCode, 404, 'unknown rendition segment');
+  assert.equal((await hls(`r${lo}_seg0.m4s`)).statusCode, 404, '.m4s name for an MPEG-TS rendition');
+  // A far segment is still encoding when the session is stopped: the waiting request ends at once.
+  const t0 = Date.now();
+  const waiting = hls(`r${lo}_seg2.ts`);
+  await new Promise((r) => setTimeout(r, 150));
+  await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${sid}`, headers: auth(atok) });
+  const r = await waiting;
+  assert.ok(r.statusCode === 200 || r.statusCode === 404, `status ${r.statusCode}`);
+  assert.ok(Date.now() - t0 < 10000, `answered in ${Date.now() - t0} ms, not after the 45 s timeout`);
+});

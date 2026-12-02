@@ -21,7 +21,7 @@ import { recalculateDateAdded, scanLibrary } from './scanner.js';
 import { refreshDueSources, refreshSource, pruneOldPrograms, liveJobIds } from './livetv/livetv.js';
 import { pruneActivity } from './activity.js';
 import { pruneImageCache, registerImage } from './images.js';
-import { listSessions, reapSessions, transcodeDirInUse } from './playback.js';
+import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
 import { detectAll } from './introdetect.js';
 import { enrichLibrary } from './metadata/index.js';
@@ -381,7 +381,7 @@ export function pruneSubtitleCache(cacheDir = config.cacheDir): number {
     const s = subs.find((x) => x.index === Number(index));
     return !s || sidecarStamp(s) !== stamp;
   };
-  for (const [sub, re] of [['subs', /^(.+)_(\d+)_(-?\d+)(\.s\d+x\d+)?\.[\w.]+$/], ['subfonts', /^(.+)_()(-?\d+)()$/]] as const) {
+  for (const [sub, re] of [['subs', /^(.+)_(\d+)_(-?\d+)(\.s\d+x\d+u?)?\.[\w.]+$/], ['subfonts', /^(.+)_()(-?\d+)()$/]] as const) {
     const dir = path.join(cacheDir, sub);
     let names: string[] = [];
     try {
@@ -390,6 +390,18 @@ export function pruneSubtitleCache(cacheDir = config.cacheDir): number {
       continue;
     }
     for (const name of names) {
+      // UTF-8 copies of sidecars (subtitles.ts utf8Sidecar): made again on demand, so unused ones simply expire.
+      if (sub === 'subs' && name.startsWith('utf8-')) {
+        try {
+          if (Date.now() - fs.statSync(path.join(dir, name)).atimeMs > 30 * 86400000 && Date.now() - fs.statSync(path.join(dir, name)).mtimeMs > 30 * 86400000) {
+            fs.rmSync(path.join(dir, name), { force: true });
+            n++;
+          }
+        } catch {
+          /* gone already */
+        }
+        continue;
+      }
       const m = re.exec(name);
       if (!m) continue;
       const row = mtimeOf(m[1]);
@@ -468,6 +480,7 @@ export function startScheduler() {
   // Fast housekeeping loops.
   timers.push(setInterval(() => void dvrTick().catch((e) => log.error('DVR tick failed', e)), 15000));
   timers.push(setInterval(() => reapSessions(), 30000));
+  timers.push(setInterval(() => tickSessions(), 5000));
   // Seasonal themes: tell clients when one starts or ends.
   checkThemeSchedule();
   timers.push(setInterval(() => checkThemeSchedule(), 5 * 60000));

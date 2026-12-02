@@ -27,6 +27,11 @@ version: 0.9.0
 - A worker that reconnects after a network blip no longer leaves its films stuck; they carry on on the next entry.
 - With several GPUs, a fallback from one entry to another keeps playing on every device (HEVC is never sent in a format the player can't read), and HEVC on a remote worker's GPU is offered to devices that can play it.
 - The swear-word filter no longer hides ordinary words ("curve", Romanian "arse").
+- IPTV (Xtream) films in MKV or TS play with their picture and full length: they are checked once on first play instead of being taken for audio.
+- Subtitle files in older encodings (Windows-1252, ISO-8859) keep their accented lines.
+- The swear-word filter and word replacements also apply on Cast and in the app's Vibe player.
+- A paused film no longer keeps the server encoding to the end; switching quality starts where you are; a stopped stream answers at once instead of after 45 seconds.
+- Pairing a remote worker from the server's own computer shows its network address, not "localhost"; Copy works on plain-http pages.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".
 

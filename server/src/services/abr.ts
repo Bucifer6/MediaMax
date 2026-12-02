@@ -18,6 +18,7 @@ import { getSettings } from './settings.js';
 import { TranscodeJob, targetHeight, type TranscodeOptions } from './transcoder.js';
 import { maxEncoderSessions } from './hwaccel.js';
 import { logger } from '../util/log.js';
+import { HttpError, notFound } from '../util/errors.js';
 
 const log = logger('abr');
 
@@ -231,6 +232,8 @@ export class RenditionManager {
   activeId: number;
   /** Rendition switches seen (for the dashboard / tests). */
   switches = 0;
+  /** The segment the player asked for last: a new rendition starts there (players fetch its init segment first). */
+  private lastSegment = 0;
 
   constructor(readonly o: RenditionManagerOptions) {
     this.activeId = o.startRendition;
@@ -269,7 +272,7 @@ export class RenditionManager {
   /** Get (creating and starting at `segment` if needed) the job for a rendition, enforcing the encoder budget. */
   private ensure(id: number, segment: number): Entry {
     const r = this.rendition(id);
-    if (!r) throw new Error(`Unknown rendition ${id}`);
+    if (!r) throw notFound(`Unknown rendition ${id}`);
     let e = this.entries.get(id);
     if (!e) {
       // Budget: stop least-recently-used renditions first.
@@ -309,20 +312,24 @@ export class RenditionManager {
 
   media(id: number, query: string): string {
     const r = this.rendition(id);
-    if (!r) throw new Error(`Unknown rendition ${id}`);
+    if (!r) throw notFound(`Unknown rendition ${id}`);
     // Segment container is decided by codec, identical for every rendition; ask any job (or create the entry lazily).
     const sample = this.entries.get(id)?.job ?? this.activeJob ?? [...this.entries.values()][0]?.job;
     const ext = sample?.segmentExt ?? 'ts';
     return renditionPlaylist(`r${id}_`, this.o.durationSec, this.o.segmentSeconds, ext, sample?.segmentType === 'fmp4', query);
   }
 
-  async segment(id: number, n: number): Promise<string> {
+  /** `ext`: the file extension asked for; a .m4s name for an MPEG-TS job (or the other way round) is a 404. */
+  async segment(id: number, n: number, ext?: string): Promise<string> {
     const e = this.ensure(id, n);
+    if (ext && ext !== e.job.segmentExt) throw notFound();
+    this.lastSegment = n;
     return e.job.waitForSegment(n);
   }
 
   async init(id: number): Promise<string> {
-    const e = this.ensure(id, 0);
+    // A switch to another rendition: encode from where the player is, not from the start of the film.
+    const e = this.ensure(id, this.lastSegment);
     return e.job.initSegment();
   }
 
@@ -362,8 +369,8 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
   if (x) return { kind: 'playlist', body: m.media(Number(x[1]), query) };
   x = file.match(/^r(\d+)_seg(\d+)\.(ts|m4s)$/);
   if (x) {
-    const p = await m.segment(Number(x[1]), Number(x[2]));
-    if (!fs.existsSync(p)) throw new Error('Segment not available');
+    const p = await m.segment(Number(x[1]), Number(x[2]), x[3]);
+    if (!fs.existsSync(p)) throw new HttpError(404, 'Segment not available', 'not_found');
     return { kind: 'file', path: p, type: x[3] === 'm4s' ? 'video/mp4' : 'video/mp2t' };
   }
   x = file.match(/^r(\d+)_init\.mp4$/);
