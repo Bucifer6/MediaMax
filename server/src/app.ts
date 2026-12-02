@@ -6,9 +6,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
+import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { config } from './config.js';
 import { HttpError } from './util/errors.js';
+import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
 import { logger } from './util/log.js';
 import { trackRequests } from './util/watchdog.js';
 import { authHook } from './http.js';
@@ -119,6 +121,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     for (const m of [r.method].flat()) routeTable.push({ method: m, url: r.url });
   });
   await app.register(cors, { origin: true, credentials: true, exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'] });
+  // A per-client ceiling on every route (util/rateLimit.ts); registered before the routes so it covers them all.
+  if (rateLimitPerMinute() > 0) await app.register(rateLimit, rateLimitOptions());
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
   // Client messages are small JSON events (remote control, SyncPlay): don't buffer ws's 100 MiB default per message.
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });

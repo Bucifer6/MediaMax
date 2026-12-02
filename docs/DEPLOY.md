@@ -489,6 +489,13 @@ The generated `docker-compose.yml`:
 - `/transcode` is a RAM disk (`MEDIAMAX_TRANSCODE_SIZE`, default 4g, only used as needed).
 - Secrets (`.env`, `mediamax.env`) are readable by root only.
 
+Vibe itself limits every client to **1,200 requests a minute** (per signed-in device, or per address without a
+sign-in), answering `429` with `Retry-After` above that. Normal use stays far below it: a home screen of posters,
+several streams and the admin dashboards together use a few hundred. Requests from the server's own computer and
+remote workers' media and upload requests are not counted. Change it with `MEDIAMAX_RATE_LIMIT` in `.env`
+(requests per minute, `0` turns it off). Behind a proxy that Vibe doesn't trust, every client shares the proxy's
+address and therefore one limit: set `MEDIAMAX_TRUSTED_PROXIES` (above).
+
 Version pinning: add `MEDIAMAX_IMAGE=ghcr.io/bucifer6/vibe:0.5.1` (and if you like `CADDY_IMAGE`,
 `NGINX_IMAGE`, `CERTBOT_IMAGE`, `CROWDSEC_IMAGE`, `FAIL2BAN_IMAGE`, `CLOUDFLARED_IMAGE`) to `.env`, then
 `docker compose up -d`.
