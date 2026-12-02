@@ -53,9 +53,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'nav.expandSidebar': 'Extinde bara laterală',
   'nav.collapseSidebar': 'Restrânge bara laterală',
 
-  'whatsNew.dismiss': 'Închide noutățile',
   'whatsNew.helpCentre': 'Centrul de ajutor',
-  'whatsNew.gotIt': 'Am înțeles',
 
   'roulette.eyebrow': 'Ajută-mă să aleg',
   'roulette.title': 'Nu te poți decide? Învârte',
@@ -2683,6 +2681,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.updates.installingVibe': 'Se instalează Vibe',
   'admin.updates.downloading': 'Se descarcă',
   'admin.updates.whatsNewIn': 'Ce e nou în',
+  'admin.updates.installedNotes': 'Notele versiunii pe care rulează acest server ({version}).',
   'admin.updates.checkNow': 'Verifică acum',
   'admin.updates.updateToVibeVersion': 'Actualizezi la Vibe {version}?',
   'admin.remoteAccess.router': 'Router',

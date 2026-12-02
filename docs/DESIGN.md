@@ -170,7 +170,7 @@ bar, so sticky chrome never hides focus. TV mode uses a 4 px ring and scales the
 - **Mini player** (`player/MiniPlayer.tsx`, logic unchanged): art + title, transport centre, tools right, seek bar
   along its top edge. Sets `--mini-h` so pages, toasts and focus scrolling leave room for it.
 - Shell variables page CSS may use: `--topbar-h`, `--sidebar-w`, `--mini-h`, `--tabbar-h`, `--gutter`.
-- Global hosts stay in `App.tsx`: keyboard shortcuts (`?`), What's new, server messages, the phone-remote host.
+- Global hosts stay in `App.tsx`: keyboard shortcuts (`?`), server messages, the phone-remote host.
 
 ## Components
 

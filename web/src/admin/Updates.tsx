@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UpdateStatus } from '@mediamax/shared';
 import { api } from '../api/endpoints';
+import { helpApi } from '../api/help';
 import { API_BASE, ApiRequestError } from '../api/client';
 import { useToast } from '../state/toast';
 import { useAsync, useServerEvent } from '../hooks';
@@ -58,6 +59,8 @@ export function UpdatesAdmin() {
   const confirm = useConfirm();
   const status = useAsync(() => api.admin.updates(), []);
   const settings = useAsync(() => api.admin.settings(), []);
+  // Release notes of the running version (server/help/whats-new.md); none for a build without them.
+  const notes = useAsync(() => helpApi.whatsNew().catch(() => null), []);
   const [busy, setBusy] = useState<'check' | 'install' | null>(null);
   const [waitFor, setWaitFor] = useState<string | null>(null);
   const phase = useWaitForVersion(waitFor);
@@ -209,6 +212,14 @@ export function UpdatesAdmin() {
               <h2>{tr('admin.updates.whatsNewIn')} {s.latest.name}</h2>
               {s.latest.publishedAt && <p className="muted">{tr('item.released')} {formatDateTime(s.latest.publishedAt)}</p>}
               <Markdown source={s.latest.notes} />
+            </div>
+          )}
+
+          {notes.data && (
+            <div className="settings-card release-notes">
+              <h2>{notes.data.title}</h2>
+              <p className="muted">{tr('admin.updates.installedNotes', { version: s.currentVersion })}</p>
+              <Markdown source={notes.data.markdown} />
             </div>
           )}
 

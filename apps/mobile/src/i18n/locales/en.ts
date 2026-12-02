@@ -50,9 +50,7 @@ export const en = {
   'nav.expandSidebar': 'Expand the sidebar',
   'nav.collapseSidebar': 'Collapse the sidebar',
 
-  'whatsNew.dismiss': 'Dismiss what\'s new',
   'whatsNew.helpCentre': 'Help Centre',
-  'whatsNew.gotIt': 'Got it',
 
   'roulette.eyebrow': 'Help me decide',
   'roulette.title': 'Can\'t decide? Spin',
@@ -2737,6 +2735,7 @@ export const en = {
   'admin.updates.installingVibe': 'Installing Vibe',
   'admin.updates.downloading': 'Downloading',
   'admin.updates.whatsNewIn': 'What’s new in',
+  'admin.updates.installedNotes': 'Release notes for the version this server runs ({version}).',
   'admin.updates.checkNow': 'Check now',
   'admin.updates.updateToVibeVersion': 'Update to Vibe {version}?',
   'admin.remoteAccess.router': 'Router',
