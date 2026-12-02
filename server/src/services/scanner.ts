@@ -357,18 +357,23 @@ interface ScanCtx {
 
 async function scanMovies(ctx: ScanCtx, files: FileEntry[]) {
   let done = 0;
+  const perDir = new Map<string, number>();
+  for (const f of files) perDir.set(path.dirname(f.path), (perDir.get(path.dirname(f.path)) ?? 0) + 1);
+  const sameTitle = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   await pool(files, 4, async (f) => {
     await prefetchListings(f);
     const dir = path.dirname(f.path);
     const inOwnFolder = dir !== f.root;
     const folderParse = inOwnFolder ? parseMovieName(path.basename(dir)) : null;
     const fileParse = parseMovieName(path.basename(f.path));
+    // A folder without a year that holds several differently named videos is a shared folder ("Pixar/Cars.mkv",
+    // "Pixar/Up.mkv"), not one film with versions.
+    const sharedNoYear = !!folderParse && !folderParse.year && !fileParse.year && (perDir.get(dir) ?? 1) > 1 && !sameTitle(folderParse.title, fileParse.title);
     // Prefer the folder name when it looks like "Title (Year)".
-    const p = folderParse?.year ? folderParse : fileParse.year || !folderParse ? fileParse : folderParse;
+    const p = folderParse?.year ? folderParse : fileParse.year || !folderParse || sharedNoYear ? fileParse : folderParse;
     // The folder is the movie's own folder (all its files are versions of it) when its name was chosen, or when the
     // file names the same title ("Avatar/Avatar (2009).mkv"). Otherwise it's a shared folder ("Marvel/Iron Man (2008).mp4",
     // "Marvel/Thor (2011).mp4"): each title + year is its own movie.
-    const sameTitle = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     const ownFolder = inOwnFolder && !!folderParse?.title && (p === folderParse || sameTitle(folderParse.title, fileParse.title));
     const key = ownFolder ? dir : `${p.title.toLowerCase()}|${p.year ?? ''}`;
     const id = stableId(ctx.lib.id, 'movie', key);
@@ -421,6 +426,8 @@ async function scanExtras(ctx: ScanCtx, extras: FileEntry[]) {
       if (suffix) extraType = EXTRA_SUFFIX[suffix];
     }
     if (!extraType) continue;
+    // Never the library folder itself: every film in it would match, and the extra went to whichever came first.
+    if (path.resolve(dir) === path.resolve(f.root)) continue;
     // Owner: the movie keyed by its folder, or the show keyed by its top folder.
     const owner = db.get<{ id: string }>("SELECT id FROM items WHERE library_id = ? AND type IN ('movie','show') AND path = ?", ctx.lib.id, dir)
       ?? db.get<{ id: string }>("SELECT i.id FROM items i JOIN media m ON m.item_id = i.id WHERE i.library_id = ? AND i.type = 'movie' AND m.path >= ? AND m.path < ? LIMIT 1", ctx.lib.id, ...under(dir));
@@ -442,6 +449,19 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
   // A show is created once; the other episodes of it wait for that (its NFO is read asynchronously) before their season.
   const showCache = new Map<string, Promise<void>>();
   const seasonCache = new Map<string, string>();
+  // A show split across library folders ("/tv/Show/Season 1", "/tv2/Show/Season 2") is one show: its key is its folder
+  // in the first library folder that has it. A show in one library folder keeps its own folder as key (same ids).
+  const roots: string[] = parseJson<string[]>(ctx.lib.paths, []);
+  const rootOrder = (r: string) => { const i = roots.indexOf(r); return i < 0 ? roots.length : i; };
+  const primaryShowDir = new Map<string, string>();
+  for (const f of files) {
+    const top = f.rel.split(path.sep);
+    if (top.length < 2) continue;
+    const k = top[0].toLowerCase();
+    const cur = primaryShowDir.get(k);
+    const dir = path.join(f.root, top[0]);
+    if (!cur || rootOrder(f.root) < rootOrder(path.dirname(cur))) primaryShowDir.set(k, dir);
+  }
   // Process sequentially per show folder to avoid races creating parents; probe in parallel.
   await pool(files, 4, async (f) => {
     await prefetchListings(f);
@@ -450,7 +470,7 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     const ep = parseEpisodeName(path.basename(f.path));
     const showName = showFolder ?? ep.show ?? 'Unknown Show';
     const showDir = showFolder ? path.join(f.root, showFolder) : f.root;
-    const showKey = showFolder ? showDir : `${f.root}|${showName.toLowerCase()}`;
+    const showKey = showFolder ? primaryShowDir.get(showFolder.toLowerCase()) ?? showDir : `${f.root}|${showName.toLowerCase()}`;
     const showId = stableId(ctx.lib.id, 'show', showKey);
     let show = showCache.get(showId);
     if (!show) {
@@ -1083,10 +1103,9 @@ async function doScan(libId: string, opts: ScanOptions) {
       if (failed.length) log.warn(`Library "${lib.name}": ${failed.length} folder(s)/file(s) could not be read; their items are kept until a scan can read them`);
       db.tx(() => {
         const media = db.all<{ id: string; path: string | null }>('SELECT m.id, m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ?', libId);
-        for (const m of media) {
-          if (ctx.seenMedia.has(m.id) || unreadable(m.path) || (scope && !(m.path && inScope(m.path)))) continue;
-          db.run('DELETE FROM media WHERE id = ?', m.id);
-        }
+        const gone = media.filter((m) => !(ctx.seenMedia.has(m.id) || unreadable(m.path) || (scope && !(m.path && inScope(m.path)))));
+        carryOverMovedFiles(libId, gone.map((m) => m.id), ctx);
+        for (const m of gone) db.run('DELETE FROM media WHERE id = ?', m.id);
         const leafTypes = "('movie','episode','track','photo','video','bookpart')";
         db.run(`DELETE FROM items WHERE library_id = ? AND type IN ${leafTypes} AND NOT EXISTS (SELECT 1 FROM media m WHERE m.item_id = items.id)`, libId);
         db.run(`DELETE FROM items WHERE library_id = ? AND type IN ('season','album','audiobook') AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)`, libId);
@@ -1119,9 +1138,55 @@ async function doScan(libId: string, opts: ScanOptions) {
   }
 }
 
+/** Per-user rows that belong to an item (watched and resume state, favourites, My List, collections, bookmarks…). */
+const USER_ITEM_TABLES = ['user_data', 'watchlist', 'watchlist_removed', 'collection_items', 'bookmarks'];
+
+function carryOver(from: string | null, to: string | null) {
+  if (!from || !to || from === to) return;
+  for (const t of USER_ITEM_TABLES) {
+    try {
+      db.run(`UPDATE OR IGNORE ${t} SET item_id = ? WHERE item_id = ?`, to, from);
+    } catch {
+      /* a table created by another module that hasn't been loaded yet: nothing in it */
+    }
+  }
+}
+
+/**
+ * Renamed or moved titles ("Alpha (2001)" → "Alpha (2001) [tmdbid-1234]", a loose file moved into its own folder, a
+ * show folder given its year): item ids come from paths, so the title is a new item. A file that vanished and a file
+ * found by this scan with the same size and the same modification time or file name are the same file: its viewers'
+ * state moves to the new item (and, for an episode, its season's and show's), instead of being deleted with the old.
+ */
+function carryOverMovedFiles(libId: string, goneMediaIds: string[], ctx: ScanCtx) {
+  if (!goneMediaIds.length) return;
+  type M = { id: string; item_id: string; path: string | null; size: number | null; mtime: number | null; type: string; parent_id: string | null; grandparent_id: string | null };
+  const rows = db.all<M>(`SELECT m.id, m.item_id, m.path, m.size, m.mtime, i.type, i.parent_id, i.grandparent_id FROM media m JOIN items i ON i.id = m.item_id
+    WHERE i.library_id = ? AND i.type IN ('movie','episode','video')`, libId);
+  const goneIds = new Set(goneMediaIds);
+  const byStamp = new Map<string, M>();
+  const byName = new Map<string, M>();
+  for (const r of rows) {
+    if (goneIds.has(r.id) || !ctx.seenMedia.has(r.id) || !r.size) continue;
+    byStamp.set(`${r.size}|${r.mtime}`, r);
+    if (r.path) byName.set(`${r.size}|${path.basename(r.path).toLowerCase()}`, r);
+  }
+  for (const g of rows) {
+    if (!goneIds.has(g.id) || !g.size || ctx.seenItems.has(g.item_id)) continue;
+    const n = byStamp.get(`${g.size}|${g.mtime}`) ?? (g.path ? byName.get(`${g.size}|${path.basename(g.path).toLowerCase()}`) : undefined);
+    if (!n || n.item_id === g.item_id || n.type !== g.type) continue;
+    carryOver(g.item_id, n.item_id);
+    if (g.type === 'episode') {
+      carryOver(g.parent_id, n.parent_id);
+      carryOver(g.grandparent_id, n.grandparent_id);
+    }
+    log.info(`Moved or renamed: ${g.path} → ${n.path} (watched state, favourites and lists kept)`);
+  }
+}
+
 export function toLibrary(r: Row): Library {
   const count = db.get<{ n: number }>(
-    `SELECT COUNT(*) n FROM items WHERE library_id = ? AND type IN ('movie','show','artist','photo','video','audiobook','podcast')`, r.id)!.n;
+    `SELECT COUNT(*) n FROM items WHERE library_id = ? AND type IN ('movie','show','artist','photo','video','audiobook','podcast') AND NOT (type = 'video' AND parent_id IS NOT NULL)`, r.id)!.n;
   return {
     id: r.id, name: r.name, type: r.type, paths: parseJson(r.paths, []), sourceId: r.source_id ?? null, itemCount: count,
     lastScanAt: r.last_scan_at ?? null, scanning: isScanning(r.id), skippedNames: parseJson<Library['skippedNames']>(r.skipped_names, null), fetchMetadata: !!r.fetch_metadata, sortOrder: r.sort_order, createdAt: r.created_at,

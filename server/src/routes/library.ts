@@ -122,6 +122,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
       played: q.played === undefined ? undefined : String(q.played) === 'true',
       favorite: q.favorite === undefined ? undefined : String(q.favorite) === 'true',
       year: q.year ? Number(q.year) : undefined,
+      seed: q.seed !== undefined && Number.isFinite(Number(q.seed)) ? Number(q.seed) : undefined,
       limit: toInt(q.limit, 50, 1, 500),
       offset: toInt(q.offset, 0, 0),
     });
