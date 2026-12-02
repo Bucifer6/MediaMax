@@ -527,8 +527,9 @@ function SubtitleFineTuning({ style, set, filter, setFilter }: {
       <div className="switch-group">
         <Switch checked={style.bold !== false} onChange={(v) => set({ bold: v })} label={tr('settings.boldText')} />
         <Switch checked={!!style.stripSdh} onChange={(v) => set({ stripSdh: v })} label={tr('settings.hideHearingImpairedCues')} hint={tr('settings.removesMusicSighsAnd')} />
-        <Switch checked={!!filter.profanity} onChange={(v) => setFilter({ profanity: v })} label={tr('settings.hideSwearWords')} hint={tr('settings.hideSwearWordsHint')} />
         <Switch checked={style.rtlFix !== false} onChange={(v) => set({ rtlFix: v })} label={tr('settings.fixRightToLeft')} hint={tr('settings.arabicHebrewAndPersian')} />
+        {/* Last, so its "Show them as" choice sits right under it. */}
+        <Switch checked={!!filter.profanity} onChange={(v) => setFilter({ profanity: v })} label={tr('settings.hideSwearWords')} hint={tr('settings.hideSwearWordsHint')} />
       </div>
       {filter.profanity && (
         <div className="subtitle-fields">

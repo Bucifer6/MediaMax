@@ -67,6 +67,8 @@ export function rewriteArgsForWorker(args: string[], o: { input: string; outDir:
 
 /** Device nodes a hardware command may name. */
 const DEVICE_PATH = /^\/dev\/(dri\/renderD\d+|video\d+|mpp_service)$/;
+/** HLS muxer flags the transcoder writes (temp_file is dropped by rewriteArgsForWorker, but harmless over HTTP). */
+const HLS_FLAGS = new Set(['independent_segments', 'delete_segments', 'omit_endlist', 'temp_file']);
 
 /** Options without a value. */
 const FLAGS = new Set(['-hide_banner', '-nostdin', '-y', '-sn', '-dn']);
@@ -77,7 +79,8 @@ const FLAGS = new Set(['-hide_banner', '-nostdin', '-y', '-sn', '-dn']);
 const word = /^[\w.:+-]{1,64}$/;
 const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   '-loglevel': /^(error|warning|info|quiet)$/,
-  '-init_hw_device': (v) => /^\w+=\w+[:@][\w/]*$/.test(v) && (!v.includes('/') || DEVICE_PATH.test(v.replace(/^\w+=\w+:/, ''))),
+  // type=name:<index or device node>, or type=name@<another device's name>. Never a bare word: VA-API reads one as a path.
+  '-init_hw_device': (v) => /^\w+=\w+(:\d{1,2}|@\w+)$/.test(v) || DEVICE_PATH.test(v.replace(/^\w+=\w+:/, '')),
   '-filter_hw_device': /^\w{1,16}$/,
   '-hwaccel': /^\w{1,16}$/,
   '-hwaccel_device': (v) => /^\w{1,16}$/.test(v) || DEVICE_PATH.test(v),
@@ -97,7 +100,8 @@ const VALUE_OPTIONS: Record<string, RegExp | ((v: string) => boolean)> = {
   '-output_ts_offset': /^\d+(\.\d+)?$/, '-max_muxing_queue_size': /^\d+$/,
   '-hls_segment_options': /^movflags=\+frag_discont$/,
   '-f': /^hls$/, '-hls_time': /^\d+$/, '-hls_segment_type': /^(mpegts|fmp4)$/, '-hls_fmp4_init_filename': /^init\.mp4$/,
-  '-start_number': /^\d+$/, '-hls_list_size': /^\d+$/, '-hls_playlist_type': /^(event|vod)$/, '-hls_flags': /^[\w+]+$/, '-method': /^PUT$/,
+  '-start_number': /^\d+$/, '-hls_list_size': /^\d+$/, '-hls_playlist_type': /^(event|vod)$/, '-method': /^PUT$/,
+  '-hls_flags': (v) => v.split('+').every((f) => HLS_FLAGS.has(f)),
   // Checked below: the one input, the segment pattern and the filter graphs.
   '-i': () => true, '-hls_segment_filename': () => true, '-vf': () => true, '-af': () => true, '-filter_complex': () => true,
 };
@@ -116,16 +120,27 @@ const FILTERS = new Set([
 /** Filter options that name files or load code (libplacebo custom shaders and the like). */
 const FILE_OPTION = /(^|[=:])\w*(file|path|shader|model|lib|dir)\w*=/i;
 
+/**
+ * Characters the pipeline's filter graphs are written with. No quotes or backslashes: with ffmpeg's escaping, a quoted
+ * or escaped "[" is plain text to ffmpeg but a label start to the scan below, which would then skip the filters between
+ * it and the next "]". A graph that uses them is refused rather than parsed.
+ */
+const GRAPH_CHARS = /^[\w()*+,\-./:;=[\]|]*$/;
+
 /** Why a filter graph is refused, or null: only known filters, no file-naming options. */
 function badFilterGraph(graph: string): string | null {
-  if (graph.includes('..')) return 'filter graph names a path';
+  if (!GRAPH_CHARS.test(graph)) return 'filter graph refused: quoting or characters the pipeline never writes';
+  if (graph.includes('..')) return 'filter graph refused: names a path';
+  // ffmpeg 7+ loads an option's value from a file when the option name starts with "/" (scale=/w=<file>).
+  if (/(^|[=:,;[\]])\//.test(graph)) return 'filter graph refused: an option read from a file';
   // Labels: "[" up to the next "]" with no "[" inside, so a run of "[" can't make the scan quadratic.
   for (const chunk of graph.replace(/\[[^\][]*\]/g, '').split(/[,;]/)) {
     const c = chunk.trim();
     if (!c) continue;
     const name = c.split('=')[0];
     if (!FILTERS.has(name)) return `filter refused: ${name}`;
-    if (FILE_OPTION.test(c)) return `filter option refused: ${c}`;
+    // The options only: the name "libplacebo" itself contains "lib".
+    if (FILE_OPTION.test(c.slice(name.length))) return `filter option refused: ${c}`;
   }
   return null;
 }
@@ -163,4 +178,13 @@ export function validateWorkerArgs(args: string[], serverUrl: string): string | 
   if (inputs !== 1) return 'exactly one input expected';
   if (!ours(args[last], out)) return 'output is not on this server';
   return null;
+}
+
+/**
+ * A checked command with the input limited to HTTP(S): what the server returns for the media URL can't make ffmpeg
+ * open local files or other protocols (an HLS playlist or concat list naming file: URLs, for instance).
+ */
+export function withInputProtocols(args: string[]): string[] {
+  const i = args.indexOf('-i');
+  return i < 0 ? args : [...args.slice(0, i), '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', ...args.slice(i)];
 }

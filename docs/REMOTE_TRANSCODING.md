@@ -66,7 +66,11 @@ waiting for the answer, and with a file stream applying backpressure Node droppe
 - The worker only runs commands that pass a strict allow-list (`validateWorkerArgs`): only the options the transcoder
   produces for a remote job, each with the values it can take; exactly one input (a media URL of its server's worker
   API) and one output (an upload URL there); filter graphs made only of the pipeline's filters, with no option that names
-  a file. ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds through the check.
+  a file. Filter graphs may not use ffmpeg's quoting or escaping (`'`, `"`, `\`), which could hide a filter from the
+  check, nor option names starting with `/` (ffmpeg 7+ reads those values from a file). The input is opened with
+  `-protocol_whitelist http,https,tcp,tls,httpproxy`, so what the server returns can't point ffmpeg at local files.
+  ffmpeg runs in an empty folder. A test runs every command shape the transcoder builds (every GPU type, tone-mapping
+  path and audio filter) through the check.
 - A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs continue on the
   next entry.
 - Each restart of a job (a seek, a fallback) is a new run id on the worker, so the exit of a killed run can't end the

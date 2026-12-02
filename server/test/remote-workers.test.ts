@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { rewriteArgsForWorker, validateWorkerArgs, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
+const { rewriteArgsForWorker, validateWorkerArgs, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs } = await import('../src/services/transcoder.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 
@@ -63,7 +63,22 @@ test('the worker refuses local paths, other servers, other protocols and file-re
     ['-y', '-i', M, 'toString', '../../../.bashrc', '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', M, '__proto__', 'x', '-f', 'hls', '-method', 'PUT', O],
     ['-y', '-i', M, '-vf', `scale=${'1'.repeat(5000)}`, '-f', 'hls', '-method', 'PUT', O],
+    // ffmpeg quoting and escaping: a quoted or escaped "[" is text to ffmpeg, so the label scan must not skip past it.
+    ['-y', '-i', M, '-vf', "scale='[',drawtext=textfile=/x,scale=']'", '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-filter_complex', 'scale=\\[,movie=/x,scale=\\]', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', 'scale="[",movie=/x,scale="]"', '-f', 'hls', '-method', 'PUT', O],
+    // ffmpeg 7+ reads an option's value from a file when its name starts with "/".
+    ['-y', '-i', M, '-vf', 'scale=/w=/x', '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-vf', 'scale=w=2:/h=/x', '-f', 'hls', '-method', 'PUT', O],
+    // A bare-word device is a path to VA-API; HLS flags beyond the transcoder's.
+    ['-y', '-init_hw_device', 'vaapi=va:card0', '-i', M, '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-init_hw_device', 'vaapi=va:/dev/../x', '-i', M, '-f', 'hls', '-method', 'PUT', O],
+    ['-y', '-i', M, '-hls_flags', 'independent_segments+second_level_segment_index', '-f', 'hls', '-method', 'PUT', O],
   ]) assert.notEqual(validateWorkerArgs(bad, BASE), null, bad.join(' '));
+  // The device forms the transcoder writes still pass.
+  for (const dev of ['vaapi=va:/dev/dri/renderD129', 'cuda=cu:1', 'qsv=qs@va', 'd3d11va=dx11:0', 'dxva2=dx9:2']) {
+    assert.equal(validateWorkerArgs(['-init_hw_device', dev, ...ok], BASE), null, dev);
+  }
   // A run of "[" in a filter graph is refused quickly (no quadratic label scan).
   const t0 = Date.now();
   assert.notEqual(validateWorkerArgs(['-i', M, '-vf', '['.repeat(4000), '-f', 'hls', '-method', 'PUT', O], BASE), null);
@@ -73,21 +88,41 @@ test('the worker refuses local paths, other servers, other protocols and file-re
 test('every command the transcoder builds for a remote job passes the worker check', async () => {
   const { buildArgs: build } = await import('../src/services/transcoder.ts');
   const { updateSettings: set } = await import('../src/services/settings.ts');
+  const { downmixFilter, centreBoostFilter, SPEECH_EQ, NIGHT_MODE, NORMALIZE, LIMITER, delayFilter } = await import('../src/services/audio.ts');
   set({ transcoding: { hwAccel: 'vaapi', segmentSeconds: 4, toneMapHdr: true } as any });
+  const audio = (filters: (string | null)[]) => ({ audioCopy: false, audioPlan: { codec: 'aac', channels: 2, bitrateKbps: 192, filters: filters.filter(Boolean), codecString: 'mp4a.40.2' } });
   const variants: any[] = [
     {}, { startSec: 120 }, { hdr: true, toneMap: true }, { burnSubtitle: { kind: 'embedded-image', streamIndex: 4 } },
+    { hdr: true, toneMap: true, burnSubtitle: { kind: 'embedded-image', streamIndex: 4 } }, { maxHeight: 720 },
     { audioCopy: false, audioPlan: { codec: 'eac3', channels: 6, bitrateKbps: 640, filters: ['pan=5.1|FL=FL|FR=FR|FC=FC|LFE=LFE|BL=SL|BR=SR', 'loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000', 'alimiter=limit=0.891:attack=5:release=50:level=disabled'], codecString: 'ec-3' } },
-    { videoCodec: 'hevc', sourceCodec: 'hevc', fieldOrder: 'tt', frameRate: 25 },
+    audio([downmixFilter(8, true), SPEECH_EQ, NIGHT_MODE, NORMALIZE, LIMITER, delayFilter(-120)]),
+    audio([downmixFilter(6), centreBoostFilter(6), delayFilter(250)]),
+    { videoCodec: 'hevc', sourceCodec: 'hevc', fieldOrder: 'tt', frameRate: 25 }, { videoCodec: 'av1' },
   ];
-  for (const hw of ['none', 'vaapi', 'nvenc', 'qsv']) for (const v of variants) {
-    const o = { ...opts(), ...v };
-    for (const ctx of [{ hw }, { hw, decode: false }, { hw, toneMap: 'software' as const }]) {
-      const { args } = build(o as any, '/data/transcodes/j', 3, ctx as any);
-      const r = rewriteArgsForWorker(args, { input: o.input, outDir: '/data/transcodes/j', base: BASE, token: 'TOK' });
-      assert.equal(validateWorkerArgs(r, BASE), null, `${hw} ${JSON.stringify(v)} ${JSON.stringify(ctx)}: ${r.join(' ')}`);
+  const caps = { hasFilter: () => true, features: { openclBt2390: true, subtitlesAlpha: true } };
+  const device = { vaapiDevice: '/dev/dri/renderD128', gpuIndex: 1, caps };
+  for (const algorithm of ['auto', 'hable', 'bt2446a']) {
+    set({ transcoding: { toneMapAlgorithm: algorithm } as any });
+    for (const hw of ['none', 'vaapi', 'nvenc', 'qsv', 'amf', 'videotoolbox', 'rkmpp', 'v4l2m2m']) for (const v of variants) {
+      const o = { ...opts(), ...v };
+      const ctxs: any[] = [{ hw }, { hw, decode: false }, { hw, gpuOverlay: false }, { hw, device }, { hw, device, platform: 'win32' }];
+      for (const path of ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda']) ctxs.push({ hw, device, toneMap: path });
+      for (const ctx of ctxs) {
+        const { args } = build(o as any, '/data/transcodes/j', 3, ctx);
+        const r = rewriteArgsForWorker(args, { input: o.input, outDir: '/data/transcodes/j', base: BASE, token: 'TOK' });
+        assert.equal(validateWorkerArgs(r, BASE), null, `${hw} ${JSON.stringify(v)} ${JSON.stringify(ctx)}: ${r.join(' ')}`);
+      }
     }
   }
-  set({ transcoding: { hwAccel: 'none' } as any });
+  set({ transcoding: { hwAccel: 'none', toneMapAlgorithm: 'auto' } as any });
+});
+
+test('the worker limits its input to HTTP(S)', () => {
+  const args = ['-hide_banner', '-ss', '10', '-i', `${BASE}/api/v1/workers/media/T`, '-f', 'hls', '-method', 'PUT', `${BASE}/api/v1/workers/out/T/ff.m3u8`];
+  const r = withInputProtocols(args);
+  assert.deepEqual(r.slice(0, 6), ['-hide_banner', '-ss', '10', '-protocol_whitelist', 'http,https,tcp,tls,httpproxy', '-i']);
+  assert.deepEqual(r.slice(6), args.slice(4));
+  assert.ok(!r.join(' ').includes('file'));
 });
 
 test('uploads are limited to HLS output names', () => {
