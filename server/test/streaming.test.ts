@@ -424,3 +424,27 @@ test('bandwidth test: auth, size clamp, no-cache headers, incompressible body, r
   r = await app.inject({ method: 'GET', url: '/api/v1/playback/bandwidth-test?bytes=8192', headers: auth(atok) });
   assert.equal(r.statusCode, 200);
 });
+
+test('?filter=1 returns the subtitle file with the viewer\'s word filter applied (Cast, ExoPlayer, mpv)', { skip: !fx && 'ffmpeg not installed' }, async () => {
+  const { updateMe } = await import('../src/services/auth.ts');
+  const [srt, ass] = fx!.subs;
+  const get = (u: string) => app.inject({ method: 'GET', url: `/api/v1/stream/subtitles/${fx!.mediaId}/${u}`, headers: auth(vtok) });
+  await updateMe(viewer.id, { preferences: { subtitleFilter: { replacements: [{ from: 'hello', to: 'howdy' }, { from: 'second', to: 'next' }] } } } as any);
+  try {
+    let r = await get(`${srt.index}.srt?filter=1`);
+    assert.equal(r.statusCode, 200);
+    assert.match(r.body, /\r?\nHowdy <i>SRT<\/i>/, 'cue text filtered, tags kept');
+    assert.match(r.body, /00:00:0\d,\d{3} --> /, 'timings kept');
+    assert.equal(r.headers['cache-control'], 'no-store');
+    r = await get(`${srt.index}.vtt?filter=1`);
+    assert.match(r.body, /^WEBVTT/);
+    assert.match(r.body, /Next/);
+    r = await get(`${ass.index}.ass?filter=1`);
+    assert.equal(r.statusCode, 200);
+    assert.ok(!/^Dialogue:.*\bHello\b/m.test(r.body) || /Howdy/.test(r.body), 'ASS dialogue filtered');
+    r = await get(`${srt.index}.srt`);
+    assert.match(r.body, /Hello <i>SRT<\/i>/, 'unfiltered without the flag');
+  } finally {
+    await updateMe(viewer.id, { preferences: { subtitleFilter: null } } as any);
+  }
+});

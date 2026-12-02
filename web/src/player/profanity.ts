@@ -114,7 +114,10 @@ function compile(list: { from: string; to: string }[]): Compiled | null {
     // Longest first, so "son of a bitch" wins over "bitch".
     .sort((a, b) => b.words.join(' ').length - a.words.join(' ').length);
   // One pass over the text with every rule: a replacement's result is never replaced again.
-  const out = rules.length ? { re: new RegExp(rules.map((r) => `(${r.words.map(escapeText).join('\\s+')})`).join('|'), 'giu'), to: rules.map((r) => r.to) } : null;
+  // A rule ending in a letter or digit must not end inside a word: checked in the pattern (lookahead works on every
+  // engine), so a longer rule that half-matches ("hell no" in "hell nope") leaves room for a shorter one ("hell").
+  const end = (r: { words: string[] }) => (WORD_CHAR.test(r.words[r.words.length - 1].slice(-1)) ? '(?![\\p{L}\\p{M}\\p{N}])' : '');
+  const out = rules.length ? { re: new RegExp(rules.map((r) => `(${r.words.map(escapeText).join('\\s+')})${end(r)}`).join('|'), 'giu'), to: rules.map((r) => r.to) } : null;
   if (compiledCache.size > 50) compiledCache.clear();
   compiledCache.set(key, out);
   return out;
@@ -168,3 +171,23 @@ export function filterAss(script: string, filter: (text: string) => string): str
   return script.replace(/^(Dialogue:(?:[^,\n]*,){9})(.*)$/gm, (_m, head: string, body: string) =>
     head + body.split(/(\{[^}]*\}|\\[Nnh])/).map((part, i) => (i % 2 ? part : filter(part))).join(''));
 }
+
+/**
+ * A WebVTT or SRT document with the filter applied to the text of its cues: the header, cue numbers and timings, NOTE /
+ * STYLE / REGION blocks and tags (<i>, <c.yellow>) are left as they are.
+ */
+export function filterCueDocument(doc: string, filter: (text: string) => string): string {
+  let skipBlock = false;
+  return doc.split(/(\r?\n)/).map((line, i) => {
+    if (i % 2) return line; // the line break itself
+    if (!line.trim()) { skipBlock = false; return line; }
+    if (skipBlock) return line;
+    if (/^(WEBVTT|NOTE|STYLE|REGION)\b/.test(line)) { skipBlock = true; return line; }
+    if (line.includes('-->') || /^\d+$/.test(line.trim())) return line;
+    return line.split(/(<[^>]*>)/).map((part, j) => (j % 2 ? part : filter(part))).join('');
+  }).join('');
+}
+
+/** A subtitle file URL of the server, asking for the viewer's filter to be applied (unchanged when the filter is off). */
+export const withTextFilter = (url: string, prefs: TextFilterPrefs | null | undefined): string =>
+  textFilterOff(prefs) ? url : `${url}${url.includes('?') ? '&' : '?'}filter=1`;

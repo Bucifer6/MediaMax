@@ -23,6 +23,7 @@ import { formatClock, languageName } from '@/utils/format';
 import { NativePlayerView, mpvAvailable, type NativePlayerHandle } from '../../modules/mediamax-player';
 import { usePlayerEngine } from './deviceSettings';
 import { pickAudio, pickSubtitle } from './playerPrefs';
+import { textFilterKey, withTextFilter } from './profanity';
 import { matchDisplayFor } from './remoteKeys';
 import { t as tr } from '@/i18n';
 
@@ -193,12 +194,14 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     const offset = info.streamStartMs ?? 0;
     const from = startRef.current == null ? Math.max(0, (info.startMs ?? 0) - offset) : Math.max(0, posRef.current - offset);
     startRef.current = from;
+    // ExoPlayer / mpv load the subtitle file themselves: ask the server for it with the viewer's word filter applied.
+    const filtered = (u: string) => (track?.isImage ? u : withTextFilter(u, user?.preferences.subtitleFilter));
     const subs = track
-      ? [{ uri: api.withAuthQuery(track.url), rawUri: track.rawUrl ? api.withAuthQuery(track.rawUrl) : null, image: !!track.isImage, language: track.language, title: track.title }]
+      ? [{ uri: api.withAuthQuery(filtered(track.url)), rawUri: track.rawUrl ? api.withAuthQuery(filtered(track.rawUrl)) : null, image: !!track.isImage, language: track.language, title: track.title }]
       : [];
     return { uri: api.withAuthQuery(info.url), startMs: from, title: info.title, subtitles: subs };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info, track?.url, track?.rawUrl, api]);
+  }, [info, track?.url, track?.rawUrl, api, textFilterKey(user?.preferences.subtitleFilter)]);
   const subOptions: SheetOption<string>[] = [
     { key: 'off', label: tr('player.off'), selected: !shown, icon: 'close-circle-outline' },
     ...choosable.map((s) => ({

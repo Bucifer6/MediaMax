@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { CreatedTranscodeWorker, TranscodeWorkerInfo } from '@mediamax/shared';
 import { http } from '../api/client';
+import { api } from '../api/endpoints';
+import { copyText } from '../pages/SecuritySettings';
 import { useToast } from '../state/toast';
 import { useConfirm, Badge, Field, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
+
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
 /** The command that starts a worker on the other computer. */
 export function workerCommand(serverUrl: string, key: string, windows = false): string {
@@ -61,10 +65,21 @@ export function RemoteWorkers({ onWorkers }: { onWorkers?: (w: TranscodeWorkerIn
       toast.error(e);
     }
   };
+  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
   const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => toast.success(tr('admin.workers.copied')), () => {});
+    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
   };
-  const serverUrl = window.location.origin;
+  // The worker runs on another computer: a dashboard opened as localhost (the Windows tray app, the installer) must not
+  // put "localhost" in its command. Use this server's LAN address instead.
+  const [serverUrl, setServerUrl] = useState(window.location.origin);
+  useEffect(() => {
+    if (!LOOPBACK.test(window.location.hostname)) return;
+    let alive = true;
+    api.admin.remoteAccess().then((st) => {
+      if (alive && st.lanAddress && !LOOPBACK.test(st.lanAddress)) setServerUrl(`${window.location.protocol}//${st.lanAddress.includes(':') ? `[${st.lanAddress}]` : st.lanAddress}:${st.port}`);
+    }, () => {});
+    return () => { alive = false; };
+  }, []);
 
   return (
     <section className="rw">
@@ -100,6 +115,8 @@ export function RemoteWorkers({ onWorkers }: { onWorkers?: (w: TranscodeWorkerIn
         <div className="rw-created">
           <p><strong>{tr('admin.workers.pairedTitle', { name: created.worker.name })}</strong> {tr('admin.workers.pairedHint')}</p>
           <pre className="mono rw-cmd">{workerCommand(serverUrl, created.key)}</pre>
+          <p className="muted small">{tr('admin.workers.onWindows')}</p>
+          <pre className="mono rw-cmd">{workerCommand(serverUrl, created.key, true)}</pre>
           <div className="cluster">
             <button type="button" className="btn btn-sm" onClick={() => copy(workerCommand(serverUrl, created.key))}><Icon name="copy" size={14} /> {tr('admin.workers.copyCommand')}</button>
             <button type="button" className="btn btn-sm" onClick={() => copy(workerCommand(serverUrl, created.key, true))}><Icon name="copy" size={14} /> {tr('admin.workers.copyWindows')}</button>

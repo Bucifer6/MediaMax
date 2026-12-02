@@ -152,8 +152,10 @@ function Entry({ t, index, count, options, running, onChange, onMove, onRemove, 
  * Server settings → Transcoding in Advanced mode: the ordered list of transcoding entries (GPUs, the same GPU with other
  * settings, remote workers, the CPU), how new transcodes are spread over them, and the CPU fallback.
  */
-export function TranscodeTargets({ value: t, onChange, extraOptions = [] }: { value: Transcoding; onChange: (p: Partial<Transcoding>) => void; extraOptions?: DeviceOption[] }) {
-  const [report, setReport] = useState<HwDetectReport | null>(null);
+/** `freshReport`: a detection run on this page after it opened (newer than the one loaded here). */
+export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshReport = null }: { value: Transcoding; onChange: (p: Partial<Transcoding>) => void; extraOptions?: DeviceOption[]; freshReport?: HwDetectReport | null }) {
+  const [loaded, setReport] = useState<HwDetectReport | null>(null);
+  const report = freshReport ?? loaded;
   const [load, setLoad] = useState<Record<string, number>>({});
   const [workers, setWorkers] = useState<TranscodeWorkerInfo[]>([]);
   const users = useAsync(() => api.users.list(), []);

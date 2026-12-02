@@ -898,7 +898,7 @@ export function ItemPage() {
             ) : null}
             <div className="tp-acts" role="group" aria-label={tr('item.actions')}>
               {canWatchlist(item) && <WatchlistButton item={item} variant="hero" />}
-              {canWatched && iconAct('watched', item.userData.played ? 'checkCircle' : 'check', tr(`item.mark${item.userData.played ? tr('web.library.unwatched') : tr('item.watched')}${watchedLabel}` as MessageKey), tr('item.watched'), togglePlayed, { active: item.userData.played, pressed: item.userData.played })}
+              {canWatched && iconAct('watched', item.userData.played ? 'checkCircle' : 'check', tr(`item.${item.userData.played ? 'markUnwatched' : 'markWatched'}${watchedLabel}` as MessageKey), tr('item.watched'), togglePlayed, { active: item.userData.played, pressed: item.userData.played })}
               <RateButton item={item} onRate={(r) => void rate(r)} onNotInterested={() => void notInterested()} />
               {!phone && iconAct('fav', item.userData.favorite ? 'heartFill' : 'heart', item.userData.favorite ? tr('item.removeFavourite') : tr('item.addFavourite'), tr('item.favourite'), toggleFav, { pressed: item.userData.favorite, fav: item.userData.favorite })}
               {!phone && canDownload && (isVideo(item) ? (

@@ -86,3 +86,20 @@ test('profile preference: validated, merged, and on by default for Kids profiles
   assert.equal(off.preferences.subtitleFilter?.profanity, false, 'and can turn it off');
   assert.equal(getUser(kid.id).preferences.subtitleFilter?.profanity, false);
 });
+
+test('a longer replacement that only half-matches leaves room for a shorter one', () => {
+  const list = [{ from: 'hell', to: 'heck' }, { from: 'hell no', to: 'heck no' }];
+  assert.equal(pf.replaceWords('Hell nope', list), 'Heck nope');
+  assert.equal(pf.replaceWords('Hell no!', list), 'Heck no!');
+  assert.equal(pf.replaceWords('hello', list), 'hello');
+});
+
+test('subtitle files for players that load them themselves: only cue text is filtered', () => {
+  const f = pf.textFilter({ profanity: true, mask: 'first' })!;
+  const vtt = 'WEBVTT\n\nNOTE damn this note stays\n\n1\n00:00:01.000 --> 00:00:04.000\n<i>This is a damn</i> test\n\nSTYLE\n::cue { color: damn }\n';
+  assert.equal(pf.filterCueDocument(vtt, f), 'WEBVTT\n\nNOTE damn this note stays\n\n1\n00:00:01.000 --> 00:00:04.000\n<i>This is a d***</i> test\n\nSTYLE\n::cue { color: damn }\n');
+  const srt = '1\r\n00:00:01,000 --> 00:00:04,000\r\nWhat the fuck\r\n\r\n';
+  assert.equal(pf.filterCueDocument(srt, f), '1\r\n00:00:01,000 --> 00:00:04,000\r\nWhat the f***\r\n\r\n');
+  assert.equal(pf.withTextFilter('/api/v1/stream/subtitles/m/3.vtt?token=x', { profanity: true }), '/api/v1/stream/subtitles/m/3.vtt?token=x&filter=1');
+  assert.equal(pf.withTextFilter('/s/3.vtt', {}), '/s/3.vtt', 'unchanged when the filter is off');
+});
