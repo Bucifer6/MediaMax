@@ -53,6 +53,7 @@ version: 0.9.0
 - **La radio su tutta la libreria**: **Avvia radio**, Il tuo DJ e i mix ora scelgono tra tutti i brani che puoi ascoltare, non solo tra una parte di una libreria grande.
 - **Nuove uscite** (il venerdì): nuovi album, EP e singoli degli artisti che ascolti che il server non ha ancora, ognuno con un pulsante **Richiedi** che poi mostra **Richiesto** e infine **Disponibile**.
 - Aggiorna l'app per telefono e TV per avere i cuori, Fatte per te, le Nuove uscite e i pulsanti per condividere le playlist; le playlist condivise, Brani che ti piacciono e la nuova radio funzionano già con l'app attuale.
+- **In riproduzione entra nei telefoni piccoli**: sugli iPhone piccoli i pulsanti di riproduzione, pausa e salto non escono più dal fondo della schermata In riproduzione dell'app per telefono; la copertina si rimpicciolisce per far loro spazio.
 - Ogni client è limitato a 1.200 richieste al minuto (molto sopra l'uso normale); vedi `MEDIAMAX_RATE_LIMIT`.
 - Le note di rilascio sono state spostate qui dal pop-up che compariva dopo un aggiornamento.
 - Gli anni si leggono "2026" ovunque, non "2,026".

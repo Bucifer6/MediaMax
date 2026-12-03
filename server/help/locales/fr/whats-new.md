@@ -53,6 +53,7 @@ version: 0.9.0
 - **La radio sur toute votre bibliothèque** : **Lancer la radio**, Votre DJ et les mix choisissent désormais parmi tous les titres que vous pouvez écouter, et non plus dans une partie seulement d’une grande bibliothèque.
 - **Nouvelles sorties** (le vendredi) : les nouveaux albums, EP et singles des artistes que vous écoutez et que le serveur n’a pas encore, chacun avec un bouton **Demander** qui affiche ensuite **Demandé** puis **Disponible**.
 - Mettez à jour l’application pour téléphone et TV pour avoir les cœurs, Fait pour vous, les Nouvelles sorties et les boutons de partage des playlists ; les playlists partagées, Titres likés et la nouvelle radio fonctionnent déjà avec l’application actuelle.
+- **L’écran En cours de lecture tient sur les petits téléphones** : sur les petits iPhone, les boutons lecture, pause et saut ne sortent plus du bas de l’écran En cours de lecture de l’app téléphone ; la pochette rétrécit pour leur laisser la place.
 - Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
 - Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
 - Les années s’affichent "2026" partout, et non "2,026".

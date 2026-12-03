@@ -53,6 +53,7 @@ version: 0.9.0
 - **Radio din toată biblioteca**: **Pornește radioul**, DJ-ul tău și mixurile aleg acum din toate melodiile pe care ai voie să le asculți, nu doar dintr-o parte a unei biblioteci mari.
 - **Lansări noi** (vinerea): albume, EP-uri și single-uri noi de la artiștii pe care îi asculți, pe care serverul nu le are încă, fiecare cu un buton **Cere** care arată apoi **Cerut** și, la final, **Disponibil**.
 - Actualizează aplicația pentru telefon și TV ca să ai inimile, Făcute pentru tine, Lansări noi și butoanele de partajare a playlisturilor; playlisturile partajate, Melodii apreciate și noul radio funcționează deja cu aplicația actuală.
+- **Ecranul Se redă acum încape pe telefoanele mici**: pe iPhone-urile mici, butoanele de redare, pauză și salt nu mai ies din ecranul Se redă acum al aplicației de telefon; coperta se micșorează ca să le facă loc.
 - Fiecare client e limitat la 1.200 de cereri pe minut (mult peste utilizarea normală); vezi `MEDIAMAX_RATE_LIMIT`.
 - Notele de versiune s-au mutat aici din fereastra care apărea după o actualizare.
 - Anii apar "2026" peste tot, nu "2,026".
