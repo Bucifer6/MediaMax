@@ -40,6 +40,8 @@ version: 0.9.0
 - Compilation albums stay one album; podcast titles show their apostrophes.
 - **Español, Français and Italiano**: the interface is now also in Spanish, French and Italian (**Settings → Display → Language**), and Romanian can be picked as the preferred subtitle and audio language.
 - **Every screen in your language**: more than 100 places that still showed English words in Spanish, French, Italian and Romanian (playlist and collection screens, library counts, request quotas, cast and crew roles, the player's stats, device lists, CarPlay and Android Auto headers, error messages…) are now translated, and sentences are no longer stitched together from English pieces.
+- **Help in your language**: every Help Centre article is now in Spanish, French, Italian and Romanian too, and search works in your language.
+- Device names no longer mix languages: browsers sign in as e.g. "Chrome · Windows" (existing ones are renamed on update).
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".
