@@ -228,7 +228,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
             </T>
           ) : null}
           <T variant="heading" color="#fff" style={{ marginTop: 6 }}>
-            {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(entry.plays) }) : tr('app.wrapped.hours', { value: hours(entry.minutes) })}
+            {unit === 'plays' ? tr('web.cards.playsCount', { count: Math.round(entry.plays) }) : tr('app.wrapped.hours', { value: hours(entry.minutes) })}
           </T>
         </View>
       </View>
@@ -243,7 +243,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
                 {o.title}
               </T>
               <T variant="small" color="rgba(255,255,255,0.75)">
-                {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(o.plays) }) : tr('app.wrapped.hours', { value: hours(o.minutes) })}
+                {unit === 'plays' ? tr('web.cards.playsCount', { count: Math.round(o.plays) }) : tr('app.wrapped.hours', { value: hours(o.minutes) })}
               </T>
             </View>
           ))}

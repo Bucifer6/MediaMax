@@ -277,7 +277,7 @@ export default function NowPlaying() {
         title={m.sleep && m.sleepRemainingMs != null ? tr('app.music.sleepTimerLeft', { value: formatClock(m.sleepRemainingMs) }) : tr('web.marathon.sleepTimer')}
         options={[
           { key: 'off', label: tr('player.off'), icon: 'close-circle-outline', selected: sleepKey === 'off' },
-          ...SLEEP_MINUTES.map((n) => ({ key: `m${n}`, label: tr('app.music.minutes', { value: n }), icon: 'time-outline' as const, selected: sleepKey === `m${n}` })),
+          ...SLEEP_MINUTES.map((n) => ({ key: `m${n}`, label: tr('web.playRules.minutes', { count: n }), icon: 'time-outline' as const, selected: sleepKey === `m${n}` })),
           {
             key: 'chapter',
             label: m.chapters.length ? tr('web.miniPlayer.endOfChapter') : m.spoken ? tr('app.music.endOfThisPart') : tr('app.music.endOfThisTrack'),

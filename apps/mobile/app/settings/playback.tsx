@@ -123,7 +123,7 @@ export default function PlaybackSettings() {
   // Server only: offline, or with the AI DJ off on the server, these can't be used (settings still show what's saved).
   const hostUsable = m.djAi.radioHost;
   const hostNote = !m.djAi.on ? tr('app.playback.needsAiDj') : null;
-  const autoVoiceLabel = m.djAi.serverVoice ? tr('app.playback.automaticVoice', { value: m.djAi.hostName || 'server' }) : tr('settings.radioHost.automaticThisDevice');
+  const autoVoiceLabel = m.djAi.serverVoice ? (m.djAi.hostName ? tr('app.playback.automaticVoice', { value: m.djAi.hostName }) : tr('app.playback.automaticServerVoice')) : tr('settings.radioHost.automaticThisDevice');
 
   const set = async (patch: Partial<UserPreferences>) => {
     setSheet(null);

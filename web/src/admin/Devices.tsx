@@ -5,15 +5,10 @@ import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { Badge, EmptyState, ErrorState, Skeleton, useConfirm } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { relativeTime } from '../utils/format';
+import { deviceNameLabel, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 import { PLATFORM_LABELS } from './Stats';
-
-/** Device names the server falls back to when a client sent none: generic words, shown translated. */
-export function deviceNameLabel(name: string): string {
-  return name === 'Browser' ? tr('web.device.browser') : name;
-}
 
 export function DevicesAdmin() {
   const toast = useToast();
@@ -21,7 +16,7 @@ export function DevicesAdmin() {
   const devices = useAsync(() => api.auth.devices(true), []);
   const [q, setQ] = useState('');
   const revoke = async (d: Device) => {
-    if (!(await confirm({ title: tr('admin.devices.revokeDevicename', { deviceName: d.deviceName }), message: tr('admin.devices.usernameWillBeSigned', { userName: d.userName }), get confirmLabel() { return tr('admin.devices.revoke'); }, danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.devices.revokeDevicename', { deviceName: deviceNameLabel(d.deviceName) }), message: tr('admin.devices.usernameWillBeSigned', { userName: d.userName }), get confirmLabel() { return tr('admin.devices.revoke'); }, danger: true }))) return;
     try {
       await api.auth.revokeDevice(d.id);
       devices.setData((l) => (l ?? []).filter((x) => x.id !== d.id));

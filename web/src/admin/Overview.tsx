@@ -7,9 +7,8 @@ import { useToast } from '../state/toast';
 import { useAsync, useServerEvent } from '../hooks';
 import { Badge, EmptyState, Field, Img, Modal, ProgressBar, Skeleton, useConfirm } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
-import { formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
+import { deviceNameLabel, formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
-import { deviceNameLabel } from './Devices';
 import { t as tr } from '../i18n';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {

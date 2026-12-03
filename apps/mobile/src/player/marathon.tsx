@@ -147,7 +147,7 @@ export function useMarathon(opts: {
 
   const sleepOptions: SheetOption<string>[] = [
     { key: 'off', label: tr('player.off'), selected: !sleep },
-    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: tr('app.music.minutes', { value: m }), selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
+    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: tr('web.playRules.minutes', { count: m }), selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
     { key: 'end', label: opts.itemType === 'episode' ? tr('web.marathon.endOfThisEpisode') : tr('web.marathon.endOfThisFilm'), selected: sleep?.kind === 'end' },
     ...(marathonId ? [2, 3].map((n) => ({ key: `i${n}`, label: tr('app.marathon.afterTitles', { value: n }), selected: sleep?.kind === 'items' && sleep.left === n })) : []),
     { key: 'sw', label: tr('web.marathon.askAreYouStill'), description: tr('app.marathon.afterTitlesOrH', { afterItems: STILL.afterItems, value: STILL.afterMinutes / 60 }), selected: STILL.enabled },

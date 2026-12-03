@@ -39,6 +39,7 @@ version: 0.9.0
 - Recordings: a stream that drops mid-way is resumed and joined instead of being saved short; the same programme on two channels records to two files; channel-specific series rules find all their airings.
 - Compilation albums stay one album; podcast titles show their apostrophes.
 - **Español, Français and Italiano**: the interface is now also in Spanish, French and Italian (**Settings → Display → Language**), and Romanian can be picked as the preferred subtitle and audio language.
+- **Every screen in your language**: more than 100 places that still showed English words in Spanish, French, Italian and Romanian (playlist and collection screens, library counts, request quotas, cast and crew roles, the player's stats, device lists, CarPlay and Android Auto headers, error messages…) are now translated, and sentences are no longer stitched together from English pieces.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

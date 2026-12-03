@@ -151,6 +151,11 @@ export function initials(name: string): string {
     .join('');
 }
 
+/** Device names the server falls back to when a client sent none: generic words, shown translated. */
+export function deviceNameLabel(name: string): string {
+  return name === 'Browser' ? tr('web.device.browser') : name;
+}
+
 /** A device platform for the viewer: product names as they are, the generic ones ("web", "other") translated. */
 export function platformLabel(platform: string): string {
   switch (platform) {

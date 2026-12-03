@@ -102,7 +102,7 @@ export default function PodcastsScreen() {
       async () => {
         const sub = await api.subscribePodcast(feedUrl, false);
         setSubs((s) => [sub, ...(s ?? []).filter((x) => x.id !== sub.id)]);
-        setNotice(tr('app.podcasts.subscribedTo', { value: sub.title || title || 'podcast' }));
+        setNotice((sub.title || title ? tr('app.podcasts.subscribedTo', { value: sub.title || title }) : tr('app.podcasts.subscribedToPodcast')));
         invalidate('libraries');
         invalidate('home');
       },
