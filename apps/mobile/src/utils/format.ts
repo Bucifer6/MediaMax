@@ -148,6 +148,7 @@ export function languageName(code: string | null | undefined): string {
     es: () => tr('app.language.es'), spa: () => tr('app.language.es'), it: () => tr('app.language.it'), ita: () => tr('app.language.it'), ja: () => tr('app.language.ja'), jpn: () => tr('app.language.ja'), ko: () => tr('app.language.ko'), kor: () => tr('app.language.ko'),
     zh: () => tr('app.language.zh'), chi: () => tr('app.language.zh'), zho: () => tr('app.language.zh'), pt: () => tr('app.language.pt'), por: () => tr('app.language.pt'), ru: () => tr('app.language.ru'), rus: () => tr('app.language.ru'),
     nl: () => tr('app.language.nl'), dut: () => tr('app.language.nl'), nld: () => tr('app.language.nl'), sv: () => tr('app.language.sv'), swe: () => tr('app.language.sv'), da: () => tr('app.language.da'), dan: () => tr('app.language.da'), no: () => tr('app.language.no'), nor: () => tr('app.language.no'),
+    ro: () => tr('app.language.ro'), rum: () => tr('app.language.ro'), ron: () => tr('app.language.ro'),
     fi: () => tr('app.language.fi'), fin: () => tr('app.language.fi'), pl: () => tr('app.language.pl'), pol: () => tr('app.language.pl'), ar: () => tr('app.language.ar'), ara: () => tr('app.language.ar'), hi: () => tr('app.language.hi'), hin: () => tr('app.language.hi'), tr: () => tr('app.language.tr'), tur: () => tr('app.language.tr'),
   };
   return map[code.toLowerCase()]?.() ?? code.toUpperCase();

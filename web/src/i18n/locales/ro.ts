@@ -6193,4 +6193,14 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.downloadStatus.fallback': 'Variantă de rezervă',
   'web.downloadStatus.unknown': 'Necunoscut',
   'web.downloadStatus.downloads': '{count} descărcări',
+
+  // Audio and subtitle pickers on the title page
+  'item.tracks': 'Audio și subtitrări',
+  'item.trackAutomatic': 'Automat ({track})',
+  'item.trackAutomaticOff': 'Automat (dezactivate)',
+
+  // Track pickers on the phone/TV title screen
+  'app.language.ro': 'Română',
+  'app.tracks.audioValue': 'Audio: {track}',
+  'app.tracks.subtitlesValue': 'Subtitrări: {track}',
 };

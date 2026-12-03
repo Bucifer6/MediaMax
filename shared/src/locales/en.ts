@@ -6340,6 +6340,16 @@ export const en = {
   'web.downloadStatus.fallback': 'Fallback',
   'web.downloadStatus.unknown': 'Unknown',
   'web.downloadStatus.downloads': '{count} downloads',
+
+  // Audio and subtitle pickers on the title page
+  'item.tracks': 'Audio and subtitles',
+  'item.trackAutomatic': 'Automatic ({track})',
+  'item.trackAutomaticOff': 'Automatic (off)',
+
+  // Track pickers on the phone/TV title screen
+  'app.language.ro': 'Romanian',
+  'app.tracks.audioValue': 'Audio: {track}',
+  'app.tracks.subtitlesValue': 'Subtitles: {track}',
 } as const;
 
 export type MessageKey = keyof typeof en;

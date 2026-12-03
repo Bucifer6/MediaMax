@@ -45,6 +45,8 @@ version: 0.9.0
 - Les noms d’appareils ne mélangent plus les langues : les navigateurs se connectent par exemple sous le nom "Chrome · Windows" (les noms existants sont modifiés lors de la mise à jour).
 - Les pages d’administration parlent aussi votre langue : le rapport de détection du matériel, le détail de chaque flux sur le tableau de bord, la progression des imports, l’état des téléchargements et ces notes de version.
 - **Sous-titres nommés avec une langue** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") : ils sont reconnus, et votre langue de sous-titres préférée les active (avant, ils étaient proposés mais jamais choisis automatiquement). Relancez l’analyse de la bibliothèque pour les prendre en compte.
+- **Choisissez l’audio et les sous-titres avant d’appuyer sur Lecture** : la page d’un film ou d’un épisode propose des sélecteurs d’audio et de sous-titres à côté de Lecture (web, TV et application mobile). *Automatique* indique ce que vos préférences choisiraient.
+- **Lancer la radio** depuis le titre en cours fonctionne dans les grandes bibliothèques musicales (elle échouait avec « No playable tracks for that seed »).
 - Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
 - Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
 - Les années s’affichent "2026" partout, et non "2,026".

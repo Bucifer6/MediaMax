@@ -6045,4 +6045,14 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.downloadStatus.fallback': 'Solution de repli',
   'web.downloadStatus.unknown': 'Inconnu',
   'web.downloadStatus.downloads': '{count} téléchargements',
+
+  // Audio and subtitle pickers on the title page
+  'item.tracks': 'Audio et sous-titres',
+  'item.trackAutomatic': 'Automatique ({track})',
+  'item.trackAutomaticOff': 'Automatique (désactivés)',
+
+  // Track pickers on the phone/TV title screen
+  'app.language.ro': 'Roumain',
+  'app.tracks.audioValue': 'Audio : {track}',
+  'app.tracks.subtitlesValue': 'Sous-titres : {track}',
 };

@@ -6092,4 +6092,14 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.downloadStatus.fallback': 'Alternativa',
   'web.downloadStatus.unknown': 'Desconocido',
   'web.downloadStatus.downloads': '{count} descargas',
+
+  // Audio and subtitle pickers on the title page
+  'item.tracks': 'Audio y subtítulos',
+  'item.trackAutomatic': 'Automático ({track})',
+  'item.trackAutomaticOff': 'Automático (desactivados)',
+
+  // Track pickers on the phone/TV title screen
+  'app.language.ro': 'Rumano',
+  'app.tracks.audioValue': 'Audio: {track}',
+  'app.tracks.subtitlesValue': 'Subtítulos: {track}',
 };

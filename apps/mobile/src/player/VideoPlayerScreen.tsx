@@ -61,7 +61,7 @@ import { videoPlaybackRequest } from './warmup';
 import { t as tx } from '@/i18n';
 
 export type PlayerTarget =
-  | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string }
+  | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }
   | { kind: 'live'; channelId: string; catchupStart?: string; durationMin?: number; categoryId?: string };
 
 /** Server tracks are drawn by our own overlay; `embedded` (the platform renderer) is only offered offline / for live captions; `burn` = bitmap subtitles burned in by the server. */
@@ -275,13 +275,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       }
       if (firstLoad.current) {
         firstLoad.current = false;
+        // A subtitle chosen on the title screen replaces the automatic choice.
+        const chosen = target.kind === 'vod' ? target.sub : undefined;
+        const chosenTrack = typeof chosen === 'number' ? pi.subtitles.find((s) => s.index === chosen) : undefined;
+        if (chosen === 'off' || chosenTrack) {
+          setSub(chosenTrack ? { kind: 'server', track: chosenTrack } : { kind: 'off' });
+          return;
+        }
         // Shared rules (primary + secondary language; foreign audio turns full subtitles on in Auto).
-        const audioNow = pickAudio(pi.audioStreams, prefs ?? {}, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
+        const chosenAudio = target.kind === 'vod' && target.audio != null ? pi.audioStreams.find((a) => a.index === target.audio) : undefined;
+        const audioNow = chosenAudio ?? pickAudio(pi.audioStreams, prefs ?? {}, pi.originalLanguage ?? null) ?? pi.audioStreams.find((a) => a.default) ?? pi.audioStreams[0];
         const pick = pickSubtitle(pi.subtitles, prefs ?? {}, audioNow?.language ?? null);
         setSub(pick ? { kind: 'server', track: pick } : { kind: 'off' });
       }
     },
-    [prefs],
+    [prefs, target],
   );
 
   // ----- casting -----
@@ -424,7 +432,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEffect(() => {
     music.pause();
     // No start given (Continue Watching deep links, the next episode): undefined lets the server resume.
-    void load(target.kind === 'vod' ? target.startMs : 0);
+    // An audio track chosen on the title screen starts the stream with it.
+    const chosenAudio = target.kind === 'vod' ? target.audio : undefined;
+    if (chosenAudio != null) setAudioIndex(chosenAudio);
+    void load(target.kind === 'vod' ? target.startMs : 0, chosenAudio != null ? { audio: chosenAudio } : {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, catchup]);
 

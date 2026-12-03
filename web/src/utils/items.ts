@@ -19,8 +19,16 @@ export function itemLink(item: Pick<Item, 'id' | 'type'>): string {
   return `/item/${encodeURIComponent(item.id)}`;
 }
 
-export function playLink(item: Pick<Item, 'id'>, opts: { fromStart?: boolean } = {}): string {
-  return `/play/${encodeURIComponent(item.id)}${opts.fromStart ? '?start=0' : ''}`;
+/** Tracks chosen on the title page: an audio stream index, a subtitle index or 'off' (unset = the viewer's preferences). */
+export interface TrackChoice { audio?: number; sub?: number | 'off' }
+
+export function playLink(item: Pick<Item, 'id'>, opts: { fromStart?: boolean } & TrackChoice = {}): string {
+  const q = new URLSearchParams();
+  if (opts.fromStart) q.set('start', '0');
+  if (opts.audio != null) q.set('audio', String(opts.audio));
+  if (opts.sub != null) q.set('sub', String(opts.sub));
+  const s = q.toString();
+  return `/play/${encodeURIComponent(item.id)}${s ? `?${s}` : ''}`;
 }
 
 export function progressPct(item: Item): number {

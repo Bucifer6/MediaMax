@@ -45,6 +45,8 @@ version: 0.9.0
 - Numele dispozitivelor nu mai amestecă limbile: browserele se conectează de exemplu ca "Chrome · Windows" (cele existente sunt redenumite la actualizare).
 - Și paginile de administrare îți vorbesc limba: raportul de detectare a hardware-ului, detaliile fiecărui stream din panou, progresul importului, starea descărcărilor și aceste note de versiune.
 - **Subtitrările denumite după limbă** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") sunt recunoscute, așa că limba preferată pentru subtitrări le pornește (înainte erau oferite, dar niciodată alese automat). Rescanează biblioteca pentru a le detecta.
+- **Alege audio și subtitrările înainte să apeși Redă**: pagina unui film sau episod are selectoare de audio și subtitrări lângă Redă (web, TV și aplicația de telefon). *Automat* arată ce ar alege preferințele tale.
+- **Pornește radioul** de la melodia care rulează funcționează în bibliotecile mari de muzică (eșua cu "No playable tracks for that seed").
 - Fiecare client e limitat la 1.200 de cereri pe minut (mult peste utilizarea normală); vezi `MEDIAMAX_RATE_LIMIT`.
 - Notele de versiune s-au mutat aici din fereastra care apărea după o actualizare.
 - Anii apar "2026" peste tot, nu "2,026".

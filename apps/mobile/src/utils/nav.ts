@@ -10,9 +10,14 @@ export function openItem(item: Pick<Item, 'id' | 'type'>) {
   router.push(itemHref(item) as never);
 }
 
-export function playItem(id: string, opts: { startMs?: number; restart?: boolean; mediaId?: string } = {}) {
+/** Tracks chosen on the title screen: an audio stream index, a subtitle index or 'off' (unset = the viewer's preferences). */
+export interface TrackChoice { audio?: number; sub?: number | 'off' }
+
+export function playItem(id: string, opts: { startMs?: number; restart?: boolean; mediaId?: string } & TrackChoice = {}) {
   const q = new URLSearchParams();
   if (opts.mediaId) q.set('media', opts.mediaId);
+  if (opts.audio != null) q.set('audio', String(opts.audio));
+  if (opts.sub != null) q.set('sub', String(opts.sub));
   if (opts.startMs) q.set('start', String(Math.round(opts.startMs)));
   if (opts.restart) q.set('start', '0');
   const qs = q.toString();

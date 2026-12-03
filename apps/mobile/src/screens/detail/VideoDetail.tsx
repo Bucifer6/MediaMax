@@ -7,8 +7,10 @@ import { Button } from '@/components/Button';
 import { ItemRow } from '@/components/Row';
 import { RecapCard } from '@/components/RecapCard';
 import { useTheme } from '@/theme';
-import { progressFraction } from '@/utils/format';
-import { playItem } from '@/utils/nav';
+import { OptionSheet } from '@/components/OptionSheet';
+import { pickAudio, pickSubtitle } from '@/player/playerPrefs';
+import { languageName, progressFraction } from '@/utils/format';
+import { playItem, type TrackChoice } from '@/utils/nav';
 import { prepareVideo } from '@/player/warmup';
 import { useApi, useSession } from '@/state/session';
 import { RatingChips, TraktComments } from './Community';
@@ -24,6 +26,10 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   // Editions / versions: "Director's Cut", "Extended", or 4K vs 1080p copies of the same movie.
   const versions = item.media ?? [];
   const [mediaId, setMediaId] = useState<string | undefined>(undefined);
+  // Audio / subtitle chosen here (unset = the viewer's preferences); a different version has its own tracks.
+  const [tracks, setTracks] = useState<TrackChoice>({});
+  const [trackSheet, setTrackSheet] = useState<'audio' | 'subs' | null>(null);
+  useEffect(() => setTracks({}), [item.id, mediaId]);
   const versionLabel = (m: (typeof versions)[number]) => [m.edition, m.resolutionLabel, m.hdr ? 'HDR' : null].filter(Boolean).join(' · ') || m.container?.toUpperCase() || tr('admin.updates.version');
   const { togglePlayed, toggleFavorite, toggleWatchlist, toggleNotInterested, setRating } = useUserDataActions(item, onUserData);
   const isMovie = item.type === 'movie';
@@ -35,8 +41,8 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   }, [api, item.id, mediaId]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = progressFraction(item);
   const resumable = p > 0.01 && p < 0.95;
-  const play = () => playItem(item.id, { startMs: resumable ? item.userData.positionMs : 0, mediaId });
-  const restart = resumable ? () => playItem(item.id, { restart: true, mediaId }) : undefined;
+  const play = () => playItem(item.id, { startMs: resumable ? item.userData.positionMs : 0, mediaId, ...tracks });
+  const restart = resumable ? () => playItem(item.id, { restart: true, mediaId, ...tracks }) : undefined;
 
   const showLink =
     item.type === 'episode' && item.grandparentId ? (
@@ -53,6 +59,43 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
         const on = (mediaId ?? versions[0].id) === m.id;
         return <Button key={m.id} label={versionLabel(m) + (versions.filter((x) => versionLabel(x) === versionLabel(m)).length > 1 ? ` (${i + 1})` : '')} size="sm" variant={on ? 'primary' : 'secondary'} onPress={() => setMediaId(m.id)} accessibilityLabel={`${versionLabel(m)}${on ? tr('app.profileedit.selected') : ''}`} />;
       })}
+    </View>
+  ) : null;
+
+  // Audio / subtitle pickers: "Automatic" names what the viewer's preferences pick, as the player would.
+  const m = versions.find((x) => x.id === mediaId) ?? versions[0];
+  const prefs = user?.preferences ?? {};
+  const audioName = (a: NonNullable<typeof m>['audioStreams'][number]) =>
+    [a.title || languageName(a.language), a.codec.toUpperCase(), a.channels >= 6 ? (a.channels >= 8 ? '7.1' : '5.1') : a.channels === 2 ? tr('settings.audio.stereo') : null].filter(Boolean).join(' · ');
+  const subName = (x: NonNullable<typeof m>['subtitleStreams'][number]) => [x.title || languageName(x.language), x.forced ? tr('item.forced') : null].filter(Boolean).join(' · ');
+  const autoAudio = m ? pickAudio(m.audioStreams, prefs, item.originalLanguage ?? null) ?? m.audioStreams.find((a) => a.default) ?? m.audioStreams[0] : undefined;
+  const chosenAudio = m?.audioStreams.find((a) => a.index === tracks.audio);
+  const autoSub = m ? pickSubtitle(m.subtitleStreams, prefs, (chosenAudio ?? autoAudio)?.language ?? null) : null;
+  const chosenSub = typeof tracks.sub === 'number' ? m?.subtitleStreams.find((x) => x.index === tracks.sub) : undefined;
+  const audioLabel = chosenAudio ? audioName(chosenAudio) : autoAudio ? tr('item.trackAutomatic', { track: audioName(autoAudio) }) : tr('settings.automatic');
+  const subLabel = tracks.sub === 'off' ? tr('player.off') : chosenSub ? subName(chosenSub) : autoSub ? tr('item.trackAutomatic', { track: subName(autoSub) }) : tr('item.trackAutomaticOff');
+  const trackPickers = m && (m.audioStreams.length > 1 || m.subtitleStreams.length > 0) ? (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }} accessibilityLabel={tr('item.tracks')}>
+      {m.audioStreams.length > 1 ? <Button icon="volume-high-outline" label={tr('app.tracks.audioValue', { track: audioLabel })} size="sm" variant="secondary" onPress={() => setTrackSheet('audio')} /> : null}
+      {m.subtitleStreams.length > 0 ? <Button icon="text-outline" label={tr('app.tracks.subtitlesValue', { track: subLabel })} size="sm" variant="secondary" onPress={() => setTrackSheet('subs')} /> : null}
+      <OptionSheet<string>
+        visible={trackSheet === 'audio'}
+        title={tr('item.audio')}
+        options={[{ key: 'auto', label: autoAudio ? tr('item.trackAutomatic', { track: audioName(autoAudio) }) : tr('settings.automatic'), selected: tracks.audio == null }, ...m.audioStreams.map((a) => ({ key: String(a.index), label: audioName(a), selected: tracks.audio === a.index }))]}
+        onSelect={(k) => { setTracks((v) => ({ ...v, audio: k === 'auto' ? undefined : Number(k) })); setTrackSheet(null); }}
+        onClose={() => setTrackSheet(null)}
+      />
+      <OptionSheet<string>
+        visible={trackSheet === 'subs'}
+        title={tr('settings.subtitles')}
+        options={[
+          { key: 'auto', label: autoSub ? tr('item.trackAutomatic', { track: subName(autoSub) }) : tr('item.trackAutomaticOff'), selected: tracks.sub == null },
+          { key: 'off', label: tr('player.off'), selected: tracks.sub === 'off' },
+          ...m.subtitleStreams.map((x) => ({ key: String(x.index), label: subName(x), selected: tracks.sub === x.index })),
+        ]}
+        onSelect={(k) => { setTracks((v) => ({ ...v, sub: k === 'auto' ? undefined : k === 'off' ? 'off' : Number(k) })); setTrackSheet(null); }}
+        onClose={() => setTrackSheet(null)}
+      />
     </View>
   ) : null;
 
@@ -78,6 +121,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
             <RatingChips item={item} />
             <ResumeInfo item={item} />
             {versionPicker}
+            {trackPickers}
             {actions}
             {item.type === 'episode' ? <RecapCard itemId={item.id} /> : null}
           </View>
@@ -94,6 +138,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
         <TitleBlock item={item} />
         <ResumeInfo item={item} />
         {versionPicker}
+        {trackPickers}
         {actions}
         {item.type === 'episode' ? <RecapCard itemId={item.id} /> : null}
         <Overview text={item.overview} />

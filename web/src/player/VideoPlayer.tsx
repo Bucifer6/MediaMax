@@ -149,6 +149,8 @@ interface StartOpts {
 export default function VideoPlayer() {
   const { itemId = '' } = useParams();
   const [sp] = useSearchParams();
+  /** The title page's track choice (?audio= / ?sub=), handed along the cinema-mode intro chain to the film. */
+  const trackParams = ['audio', 'sub'].filter((k) => sp.get(k) != null).map((k) => `&${k}=${encodeURIComponent(sp.get(k)!)}`).join('');
   const navigate = useNavigate();
   const { user, system, setUser } = useApp();
   const toast = useToast();
@@ -647,7 +649,7 @@ export default function VideoPlayer() {
         if (cancelled) return;
         if (intros.length) {
           const [first, ...rest] = intros.map((x) => x.id);
-          navigate(`/play/${first}?start=0&then=${encodeURIComponent(itemId)}${rest.length ? `&intros=${rest.join(',')}` : ''}`, { replace: true });
+          navigate(`/play/${first}?start=0&then=${encodeURIComponent(itemId)}${rest.length ? `&intros=${rest.join(',')}` : ''}${trackParams}`, { replace: true });
           return;
         }
       }
@@ -656,7 +658,10 @@ export default function VideoPlayer() {
       const media = it?.media?.[0];
       // An episode's "Original" language is only known to the server (it's stored on the show), so let it pick.
       const originalUnknown = prefs.audioLanguage === 'original' && !it?.originalLanguage;
-      if (media && !originalUnknown) {
+      // An audio track chosen on the title page (?audio=) wins over the preferences.
+      const linked = Number(sp.get('audio'));
+      if (media && !sp.get('then') && sp.get('audio') != null && media.audioStreams.some((a) => a.index === linked)) ai = linked;
+      else if (media && !originalUnknown) {
         const match = pickAudio(media.audioStreams, prefs, it?.originalLanguage ?? null);
         if (match && !match.default) ai = match.index;
       }
@@ -753,6 +758,16 @@ export default function VideoPlayer() {
     if (wanted != null && subs.some((s) => s.index === wanted)) {
       setSubtitleIndex(wanted);
       return;
+    }
+    // A subtitle chosen on the title page (?sub=index or ?sub=off) replaces the automatic choice, once.
+    const linkedSub = sp.get('then') ? null : sp.get('sub');
+    if (linkedSub != null && subsInitFor.current !== itemId) {
+      const idx = Number(linkedSub);
+      if (linkedSub === 'off' || subs.some((s) => s.index === idx)) {
+        subsInitFor.current = itemId;
+        setSubtitleIndex(linkedSub === 'off' ? null : idx);
+        return;
+      }
     }
     // The default applies to the item's first stream only: a restart (new session) keeps the viewer's choice, Off included.
     if (subsInitFor.current !== itemId) {
@@ -1066,10 +1081,10 @@ export default function VideoPlayer() {
   const nextIntro = useCallback(() => {
     if (!introThen) return;
     const [n, ...rest] = (sp.get('intros') ?? '').split(',').filter(Boolean);
-    navigate(n ? `/play/${n}?start=0&then=${encodeURIComponent(introThen)}${rest.length ? `&intros=${rest.join(',')}` : ''}` : `/play/${introThen}?start=0&nointro=1`, { replace: true });
+    navigate(n ? `/play/${n}?start=0&then=${encodeURIComponent(introThen)}${rest.length ? `&intros=${rest.join(',')}` : ''}${trackParams}` : `/play/${introThen}?start=0&nointro=1${trackParams}`, { replace: true });
   }, [introThen, sp, navigate]);
   const skipIntros = useCallback(() => {
-    if (introThen) navigate(`/play/${introThen}?start=0&nointro=1`, { replace: true });
+    if (introThen) navigate(`/play/${introThen}?start=0&nointro=1${trackParams}`, { replace: true });
   }, [introThen, navigate]);
   useEffect(() => {
     if (ended && introThen) nextIntro();

@@ -45,6 +45,8 @@ version: 0.9.0
 - Device names no longer mix languages: browsers sign in as e.g. "Chrome · Windows" (existing ones are renamed on update).
 - Admin pages speak your language too: the hardware detection report, each stream's details on the dashboard, import progress, download status, and these release notes.
 - **Subtitles named with a language** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") are recognised, so your preferred subtitle language turns them on (before, they were offered but never chosen automatically). Rescan the library to pick them up.
+- **Choose audio and subtitles before you press Play**: a movie or episode page has audio and subtitle pickers next to Play (web, TV and the phone app). *Automatic* shows what your preferences would pick.
+- **Start radio** from the song that's playing works in large music libraries (it failed with "No playable tracks for that seed").
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

@@ -44,7 +44,7 @@ export function vibeEngineProfile(mpv: boolean, maxBitrate: number | null): Devi
   };
 }
 
-export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string; startMs?: number; mediaId?: string }) {
+export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }) {
   const api = useApi();
   const { user } = useSession();
   const setting = usePlayerEngine();
@@ -56,7 +56,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   const [dur, setDur] = useState(0);
   const [engine, setEngine] = useState<string | null>(null);
   /** The viewer's subtitle: null = the default choice (preferences), 'off', or a track index. */
-  const [subChoice, setSubChoice] = useState<number | 'off' | null>(null);
+  const [subChoice, setSubChoice] = useState<number | 'off' | null>(sub ?? null);
   const [subSheet, setSubSheet] = useState(false);
   const [controls, setControls] = useState(true);
   const [active, setActive] = useState(AppState.currentState !== 'background');
@@ -74,6 +74,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
         const pi = await api.playback(itemId, {
           mediaId,
           startMs: startMs != null ? Math.round(startMs) : undefined,
+          ...(audio != null ? { audioStreamIndex: audio } : {}),
           subtitleStreamIndex: null,
           deviceProfile: vibeEngineProfile(mpv, user?.preferences.maxBitrate ?? null),
           // mpv draws text and bitmap subtitles itself; ExoPlayer side-loads text ones.
@@ -176,7 +177,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
   // Stable per session: the on / off button only flips `subtitlesVisible`, so it never reloads the stream.
   // With the audio's language, like the standard player: a file's forced track for another dub (Spanish forced on an
   // English soundtrack) is not switched on.
-  const audioLang = info ? (pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
+  const audioLang = info ? (info.audioStreams.find((a) => a.index === audio) ?? pickAudio(info.audioStreams, user?.preferences ?? {}, info.originalLanguage ?? null) ?? info.audioStreams.find((a) => a.default) ?? info.audioStreams[0])?.language ?? null : null;
   const pick = info ? pickSubtitle(info.subtitles, user?.preferences ?? {}, audioLang) : null;
   // ExoPlayer only shows text subtitles; mpv also draws image ones (PGS, VobSub, DVB).
   const onMpv = engine === 'mpv' || (engine == null && setting.engine === 'mpv' && mpv);
