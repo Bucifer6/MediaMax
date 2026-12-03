@@ -10,7 +10,7 @@ order: 10
 
 ## Melodii apreciate {#liked-songs}
 
-Fiecare melodie are o inimă: în listele de piese ale albumelor și playlisturilor, în playerul de muzică, în **Acum rulează** și în coadă. Apas-o ca să apreciezi melodia; apas-o din nou ca s-o scoți.
+Fiecare melodie are o inimă: în listele de piese ale albumelor și playlisturilor, în playerul de muzică, în **Acum rulează** și în coadă. Apasă-o ca să apreciezi melodia; apasă-o din nou ca s-o scoți.
 
 Melodiile apreciate ajung în **Melodii apreciate**, un playlist pe care {{product}} îl ține pentru tine. Ultima melodie apreciată e sus, iar Melodii apreciate apare mereu primul în **Playlisturi**. Nu-l poți edita de mână: ca să-l schimbi, apreciază o melodie sau retrage-ți aprecierea. Doar tu îl vezi.
 

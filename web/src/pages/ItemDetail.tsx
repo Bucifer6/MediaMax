@@ -819,9 +819,10 @@ export function ItemPage() {
         onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id, q))),
       }))
     : [{ label: tr('item.download'), icon: 'download', onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id))) }];
-  const adminItems: MenuItem[] = isAdmin && !item.generated
+  // Admin item tools never apply to someone else's playlist (the server answers 404) or to a generated one (read-only).
+  const adminItems: MenuItem[] = isAdmin && !item.generated && !sharedByOther
     ? [
-        ...(item.generated ? [] : [{ label: tr('item.editMetadata'), icon: 'edit' as const, onClick: () => setModal('edit') }]),
+        { label: tr('item.editMetadata'), icon: 'edit', onClick: () => setModal('edit') },
         ...(canFixMatch(item) ? [{ label: item.type === 'track' ? tr('item.identifyBySound') : tr('item.fixMatch'), icon: 'search' as const, onClick: () => setModal('match') }] : []),
         { label: tr('item.uploadArtwork'), icon: 'upload', onClick: () => setModal('art') },
         { label: tr('item.refreshMetadata'), icon: 'refresh', onClick: refresh },
@@ -1058,7 +1059,7 @@ export function ItemPage() {
 
       <div className="tp-body detail-sections">
         {item.type === 'playlist' && playlistMine && playlistPlain && (
-          <section className="tp-share"><Switch checked={!!item.shared} onChange={(v) => void toggleShared(v)} label={tr('web.playlist.share')} hint={item.shared ? tr('web.playlist.sharedNote') : tr('web.playlist.shareHint')} /></section>
+          <section className="tp-share"><Switch checked={!!item.shared} onChange={(v) => void toggleShared(v)} label={tr('web.playlist.share')} hint={item.shared ? tr('web.playlist.sharedNote') : undefined} /></section>
         )}
         {item.type === 'show' && <SeasonsBody key={item.id} show={item} upNext={nextEp?.type === 'episode' ? nextEp : null} />}
         {item.type === 'show' && <EpisodeRatingsGrid showId={item.id} />}

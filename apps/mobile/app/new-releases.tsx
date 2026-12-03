@@ -5,14 +5,14 @@
  * request music. The cover opens the artist's page.
  */
 import { useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { Alert, FlatList, View } from 'react-native';
 import type { NewReleasesResponse, RequestStatus } from '@/api/types';
 import { invalidate, useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
-import { ErrorBanner, StatusPill } from '@/components/Requests';
+import { describeRequestError, StatusPill } from '@/components/Requests';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
@@ -32,14 +32,12 @@ export default function NewReleasesScreen() {
   const { user, features } = useSession();
   const q = useQuery(features.music ? 'music:new-releases' : null, (a) => a.newReleases());
   const [status, setStatus] = useState<Record<string, RequestStatus | 'busy'>>({});
-  const [error, setError] = useState<unknown>(null);
   const d = q.data;
   const isAdmin = !!user?.isAdmin;
   const when = updatedWhen(d?.updatedAt, new Date(), getLocale());
 
   const request = async (r: Release) => {
     setStatus((s) => ({ ...s, [r.mbid]: 'busy' }));
-    setError(null);
     try {
       const req = await api.createMediaRequest({ mediaType: 'album', externalId: r.mbid, title: r.title });
       setStatus((s) => ({ ...s, [r.mbid]: req.status }));
@@ -51,7 +49,9 @@ export default function NewReleasesScreen() {
         delete next[r.mbid];
         return next;
       });
-      setError(e);
+      // An alert, not a banner at the top of the list: the card pressed may be far down (or focused on a TV).
+      const info = describeRequestError(e);
+      Alert.alert(info.title, info.message);
     }
   };
 
@@ -62,7 +62,9 @@ export default function NewReleasesScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('music.made.newReleases')} subtitle={when ? tr('music.newReleases.updated', { when }) : tr('music.newReleases.subtitle')} />
-      {q.loading && !d ? (
+      {!features.music ? (
+        <EmptyState icon="musical-notes-outline" title={tr('music.made.newReleases')} message={tr('music.newReleases.musicOff')} />
+      ) : q.loading && !d ? (
         <Loading />
       ) : !d ? (
         q.error ? <ErrorState error={q.error} onRetry={() => void q.refresh()} /> : null
@@ -76,12 +78,7 @@ export default function NewReleasesScreen() {
           keyExtractor={(r) => r.mbid}
           columnWrapperStyle={{ gap: t.card.gap }}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
-          ListHeaderComponent={
-            <View style={{ gap: t.space.sm, marginBottom: t.space.sm }}>
-              {when ? <T variant="small" tone="muted">{tr('music.newReleases.subtitle')}</T> : null}
-              {error ? <ErrorBanner error={error} /> : null}
-            </View>
-          }
+          ListHeaderComponent={when ? <T variant="small" tone="muted" style={{ marginBottom: t.space.sm }}>{tr('music.newReleases.subtitle')}</T> : undefined}
           renderItem={({ item, index }) => (
             <ReleaseCard
               r={item}

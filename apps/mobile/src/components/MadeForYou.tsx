@@ -12,14 +12,18 @@ import { RowHeader } from './Row';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 
-/** New releases: how many new albums / singles by the listener's artists; opens the list (with Request). */
-function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
+/**
+ * New releases: how many new albums / singles by the listener's artists; opens the list (with Request). Focusing it
+ * reports `null` (no item) so a TV spotlight stops showing the previously focused playlist.
+ */
+function NewReleasesCard({ summary, onFocusItem }: { summary: NewReleaseSummary; onFocusItem?: (i: Item | null) => void }) {
   const t = useTheme();
   const size = t.card.squareSize;
   const label = tr('music.made.newReleasesCount', { count: summary.count });
   return (
     <Focusable
       onPress={() => router.push(NEW_RELEASES_ROUTE as never)}
+      onFocus={() => onFocusItem?.(null)}
       accessibilityRole="button"
       accessibilityLabel={`${tr('music.made.newReleases')}: ${label}`}
       ringRadius={t.radius}
@@ -62,7 +66,8 @@ export function MadeForYouRow({ title, items, newReleases, locked, onFocusItem, 
   items: Item[];
   newReleases?: NewReleaseSummary | null;
   locked?: readonly MadeForYouLock[];
-  onFocusItem?: (i: Item) => void;
+  /** A card got focus (TV): its item, or null for the New releases card. */
+  onFocusItem?: (i: Item | null) => void;
   /** false inside a list that already pads the sides. */
   inset?: boolean;
 }) {
@@ -73,7 +78,7 @@ export function MadeForYouRow({ title, items, newReleases, locked, onFocusItem, 
       <RowHeader title={title} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0, alignItems: 'flex-start' }}>
         {items.map((it) => <MediaCard key={it.id} item={it} variant="square" onFocusItem={onFocusItem} />)}
-        {newReleases ? <NewReleasesCard summary={newReleases} /> : null}
+        {newReleases ? <NewReleasesCard summary={newReleases} onFocusItem={onFocusItem} /> : null}
         <Explainer locked={locked} />
       </ScrollView>
     </View>

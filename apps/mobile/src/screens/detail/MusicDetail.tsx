@@ -287,7 +287,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             visible={actionsSheet}
             title={itemTitle(item)}
             options={[
-              ...(perms.canShare ? [{ key: 'share', label: tx('web.playlist.share'), description: item.shared ? tx('web.playlist.sharedNote') : tx('web.playlist.shareHint'), icon: (item.shared ? 'people' : 'people-outline') as 'people', selected: !!item.shared }] : []),
+              ...(perms.canShare ? [{ key: 'share', label: tx('web.playlist.share'), description: item.shared ? tx('web.playlist.sharedNote') : undefined, icon: (item.shared ? 'people' : 'people-outline') as 'people', selected: !!item.shared }] : []),
               ...(perms.canRename ? [{ key: 'rename', label: tx('web.playlist.rename'), icon: 'create-outline' as const }] : []),
               ...(perms.canCopy ? [{ key: 'copy', label: tx('web.playlist.saveCopy'), icon: 'copy-outline' as const }] : []),
               ...(perms.canDelete ? [{ key: 'delete', label: tx('app.musicDetail.deletePlaylist'), icon: 'trash-outline' as const, destructive: true }] : []),

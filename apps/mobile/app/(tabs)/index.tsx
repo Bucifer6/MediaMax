@@ -184,7 +184,8 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
   useEffect(() => () => {
     if (settle.current) clearTimeout(settle.current);
   }, []);
-  const onFocusItem = useCallback((item: Item) => {
+  // null: a card without an item (Made for you's New releases card) — the spotlight clears instead of going stale.
+  const onFocusItem = useCallback((item: Item | null) => {
     if (settle.current) clearTimeout(settle.current);
     settle.current = setTimeout(() => {
       setUserMoved(true);
