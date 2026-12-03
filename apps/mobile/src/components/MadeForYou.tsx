@@ -1,29 +1,37 @@
+import { router } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import type { Item, MadeForYouLock, NewReleaseSummary } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
-import { lockedLines, madeForYouVisible } from '@/utils/madeForYou';
+import { lockedLines, madeForYouVisible, NEW_RELEASES_ROUTE } from '@/utils/madeForYou';
+import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { MediaCard } from './MediaCard';
 import { RowHeader } from './Row';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
 
-/** New releases: how many new albums / singles by the listener's artists. Not pressable yet (the list comes later). */
+/** New releases: how many new albums / singles by the listener's artists; opens the list (with Request). */
 function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
   const t = useTheme();
   const size = t.card.squareSize;
   const label = tr('music.made.newReleasesCount', { count: summary.count });
   return (
-    <View style={{ width: size, gap: 6 }} accessible accessibilityLabel={`${tr('music.made.newReleases')}: ${label}`}>
+    <Focusable
+      onPress={() => router.push(NEW_RELEASES_ROUTE as never)}
+      accessibilityRole="button"
+      accessibilityLabel={`${tr('music.made.newReleases')}: ${label}`}
+      ringRadius={t.radius}
+      style={{ width: size, gap: 6 }}
+    >
       <View style={{ width: size, height: size, borderRadius: t.radius, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: t.alpha(t.colors.primary, t.dark ? 0.22 : 0.14) }}>
         <Icon name="sparkles" size={t.isTV ? t.s(30) : 26} color={t.colors.primary} />
         <T variant="title">{summary.count}</T>
       </View>
       <T variant="small" weight="700" numberOfLines={1}>{tr('music.made.newReleases')}</T>
       <T variant="caption" tone="muted" numberOfLines={2}>{label}</T>
-    </View>
+    </Focusable>
   );
 }
 

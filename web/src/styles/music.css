@@ -34,6 +34,10 @@ html.tv .track-hit:focus { outline-offset: -4px; }
 .missing-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.92rem; }
 .missing-card .btn { align-self: flex-start; }
 .missing-status { align-self: flex-start; }
+/* New releases (/music/new-releases): the same cards, covers in full colour, the artist links to its page. */
+.new-release-card .missing-art img { filter: none; }
+.new-release-artist { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new-release-artist:hover { color: var(--text); text-decoration: underline; }
 
 /* Related artists */
 .related-group + .related-group { margin-top: 22px; }

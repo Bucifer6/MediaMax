@@ -4,6 +4,7 @@
  */
 import type {
   MadeForYouResponse,
+  NewReleasesResponse,
   PlaylistScope,
   UpdatePlaylistRequest,
   ApiError as ApiErrorBody,
@@ -526,6 +527,10 @@ export class MediaMaxClient {
   /** Liked Songs + the listener's own generated playlists (spec order), the New releases card, mixes still locked. */
   madeForYou() {
     return this.get<MadeForYouResponse>('/music/made-for-you');
+  }
+  /** The listener's weekly New releases (Fridays), each with its album request, if any. */
+  newReleases() {
+    return this.get<NewReleasesResponse>('/music/new-releases');
   }
   /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
   playlists(scope: PlaylistScope = 'mine') {

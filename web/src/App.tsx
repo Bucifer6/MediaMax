@@ -69,6 +69,7 @@ const AdminRoutes = lazyPage(() => import('./admin/AdminRoutes'));
 const InvitePage = lazyPage(() => import('./pages/Invite'));
 const SetPasswordPage = lazyPage(() => import('./pages/SetPassword'));
 const MyListPage = lazyPage(() => import('./pages/MyList'));
+const NewReleasesPage = lazyPage(() => import('./components/NewReleases'));
 const CalendarPage = lazyPage(() => import('./pages/Calendar'));
 const ProfilePickerPage = lazyPage(() => import('./pages/ProfilePicker'));
 const HelpPage = lazyPage(() => import('./pages/Help'));
@@ -198,6 +199,7 @@ function Gate() {
           <Route path="issues" element={<IssuesPage />} />
           <Route path="issues/:issueId" element={<IssuesPage />} />
           <Route path="my-list" element={<MyListPage />} />
+          <Route path="music/new-releases" element={<NewReleasesPage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="roulette" element={<RoulettePage />} />
           <Route path="match" element={<MatchPage />} />

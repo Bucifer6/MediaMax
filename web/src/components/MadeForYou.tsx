@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { HomeRow, Item, MadeForYouLock, NewReleaseSummary } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useAsync } from '../hooks';
@@ -5,17 +6,14 @@ import { Row } from './Row';
 import { PosterCard } from './Cards';
 import { Icon } from './Icon';
 import { t } from '../i18n';
-import { lockedLines, madeForYouVisible } from '../utils/madeForYou';
+import { lockedLines, madeForYouVisible, NEW_RELEASES_PATH } from '../utils/madeForYou';
 import '../styles/music.css';
 
-/**
- * New releases: how many new albums / singles by the listener's artists this week. Not a link yet: the list itself
- * (with Request) comes with the New releases page.
- */
+/** New releases: how many new albums / singles by the listener's artists this week; opens the list (with Request). */
 export function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
   const label = t('music.made.newReleasesCount', { count: summary.count });
   return (
-    <div className="card card-square mfy-card mfy-new" role="group" aria-label={`${t('music.made.newReleases')}: ${label}`}>
+    <Link to={NEW_RELEASES_PATH} className="card card-square mfy-card mfy-new" aria-label={`${t('music.made.newReleases')}: ${label}`} data-nav>
       <div className="card-art mfy-art">
         <Icon name="sparkles" size={30} />
         <span className="mfy-new-count tabular">{summary.count}</span>
@@ -24,7 +22,7 @@ export function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
         <div className="card-title">{t('music.made.newReleases')}</div>
         <div className="card-sub" title={label}><span>{label}</span></div>
       </div>
-    </div>
+    </Link>
   );
 }
 
