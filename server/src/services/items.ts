@@ -1,5 +1,5 @@
 import type {
-  HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
+  DjRules, HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
@@ -150,8 +150,9 @@ function rowsByIds(user: User, ids: string[]): Row[] {
 function visibleChildCounts(user: User, rows: Row[]): Row[] {
   const lists = rows.filter((r) => r.type === 'collection' || r.type === 'playlist');
   if (!lists.length) return rows;
+  const ctx = { access: accessClause(user, 'i'), enforced: getEnforced(user.id) };
   for (const r of lists) {
-    const m = memberWhere(user, r);
+    const m = memberWhere(user, r, ctx);
     r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items i ON i.id = ci.item_id WHERE ci.collection_id = ? AND ${m.sql}`, r.id, ...m.params)?.n ?? r.child_count;
   }
   return rows;
@@ -163,10 +164,10 @@ function visibleChildCounts(user: User, rows: Row[]): Row[] {
  * admin enforces for the viewer (clean only, excluded genres/artists…), which are what really protect a kids' profile
  * since music is rarely rated. Owners see their own list filtered by access only.
  */
-function memberWhere(user: User, list: Row): { sql: string; params: Param[] } {
-  const a = accessClause(user, 'i');
+function memberWhere(user: User, list: Row, ctx?: { access: { sql: string; params: Param[] }; enforced: DjRules }): { sql: string; params: Param[] } {
+  const a = ctx?.access ?? accessClause(user, 'i');
   if (list.type !== 'playlist' || list.owner_id === user.id) return a;
-  const enforced = getEnforced(user.id);
+  const enforced = ctx?.enforced ?? getEnforced(user.id);
   if (rulesEmpty(enforced)) return a;
   const w = ruleSetWhere(user, enforced);
   // The restrictions are about songs; other members (videos…) are covered by the access clause.
@@ -810,8 +811,18 @@ function playlistVisible(row: Row, user: User): boolean {
 export function getContainer(id: string, type: 'collection' | 'playlist', user: User): Row {
   const row = db.get('SELECT * FROM items WHERE id = ? AND type = ?', id, type);
   if (!row) throw notFound(`${type} not found`);
-  if (type === 'playlist' && !playlistVisible(row, user)) throw forbidden();
+  // Someone else's private playlist answers exactly like a missing one (no hint that it exists).
+  if (type === 'playlist' && !playlistVisible(row, user)) throw notFound(`${type} not found`);
   return row;
+}
+
+/**
+ * Admin item edits (PATCH/DELETE /items/:id) never touch a playlist that isn't the admin's own: it answers as if
+ * unseen (404), so a private playlist can't be renamed or deleted blind.
+ */
+export function assertNotOthersPlaylist(itemId: string, user: User): void {
+  const row = db.get<{ owner_id: string | null }>("SELECT owner_id FROM items WHERE id = ? AND type = 'playlist'", itemId);
+  if (row && row.owner_id !== user.id) throw notFound('Item not found');
 }
 
 /**

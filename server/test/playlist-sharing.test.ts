@@ -113,6 +113,11 @@ test('GET /playlists scopes: mine, shared (with owner name), made', async () => 
   assert.equal(r.statusCode, 400);
   // The owner's made-for-you list is never anyone else's.
   assert.ok(!listContainers(other, 'playlist', 'shared').some((p) => p.id === made || p.id === liked));
+  // Generated and smart playlists stay out of "shared" even with shared = 1.
+  const l = lists('scope');
+  const sharedIds = listContainers(other, 'playlist', 'shared').map((p) => p.id);
+  assert.ok(sharedIds.includes(l.shared));
+  assert.ok(!sharedIds.includes(l.gen) && !sharedIds.includes(l.smart) && !sharedIds.includes(l.priv), `shared scope: ${sharedIds}`);
 });
 
 test('a kids profile sees only allowed members of a shared playlist', async () => {
@@ -203,14 +208,49 @@ test('others can play and copy but not edit', async () => {
   assert.equal(row.title, 'Look but do not touch');
   assert.equal(row.shared, 1);
   assert.deepEqual(members(owner, id), ['ps-clean', 'ps-clean2']);
-  // A private playlist cannot be copied (or found) by anyone else, admins included.
+  // A private playlist cannot be copied, changed or even found by anyone else, admins included: every route answers
+  // exactly like it does for a playlist that does not exist.
   const priv = createContainer('playlist', 'Secret', owner.id, ['ps-clean']);
   for (const u of [other, admin]) {
-    const r = await app.inject({ method: 'POST', url: `/api/v1/playlists/${priv}/copy`, headers: tokenFor(u.id), payload: {} });
-    assert.ok(r.statusCode === 403 || r.statusCode === 404, `${u.username} copy private: ${r.statusCode}`);
+    for (const target of [priv, 'ps-no-such-playlist']) {
+      for (const [method, url, payload] of [
+        ['POST', `/api/v1/playlists/${target}/copy`, {}],
+        ['PATCH', `/api/v1/playlists/${target}`, { title: 'Peek' }],
+        ['PATCH', `/api/v1/playlists/${target}`, { shared: true }],
+        ['PUT', `/api/v1/playlists/${target}/order`, { itemIds: ['ps-clean'] }],
+        ['POST', `/api/v1/playlists/${target}/items`, { itemIds: ['ps-clean2'] }],
+        ['DELETE', `/api/v1/playlists/${target}/items/ps-clean`, undefined],
+        ['DELETE', `/api/v1/playlists/${target}`, undefined],
+      ] as const) {
+        const r = await app.inject({ method, url, headers: tokenFor(u.id), payload });
+        assert.equal(r.statusCode, 404, `${u.username} ${method} ${url} ${JSON.stringify(payload)}`);
+      }
+    }
     const m = await app.inject({ method: 'POST', url: '/api/v1/dj/mix', headers: tokenFor(u.id), payload: { seedItemId: priv, count: 5 } });
     assert.equal(m.statusCode, 404, `${u.username} radio from a private playlist`);
   }
+  const p = db.get<{ title: string; shared: number }>('SELECT title, shared FROM items WHERE id = ?', priv)!;
+  assert.deepEqual([p.title, p.shared], ['Secret', 0]);
+  assert.deepEqual(members(owner, priv), ['ps-clean']);
+});
+
+test('admins cannot rename or delete someone else’s playlist through the item endpoints', async () => {
+  const h = tokenFor(admin.id);
+  const priv = createContainer('playlist', 'Owner only', owner.id, ['ps-clean']);
+  const shared = createContainer('playlist', 'Owner shared', owner.id, ['ps-clean']);
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', shared);
+  for (const id of [priv, shared]) {
+    let r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${id}`, headers: h, payload: { title: 'Renamed' } });
+    assert.equal(r.statusCode, 404, `PATCH ${id}`);
+    r = await app.inject({ method: 'DELETE', url: `/api/v1/items/${id}`, headers: h });
+    assert.equal(r.statusCode, 404, `DELETE ${id}`);
+  }
+  for (const id of [priv, shared]) assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)?.title, id === priv ? 'Owner only' : 'Owner shared');
+  // The admin's own playlist is still theirs to edit through the item endpoints.
+  const mine = createContainer('playlist', 'Admin list', admin.id, ['ps-clean']);
+  const r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${mine}`, headers: h, payload: { title: 'Admin list 2' } });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().title, 'Admin list 2');
 });
 
 test('rename, reorder and share by the owner', async () => {

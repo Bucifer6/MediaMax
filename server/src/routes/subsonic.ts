@@ -398,13 +398,13 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       const lists = [...listContainers(u, 'playlist', 'mine'), ...listContainers(u, 'playlist', 'made'), ...listContainers(u, 'playlist', 'shared')];
       const owners = ownerUsernames(lists.map((p) => p.id));
       return {
-        playlists: { playlist: lists.map((p) => ({ id: p.id, name: p.title, owner: owners.get(p.id) ?? u.username, public: !!p.shared, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
+        playlists: { playlist: lists.map((p) => ({ id: p.id, name: p.title, owner: owners.get(p.id) ?? '', public: !!p.shared, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
       };
     },
     getPlaylist: (req, _p, u) => {
       const p = ensureType(u, param(req, 'id'), 'playlist');
       const entries = getChildren(u, p.id, { limit: 2000 }).items.filter((i) => i.type === 'track');
-      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? u.username, public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
+      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? '', public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
     },
     createPlaylist: (req, reply, u) => {
       const existing = param(req, 'playlistId');

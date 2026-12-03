@@ -120,13 +120,13 @@ test('Liked Songs is private and read-only for its owner too', async () => {
     assert.equal(r.statusCode, 404, u.username);
     assert.ok(!listContainers(u, 'playlist').some((p) => p.id === id));
     r = await app.inject({ method: 'POST', url: `/api/v1/playlists/${id}/items`, headers: tokenFor(u.id), payload: { itemIds: ['ls-t2'] } });
-    assert.equal(r.statusCode, 403, u.username);
+    assert.equal(r.statusCode, 404, `${u.username}: answers as if it did not exist`);
   }
   // Writes to someone else's ordinary playlist are owner-only (no admin exception).
   const mine = createContainer('playlist', 'Owner mix', owner.id, ['ls-t1']);
   for (const [method, url] of [['POST', `/api/v1/playlists/${mine}/items`], ['DELETE', `/api/v1/playlists/${mine}/items/ls-t1`], ['DELETE', `/api/v1/playlists/${mine}`]] as const) {
     r = await app.inject({ method, url, headers: tokenFor(admin.id), payload: method === 'POST' ? { itemIds: ['ls-t2'] } : undefined });
-    assert.equal(r.statusCode, 403, `admin ${method} ${url}`);
+    assert.equal(r.statusCode, 404, `admin ${method} ${url}: a private playlist answers as if it did not exist`);
   }
   assert.deepEqual(members(owner, mine), ['ls-t1']);
   // The owner still edits their own ordinary playlist.
@@ -207,11 +207,20 @@ test('admins cannot rename or delete a generated playlist through the item endpo
   setFavorite(owner, 'ls-t1', true);
   const id = likedPlaylistId(owner.id)!;
   const h = tokenFor(admin.id);
+  // Someone else's: as if unseen.
   let r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${id}`, headers: h, payload: { title: 'Hacked' } });
-  assert.equal(r.statusCode, 403);
+  assert.equal(r.statusCode, 404);
   r = await app.inject({ method: 'DELETE', url: `/api/v1/items/${id}`, headers: h });
-  assert.equal(r.statusCode, 403);
+  assert.equal(r.statusCode, 404);
   assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)?.title, 'Liked Songs');
+  // The admin's own Liked Songs: read-only all the same.
+  setFavorite(admin, 'ls-t2', true);
+  const own = likedPlaylistId(admin.id)!;
+  r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${own}`, headers: h, payload: { title: 'Hacked' } });
+  assert.equal(r.statusCode, 403);
+  r = await app.inject({ method: 'DELETE', url: `/api/v1/items/${own}`, headers: h });
+  assert.equal(r.statusCode, 403);
+  assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', own)?.title, 'Liked Songs');
   assert.deepEqual(members(owner, id), ['ls-t1']);
   // Ordinary items are still the admin's to edit.
   r = await app.inject({ method: 'PATCH', url: '/api/v1/items/ls-t5', headers: h, payload: { title: 'Renamed track' } });

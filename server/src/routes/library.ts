@@ -7,7 +7,7 @@ import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryR
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertWritablePlaylist, addToContainer, buildHome, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -164,6 +164,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string }; Body: UpdateItemRequest }>('/items/:id', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     assertNotGenerated(req.params.id);
     const before = req.body?.episodeOrder !== undefined ? getItem(a.user, req.params.id, false).episodeOrder : undefined;
     updateItem(req.params.id, req.body ?? {});
@@ -212,7 +213,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/items/:id', async (req) => {
-    requireAdmin(req);
+    const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     assertNotGenerated(req.params.id);
     db.run('DELETE FROM items WHERE id = ? OR parent_id = ? OR grandparent_id = ?', req.params.id, req.params.id, req.params.id);
     return { ok: true };
