@@ -9,9 +9,12 @@ import type { FastifyRequest } from 'fastify';
 import type { I18nText, User } from '@mediamax/shared';
 import { createTranslator, resolveLocale, type Catalog, type LocaleCode, type Translate } from './i18n/core.js';
 import { en } from './i18n/locales/en.js';
+import { es } from './i18n/locales/es.js';
+import { fr } from './i18n/locales/fr.js';
+import { it } from './i18n/locales/it.js';
 import { ro } from './i18n/locales/ro.js';
 
-const CATALOGS: Record<string, Catalog> = { en: en as Catalog, ro: ro as Catalog };
+const CATALOGS: Record<string, Catalog> = { en: en as Catalog, ro: ro as Catalog, es: es as Catalog, fr: fr as Catalog, it: it as Catalog };
 const translators = new Map<string, Translate>();
 
 export function translator(locale: LocaleCode): Translate {

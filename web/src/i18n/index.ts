@@ -8,11 +8,14 @@
  */
 import { BUILTIN_ROW_TITLE_KEYS, createTranslator, LOCALES, resolveLocale, type Catalog, type LocaleCode, type Translate, type Vars } from './core';
 import { en, type MessageKey } from './locales/en';
+import { es } from './locales/es';
+import { fr } from './locales/fr';
+import { it } from './locales/it';
 import { ro } from './locales/ro';
 
 export { LOCALES, type LocaleCode, type MessageKey };
 
-const CATALOGS: Record<LocaleCode, Catalog> = { en, ro: ro as Catalog };
+const CATALOGS: Record<LocaleCode, Catalog> = { en, ro: ro as Catalog, es: es as Catalog, fr: fr as Catalog, it: it as Catalog };
 /** Last language used on this device, so the sign-in screen opens in it before the profile loads. */
 const STORE_KEY = 'vibe.uiLanguage';
 

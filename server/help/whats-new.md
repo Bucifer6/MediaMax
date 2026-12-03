@@ -38,6 +38,7 @@ version: 0.9.0
 - Live TV: a provider's empty reply no longer wipes the channel list (with your numbers and names) or the IPTV films; new Xtream series episodes appear; programmes without an end time stay in the guide.
 - Recordings: a stream that drops mid-way is resumed and joined instead of being saved short; the same programme on two channels records to two files; channel-specific series rules find all their airings.
 - Compilation albums stay one album; podcast titles show their apostrophes.
+- **Español, Français and Italiano**: the interface is now also in Spanish, French and Italian (**Settings → Display → Language**), and Romanian can be picked as the preferred subtitle and audio language.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

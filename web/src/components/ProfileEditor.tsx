@@ -15,7 +15,7 @@ export const PROFILE_COLORS = ['#e50914', '#f5b700', '#2a9d8f', '#4361ee', '#7b2
 
 const LANGUAGES: [string, string][] = [
   ['', 'Server default'], ['en', 'English'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español'], ['it', 'Italiano'], ['nl', 'Nederlands'],
-  ['pt', 'Português'], ['sv', 'Svenska'], ['da', 'Dansk'], ['no', 'Norsk'], ['fi', 'Suomi'], ['pl', 'Polski'], ['tr', 'Türkçe'], ['ja', '日本語'], ['ko', '한국어'], ['zh', '中文'],
+  ['pt', 'Português'], ['sv', 'Svenska'], ['da', 'Dansk'], ['no', 'Norsk'], ['fi', 'Suomi'], ['pl', 'Polski'], ['ro', 'Română'], ['tr', 'Türkçe'], ['ja', '日本語'], ['ko', '한국어'], ['zh', '中文'],
 ];
 
 let avatarCache: BuiltinAvatar[] | null = null;
