@@ -30,7 +30,7 @@ import { ListenBrainzCard } from '../components/ListenBrainz';
 import { RadioHostSettings, YourDjSettings } from './RadioHostSettings';
 import { deviceLocale, formatLocale, LOCALES, t as tr, type MessageKey } from '../i18n';
 
-const LANG_CODES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'sv', 'no', 'da', 'fi', 'pl', 'ru', 'tr', 'ar', 'hi', 'ja', 'ko', 'zh'] as const;
+const LANG_CODES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'sv', 'no', 'da', 'fi', 'pl', 'ro', 'ru', 'tr', 'ar', 'hi', 'ja', 'ko', 'zh'] as const;
 /** A language's name in the interface language ("Spanish", "Spaniolă"), first letter capitalised. */
 function langName(code: string): string {
   if (code === 'original') return tr('settings.originalLanguage');
@@ -1109,7 +1109,7 @@ export default function SettingsPage() {
     ...(features.linkCodes && !profileSession ? [{ to: 'link', get label() { return tr('settings.linkADevice'); }, icon: 'link' as IconName, keywords: 'code tv sign in pair', get subtitle() { return tr('settings.signInOnA'); } }] : []),
   ];
   const prefsGroup: Section[] = [
-    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'theme dark light mode density compact comfortable trailer previews autoplay motion effects lite', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
+    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
     { to: 'appearance', get label() { return tr('settings.themes'); }, icon: 'palette', keywords: 'appearance colours colors look theme', get subtitle() { return tr('settings.pickHowLooks', { server: branding.serverName }); } },
     { to: 'playback', get label() { return tr('player.stat.playback'); }, icon: 'play', keywords: 'quality bitrate audio subtitles language captions autoplay next skip intro music crossfade replaygain lyrics karaoke visualiser night mode dialogue device codecs radio host dj your dj voice commentary play rules', get subtitle() { return tr('settings.qualityLanguagesSubtitlesAudio'); } },
     ...(features.downloads && (user?.allowDownloads || user?.isAdmin) ? [{ to: 'downloads', get label() { return tr('settings.downloads'); }, icon: 'download' as IconName, keywords: 'offline sync auto download rules', get subtitle() { return tr('settings.keepTitlesOnYour'); } }] : []),
