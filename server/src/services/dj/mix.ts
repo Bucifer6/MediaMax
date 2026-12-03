@@ -380,6 +380,8 @@ interface ScoreCtx {
   seedZ: Float64Array | null;
   skips: { tracks: Map<string, number>; artists: Map<string, number> };
   preferFavorites: boolean;
+  /** Tie-break randomness (default Math.random); a seeded one makes the order reproducible. */
+  random?: () => number;
 }
 
 /** z-score every timbre fingerprint against the candidates' statistics once, so each comparison is a dot product. */
@@ -448,7 +450,7 @@ function scoreCand(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): n
   s -= Math.min(0.5, 0.25 * (ctx.skips.tracks.get(c.id) ?? 0)) + Math.min(0.2, 0.04 * (c.artistId ? ctx.skips.artists.get(c.artistId) ?? 0 : 0));
   if (ctx.preferFavorites) s += (c.favorite ? 0.06 : 0) + ((c.rating ?? 0) / 10) * 0.04;
   if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1; // variety
-  return s + Math.random() * 0.04;
+  return s + (ctx.random ?? Math.random)() * 0.04;
 }
 
 /** Candidates of one request, with the in-genre subset precomputed for sampling big libraries. */
@@ -486,7 +488,7 @@ function pickNext(ctx: ScoreCtx, pool: CandPool, used: Set<string>, recentArtist
     // Big libraries: score a genre-weighted random sample (duplicates are harmless).
     const draw = (arr: Cand[], n: number) => {
       if (arr.length <= n) for (const c of arr) consider(c);
-      else for (let i = 0; i < n; i++) consider(arr[Math.floor(Math.random() * arr.length)]);
+      else for (let i = 0; i < n; i++) consider(arr[Math.floor((ctx.random ?? Math.random)() * arr.length)]);
     };
     draw(inGenre, 2500);
     draw(all, inGenre.length ? 1500 : SAMPLE_OVER);
@@ -682,9 +684,11 @@ function idsCandidates(user: User, ids: string[], allowed: Uint8Array, taste: Ta
 /**
  * Put a source's tracks (or a list of ids) in a mix-friendly order: each next track is the best by key (Camelot),
  * tempo (half/double aware), timbre and an energy arc across the whole source, never repeating, artists spread out.
- * Local and deterministic apart from a small random tie-break; no AI, no network. Pages with `history`.
+ * Local and deterministic apart from a small random tie-break (`opts.random`, default Math.random); no AI, no network.
+ * Pages with `history`.
  */
-export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRules = effectiveRules(user, req)): { ids: string[]; total: number; remaining: number } {
+export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRules = effectiveRules(user, req), opts: { random?: () => number } = {}): { ids: string[]; total: number; remaining: number } {
+  const random = opts.random ?? Math.random;
   if (req.itemIds != null && (!Array.isArray(req.itemIds) || req.itemIds.length > MAX_ORDER_IDS || req.itemIds.some((x) => typeof x !== 'string'))) {
     throw badRequest(`itemIds must be a list of up to ${MAX_ORDER_IDS} ids`);
   }
@@ -718,7 +722,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
   const genres = new Set<string>();
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'peak';
-  const ctx: ScoreCtx = { harmonic: req.harmonic !== false, genres, z, seedZ: null, skips: skipStats(user.id), preferFavorites: false };
+  const ctx: ScoreCtx = { harmonic: req.harmonic !== false, genres, z, seedZ: null, skips: skipStats(user.id), preferFavorites: false, random };
   const recentArtists: (string | null)[] = history.slice(-2).map((id) => byId.get(id)?.artistId ?? null);
   const pool = candPool(cands, genres);
   const out: Cand[] = [];
@@ -733,7 +737,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
     const asked = req.startItemId ? left.find((c) => c.id === req.startItemId) : undefined;
     const lo = percentile(energies, 0.15), hi = percentile(energies, 0.4);
     const openers = left.filter((c) => c.f && c.f.energy >= lo && c.f.energy <= hi);
-    take(asked ?? (openers.length ? openers : left)[Math.floor(Math.random() * (openers.length || left.length))]);
+    take(asked ?? (openers.length ? openers : left)[Math.floor(random() * (openers.length || left.length))]);
   }
   const seedPct = 0.5;
   while (out.length < limit) {
