@@ -6252,6 +6252,31 @@ export interface NewReleaseSummary {
   updatedAt: string;
 }
 
+/** One album / EP / single on a listener's weekly New releases list (MusicBrainz release group the server lacks). */
+export interface NewRelease {
+  /** MusicBrainz release-group id (what an album request is made by). */
+  mbid: string;
+  title: string;
+  /** Artist credit as MusicBrainz writes it. */
+  artist: string;
+  /** The library artist it was found through. */
+  artistId: string;
+  type: 'album' | 'single' | 'ep';
+  /** First release date, YYYY-MM-DD. */
+  date: string;
+  /** Cover Art Archive front image (may not exist yet for a new release). */
+  coverUrl: string;
+}
+
+/** GET /music/new-releases: the listener's own weekly list, newest first, with any request already made for each. */
+export interface NewReleasesResponse {
+  releases: (NewRelease & { request: { status: RequestStatus } | null })[];
+  /** Whether the listener may request albums (and a Lidarr instance is set up). */
+  canRequest: boolean;
+  /** When the list was last refreshed; null when there is none yet. */
+  updatedAt: string | null;
+}
+
 /** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */
 export interface MadeForYouResponse {
   playlists: Item[];

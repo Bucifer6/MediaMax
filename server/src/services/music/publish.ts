@@ -31,6 +31,7 @@ import { getFeatureMap } from './featureMap.js';
 import { listeningProfile, type ListeningProfile } from './profile.js';
 import { dailyMixes, dayKey, discoverWeekly, newOnServer, onRepeat, playedTrackIds, type MadeForYouCtx } from './madeForYou.js';
 import { rebuildLiked } from './liked.js';
+import { refreshNewReleases } from './newReleases.js';
 
 const log = logger('made-for-you');
 
@@ -221,10 +222,12 @@ export function activeUserIds(now: number = Date.now()): string[] {
 }
 
 /**
- * The Friday step after New on <server>, for everyone whose Friday step ran in this pass. No-op for now: Task 14
- * plugs `refreshNewReleases(userIds, progress)` in here.
+ * The Friday step after New on <server>, for everyone whose Friday step ran in this pass: their New releases lists
+ * (MusicBrainz; never throws — a failure keeps the previous lists).
  */
-export async function onFriday(_userIds: string[], _progress: (p: number) => void = () => {}): Promise<void> {}
+export async function onFriday(userIds: string[], progress: (p: number) => void = () => {}): Promise<void> {
+  await refreshNewReleases(userIds, progress);
+}
 
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
