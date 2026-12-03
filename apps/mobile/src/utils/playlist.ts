@@ -39,3 +39,37 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
   next.splice(to, 0, x);
   return next;
 }
+
+export interface ReorderGuard {
+  pending: boolean;
+}
+export function createReorderGuard(): ReorderGuard {
+  return { pending: false };
+}
+
+/**
+ * Optimistic move of the row at `from` by `delta`: shows the new order at once, saves it, and on failure restores the
+ * pre-move snapshot (a failed save is usually a network problem, so a reload could not be trusted). A move requested
+ * while another save is pending is ignored.
+ */
+export async function reorderGuarded<T extends { id: string }>(
+  guard: ReorderGuard,
+  io: { get: () => T[]; set: (list: T[]) => void; save: (ids: string[]) => Promise<unknown>; onError: (e: Error) => void },
+  from: number,
+  delta: -1 | 1,
+): Promise<void> {
+  if (guard.pending) return;
+  const before = io.get();
+  const moved = moveItem(before, from, from + delta);
+  if (moved === before) return;
+  guard.pending = true;
+  io.set(moved);
+  try {
+    await io.save(moved.map((x) => x.id));
+  } catch (e) {
+    io.set(before);
+    io.onError(e instanceof Error ? e : new Error(String(e)));
+  } finally {
+    guard.pending = false;
+  }
+}

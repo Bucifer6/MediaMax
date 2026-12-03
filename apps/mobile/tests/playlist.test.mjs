@@ -36,3 +36,30 @@ test('moveItem moves up and down and ignores out-of-range moves', () => {
   assert.equal(moveItem(l, 2, 3), l);
   assert.deepEqual(l, ['a', 'b', 'c']);
 });
+
+import { reorderGuarded, createReorderGuard } from '../src/utils/playlist.ts';
+
+test('a failed reorder restores the pre-move snapshot and reports the error', async () => {
+  let list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const errors = [];
+  const guard = createReorderGuard();
+  await reorderGuarded(guard, { get: () => list, set: (l) => { list = l; }, save: async () => { throw new Error('offline'); }, onError: (e) => errors.push(e.message) }, 1, -1);
+  assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(errors, ['offline']);
+  assert.equal(guard.pending, false);
+});
+
+test('a successful reorder saves the new order; a move while one is pending is ignored', async () => {
+  let list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const saved = [];
+  const guard = createReorderGuard();
+  let release;
+  const io = { get: () => list, set: (l) => { list = l; }, save: (ids) => new Promise((r) => { saved.push(ids); release = r; }), onError: () => assert.fail() };
+  const first = reorderGuarded(guard, io, 1, -1);
+  await reorderGuarded(guard, io, 2, -1); // ignored: first is still saving
+  assert.deepEqual(list.map((x) => x.id), ['b', 'a', 'c']);
+  release();
+  await first;
+  assert.deepEqual(saved, [['b', 'a', 'c']]);
+  assert.equal(guard.pending, false);
+});

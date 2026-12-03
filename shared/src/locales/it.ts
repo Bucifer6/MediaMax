@@ -4971,6 +4971,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.musicDetail.downloadAll': 'Scarica tutto',
   'app.musicDetail.editSmartPlaylistRules': 'Modifica regole della playlist intelligente',
   'app.musicDetail.deletePlaylist': 'Elimina playlist',
+  'app.musicDetail.playlistActions': 'Azioni playlist',
   'app.musicDetail.delete': 'Eliminare “{title}”?',
   'app.musicDetail.theMediaItselfIs': 'I contenuti stessi non vengono eliminati',
   'app.musicDetail.removeFromPlaylist': 'Rimuovi {title} dalla playlist',

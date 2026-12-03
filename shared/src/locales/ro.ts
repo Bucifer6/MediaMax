@@ -5131,6 +5131,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.musicDetail.downloadAll': 'Descarcă tot',
   'app.musicDetail.editSmartPlaylistRules': 'Editează regulile playlistului inteligent',
   'app.musicDetail.deletePlaylist': 'Șterge playlistul',
+  'app.musicDetail.playlistActions': 'Acțiuni playlist',
   'app.musicDetail.delete': 'Ștergi „{title}”?',
   'app.musicDetail.theMediaItselfIs': 'Media propriu-zisă nu este ștearsă',
   'app.musicDetail.removeFromPlaylist': 'Elimină {title} din playlist',

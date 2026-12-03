@@ -29,7 +29,7 @@ import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
-import { moveItem, playlistPerms } from '@/utils/playlist';
+import { createReorderGuard, playlistPerms, reorderGuarded } from '@/utils/playlist';
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
@@ -122,6 +122,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const [editRules, setEditRules] = useState(false);
   const [actionsSheet, setActionsSheet] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const reorderGuard = React.useRef(createReorderGuard());
   const [rowMenu, setRowMenu] = useState<Item | null>(null);
   const isBook = item.type === 'audiobook';
   const children = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: item.type === 'album' || isBook ? 'index' : undefined, order: 'asc', limit: 1000 }));
@@ -172,17 +173,17 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   /** Move a row up/down: optimistic, and reloaded from the server if the save fails. */
   const moveTrack = async (tr: Item, delta: -1 | 1) => {
     setEditError(null);
-    const list = children.data?.items ?? [];
-    const from = list.findIndex((x) => x.id === tr.id);
-    const moved = moveItem(list, from, from + delta);
-    if (moved === list) return;
-    children.setData((prev) => (prev ? { ...prev, items: moved } : prev));
-    try {
-      await api.reorderPlaylist(item.id, moved.map((x) => x.id));
-    } catch (e) {
-      void children.refresh();
-      setEditError(e instanceof Error ? e.message : String(e));
-    }
+    await reorderGuarded(
+      reorderGuard.current,
+      {
+        get: () => children.data?.items ?? [],
+        set: (items) => children.setData((prev) => (prev ? { ...prev, items } : prev)),
+        save: (ids) => api.reorderPlaylist(item.id, ids),
+        onError: (e) => setEditError(e.message),
+      },
+      (children.data?.items ?? []).findIndex((x) => x.id === tr.id),
+      delta,
+    );
   };
 
   const toggleShared = async () => {
@@ -260,7 +261,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
-            {isPlaylist && (perms.canShare || perms.canRename || perms.canCopy || perms.canDelete) ? <Button icon="ellipsis-horizontal" label={t.isTV ? tx('web.playlist.rename') : undefined} variant="secondary" onPress={() => setActionsSheet(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
+            {isPlaylist && (perms.canShare || perms.canRename || perms.canCopy || perms.canDelete) ? <Button icon="ellipsis-horizontal" label={t.isTV ? tx('app.musicDetail.playlistActions') : undefined} variant="secondary" onPress={() => setActionsSheet(true)} accessibilityLabel={tx('app.musicDetail.playlistActions')} /> : null}
           </View>
           {isPlaylist && !perms.owner && !isGenerated && item.ownerName ? <T tone="muted" center={!t.isTV}>{tx('web.playlist.byOwner', { name: item.ownerName })}</T> : null}
           {!isPlaylist ? <RatingStars rating={item.userData.rating} onRate={setRating} /> : null}

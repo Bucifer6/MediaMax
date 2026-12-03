@@ -5276,6 +5276,7 @@ export const en = {
   'app.musicDetail.downloadAll': 'Download all',
   'app.musicDetail.editSmartPlaylistRules': 'Edit smart playlist rules',
   'app.musicDetail.deletePlaylist': 'Delete playlist',
+  'app.musicDetail.playlistActions': 'Playlist actions',
   'app.musicDetail.delete': 'Delete “{title}”?',
   'app.musicDetail.theMediaItselfIs': 'The media itself is not deleted',
   'app.musicDetail.removeFromPlaylist': 'Remove {title} from playlist',

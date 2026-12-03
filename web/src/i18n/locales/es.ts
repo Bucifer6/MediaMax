@@ -5040,6 +5040,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.musicDetail.downloadAll': 'Descargar todo',
   'app.musicDetail.editSmartPlaylistRules': 'Editar las reglas de la lista inteligente',
   'app.musicDetail.deletePlaylist': 'Eliminar lista',
+  'app.musicDetail.playlistActions': 'Acciones de la lista',
   'app.musicDetail.delete': '¿Eliminar “{title}”?',
   'app.musicDetail.theMediaItselfIs': 'El contenido en sí no se elimina',
   'app.musicDetail.removeFromPlaylist': 'Quitar {title} de la lista',

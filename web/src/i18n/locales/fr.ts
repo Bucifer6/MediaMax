@@ -4997,6 +4997,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.musicDetail.downloadAll': 'Tout télécharger',
   'app.musicDetail.editSmartPlaylistRules': 'Modifier les règles de la playlist intelligente',
   'app.musicDetail.deletePlaylist': 'Supprimer la playlist',
+  'app.musicDetail.playlistActions': 'Actions de la playlist',
   'app.musicDetail.delete': 'Supprimer « {title} » ?',
   'app.musicDetail.theMediaItselfIs': 'Les médias eux-mêmes ne sont pas supprimés',
   'app.musicDetail.removeFromPlaylist': 'Retirer {title} de la playlist',
