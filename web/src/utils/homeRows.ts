@@ -1,10 +1,10 @@
 import type { HomeRow } from '@mediamax/shared';
 
-/** Rows that belong to "what am I watching": they lead Home unless the profile arranged its own order. */
-const LEAD: string[] = ['continue', 'nextup', 'library-recent'];
+/** Rows that belong to "what am I watching" (and Made for you): they lead Home unless the profile arranged its own order. */
+const LEAD: string[] = ['continue', 'madeforyou', 'nextup', 'library-recent'];
 
 /**
- * Library first: Continue Watching, then Next Up, then Recently Added per library, then the server's other rows in
+ * Library first: Continue Watching, then Made for you, then Next Up, then Recently Added per library, then the server's other rows in
  * their configured order. A profile that saved its own order (Customize Home) gets exactly that order (the server
  * already applied it).
  */

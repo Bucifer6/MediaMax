@@ -9,10 +9,11 @@ const rows = [
   { id: 'recommended', type: 'recommended' },
   { id: 'recent:a', type: 'library-recent' },
   { id: 'continue', type: 'continue' },
+  { id: 'madeforyou', type: 'madeforyou' },
 ] as const;
 
-test('Continue Watching, Next Up and Recently Added lead Home by default', () => {
-  assert.deepEqual(orderHomeRows([...rows], false).map((r) => r.id), ['continue', 'nextup', 'recent:b', 'recent:a', 'top10', 'recommended']);
+test('Continue Watching, Made for you, Next Up and Recently Added lead Home by default', () => {
+  assert.deepEqual(orderHomeRows([...rows], false).map((r) => r.id), ['continue', 'madeforyou', 'nextup', 'recent:b', 'recent:a', 'top10', 'recommended']);
 });
 
 test("a profile's own order is kept as the server sent it", () => {
