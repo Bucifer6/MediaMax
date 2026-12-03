@@ -10,7 +10,8 @@ import { getBranding } from './branding.js';
 import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
-import { refreshFeatureMap } from './music/featureMap.js';
+import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
+import { invalidateAllowed } from './music/allowed.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
@@ -718,6 +719,9 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
   }
   db.update('items', id, patch);
   if (cur.type === 'album' || cur.type === 'artist') refreshFeatureMap(); // tracks inherit the album's genres and year
+  else if (cur.type === 'track') invalidateFeatures([id]);
+  // A new rating or genre can forbid the item to someone right away (radio must not wait for the cache to expire).
+  invalidateAllowed();
 }
 
 /* ------------------------- collections/playlists ------------------- */

@@ -75,3 +75,13 @@ test('losing a library hides its tracks after invalidateAllowed', async () => {
   assert.ok(!after.has('ma-jazz-t0') && !after.has('ma-jazz-t1'), 'tracks of the lost library are gone');
   assert.ok(after.has('ma-pop-t0'));
 });
+
+test('rating a track above someone\'s cap hides it at once (same cache key, changed data)', async () => {
+  const { updateItem } = await import('../src/services/items.ts');
+  const kid = await createUser({ username: 'ma-kid', password: 'pass1234', maxContentRating: 'PG-13' });
+  assert.ok(heard(allowedTracks(kid)).has('ma-pop-t1'));
+  updateItem('ma-pop-t1', { contentRating: 'R' });
+  const after = heard(allowedTracks(kid));
+  assert.ok(!after.has('ma-pop-t1'), 'the newly R-rated track is gone without waiting for the cache');
+  assert.ok(after.has('ma-pop-t0'));
+});

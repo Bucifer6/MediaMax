@@ -269,7 +269,7 @@ function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
 }
 
 /** Candidates for these ids (in order, deduplicated, at most `max`) that are in the map and allowed. */
-function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max = Infinity): Cand[] {
+function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max = Infinity, taste?: Taste): Cand[] {
   const map = getFeatureMap();
   const picked = new Map<string, TrackFeatures>();
   for (const id of ids) {
@@ -278,8 +278,8 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
     if (t && allowed[t.idx]) picked.set(id, t);
   }
   if (!picked.size) return [];
-  const taste = userTaste(user.id);
-  return [...picked.values()].map((t) => toCand(map, t, taste));
+  const ud = taste ?? userTaste(user.id);
+  return [...picked.values()].map((t) => toCand(map, t, ud));
 }
 
 /**
@@ -667,7 +667,7 @@ export function sourceWhere(user: User, src: DjOrderSource): { where: string[]; 
 }
 
 /** Explicit ids (a queue): tracks as is; albums, artists and playlists expand to their tracks. */
-function idsCandidates(user: User, ids: string[], allowed: Uint8Array): Cand[] {
+function idsCandidates(user: User, ids: string[], allowed: Uint8Array, taste: Taste): Cand[] {
   const found: string[] = [];
   for (let i = 0; i < ids.length; i += 400) {
     const chunk = ids.slice(i, i + 400);
@@ -676,7 +676,7 @@ function idsCandidates(user: User, ids: string[], allowed: Uint8Array): Cand[] {
     for (const r of db.iterate<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND (i.id IN (${q}) OR i.parent_id IN (${q}) OR i.grandparent_id IN (${q}) OR i.id IN (SELECT ci.item_id FROM collection_items ci WHERE ci.collection_id IN (SELECT pl.id FROM items pl WHERE pl.id IN (${q}) AND pl.type IN ('playlist','collection') AND ${pl.sql})))`,
       ...chunk, ...chunk, ...chunk, ...chunk, ...pl.params)) found.push(r.id);
   }
-  return candsForIds(user, found, allowed, MAX_ORDER_IDS);
+  return candsForIds(user, found, allowed, MAX_ORDER_IDS, taste);
 }
 
 /**
@@ -693,11 +693,12 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   const limit = Math.max(1, Math.min(500, Math.floor(Number(req.limit) || 100)));
   // Everything the person may hear within their play rules (and admin-enforced restrictions).
   const allowed = allowedTracks(user, { rules: personalSets(rules) });
-  let cands = req.itemIds?.length ? idsCandidates(user, req.itemIds, allowed) : [];
+  const taste = userTaste(user.id);
+  let cands = req.itemIds?.length ? idsCandidates(user, req.itemIds, allowed, taste) : [];
   if (req.source) {
     const { where, params } = sourceWhere(user, req.source);
     const ids = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND ${where.join(' AND ')}`, ...params).map((r) => r.id);
-    const fromSource = candsForIds(user, ids, allowed);
+    const fromSource = candsForIds(user, ids, allowed, Infinity, taste);
     if (req.itemIds?.length) {
       const keep = new Set(fromSource.map((c) => c.id));
       cands = cands.filter((c) => keep.has(c.id));
@@ -712,7 +713,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   // Continue from the last played track, even when it is not part of this source.
   const lastId = history[history.length - 1];
   let prev: Cand | null = lastId ? byId.get(lastId) ?? null : null;
-  if (lastId && !prev) prev = candsForIds(user, [lastId], allowedTracks(user))[0] ?? null;
+  if (lastId && !prev) prev = candsForIds(user, [lastId], allowedTracks(user), 1, taste)[0] ?? null;
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
   const genres = new Set<string>();
