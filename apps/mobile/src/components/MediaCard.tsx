@@ -5,7 +5,7 @@ import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { episodeLabel, progressFraction } from '@/utils/format';
 import { openItem } from '@/utils/nav';
-import { itemTitle } from '@/i18n';
+import { itemTitle, t as tr } from '@/i18n';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { Img } from './Img';
@@ -60,7 +60,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
   const progress = showProgress ? progressFraction(item) : 0;
   const unplayed = item.userData?.unplayedCount;
   const title = item.type === 'episode' && v === 'landscape' ? item.grandparentTitle ?? item.title : itemTitle(item);
-  const subtitle = item.type === 'episode' ? [episodeLabel(item), item.title].filter(Boolean).join(' · ') : item.year ? String(item.year) : item.parentTitle ?? '';
+  const subtitle = item.type === 'episode' ? [episodeLabel(item), item.title].filter(Boolean).join(' · ') : item.type === 'playlist' && !item.mine && item.ownerName ? tr('web.playlist.byOwner', { name: item.ownerName }) : item.year ? String(item.year) : item.parentTitle ?? '';
 
   return (
     <View style={{ width: size.width }}>

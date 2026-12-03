@@ -28,6 +28,8 @@ export default function LibrariesScreen() {
   const libs = useQuery('libraries', (api) => api.libraries());
   const collections = useQuery('collections', (api) => api.collections());
   const playlists = useQuery('playlists', (api) => api.playlists());
+  const made = useQuery('playlists:made', (api) => api.playlists('made'));
+  const sharedBy = useQuery('playlists:shared', (api) => api.playlists('shared'));
   const [smartSheet, setSmartSheet] = useState(false);
 
   const visible = useMemo(
@@ -54,7 +56,7 @@ export default function LibrariesScreen() {
     <Screen padTop={!t.isTV}>
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottom }}
-        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); }} tintColor={t.colors.primary} />}
+        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); void made.refresh(); void sharedBy.refresh(); }} tintColor={t.colors.primary} />}
       >
         <ScreenHeader
           title={tr('roulette.library')}
@@ -76,13 +78,15 @@ export default function LibrariesScreen() {
         </View>
         {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
         {playlists.data?.length ? (
-          <ItemRow title={tr('nav.playlists')} items={playlists.data as Item[]} variant="square" />
+          <ItemRow title={tr('web.playlist.yourPlaylists')} items={playlists.data as Item[]} variant="square" />
         ) : (
-          <RowHeader title={tr('nav.playlists')} />
+          <RowHeader title={tr('web.playlist.yourPlaylists')} />
         )}
         <View style={{ paddingHorizontal: t.space.gutter, marginTop: playlists.data?.length ? -t.space.sm : 0, marginBottom: t.space.lg }}>
           <Button label={tr('app.libraries.newSmartPlaylist')} icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
         </View>
+        {made.data?.length ? <ItemRow title={tr('web.playlist.madeForYou')} items={made.data as Item[]} variant="square" /> : null}
+        {sharedBy.data?.length ? <ItemRow title={tr('web.playlist.sharedByOthers')} items={sharedBy.data as Item[]} variant="square" /> : null}
       </ScrollView>
       <SmartPlaylistSheet visible={smartSheet} onClose={() => setSmartSheet(false)} onSaved={(pl) => { void playlists.refresh(); openItem(pl); }} />
     </Screen>

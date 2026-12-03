@@ -10,12 +10,14 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
+import { Input } from '@/components/Input';
 import { LikeButton } from '@/components/LikeButton';
 import { MediaCard } from '@/components/MediaCard';
 import { OptionSheet } from '@/components/OptionSheet';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { ItemRow } from '@/components/Row';
 import { BackButton } from '@/components/Screen';
+import { Sheet } from '@/components/Sheet';
 import { SmartBadge } from '@/components/SmartBadge';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
 import { T } from '@/components/Text';
@@ -27,6 +29,7 @@ import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
+import { moveItem, playlistPerms } from '@/utils/playlist';
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
@@ -114,7 +117,12 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   /** Server-made playlists (Liked Songs, daily mixes) are read-only: no remove, delete or add. */
   const isGenerated = !!item.generated;
   const isLiked = item.generated === 'liked';
+  /** Owner / generated / smart rules (the server-computed `mine`, never a name comparison). */
+  const perms = playlistPerms(item);
   const [editRules, setEditRules] = useState(false);
+  const [actionsSheet, setActionsSheet] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<Item | null>(null);
   const isBook = item.type === 'audiobook';
   const children = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: item.type === 'album' || isBook ? 'index' : undefined, order: 'asc', limit: 1000 }));
   const [playlistSheet, setPlaylistSheet] = useState(false);
@@ -158,6 +166,44 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
     } catch (e) {
       children.setData(() => before);
       setEditError(e instanceof Error ? e.message : tx('app.musicDetail.couldNotRemove'));
+    }
+  };
+
+  /** Move a row up/down: optimistic, and reloaded from the server if the save fails. */
+  const moveTrack = async (tr: Item, delta: -1 | 1) => {
+    setEditError(null);
+    const list = children.data?.items ?? [];
+    const from = list.findIndex((x) => x.id === tr.id);
+    const moved = moveItem(list, from, from + delta);
+    if (moved === list) return;
+    children.setData((prev) => (prev ? { ...prev, items: moved } : prev));
+    try {
+      await api.reorderPlaylist(item.id, moved.map((x) => x.id));
+    } catch (e) {
+      void children.refresh();
+      setEditError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const toggleShared = async () => {
+    setEditError(null);
+    try {
+      const u = await api.updatePlaylist(item.id, { shared: !item.shared });
+      onItem?.(u);
+      invalidate('playlists');
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const saveCopy = async () => {
+    setEditError(null);
+    try {
+      const c = await api.copyPlaylist(item.id);
+      invalidate('playlists');
+      openItem(c);
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -214,8 +260,9 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
-            {isPlaylist && !isGenerated ? <Button icon="trash-outline" label={t.isTV ? tx('item.delete') : undefined} variant="secondary" onPress={() => setConfirmDelete(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
+            {isPlaylist && (perms.canShare || perms.canRename || perms.canCopy || perms.canDelete) ? <Button icon="ellipsis-horizontal" label={t.isTV ? tx('web.playlist.rename') : undefined} variant="secondary" onPress={() => setActionsSheet(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
           </View>
+          {isPlaylist && !perms.owner && !isGenerated && item.ownerName ? <T tone="muted" center={!t.isTV}>{tx('web.playlist.byOwner', { name: item.ownerName })}</T> : null}
           {!isPlaylist ? <RatingStars rating={item.userData.rating} onRate={setRating} /> : null}
           {editError ? (
             <T tone="danger" weight="600" center={!t.isTV}>
@@ -235,6 +282,42 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
           ) : null}
           {remote.enabled ? <PlayOnSheet visible={playOnSheet} what={{ itemId: item.id, title: item.title }} onClose={() => setPlayOnSheet(false)} /> : null}
           <AddToPlaylistSheet visible={playlistSheet} title={itemTitle(item)} getItemIds={() => tracks.map((x) => x.id)} onClose={() => setPlaylistSheet(false)} />
+          <OptionSheet
+            visible={actionsSheet}
+            title={itemTitle(item)}
+            options={[
+              ...(perms.canShare ? [{ key: 'share', label: tx('web.playlist.share'), description: item.shared ? tx('web.playlist.sharedNote') : tx('web.playlist.shareHint'), icon: (item.shared ? 'people' : 'people-outline') as 'people', selected: !!item.shared }] : []),
+              ...(perms.canRename ? [{ key: 'rename', label: tx('web.playlist.rename'), icon: 'create-outline' as const }] : []),
+              ...(perms.canCopy ? [{ key: 'copy', label: tx('web.playlist.saveCopy'), icon: 'copy-outline' as const }] : []),
+              ...(perms.canDelete ? [{ key: 'delete', label: tx('app.musicDetail.deletePlaylist'), icon: 'trash-outline' as const, destructive: true }] : []),
+            ]}
+            onSelect={(k) => {
+              setActionsSheet(false);
+              if (k === 'share') void toggleShared();
+              else if (k === 'rename') setRenameOpen(true);
+              else if (k === 'copy') void saveCopy();
+              else if (k === 'delete') setConfirmDelete(true);
+            }}
+            onClose={() => setActionsSheet(false)}
+          />
+          {perms.canRename ? <RenamePlaylistSheet visible={renameOpen} item={item} onClose={() => setRenameOpen(false)} onSaved={(u) => { onItem?.(u); invalidate('playlists'); }} /> : null}
+          <OptionSheet
+            visible={!!rowMenu}
+            title={rowMenu?.title}
+            options={(() => {
+              const i = rowMenu ? tracks.findIndex((x) => x.id === rowMenu.id) : -1;
+              return [
+                { key: 'up', label: tx('web.playlist.moveUp'), icon: 'arrow-up' as const, disabled: i <= 0 },
+                { key: 'down', label: tx('web.playlist.moveDown'), icon: 'arrow-down' as const, disabled: i < 0 || i >= tracks.length - 1 },
+              ];
+            })()}
+            onSelect={(k) => {
+              const row = rowMenu;
+              setRowMenu(null);
+              if (row) void moveTrack(row, k === 'up' ? -1 : 1);
+            }}
+            onClose={() => setRowMenu(null)}
+          />
           <OptionSheet
             visible={confirmDelete}
             title={tx('app.musicDetail.delete', { title: itemTitle(item) })}
@@ -258,7 +341,12 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
               onChange={isLiked ? (fav) => (fav ? void children.refresh() : children.setData((d) => (d ? { ...d, items: d.items.filter((x) => x.id !== tr.id), total: Math.max(0, d.total - 1) } : d))) : undefined}
             />
           ) : null}
-          {isPlaylist && !isSmart && !isGenerated ? (
+          {perms.canReorder && tracks.length > 1 ? (
+            <Focusable onPress={() => setRowMenu(tr)} ringRadius={999} accessibilityLabel={tx('web.playlist.dragReorder')} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
+              {({ focused }) => <Icon name="ellipsis-vertical" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.primary : t.colors.textMuted} />}
+            </Focusable>
+          ) : null}
+          {perms.owner && isPlaylist && !isSmart && !isGenerated ? (
             <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={tx('app.musicDetail.removeFromPlaylist', { title: tr.title })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
               {({ focused }) => <Icon name="remove-circle-outline" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.danger : t.colors.textMuted} />}
             </Focusable>
@@ -267,6 +355,45 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       )}
       ListFooterComponent={similar.data?.length ? <View style={{ marginTop: t.space.xl }}><ItemRow title={tx('app.musicDetail.similarAlbums')} items={similar.data} variant="square" /></View> : undefined}
     />
+  );
+}
+
+/** Rename + description dialog for an owned plain playlist (PATCH /playlists/:id). */
+function RenamePlaylistSheet({ visible, item, onClose, onSaved }: { visible: boolean; item: Item; onClose: () => void; onSaved: (u: Item) => void }) {
+  const api = useApi();
+  const [title, setTitle] = useState(item.title);
+  const [overview, setOverview] = useState(item.overview ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  React.useEffect(() => {
+    if (visible) {
+      setTitle(item.title);
+      setOverview(item.overview ?? '');
+      setErr(null);
+    }
+  }, [visible, item.title, item.overview]);
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await api.updatePlaylist(item.id, { title: title.trim(), overview: overview.trim() || null }));
+      onClose();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet visible={visible} title={tx('web.playlist.renameTitle')} onClose={onClose}>
+      <Input label={tx('admin.branding.title')} value={title} onChangeText={setTitle} autoFocus returnKeyType="done" />
+      <Input label={tx('web.playlist.description')} value={overview} onChangeText={setOverview} multiline />
+      {err ? <T tone="danger" weight="600">{err}</T> : null}
+      <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
+        <Button label={tx('player.cancel')} variant="secondary" onPress={onClose} />
+        <Button label={tx('settings.audio.save')} onPress={() => void save()} loading={busy} disabled={!title.trim()} />
+      </View>
+    </Sheet>
   );
 }
 
