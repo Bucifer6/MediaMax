@@ -372,3 +372,18 @@ test('Subsonic: shared playlists are public and listed for everyone; private one
   assert.equal(pls.find((p) => p.id === shared).public, true);
   assert.equal(pls.find((p) => p.id === priv).owner, 'ps-owner');
 });
+
+test('mine: true only for the owner, even when another user has the same display name', () => {
+  const twin = createUser as any;
+  return (async () => {
+    const same = await twin({ username: 'ps-twin', password: 'pass1234', displayName: 'Olivia' });
+    const l = lists('mine');
+    assert.equal(getItem(owner, l.shared, false).mine, true);
+    assert.equal(getItem(owner, l.priv, false).mine, true);
+    for (const u of [other, admin, same]) assert.equal(getItem(u, l.shared, false).mine, false, `${u.username} is not the owner`);
+    assert.equal(getItem(same, l.shared, false).ownerName, 'Olivia');
+    const listed = listContainers(other, 'playlist', 'shared').find((i) => i.id === l.shared);
+    assert.equal(listed?.mine, false);
+    assert.equal(listContainers(owner, 'playlist', 'mine').find((i) => i.id === l.priv)?.mine, true);
+  })();
+});

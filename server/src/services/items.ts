@@ -75,6 +75,7 @@ const SELECT_COLS = (userParam = '?') => `
     ud.played u_played, ud.play_count u_play_count, ud.position_ms u_position, ud.favorite u_favorite, ud.last_played_at u_last, ud.rating u_rating,
     ud.not_interested u_not_interested, wl.added_at u_watchlist,
     CASE WHEN i.type = 'playlist' THEN (SELECT u.display_name FROM users u WHERE u.id = i.owner_id) END owner_name,
+    CASE WHEN i.type = 'playlist' THEN i.owner_id = ${userParam} END owner_mine,
     CASE WHEN i.type IN ('collection','playlist') THEN (SELECT COUNT(*) FROM collection_items ci WHERE ci.collection_id = i.id)
          WHEN i.type IN ('show','season','artist','album','audiobook','podcast') THEN (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) ELSE 0 END child_count,
     CASE WHEN i.type = 'show' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.grandparent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
@@ -175,7 +176,7 @@ function memberWhere(user: User, list: Row, ctx?: { access: { sql: string; param
 }
 
 /** SELECT() binds the viewer's id this many times, before any other parameter. */
-const userParams = (user: User): Param[] => [user.id, user.id, user.id, user.id];
+const userParams = (user: User): Param[] => [user.id, user.id, user.id, user.id, user.id];
 
 function userData(r: Row): UserItemData {
   const ud: UserItemData = {
@@ -237,7 +238,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, ...(r.generated && GENERATED_TITLE_KEYS[r.generated] ? { titleKey: GENERATED_TITLE_KEYS[r.generated] } : {}) } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated && GENERATED_TITLE_KEYS[r.generated] ? { titleKey: GENERATED_TITLE_KEYS[r.generated] } : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),

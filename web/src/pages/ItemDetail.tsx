@@ -802,7 +802,7 @@ export function ItemPage() {
   const isAdmin = !!user?.isAdmin;
   const canDownload = features.downloads && user?.allowDownloads && (isVideo(item) || isAudio(item)) && !item.media?.[0]?.remote;
   // A playlist's owner (the page may also show someone else's shared playlist, which is read-only).
-  const playlistMine = item.type === 'playlist' && !!item.ownerName && item.ownerName === user?.displayName;
+  const playlistMine = item.type === 'playlist' && !!item.mine;
   const playlistPlain = item.type === 'playlist' && !item.generated && !item.smart;
   const containerOwned = (item.type === 'playlist' && !item.generated && playlistMine) || (item.type === 'collection' && isAdmin);
   const sharedByOther = item.type === 'playlist' && !playlistMine;
