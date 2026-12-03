@@ -1,0 +1,79 @@
+// Server-written English texts (session breakdown, import phases, download statuses) shown in the viewer's language.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const store = new Map<string, string>();
+(globalThis as { localStorage?: unknown }).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+
+const i18n = await import('../src/i18n/index.ts');
+const { sessionText, importPhaseText, downloadStatusText } = await import('../src/utils/serverText.ts');
+
+const SESSION = [
+  'Direct Play', 'HLS (remux)', 'HLS (adaptive)', 'Direct from provider', 'MPEG-TS (proxied)',
+  'Restreamed through Vibe', 'Remuxed to HLS, shared with other viewers of this channel',
+  'Dolby Vision layers removed (HDR10 base layer)', 'Hardware: QSV', 'Software (CPU)', 'Transcoding entry: Intel Arc A380 (quality)',
+  'Subtitles burned in on the GPU', 'Subtitles burned in on the CPU',
+  'HDR → SDR tone-mapping (opencl)', 'HDR → SDR tone-mapping (libplacebo, bt2390)',
+  'qsv: h264_qsv failed the hardware test, used software', 'nvenc: hevc_nvenc is not in this ffmpeg build, used software',
+  'opencl tone-mapping curve bt2446a failed, used the default curve: Invalid argument',
+  'qsv subtitle overlay failed, burned in on the CPU: Error reinitializing filters!',
+  'vaapi vaapi tone-mapping failed, used CPU tone-mapping: Failed to inject frame into filter network',
+  'nvenc HEVC encoding failed, used nvenc H.264: No capable devices found',
+  'vaapi hardware decoding failed, decoded on the CPU and encoded with vaapi: Failed setup for format vaapi',
+  'Office PC (nvenc): worker disconnected; continued on Intel Arc A380',
+  "Office PC (nvenc): worker disconnected; continued on this server's CPU",
+  'qsv failed, used software: Conversion failed!',
+  'NVIDIA RTX 3060 (nvenc) failed, used Intel UHD 770 (qsv): Conversion failed!',
+  'E-AC-3 5.1 (TrueHD Atmos 7.1 → E-AC-3 5.1: device can\'t play TrueHD)',
+  'AAC stereo (DTS-HD MA 5.1 → AAC stereo: transcoding requested)',
+  'English E-AC-3 5.1 (Default)', 'Unknown AAC stereo (Default)',
+  'English SRT (Embedded)', 'Romanian SRT (Forced, External)', 'Unknown PGS (Embedded)', 'English AAC stereo',
+  'Vibe Web', 'Vibe for iOS', 'Vibe for Android TV', 'Vibe for Apple TV',
+];
+
+const IMPORT = [
+  'Connecting to Emby', 'Reading Jellyfin', 'Reading Plex library Movies (1 of 3)', 'Importing users (0 of 4)',
+  'Importing users (2 of 4, last: alice)', 'Importing collections', 'Importing metadata', 'Reading metadata',
+  'Reading movie metadata from Emby', 'Reading series metadata from Emby', 'Reading season metadata from Jellyfin',
+  'Reading episode metadata from Jellyfin', 'Reading Plex metadata: TV Shows (2 of 3)', 'Applying metadata (500 of 1200)',
+  'Downloading artwork (50 of 300)', 'Finished', 'Failed',
+];
+
+const DOWNLOADS = ['queued', 'paused', 'downloading', 'completed', 'failed', 'warning', 'delay', 'downloadClientUnavailable', 'fallback', 'unknown', 'Downloading', '3 downloads'];
+
+test('every server form of the session breakdown is translated', () => {
+  i18n.syncLocale('es');
+  for (const s of SESSION) assert.notEqual(sessionText(s), s, s);
+  assert.equal(sessionText('Hardware: QSV'), i18n.t('admin.sessionText.hardware' as never, { name: 'QSV' }));
+  assert.match(sessionText('Romanian SRT (Forced, External)'), /^Rumano SRT \(/);
+  assert.match(sessionText('English E-AC-3 5.1 (Default)'), /^Inglés E-AC-3 5\.1/);
+  // The ffmpeg message stays as it is.
+  assert.match(sessionText('qsv failed, used software: Conversion failed!'), /Conversion failed!$/);
+});
+
+test('every import phase is translated', () => {
+  i18n.syncLocale('es');
+  for (const s of IMPORT) assert.notEqual(importPhaseText(s), s, s);
+  assert.match(importPhaseText('Importing users (2 of 4, last: alice)'), /alice/);
+});
+
+test('every download status is translated', () => {
+  i18n.syncLocale('es');
+  for (const s of DOWNLOADS) assert.notEqual(downloadStatusText(s), s, s);
+});
+
+test('unknown text and technical labels pass through', () => {
+  i18n.syncLocale('es');
+  for (const s of ['Something new from the server', 'HLS', 'Vibe', 'H264 1080p · 8.0 Mbps', '4K HEVC']) assert.equal(sessionText(s), s);
+  assert.equal(importPhaseText('Something new'), 'Something new');
+  assert.equal(downloadStatusText('importPending'), 'importPending');
+  i18n.syncLocale('en');
+  for (const s of [...SESSION.filter((x) => !/Romanian|English| → /.test(x)), ...IMPORT]) {
+    const out = IMPORT.includes(s) ? importPhaseText(s) : sessionText(s);
+    assert.equal(out, s, s);
+  }
+});

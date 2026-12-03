@@ -11,6 +11,7 @@ import { deviceNameLabel, formatBitrate, formatBytes, formatClock, formatUptime,
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 import { reasonLabel } from '../utils/helpLinks';
+import { sessionText } from '../utils/serverText';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
   const body = (
@@ -83,7 +84,7 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
       <div className="session-client">
         <Icon name={s.platform === 'web' ? 'monitor' : s.platform === 'androidtv' || s.platform === 'tvos' || s.platform === 'roku' ? 'tv' : 'device'} size={22} />
         <div>
-          <div>{d.client.app}{d.client.version ? ` ${d.client.version}` : ''}{d.client.browser ? <span className="muted"> · {d.client.browser}</span> : null}</div>
+          <div>{sessionText(d.client.app)}{d.client.version ? ` ${d.client.version}` : ''}{d.client.browser ? <span className="muted"> · {d.client.browser}</span> : null}</div>
           <div className="muted">{deviceNameLabel(s.deviceName)}</div>
           <div className="muted">
             {s.remoteAddress ?? tr('admin.overview.unknownAddress')}
@@ -96,25 +97,25 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
       <div className="session-rows">
         <DetailRow label={tr('admin.overview.stream')}>
           <div>{st.container ?? tr('admin.storage.unknown')}{st.bitrate ? ` (${formatBitrate(st.bitrate)})` : ''}</div>
-          <Outcome>{st.delivery}{st.outputBitrate ? ` (${formatBitrate(st.outputBitrate)})` : ''}</Outcome>
-          {st.reasons.map((r) => <div key={r} className="session-reason">{reasonLabel(r)}</div>)}
+          <Outcome>{sessionText(st.delivery)}{st.outputBitrate ? ` (${formatBitrate(st.outputBitrate)})` : ''}</Outcome>
+          {st.reasons.map((r) => <div key={r} className="session-reason">{sessionText(reasonLabel(r))}</div>)}
         </DetailRow>
         {d.video && (
           <DetailRow label={tr('item.video')}>
             <div>{d.video.label}{d.video.range ? ` ${d.video.range}` : ''}{d.video.frameRate ? <span className="muted"> · {tr('admin.hardwareDetect.fps', { value: Math.round(d.video.frameRate * 100) / 100 })}</span> : null}</div>
-            <Outcome>{ACTION_LABEL[d.video.action]}{d.video.action === 'transcode' && d.video.notes[0] ? ` (${d.video.notes[0]})` : ''}</Outcome>
-            {(d.video.action === 'transcode' ? d.video.notes.slice(1) : d.video.notes).map((n) => <Outcome key={n}>{n}</Outcome>)}
+            <Outcome>{ACTION_LABEL[d.video.action]}{d.video.action === 'transcode' && d.video.notes[0] ? ` (${sessionText(d.video.notes[0])})` : ''}</Outcome>
+            {(d.video.action === 'transcode' ? d.video.notes.slice(1) : d.video.notes).map((n) => <Outcome key={n}>{sessionText(n)}</Outcome>)}
           </DetailRow>
         )}
         {d.audio && (
           <DetailRow label={tr('item.audio')}>
-            <div>{d.audio.label}</div>
-            <Outcome>{ACTION_LABEL[d.audio.action]}{d.audio.output ? ` (${d.audio.output})` : ''}</Outcome>
+            <div>{sessionText(d.audio.label)}</div>
+            <Outcome>{ACTION_LABEL[d.audio.action]}{d.audio.output ? ` (${sessionText(d.audio.output)})` : ''}</Outcome>
           </DetailRow>
         )}
         {d.subtitle && (
           <DetailRow label={tr('settings.subtitles')}>
-            <div>{d.subtitle.label}</div>
+            <div>{sessionText(d.subtitle.label)}</div>
             <Outcome>{ACTION_LABEL[d.subtitle.action]}</Outcome>
           </DetailRow>
         )}

@@ -16,6 +16,7 @@ import { formatDateTime, relativeTime } from '../utils/format';
 import { canManageRequests, notifyRequestsChanged, REQUEST_STATUS_TONE, requestStatusLabel } from '../utils/requests';
 import { HelpLink } from '../components/HelpLink';
 import { t as tr } from '../i18n';
+import { downloadStatusText } from '../utils/serverText';
 
 const STATUSES: RequestStatus[] = ['pending', 'approved', 'processing', 'available', 'declined', 'failed'];
 const TYPE_LABEL: Record<RequestMediaType, string> = { get movie() { return tr('roulette.movie'); }, show: 'TV', get artist() { return tr('item.artist'); }, get album() { return tr('web.smartListModal.album'); }, get book() { return tr('web.itemDetail.book'); } };
@@ -89,7 +90,7 @@ function RequestRow({
         {r.note && <p className="req-note"><Icon name="info" size={13} /> {r.note}</p>}
         {r.status === 'declined' && r.declineReason && <p className="req-note"><Icon name="x" size={13} /> {tr('web.requests.declinedDeclinereason', { declineReason: r.declineReason })}</p>}
         {r.download && (
-          <div className="req-download" title={`${r.download.instance}: ${r.download.status}`}>
+          <div className="req-download" title={`${r.download.instance}: ${downloadStatusText(r.download.status)}`}>
             <Icon name="download" size={14} />
             <span>{tr('web.requests.downloadingProgress', { progress: r.download.progress })}</span>
             <ProgressBar value={r.download.progress} />

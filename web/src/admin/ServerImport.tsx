@@ -10,6 +10,7 @@ import { formatDate, formatDateTime, relativeTime } from '../utils/format';
 import { copyText } from '../pages/SecuritySettings';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+import { importPhaseText } from '../utils/serverText';
 
 const MASK = '••••';
 const DEFAULT_OPTIONS: ImportOptions = {
@@ -431,7 +432,7 @@ export function ServerImportAdmin() {
         {job && running && (
           <div className="settings-card" role="status" aria-live="polite">
             <h2>{tr('admin.serverImport.importingFromName', { name: SOURCES[job.source].name })}</h2>
-            <p className="muted">{job.phase}</p>
+            <p className="muted">{importPhaseText(job.phase)}</p>
             <ProgressBar value={job.progress} />
             <p className="muted">{tr('admin.serverImport.youCanLeaveThis')}</p>
           </div>
