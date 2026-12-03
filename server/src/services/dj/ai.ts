@@ -9,7 +9,7 @@ import type { DjEnergyCurve, DjHostLine, DjHostRequest, DjMixRequest, User } fro
 import { db } from '../../db.js';
 import { speakChain } from '../ai/tts.js';
 import { getSettings } from '../settings.js';
-import { accessClause } from '../items.js';
+import { accessClause, notifyUserData } from '../items.js';
 import { logger } from '../../util/log.js';
 import { getAnalysis } from './analysis.js';
 import { extractJson, llmAvailable, llmChat as sharedChat, openaiUrl, type ChatOptions } from '../ai/llm.js';
@@ -318,6 +318,7 @@ export function recordFeedback(user: User, itemId: string, kind: 'skip' | 'love'
     db.run(`INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)
             ON CONFLICT(user_id, item_id) DO UPDATE SET favorited_at = CASE WHEN favorite = 1 AND favorited_at IS NOT NULL THEN favorited_at ELSE excluded.favorited_at END, favorite = 1`, user.id, itemId, now);
     syncLiked(user.id, itemId, true);
+    notifyUserData(user, itemId); // open hearts update live, as with the heart button
   }
 }
 

@@ -270,6 +270,11 @@ test('admins cannot rename or delete someone else’s playlist through the item 
   const r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${mine}`, headers: h, payload: { title: 'Admin list 2' } });
   assert.equal(r.statusCode, 200);
   assert.equal(r.json().title, 'Admin list 2');
+  // …but not their own generated playlist: no artwork upload (refused before reading the upload).
+  const gen = createContainer('playlist', 'Admin mix', admin.id, ['ps-clean']);
+  db.run("UPDATE items SET generated = 'daily-mix-1' WHERE id = ?", gen);
+  const img = await app.inject({ method: 'POST', url: `/api/v1/items/${gen}/images/poster`, headers: h });
+  assert.equal(img.statusCode, 403, img.body);
 });
 
 test('rename, reorder and share by the owner', async () => {

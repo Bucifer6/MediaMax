@@ -202,6 +202,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     if (!['poster', 'backdrop', 'logo', 'thumb'].includes(kind)) throw badRequest('Invalid image kind');
     if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
     assertNotOthersPlaylist(req.params.id, a.user); // same answer as a missing id, before reading the upload
+    assertNotGenerated(req.params.id); // Made for you / Liked Songs keep the artwork the server gives them
     const file = await req.file();
     if (!file) throw badRequest('No file uploaded');
     const ext = path.extname(file.filename).toLowerCase() || '.jpg';

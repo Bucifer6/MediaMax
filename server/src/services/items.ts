@@ -622,6 +622,12 @@ function currentUd(user: User, itemId: string): UserItemData {
   return getItem(user, itemId, false).userData;
 }
 
+/** A like or other user-data change made outside these setters (the DJ's "love"): tell listeners and open apps. */
+export function notifyUserData(user: User, itemId: string): UserItemData {
+  bus.emit('userdata.changed', { userId: user.id, itemId });
+  return emitUd(user, itemId);
+}
+
 function emitUd(user: User, itemId: string): UserItemData {
   const ud = currentUd(user, itemId);
   events.toUser(user.id, { type: 'userdata.updated', itemId, userData: ud });

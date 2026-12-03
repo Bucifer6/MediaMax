@@ -242,3 +242,25 @@ test('a like and Liked Songs change together or not at all', async () => {
   assert.equal(fav, 0);
   assert.deepEqual(members(u, id), ['ls-t1']);
 });
+
+test('a DJ "love" updates open hearts live, like the heart button', async () => {
+  const { recordFeedback } = await import('../src/services/dj/ai.ts');
+  const { events, bus } = await import('../src/services/events.ts');
+  const u = await createUser({ username: 'ls-dj-live', password: 'pass1234' });
+  const got: any[] = [];
+  const changed: any[] = [];
+  const c = { id: 'ls-ws', userId: u.id, isAdmin: false, deviceRowId: 'ls-dev', deviceName: 'test', platform: 'web', remoteState: null, send: (ev: any) => got.push(ev) };
+  const onChange = (e: any) => changed.push(e);
+  events.add(c as any);
+  bus.on('userdata.changed', onChange);
+  try {
+    recordFeedback(u, 'ls-t3', 'love');
+  } finally {
+    events.remove(c as any);
+    bus.off('userdata.changed', onChange);
+  }
+  const ev = got.find((e) => e.type === 'userdata.updated' && e.itemId === 'ls-t3');
+  assert.ok(ev, JSON.stringify(got));
+  assert.equal(ev.userData.favorite, true);
+  assert.deepEqual(changed, [{ userId: u.id, itemId: 'ls-t3' }]);
+});
