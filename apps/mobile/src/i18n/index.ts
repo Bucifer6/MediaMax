@@ -8,11 +8,14 @@
  */
 import { createTranslator, LOCALES, resolveLocale, type Catalog, type LocaleCode, type Translate, type Vars } from './core';
 import { en, type MessageKey } from './locales/en';
+import { es } from './locales/es';
+import { fr } from './locales/fr';
+import { it } from './locales/it';
 import { ro } from './locales/ro';
 
 export { LOCALES, type LocaleCode, type MessageKey };
 
-const CATALOGS: Record<LocaleCode, Catalog> = { en, ro: ro as Catalog };
+const CATALOGS: Record<LocaleCode, Catalog> = { en, ro: ro as Catalog, es: es as Catalog, fr: fr as Catalog, it: it as Catalog };
 
 /** The device's languages, best first (Intl knows the system locale on Hermes and JSC). */
 function deviceLanguages(): readonly string[] {

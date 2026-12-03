@@ -7,9 +7,12 @@ import path from 'node:path';
 const core = await import('../src/services/i18n/core.ts');
 const { en } = await import('../src/services/i18n/locales/en.ts');
 const { ro } = await import('../src/services/i18n/locales/ro.ts');
+const { es } = await import('../src/services/i18n/locales/es.ts');
+const { fr } = await import('../src/services/i18n/locales/fr.ts');
+const { it: itCat } = await import('../src/services/i18n/locales/it.ts');
 const { createUser, updateMe } = await import('../src/services/auth.ts');
 
-const CATALOGS: Record<string, Record<string, unknown>> = { ro };
+const CATALOGS: Record<string, Record<string, unknown>> = { ro, es, fr, it: itCat };
 
 test('every language in LOCALES has a catalogue, and English is complete', () => {
   for (const l of core.LOCALES) if (l.code !== 'en') assert.ok(CATALOGS[l.code], `no catalogue for ${l.code}`);
