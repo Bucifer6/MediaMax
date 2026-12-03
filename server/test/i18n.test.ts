@@ -34,6 +34,18 @@ test('catalogues: only known keys, same placeholders, the plural forms each lang
   }
 });
 
+test('Spanish, French and Italian: translated, with their own plural forms', () => {
+  const tEs = core.createTranslator('es', es as core.Catalog, en);
+  const tFr = core.createTranslator('fr', fr as core.Catalog, en);
+  const tIt = core.createTranslator('it', itCat as core.Catalog, en);
+  assert.equal(tEs('nav.home'), 'Inicio');
+  assert.equal(tFr('nav.home'), 'Accueil');
+  assert.equal(tEs('nav.open', { count: 3 }), '3 abiertos');
+  assert.equal(tFr('nav.open', { count: 0 }), '0 ouvert', 'French: 0 takes the singular');
+  assert.equal(tIt('nav.open', { count: 1 }), '1 aperta');
+  assert.equal(tIt('nav.open', { count: 2 }), '2 aperte');
+});
+
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
   const text = JSON.stringify(ro);
   assert.ok(!/[şţŞŢ]/.test(text), 'cedilla diacritics in ro.ts');
@@ -57,7 +69,10 @@ test('translator: placeholders, plurals and fallbacks', () => {
 
 test('resolveLocale: choice, then device languages, then server default, then English', () => {
   assert.equal(core.resolveLocale('ro', ['en-US']), 'ro');
-  assert.equal(core.resolveLocale(null, ['fr-FR', 'ro-RO']), 'ro');
+  assert.equal(core.resolveLocale(null, ['pt-PT', 'ro-RO']), 'ro');
+  assert.equal(core.resolveLocale(null, ['fr-CA', 'ro-RO']), 'fr');
+  assert.equal(core.resolveLocale(null, ['es-MX']), 'es');
+  assert.equal(core.resolveLocale('it', ['en-US']), 'it');
   assert.equal(core.resolveLocale('xx', ['de']), 'en');
   assert.equal(core.resolveLocale(null, ['de'], 'ro'), 'ro');
 });

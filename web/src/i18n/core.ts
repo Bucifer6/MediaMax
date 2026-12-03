@@ -17,6 +17,9 @@ export type Vars = Record<string, string | number | null | undefined>;
 export const LOCALES = [
   { code: 'en', name: 'English' },
   { code: 'ro', name: 'Română' },
+  { code: 'es', name: 'Español' },
+  { code: 'fr', name: 'Français' },
+  { code: 'it', name: 'Italiano' },
 ] as const;
 export type LocaleCode = (typeof LOCALES)[number]['code'];
 export const DEFAULT_LOCALE: LocaleCode = 'en';
@@ -49,7 +52,7 @@ const fill = (text: string, vars: Vars | undefined, locale: string) =>
 const pluralRules = new Map<string, Intl.PluralRules>();
 /** Where Intl.PluralRules is missing (some Hermes builds on phones and TVs): the rules of the languages we ship. */
 function basicPlural(locale: string, n: number): Intl.LDMLPluralRule {
-  if (n === 1) return 'one';
+  if (n === 1 || (n === 0 && locale.startsWith('fr'))) return 'one';
   if (locale.startsWith('ro') && (n === 0 || (n % 100 >= 1 && n % 100 <= 19))) return 'few';
   return 'other';
 }
