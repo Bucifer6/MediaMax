@@ -1,11 +1,12 @@
 import { useState } from 'react';
+import type { Item } from '@mediamax/shared';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { PosterCard, CardSkeleton } from '../components/Cards';
-import { EmptyState, ErrorState, Modal, Field, PageHeader } from '../components/ui';
+import { Avatar, EmptyState, ErrorState, Modal, Field, PageHeader } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { SmartListModal } from '../components/SmartListModal';
 import { t as tr } from '../i18n';
@@ -14,7 +15,10 @@ import '../styles/screens-browse.css';
 export default function ContainersPage({ kind }: { kind: 'playlists' | 'collections' }) {
   const { user } = useApp();
   const toast = useToast();
-  const res = useAsync(() => (kind === 'playlists' ? api.playlists.list() : api.collections.list()), [kind]);
+  const res = useAsync(() => (kind === 'playlists' ? api.playlists.list('mine') : api.collections.list()), [kind]);
+  // Playlists also list what the server made for this listener and what others shared (both optional rows).
+  const made = useAsync(() => (kind === 'playlists' ? api.playlists.list('made').catch(() => []) : Promise.resolve([])), [kind]);
+  const sharedBy = useAsync(() => (kind === 'playlists' ? api.playlists.list('shared').catch(() => []) : Promise.resolve([])), [kind]);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [smart, setSmart] = useState(false);
@@ -56,21 +60,33 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
         <div className="grid grid-poster">{Array.from({ length: 8 }).map((_, i) => <CardSkeleton key={i} shape={kind === 'playlists' ? 'square' : 'poster'} />)}</div>
       ) : res.error ? (
         <ErrorState message={res.error} onRetry={res.reload} />
-      ) : !res.data?.length ? (
+      ) : !res.data?.length && !(made.data?.length || sharedBy.data?.length) ? (
         <EmptyState
           icon={kind === 'playlists' ? 'playlist' : 'collection'}
           title={kind === 'playlists' ? tr('web.containers.noPlaylistsYet') : tr('web.containers.noCollectionsYet')}
           message={kind === 'playlists' ? tr('web.containers.buildPlaylistsFromAny') : tr('web.containers.collectionsGroupRelatedTitles')}
         />
+      ) : kind === 'playlists' ? (
+        <>
+          <section aria-labelledby="pl-mine-h">
+            <h2 className="tp-h2" id="pl-mine-h">{tr('web.playlist.yourPlaylists')}</h2>
+            <ContainerGrid items={res.data ?? []} shape="square" />
+          </section>
+          {!!made.data?.length && (
+            <section aria-labelledby="pl-made-h">
+              <h2 className="tp-h2" id="pl-made-h">{tr('web.playlist.madeForYou')}</h2>
+              <ContainerGrid items={made.data} shape="square" />
+            </section>
+          )}
+          {!!sharedBy.data?.length && (
+            <section aria-labelledby="pl-shared-h">
+              <h2 className="tp-h2" id="pl-shared-h">{tr('web.playlist.sharedByOthers')}</h2>
+              <ContainerGrid items={sharedBy.data} shape="square" owner />
+            </section>
+          )}
+        </>
       ) : (
-        <div className={`grid grid-${kind === 'playlists' ? 'square' : 'poster'}`}>
-          {res.data.map((i) => (
-            <div key={i.id} className="grid-cell">
-              <PosterCard item={i} width="100%" shape={kind === 'playlists' ? 'square' : 'poster'} />
-              {i.smart && <span className="smart-chip" title={tr('web.containers.smartListUpdatesAutomatically')}><Icon name="wand" size={12} /> {tr('item.smart')}</span>}
-            </div>
-          ))}
-        </div>
+        <ContainerGrid items={res.data ?? []} shape="poster" />
       )}
       {canCreate && (
         <SmartListModal
@@ -92,6 +108,22 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
           {kind === 'collections' && <Field label={tr('web.smartListModal.description')}><textarea className="textarea" rows={3} value={overview} onChange={(e) => setOverview(e.target.value)} /></Field>}
         </div>
       </Modal>
+    </div>
+  );
+}
+
+function ContainerGrid({ items, shape, owner }: { items: Item[]; shape: 'square' | 'poster'; owner?: boolean }) {
+  return (
+    <div className={`grid grid-${shape}`}>
+      {items.map((i) => (
+        <div key={i.id} className="grid-cell">
+          <PosterCard item={i} width="100%" shape={shape} />
+          {i.smart && <span className="smart-chip" title={tr('web.containers.smartListUpdatesAutomatically')}><Icon name="wand" size={12} /> {tr('item.smart')}</span>}
+          {owner && i.ownerName && (
+            <div className="pl-owner"><Avatar name={i.ownerName} size={20} /><span>{tr('web.playlist.byOwner', { name: i.ownerName })}</span></div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

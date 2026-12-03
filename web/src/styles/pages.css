@@ -294,3 +294,13 @@ span.discover-action { opacity: 0.7; cursor: default; }
 
 /* DJ: see dj.css */
 .input-lg { min-height: 52px; font-size: 1.05rem; }
+.containers-page section + section { margin-top: 28px; }
+.pl-owner { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.78rem; color: var(--c-text-dim, inherit); opacity: 0.8; }
+.tp-owner { display: inline-flex; align-items: center; gap: 6px; }
+.track-grip { cursor: grab; opacity: 0; padding: 4px; border: 0; background: none; color: inherit; }
+.track:hover .track-grip, .track-grip:focus-visible { opacity: 1; }
+.track.dragging { opacity: 0.4; }
+.track.drop-before { box-shadow: 0 -2px 0 var(--c-accent); }
+.track.drop-after { box-shadow: 0 2px 0 var(--c-accent); }
+@media (pointer: coarse) { .track-grip { display: none; } }
+html.tv .track-grip { display: none; }

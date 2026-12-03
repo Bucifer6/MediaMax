@@ -6353,6 +6353,22 @@ export const en = {
   'app.language.ro': 'Romanian',
   'app.tracks.audioValue': 'Audio: {track}',
   'app.tracks.subtitlesValue': 'Subtitles: {track}',
+  'web.playlist.yourPlaylists': 'Your playlists',
+  'web.playlist.madeForYou': 'Made for you',
+  'web.playlist.sharedByOthers': 'Shared by others',
+  'web.playlist.byOwner': 'By {name}',
+  'web.playlist.share': 'Share with everyone',
+  'web.playlist.shareHint': 'Shared with everyone on this server',
+  'web.playlist.renameTitle': 'Rename playlist',
+  'web.playlist.rename': 'Rename',
+  'web.playlist.description': 'Description',
+  'web.playlist.saveCopy': 'Save a copy',
+  'web.playlist.copySaved': 'Saved a copy to your playlists',
+  'web.playlist.moveUp': 'Move up',
+  'web.playlist.moveDown': 'Move down',
+  'web.playlist.dragReorder': 'Drag to reorder',
+  'web.playlist.sharedNote': 'Anyone on this server can play this playlist, but only you can change it.',
+  'web.playlist.nothingShared': 'Nothing shared with you yet',
 } as const;
 
 export type MessageKey = keyof typeof en;
