@@ -23,7 +23,7 @@ import { useMusic } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
-import { formatClock, formatDuration, progressFraction } from '@/utils/format';
+import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
@@ -50,7 +50,7 @@ export function Header({ item, subtitle, children }: { item: Item; subtitle: str
       <View style={{ gap: t.space.sm, alignItems: t.isTV ? 'flex-start' : 'center', flex: t.isTV ? 1 : undefined, justifyContent: 'flex-end', alignSelf: t.isTV ? 'stretch' : undefined }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
           <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
-            {item.type}
+            {itemTypeLabel(item.type)}
           </T>
           {item.smart ? <SmartBadge /> : null}
         </View>
@@ -83,7 +83,7 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
           {track.title}
         </T>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1} style={{ letterSpacing: 0 }}>
-          {track.type === 'bookpart' ? (track.index != null ? tx('app.musicDetail.part', { index: track.index }) : tx('app.musicDetail.part2')) : track.type === 'podcastepisode' ? track.parentTitle ?? tx('web.smartListModal.episode') : isVideo ? track.type : track.grandparentTitle ?? track.parentTitle ?? ''}
+          {track.type === 'bookpart' ? (track.index != null ? tx('app.musicDetail.part', { index: track.index }) : tx('app.musicDetail.part2')) : track.type === 'podcastepisode' ? track.parentTitle ?? tx('web.smartListModal.episode') : isVideo ? itemTypeLabel(track.type) : track.grandparentTitle ?? track.parentTitle ?? ''}
         </T>
       </View>
       {isSpokenAudio(track.type) && track.userData.played ? <Icon name="checkmark-circle" size={16} color={t.colors.primary} /> : null}

@@ -77,6 +77,15 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
   );
 }
 
+/** A network renderer's play state, for its row. */
+const PLAY_STATE_LABEL: Record<string, () => string> = {
+  idle: () => tr('app.playOnSheet.idle'),
+  buffering: () => tr('web.videoPlayer.buffering'),
+  playing: () => tr('app.app.playing'),
+  paused: () => tr('player.paused'),
+  stopped: () => tr('admin.network.stopped'),
+};
+
 function TargetRow({ target, first, onPick, onToggle }: { target: RemoteTarget; first: boolean; onPick: () => void; onToggle: () => void }) {
   const t = useTheme();
   const st = target.state;
@@ -200,7 +209,7 @@ function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat
               {r.name}
             </T>
             <T variant="small" tone="muted" numberOfLines={1}>
-              {[RENDERER_KIND_LABEL[r.kind], r.model, r.nowPlaying ? `${r.nowPlaying.state} · ${r.nowPlaying.title}` : null].filter(Boolean).join(' · ')}
+              {[RENDERER_KIND_LABEL[r.kind], r.model, r.nowPlaying ? `${PLAY_STATE_LABEL[r.nowPlaying.state]?.() ?? r.nowPlaying.state} · ${r.nowPlaying.title}` : null].filter(Boolean).join(' · ')}
             </T>
           </View>
           {busy === r.id ? <ActivityIndicator color={t.colors.primary} /> : <Icon name="play-circle-outline" color={t.colors.textMuted} />}

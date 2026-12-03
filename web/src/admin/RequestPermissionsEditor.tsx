@@ -54,11 +54,11 @@ export function RequestPermissionsEditor({ value, onChange, isAdmin }: { value: 
   );
 }
 
-const QROWS: { key: RequestQuotaKind; label: string; unit: string }[] = [
-  { key: 'movie', get label() { return tr('admin.branding.movies'); }, unit: 'movies' },
-  { key: 'show', get label() { return tr('settings.tv'); }, unit: 'seasons' },
-  { key: 'music', get label() { return tr('settings.music'); }, unit: 'artists/albums' },
-  { key: 'book', get label() { return tr('admin.serverSettings.books'); }, unit: 'books' },
+const QROWS: { key: RequestQuotaKind; label: string; per: string }[] = [
+  { key: 'movie', get label() { return tr('admin.branding.movies'); }, get per() { return tr('admin.requestPermissionsEditor.moviesPer'); } },
+  { key: 'show', get label() { return tr('settings.tv'); }, get per() { return tr('admin.requestPermissionsEditor.seasonsPer'); } },
+  { key: 'music', get label() { return tr('settings.music'); }, get per() { return tr('admin.requestPermissionsEditor.artistsAlbumsPer'); } },
+  { key: 'book', get label() { return tr('admin.serverSettings.books'); }, get per() { return tr('admin.requestPermissionsEditor.booksPer'); } },
 ];
 
 /** "N per X days" for each kind; 0 = unlimited. */
@@ -70,7 +70,7 @@ export function QuotaEditor({ value, onChange }: { value: RequestQuotas; onChang
           <span className="perm-label">{r.label}</span>
           <input className="input quota-num" type="number" min={0} max={10000} inputMode="numeric" aria-label={tr('admin.requestPermissionsEditor.labelLimit', { label: r.label })} value={value[r.key].limit}
             onChange={(e) => onChange({ ...value, [r.key]: { ...value[r.key], limit: Math.max(0, Math.round(Number(e.target.value) || 0)) } })} />
-          <span className="muted">{tr('admin.requestPermissionsEditor.unitPer', { unit: r.unit })}</span>
+          <span className="muted">{r.per}</span>
           <input className="input quota-num" type="number" min={1} max={365} inputMode="numeric" aria-label={tr('admin.requestPermissionsEditor.labelDays', { label: r.label })} value={value[r.key].days}
             onChange={(e) => onChange({ ...value, [r.key]: { ...value[r.key], days: Math.max(1, Math.min(365, Math.round(Number(e.target.value) || 1))) } })} />
           <span className="muted">{tr('admin.requestPermissionsEditor.days')}</span>

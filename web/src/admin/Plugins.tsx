@@ -163,7 +163,7 @@ function InstalledTab({ state, onOpen, onBrowse }: { state: AsyncState<PluginInf
     const next = await api.plugins.setEnabled(p.manifest.id, enabled);
     replace(next);
     if (next.status === 'error') toast.show(tr('admin.plugins.nameFailedToStart', { name: p.manifest.name, error: next.error ?? tr('admin.plugins.unknownError') }), 'error');
-    else toast.success(`${p.manifest.name} ${enabled ? 'enabled' : 'disabled'}`);
+    else toast.success(enabled ? tr('admin.plugins.nameEnabled', { name: p.manifest.name }) : tr('admin.plugins.nameDisabled', { name: p.manifest.name }));
   });
   const update = (p: PluginInfo) => run(p.manifest.id, async () => {
     const next = await api.plugins.install(p.manifest.id, p.updateAvailable ?? undefined);

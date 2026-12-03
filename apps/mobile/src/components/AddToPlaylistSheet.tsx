@@ -66,7 +66,7 @@ export function AddToPlaylistSheet({
     setError(null);
     try {
       const ids = await getItemIds();
-      if (!ids.length) throw new Error('Nothing to add');
+      if (!ids.length) throw new Error(tr('app.addToPlaylistSheet.nothingToAdd'));
       const name = await fn(ids);
       invalidate('playlists');
       invalidate('children:');

@@ -25,7 +25,7 @@ const AI_DEFAULTS: AiSettings = {
 };
 
 function FallbackLog({ health }: { health: AiHealthResponse | null }) {
-  const name = (id: string) => (id === 'builtin' ? 'built-in' : health?.providers.find((p) => p.id === id)?.name ?? id);
+  const name = (id: string) => (id === 'builtin' ? tr('admin.branding.builtIn') : health?.providers.find((p) => p.id === id)?.name ?? id);
   if (!health?.events.length) return <p className="muted">{tr('admin.aiSettings.noFallbacksYetWhen')}</p>;
   return (
     <div className="table-wrap">

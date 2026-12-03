@@ -185,7 +185,7 @@ export function LiveSourcesAdmin() {
                 <span><Icon name="clock" size={14} /> {tr('admin.liveSources.refreshedEveryHours', { time: relativeTime(s.lastRefreshAt), hours: s.refreshIntervalHours })}</span>
                 {s.maxConnections != null && <span><Icon name="users" size={14} /> {tr('admin.liveSources.maxMaxconnectionsStreams', { maxConnections: s.maxConnections })}</span>}
                 {isTuner(s.type) && s.deviceInfo && (
-                  <span title={s.deviceInfo.tuners.join('\n')}><Icon name="antenna" size={14} /> {[s.deviceInfo.name, s.tunerCount != null ? `${s.tunerCount} tuner${s.tunerCount === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}</span>
+                  <span title={s.deviceInfo.tuners.join('\n')}><Icon name="antenna" size={14} /> {[s.deviceInfo.name, s.tunerCount != null ? tr('admin.liveSources.tunerCount', { count: s.tunerCount }) : null].filter(Boolean).join(' · ')}</span>
                 )}
                 {s.proxyStreams && <Badge tone="muted">{tr('admin.liveSources.restreamed')}</Badge>}
               </div>

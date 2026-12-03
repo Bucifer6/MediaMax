@@ -86,8 +86,8 @@ export function SegmentSubmit({ itemId, positionMs, onSaved }: { itemId: string;
           <option value="recap">{tr('web.segmentTools.recap')}</option>
           <option value="credits">{tr('settings.skip.credits')}</option>
         </select>
-        <button className="btn btn-glass btn-sm" onClick={() => setStart(Math.round(positionMs))}>{tr('web.programModal.starts')} {start != null ? formatClock(start) : 'here'}</button>
-        <button className="btn btn-glass btn-sm" onClick={() => setEnd(Math.round(positionMs))} disabled={start == null}>{tr('web.segmentTools.ends')} {end != null ? formatClock(end) : 'here'}</button>
+        <button className="btn btn-glass btn-sm" onClick={() => setStart(Math.round(positionMs))}>{start != null ? tr('web.segmentTools.startsAt', { time: formatClock(start) }) : tr('web.segmentTools.startsHere')}</button>
+        <button className="btn btn-glass btn-sm" onClick={() => setEnd(Math.round(positionMs))} disabled={start == null}>{end != null ? tr('web.segmentTools.endsAt', { time: formatClock(end) }) : tr('web.segmentTools.endsHere')}</button>
       </div>
       <div className="segment-submit-row">
         <label className="check"><input type="checkbox" checked={upstream} onChange={(e) => setUpstream(e.target.checked)} /> {tr('web.segmentTools.alsoSendToIntrodb')}</label>

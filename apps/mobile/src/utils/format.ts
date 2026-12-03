@@ -1,4 +1,4 @@
-import type { Item, Program } from '@/api/types';
+import type { Item, ItemType, Program } from '@/api/types';
 import { getLocale, t as tr } from '@/i18n';
 
 /** Weekday names in the interface language, Sunday first (the order of Date#getDay). */
@@ -102,26 +102,48 @@ export function itemSubtitle(item: Item): string {
     case 'audiobook':
       return [item.parentTitle, item.year].filter(Boolean).join(' · ');
     case 'bookpart':
-      return [item.parentTitle, item.index != null ? `Part ${item.index}` : null].filter(Boolean).join(' · ');
+      return [item.parentTitle, item.index != null ? tr('app.musicDetail.part', { index: item.index }) : null].filter(Boolean).join(' · ');
     case 'podcast':
       return item.childCount ? tr('web.items.episodes', { count: item.childCount }) : '';
     case 'podcastepisode':
       return [item.parentTitle, formatDate(item.releaseDate)].filter(Boolean).join(' · ');
     case 'show':
-      return [item.year, item.childCount ? `${item.childCount} season${item.childCount === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+      return [item.year, item.childCount ? tr('common.seasons', { count: item.childCount }) : null].filter(Boolean).join(' · ');
     default:
       return item.year ? String(item.year) : '';
   }
 }
 
+/** An item type as a word for the viewer ("Song", "Episode"…). */
+export function itemTypeLabel(type: ItemType): string {
+  switch (type) {
+    case 'movie': return tr('roulette.movie');
+    case 'show': return tr('web.smartListModal.tvShow');
+    case 'season': return tr('item.season');
+    case 'episode': return tr('web.smartListModal.episode');
+    case 'video': return tr('item.video');
+    case 'artist': return tr('item.artist');
+    case 'album': return tr('web.smartListModal.album');
+    case 'track': return tr('web.smartListModal.song');
+    case 'photo': return tr('web.smartListModal.photo');
+    case 'collection': return tr('admin.branding.collection');
+    case 'playlist': return tr('admin.branding.playlist');
+    case 'audiobook': return tr('item.audiobook');
+    case 'bookpart': return tr('app.musicDetail.part2');
+    case 'podcast': return tr('item.podcast');
+    case 'podcastepisode': return tr('web.smartListModal.podcastEpisode');
+    default: return type;
+  }
+}
+
 export function languageName(code: string | null | undefined): string {
   if (!code) return tr('admin.storage.unknown');
-  const map: Record<string, string> = {
-    en: 'English', eng: 'English', fr: 'French', fre: 'French', fra: 'French', de: 'German', ger: 'German', deu: 'German',
-    es: 'Spanish', spa: 'Spanish', it: 'Italian', ita: 'Italian', ja: 'Japanese', jpn: 'Japanese', ko: 'Korean', kor: 'Korean',
-    zh: 'Chinese', chi: 'Chinese', zho: 'Chinese', pt: 'Portuguese', por: 'Portuguese', ru: 'Russian', rus: 'Russian',
-    nl: 'Dutch', dut: 'Dutch', nld: 'Dutch', sv: 'Swedish', swe: 'Swedish', da: 'Danish', dan: 'Danish', no: 'Norwegian', nor: 'Norwegian',
-    fi: 'Finnish', fin: 'Finnish', pl: 'Polish', pol: 'Polish', ar: 'Arabic', ara: 'Arabic', hi: 'Hindi', hin: 'Hindi', tr: 'Turkish', tur: 'Turkish',
+  const map: Record<string, () => string> = {
+    en: () => tr('app.language.en'), eng: () => tr('app.language.en'), fr: () => tr('app.language.fr'), fre: () => tr('app.language.fr'), fra: () => tr('app.language.fr'), de: () => tr('app.language.de'), ger: () => tr('app.language.de'), deu: () => tr('app.language.de'),
+    es: () => tr('app.language.es'), spa: () => tr('app.language.es'), it: () => tr('app.language.it'), ita: () => tr('app.language.it'), ja: () => tr('app.language.ja'), jpn: () => tr('app.language.ja'), ko: () => tr('app.language.ko'), kor: () => tr('app.language.ko'),
+    zh: () => tr('app.language.zh'), chi: () => tr('app.language.zh'), zho: () => tr('app.language.zh'), pt: () => tr('app.language.pt'), por: () => tr('app.language.pt'), ru: () => tr('app.language.ru'), rus: () => tr('app.language.ru'),
+    nl: () => tr('app.language.nl'), dut: () => tr('app.language.nl'), nld: () => tr('app.language.nl'), sv: () => tr('app.language.sv'), swe: () => tr('app.language.sv'), da: () => tr('app.language.da'), dan: () => tr('app.language.da'), no: () => tr('app.language.no'), nor: () => tr('app.language.no'),
+    fi: () => tr('app.language.fi'), fin: () => tr('app.language.fi'), pl: () => tr('app.language.pl'), pol: () => tr('app.language.pl'), ar: () => tr('app.language.ar'), ara: () => tr('app.language.ar'), hi: () => tr('app.language.hi'), hin: () => tr('app.language.hi'), tr: () => tr('app.language.tr'), tur: () => tr('app.language.tr'),
   };
-  return map[code.toLowerCase()] ?? code.toUpperCase();
+  return map[code.toLowerCase()]?.() ?? code.toUpperCase();
 }

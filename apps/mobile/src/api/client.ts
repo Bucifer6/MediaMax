@@ -108,7 +108,7 @@ import type {
   User,
   UserItemData,
   UserStats, TrackStems, StemsStatus } from './types';
-import { getLocale } from '../i18n';
+import { getLocale, t as tr } from '../i18n';
 
 export const API_PREFIX = '/api/v1';
 
@@ -182,16 +182,16 @@ export async function probeServer(input: string): Promise<{ baseUrl: string; inf
   for (const base of candidateBaseUrls(input)) {
     try {
       const res = await fetchWithTimeout(`${base}${API_PREFIX}/system/info`, { headers: { Accept: 'application/json' } }, 7000);
-      if (!res.ok) throw new ApiError(res.status, 'http', `Server answered ${res.status}`);
+      if (!res.ok) throw new ApiError(res.status, 'http', tr('app.connect.serverAnswered', { status: res.status }));
       const info = (await res.json()) as SystemInfo;
-      if (!info || typeof info.id !== 'string' || !info.features) throw new ApiError(0, 'not_mediamax', 'That address is not a Vibe server');
+      if (!info || typeof info.id !== 'string' || !info.features) throw new ApiError(0, 'not_mediamax', tr('app.connect.notAVibeServer'));
       return { baseUrl: base, info };
     } catch (e) {
       lastErr = e;
     }
   }
   if (lastErr instanceof ApiError) throw lastErr;
-  throw new ApiError(0, 'unreachable', 'Could not reach the server. Check the address and that the server is running.');
+  throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
 }
 
 export interface ClientOptions {
@@ -286,7 +286,7 @@ export class MediaMaxClient {
       } catch (e) {
         if (opts.signal?.aborted) throw e;
         const delay = retryDelays[attempt];
-        if (delay === undefined) throw new ApiError(0, 'network', 'Network error — is the server reachable?');
+        if (delay === undefined) throw new ApiError(0, 'network', tr('app.api.networkError'));
         await sleep(delay, opts.signal);
         if (opts.signal?.aborted) throw e;
       }
@@ -304,7 +304,7 @@ export class MediaMaxClient {
     if (!res.ok) {
       const body = (data && typeof data === 'object' ? data : {}) as Partial<ApiErrorBody>;
       if (res.status === 401 && !opts.allow401) this.onUnauthorized?.(this.token);
-      throw new ApiError(res.status, body.error ?? 'http', body.message ?? `Request failed (${res.status})`);
+      throw new ApiError(res.status, body.error ?? 'http', body.message ?? tr('web.help.requestFailed', { status: res.status }));
     }
     return data as T;
   }
@@ -401,12 +401,12 @@ export class MediaMaxClient {
     try {
       res = await fetchWithTimeout(`${this.baseUrl}${API_PREFIX}/auth/me/avatar`, { method: 'POST', headers, body: form }, 60000);
     } catch {
-      throw new ApiError(0, 'network', 'Network error — is the server reachable?');
+      throw new ApiError(0, 'network', tr('app.api.networkError'));
     }
     const data = (await res.json().catch(() => null)) as (User & Partial<ApiErrorBody>) | null;
     if (!res.ok) {
       if (res.status === 401) this.onUnauthorized?.(this.token);
-      throw new ApiError(res.status, data?.error ?? 'http', data?.message ?? `Upload failed (${res.status})`);
+      throw new ApiError(res.status, data?.error ?? 'http', data?.message ?? tr('app.api.uploadFailed', { status: res.status }));
     }
     return data as User;
   }

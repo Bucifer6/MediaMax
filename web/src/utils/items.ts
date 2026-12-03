@@ -128,10 +128,18 @@ export function isIptvLibrary(type: LibraryType) {
 
 export const CONTENT_RATINGS = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'];
 
-/** A cast/crew role to show: the scanner's own "Author"/"Narrator" and the bare credit kind are translated; character names are shown as given. */
+const CREW_ROLES = ['screenplay', 'creator', 'writer', 'director', 'producer'] as const;
+
+/**
+ * A cast/crew role to show: the English job names the scanner and metadata providers store ("Author", "Narrator",
+ * "Screenplay", "Creator"…) and the bare credit kind are translated; character names are shown as given.
+ */
 export function personRole(p: Pick<Person, 'role' | 'kind'>): string {
-  if (p.role && /^author$/i.test(p.role)) return tr('item.author');
-  if (p.role && /^narrator$/i.test(p.role)) return tr('web.itemDetail.role.narrator');
+  const role = p.role?.trim().toLowerCase();
+  if (role === 'author') return tr('item.author');
+  if (role === 'narrator') return tr('web.itemDetail.role.narrator');
+  const crew = CREW_ROLES.find((r) => r === role);
+  if (p.kind !== 'actor' && crew) return tr(`web.itemDetail.role.${crew}`);
   return p.role || tr(`web.itemDetail.role.${p.kind}`);
 }
 

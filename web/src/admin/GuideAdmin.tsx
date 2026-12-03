@@ -399,7 +399,7 @@ function SdLineups({ source }: { source: EpgSource }) {
     try {
       const r = add ? await epgApi.sdAddLineup(source.id, lineup) : await epgApi.sdRemoveLineup(source.id, lineup);
       setStatus(r.status);
-      toast.success(`${add ? tr('admin.guideAdmin.added') : tr('item.removed')} ${lineup}${r.changesRemaining != null ? ` ${tr('admin.guideAdmin.lineupChangesLeftToday', { changesRemaining: r.changesRemaining })}` : ''}`);
+      toast.success(`${add ? tr('admin.guideAdmin.addedLineup', { lineup }) : tr('admin.guideAdmin.removedLineup', { lineup })}${r.changesRemaining != null ? ` ${tr('admin.guideAdmin.lineupChangesLeftToday', { changesRemaining: r.changesRemaining })}` : ''}`);
     } catch (e) {
       toast.error(e);
     } finally {

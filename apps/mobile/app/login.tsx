@@ -141,7 +141,7 @@ export default function LoginScreen() {
       if (res.type !== 'success') return; // cancelled / dismissed
       const frag = parseFragment(res.url);
       if (frag.error) throw new Error(frag.error);
-      if (!frag.token) throw new Error('Sign-in did not return a session. Try again.');
+      if (!frag.token) throw new Error(tr('app.login.noSessionReturned'));
       const user = await api.withToken(frag.token).me();
       await completeLogin({ token: frag.token, user });
       router.replace('/(tabs)');

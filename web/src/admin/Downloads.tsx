@@ -191,7 +191,7 @@ function WantedList({ data, onSearch, busy }: { data: ArrListResponse<ArrWantedE
           <header>
             <InstanceTag i={s.instance} />
             <span className="muted">{tr('admin.downloads.lengthMissing', { length: s.items.length })}</span>
-            <button className="btn btn-sm" onClick={() => onSearch(s, s.items.map((x) => x.id), `${s.items.length} items`)} disabled={busy === `${s.instance.id}:all`}>
+            <button className="btn btn-sm" onClick={() => onSearch(s, s.items.map((x) => x.id), tr('web.itemDetail.items', { count: s.items.length }))} disabled={busy === `${s.instance.id}:all`}>
               {busy === `${s.instance.id}:all` ? <Spinner size={14} /> : <Icon name="search" size={14} />} {tr('admin.downloads.searchAll')}
             </button>
           </header>
