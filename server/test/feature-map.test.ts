@@ -1,8 +1,8 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
-const { getFeatureMap, invalidate } = await import('../src/services/music/featureMap.ts');
+const { getFeatureMap, invalidate, refreshFeatureMap, clock, MAX_AGE_MS } = await import('../src/services/music/featureMap.ts');
 
 const now = new Date().toISOString();
 const LIB = 'fm-lib';
@@ -115,4 +115,50 @@ test('scale: 60k tracks build in under 5 s', () => {
   assert.ok(ms < 5000, `${ms} ms`);
   assert.equal(m.byId('fm-big-1')!.hasTimbre, true);
   assert.ok(Math.abs(Math.hypot(...m.timbre(m.byId('fm-big-7')!.idx)!) - 1) < 1e-5);
+});
+
+test('a failed rebuild is retried, not kept as a broken map', () => {
+  refreshFeatureMap();
+  const before = getFeatureMap().version;
+  refreshFeatureMap();
+  const m = mock.method(db, 'iterate', () => { throw new Error('SQLITE_BUSY'); });
+  assert.throws(() => getFeatureMap(), /SQLITE_BUSY/);
+  m.mock.restore();
+  const again = getFeatureMap();
+  assert.ok(again.size >= 60000);
+  assert.ok(again.version > before);
+});
+
+test('a failed reload keeps the pending ids for the next call', () => {
+  const m0 = getFeatureMap();
+  track('fm-late', { genres: '["Soul"]' });
+  invalidate(['fm-late']);
+  const m = mock.method(db, 'all', () => { throw new Error('SQLITE_BUSY'); });
+  assert.throws(() => getFeatureMap(), /SQLITE_BUSY/);
+  m.mock.restore();
+  const m1 = getFeatureMap();
+  assert.ok(m1.byId('fm-late'));
+  assert.equal(m1.size, m0.size);
+});
+
+test('refreshFeatureMap picks up an album genre edit for untagged tracks', () => {
+  const names = () => { const m = getFeatureMap(); return m.byId('fm-fill-1')!.genres.map((g) => m.genreName(g)); };
+  assert.deepEqual(names(), ['jazz']);
+  db.run('UPDATE items SET genres = ? WHERE id = ?', '["Blues"]', 'fm-album');
+  assert.deepEqual(names(), ['jazz'], 'unchanged until refreshed');
+  refreshFeatureMap();
+  assert.deepEqual(names(), ['blues']);
+});
+
+test('a map older than 6 hours is rebuilt', () => {
+  const v = getFeatureMap().version;
+  const real = clock.now;
+  try {
+    clock.now = () => real() + MAX_AGE_MS - 1000;
+    assert.equal(getFeatureMap().version, v, 'still fresh');
+    clock.now = () => real() + MAX_AGE_MS + 1000;
+    assert.ok(getFeatureMap().version > v);
+  } finally {
+    clock.now = real;
+  }
 });

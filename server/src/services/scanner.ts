@@ -27,7 +27,7 @@ import { externalSubsAsync } from './subtitleProviders/storage.js';
 import { applyPluginMetadata } from './plugins.js';
 import { mbTagSubset, parseMbTags, tagsWithId3, type MbTags } from './music/tags.js';
 import { rebuildCredits } from './music/credits.js';
-import { invalidate as invalidateFeatures } from './music/featureMap.js';
+import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
 import { autoIdentifyAfterScan } from './music/acoustid.js';
 
 const log = logger('scanner');
@@ -950,7 +950,10 @@ function mergeScanOptions(a: ScanOptions, b: ScanOptions): ScanOptions {
 export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void> {
   const running = scanning.get(libId);
   if (!running) {
-    const p = scanListings.run(new Map(), () => doScan(libId, opts)).finally(() => scanning.delete(libId));
+    const p = scanListings.run(new Map(), () => doScan(libId, opts)).finally(() => {
+      scanning.delete(libId);
+      refreshFeatureMap(); // album tags, removals and moves a scan made
+    });
     scanning.set(libId, p);
     return p;
   }

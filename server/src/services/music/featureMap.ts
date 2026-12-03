@@ -196,19 +196,41 @@ export class FeatureMap {
 }
 
 let map: FeatureMap | null = null;
+let builtAt = 0;
+let stale = false;
 const dirty = new Set<string>();
+/** A map older than this is rebuilt on next use (catches edits no hook sees). */
+export const MAX_AGE_MS = 6 * 3600_000;
+/** Clock, replaceable in tests. */
+export const clock = { now: () => Date.now() };
 
-/** The feature map, built on first use; pending invalidations are applied first. */
+/**
+ * The feature map, built on first use; pending invalidations are applied first.
+ * TrackFeatures objects are replaced when a track reloads and indexes shift when one is removed: callers must key
+ * their caches on track id and `version`, not hold on to objects or idx across calls.
+ */
 export function getFeatureMap(): FeatureMap {
-  if (!map) {
-    map = new FeatureMap();
-    map.rebuild();
+  if (!map || stale || clock.now() - builtAt > MAX_AGE_MS) {
+    // Build aside and publish only on success, so a failed build is retried by the next call.
+    const m = new FeatureMap();
+    m.rebuild();
+    if (map) m.version = map.version + 1;
+    map = m;
+    builtAt = clock.now();
+    stale = false;
     dirty.clear();
   } else if (dirty.size) {
     const ids = [...dirty];
-    dirty.clear();
-    if (ids.length > map.size * REBUILD_SHARE) map.rebuild();
-    else map.reload(ids);
+    if (ids.length > map.size * REBUILD_SHARE) {
+      const m = new FeatureMap();
+      m.rebuild();
+      m.version = map.version + 1;
+      map = m;
+      builtAt = clock.now();
+    } else {
+      map.reload(ids);
+    }
+    for (const id of ids) dirty.delete(id); // only after success; ids invalidated meanwhile stay
   }
   return map;
 }
@@ -219,6 +241,11 @@ export function invalidate(itemIds: string[]): void {
   for (const id of itemIds) dirty.add(id);
 }
 
+/** Rebuild the whole map on next use: for changes that touch many tracks or are not tracked per id (album edits, library removal, scan end). */
+export function refreshFeatureMap(): void {
+  stale = true;
+}
+
 /** Build the map in the background after start-up so the first radio does not pay for it. */
 export async function warmFeatureMap(): Promise<void> {
   await new Promise((r) => setImmediate(r));
@@ -227,6 +254,6 @@ export async function warmFeatureMap(): Promise<void> {
     const m = getFeatureMap();
     log.info(`Feature map: ${m.size} tracks in ${Math.round(performance.now() - t)} ms`);
   } catch (e) {
-    log.warn(`Feature map build failed: ${(e as Error).message}`);
+    log.warn(`Feature map build failed (retried on first use): ${(e as Error).message}`);
   }
 }

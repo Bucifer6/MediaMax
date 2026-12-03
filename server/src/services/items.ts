@@ -10,6 +10,7 @@ import { getBranding } from './branding.js';
 import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
+import { refreshFeatureMap } from './music/featureMap.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
@@ -716,6 +717,7 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
     patch.extra = JSON.stringify({ ...parseJson<Record<string, unknown>>(cur.extra, {}), episodeOrder: req.episodeOrder });
   }
   db.update('items', id, patch);
+  if (cur.type === 'album' || cur.type === 'artist') refreshFeatureMap(); // tracks inherit the album's genres and year
 }
 
 /* ------------------------- collections/playlists ------------------- */
