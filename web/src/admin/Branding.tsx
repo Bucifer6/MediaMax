@@ -39,6 +39,7 @@ const FONTS: { label: string; family: string; url: string | null }[] = [
 const ROW_TYPES: { value: HomeRowType; label: string; hint: string }[] = [
   { value: 'hero', get label() { return tr('admin.branding.heroSpotlight'); }, get hint() { return tr('admin.branding.bigFeaturedCarouselAt'); } },
   { value: 'continue', get label() { return tr('admin.branding.continueWatching'); }, get hint() { return tr('admin.branding.inProgressItems'); } },
+  { value: 'madeforyou', get label() { return tr('home.row.madeForYou'); }, get hint() { return tr('admin.branding.likedSongsAndMixes'); } },
   { value: 'nextup', get label() { return tr('admin.branding.nextUp'); }, get hint() { return tr('admin.branding.nextEpisodeOfShows'); } },
   { value: 'recent', get label() { return tr('admin.branding.recentlyAdded'); }, get hint() { return tr('admin.branding.acrossAllLibraries'); } },
   { value: 'library-recent', get label() { return tr('admin.branding.recentlyAddedInLibrary'); }, get hint() { return tr('admin.branding.pickALibrary'); } },

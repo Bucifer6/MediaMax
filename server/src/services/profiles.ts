@@ -18,9 +18,10 @@ import { imageUrl } from './images.js';
 import { logActivity } from './activity.js';
 import { getBranding } from './branding.js';
 import { avatarColor, builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
-import { getUser, getUserRow, hashUserSecrets, issueToken, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
+import { deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
 import { capPermissions, NO_REQUEST_PERMISSIONS, normalizePermissions, normalizeQuotas, defaultQuotas, ownerPermissions } from './requestPerms.js';
 import { allowedLibraryIds } from './items.js';
+import { invalidateAllowed } from './music/allowed.js';
 
 const COLORS = ['#e50914', '#f5b700', '#2a9d8f', '#4361ee', '#7b2cbf', '#ef476f', '#06d6a0', '#ff7a59'];
 
@@ -247,6 +248,7 @@ export async function updateProfile(actor: User, profileId: string, req: UpdateP
   }
   if (req.isKids === false && row.profile_kids) patch.allow_dvr = true;
   db.update('users', profileId, patch);
+  invalidateAllowed(profileId);
   if (patch.pin_hash !== undefined) signInLockout.clear(signInLockout.pinKey(profileId));
   return toProfile(getUserRow(profileId), owner);
 }
@@ -256,6 +258,7 @@ export function deleteProfile(actor: User, profileId: string) {
   db.tx(() => {
     db.run('DELETE FROM recording_rules WHERE created_by = ?', profileId);
     db.run("UPDATE recordings SET status = 'cancelled' WHERE status = 'scheduled' AND created_by = ?", profileId);
+    deleteOwnedPlaylists('= ?', [profileId]);
     db.run('DELETE FROM users WHERE id = ?', profileId);
   });
   logActivity('profile.delete', `${owner.display_name} removed the profile ${row.display_name}`, { userId: actor.id, userName: qualifiedName(actor) });

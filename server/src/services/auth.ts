@@ -22,6 +22,7 @@ import { isHexColor } from './playerPrefs.js';
 import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { invalidateAllowed } from './music/allowed.js';
 
 /* ----------------------------- hashing ----------------------------- */
 
@@ -415,6 +416,8 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   const adminAfter = patch.is_admin !== undefined ? !!patch.is_admin : !!cur.is_admin;
   if (req.password !== undefined && !req.password && adminAfter && !cur.oidc_sub) throw badRequest('Administrators must keep a password');
   db.update('users', id, patch);
+  // Library access and rating caps bound what music a person (and, through the owner, their profiles) may hear.
+  if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined) invalidateAllowed();
   if (patch.pin_hash !== undefined) clearFailures(`p:${id}`);
   if (patch.disabled || patch.password_hash !== undefined) {
     // Signs the account out everywhere, including its profiles' sessions.
@@ -446,6 +449,18 @@ export function requestPermsPatch(cur: Row, req: Pick<UpdateUserRequest, 'reques
 
 const adminCount = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE is_admin = 1 AND disabled = 0')!.n;
 
+/**
+ * Inside an account/profile delete: the people's playlists (shared ones included, which would otherwise stay public
+ * and un-removable; members and user data go with them by cascade) and their Made-for-you schedule keys.
+ * `ownerSql` is the condition on owner_id (e.g. `= ?`), with its parameters.
+ */
+export function deleteOwnedPlaylists(ownerSql: string, params: string[]) {
+  const ids = db.all<{ id: string }>(`SELECT id FROM users WHERE id ${ownerSql}`, ...params).map((r) => r.id);
+  db.run(`DELETE FROM items WHERE type = 'playlist' AND owner_id ${ownerSql}`, ...params);
+  // Keys `mfy:<id>:<step>` as a range (';' sorts right after ':'), so no LIKE escaping is needed.
+  for (const u of ids) db.run('DELETE FROM settings WHERE key >= ? AND key < ?', `mfy:${u}:`, `mfy:${u};`);
+}
+
 export function deleteUser(id: string, actorId: string) {
   const cur = getUserRow(id);
   if (id === actorId) throw badRequest('You cannot delete yourself');
@@ -456,6 +471,7 @@ export function deleteUser(id: string, actorId: string) {
     const members = 'SELECT id FROM users WHERE id = ? OR parent_user_id = ?';
     db.run(`DELETE FROM recording_rules WHERE created_by IN (${members})`, id, id);
     db.run(`UPDATE recordings SET status = 'cancelled' WHERE status = 'scheduled' AND created_by IN (${members})`, id, id);
+    deleteOwnedPlaylists(`IN (${members})`, [id, id]);
     db.run('DELETE FROM users WHERE parent_user_id = ?', id);
     db.run('DELETE FROM users WHERE id = ?', id);
   });

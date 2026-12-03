@@ -1,11 +1,13 @@
+import { refreshFeatureMap } from '../services/music/featureMap.js';
+import { invalidateAllowed } from '../services/music/allowed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { User, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest } from '@mediamax/shared';
+import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest, UpdatePlaylistRequest, PlaylistScope } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -88,6 +90,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const lib = db.get('SELECT * FROM libraries WHERE id = ?', req.params.id);
     if (!lib) throw notFound('Library not found');
     db.run('DELETE FROM libraries WHERE id = ?', req.params.id);
+    refreshFeatureMap();
+    invalidateAllowed();
     logActivity('library.delete', `Library "${lib.name}" removed`, { userId: a.user.id, userName: a.user.displayName });
     return { ok: true };
   });
@@ -160,6 +164,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string }; Body: UpdateItemRequest }>('/items/:id', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
+    assertNotGenerated(req.params.id);
     const before = req.body?.episodeOrder !== undefined ? getItem(a.user, req.params.id, false).episodeOrder : undefined;
     updateItem(req.params.id, req.body ?? {});
     const item = getItem(a.user, req.params.id, true);
@@ -170,6 +176,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/items/:id/refresh', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     const row = db.get('SELECT type, parent_id FROM items WHERE id = ?', req.params.id);
     if (!row) throw notFound('Item not found');
     db.run('UPDATE items SET metadata_fetched_at = NULL WHERE id = ?', req.params.id);
@@ -180,6 +187,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/items/:id/detect-intros', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     const row = db.get('SELECT type, parent_id FROM items WHERE id = ?', req.params.id);
     if (!row) throw notFound('Item not found');
     const seasonIds = row.type === 'season' ? [req.params.id] : row.type === 'episode' ? [row.parent_id] : row.type === 'show' ? db.all<{ id: string }>("SELECT id FROM items WHERE parent_id = ? AND type = 'season'", req.params.id).map((r) => r.id) : [];
@@ -193,6 +201,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const kind = req.params.kind;
     if (!['poster', 'backdrop', 'logo', 'thumb'].includes(kind)) throw badRequest('Invalid image kind');
     if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
+    assertNotOthersPlaylist(req.params.id, a.user); // same answer as a missing id, before reading the upload
+    assertNotGenerated(req.params.id); // Made for you / Liked Songs keep the artwork the server gives them
     const file = await req.file();
     if (!file) throw badRequest('No file uploaded');
     const ext = path.extname(file.filename).toLowerCase() || '.jpg';
@@ -207,7 +217,11 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/items/:id', async (req) => {
-    requireAdmin(req);
+    const a = requireAdmin(req);
+    // Missing and someone else's playlist answer alike (assertNotOthersPlaylist): no existence oracle.
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
+    assertNotOthersPlaylist(req.params.id, a.user);
+    assertNotGenerated(req.params.id);
     db.run('DELETE FROM items WHERE id = ? OR parent_id = ? OR grandparent_id = ?', req.params.id, req.params.id, req.params.id);
     return { ok: true };
   });
@@ -265,7 +279,13 @@ export default async function libraryRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get('/playlists', async (req) => listContainers(requireUser(req).user, 'playlist'));
+  // scope: mine (default; own playlists, Liked Songs first) | shared (shared by others) | made (made for you).
+  app.get<{ Querystring: { scope?: string } }>('/playlists', async (req) => {
+    const { user } = requireUser(req);
+    const scope = req.query.scope ?? 'mine';
+    if (scope !== 'mine' && scope !== 'shared' && scope !== 'made') throw badRequest('scope must be mine, shared or made');
+    return listContainers(user, 'playlist', scope as PlaylistScope);
+  });
   app.post<{ Body: CreatePlaylistRequest }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.title) throw badRequest('Title required');
@@ -274,19 +294,33 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/items', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     addToContainer(req.params.id, req.body?.itemIds ?? []);
     return getItem(user, req.params.id, false);
   });
   app.delete<{ Params: { id: string; itemId: string } }>('/playlists/:id/items/:itemId', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     removeFromContainer(req.params.id, req.params.itemId);
     return { ok: true };
   });
+  app.patch<{ Params: { id: string }; Body: UpdatePlaylistRequest }>('/playlists/:id', async (req) => {
+    const { user } = requireUser(req);
+    updatePlaylist(user, req.params.id, req.body ?? {});
+    return getItem(user, req.params.id, false);
+  });
+  app.put<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/order', async (req) => {
+    const { user } = requireUser(req);
+    reorderPlaylist(user, req.params.id, req.body?.itemIds);
+    return { ok: true };
+  });
+  app.post<{ Params: { id: string }; Body: CopyPlaylistRequest }>('/playlists/:id/copy', async (req) => {
+    const { user } = requireUser(req);
+    return getItem(user, copyPlaylist(user, req.params.id, req.body?.title), false);
+  });
   app.delete<{ Params: { id: string } }>('/playlists/:id', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     db.run('DELETE FROM items WHERE id = ?', req.params.id);
     return { ok: true };
   });

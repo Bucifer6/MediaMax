@@ -14,7 +14,8 @@ import { openPlayRules } from '../components/PlayRules';
 import { advancedDjEnabled } from '../player/djAccess';
 import { usePlayWarmup } from '../player/warmup';
 import { Icon, type IconName } from '../components/Icon';
-import { Badge, Button, Dropdown, EmptyState, ErrorState, Img, Modal, Popover, ProgressBar, QualityBadges, Skeleton, StarRating, Tabs, useConfirm, type MenuItem } from '../components/ui';
+import { LikeButton } from '../components/LikeButton';
+import { Avatar, Badge, Button, Dropdown, EmptyState, ErrorState, Field, Switch, Img, Modal, Popover, ProgressBar, QualityBadges, Skeleton, StarRating, Tabs, useConfirm, type MenuItem } from '../components/ui';
 import { Row } from '../components/Row';
 import { canWatchlist, PosterCard, WatchlistButton } from '../components/Cards';
 import { SmartListModal } from '../components/SmartListModal';
@@ -32,7 +33,7 @@ import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue'
 import { canFixMatch } from '../components/FixMatch';
 import { canSearchSubtitles, SubtitleSearchModal } from '../components/SubtitleSearch';
 import { formatBitrate, formatBytes, formatClock, formatDate, formatDuration, languageName } from '../utils/format';
-import { episodeCode, genreLabel, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, posterFor, progressPct } from '../utils/items';
+import { episodeCode, genreLabel, itemTitle, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, posterFor, progressPct } from '../utils/items';
 import { useAmbientFrom } from '../theme/ambient';
 import { POSTER_VT, previewFromState } from '../utils/viewTransition';
 import { RecapCard } from '../components/RecapCard';
@@ -370,16 +371,25 @@ function showTrackArtist(t: Item, parent: Item): boolean {
   return !!shown && shown !== parent.parentTitle;
 }
 
-function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: boolean; onRemove?: (i: Item) => void }) {
+function TrackList({ parent, removable, onRemove, reorderable, onReorder }: { parent: Item; removable?: boolean; onRemove?: (i: Item) => void; reorderable?: boolean; onReorder?: (ids: string[]) => void }) {
   const music = useMusic();
   const play = usePlayItem();
   const ordered = parent.type === 'album' || parent.type === 'audiobook';
   const tracks = useAsync(() => api.items.children(parent.id, { sort: ordered ? 'index' : undefined, limit: 1000 }), [parent.id]);
   const [addTo, setAddTo] = useState<Item | null>(null);
+  const [drag, setDrag] = useState<{ from: number; over: number; after: boolean } | null>(null);
   if (tracks.loading && !tracks.data) return <div className="tracklist">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} h={44} style={{ marginBottom: 6 }} />)}</div>;
   const list = tracks.data?.items ?? [];
   if (!list.length) return <EmptyState icon="music" title={tr('home.nothingYet')} />;
   const audioList = list.filter(isAudio);
+  const tv = document.documentElement.classList.contains('tv');
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= list.length) return;
+    const next = list.slice();
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    tracks.setData((d) => d && { ...d, items: next });
+    onReorder?.(next.map((x) => x.id));
+  };
   const showDisc = new Set(list.map((t) => t.parentIndex)).size > 1 && parent.type === 'album';
   return (
     <>
@@ -387,7 +397,16 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
         {list.map((t, i) => {
           const isCurrent = music.current?.id === t.id;
           return (
-            <li key={t.id} className={`track ${isCurrent ? 'current' : ''}`}>
+            <li
+              key={t.id}
+              className={`track ${isCurrent ? 'current' : ''} ${drag?.from === i ? 'dragging' : ''} ${drag && drag.over === i && drag.from !== i ? (drag.after ? 'drop-after' : 'drop-before') : ''}`}
+              draggable={reorderable && !tv ? true : undefined}
+              onDragStart={reorderable ? (e) => { e.dataTransfer.effectAllowed = 'move'; setDrag({ from: i, over: i, after: false }); } : undefined}
+              onDragOver={reorderable && drag ? (e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDrag({ ...drag, over: i, after: e.clientY > r.top + r.height / 2 }); } : undefined}
+              onDrop={reorderable && drag ? (e) => { e.preventDefault(); const to = drag.over + (drag.after ? 1 : 0); move(drag.from, to > drag.from ? to - 1 : to); setDrag(null); } : undefined}
+              onDragEnd={reorderable ? () => setDrag(null) : undefined}
+            >
+              {reorderable && <span className="track-grip" aria-label={tr('web.playlist.dragReorder')} title={tr('web.playlist.dragReorder')}><Icon name="drag" size={16} /></span>}
               {/* The row is one big play button (stretched under the content) so the artist names can be real links. */}
               <div className="track-main">
                 <button className="track-hit" onClick={() => (isAudio(t) ? music.playQueue(audioList, audioList.indexOf(t)) : play(t))} aria-label={tr('item.playTitle', { title: t.title })} data-nav />
@@ -410,6 +429,7 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
                 {showDisc && <span className="muted track-disc">{tr('web.itemDetail.disc')} {t.parentIndex}{parent.music?.discTitles?.[String(t.parentIndex)] ? ` · ${parent.music.discTitles[String(t.parentIndex)]}` : ''}</span>}
                 <span className="track-dur">{t.durationMs ? formatClock(t.durationMs) : ''}</span>
               </div>
+              {t.type === 'track' && <LikeButton item={t} size="sm" onChange={parent.generated === 'liked' ? (fav) => (fav ? tracks.reload() : tracks.setData((d) => d && { ...d, items: d.items.filter((x) => x.id !== t.id) })) : undefined} />}
               <Dropdown
                 trigger={({ onClick }) => <button className="btn-icon track-more" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" size={18} /></button>}
                 items={[
@@ -418,6 +438,10 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
                     { label: tr('item.addToQueue'), icon: 'queue' as const, onClick: () => music.enqueue([t]) },
                   ] : []),
                   { label: tr('item.addToPlaylist'), icon: 'playlist', onClick: () => setAddTo(t) },
+                  ...(reorderable ? [
+                    ...(i > 0 ? [{ label: tr('web.playlist.moveUp'), icon: 'chevronUp' as const, onClick: () => move(i, i - 1) }] : []),
+                    ...(i < list.length - 1 ? [{ label: tr('web.playlist.moveDown'), icon: 'chevronDown' as const, onClick: () => move(i, i + 1) }] : []),
+                  ] : []),
                   ...(removable ? [{ label: tr('item.remove'), icon: 'trash' as const, danger: true, onClick: () => { onRemove?.(t); tracks.setData((d) => d && { ...d, items: d.items.filter((x) => x.id !== t.id) }); } }] : []),
                 ]}
               />
@@ -604,7 +628,7 @@ export function ItemPage() {
     throw e;
   }), [itemId]);
   const [tracks, setTracks] = useState<TrackChoice>({});
-  const [modal, setModal] = useState<null | 'edit' | 'match' | 'art' | 'playlist' | 'collection' | 'trailer' | 'photo' | 'subs' | 'smart' | 'report'>(null);
+  const [modal, setModal] = useState<null | 'edit' | 'match' | 'art' | 'playlist' | 'collection' | 'trailer' | 'photo' | 'subs' | 'smart' | 'report' | 'rename'>(null);
   const [expanded, setExpanded] = useState(false);
   const item = res.data;
   // The card that opened this page handed its item over (utils/viewTransition.ts): draw poster + backdrop at once.
@@ -647,7 +671,7 @@ export function ItemPage() {
             <div className="tp-shade" />
           </div>
           <div className="tp-head">
-            {preview ? <h1 className="tp-title">{preview.title}</h1> : <Skeleton h={52} w="60%" />}
+            {preview ? <h1 className="tp-title">{itemTitle(preview)}</h1> : <Skeleton h={52} w="60%" />}
             <Skeleton h={18} w="40%" style={{ marginTop: 16 }} />
           </div>
           <div className="tp-lower">
@@ -726,6 +750,30 @@ export function ItemPage() {
       toast.error(e);
     }
   };
+  const toggleShared = async (shared: boolean) => {
+    try {
+      const u = await api.playlists.update(item.id, { shared });
+      res.setData((d) => (d ? { ...d, ...u, userData: u.userData ?? d.userData } : u));
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const reorderPlaylist = async (ids: string[]) => {
+    try {
+      await api.playlists.reorder(item.id, ids);
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  const saveCopy = async () => {
+    try {
+      const c = await api.playlists.copy(item.id);
+      toast.success(tr('web.playlist.copySaved'));
+      navigate(`/item/${c.id}`);
+    } catch (e) {
+      toast.error(e);
+    }
+  };
   const deleteContainer = async () => {
     if (!(await confirm({ title: tr('item.deleteConfirm', { title: item.title }), confirmLabel: tr('item.delete'), danger: true }))) return;
     try {
@@ -753,7 +801,12 @@ export function ItemPage() {
   const square = ['album', 'artist', 'track', 'playlist', 'photo', 'audiobook', 'bookpart', 'podcast', 'podcastepisode'].includes(item.type);
   const isAdmin = !!user?.isAdmin;
   const canDownload = features.downloads && user?.allowDownloads && (isVideo(item) || isAudio(item)) && !item.media?.[0]?.remote;
-  const containerOwned = item.type === 'playlist' || (item.type === 'collection' && isAdmin);
+  // A playlist's owner (the page may also show someone else's shared playlist, which is read-only).
+  const playlistMine = item.type === 'playlist' && !!item.mine;
+  const playlistPlain = item.type === 'playlist' && !item.generated && !item.smart;
+  const containerOwned = (item.type === 'playlist' && !item.generated && playlistMine) || (item.type === 'collection' && isAdmin);
+  const sharedByOther = item.type === 'playlist' && !playlistMine;
+  const canSaveCopy = item.type === 'playlist' && (sharedByOther || !!item.generated);
   const canPlaylist = item.type !== 'playlist' && item.type !== 'collection';
   const canWatched = item.type !== 'photo' && item.type !== 'playlist' && item.type !== 'collection';
   const localTrailer = !item.trailerUrl ? extras.data?.find((e) => e.extraType === 'trailer') ?? null : null;
@@ -766,7 +819,8 @@ export function ItemPage() {
         onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id, q))),
       }))
     : [{ label: tr('item.download'), icon: 'download', onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id))) }];
-  const adminItems: MenuItem[] = isAdmin
+  // Admin item tools never apply to someone else's playlist (the server answers 404) or to a generated one (read-only).
+  const adminItems: MenuItem[] = isAdmin && !item.generated && !sharedByOther
     ? [
         { label: tr('item.editMetadata'), icon: 'edit', onClick: () => setModal('edit') },
         ...(canFixMatch(item) ? [{ label: item.type === 'track' ? tr('item.identifyBySound') : tr('item.fixMatch'), icon: 'search' as const, onClick: () => setModal('match') }] : []),
@@ -788,6 +842,10 @@ export function ItemPage() {
     [
       ...(canSearchSubtitles(item) ? [{ label: tr('item.findSubtitles'), icon: 'subtitles' as const, onClick: () => setModal('subs') }] : []),
       ...(canReport ? [{ label: tr('item.reportProblem'), icon: 'flag' as const, onClick: () => setModal('report') }] : []),
+    ],
+    [
+      ...(playlistMine && playlistPlain ? [{ label: tr('web.playlist.rename'), icon: 'edit' as const, onClick: () => setModal('rename') }] : []),
+      ...(canSaveCopy ? [{ label: tr('web.playlist.saveCopy'), icon: 'copy' as const, onClick: () => void saveCopy() }] : []),
     ],
     containerOwned ? [{ label: tr('item.delete'), icon: 'trash' as const, danger: true, onClick: deleteContainer }] : [],
     adminItems,
@@ -863,17 +921,18 @@ export function ItemPage() {
           {item.logoUrl && item.type !== 'episode' ? (
             // The page keeps its heading when the title is shown as a logo image (screen readers, heading navigation).
             <>
-              <h1 className="sr-only" id="tp-title">{item.title}</h1>
-              <Img src={item.logoUrl} width={600} alt="" className="tp-logo" fallback={<div className="tp-title" aria-hidden="true">{item.title}</div>} />
+              <h1 className="sr-only" id="tp-title">{itemTitle(item)}</h1>
+              <Img src={item.logoUrl} width={600} alt="" className="tp-logo" fallback={<div className="tp-title" aria-hidden="true">{itemTitle(item)}</div>} />
             </>
           ) : (
-            <h1 className="tp-title" id="tp-title">{item.title}</h1>
+            <h1 className="tp-title" id="tp-title">{itemTitle(item)}</h1>
           )}
-          {item.originalTitle && item.originalTitle !== item.title && <p className="tp-orig">{item.originalTitle}</p>}
+          {item.originalTitle && item.originalTitle !== itemTitle(item) && <p className="tp-orig">{item.originalTitle}</p>}
           <div className="tp-meta">
             {metaParts.length > 0 && <span className="tp-meta-line">{metaParts}</span>}
             {item.type === 'album' && <ReleaseTypeBadges types={item.music?.releaseTypes} />}
             {item.smart && <Badge tone="accent"><Icon name="wand" size={12} /> {tr('item.smart')}</Badge>}
+            {sharedByOther && item.ownerName && <span className="tp-owner"><Avatar name={item.ownerName} size={20} /> {tr('web.playlist.byOwner', { name: item.ownerName })}</span>}
             <QualityBadges media={item.media} className="tp-quality" />
             {item.media?.[0]?.remote && <Badge tone="accent">IPTV</Badge>}
             <RatingBadges ratings={item.ratings} />
@@ -999,6 +1058,9 @@ export function ItemPage() {
       </section>
 
       <div className="tp-body detail-sections">
+        {item.type === 'playlist' && playlistMine && playlistPlain && (
+          <section className="tp-share"><Switch checked={!!item.shared} onChange={(v) => void toggleShared(v)} label={tr('web.playlist.share')} hint={item.shared ? tr('web.playlist.sharedNote') : undefined} /></section>
+        )}
         {item.type === 'show' && <SeasonsBody key={item.id} show={item} upNext={nextEp?.type === 'episode' ? nextEp : null} />}
         {item.type === 'show' && <EpisodeRatingsGrid showId={item.id} />}
         {item.type === 'season' && (
@@ -1012,7 +1074,7 @@ export function ItemPage() {
         {(item.chapters?.length ?? 0) > 0 && <ChaptersSection item={item} />}
         {(item.type === 'audiobook' || item.type === 'bookpart') && <BookmarksSection item={item} />}
         {item.type === 'audiobook' && item.series?.name && <SeriesRow item={item} />}
-        {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart} onRemove={removeFromContainer} />}
+        {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart && !item.generated && playlistMine} onRemove={removeFromContainer} reorderable={playlistMine && playlistPlain} onReorder={(ids) => void reorderPlaylist(ids)} />}
         {item.type === 'artist' && <ArtistDiscography artist={item} />}
         {item.type === 'artist' && <RelatedArtists artist={item} />}
         {item.type === 'collection' && <ChildrenGrid key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={isAdmin && !item.smart} onRemove={removeFromContainer} />}
@@ -1053,6 +1115,9 @@ export function ItemPage() {
       {item.smart && containerOwned && (item.type === 'collection' || item.type === 'playlist') && (
         <SmartListModal open={modal === 'smart'} onClose={() => setModal(null)} kind={item.type} item={item} onSaved={(i) => res.setData((d) => (d ? { ...d, ...i, userData: i.userData ?? d.userData } : i))} />
       )}
+      {item.type === 'playlist' && playlistMine && playlistPlain && (
+        <RenamePlaylistModal open={modal === 'rename'} item={item} onClose={() => setModal(null)} onSaved={(u) => res.setData((d) => (d ? { ...d, ...u, userData: u.userData ?? d.userData } : u))} />
+      )}
       <AddToContainerModal open={modal === 'playlist'} onClose={() => setModal(null)} items={[item]} kind="playlist" />
       <AddToContainerModal open={modal === 'collection'} onClose={() => setModal(null)} items={[item]} kind="collection" />
       {isAdmin && <EditMetadataModal open={modal === 'edit' || modal === 'match'} initialView={modal === 'match' ? 'match' : 'form'} onClose={() => setModal(null)} item={item} onUpdated={(i) => res.setData({ ...item, ...i })} />}
@@ -1072,6 +1137,40 @@ export function ItemPage() {
         <img src={item.posterUrl ?? item.thumbUrl ?? ''} alt={item.title} className="photo-full" />
       </Modal>
     </div>
+  );
+}
+
+function RenamePlaylistModal({ open, item, onClose, onSaved }: { open: boolean; item: Item; onClose: () => void; onSaved: (i: Item) => void }) {
+  const toast = useToast();
+  const [title, setTitle] = useState(item.title);
+  const [overview, setOverview] = useState(item.overview ?? '');
+  useEffect(() => {
+    if (open) {
+      setTitle(item.title);
+      setOverview(item.overview ?? '');
+    }
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    try {
+      onSaved(await api.playlists.update(item.id, { title: title.trim(), overview }));
+      onClose();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={tr('web.playlist.renameTitle')}
+      size="sm"
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" disabled={!title.trim()} onClick={() => void save()}>{tr('settings.audio.save')}</button></>}
+    >
+      <div className="form-grid">
+        <Field label={tr('admin.branding.title')}><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
+        <Field label={tr('web.playlist.description')}><textarea className="textarea" rows={3} value={overview} onChange={(e) => setOverview(e.target.value)} /></Field>
+      </div>
+    </Modal>
   );
 }
 

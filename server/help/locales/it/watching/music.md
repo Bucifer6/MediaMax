@@ -4,7 +4,7 @@ summary: Riproduci album e playlist, guarda i testi sincronizzati, avvia una rad
 section: watching
 audience: everyone
 keywords: musica, music, album, artista, brano, canzone, traccia, playlist, coda, casuale, shuffle, testi, lyrics, radio, dissolvenza incrociata, crossfade, gapless, senza pause, replaygain, livellamento del volume, subsonic, symfonium, timer di spegnimento
-related: dj-mode, podcasts-audiobooks, play-to-devices
+related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
 
@@ -18,7 +18,9 @@ Apri una libreria musicale, scegli un album, un artista o una playlist e premi *
 
 ## Radio {#radio}
 
-Una radio continua a riprodurre brani simili a quello da cui sei partito, presi dalla tua libreria.
+Una radio continua a riprodurre brani simili a quello da cui sei partito, scelti da tutta la tua libreria musicale.
+
+Per mettere Mi piace ai brani, condividere playlist e ricevere playlist fatte per te, vedi [Brani che ti piacciono, playlist condivise e Fatte per te](help:made-for-you).
 
 ## Dissolvenza incrociata e riproduzione senza pause {#crossfade-and-gapless}
 

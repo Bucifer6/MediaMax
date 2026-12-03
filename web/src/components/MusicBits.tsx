@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AcoustIdCandidate, ArtistCredit, IdentifyResponse, Item } from '@mediamax/shared';
+import type { AcoustIdCandidate, ArtistCredit, IdentifyResponse, Item, RequestStatus } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { Badge, Spinner } from './ui';
 import { Icon } from './Icon';
 import { t as tr } from '../i18n';
+import { releaseAction } from '../utils/madeForYou';
 import '../styles/music.css';
 
 /** Release type labels (MusicBrainz primary / secondary types). */
@@ -27,6 +28,36 @@ export function ReleaseTypeBadges({ types, all = false }: { types?: string[] | n
   const list = (types ?? []).filter((t, i) => all || i > 0 || t !== 'album');
   if (!list.length) return null;
   return <>{list.map((t) => <Badge key={t} className="badge-outline release-badge">{releaseTypeLabel(t)}</Badge>)}</>;
+}
+
+/**
+ * Request an album by its MusicBrainz release-group id (Lidarr), or its request's status: Requested, In Lidarr or
+ * Available. Used by the discography's "Missing from your library" and by New releases.
+ */
+export function AlbumRequestButton({ mbid, title, status, isAdmin }: { mbid: string; title: string; status?: RequestStatus | null; isAdmin: boolean }) {
+  const toast = useToast();
+  const [local, setLocal] = useState<RequestStatus | 'busy' | null>(null);
+  const st = local ?? status ?? null;
+  const request = async () => {
+    setLocal('busy');
+    try {
+      const r = await api.requests.create({ mediaType: 'album', externalId: mbid, title });
+      setLocal(r.status);
+      toast.success(r.status === 'pending' ? tr('web.artistMusic.requested', { title }) : tr('web.artistMusic.sentToLidarr', { title }));
+    } catch (e) {
+      setLocal(null);
+      toast.error(e);
+    }
+  };
+  const action = st === 'busy' ? 'request' : releaseAction(st);
+  if (action !== 'request') {
+    return <Badge tone={action === 'available' ? 'success' : 'accent'} className="missing-status">{action === 'requested' ? tr('settings.listenbrainz.requested') : action === 'available' ? tr('web.discoverCards.available') : tr('web.artistMusic.inLidarr')}</Badge>;
+  }
+  return (
+    <button className="btn btn-sm" onClick={() => void request()} disabled={st === 'busy'} data-nav>
+      {st === 'busy' ? <Spinner size={14} /> : <Icon name={isAdmin ? 'download' : 'plus'} size={14} />} {isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request')}
+    </button>
+  );
 }
 
 /** "A feat. B & C" with each credited artist linking to its library page (others as plain text). */

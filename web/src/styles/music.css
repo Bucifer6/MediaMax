@@ -34,6 +34,10 @@ html.tv .track-hit:focus { outline-offset: -4px; }
 .missing-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.92rem; }
 .missing-card .btn { align-self: flex-start; }
 .missing-status { align-self: flex-start; }
+/* New releases (/music/new-releases): the same cards, covers in full colour, the artist links to its page. */
+.new-release-card .missing-art img { filter: none; }
+.new-release-artist { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.new-release-artist:hover { color: var(--text); text-decoration: underline; }
 
 /* Related artists */
 .related-group + .related-group { margin-top: 22px; }
@@ -96,3 +100,15 @@ html.tv .track-hit:focus { outline-offset: -4px; }
   .disco-badges { top: 6px; left: 6px; }
 }
 .related-chip.not-in-library .btn-icon { margin-left: auto; }
+
+/* ------------------------------ Made for you ------------------------------
+   Extra cards after the playlists: New releases (square, like a playlist) and the explainer for mixes a new
+   listener can't have yet (wider, same height as the square art). */
+.mfy-art { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 14px; color: var(--text); }
+.mfy-new .mfy-art { align-items: center; }
+.mfy-new-count { font-size: var(--t-2xl); font-weight: 800; line-height: 1; }
+.card.mfy-explainer { width: calc(var(--card-w) * 1.72); }
+.card.mfy-explainer .card-art { aspect-ratio: auto; min-height: var(--card-w); align-items: flex-start; }
+.mfy-explainer-title { font-size: var(--t-base); }
+.mfy-explainer ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: var(--t-sm); color: var(--text-2); }
+.mfy-extras { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 20px; }

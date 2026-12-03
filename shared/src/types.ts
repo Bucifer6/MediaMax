@@ -188,7 +188,9 @@ export type HomeRowType =
   /** "Random spotlight": random movies/shows from chosen libraries (e.g. "Random Movie", "Kids Spotlight"). Add several. */
   | 'spotlight'
   /** A public MDBList list: the titles from it that are in the viewer's libraries (needs an MDBList key). */
-  | 'mdblist';
+  | 'mdblist'
+  /** "Made for you": the viewer's Liked Songs and generated playlists, the New releases card, what's still locked. */
+  | 'madeforyou';
 
 export interface HomeRowConfig {
   id: string;
@@ -851,6 +853,10 @@ export interface HomeRow {
   seedItemId?: string;
   /** `upcoming` rows: one entry per item, in the same order (items are the shows). */
   calendar?: CalendarEntry[];
+  /** `madeforyou` rows: the New releases card (null = no card). */
+  newReleases?: NewReleaseSummary | null;
+  /** `madeforyou` rows: mixes the viewer can't have yet for want of listening (show the explainer). */
+  locked?: MadeForYouLock[];
 }
 
 export interface HomeResponse {
@@ -873,6 +879,22 @@ export interface CreatePlaylistRequest {
   title: string;
   itemIds?: string[];
 }
+
+/** PATCH /playlists/:id (owner only; not generated playlists). `shared` only for plain (non-smart) playlists. */
+export interface UpdatePlaylistRequest {
+  title?: string;
+  overview?: string | null;
+  /** Share with everyone on this server. */
+  shared?: boolean;
+}
+
+/** POST /playlists/:id/copy: a new private playlist of the songs the caller may see. Default title: the original's. */
+export interface CopyPlaylistRequest {
+  title?: string;
+}
+
+/** GET /playlists?scope=: mine (default, own playlists with Liked Songs first) | shared (by others) | made (made for you). */
+export type PlaylistScope = 'mine' | 'shared' | 'made';
 
 /* ------------------------------------------------------------------ */
 /* Playback                                                            */
@@ -6218,7 +6240,64 @@ export interface Marker {
   source?: 'local' | 'chapters' | 'introdb' | 'aniskip' | 'user';
 }
 
+/** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
+export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server';
+
+/** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
+export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
+
+/** The listener's weekly New releases list, in short (the full list: GET /music/new-releases). */
+export interface NewReleaseSummary {
+  count: number;
+  updatedAt: string;
+}
+
+/** One album / EP / single on a listener's weekly New releases list (MusicBrainz release group the server lacks). */
+export interface NewRelease {
+  /** MusicBrainz release-group id (what an album request is made by). */
+  mbid: string;
+  title: string;
+  /** Artist credit as MusicBrainz writes it. */
+  artist: string;
+  /** The library artist it was found through. */
+  artistId: string;
+  type: 'album' | 'single' | 'ep';
+  /** First release date, YYYY-MM-DD. */
+  date: string;
+  /** Cover Art Archive front image (may not exist yet for a new release). */
+  coverUrl: string;
+}
+
+/** GET /music/new-releases: the listener's own weekly list, newest first, with any request already made for each. */
+export interface NewReleasesResponse {
+  releases: (NewRelease & { request: { status: RequestStatus } | null })[];
+  /** Whether the listener may request albums (and a Lidarr instance is set up). */
+  canRequest: boolean;
+  /** When the list was last refreshed; null when there is none yet. */
+  updatedAt: string | null;
+}
+
+/** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */
+export interface MadeForYouResponse {
+  playlists: Item[];
+  newReleases: NewReleaseSummary | null;
+  /** In this order: dailyMix, discoverWeekly, onRepeat. A kind with a stored playlist is never locked. */
+  locked: MadeForYouLock[];
+}
+
 export interface Item {
+  /** Playlists: shared with everyone on the server (read-only for non-owners; plain playlists only). */
+  shared?: boolean;
+  /** Playlists: set on server-generated playlists. */
+  generated?: GeneratedKind | null;
+  /** Playlists: display name of the owner. */
+  ownerName?: string | null;
+  /** Playlists: the viewing user owns it. */
+  mine?: boolean;
+  /** Generated playlists: interface-translation key for the title (shared/src/locales); `title` holds the English. */
+  titleKey?: string;
+  /** Values for `titleKey`'s placeholders ("Daily Mix {n}", "New on {server}"). */
+  titleVars?: Record<string, string>;
   /** Original language of a movie or show (ISO 639-1, from TMDB); episodes inherit their show's. */
   originalLanguage?: string | null;
 }

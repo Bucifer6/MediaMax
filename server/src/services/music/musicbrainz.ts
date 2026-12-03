@@ -111,7 +111,11 @@ export function releaseFacts(release: any | null, rg: any | null): Record<string
 
 /* ------------------------------ discography ------------------------------ */
 
-export interface ReleaseGroup { id: string; title: string; primaryType: string | null; secondaryTypes: string[]; firstReleaseDate: string | null }
+export interface ReleaseGroup {
+  id: string; title: string; primaryType: string | null; secondaryTypes: string[]; firstReleaseDate: string | null;
+  /** The artist credit as MusicBrainz writes it ("A feat. B"); search results only. */
+  artistCredit?: string;
+}
 
 /** An artist's release groups (albums, EPs, singles), official only; up to 500, cached for 7 days. */
 export async function releaseGroupsOf(artistMbid: string): Promise<ReleaseGroup[]> {
@@ -124,6 +128,26 @@ export async function releaseGroupsOf(artistMbid: string): Promise<ReleaseGroup[
     if (!list.length || offset + list.length >= total) break;
   }
   return out;
+}
+
+const DAY_HOURS = 24;
+
+/**
+ * An artist's official release groups first released on or after `sinceIso` (a date; only YYYY-MM-DD is used), from
+ * the MusicBrainz search (one request, sorted by nothing in particular). Its own cache, at most a day old, so the
+ * weekly New releases run is never a week late the way the 7-day discography cache would make it.
+ */
+export async function recentReleaseGroups(artistMbid: string, sinceIso: string): Promise<ReleaseGroup[]> {
+  const since = sinceIso.slice(0, 10);
+  const r = await mbGet('/release-group', { query: `arid:${artistMbid} AND firstreleasedate:[${since} TO *] AND status:official`, limit: 100 }, DAY_HOURS);
+  const list: any[] = r?.['release-groups'] ?? [];
+  return list
+    .map((g) => ({
+      id: g.id, title: g.title, primaryType: g['primary-type'] ?? null, secondaryTypes: (g['secondary-types'] ?? []).map((s: string) => s.toLowerCase()),
+      firstReleaseDate: g['first-release-date'] || null,
+      artistCredit: (g['artist-credit'] ?? []).map((c: any) => `${c.name ?? c.artist?.name ?? ''}${c.joinphrase ?? ''}`).join('').trim() || undefined,
+    }))
+    .filter((g) => typeof g.id === 'string' && !!g.firstReleaseDate && g.firstReleaseDate >= since);
 }
 
 const SECTION_ORDER = ['album', 'ep', 'single', 'live', 'compilation', 'soundtrack', 'remix', 'demo', 'other'];

@@ -70,6 +70,10 @@ class Database {
     if (dbTrace.start) return this.traced(sql, () => this.stmt(sql).all(...this.norm(params)) as T[]);
     return this.stmt(sql).all(...this.norm(params)) as T[];
   }
+  /** Stream rows one at a time (no result array): for whole-table scans. */
+  iterate<T = Row>(sql: string, ...params: Param[]): IterableIterator<T> {
+    return this.stmt(sql).iterate(...this.norm(params)) as IterableIterator<T>;
+  }
   get<T = Row>(sql: string, ...params: Param[]): T | undefined {
     if (dbPerf.enabled) return this.timed(sql, () => this.stmt(sql).get(...this.norm(params)) as T | undefined);
     if (dbTrace.start) return this.traced(sql, () => this.stmt(sql).get(...this.norm(params)) as T | undefined);
@@ -126,6 +130,9 @@ export const DEVICE_NAME_MIGRATION = ['devices', 'download_rules'].map((t) => [
   ...['Navegador', 'Navigateur'].map((w) =>
     `UPDATE ${t} SET device_name = 'Browser' || substr(device_name, ${w.length + 1}) WHERE platform = 'web' AND (device_name = '${w}' OR device_name LIKE '${w} · %');`),
 ].join('\n')).join('\n');
+
+/* Likes get a date (Liked Songs sorts by it): existing likes take their last play, else the time of this migration. */
+export const LIKES_BACKFILL = `UPDATE user_data SET favorited_at = COALESCE(last_played_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE favorite = 1 AND favorited_at IS NULL;`;
 
 const MIGRATIONS: string[] = [
   /* 1: initial schema */ `
@@ -700,6 +707,18 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_subtitle_ocr_jobs_queue ON subtitle_ocr_jobs(status, priority, created_at);
   `,
   DEVICE_NAME_MIGRATION,
+  /* Music: playlist sharing, generated (made-for-you) playlists, like dates, per-user new-release cache. */ `
+  ALTER TABLE items ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE items ADD COLUMN generated TEXT;
+  ALTER TABLE items ADD COLUMN generated_at TEXT;
+  CREATE INDEX items_owner_generated ON items(owner_id, generated);
+  ALTER TABLE user_data ADD COLUMN favorited_at TEXT;
+  ${LIKES_BACKFILL}
+  CREATE TABLE music_new_releases (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX play_history_user_item ON play_history(user_id, item_id);
+  `,
 ];
 
 function migrate(db: Database) {

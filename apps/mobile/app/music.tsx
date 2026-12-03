@@ -8,6 +8,7 @@ import { CastButton } from '@/cast';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
+import { LikeButton } from '@/components/LikeButton';
 import { OptionSheet } from '@/components/OptionSheet';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { EmptyState } from '@/components/States';
@@ -73,7 +74,10 @@ export default function NowPlaying() {
   const controls = (
     <View style={{ width: t.isTV ? t.s(520) : '100%', gap: t.space.lg }}>
       <View style={{ gap: 4 }}>
-        <T variant={t.isTV ? 'title' : 'heading'} color="#fff" numberOfLines={2}>{cur.title}</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+          <T variant={t.isTV ? 'title' : 'heading'} color="#fff" numberOfLines={2} style={{ flex: 1 }}>{cur.title}</T>
+          {isTrack ? <LikeButton item={cur} size={t.isTV ? t.s(30) : 28} mutedColor="rgba(255,255,255,0.7)" /> : null}
+        </View>
         <Focusable onPress={() => cur.grandparentId && router.push(`/item/${cur.grandparentId}` as never)} focusScale={1}>
           <T color="rgba(255,255,255,0.75)" numberOfLines={1}>{[cur.grandparentTitle, cur.parentTitle].filter(Boolean).join(' — ')}</T>
         </Focusable>
@@ -189,6 +193,7 @@ export default function NowPlaying() {
             <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1}>{item.title}</T>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
           </View>
+          {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
           <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
         </Focusable>
       )}

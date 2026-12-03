@@ -81,7 +81,8 @@ export default async function extraRoutes(app: FastifyInstance) {
     const { user } = requireUser(req);
     const row = db.get('SELECT * FROM items WHERE id = ? AND smart IS NOT NULL', req.params.id);
     if (!row) throw notFound('Smart list not found');
-    if (row.type === 'collection' ? !user.isAdmin : row.owner_id !== user.id && !user.isAdmin) throw forbidden();
+    // Smart collections: admins. Smart playlists: their owner only (no admin exception).
+    if (row.type === 'collection' ? !user.isAdmin : row.owner_id !== user.id) throw forbidden();
     if (req.body?.title?.trim()) db.run('UPDATE items SET title = ?, sort_title = ? WHERE id = ?', req.body.title.trim().slice(0, 200), req.body.title.trim().toLowerCase(), req.params.id);
     if (req.body?.overview !== undefined) db.run('UPDATE items SET overview = ? WHERE id = ?', req.body.overview, req.params.id);
     if (req.body?.filter) {

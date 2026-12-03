@@ -97,4 +97,10 @@ test('every built-in theme meets WCAG AA contrast for text and buttons', () => {
     }
   }
   for (const l of STARTER_LOOKS) assert.ok(BUILTIN_THEMES.some((t) => t.id === l.themeId), l.id);
+  // Every look keeps the Made for you row (applying a look must not drop it for good), right after Continue.
+  for (const l of STARTER_LOOKS) {
+    const types = l.homeRows.map((r) => r.type);
+    assert.equal(types.indexOf('madeforyou'), types.indexOf('continue') + 1, `${l.id}: ${types.join(',')}`);
+    assert.equal(l.homeRows.find((r) => r.type === 'madeforyou')?.enabled, true, l.id);
+  }
 });

@@ -15,10 +15,11 @@ import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@media
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
+import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
 import type { ApplyMatchRequest, MatchSearchResponse, MetadataProviderId, MetadataSettings, MetadataSettingsResponse, MetadataTestResult } from '@mediamax/shared';
 import type {
-  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MusicSettings, MusicSettingsResponse, RelatedArtistsResponse,
+  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings, NewReleasesResponse, MusicSettingsResponse, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import type { DjBreakRequest, DjBreakResponse, DjRulesResponse, DjSession, DjSessionStartRequest, DjSuggestions } from '@mediamax/shared';
 import type { DjRequestResult } from '../player/djTypes';
@@ -248,7 +249,14 @@ export const api = {
   },
 
   playlists: {
-    list: () => http.get<Item[]>('/playlists'),
+    /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
+    list: (scope: PlaylistScope = 'mine') => http.get<Item[]>(scope === 'mine' ? '/playlists' : `/playlists?scope=${scope}`),
+    /** Owner only: rename, description, share with everyone (plain playlists only). */
+    update: (id: string, body: UpdatePlaylistRequest) => http.patch<Item>(`/playlists/${enc(id)}`, body),
+    /** Owner only: the new order of the songs (ones not named keep their order after them). */
+    reorder: (id: string, itemIds: string[]) => http.put<Ok>(`/playlists/${enc(id)}/order`, { itemIds }),
+    /** Save a copy: a new private playlist of the songs the caller may see. */
+    copy: (id: string, title?: string) => http.post<Item>(`/playlists/${enc(id)}/copy`, title ? { title } : {}),
     create: (body: CreatePlaylistRequest) => http.post<Item>('/playlists', body),
     addItems: (id: string, itemIds: string[]) => http.post<Ok>(`/playlists/${enc(id)}/items`, { itemIds }),
     removeItem: (id: string, itemId: string) => http.del<Ok>(`/playlists/${enc(id)}/items/${enc(itemId)}`),
@@ -378,6 +386,10 @@ export const api = {
     settings: () => http.get<MusicSettingsResponse>('/admin/music'),
     saveSettings: (s: Partial<MusicSettings>) => http.put<MusicSettingsResponse>('/admin/music', s),
     identifyUntagged: () => http.post<Ok>('/admin/music/identify-untagged'),
+    /** Liked Songs + the listener's own generated playlists, the New releases card, mixes still locked. */
+    madeForYou: () => http.get<MadeForYouResponse>('/music/made-for-you'),
+    /** The listener's weekly New releases (Fridays), each with its album request, if any. */
+    newReleases: () => http.get<NewReleasesResponse>('/music/new-releases'),
   },
   listenbrainz: {
     status: () => http.get<ListenBrainzStatus>('/listenbrainz'),

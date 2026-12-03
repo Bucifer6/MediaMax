@@ -4,7 +4,7 @@ summary: Reproduce álbumes y listas de reproducción, mira letras sincronizadas
 section: watching
 audience: everyone
 keywords: música, álbum, artista, canción, pista, lista de reproducción, playlist, cola, aleatorio, letras, radio, fundido cruzado, crossfade, sin pausas, gapless, replaygain, nivelación de volumen, subsonic, symfonium, temporizador de apagado
-related: dj-mode, podcasts-audiobooks, play-to-devices
+related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
 
@@ -18,7 +18,9 @@ Abre una biblioteca de música, elige un álbum, un artista o una lista de repro
 
 ## Radio {#radio}
 
-Una emisora de radio sigue reproduciendo canciones parecidas a la que elegiste para empezar, sacadas de tu propia biblioteca.
+Una emisora de radio sigue reproduciendo canciones parecidas a la que elegiste para empezar, sacadas de toda tu biblioteca de música.
+
+Para marcar canciones con Me gusta, compartir playlists y recibir playlists hechas para ti, consulta [Canciones que te gustan, playlists compartidas y Hecho para ti](help:made-for-you).
 
 ## Fundido cruzado y reproducción sin pausas {#crossfade-and-gapless}
 

@@ -1,5 +1,5 @@
 import type {
-  HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
+  DjRules, HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
@@ -10,6 +10,10 @@ import { getBranding } from './branding.js';
 import { events, bus } from './events.js';
 import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
+import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
+import { invalidateAllowed } from './music/allowed.js';
+import { syncLiked } from './music/liked.js';
+import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
@@ -35,7 +39,11 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
   // is true for every such row, and leaving it out lets SQLite answer from the (library_id, type, …) indexes.
   if (!(opts.libraryId && libs.includes(opts.libraryId))) {
     const libSql = libs.length ? `${alias}.library_id IN (${libs.map(() => '?').join(',')})` : '0';
-    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND ${alias}.owner_id = ?))`);
+    // Playlists: the owner's, and plain playlists their owner shared with everyone (never generated or smart ones, and
+    // no admin exception: a private playlist is its owner's alone).
+    // A shared playlist whose owner is disabled (or gone) is hidden until the account is back.
+    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL
+      AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = ${alias}.owner_id AND ou.disabled = 0)))))`);
     params.push(...libs, user.id);
   }
   const capped = ratingLevel(user.maxContentRating);
@@ -68,6 +76,8 @@ const SELECT_COLS = (userParam = '?') => `
     p.logo p_logo, g.logo g_logo, p.content_rating p_rating, g.content_rating g_rating,
     ud.played u_played, ud.play_count u_play_count, ud.position_ms u_position, ud.favorite u_favorite, ud.last_played_at u_last, ud.rating u_rating,
     ud.not_interested u_not_interested, wl.added_at u_watchlist,
+    CASE WHEN i.type = 'playlist' THEN (SELECT u.display_name FROM users u WHERE u.id = i.owner_id) END owner_name,
+    CASE WHEN i.type = 'playlist' THEN i.owner_id = ${userParam} END owner_mine,
     CASE WHEN i.type IN ('collection','playlist') THEN (SELECT COUNT(*) FROM collection_items ci WHERE ci.collection_id = i.id)
          WHEN i.type IN ('show','season','artist','album','audiobook','podcast') THEN (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) ELSE 0 END child_count,
     CASE WHEN i.type = 'show' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.grandparent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
@@ -143,15 +153,35 @@ function rowsByIds(user: User, ids: string[]): Row[] {
 function visibleChildCounts(user: User, rows: Row[]): Row[] {
   const lists = rows.filter((r) => r.type === 'collection' || r.type === 'playlist');
   if (!lists.length) return rows;
-  const a = accessClause(user, 'c');
+  const ctx = { access: accessClause(user, 'i'), enforced: getEnforced(user.id) };
   for (const r of lists) {
-    r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items c ON c.id = ci.item_id WHERE ci.collection_id = ? AND ${a.sql}`, r.id, ...a.params)?.n ?? r.child_count;
+    const m = memberWhere(user, r, ctx);
+    r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items i ON i.id = ci.item_id WHERE ci.collection_id = ? AND ${m.sql}`, r.id, ...m.params)?.n ?? r.child_count;
   }
   return rows;
 }
 
+/**
+ * Which members of a collection or playlist (`list`, an items row) a viewer gets, as SQL on the member alias `i`:
+ * what they may see (library access, rating limit); for someone else's (shared) playlist also the DJ restrictions an
+ * admin enforces for the viewer (clean only, excluded genres/artists…), which are what really protect a kids' profile
+ * since music is rarely rated. Owners see their own plain list filtered by access only; their generated lists (Made
+ * for you, Liked Songs) also by the restrictions enforced for them.
+ */
+function memberWhere(user: User, list: Row, ctx?: { access: { sql: string; params: Param[] }; enforced: DjRules }): { sql: string; params: Param[] } {
+  const a = ctx?.access ?? accessClause(user, 'i');
+  // Generated playlists (Liked Songs included) are filtered for their owner too: a song liked or picked before an
+  // admin restriction must not stay playable through them.
+  if (list.type !== 'playlist' || (list.owner_id === user.id && !list.generated)) return a;
+  const enforced = ctx?.enforced ?? getEnforced(user.id);
+  if (rulesEmpty(enforced)) return a;
+  const w = ruleSetWhere(user, enforced);
+  // The restrictions are about songs; other members (videos…) are covered by the access clause.
+  return { sql: `${a.sql} AND (i.type <> 'track' OR (${w.where.join(' AND ')}))`, params: [...a.params, ...w.params] };
+}
+
 /** SELECT() binds the viewer's id this many times, before any other parameter. */
-const userParams = (user: User): Param[] => [user.id, user.id, user.id, user.id];
+const userParams = (user: User): Param[] => [user.id, user.id, user.id, user.id, user.id];
 
 function userData(r: Row): UserItemData {
   const ud: UserItemData = {
@@ -169,6 +199,22 @@ function userData(r: Row): UserItemData {
     ud.played = r.unplayed === 0 && r.child_count > 0;
   }
   return ud;
+}
+
+/** Generated playlists keep an English title in `items.title`; clients show this translation key instead. */
+const GENERATED_TITLE_KEYS: Record<string, string> = {
+  liked: 'music.liked.title',
+  'discover-weekly': 'music.made.discoverWeekly',
+  'on-repeat': 'music.made.onRepeat',
+  'new-on-server': 'music.made.newOnServer',
+};
+
+/** The translation key (and its values) of a generated playlist's title; the server name is the current one. */
+function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
+  const mix = /^daily-mix-(\d)$/.exec(kind);
+  if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
+  if (kind === 'new-on-server') return { titleKey: GENERATED_TITLE_KEYS[kind], titleVars: { server: getBranding().serverName } };
+  return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
 }
 
 export function rowToItem(r: Row): Item {
@@ -210,6 +256,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),
@@ -477,7 +524,7 @@ export function getChildren(user: User, id: string, q: { sort?: ItemSort; order?
   const offset = toInt(q.offset, 0, 0);
   if (parent.smart && smartHooks.evaluate) return smartHooks.evaluate(user, parseJson(parent.smart, null), limit, offset);
   if (parent.type === 'collection' || parent.type === 'playlist') {
-    const a = accessClause(user);
+    const a = memberWhere(user, parent);
     const rows = db.all(
       `${SELECT()} JOIN collection_items ci ON ci.item_id = i.id AND ci.collection_id = ? WHERE ${a.sql} ORDER BY ci.sort, i.sort_title LIMIT ? OFFSET ?`,
       ...userParams(user), id, ...a.params, limit, offset);
@@ -575,6 +622,12 @@ function currentUd(user: User, itemId: string): UserItemData {
   return getItem(user, itemId, false).userData;
 }
 
+/** A like or other user-data change made outside these setters (the DJ's "love"): tell listeners and open apps. */
+export function notifyUserData(user: User, itemId: string): UserItemData {
+  bus.emit('userdata.changed', { userId: user.id, itemId });
+  return emitUd(user, itemId);
+}
+
 function emitUd(user: User, itemId: string): UserItemData {
   const ud = currentUd(user, itemId);
   events.toUser(user.id, { type: 'userdata.updated', itemId, userData: ud });
@@ -605,9 +658,15 @@ export function setPlayed(user: User, itemId: string, played: boolean): UserItem
 }
 
 export function setFavorite(user: User, itemId: string, fav: boolean): UserItemData {
-  assertCanSee(user, itemId);
-  ensureUd(user.id, itemId);
-  db.run('UPDATE user_data SET favorite = ? WHERE user_id = ? AND item_id = ?', fav, user.id, itemId);
+  const row = assertCanSee(user, itemId);
+  // One transaction: the like and Liked Songs never disagree.
+  db.tx(() => {
+    ensureUd(user.id, itemId);
+    // favorited_at dates the like (Liked Songs order): set when it turns on, kept on a repeat like, cleared on unlike.
+    db.run(`UPDATE user_data SET favorited_at = CASE WHEN ? THEN CASE WHEN favorite = 1 AND favorited_at IS NOT NULL THEN favorited_at ELSE ? END END, favorite = ?
+            WHERE user_id = ? AND item_id = ?`, fav, nowIso(), fav, user.id, itemId);
+    if (row.type === 'track') syncLiked(user.id, itemId, fav);
+  });
   bus.emit('userdata.changed', { userId: user.id, itemId });
   return emitUd(user, itemId);
 }
@@ -716,6 +775,10 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
     patch.extra = JSON.stringify({ ...parseJson<Record<string, unknown>>(cur.extra, {}), episodeOrder: req.episodeOrder });
   }
   db.update('items', id, patch);
+  if (cur.type === 'album' || cur.type === 'artist') refreshFeatureMap(); // tracks inherit the album's genres and year
+  else if (cur.type === 'track') invalidateFeatures([id]);
+  // A new rating or genre can forbid the item to someone right away (radio must not wait for the cache to expire).
+  invalidateAllowed();
 }
 
 /* ------------------------- collections/playlists ------------------- */
@@ -753,19 +816,126 @@ export function removeFromContainer(id: string, itemId: string) {
   db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id = ?', id, itemId);
 }
 
+/** Playlist writes (add, remove, rename, reorder, delete, share): owner only, never a generated playlist. */
+export function assertWritablePlaylist(row: Row, user: User): void {
+  if (row.generated) throw forbidden('This playlist is made for you and can’t be changed');
+  if (row.owner_id !== user.id) throw forbidden('Only the owner can change this playlist');
+}
+
+/** Server-generated playlists (Liked Songs, Made for you) are never edited or deleted by hand, admins included. */
+export function assertNotGenerated(itemId: string): void {
+  if (db.get('SELECT 1 FROM items WHERE id = ? AND generated IS NOT NULL', itemId)) throw forbidden('This playlist is made for you and can’t be changed');
+}
+
+/** May this user see the playlist row? Their own, or a plain playlist shared with everyone (no admin exception). */
+function playlistVisible(row: Row, user: User): boolean {
+  if (row.owner_id === user.id) return true;
+  return !!row.shared && !row.generated && !row.smart && !!db.get('SELECT 1 FROM users WHERE id = ? AND disabled = 0', row.owner_id);
+}
+
+/** A collection or playlist row for reading (shared playlists included); writes add assertWritablePlaylist. */
 export function getContainer(id: string, type: 'collection' | 'playlist', user: User): Row {
   const row = db.get('SELECT * FROM items WHERE id = ? AND type = ?', id, type);
   if (!row) throw notFound(`${type} not found`);
-  if (type === 'playlist' && row.owner_id !== user.id && !user.isAdmin) throw forbidden();
+  // Someone else's private playlist answers exactly like a missing one (no hint that it exists).
+  if (type === 'playlist' && !playlistVisible(row, user)) throw notFound(`${type} not found`);
   return row;
 }
 
-export function listContainers(user: User, type: 'collection' | 'playlist'): Item[] {
+/**
+ * Admin item edits (PATCH/DELETE /items/:id) never touch a playlist that isn't the admin's own: it answers as if
+ * unseen (404), so a private playlist can't be renamed or deleted blind.
+ */
+export function assertNotOthersPlaylist(itemId: string, user: User): void {
+  const row = db.get<{ owner_id: string | null }>("SELECT owner_id FROM items WHERE id = ? AND type = 'playlist'", itemId);
+  if (row && row.owner_id !== user.id) throw notFound('Item not found');
+}
+
+/**
+ * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
+ * Discover Weekly, On Repeat, New on <server>.
+ */
+export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
+  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 ELSE 5 END, i.generated, i.sort_title`;
+
+/**
+ * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
+ * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs.
+ */
+export function listContainers(user: User, type: 'collection' | 'playlist', scope: PlaylistScope = 'mine'): Item[] {
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
-    : selectItems(user, "i.type = 'playlist' AND i.owner_id = ?", [user.id], 'ORDER BY i.sort_title');
+    : scope === 'shared'
+      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = i.owner_id AND ou.disabled = 0)", [user.id], 'ORDER BY i.sort_title')
+      : scope === 'made'
+        ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], `ORDER BY ${GENERATED_ORDER}`)
+        : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
   for (const it of items) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
   return items;
+}
+
+/** Ids of the members a viewer gets (see memberWhere), in playlist order; a smart list's current matches. */
+function visibleMemberIds(user: User, row: Row): string[] {
+  if (row.smart && smartHooks.evaluate) return smartHooks.evaluate(user, parseJson(row.smart, null), 2000, 0).items.map((i) => i.id);
+  const m = memberWhere(user, row);
+  return db.all<{ id: string }>(`SELECT i.id FROM collection_items ci JOIN items i ON i.id = ci.item_id WHERE ci.collection_id = ? AND ${m.sql} ORDER BY ci.sort, i.sort_title`, row.id, ...m.params).map((r) => r.id);
+}
+
+/** Owner edits of a playlist: rename, description, share with everyone (plain playlists only). */
+export function updatePlaylist(user: User, id: string, req: { title?: unknown; overview?: unknown; shared?: unknown }): void {
+  const row = getContainer(id, 'playlist', user);
+  assertWritablePlaylist(row, user);
+  const patch: Row = {};
+  if (req.title !== undefined) {
+    if (typeof req.title !== 'string' || !req.title.trim()) throw badRequest('Title can\'t be empty');
+    patch.title = req.title.trim().slice(0, 200);
+    patch.sort_title = sortTitle(patch.title);
+  }
+  if (req.overview !== undefined) {
+    if (req.overview !== null && typeof req.overview !== 'string') throw badRequest('Overview must be text');
+    patch.overview = req.overview ? req.overview.slice(0, 5000) : null;
+  }
+  if (req.shared !== undefined) {
+    if (typeof req.shared !== 'boolean') throw badRequest('shared must be true or false');
+    // Smart playlists evaluate their rules with the viewer's own data, so they mean something different to each person.
+    if (row.smart) throw badRequest('Only your own playlists can be shared');
+    patch.shared = req.shared ? 1 : 0;
+  }
+  if (!Object.keys(patch).length) return;
+  patch.updated_at = nowIso();
+  db.update('items', id, patch);
+}
+
+/**
+ * Owner reorder: `itemIds` (members, no repeats) come first in that order; members not named (for example ones the
+ * owner can no longer see) keep their relative order after them.
+ */
+export function reorderPlaylist(user: User, id: string, itemIds: unknown): void {
+  const row = getContainer(id, 'playlist', user);
+  assertWritablePlaylist(row, user);
+  if (row.smart) throw badRequest('A smart playlist is ordered by its rules');
+  if (!Array.isArray(itemIds) || itemIds.length > 20000 || itemIds.some((x) => typeof x !== 'string')) throw badRequest('itemIds must be a list of item ids');
+  const current = db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', id).map((r) => r.item_id);
+  const members = new Set(current);
+  const named = new Set<string>();
+  for (const x of itemIds as string[]) {
+    if (!members.has(x)) throw badRequest('Every id must be a song in this playlist');
+    if (named.has(x)) throw badRequest('An id appears more than once');
+    named.add(x);
+  }
+  const order = [...named, ...current.filter((x) => !named.has(x))];
+  db.tx(() => {
+    order.forEach((itemId, i) => db.run('UPDATE collection_items SET sort = ? WHERE collection_id = ? AND item_id = ?', i + 1, id, itemId));
+    db.run('UPDATE items SET updated_at = ? WHERE id = ?', nowIso(), id);
+  });
+}
+
+/** Save a copy: a new private playlist of the viewer's, holding the members they may see, in order. */
+export function copyPlaylist(user: User, id: string, title?: unknown): string {
+  const row = getContainer(id, 'playlist', user);
+  if (title !== undefined && title !== null && typeof title !== 'string') throw badRequest('Title must be text');
+  const name = typeof title === 'string' && title.trim() ? title : row.title;
+  return createContainer('playlist', name, user.id, visibleMemberIds(user, row), row.overview ?? undefined);
 }
 
 /* ------------------------------- home ------------------------------ */
@@ -823,7 +993,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   'favorite-channels': 'Favourite Channels', recordings: 'Recordings', collection: 'Collection', genre: 'Genre', playlist: 'Playlist', 'library-recent': 'Recently Added',
   // {title} = the title a "because" row is based on; {server} = the server name.
   recommended: 'Recommended for you', because: 'Because you watched {title}', top10: 'Top 10 on {server} this week', trending: 'Popular right now',
-  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
+  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight', madeforyou: 'Made for you',
 };
 
 /** A built-in row title (the defaults above or branding.ts DEFAULT_HOME_ROWS) → its interface-translation key. */
@@ -878,6 +1048,8 @@ export const homeHooks: {
   recordingsRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
   /** recommended / because / top10 / trending / upcoming — filled by services/recommend.ts and services/calendar.ts. */
   discoveryRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
+  /** madeforyou — filled by services/music/madeForYouView.ts. */
+  madeForYouRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
 } = {};
 
 /** Clean a stored "Customize Home" layout: string ids only, de-duplicated, bounded. */
@@ -1010,6 +1182,11 @@ function buildHomeRows(user: User): HomeRow[] {
           const ids = mdblistRowIds(cfg.mdblistList);
           const items = ids.length ? itemsByIds(user, ids).slice(0, limit) : [];
           if (items.length) rows.push({ id: cfg.id, type: cfg.type, title: title || 'From MDBList', items });
+          break;
+        }
+        case 'madeforyou': {
+          const r = homeHooks.madeForYouRow?.(user, { ...cfg, title, limit });
+          if (r) rows.push(r);
           break;
         }
         case 'recommended':

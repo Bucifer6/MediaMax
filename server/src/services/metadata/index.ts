@@ -6,6 +6,8 @@ import { logger } from '../../util/log.js';
 import * as tmdb from './tmdb.js';
 import { applyPluginMetadata } from '../plugins.js';
 import { saveSchedule } from '../schedule.js';
+import { invalidate as invalidateFeatures, refreshFeatureMap } from '../music/featureMap.js';
+import { invalidateAllowed } from '../music/allowed.js';
 import { applyBuiltinProviders, episodeOrderOf, isLocalImage, prefersArtFrom, providerReady, providersFor } from './builtin.js';
 
 const log = logger('metadata');
@@ -169,6 +171,9 @@ export async function refreshItem(itemId: string, opts: { replace?: boolean } = 
     log.warn(`Provider refresh failed for ${item.title}`, (e as Error).message);
   }
   await applyPluginMetadata(itemId);
+  if (item.type === 'album' || item.type === 'artist') refreshFeatureMap();
+  else if (item.type === 'track') invalidateFeatures([itemId]);
+  invalidateAllowed(); // ratings and genres may have changed
 }
 
 const LIB_TYPES: Record<string, string[]> = { movies: ['movie'], shows: ['show'], music: ['artist', 'album'], audiobooks: ['audiobook'] };
@@ -217,4 +222,5 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; on
     if (r.type === 'movie' || r.type === 'show' || opts.refresh) await applyPluginMetadata(r.id);
     opts.onProgress?.(++done, rows.length);
   }
+  refreshFeatureMap(); // album/artist genres may have changed
 }

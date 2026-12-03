@@ -8,6 +8,7 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { ItemRow, RowHeader } from '@/components/Row';
+import { MadeForYouRow } from '@/components/MadeForYou';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
@@ -28,6 +29,10 @@ export default function LibrariesScreen() {
   const libs = useQuery('libraries', (api) => api.libraries());
   const collections = useQuery('collections', (api) => api.collections());
   const playlists = useQuery('playlists', (api) => api.playlists());
+  const made = useQuery('playlists:made', (api) => api.playlists('made'));
+  const sharedBy = useQuery('playlists:shared', (api) => api.playlists('shared'));
+  // The New releases card and, for new listeners, what unlocks the mixes (the playlists themselves come from `made`).
+  const mfy = useQuery(features.music ? 'music:made-for-you' : null, (api) => api.madeForYou());
   const [smartSheet, setSmartSheet] = useState(false);
 
   const visible = useMemo(
@@ -54,7 +59,7 @@ export default function LibrariesScreen() {
     <Screen padTop={!t.isTV}>
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottom }}
-        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); }} tintColor={t.colors.primary} />}
+        refreshControl={t.isTV ? undefined : <RefreshControl refreshing={libs.refreshing} onRefresh={() => { void libs.refresh(); void collections.refresh(); void playlists.refresh(); void made.refresh(); void sharedBy.refresh(); void mfy.refresh(); }} tintColor={t.colors.primary} />}
       >
         <ScreenHeader
           title={tr('roulette.library')}
@@ -76,13 +81,15 @@ export default function LibrariesScreen() {
         </View>
         {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
         {playlists.data?.length ? (
-          <ItemRow title={tr('nav.playlists')} items={playlists.data as Item[]} variant="square" />
+          <ItemRow title={tr('web.playlist.yourPlaylists')} items={playlists.data as Item[]} variant="square" />
         ) : (
-          <RowHeader title={tr('nav.playlists')} />
+          <RowHeader title={tr('web.playlist.yourPlaylists')} />
         )}
         <View style={{ paddingHorizontal: t.space.gutter, marginTop: playlists.data?.length ? -t.space.sm : 0, marginBottom: t.space.lg }}>
           <Button label={tr('app.libraries.newSmartPlaylist')} icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
         </View>
+        <MadeForYouRow title={tr('web.playlist.madeForYou')} items={(made.data ?? []) as Item[]} newReleases={mfy.data?.newReleases} locked={mfy.data?.locked} />
+        {sharedBy.data?.length ? <ItemRow title={tr('web.playlist.sharedByOthers')} items={sharedBy.data as Item[]} variant="square" /> : null}
       </ScrollView>
       <SmartPlaylistSheet visible={smartSheet} onClose={() => setSmartSheet(false)} onSaved={(pl) => { void playlists.refresh(); openItem(pl); }} />
     </Screen>

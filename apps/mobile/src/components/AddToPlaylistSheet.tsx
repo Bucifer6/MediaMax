@@ -42,8 +42,8 @@ export function AddToPlaylistSheet({
     let alive = true;
     api
       .playlists()
-      // Smart playlists fill themselves from their rules: no manual adding.
-      .then((l) => alive && setLists(l.filter((pl) => !pl.smart)))
+      // Smart and server-made playlists (Liked Songs, daily mixes) fill themselves: no manual adding.
+      .then((l) => alive && setLists(l.filter((pl) => !pl.smart && !pl.generated)))
       .catch((e) => {
         if (!alive) return;
         setLists([]);

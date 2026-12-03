@@ -7,6 +7,7 @@ import { useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { Img } from './Img';
+import { LikeButton } from './LikeButton';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
@@ -47,6 +48,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
             )}
           </View>
         </Focusable>
+        {m.current.type === 'track' && !top ? <LikeButton item={m.current} /> : null}
         {m.host.speaking ? (
           <Focusable onPress={m.host.skip} accessibilityLabel={tr('web.yourDjPanel.skipTalk')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
             <Icon name="mic-off-outline" size={t.isTV ? t.s(24) : 20} color={t.colors.primary} />

@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { DiscographyResponse, Item, MissingRelease, RelatedArtist } from '@mediamax/shared';
+import type { DiscographyResponse, Item, RelatedArtist, RequestStatus } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { usePlayItem } from '../player/music';
 import { PosterCard } from './Cards';
-import { Badge, EmptyState, Img, Skeleton, Spinner } from './ui';
+import { Badge, EmptyState, Img, Skeleton } from './ui';
 import { Icon } from './Icon';
-import { ArtistCredits, ReleaseTypeBadges, releaseTypeLabel } from './MusicBits';
+import { AlbumRequestButton, ArtistCredits, ReleaseTypeBadges, releaseTypeLabel } from './MusicBits';
 import { formatClock } from '../utils/format';
 import { t as tr } from '../i18n';
 import '../styles/music.css';
@@ -90,8 +90,6 @@ function AppearsOn({ tracks }: { tracks: Item[] }) {
 const HIDDEN_LABEL: Record<string, string> = { get single() { return tr('web.artistMusic.singles'); }, get ep() { return tr('admin.musicIdentification.eps'); }, get compilation() { return tr('web.artistMusic.compilations'); }, get live() { return tr('web.artistMusic.liveAlbums'); }, get other() { return tr('web.artistMusic.otherReleases'); } };
 
 function MissingAlbums({ d, isAdmin }: { d: DiscographyResponse; isAdmin: boolean }) {
-  const toast = useToast();
-  const [state, setState] = useState<Record<string, string>>({});
   if (!d.artistMbid) {
     return isAdmin ? (
       <p className="muted small disco-hint"><Icon name="info" size={14} /> {tr('web.artistMusic.matchThisArtistOn')}</p>
@@ -99,46 +97,24 @@ function MissingAlbums({ d, isAdmin }: { d: DiscographyResponse; isAdmin: boolea
   }
   if (d.missingError) return <p className="muted small disco-hint"><Icon name="alert" size={14} /> {tr('web.artistMusic.musicbrainzIsUnavailableRight', { missingError: d.missingError })}</p>;
   if (!d.missing.length) return null;
-  const request = async (m: MissingRelease) => {
-    setState((s) => ({ ...s, [m.releaseGroupMbid]: 'busy' }));
-    try {
-      const r = await api.requests.create({ mediaType: 'album', externalId: m.releaseGroupMbid, title: m.title });
-      setState((s) => ({ ...s, [m.releaseGroupMbid]: r.status }));
-      toast.success(r.status === 'pending' ? tr('web.artistMusic.requested', { title: m.title }) : tr('web.artistMusic.sentToLidarr', { title: m.title }));
-    } catch (e) {
-      setState((s) => ({ ...s, [m.releaseGroupMbid]: '' }));
-      toast.error(e);
-    }
-  };
   return (
     <section className="missing-albums">
       <h2 className="section-title">{tr('web.artistMusic.missingFromYourLibrary')} <Badge tone="muted">{d.missing.length}</Badge></h2>
       <p className="muted small">{tr('web.artistMusic.fromMusicbrainz')}{d.hiddenTypes.length ? ` ${tr('web.artistMusic.hiding', { value: d.hiddenTypes.map((t) => HIDDEN_LABEL[t] ?? t).join(', ') })}` : ''}.</p>
       <div className="grid grid-square">
-        {d.missing.map((m) => {
-          const st = state[m.releaseGroupMbid] ?? m.requestStatus ?? '';
-          return (
-            <div key={m.releaseGroupMbid} className="missing-card">
-              <a className="missing-art" href={`https://musicbrainz.org/release-group/${m.releaseGroupMbid}`} target="_blank" rel="noopener noreferrer" aria-label={tr('web.artistMusic.titleOnMusicbrainz', { title: m.title })}>
-                <img src={m.coverUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
-                <Icon name="music" size={28} className="missing-fallback" />
-              </a>
-              <div className="missing-text">
-                <strong title={m.title}>{m.title}</strong>
-                <span className="muted small">{[m.year, releaseTypeLabel((m.secondaryTypes[0] ?? m.primaryType ?? 'album').toLowerCase())].filter(Boolean).join(' · ')}</span>
-              </div>
-              {d.canRequest && (
-                st && st !== 'busy' ? (
-                  <Badge tone={st === 'available' ? 'success' : 'accent'} className="missing-status">{st === 'pending' ? tr('settings.listenbrainz.requested') : st === 'available' ? tr('web.discoverCards.available') : tr('web.artistMusic.inLidarr')}</Badge>
-                ) : (
-                  <button className="btn btn-sm" onClick={() => void request(m)} disabled={st === 'busy'} data-nav>
-                    {st === 'busy' ? <Spinner size={14} /> : <Icon name={isAdmin ? 'download' : 'plus'} size={14} />} {isAdmin ? tr('web.artistMusic.monitorInLidarr') : tr('web.yourDjPanel.request')}
-                  </button>
-                )
-              )}
+        {d.missing.map((m) => (
+          <div key={m.releaseGroupMbid} className="missing-card">
+            <a className="missing-art" href={`https://musicbrainz.org/release-group/${m.releaseGroupMbid}`} target="_blank" rel="noopener noreferrer" aria-label={tr('web.artistMusic.titleOnMusicbrainz', { title: m.title })}>
+              <img src={m.coverUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} />
+              <Icon name="music" size={28} className="missing-fallback" />
+            </a>
+            <div className="missing-text">
+              <strong title={m.title}>{m.title}</strong>
+              <span className="muted small">{[m.year, releaseTypeLabel((m.secondaryTypes[0] ?? m.primaryType ?? 'album').toLowerCase())].filter(Boolean).join(' · ')}</span>
             </div>
-          );
-        })}
+            {d.canRequest && <AlbumRequestButton mbid={m.releaseGroupMbid} title={m.title} status={m.requestStatus as RequestStatus | null} isAdmin={isAdmin} />}
+          </div>
+        ))}
       </div>
       {!d.canRequest && isAdmin && <p className="muted small">{tr('web.artistMusic.addALidarrServer')}</p>}
     </section>

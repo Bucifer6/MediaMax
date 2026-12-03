@@ -7,7 +7,7 @@ import type { Item, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
+import { assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
 import { resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -224,6 +224,27 @@ function artistOf(a: Item): Obj {
 
 const musicLibraries = (u: User) => db.all("SELECT * FROM libraries WHERE type = 'music' ORDER BY sort_order, name").filter((l) => allowedLibraryIds(u).includes(l.id));
 
+/** A playlist this user may change (their own, not generated), else error 50. */
+function writablePlaylist(u: User, id: string | undefined): Item {
+  const p = ensureType(u, id, 'playlist');
+  try {
+    assertWritablePlaylist(db.get('SELECT * FROM items WHERE id = ?', p.id)!, u);
+  } catch (e) {
+    throw new SubsonicError(50, (e as Error).message);
+  }
+  return p;
+}
+
+/** Playlist id → its owner's username (Subsonic `owner`). */
+function ownerUsernames(ids: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    for (const r of db.all<{ id: string; username: string }>(`SELECT i.id, u.username FROM items i JOIN users u ON u.id = i.owner_id WHERE i.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) out.set(r.id, r.username);
+  }
+  return out;
+}
+
 function ensureType(u: User, id: string | undefined, type: Item['type']): Item {
   if (!id) throw new SubsonicError(10, 'Required parameter is missing: id');
   let it: Item;
@@ -372,20 +393,25 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       });
       return {};
     },
-    getPlaylists: (_r, _p, u) => ({
-      playlists: { playlist: listContainers(u, 'playlist').map((p) => ({ id: p.id, name: p.title, owner: u.username, public: false, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
-    }),
+    getPlaylists: (_r, _p, u) => {
+      // Own playlists (made for you included), then the ones others shared with everyone (public).
+      const lists = [...listContainers(u, 'playlist', 'mine'), ...listContainers(u, 'playlist', 'made'), ...listContainers(u, 'playlist', 'shared')];
+      const owners = ownerUsernames(lists.map((p) => p.id));
+      return {
+        playlists: { playlist: lists.map((p) => ({ id: p.id, name: p.title, owner: owners.get(p.id) ?? '', public: !!p.shared, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
+      };
+    },
     getPlaylist: (req, _p, u) => {
       const p = ensureType(u, param(req, 'id'), 'playlist');
       const entries = getChildren(u, p.id, { limit: 2000 }).items.filter((i) => i.type === 'track');
-      return { playlist: { id: p.id, name: p.title, owner: u.username, public: false, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
+      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? '', public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
     },
     createPlaylist: (req, reply, u) => {
       const existing = param(req, 'playlistId');
       const songs = params(req, 'songId');
       let id = existing;
       if (existing) {
-        ensureType(u, existing, 'playlist');
+        writablePlaylist(u, existing);
         db.run('DELETE FROM collection_items WHERE collection_id = ?', existing);
         addToContainer(existing, songs);
       } else {
@@ -394,7 +420,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       return handlers.getPlaylist({ ...req, query: { ...(req.query as Obj), id } } as FastifyRequest, reply, u);
     },
     updatePlaylist: (req, _p, u) => {
-      const p = ensureType(u, param(req, 'playlistId'), 'playlist');
+      const p = writablePlaylist(u, param(req, 'playlistId'));
       const name = param(req, 'name');
       if (name) db.run('UPDATE items SET title = ? WHERE id = ?', name, p.id);
       const idx = params(req, 'songIndexToRemove').map(Number).sort((a, b) => b - a);
@@ -406,7 +432,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       return {};
     },
     deletePlaylist: (req, _p, u) => {
-      const p = ensureType(u, param(req, 'id'), 'playlist');
+      const p = writablePlaylist(u, param(req, 'id'));
       db.run('DELETE FROM items WHERE id = ? AND owner_id = ?', p.id, u.id);
       return {};
     },
