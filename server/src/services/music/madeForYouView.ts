@@ -11,6 +11,7 @@ import { parseJson } from '../../util/misc.js';
 import { allowedLibraryIds, GENERATED_ORDER, homeHooks, selectItems } from '../items.js';
 import { DW_MIN_PLAYS, MIX_MIN_ARTIST_PLAYS, MIX_MIN_ARTISTS, ON_REPEAT_DAYS, ON_REPEAT_MIN_PLAYS } from './madeForYou.js';
 import { MIN_PLAY_MS, WINDOW_DAYS } from './profile.js';
+import { currentReleases } from './newReleases.js';
 
 const DAY = 86400000;
 
@@ -26,11 +27,10 @@ function ownGenerated(user: User, limit: number): Item[] {
   return selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL", [user.id], `ORDER BY ${GENERATED_ORDER} LIMIT ${limit}`);
 }
 
-/** The stored New releases list, in short; null when there is none or it is empty. */
+/** The stored New releases list (what is still within 28 days), in short; null when there is none or it is empty. */
 export function newReleaseSummary(userId: string): NewReleaseSummary | null {
   const r = db.get<{ data: string; updated_at: string }>('SELECT data, updated_at FROM music_new_releases WHERE user_id = ?', userId);
-  const list = parseJson<unknown>(r?.data, null);
-  const count = Array.isArray(list) ? list.length : 0;
+  const count = currentReleases(parseJson<unknown>(r?.data, null)).length;
   return r && count ? { count, updatedAt: r.updated_at } : null;
 }
 

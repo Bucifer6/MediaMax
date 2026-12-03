@@ -6,10 +6,11 @@
  * generatedTitle); the overview ("A, B, C and more") is written in the owner's language.
  *
  * The hourly task (tasks.ts `made-for-you`) refreshes what is due for each active listener (a music play in the last
- * 60 days): Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays, New on <server> (and New
- * releases, through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's last run per step is
- * kept in the settings kv (`mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD). Lists use the admin-enforced
- * restrictions only (allowedTracks without the listener's own play-rules preset).
+ * 60 days): Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays, New on <server> and New
+ * releases (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's last run per step is
+ * kept in the settings kv (`mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New releases counts as done only once
+ * the person's list was written, so a MusicBrainz failure is retried at the next hourly run. Lists use the
+ * admin-enforced restrictions only (allowedTracks without the listener's own play-rules preset).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -183,7 +184,7 @@ function dropUnusedCover(imageId: string): void {
 
 /* ------------------------------ schedule ------------------------------ */
 
-export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'new-on-server';
+export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'new-on-server' | 'new-releases';
 
 /** weekday: null = every day, else 0 (Sunday) … 6; a missed day is caught up at the next run. */
 const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
@@ -192,6 +193,7 @@ const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
   { step: 'daily-mix', weekday: null },
   { step: 'discover-weekly', weekday: 1 },
   { step: 'new-on-server', weekday: 5 },
+  { step: 'new-releases', weekday: 5 }, // run for everyone at once after the pass (onFriday), marked done per person
 ];
 const DAY_STARTS_AT_HOUR = 4;
 const ACTIVE_DAYS = 60;
@@ -222,19 +224,21 @@ export function activeUserIds(now: number = Date.now()): string[] {
 }
 
 /**
- * The Friday step after New on <server>, for everyone whose Friday step ran in this pass: their New releases lists
- * (MusicBrainz; never throws — a failure keeps the previous lists).
+ * The New releases step, for everyone it is due for in this pass (MusicBrainz; never throws — a failure keeps the
+ * previous lists). Returns the people whose list was written.
  */
-export async function onFriday(userIds: string[], progress: (p: number) => void = () => {}): Promise<void> {
-  await refreshNewReleases(userIds, progress);
+export async function onFriday(userIds: string[], progress: (p: number) => void = () => {}): Promise<string[]> {
+  return refreshNewReleases(userIds, progress);
 }
 
 const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
-/** Refresh whatever is due for one person. Returns whether their Friday step ran. */
+/** Refresh whatever is due for one person. Returns whether their New releases step is due (run by the caller). */
 async function refreshUser(userId: string, now: number): Promise<boolean> {
   const steps = dueSteps(userId, now);
   if (!steps.length) return false;
+  const exists = () => !!db.get('SELECT 1 FROM users WHERE id = ?', userId);
+  if (!exists()) return false; // deleted since the pass started: nothing to do, and not a failure
   const user = getUser(userId);
   const day = dayKey(scheduleDay(now).getTime());
   let profile: ListeningProfile | null = null;
@@ -249,6 +253,11 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
   };
   let friday = false;
   for (const step of steps) {
+    if (!exists()) return false; // deleted while we yielded: write nothing more for them
+    if (step === 'new-releases') {
+      friday = true; // marked done by refreshMadeForYou once the list is written
+      continue;
+    }
     if (step === 'liked') rebuildLiked(userId);
     else if (step === 'on-repeat') {
       const { p, ctx } = gen();
@@ -269,8 +278,8 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
     } else {
       const { p, ctx } = gen();
       publishGenerated(userId, 'new-on-server', newOnServer(p, ctx), {});
-      friday = true;
     }
+    if (!exists()) return false; // deleted during the step: leave no schedule key behind
     setKv(kvKey(userId, step), day);
     await yieldNow();
   }
@@ -297,7 +306,8 @@ export async function refreshMadeForYou(progress: (p: number) => void = () => {}
   }
   if (friday.length) {
     try {
-      await onFriday(friday, (p) => progress(90 + Math.round(Math.min(100, Math.max(0, p)) / 10)));
+      const day = dayKey(scheduleDay(now).getTime());
+      for (const u of await onFriday(friday, (p) => progress(90 + Math.round(Math.min(100, Math.max(0, p)) / 10)))) setKv(kvKey(u, 'new-releases'), day);
     } catch (e) {
       failed++;
       log.error('Made for you: the Friday step failed', e);

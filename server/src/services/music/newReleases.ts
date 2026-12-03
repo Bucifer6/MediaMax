@@ -88,9 +88,11 @@ const yieldNow = () => new Promise<void>((r) => setImmediate(r));
 
 /**
  * Refresh the New releases list of each of `userIds` (the Friday step of the Made for you task). Progress 0–100.
- * Never throws: a MusicBrainz failure keeps the affected people's previous lists (logged once).
+ * Never throws: a MusicBrainz failure keeps the affected people's previous lists (logged once). Returns the people
+ * whose list was written (the task marks their step done; the others are retried at the next run).
  */
-export async function refreshNewReleases(userIds: string[], progress: (p: number) => void = () => {}, now: number = Date.now()): Promise<void> {
+export async function refreshNewReleases(userIds: string[], progress: (p: number) => void = () => {}, now: number = Date.now()): Promise<string[]> {
+  const written: string[] = [];
   try {
     const since = new Date(now - RECENT_DAYS * DAY).toISOString().slice(0, 10);
     const today = new Date(now).toISOString().slice(0, 10);
@@ -131,8 +133,10 @@ export async function refreshNewReleases(userIds: string[], progress: (p: number
         }
       }
       list.sort((x, y) => y.date.localeCompare(x.date) || x.title.localeCompare(y.title));
+      if (!db.get('SELECT 1 FROM users WHERE id = ?', u)) continue; // deleted during the lookups
       db.run('INSERT INTO music_new_releases (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at',
         u, JSON.stringify(list), nowIso());
+      written.push(u);
       await yieldNow();
     }
     if (failure) log.warn(`MusicBrainz lookup failed (${failure}); kept the previous New releases list for ${kept} user(s)`);
@@ -140,16 +144,22 @@ export async function refreshNewReleases(userIds: string[], progress: (p: number
     log.error('New releases refresh failed', e);
   }
   progress(100);
+  return written;
+}
+
+/** Stored releases still within the 28-day window (a list not refreshed for a while drops what has aged out). */
+export function currentReleases(list: unknown, now: number = Date.now()): NewRelease[] {
+  const since = new Date(now - RECENT_DAYS * DAY).toISOString().slice(0, 10);
+  return (Array.isArray(list) ? list : []).filter((r): r is NewRelease =>
+    !!r && typeof r === 'object' && typeof (r as NewRelease).mbid === 'string' && typeof (r as NewRelease).date === 'string' && (r as NewRelease).date >= since);
 }
 
 /** GET /music/new-releases: the person's own stored list, with the request already made for each release, if any. */
 export function newReleasesFor(user: User): NewReleasesResponse {
+  if (!hasMusicAccess(user)) return { releases: [], canRequest: false, updatedAt: null };
   const canRequest = requestLevel(user, 'album') !== 'none' && !!instanceFor('lidarr');
-  if (!hasMusicAccess(user)) return { releases: [], canRequest, updatedAt: null };
   const row = db.get<{ data: string; updated_at: string }>('SELECT data, updated_at FROM music_new_releases WHERE user_id = ?', user.id);
-  const list = parseJson<unknown>(row?.data, []);
-  const releases = (Array.isArray(list) ? list : [])
-    .filter((r): r is NewRelease => !!r && typeof r === 'object' && typeof (r as NewRelease).mbid === 'string')
+  const releases = currentReleases(parseJson<unknown>(row?.data, []))
     .map((r) => {
       // As on the discography page: the latest request that is still live (declined/failed can be requested again).
       const req = db.get<{ status: string }>(

@@ -952,7 +952,8 @@ export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void
   if (!running) {
     const p = scanListings.run(new Map(), () => doScan(libId, opts)).finally(() => {
       scanning.delete(libId);
-      refreshFeatureMap(); // album tags, removals and moves a scan made
+      // Album tags, removals and moves a music scan made (other libraries hold no tracks: the map stays as it is).
+      if (db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libId)?.type === 'music') refreshFeatureMap();
     });
     scanning.set(libId, p);
     return p;

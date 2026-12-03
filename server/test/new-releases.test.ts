@@ -168,13 +168,61 @@ test('request status attached', async () => {
   assert.equal(r.canRequest, false, 'no Lidarr set up');
   assert.equal(r.updatedAt, stored(u.id)!.updatedAt);
   const inst = { id: 'lidarr', kind: 'lidarr', name: 'Lidarr', url: 'http://lidarr.test', apiKey: 'k', enabled: true } as ArrInstance;
-  settings.updateSettings({ arr: [inst], requests: { ...settings.getSettings().requests, enabled: true } });
-  r = await get(u.id);
-  assert.equal(r.canRequest, true);
-  db.run("UPDATE users SET request_perms = ? WHERE id = ?", JSON.stringify({ music: 'none' }), u.id);
-  assert.equal((await get(u.id)).canRequest, false, 'music requests not allowed');
+  const before = settings.getSettings();
+  const perms = db.get<{ request_perms: string | null }>('SELECT request_perms FROM users WHERE id = ?', u.id)!.request_perms;
+  try {
+    settings.updateSettings({ arr: [inst], requests: { ...before.requests, enabled: true } });
+    r = await get(u.id);
+    assert.equal(r.canRequest, true);
+    // No music access (the music feature off): nothing to request.
+    const { updateBranding, getBranding } = await import('../src/services/branding.ts');
+    const feats = getBranding().features;
+    updateBranding({ features: { ...feats, music: false } });
+    try {
+      assert.equal((await get(u.id)).canRequest, false, 'no music access');
+    } finally {
+      updateBranding({ features: feats });
+    }
+    db.run("UPDATE users SET request_perms = ? WHERE id = ?", JSON.stringify({ music: 'none' }), u.id);
+    assert.equal((await get(u.id)).canRequest, false, 'music requests not allowed');
+  } finally {
+    settings.updateSettings({ arr: before.arr, requests: before.requests });
+    db.run('UPDATE users SET request_perms = ? WHERE id = ?', perms, u.id);
+  }
   // Only the person's own list is ever returned.
   const o = await get(other.id);
   assert.deepEqual(o.releases, []);
   assert.equal(o.updatedAt, null);
+});
+
+test('releases older than 28 days are dropped when served', async () => {
+  const { newReleaseSummary } = await import('../src/services/music/madeForYouView.ts');
+  const u = await newUser();
+  const rel = (mbid: string, date: string): NewRelease => ({ mbid, title: mbid, artist: 'A', artistId: 'nr-a', type: 'album', date, coverUrl: '' });
+  const at = new Date(NOW - 30 * DAY).toISOString();
+  db.run('INSERT INTO music_new_releases (user_id, data, updated_at) VALUES (?, ?, ?)', u.id, JSON.stringify([rel(RG.single, day(3)), rel(RG.old, day(40))]), at);
+  const res = await app.inject({ method: 'GET', url: '/api/v1/music/new-releases', headers: { authorization: `Bearer ${issueToken(u.id, { deviceId: `nr-${u.id}`, deviceName: 'test', platform: 'web' }).token}` } });
+  assert.deepEqual((res.json() as NewReleasesResponse).releases.map((r) => r.mbid), [RG.single]);
+  assert.equal(newReleaseSummary(u.id)?.count, 1);
+  db.run('UPDATE music_new_releases SET data = ? WHERE user_id = ?', JSON.stringify([rel(RG.old, day(40))]), u.id);
+  assert.equal(newReleaseSummary(u.id), null, 'only stale entries: no card');
+});
+
+test('a failed Friday lookup is retried at the next hourly run', async () => {
+  const { refreshMadeForYou, dueSteps } = await import('../src/services/music/publish.ts');
+  const HOUR = 3600000;
+  const u = await newUser();
+  play(u.id, 'nr-a-t1', 3, 2);
+  mode = 'down';
+  await refreshMadeForYou(() => {}, NOW).catch(() => {});
+  assert.equal(stored(u.id), null, 'nothing written');
+  assert.ok(settings.getKv(`mfy:${u.id}:new-on-server`, null), 'the other Friday step ran');
+  assert.equal(settings.getKv(`mfy:${u.id}:new-releases`, null), null, 'New releases not marked done');
+  assert.ok(dueSteps(u.id, NOW).includes('new-releases'), 'still due');
+  mode = 'ok';
+  clearCache('musicbrainz');
+  await refreshMadeForYou(() => {}, NOW + HOUR).catch(() => {});
+  assert.deepEqual(stored(u.id)?.list.map((r) => r.mbid), [RG.single, RG.album], 'retried and written');
+  assert.ok(settings.getKv(`mfy:${u.id}:new-releases`, null));
+  assert.ok(!dueSteps(u.id, NOW + HOUR).includes('new-releases'), 'done until next Friday');
 });
