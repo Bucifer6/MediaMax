@@ -31,7 +31,7 @@ version: 0.9.0
 - Los archivos de subtítulos con codificaciones antiguas (Windows-1252, ISO-8859) conservan sus líneas con acentos.
 - El filtro de palabrotas y la sustitución de palabras también se aplican en Cast y en el Vibe player de la app.
 - Una película en pausa ya no hace que el servidor siga codificando hasta el final; cambiar la calidad empieza donde estás; una reproducción detenida responde al momento en lugar de tras 45 segundos.
-- Al vincular un worker remoto desde el propio ordenador del servidor se muestra su dirección de red, no "localhost"; **Copiar** funciona en páginas http sin cifrar.
+- Al vincular un worker remoto desde el propio ordenador del servidor se muestra su dirección de red, no "localhost"; Copiar funciona en páginas http sin cifrar.
 - Renombrar o mover la carpeta de una película o serie conserva el estado de visto, los puntos de reanudación, los favoritos, Mi lista y las colecciones de todos.
 - Escaneos de biblioteca: los episodios con nombres de escena ("S01E05.720p") reciben sus títulos reales, las películas sin año en una carpeta compartida son películas separadas, una serie llamada "Extras" o una carpeta "Shorts" de películas ya no se ocultan, y una serie repartida en dos carpetas de biblioteca es una sola serie.
 - El filtro Visto y el orden Última reproducción funcionan con las series; Aleatorio ya no repite títulos al desplazarte; las colecciones cuentan solo lo que cada perfil puede ver.

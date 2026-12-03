@@ -1,0 +1,50 @@
+---
+title: Novità di {{product}} {{version}}
+version: 0.9.0
+---
+
+**Immagine**
+
+- **L'HDR si vede bene ovunque**: le anteprime della barra di avanzamento e le miniature degli episodi dei film HDR ora hanno i loro colori reali invece di un aspetto grigio e slavato.
+- **Scegli come l'HDR viene convertito in SDR**: undici curve di tone mapping (BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094, Hable, Reinhard, Möbius e altre), anche una diversa per ogni formato HDR, se vuoi.
+
+**Sottotitoli**
+
+- **Sottotitoli impressi sulla GPU**: quando un dispositivo non riesce a mostrare da solo una traccia di sottotitoli, le schede grafiche Intel, AMD e NVIDIA ora la disegnano nell'immagine senza che il video esca dalla GPU, così i film in 4K si riproducono in modo fluido. Anche i sottotitoli Blu-ray ora riempiono correttamente un'immagine 4K.
+- **I sottotitoli in immagine diventano testo**: le tracce di sottotitoli Blu-ray, DVD e DVB possono essere convertite in testo, così i dispositivi che non riescono a disegnarle ricevono testo pulito invece di immagini impresse (serve Tesseract sul server).
+- **Filtro per le parolacce e sostituzioni di parole** per i sottotitoli, per profilo, attivi per impostazione predefinita nei profili Bambini (**Impostazioni → Sottotitoli**).
+
+**Per gli amministratori**
+
+- **Più GPU**: la modalità di transcodifica **Avanzata** elenca le GPU nell'ordine in cui usarle, ognuna con il proprio limite, le impostazioni dell'encoder e le condizioni (solo HDR, alcuni codec, utenti o librerie…), con bilanciamento del carico e alternative se una non funziona. La stessa GPU può comparire due volte con impostazioni diverse.
+- **GPU di altri computer**: associa un computer Windows, Linux o Mac come **worker remoto** e la sua GPU transcodificherà per questo server. Legge i film dal server, quindi non servono cartelle condivise, e se si scollega a metà film lo stream continua.
+- **Rileva l'hardware di transcodifica** ora è un'attività pianificata che ripete i test da sola quando cambiano le GPU o i driver, e verifica anche l'impressione dei sottotitoli sulla GPU.
+- La dashboard mostra quale GPU esegue ogni transcodifica, la curva di tone mapping e dove vengono impressi i sottotitoli.
+
+**Dalla 0.9.0**
+
+- I worker remoti eseguono solo i comandi necessari a una transcodifica: il controllo dei comandi è stato reso più severo due volte (aggiorna anche i worker, non solo il server), e il tone mapping con libplacebo ora funziona anche su di loro.
+- Un worker che si riconnette dopo un'interruzione di rete non lascia più i suoi film bloccati; proseguono sulla voce successiva.
+- Con più GPU, il passaggio da una voce all'altra continua la riproduzione su tutti i dispositivi (HEVC non viene mai inviato in un formato che il player non sa leggere), e HEVC sulla GPU di un worker remoto viene offerto ai dispositivi che possono riprodurlo.
+- Il filtro per le parolacce non nasconde più parole normali ("curve", il rumeno "arse").
+- I film IPTV (Xtream) in MKV o TS si riproducono con l'immagine e la durata completa: vengono controllati una volta alla prima riproduzione invece di essere scambiati per audio.
+- I file di sottotitoli con codifiche più vecchie (Windows-1252, ISO-8859) mantengono le righe con le lettere accentate.
+- Il filtro per le parolacce e le sostituzioni di parole valgono anche su Cast e nel Vibe player dell'app.
+- Un film in pausa non fa più codificare il server fino alla fine; cambiare qualità riparte da dove sei; uno stream interrotto risponde subito invece che dopo 45 secondi.
+- Se associ un worker remoto dal computer stesso del server viene mostrato il suo indirizzo di rete, non "localhost"; Copia funziona sulle pagine in semplice http.
+- Rinominare o spostare la cartella di un film o di una serie mantiene per tutti lo stato di visione, i punti di ripresa, i preferiti, La mia lista e le raccolte.
+- Scansioni della libreria: gli episodi con nomi in stile scene ("S01E05.720p") ricevono i loro titoli reali, i film senza anno in una cartella condivisa sono film separati, una serie chiamata "Extras" o una cartella di film "Shorts" non vengono più nascoste, e una serie divisa tra due cartelle della libreria è una sola serie.
+- Il filtro Visto e l'ordinamento Ultima riproduzione funzionano per le serie; Casuale non ripete più titoli durante lo scorrimento; le raccolte contano solo ciò che ogni profilo può vedere.
+- TV in diretta: una risposta vuota di un provider non cancella più l'elenco dei canali (con i tuoi numeri e nomi) né i film IPTV; compaiono i nuovi episodi delle serie Xtream; i programmi senza ora di fine restano nella guida.
+- Registrazioni: uno stream che si interrompe a metà viene ripreso e unito invece di essere salvato incompleto; lo stesso programma su due canali viene registrato in due file; le regole delle serie legate a un canale trovano tutte le loro messe in onda.
+- Le compilation restano un unico album; i titoli dei podcast mostrano i loro apostrofi.
+- **Español, Français e Italiano**: l'interfaccia ora è disponibile anche in spagnolo, francese e italiano (**Impostazioni → Schermo → Lingua**), e il rumeno si può scegliere come lingua preferita per sottotitoli e audio.
+- **Ogni schermata nella tua lingua**: più di 100 punti che mostravano ancora parole inglesi in spagnolo, francese, italiano e rumeno (schermate di playlist e raccolte, conteggi della libreria, quote delle richieste, ruoli di cast e troupe, le statistiche del player, elenchi dei dispositivi, intestazioni di CarPlay e Android Auto, messaggi di errore…) ora sono tradotti, e le frasi non vengono più composte con pezzi in inglese.
+- **Assistenza nella tua lingua**: tutti gli articoli del Centro assistenza ora sono anche in spagnolo, francese, italiano e rumeno, e la ricerca funziona nella tua lingua.
+- La riga **Motivo** del player (in *Statistiche per nerd*) e la dashboard di amministrazione spiegano la transcodifica nella tua lingua, e anche la pagina "Server offline" la parla.
+- I nomi dei dispositivi non mescolano più le lingue: i browser accedono ad esempio come "Chrome · Windows" (quelli esistenti vengono rinominati con l'aggiornamento).
+- Ogni client è limitato a 1.200 richieste al minuto (molto sopra l'uso normale); vedi `MEDIAMAX_RATE_LIMIT`.
+- Le note di rilascio sono state spostate qui dal pop-up che compariva dopo un aggiornamento.
+- Gli anni si leggono "2026" ovunque, non "2,026".
+
+Vedi [Transcodifica hardware e Rileva hardware](help:admin-transcoding) per i dettagli.
