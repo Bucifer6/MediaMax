@@ -57,4 +57,4 @@ Il mazzo contiene sempre e solo titoli che **ogni partecipante** può vedere. Il
 
 ## Terminare una sessione {#ending-a-session}
 
-Chi l'ha avviata può scegliere **Termina sessione**; tutti gli altri possono **Esci**. Le sessioni terminano anche da sole due ore dopo l'ultima attività.
+Chi l'ha avviata può scegliere **Termina sessione**; tutti gli altri possono scegliere **Esci**. Le sessioni terminano anche da sole due ore dopo l'ultima attività.

@@ -38,7 +38,7 @@ Usa la **modalità di test** (staging di Let's Encrypt) mentre sistemi DNS e por
 
 ## Accesso remoto {#remote-access}
 
-**Amministrazione → Accesso remoto** mostra l'indirizzo esterno del server e può **Inoltra una porta automaticamente (UPnP)** sui router che lo consentono. Un inoltro della porta senza HTTPS invia le password in chiaro: preferisci l'HTTPS integrato, il tuo proxy, un Cloudflare Tunnel o Tailscale.
+**Amministrazione → Accesso remoto** mostra l'indirizzo esterno del server e, con **Inoltra una porta automaticamente (UPnP)**, può inoltrare una porta sui router che lo consentono. Un inoltro della porta senza HTTPS invia le password in chiaro: preferisci l'HTTPS integrato, il tuo proxy, un Cloudflare Tunnel o Tailscale.
 
 ## URL pubblico {#public-url}
 
