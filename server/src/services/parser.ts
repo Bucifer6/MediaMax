@@ -131,21 +131,48 @@ export function isExtra(relPath: string): boolean {
   return /[-._ ](sample|trailer)$/i.test(name) || /-(featurette|behindthescenes|deleted|interview|scene|short|other)$/i.test(name);
 }
 
-/** Sidecar subtitle language from "Movie.en.forced.srt" style names. */
+/** Language names (in English and in the language itself, accents removed) → ISO 639-1, for "Movie.English.srt". */
+const LANGUAGE_NAMES: Record<string, string> = {
+  english: 'en', romanian: 'ro', romana: 'ro', moldovan: 'ro', spanish: 'es', espanol: 'es', castellano: 'es', latino: 'es',
+  french: 'fr', francais: 'fr', italian: 'it', italiano: 'it', german: 'de', deutsch: 'de', portuguese: 'pt', portugues: 'pt',
+  brazilian: 'pt', dutch: 'nl', nederlands: 'nl', flemish: 'nl', swedish: 'sv', svenska: 'sv', norwegian: 'no', norsk: 'no',
+  danish: 'da', dansk: 'da', finnish: 'fi', suomi: 'fi', polish: 'pl', polski: 'pl', russian: 'ru', turkish: 'tr', turkce: 'tr',
+  arabic: 'ar', hebrew: 'he', greek: 'el', czech: 'cs', cestina: 'cs', slovak: 'sk', slovenian: 'sl', hungarian: 'hu', magyar: 'hu',
+  bulgarian: 'bg', croatian: 'hr', hrvatski: 'hr', serbian: 'sr', srpski: 'sr', bosnian: 'bs', ukrainian: 'uk', japanese: 'ja',
+  chinese: 'zh', mandarin: 'zh', cantonese: 'zh', korean: 'ko', hindi: 'hi', vietnamese: 'vi', thai: 'th', indonesian: 'id',
+  malay: 'ms', persian: 'fa', farsi: 'fa', estonian: 'et', latvian: 'lv', lithuanian: 'lt', icelandic: 'is', catalan: 'ca',
+};
+/** Codes media files use: a three-letter word ("cut", "the") only counts as a language when it is one of these. */
+const KNOWN_CODES = new Set([
+  ...Object.values(LANGUAGE_NAMES),
+  ...('eng fre fra ger deu spa ita por jpn chi zho kor rus dut nld swe nor nob nno dan fin pol rum ron tur ara hin heb gre ell cze ces hun bul hrv srp slo slk slv ' +
+    'ukr vie tha ind may msa per fas est lav lit cat glg baq eus alb sqi ice isl mac mkd bos afr swa tam tel mal mar ben urd guj pan kan ' +
+    'fil tgl khm lao mon nep sin cmn yue').split(' '),
+]);
+const plain = (t: string) => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+
+/**
+ * Sidecar subtitle language from "Movie.en.forced.srt" / "Movie.English.SDH.srt" style names. With `videoBase` empty
+ * the whole name is read ("Subs/English.srt", "Subs/en.srt"), and then only known codes and language names count.
+ */
 export function parseSubtitleName(file: string, videoBase: string): { language: string | null; forced: boolean; default: boolean; title: string | null } | null {
   const base = stripExt(file);
   if (!base.toLowerCase().startsWith(videoBase.toLowerCase())) return null;
   const tags = base.slice(videoBase.length).split(/[._ -]+/).filter(Boolean).map((t) => t.toLowerCase());
+  const whole = !videoBase;
   let language: string | null = null;
   let forced = false;
   let def = false;
   const rest: string[] = [];
   for (const t of tags) {
+    const named = LANGUAGE_NAMES[plain(t)];
     if (t === 'forced' || t === 'foreign') forced = true;
     else if (t === 'default') def = true;
     else if (t === 'sdh' || t === 'cc' || t === 'hi') rest.push('SDH');
-    else if (!language && /^[a-z]{2,3}(-[a-z]{2})?$/.test(t)) language = t;
-    else rest.push(t);
+    else if (!language && named) language = named;
+    // A two-letter code next to the video's name; a three-letter one (or any code in a whole name) only if it is real.
+    else if (!language && /^[a-z]{2,3}(-[a-z]{2})?$/.test(t) && ((!whole && t.length === 2) || KNOWN_CODES.has(t))) language = t;
+    else if (!whole) rest.push(t);
   }
   return { language, forced, default: def, title: rest.length ? rest.join(' ') : null };
 }

@@ -44,6 +44,7 @@ version: 0.9.0
 - La riga **Motivo** del player (in *Statistiche per nerd*) e la dashboard di amministrazione spiegano la transcodifica nella tua lingua, e anche la pagina "Server offline" la parla.
 - I nomi dei dispositivi non mescolano più le lingue: i browser accedono ad esempio come "Chrome · Windows" (quelli esistenti vengono rinominati con l'aggiornamento).
 - Anche le pagine di amministrazione parlano la tua lingua: il rapporto di rilevamento hardware, i dettagli di ogni stream nella dashboard, l'avanzamento delle importazioni, lo stato dei download e queste note di rilascio.
+- **Sottotitoli con il nome della lingua** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") ora vengono riconosciuti, quindi la tua lingua dei sottotitoli preferita li attiva (prima venivano proposti ma mai scelti in automatico). Ripeti la scansione della libreria per rilevarli.
 - Ogni client è limitato a 1.200 richieste al minuto (molto sopra l'uso normale); vedi `MEDIAMAX_RATE_LIMIT`.
 - Le note di rilascio sono state spostate qui dal pop-up che compariva dopo un aggiornamento.
 - Gli anni si leggono "2026" ovunque, non "2,026".
