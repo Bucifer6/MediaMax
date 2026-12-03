@@ -41,7 +41,7 @@ import { useAdaptive } from './useAdaptive';
 import { initialBandwidth } from './bandwidth';
 import { formatBps } from './abr';
 import { VideoPair, whenPlayable } from './videoPair';
-import { helpForReason, helpPath } from '../utils/helpLinks';
+import { helpForReason, helpPath, reasonLabel } from '../utils/helpLinks';
 import { useMarathon } from './Marathon';
 import { buildPlaybackRequest } from './warmupCore';
 import { prepareItem } from './warmup';
@@ -1545,7 +1545,7 @@ export default function VideoPlayer() {
             {stats.range && <><dt>{tr('player.stat.range')}</dt><dd>{info?.videoRange && <RangeBadge format={info.videoRange.source} label={info.videoRange.label} />} {stats.range}</dd></>}
             {stats.why && (
               <><dt>{tr('player.stat.why')}</dt><dd className="stats-why">{stats.why.map((r, i) => (
-                <span key={i}>{i > 0 && '; '}<a href={helpPath(helpForReason(r))} target="_blank" rel="noopener" title={tr('player.whatMeans')}>{r}</a></span>
+                <span key={i}>{i > 0 && '; '}<a href={helpPath(helpForReason(r))} target="_blank" rel="noopener" title={tr('player.whatMeans')}>{reasonLabel(r)}</a></span>
               ))}</dd></>
             )}
             <dt>{tr('item.audio')}</dt><dd>{(() => { const a = info?.audioStreams.find((x) => x.index === (optsRef.current.audioIndex ?? currentAudio)); return a ? <AudioBadges stream={a} channels={false} /> : null; })()} {stats.audioCodec}</dd>

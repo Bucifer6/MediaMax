@@ -1,4 +1,5 @@
-import { t as tr } from '../i18n';
+import { t as tr, type MessageKey } from '../i18n';
+import { translateReason } from '../i18n/core';
 /**
  * Help Centre links for the player's "Why" line: each transcode/remux reason the server produces
  * (server/src/services/playback.ts, hdr.ts, audio.ts) → the matching section of the troubleshooting article.
@@ -25,6 +26,12 @@ export function helpForReason(reason: string): string {
   const r = reason.trim();
   for (const [re, slug] of RULES) if (re.test(r)) return slug;
   return 'why-transcoding#methods';
+}
+
+/** A transcode reason (English, from the server) in the viewer's language, first letter capitalised as given. */
+export function reasonLabel(reason: string): string {
+  const text = translateReason(reason, (key, vars) => tr(key as MessageKey, vars));
+  return /^[A-Z]/.test(reason.trim()) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 /** In-app path of a help slug ("slug" or "slug#anchor"). */

@@ -26,7 +26,7 @@ export default async function helpRoutes(app: FastifyInstance) {
     const { isAdmin, product, locale } = ctx(req);
     // The language goes next to the hash, not into it: only fixed values (version, branding, the article key) are hashed.
     const lang = LOCALES.findIndex((l) => l.code === locale);
-    const etag = `"${crypto.createHash('sha1').update(`${config.version}|${product}|${key}`).digest('base64url').slice(0, 20)}-${isAdmin ? 'a' : 'u'}${lang}"`;
+    const etag = `"${crypto.createHash('sha256').update(`${config.version}|${product}|${key}`).digest('base64url').slice(0, 20)}-${isAdmin ? 'a' : 'u'}${lang}"`;
     reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization, Accept-Language');
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     return body();

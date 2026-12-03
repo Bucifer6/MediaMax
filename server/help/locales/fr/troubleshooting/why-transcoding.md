@@ -22,56 +22,56 @@ Un remux n’a rien d’inquiétant. Un transcodage est normal pour les appareil
 
 ## Codec vidéo non pris en charge {#video-codec}
 
-*"video codec hevc not supported"* (ou `av1`, `vc1`, `mpeg2video`…) : votre appareil ou navigateur ne sait pas décoder ce type de vidéo, donc le serveur la convertit en H.264.
+*"codec vidéo hevc non pris en charge"* (ou `av1`, `vc1`, `mpeg2video`…) : votre appareil ou navigateur ne sait pas décoder ce type de vidéo, donc le serveur la convertit en H.264.
 
 - Chrome et Firefox ne peuvent pas lire le HEVC (H.265) sur certains ordinateurs. Essayez le navigateur Edge ou Safari, ou l’application pour téléphone ou TV.
 - Les TV et clés de streaming anciennes ne lisent souvent pas l’AV1.
 
 ## Vidéo 10 bits non prise en charge {#ten-bit}
 
-*"10-bit hevc not supported"* : l’appareil lit la vidéo 8 bits normale de ce type, mais pas la version 10 bits (fréquente en HDR et dans les animes). Le serveur la convertit en 8 bits.
+*"hevc 10 bits non pris en charge"* : l’appareil lit la vidéo 8 bits normale de ce type, mais pas la version 10 bits (fréquente en HDR et dans les animes). Le serveur la convertit en 8 bits.
 
 ## Résolution trop élevée {#resolution}
 
-*"resolution exceeds 1080p"* (ou une largeur comme *"resolution exceeds 1920"*) : la vidéo est plus grande que ce que votre appareil ou votre écran prend en charge, par exemple de la 4K sur une TV 1080p, donc elle est réduite.
+*"la résolution dépasse 1080p"* (ou une largeur comme *"la résolution dépasse 1920 pixels de large"*) : la vidéo est plus grande que ce que votre appareil ou votre écran prend en charge, par exemple de la 4K sur une TV 1080p, donc elle est réduite.
 
 ## Le HDR nécessite un tone mapping {#hdr-tone-mapping}
 
-*"HDR10 needs tone-mapping for this SDR device"*, *"HLG needs tone-mapping…"*, *"Dolby Vision profile 5 needs tone-mapping…"* ou *"…has no HDR10 fallback layer; tone-mapping"* : la vidéo est en HDR mais votre écran (ou navigateur) ne peut pas afficher le HDR, donc le serveur convertit les couleurs en SDR. Sans cela, l’image paraîtrait grise et délavée. Voir [Le HDR et le Dolby Vision expliqués](help:hdr-dolby-vision).
+*"HDR10 nécessite un tone mapping pour cet appareil SDR"*, *"HLG nécessite un tone mapping pour cet appareil"*, *"Dolby Vision profile 5 nécessite un tone mapping pour cet appareil"* ou *"Dolby Vision profile 5 n’a pas de couche HDR10 de secours ; tone mapping"* : la vidéo est en HDR mais votre écran (ou navigateur) ne peut pas afficher le HDR, donc le serveur convertit les couleurs en SDR. Sans cela, l’image paraîtrait grise et délavée. Voir [Le HDR et le Dolby Vision expliqués](help:hdr-dolby-vision).
 
 ## Dolby Vision remuxé en HDR10 {#dolby-vision-dual-layer}
 
-*"Dolby Vision profile 7 (dual-layer) remuxed to its HDR10 base layer"* : un fichier de type Blu-ray UHD dont les couches Dolby Vision supplémentaires perturbent la plupart des lecteurs. Le serveur les retire sans réencoder, et vous obtenez un HDR10 propre en pleine qualité.
+*"Dolby Vision profile 7 (double couche) remuxé vers sa couche de base HDR10"* : un fichier de type Blu-ray UHD dont les couches Dolby Vision supplémentaires perturbent la plupart des lecteurs. Le serveur les retire sans réencoder, et vous obtenez un HDR10 propre en pleine qualité.
 
 ## Le Dolby Vision ne peut pas être remuxé {#dolby-vision-ffmpeg}
 
-*"Dolby Vision 8 can't be remuxed with its Dolby Vision signalling by this FFmpeg"* : votre appareil prend en charge le Dolby Vision, mais le ffmpeg du serveur est trop ancien pour le transmettre. Vous obtenez la version HDR10 (ou une version avec tone mapping). Administrateurs : mettez à jour ffmpeg (l’image Docker et les versions publiées en incluent un qui convient).
+*"Ce FFmpeg ne peut pas remuxer le Dolby Vision 8 avec sa signalisation Dolby Vision"* : votre appareil prend en charge le Dolby Vision, mais le ffmpeg du serveur est trop ancien pour le transmettre. Vous obtenez la version HDR10 (ou une version avec tone mapping). Administrateurs : mettez à jour ffmpeg (l’image Docker et les versions publiées en incluent un qui convient).
 
 ## Format audio non pris en charge {#audio-format}
 
-*"audio codec dts not supported"*, *"TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD"*, *"DTS-HD MA → DTS core: device plays DTS but not DTS-HD"* : l’appareil ne sait pas lire ce format audio, donc seul l’audio est converti. L’image est en général copiée telle quelle (un remux). Le Dolby Atmos et le DTS:X deviennent un son surround ordinaire.
+*"codec audio dts non pris en charge"*, *"TrueHD Atmos → E-AC-3 5.1 : l’appareil ne peut pas lire le TrueHD"*, *"DTS-HD MA → DTS core : l’appareil lit le DTS mais pas le DTS-HD"* : l’appareil ne sait pas lire ce format audio, donc seul l’audio est converti. L’image est en général copiée telle quelle (un remux). Le Dolby Atmos et le DTS:X deviennent un son surround ordinaire.
 
 ## Traitement audio demandé {#audio-processing}
 
-*"… : audio processing requested"* : vous avez activé **Mode nuit**, **Renfort des dialogues**, **Normaliser le volume** ou un décalage de synchro labiale négatif, et cet appareil ne peut les obtenir que du serveur. Seul l’audio est réencodé. Désactivez-les dans **Paramètres → Lecture → Audio** pour retrouver le son d’origine.
+*"AAC 2.0 → AAC 2.0 : traitement audio demandé"* : vous avez activé **Mode nuit**, **Renfort des dialogues**, **Normaliser le volume** ou un décalage de synchro labiale négatif, et cet appareil ne peut les obtenir que du serveur. Seul l’audio est réencodé. Désactivez-les dans **Paramètres → Lecture → Audio** pour retrouver le son d’origine.
 
-*"… : transcoding requested"* signifie qu’un transcodage a été demandé (par exemple **Essayer une qualité inférieure** après une erreur), donc l’audio est converti en même temps que la vidéo.
+*"FLAC → AAC 2.0 : transcodage demandé"* signifie qu’un transcodage a été demandé (par exemple **Essayer une qualité inférieure** après une erreur), donc l’audio est converti en même temps que la vidéo.
 
 ## Conteneur non pris en charge {#container}
 
-*"container mkv not supported"* (ou `avi`, `ts`…) : l’appareil ne sait pas ouvrir ce type de fichier, mais peut lire son contenu. Le serveur le réempaquette (remux) sans toucher à l’image.
+*"conteneur mkv non pris en charge"* (ou `avi`, `ts`…) : l’appareil ne sait pas ouvrir ce type de fichier, mais peut lire son contenu. Le serveur le réempaquette (remux) sans toucher à l’image.
 
 ## Débit trop élevé {#bitrate}
 
-*"bitrate 45000k exceeds 8000k"* : le fichier demande plus de bande passante que ne le permettent votre réglage de qualité, votre connexion ou la limite à distance du serveur. Choisissez **Original** dans le menu de qualité si votre connexion le supporte, ou voir [Mise en mémoire tampon et lecture lente](help:buffering).
+*"le débit de 45 000 kbit/s dépasse 8 000 kbit/s"* : le fichier demande plus de bande passante que ne le permettent votre réglage de qualité, votre connexion ou la limite à distance du serveur. Choisissez **Original** dans le menu de qualité si votre connexion le supporte, ou voir [Mise en mémoire tampon et lecture lente](help:buffering).
 
 ## Piste audio autre que celle par défaut {#audio-track}
 
-*"non-default audio track selected"* : vous avez choisi une piste audio autre que celle par défaut du fichier, et ce lecteur ne peut pas changer de piste dans le fichier d’origine, donc le serveur le réempaquette avec la piste choisie.
+*"piste audio autre que celle par défaut sélectionnée"* : vous avez choisi une piste audio autre que celle par défaut du fichier, et ce lecteur ne peut pas changer de piste dans le fichier d’origine, donc le serveur le réempaquette avec la piste choisie.
 
 ## Transcodage non autorisé {#transcoding-not-permitted}
 
-*"transcoding not permitted"* : le transcodage est désactivé pour votre compte ou pour tout le serveur, donc le fichier d’origine est envoyé quand même, même si votre appareil risque de ne pas le lire. S’il ne se lit pas, demandez à votre administrateur.
+*"transcodage non autorisé"* : le transcodage est désactivé pour votre compte ou pour tout le serveur, donc le fichier d’origine est envoyé quand même, même si votre appareil risque de ne pas le lire. S’il ne se lit pas, demandez à votre administrateur.
 
 ## Sous-titres incrustés {#subtitles-burn-in}
 

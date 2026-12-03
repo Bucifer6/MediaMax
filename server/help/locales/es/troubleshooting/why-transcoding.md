@@ -22,56 +22,56 @@ Un remux no es motivo de preocupación. Una transcodificación es normal en disp
 
 ## Códec de vídeo no compatible {#video-codec}
 
-*"video codec hevc not supported"* (o `av1`, `vc1`, `mpeg2video`…): tu dispositivo o navegador no puede decodificar este tipo de vídeo, así que el servidor lo convierte a H.264.
+*"códec de vídeo hevc no compatible"* (o `av1`, `vc1`, `mpeg2video`…): tu dispositivo o navegador no puede decodificar este tipo de vídeo, así que el servidor lo convierte a H.264.
 
 - Chrome y Firefox no pueden reproducir HEVC (H.265) en algunos ordenadores. Prueba el navegador Edge o Safari, o la app de teléfono o de TV.
 - Las TV y los sticks de streaming antiguos a menudo no pueden reproducir AV1.
 
 ## Vídeo de 10 bits no compatible {#ten-bit}
 
-*"10-bit hevc not supported"*: el dispositivo reproduce vídeo normal de 8 bits de este tipo, pero no la versión de 10 bits (habitual en HDR y anime). El servidor lo convierte a 8 bits.
+*"hevc de 10 bits no compatible"*: el dispositivo reproduce vídeo normal de 8 bits de este tipo, pero no la versión de 10 bits (habitual en HDR y anime). El servidor lo convierte a 8 bits.
 
 ## Resolución demasiado alta {#resolution}
 
-*"resolution exceeds 1080p"* (o un ancho como *"resolution exceeds 1920"*): el vídeo es más grande de lo que admite tu dispositivo o pantalla, por ejemplo 4K en una TV 1080p, así que se reduce de tamaño.
+*"la resolución supera 1080p"* (o un ancho como *"la resolución supera 1920 píxeles de ancho"*): el vídeo es más grande de lo que admite tu dispositivo o pantalla, por ejemplo 4K en una TV 1080p, así que se reduce de tamaño.
 
 ## El HDR necesita tone-mapping {#hdr-tone-mapping}
 
-*"HDR10 needs tone-mapping for this SDR device"*, *"HLG needs tone-mapping…"*, *"Dolby Vision profile 5 needs tone-mapping…"* o *"…has no HDR10 fallback layer; tone-mapping"*: el vídeo es HDR, pero tu pantalla (o navegador) no puede mostrar HDR, así que el servidor convierte los colores a SDR. Sin esto, la imagen se vería gris y desvaída. Consulta [HDR y Dolby Vision explicados](help:hdr-dolby-vision).
+*"HDR10 necesita tone mapping en este dispositivo SDR"*, *"HLG necesita tone mapping en este dispositivo"*, *"Dolby Vision profile 5 necesita tone mapping en este dispositivo"* o *"Dolby Vision profile 5 no tiene capa HDR10 de respaldo; se aplica tone mapping"*: el vídeo es HDR, pero tu pantalla (o navegador) no puede mostrar HDR, así que el servidor convierte los colores a SDR. Sin esto, la imagen se vería gris y desvaída. Consulta [HDR y Dolby Vision explicados](help:hdr-dolby-vision).
 
 ## Dolby Vision convertido por remux a HDR10 {#dolby-vision-dual-layer}
 
-*"Dolby Vision profile 7 (dual-layer) remuxed to its HDR10 base layer"*: un archivo tipo UHD Blu-ray cuyas capas extra de Dolby Vision confunden a la mayoría de reproductores. El servidor las elimina sin recodificar, así que obtienes HDR10 limpio con la calidad completa.
+*"Dolby Vision profile 7 (doble capa) remuxado a su capa base HDR10"*: un archivo tipo UHD Blu-ray cuyas capas extra de Dolby Vision confunden a la mayoría de reproductores. El servidor las elimina sin recodificar, así que obtienes HDR10 limpio con la calidad completa.
 
 ## Dolby Vision no se puede convertir por remux {#dolby-vision-ffmpeg}
 
-*"Dolby Vision 8 can't be remuxed with its Dolby Vision signalling by this FFmpeg"*: tu dispositivo admite Dolby Vision, pero el ffmpeg del servidor es demasiado antiguo para transmitirlo tal cual. Recibes la versión HDR10 (o una con tone-mapping). Administradores: actualizad ffmpeg (la imagen de Docker y las versiones publicadas incluyen uno adecuado).
+*"Este FFmpeg no puede remuxar Dolby Vision 8 con su señalización Dolby Vision"*: tu dispositivo admite Dolby Vision, pero el ffmpeg del servidor es demasiado antiguo para transmitirlo tal cual. Recibes la versión HDR10 (o una con tone-mapping). Administradores: actualizad ffmpeg (la imagen de Docker y las versiones publicadas incluyen uno adecuado).
 
 ## Formato de audio no compatible {#audio-format}
 
-*"audio codec dts not supported"*, *"TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD"*, *"DTS-HD MA → DTS core: device plays DTS but not DTS-HD"*: el dispositivo no puede reproducir este formato de sonido, así que solo se convierte el audio. La imagen normalmente se copia sin tocar (un remux). Dolby Atmos y DTS:X pasan a ser sonido envolvente normal.
+*"códec de audio dts no compatible"*, *"TrueHD Atmos → E-AC-3 5.1: el dispositivo no puede reproducir TrueHD"*, *"DTS-HD MA → DTS core: el dispositivo reproduce DTS pero no DTS-HD"*: el dispositivo no puede reproducir este formato de sonido, así que solo se convierte el audio. La imagen normalmente se copia sin tocar (un remux). Dolby Atmos y DTS:X pasan a ser sonido envolvente normal.
 
 ## Procesamiento de audio solicitado {#audio-processing}
 
-*"… : audio processing requested"*: has activado **Modo nocturno**, **Realce de diálogos**, **Normalizar volumen** o un retraso de sincronización labial negativo, y este dispositivo solo puede obtenerlos del servidor. Solo se recodifica el audio. Desactívalos en **Ajustes → Reproducción → Audio** para recibir el sonido original.
+*"AAC 2.0 → AAC 2.0: procesamiento de audio solicitado"*: has activado **Modo nocturno**, **Realce de diálogos**, **Normalizar volumen** o un retraso de sincronización labial negativo, y este dispositivo solo puede obtenerlos del servidor. Solo se recodifica el audio. Desactívalos en **Ajustes → Reproducción → Audio** para recibir el sonido original.
 
-*"… : transcoding requested"* significa que se ha pedido una transcodificación (por ejemplo, con **Prueba una calidad menor** tras un error), así que el audio se convierte junto con el vídeo.
+*"FLAC → AAC 2.0: transcodificación solicitada"* significa que se ha pedido una transcodificación (por ejemplo, con **Prueba una calidad menor** tras un error), así que el audio se convierte junto con el vídeo.
 
 ## Contenedor no compatible {#container}
 
-*"container mkv not supported"* (o `avi`, `ts`…): el dispositivo no puede abrir este tipo de archivo, pero sí reproducir lo que lleva dentro. El servidor lo reempaqueta (remux) sin tocar la imagen.
+*"contenedor mkv no compatible"* (o `avi`, `ts`…): el dispositivo no puede abrir este tipo de archivo, pero sí reproducir lo que lleva dentro. El servidor lo reempaqueta (remux) sin tocar la imagen.
 
 ## Tasa de bits demasiado alta {#bitrate}
 
-*"bitrate 45000k exceeds 8000k"*: el archivo necesita más ancho de banda del que permiten tu ajuste de calidad, tu conexión o el límite remoto del servidor. Elige **Original** en el menú de calidad si tu conexión lo aguanta, o consulta [Buffering y reproducción lenta](help:buffering).
+*"la tasa de bits de 45.000 kbps supera 8000 kbps"*: el archivo necesita más ancho de banda del que permiten tu ajuste de calidad, tu conexión o el límite remoto del servidor. Elige **Original** en el menú de calidad si tu conexión lo aguanta, o consulta [Buffering y reproducción lenta](help:buffering).
 
 ## Pista de audio no predeterminada {#audio-track}
 
-*"non-default audio track selected"*: has elegido una pista de audio distinta de la predeterminada del archivo, y este reproductor no puede cambiar de pista dentro del archivo original, así que el servidor lo reempaqueta con la pista que has elegido.
+*"pista de audio no predeterminada seleccionada"*: has elegido una pista de audio distinta de la predeterminada del archivo, y este reproductor no puede cambiar de pista dentro del archivo original, así que el servidor lo reempaqueta con la pista que has elegido.
 
 ## Transcodificación no permitida {#transcoding-not-permitted}
 
-*"transcoding not permitted"*: la transcodificación está desactivada para tu cuenta o para todo el servidor, así que se envía el original igualmente, aunque puede que tu dispositivo no lo reproduzca. Si no se reproduce, pregunta a tu administrador.
+*"transcodificación no permitida"*: la transcodificación está desactivada para tu cuenta o para todo el servidor, así que se envía el original igualmente, aunque puede que tu dispositivo no lo reproduzca. Si no se reproduce, pregunta a tu administrador.
 
 ## Subtítulos incrustados {#subtitles-burn-in}
 

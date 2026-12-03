@@ -180,3 +180,42 @@ test('scheduled tasks: every built-in task has a translated name and description
   }
   assert.equal(listTasks().length, builtIn.length + listTasks().filter((x) => !(`server.task.${x.id}.name` in en)).length);
 });
+
+test('transcode reasons: every form the server writes is translated; unknown text passes through', () => {
+  const samples = [
+    'video codec hevc not supported', '10-bit h264 not supported', 'resolution exceeds 1080p', 'resolution exceeds 1920',
+    'audio codec truehd not supported', 'container avi not supported', 'bitrate 42000k exceeds 8000k',
+    'Reducing bitrate: source 42 Mbps is above the 8.0 Mbps limit', 'non-default audio track selected', 'transcoding not permitted',
+    'HDR10 needs tone-mapping for this SDR device', 'HLG needs tone-mapping for this device', 'Dolby Vision 5 has no HDR10 fallback layer; tone-mapping',
+    'Dolby Vision 7 (dual-layer) remuxed to its HDR10 base layer', "Dolby Vision 8.1 can't be remuxed with its Dolby Vision signalling by this FFmpeg",
+    "Dolby Vision can't be remuxed with its Dolby Vision signalling by this FFmpeg",
+    "TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD", 'DTS-HD MA 7.1 → DTS core: device plays DTS but not DTS-HD',
+    'AAC 2.0 → AAC 2.0: audio processing requested', 'FLAC → AAC 2.0: transcoding requested',
+  ];
+  for (const [code, cat] of Object.entries(CATALOGS)) {
+    const t = core.createTranslator(code, cat as core.Catalog, en);
+    for (const r of samples) {
+      const out = core.translateReason(r, t);
+      assert.notEqual(out, r, `${code}: "${r}" not translated`);
+      assert.ok(!/\{\w+\}/.test(out), `${code}: "${r}" → unfilled placeholder in "${out}"`);
+    }
+    assert.equal(core.translateReason('something new', t), 'something new');
+  }
+  // English reads exactly as the server wrote it (apostrophes aside).
+  const tEn = core.createTranslator('en', en, en);
+  assert.equal(core.translateReason("TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD", tEn), 'TrueHD Atmos 7.1 → E-AC-3 5.1: device can’t play TrueHD');
+  assert.equal(core.translateReason('bitrate 42000k exceeds 8000k', tEn), 'bitrate 42,000 kbps exceeds 8,000 kbps');
+});
+
+test('the reasons the server writes are the ones translateReason knows', () => {
+  // A new reason in the server code must get a translation rule: every reason literal has to match one.
+  const src = ['playback.ts', 'hdr.ts', 'audio.ts'].map((f) => fs.readFileSync(path.resolve(import.meta.dirname, '../src/services', f), 'utf8')).join('\n');
+  const literals = [...src.matchAll(/(?:reasons\.push\(|TONEMAP\(|reasons: \[|return )[`']([^`']*(?:not supported|exceeds|tone-mapping|remuxed|requested|permitted|track selected|device plays|device can't)[^`']*)[`']/g)].map((m) => m[1]);
+  assert.ok(literals.length >= 10, `found ${literals.length} reason literals`);
+  const t = core.createTranslator('es', CATALOGS.es as core.Catalog, en);
+  for (const lit of literals) {
+    const sample = lit.replace(/\$\{[^}]+\}/g, 'X1').replace(/X1k/g, '1000k').replace(/exceeds X1p/, 'exceeds 1080p').replace(/exceeds X1$/, 'exceeds 1920');
+    if (/^(transcoding requested|audio processing requested|device plays|device can't)/.test(sample)) continue; // audio "why", checked inside a conversion above
+    assert.notEqual(core.translateReason(sample, t), sample, `no translation rule for the server's reason "${lit}"`);
+  }
+});

@@ -10,6 +10,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { deviceNameLabel, formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+import { reasonLabel } from '../utils/helpLinks';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
   const body = (
@@ -96,7 +97,7 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
         <DetailRow label={tr('admin.overview.stream')}>
           <div>{st.container ?? tr('admin.storage.unknown')}{st.bitrate ? ` (${formatBitrate(st.bitrate)})` : ''}</div>
           <Outcome>{st.delivery}{st.outputBitrate ? ` (${formatBitrate(st.outputBitrate)})` : ''}</Outcome>
-          {st.reasons.map((r) => <div key={r} className="session-reason">{r}</div>)}
+          {st.reasons.map((r) => <div key={r} className="session-reason">{reasonLabel(r)}</div>)}
         </DetailRow>
         {d.video && (
           <DetailRow label={tr('item.video')}>

@@ -72,6 +72,11 @@ test('built worker: versioned and wired up (after npm run build)', { skip: !fs.e
   const html = fs.readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
   for (const m of html.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)) assert.ok(pre.includes(m[1]), `entry asset not precached: ${m[1]}`);
   assert.ok(!fs.readFileSync(new URL('../dist/offline.html', import.meta.url), 'utf8').includes('%BASE%'));
+  // The offline page carries its text in every interface language (filled in from the catalogues at build time).
+  const offline = fs.readFileSync(new URL('../dist/offline.js', import.meta.url), 'utf8');
+  const strings = JSON.parse(/var STRINGS = (\{.*?\}\}) \|\|/.exec(offline)![1]);
+  for (const code of ['en', 'ro', 'es', 'fr', 'it']) assert.ok(strings[code]?.heading && strings[code]?.message.includes('{name}'), `offline page text missing for ${code}`);
+  assert.notEqual(strings.fr.heading, strings.en.heading);
 });
 
 test('Back on TV home: first press arms, a second within 2 s exits, a late one arms again', () => {
