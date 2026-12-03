@@ -6218,7 +6218,16 @@ export interface Marker {
   source?: 'local' | 'chapters' | 'introdb' | 'aniskip' | 'user';
 }
 
+/** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
+export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server';
+
 export interface Item {
+  /** Playlists: visible to every user with access to the library (read-only for non-owners). */
+  shared?: boolean;
+  /** Playlists: set on server-generated playlists. */
+  generated?: GeneratedKind | null;
+  /** Playlists: display name of the owner. */
+  ownerName?: string | null;
   /** Original language of a movie or show (ISO 639-1, from TMDB); episodes inherit their show's. */
   originalLanguage?: string | null;
 }
