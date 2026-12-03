@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Visualizer } from '@/player/Visualizer';
+import { phoneArtSize } from '@/player/npLayout';
 import { CastButton } from '@/cast';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -40,6 +41,9 @@ export default function NowPlaying() {
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
   const [playOn, setPlayOn] = useState(false);
+  /** Phone stacked layout: measured heights, so the artwork shrinks and the controls never fall off a small screen. */
+  const [areaH, setAreaH] = useState(0);
+  const [controlsH, setControlsH] = useState(0);
   const remote = useRemote();
   const { status } = useSession();
   const advancedDj = useAdvancedDj();
@@ -60,7 +64,11 @@ export default function NowPlaying() {
   if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title={tr('web.phoneRemote.nothingPlaying')} action={tr('player.close')} onAction={() => router.back()} /></View>;
 
   const art = cur.posterUrl ?? cur.thumbUrl;
-  const size = t.isTV ? t.s(panel === 'queue' ? 420 : 300) : Math.min(t.width - 64, t.height * (panel === 'queue' || t.wide ? 0.42 : 0.22), 420);
+  const size = t.isTV
+    ? t.s(panel === 'queue' ? 420 : 300)
+    : t.wide
+      ? Math.min(t.width - 64, t.height * 0.42, 420)
+      : phoneArtSize({ width: t.width, height: t.height, areaH, controlsH, gap: t.space.xl, panel });
   /** TV artwork: its own column, so it may use most of the height but must leave room for the controls and the queue. */
   const tvArt = Math.round(Math.min(t.s(420), t.height * 0.55, t.width * 0.24));
   /** TV side panel height. Lists and scroll views there get it explicitly: on Fire TV a FlatList / ScrollView measured
@@ -259,12 +267,19 @@ export default function NowPlaying() {
           <View style={{ flex: 1, alignSelf: 'stretch' }}>{sidePanel ?? queue}</View>
         </View>
       ) : (
-        <View style={{ flex: 1, paddingHorizontal: 32, gap: t.space.xl, paddingTop: t.space.lg }}>
-          <View style={{ alignSelf: 'center', width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
-            {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
-          </View>
-          {controls}
-          {sidePanel ?? queue}
+        // Phone: artwork, controls, then the panel. The artwork is sized from the measured space (phoneArtSize) so the
+        // transport stays visible on small screens; if even the controls alone are taller than the screen, the top part
+        // scrolls (it only shrinks below its content height when it has to).
+        <View style={{ flex: 1, paddingTop: t.space.lg }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 32, gap: t.space.xl }} bounces={false} showsVerticalScrollIndicator={false}>
+            {size > 0 ? (
+              <View style={{ alignSelf: 'center', width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
+                {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
+              </View>
+            ) : null}
+            <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
+          </ScrollView>
+          <View style={{ flex: 1, paddingHorizontal: 32, marginTop: t.space.xl }}>{sidePanel ?? queue}</View>
         </View>
       )}
       <OptionSheet
