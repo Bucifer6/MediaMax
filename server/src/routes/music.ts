@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type {
-  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MusicSettings, MusicSettingsResponse,
-  RelatedArtistsResponse,
+  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings,
+  MusicSettingsResponse, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import { requireAdmin, requireUser } from '../http.js';
 import { db } from '../db.js';
@@ -9,6 +9,7 @@ import { assertCanSee, getItem } from '../services/items.js';
 import { discography, relatedArtists } from '../services/music/musicbrainz.js';
 import { applyIdentification, identifyTrack, musicSettingsState, unavailableReason } from '../services/music/acoustid.js';
 import { updateMusicSettings } from '../services/music/settings.js';
+import { madeForYou } from '../services/music/madeForYouView.js';
 import { flushQueue, lbConnect, lbDisconnect, lbRecommendations, lbSaveAsPlaylist, lbStatus } from '../services/listenbrainz.js';
 import { runTask, isTaskRunning } from '../services/tasks.js';
 import { logActivity } from '../services/activity.js';
@@ -26,6 +27,9 @@ export default async function musicRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/music/artists/:id/discography', async (req): Promise<DiscographyResponse> => discography(artistOf(req, req.params.id), req.params.id));
   app.get<{ Params: { id: string } }>('/music/artists/:id/related', async (req): Promise<RelatedArtistsResponse> => relatedArtists(artistOf(req, req.params.id), req.params.id));
+
+  // Liked Songs + the listener's own generated playlists (spec order), the New releases card, mixes still locked.
+  app.get('/music/made-for-you', async (req): Promise<MadeForYouResponse> => madeForYou(requireUser(req).user));
 
   /* ----------------------------- AcoustID ----------------------------- */
   // Last stored lookup for a track (Fix match → Identify by sound), without a new request.

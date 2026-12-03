@@ -9,6 +9,8 @@ import { PosterCard, CardSkeleton } from '../components/Cards';
 import { Avatar, EmptyState, ErrorState, Modal, Field, PageHeader } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { SmartListModal } from '../components/SmartListModal';
+import { MadeForYouExtras } from '../components/MadeForYou';
+import { madeForYouVisible } from '../utils/madeForYou';
 import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
@@ -19,6 +21,11 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
   // Playlists also list what the server made for this listener and what others shared (both optional rows).
   const made = useAsync(() => (kind === 'playlists' ? api.playlists.list('made').catch(() => []) : Promise.resolve([])), [kind]);
   const sharedBy = useAsync(() => (kind === 'playlists' ? api.playlists.list('shared').catch(() => []) : Promise.resolve([])), [kind]);
+  // Made for you also carries the New releases card and, for new listeners, what unlocks the mixes.
+  const mfy = useAsync(() => (kind === 'playlists' ? api.music.madeForYou().catch(() => null) : Promise.resolve(null)), [kind]);
+  const extras = { newReleases: mfy.data?.newReleases ?? null, locked: mfy.data?.locked ?? [] };
+  const hasExtras = madeForYouVisible({ items: [], ...extras });
+  const showMade = !!made.data?.length || hasExtras;
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [smart, setSmart] = useState(false);
@@ -61,21 +68,31 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       ) : res.error ? (
         <ErrorState message={res.error} onRetry={res.reload} />
       ) : !res.data?.length && !(made.data?.length || sharedBy.data?.length) ? (
-        <EmptyState
-          icon={kind === 'playlists' ? 'playlist' : 'collection'}
-          title={kind === 'playlists' ? tr('web.containers.noPlaylistsYet') : tr('web.containers.noCollectionsYet')}
-          message={kind === 'playlists' ? tr('web.containers.buildPlaylistsFromAny') : tr('web.containers.collectionsGroupRelatedTitles')}
-        />
+        <>
+          <EmptyState
+            icon={kind === 'playlists' ? 'playlist' : 'collection'}
+            title={kind === 'playlists' ? tr('web.containers.noPlaylistsYet') : tr('web.containers.noCollectionsYet')}
+            message={kind === 'playlists' ? tr('web.containers.buildPlaylistsFromAny') : tr('web.containers.collectionsGroupRelatedTitles')}
+          />
+          {/* A new listener: what unlocks the mixes (and the New releases card), under the empty state. */}
+          {hasExtras && (
+            <section aria-labelledby="pl-made-h">
+              <h2 className="tp-h2" id="pl-made-h">{tr('web.playlist.madeForYou')}</h2>
+              <div className="mfy-extras"><MadeForYouExtras {...extras} /></div>
+            </section>
+          )}
+        </>
       ) : kind === 'playlists' ? (
         <>
           <section aria-labelledby="pl-mine-h">
             <h2 className="tp-h2" id="pl-mine-h">{tr('web.playlist.yourPlaylists')}</h2>
             <ContainerGrid items={res.data ?? []} shape="square" />
           </section>
-          {!!made.data?.length && (
+          {showMade && (
             <section aria-labelledby="pl-made-h">
               <h2 className="tp-h2" id="pl-made-h">{tr('web.playlist.madeForYou')}</h2>
-              <ContainerGrid items={made.data} shape="square" />
+              {!!made.data?.length && <ContainerGrid items={made.data} shape="square" />}
+              {hasExtras && <div className="mfy-extras"><MadeForYouExtras {...extras} /></div>}
             </section>
           )}
           {!!sharedBy.data?.length && (

@@ -16,10 +16,12 @@ export interface ListeningProfile {
 }
 
 const DAY = 86400000;
-const WINDOW_DAYS = 90;
+/** Plays older than this many days are not in the profile. */
+export const WINDOW_DAYS = 90;
 const HALF_LIFE_DAYS = 30;
 const SKIP_DAYS = 60;
-const MIN_PLAY_MS = 30_000;
+/** Shorter plays (when the length is known) don't count. */
+export const MIN_PLAY_MS = 30_000;
 const DJ_FACTOR = 0.5;
 const LIKE_ARTIST = 3;
 const LIKE_GENRE = 2;

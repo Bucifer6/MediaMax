@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon';
 import { genreLabel, isIptvLibrary, isSquare, itemLink, itemSubtitle, libraryIcon, libraryItemTypes, posterFor, progressPct } from '../utils/items';
 import { formatDuration } from '../utils/format';
 import { ListenBrainzRow } from '../components/ListenBrainz';
+import { MadeForYouSection } from '../components/MadeForYou';
 import { LibraryDecideButtons } from '../components/decide/DecideBar';
 import { peekHandlers } from '../components/Peek';
 import { useMusicActions } from '../player/music';
@@ -436,6 +437,7 @@ export function LibraryPage() {
         </div>
       </div>
 
+      {isMusic && !filtered && <MadeForYouSection />}
       {isMusic && !filtered && <ListenBrainzRow />}
 
       <div className="library-body">

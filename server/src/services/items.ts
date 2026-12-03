@@ -840,6 +840,13 @@ export function assertNotOthersPlaylist(itemId: string, user: User): void {
 }
 
 /**
+ * ORDER BY terms for generated playlists (alias `i`), in the order Made for you shows them: Liked Songs, Daily Mix 1–4,
+ * Discover Weekly, On Repeat, New on <server>.
+ */
+export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.generated LIKE 'daily-mix-%' THEN 1 WHEN i.generated = 'discover-weekly' THEN 2
+  WHEN i.generated = 'on-repeat' THEN 3 WHEN i.generated = 'new-on-server' THEN 4 ELSE 5 END, i.generated, i.sort_title`;
+
+/**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
  * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs.
  */
@@ -849,7 +856,7 @@ export function listContainers(user: User, type: 'collection' | 'playlist', scop
     : scope === 'shared'
       ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL", [user.id], 'ORDER BY i.sort_title')
       : scope === 'made'
-        ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], 'ORDER BY i.generated, i.sort_title')
+        ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], `ORDER BY ${GENERATED_ORDER}`)
         : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
   for (const it of items) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
   return items;
@@ -974,7 +981,7 @@ const DEFAULT_TITLES: Record<string, string> = {
   'favorite-channels': 'Favourite Channels', recordings: 'Recordings', collection: 'Collection', genre: 'Genre', playlist: 'Playlist', 'library-recent': 'Recently Added',
   // {title} = the title a "because" row is based on; {server} = the server name.
   recommended: 'Recommended for you', because: 'Because you watched {title}', top10: 'Top 10 on {server} this week', trending: 'Popular right now',
-  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight',
+  watchlist: 'My List', upcoming: 'Coming soon', spotlight: 'Spotlight', madeforyou: 'Made for you',
 };
 
 /** A built-in row title (the defaults above or branding.ts DEFAULT_HOME_ROWS) → its interface-translation key. */
@@ -1029,6 +1036,8 @@ export const homeHooks: {
   recordingsRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
   /** recommended / because / top10 / trending / upcoming — filled by services/recommend.ts and services/calendar.ts. */
   discoveryRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
+  /** madeforyou — filled by services/music/madeForYouView.ts. */
+  madeForYouRow?: (user: User, cfg: HomeRowConfig) => HomeRow | null;
 } = {};
 
 /** Clean a stored "Customize Home" layout: string ids only, de-duplicated, bounded. */
@@ -1161,6 +1170,11 @@ function buildHomeRows(user: User): HomeRow[] {
           const ids = mdblistRowIds(cfg.mdblistList);
           const items = ids.length ? itemsByIds(user, ids).slice(0, limit) : [];
           if (items.length) rows.push({ id: cfg.id, type: cfg.type, title: title || 'From MDBList', items });
+          break;
+        }
+        case 'madeforyou': {
+          const r = homeHooks.madeForYouRow?.(user, { ...cfg, title, limit });
+          if (r) rows.push(r);
           break;
         }
         case 'recommended':

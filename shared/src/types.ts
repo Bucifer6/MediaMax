@@ -188,7 +188,9 @@ export type HomeRowType =
   /** "Random spotlight": random movies/shows from chosen libraries (e.g. "Random Movie", "Kids Spotlight"). Add several. */
   | 'spotlight'
   /** A public MDBList list: the titles from it that are in the viewer's libraries (needs an MDBList key). */
-  | 'mdblist';
+  | 'mdblist'
+  /** "Made for you": the viewer's Liked Songs and generated playlists, the New releases card, what's still locked. */
+  | 'madeforyou';
 
 export interface HomeRowConfig {
   id: string;
@@ -851,6 +853,10 @@ export interface HomeRow {
   seedItemId?: string;
   /** `upcoming` rows: one entry per item, in the same order (items are the shows). */
   calendar?: CalendarEntry[];
+  /** `madeforyou` rows: the New releases card (null = no card). */
+  newReleases?: NewReleaseSummary | null;
+  /** `madeforyou` rows: mixes the viewer can't have yet for want of listening (show the explainer). */
+  locked?: MadeForYouLock[];
 }
 
 export interface HomeResponse {
@@ -6236,6 +6242,23 @@ export interface Marker {
 
 /** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
 export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server';
+
+/** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
+export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
+
+/** The listener's weekly New releases list, in short (the full list: GET /music/new-releases). */
+export interface NewReleaseSummary {
+  count: number;
+  updatedAt: string;
+}
+
+/** GET /music/made-for-you: Liked Songs and the listener's own generated playlists, in the order to show them. */
+export interface MadeForYouResponse {
+  playlists: Item[];
+  newReleases: NewReleaseSummary | null;
+  /** In this order: dailyMix, discoverWeekly, onRepeat. A kind with a stored playlist is never locked. */
+  locked: MadeForYouLock[];
+}
 
 export interface Item {
   /** Playlists: shared with everyone on the server (read-only for non-owners; plain playlists only). */

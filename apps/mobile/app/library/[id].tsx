@@ -16,6 +16,7 @@ import { openDj } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
+import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr } from '@/i18n';
 
 const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
@@ -161,7 +162,7 @@ export default function LibraryScreen() {
           columnWrapperStyle={{ gap: t.card.gap }}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           renderItem={({ item }) => <MediaCard item={item} width={cardW} />}
-          ListHeaderComponent={lib.type === 'music' ? <YourDjCard hasMusic style={{ marginHorizontal: 0 }} /> : undefined}
+          ListHeaderComponent={lib.type === 'music' ? <><YourDjCard hasMusic style={{ marginHorizontal: 0 }} /><MadeForYouSection inset={false} /></> : undefined}
           onEndReached={loadMore}
           onEndReachedThreshold={1.5}
           initialNumToRender={cols * 4}

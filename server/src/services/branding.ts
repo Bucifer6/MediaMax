@@ -13,6 +13,7 @@ import { newId } from '../util/ids.js';
 export const DEFAULT_HOME_ROWS: HomeRowConfig[] = [
   { id: 'hero', type: 'hero', enabled: true, limit: 8 },
   { id: 'continue', type: 'continue', enabled: true, title: 'Continue Watching', limit: 20 },
+  { id: 'madeforyou', type: 'madeforyou', enabled: true, title: '', limit: 20 },
   { id: 'nextup', type: 'nextup', enabled: true, title: 'Next Up', limit: 20 },
   { id: 'top10', type: 'top10', enabled: true, title: '', limit: 10 },
   { id: 'recommended', type: 'recommended', enabled: true, title: '', limit: 20 },

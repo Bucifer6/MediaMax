@@ -19,7 +19,7 @@ import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
 import type { ApplyMatchRequest, MatchSearchResponse, MetadataProviderId, MetadataSettings, MetadataSettingsResponse, MetadataTestResult } from '@mediamax/shared';
 import type {
-  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MusicSettings, MusicSettingsResponse, RelatedArtistsResponse,
+  AcoustIdCandidate, DiscographyResponse, IdentifyResponse, LbRecommendations, ListenBrainzStatus, ListenBrainzUpdate, MadeForYouResponse, MusicSettings, MusicSettingsResponse, RelatedArtistsResponse,
 } from '@mediamax/shared';
 import type { DjBreakRequest, DjBreakResponse, DjRulesResponse, DjSession, DjSessionStartRequest, DjSuggestions } from '@mediamax/shared';
 import type { DjRequestResult } from '../player/djTypes';
@@ -386,6 +386,8 @@ export const api = {
     settings: () => http.get<MusicSettingsResponse>('/admin/music'),
     saveSettings: (s: Partial<MusicSettings>) => http.put<MusicSettingsResponse>('/admin/music', s),
     identifyUntagged: () => http.post<Ok>('/admin/music/identify-untagged'),
+    /** Liked Songs + the listener's own generated playlists, the New releases card, mixes still locked. */
+    madeForYou: () => http.get<MadeForYouResponse>('/music/made-for-you'),
   },
   listenbrainz: {
     status: () => http.get<ListenBrainzStatus>('/listenbrainz'),

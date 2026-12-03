@@ -19,6 +19,7 @@ import { prefetchCommonPagesWhenIdle } from '../utils/prefetch';
 import { orderHomeRows } from '../utils/homeRows';
 import { placeYourDj } from '../player/yourDj';
 import { YOUR_DJ_ROW_ID, YourDjCard, useYourDjAvailable } from '../components/YourDjCard';
+import { MadeForYouRow } from '../components/MadeForYou';
 
 function rowLink(row: HomeRow): string | undefined {
   const l = row.link;
@@ -57,6 +58,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
       </Row>
     );
   }
+  if (row.type === 'madeforyou') return <MadeForYouRow title={rowTitle(row)} id={row.id} items={row.items} newReleases={row.newReleases} locked={row.locked} />;
   if (!row.items.length) return null;
   if (row.type === 'top10') {
     return (
@@ -154,7 +156,7 @@ export function Home() {
   const layout = user?.preferences?.homeLayout;
   // Your DJ is a client row: Customize Home can hide and move it like the server's rows.
   const djAt = djAvailable ? placeYourDj(rest, layout?.order ?? [], layout?.hidden ?? []) : -1;
-  const hasContent = rows.some((r) => r.items.length || r.channels?.length);
+  const hasContent = rows.some((r) => r.items.length || r.channels?.length || r.locked?.length || r.newReleases);
 
   if (!hasContent) {
     return (

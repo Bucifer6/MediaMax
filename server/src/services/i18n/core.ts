@@ -95,7 +95,7 @@ export const BUILTIN_ROW_TITLE_KEYS: Readonly<Record<string, string>> = {
   'Favourite Channels': 'home.row.favoriteChannels', Recordings: 'home.row.recordings', 'Recent Recordings': 'home.row.recentRecordings',
   'Recommended for you': 'home.row.recommended', 'Because you watched {title}': 'home.row.because', 'Top 10 on {server} this week': 'home.row.top10',
   'Popular right now': 'home.row.trending', 'My List': 'home.row.watchlist', 'Coming soon': 'home.row.upcoming', Spotlight: 'home.row.spotlight',
-  'From MDBList': 'home.row.mdblist',
+  'From MDBList': 'home.row.mdblist', 'Made for you': 'home.row.madeForYou',
 };
 
 /**

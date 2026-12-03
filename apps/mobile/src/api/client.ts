@@ -3,6 +3,7 @@
  * All shapes come from ./types (synced verbatim from shared/src/types.ts).
  */
 import type {
+  MadeForYouResponse,
   PlaylistScope,
   UpdatePlaylistRequest,
   ApiError as ApiErrorBody,
@@ -521,6 +522,10 @@ export class MediaMaxClient {
   }
   collections() {
     return this.get<Item[]>('/collections');
+  }
+  /** Liked Songs + the listener's own generated playlists (spec order), the New releases card, mixes still locked. */
+  madeForYou() {
+    return this.get<MadeForYouResponse>('/music/made-for-you');
   }
   /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
   playlists(scope: PlaylistScope = 'mine') {

@@ -28,12 +28,12 @@ export interface MadeForYouCtx {
 const DAY = 86400000;
 const MIN_PLAY_MS = 30_000;
 
-const ON_REPEAT_DAYS = 30;
-const ON_REPEAT_MIN_PLAYS = 10;
+export const ON_REPEAT_DAYS = 30;
+export const ON_REPEAT_MIN_PLAYS = 10;
 const ON_REPEAT_SIZE = 30;
 
-const MIX_MIN_ARTIST_PLAYS = 3;
-const MIX_MIN_ARTISTS = 3;
+export const MIX_MIN_ARTIST_PLAYS = 3;
+export const MIX_MIN_ARTISTS = 3;
 const MIX_TOP_ARTISTS = 40;
 const MIX_GROUPS = 4;
 const MIX_KNOWN = 30; // ~60 % of ~50
@@ -42,7 +42,7 @@ const MIX_MAX_IN_A_ROW = 3;
 const MIX_SIMILAR_ARTISTS = 10;
 const MIX_PER_SIMILAR_ARTIST = 4;
 
-const DW_MIN_PLAYS = 20;
+export const DW_MIN_PLAYS = 20;
 const DW_SIZE = 30;
 const DW_PER_ARTIST = 2;
 const DW_PER_ALBUM = 1;

@@ -8,6 +8,7 @@ import type { HomeRow, Item } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Focusable } from '@/components/Focusable';
 import { HeroCarousel, TVSpotlightBackground, TVSpotlightInfo } from '@/components/Hero';
+import { MadeForYouRow } from '@/components/MadeForYou';
 import { Icon } from '@/components/Icon';
 import { BrandWordmark } from '@/components/BrandWordmark';
 import { DecideChips } from '@/components/DecideChips';
@@ -22,6 +23,7 @@ import { rowTitle, t as tr } from '@/i18n';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
+import { madeForYouVisible } from '@/utils/madeForYou';
 
 const DEFAULT_TITLES: Record<string, string> = {
   get continue() { return tr('home.row.continue'); },
@@ -87,6 +89,7 @@ export default function HomeScreen() {
       (data?.rows ?? []).filter((r) => {
         if ((r.type === 'live-now' || r.type === 'favorite-channels') && !caps.liveTv) return false;
         if (r.type === 'recordings' && !caps.dvr) return false;
+        if (r.type === 'madeforyou') return madeForYouVisible(r);
         return r.type === 'live-now' || r.type === 'favorite-channels' ? !!r.channels?.length : r.items.length > 0;
       }),
     [data, caps.liveTv, caps.dvr],
@@ -122,6 +125,8 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
           <Fragment key={row.id}>
             {row.type === 'live-now' || row.type === 'favorite-channels' ? (
               <ChannelRow title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} onSeeAll={() => router.push('/(tabs)/live')} />
+            ) : row.type === 'madeforyou' ? (
+              <MadeForYouRow title={rowTitle(row) || tr('home.row.madeForYou')} items={row.items} newReleases={row.newReleases} locked={row.locked} />
             ) : (
               <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} />
             )}
@@ -198,6 +203,8 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
         {rows.map((row, idx) =>
           row.type === 'live-now' || row.type === 'favorite-channels' ? (
             <ChannelRow key={row.id} title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} />
+          ) : row.type === 'madeforyou' ? (
+            <MadeForYouRow key={row.id} title={rowTitle(row) || tr('home.row.madeForYou')} items={row.items} newReleases={row.newReleases} locked={row.locked} onFocusItem={onFocusItem} />
           ) : (
             <ItemRow
               key={row.id}
