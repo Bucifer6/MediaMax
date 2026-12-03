@@ -43,6 +43,7 @@ version: 0.9.0
 - **Ayuda en tu idioma**: todos los artículos del Centro de ayuda ahora están también en español, francés, italiano y rumano, y la búsqueda funciona en tu idioma.
 - La línea **Motivo** del reproductor (en *Estadísticas para nerds*) y el panel de administración explican la transcodificación en tu idioma, y la página "Servidor sin conexión" también lo habla.
 - Los nombres de dispositivos ya no mezclan idiomas: los navegadores inician sesión como, por ejemplo, "Chrome · Windows" (los existentes se renombran al actualizar).
+- Las páginas de administración también hablan tu idioma: el informe de detección de hardware, los detalles de cada emisión en el panel, el progreso de importación, el estado de las descargas y estas notas de la versión.
 - Cada cliente está limitado a 1200 solicitudes por minuto (muy por encima del uso normal); consulta `MEDIAMAX_RATE_LIMIT`.
 - Las notas de la versión se han trasladado aquí desde la ventana emergente que aparecía tras una actualización.
 - Los años se muestran como "2026" en todas partes, no "2,026".

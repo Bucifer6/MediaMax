@@ -43,6 +43,7 @@ version: 0.9.0
 - **Help in your language**: every Help Centre article is now in Spanish, French, Italian and Romanian too, and search works in your language.
 - The player's **Why** line (in *Stats for nerds*) and the admin dashboard explain transcoding in your language, and the "Server offline" page speaks it too.
 - Device names no longer mix languages: browsers sign in as e.g. "Chrome · Windows" (existing ones are renamed on update).
+- Admin pages speak your language too: the hardware detection report, each stream's details on the dashboard, import progress, download status, and these release notes.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

@@ -43,6 +43,7 @@ version: 0.9.0
 - **L’aide dans votre langue** : tous les articles du Centre d’aide existent désormais aussi en espagnol, français, italien et roumain, et la recherche fonctionne dans votre langue.
 - La ligne **Raison** du lecteur (dans *Statistiques pour les geeks*) et le tableau de bord d’administration expliquent le transcodage dans votre langue, tout comme la page "Serveur hors ligne".
 - Les noms d’appareils ne mélangent plus les langues : les navigateurs se connectent par exemple sous le nom "Chrome · Windows" (les noms existants sont modifiés lors de la mise à jour).
+- Les pages d’administration parlent aussi votre langue : le rapport de détection du matériel, le détail de chaque flux sur le tableau de bord, la progression des imports, l’état des téléchargements et ces notes de version.
 - Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
 - Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
 - Les années s’affichent "2026" partout, et non "2,026".

@@ -115,6 +115,11 @@ function recommendation(m: RegExpMatchArray): string {
 }
 
 /** A hardware detection text (recommendation reason, a method's error or note, a test's error) in the viewer's language. */
+/** A method's label: product names as they are; the CPU entry ("Software (CPU)") in the viewer's language. */
+export function hwLabel(label: string): string {
+  return label === 'Software (CPU)' ? tr('admin.sessionText.software') : label;
+}
+
 export function hwText(text: string): string {
   const s = text.trim();
   for (const [re, key, vars] of RULES) {

@@ -43,6 +43,7 @@ version: 0.9.0
 - **Ajutor în limba ta**: toate articolele din Centrul de ajutor sunt acum și în spaniolă, franceză, italiană și română, iar căutarea funcționează în limba ta.
 - Rândul **De ce** din player (în *Statistici detaliate*) și panoul de administrare explică transcodarea în limba ta, iar pagina "Serverul nu răspunde" o vorbește și ea.
 - Numele dispozitivelor nu mai amestecă limbile: browserele se conectează de exemplu ca "Chrome · Windows" (cele existente sunt redenumite la actualizare).
+- Și paginile de administrare îți vorbesc limba: raportul de detectare a hardware-ului, detaliile fiecărui stream din panou, progresul importului, starea descărcărilor și aceste note de versiune.
 - Fiecare client e limitat la 1.200 de cereri pe minut (mult peste utilizarea normală); vezi `MEDIAMAX_RATE_LIMIT`.
 - Notele de versiune s-au mutat aici din fereastra care apărea după o actualizare.
 - Anii apar "2026" peste tot, nu "2,026".

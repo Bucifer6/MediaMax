@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import '../styles/hwdetect.css';
 import { deviceFromMethod } from './TranscodeTargets';
-import { hwText } from '../utils/hwText';
+import { hwLabel, hwText } from '../utils/hwText';
 
 type T = ServerSettings['transcoding'];
 
@@ -41,7 +41,7 @@ function Card({ m, current, onUse, advanced }: { m: HwMethodResult; current: boo
     <div className={`hwd-card${m.works ? '' : ' hwd-card-off'}${m.recommended ? ' hwd-card-rec' : ''}`}>
       <div className="hwd-head">
         <div>
-          <div className="hwd-title">{m.label}</div>
+          <div className="hwd-title">{hwLabel(m.label)}</div>
           <div className="muted hwd-dev">{[m.deviceName, m.device, m.gpuIndex != null ? `GPU ${m.gpuIndex}` : null, m.qsvApi === 'dxva2' ? 'DXVA2' : null].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="hwd-badges">
@@ -103,7 +103,7 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
     if (value.mode === 'advanced') {
       const id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       onUse({ targets: [...(value.targets ?? []), { id, enabled: true, softwareDecode: true, onFailure: 'next', encoderProfile: 'default', ...deviceFromMethod(m) }] });
-      toast.success(tr('admin.hardwareDetect.addedToList', { label: m.label }));
+      toast.success(tr('admin.hardwareDetect.addedToList', { label: hwLabel(m.label) }));
       return;
     }
     const patch: Partial<T> = { hwAccel: m.hwAccel };
@@ -111,7 +111,7 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
     if (m.gpuIndex != null) patch.gpuIndex = m.gpuIndex;
     if (m.qsvApi) patch.qsvApi = m.qsvApi;
     onUse(patch);
-    toast.success(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: m.label }));
+    toast.success(tr('admin.hardwareDetect.labelSelectedSaveChanges', { label: hwLabel(m.label) }));
   };
 
   const methods = report?.methods ?? [];
