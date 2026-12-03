@@ -4,6 +4,7 @@
  */
 import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { likeStore } from './likes';
 import { AppState, Alert } from 'react-native';
 import { ApiError, MediaMaxClient, probeServer } from '@/api/client';
 import { getDeviceInfo } from '@/api/device';
@@ -223,6 +224,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   handleUnauthorizedRef.current = (tok) => {
     if (status === 'signed-in' && tok === tokenRef.current) void clearToken();
   };
+
+  // Hearts are per user: another user or profile starts with a clean slate.
+  useEffect(() => likeStore.clear(), [user?.id]);
 
   // Realtime socket while signed in.
   useEffect(() => {

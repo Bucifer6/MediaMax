@@ -5,6 +5,7 @@ import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { episodeLabel, progressFraction } from '@/utils/format';
 import { openItem } from '@/utils/nav';
+import { itemTitle } from '@/i18n';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { Img } from './Img';
@@ -58,7 +59,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
     v === 'landscape' ? item.thumbUrl ?? item.backdropUrl ?? item.posterUrl : v === 'square' ? item.posterUrl ?? item.thumbUrl : item.posterUrl ?? item.thumbUrl;
   const progress = showProgress ? progressFraction(item) : 0;
   const unplayed = item.userData?.unplayedCount;
-  const title = item.type === 'episode' && v === 'landscape' ? item.grandparentTitle ?? item.title : item.title;
+  const title = item.type === 'episode' && v === 'landscape' ? item.grandparentTitle ?? item.title : itemTitle(item);
   const subtitle = item.type === 'episode' ? [episodeLabel(item), item.title].filter(Boolean).join(' · ') : item.year ? String(item.year) : item.parentTitle ?? '';
 
   return (
@@ -68,7 +69,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
         onFocus={() => onFocusItem?.(item)}
         hasTVPreferredFocus={hasTVPreferredFocus}
         ringRadius={radius}
-        accessibilityLabel={item.title}
+        accessibilityLabel={itemTitle(item)}
         style={{ width: size.width, height: size.height, borderRadius: radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt }}
       >
         {image ? (
@@ -77,7 +78,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.sm }}>
             <Icon name={item.type === 'album' || item.type === 'track' ? 'musical-notes' : item.type === 'audiobook' || item.type === 'bookpart' ? 'book-outline' : item.type === 'podcast' || item.type === 'podcastepisode' ? 'mic-outline' : 'film-outline'} color={t.colors.textMuted} />
             <T variant="small" tone="muted" center numberOfLines={3} style={{ marginTop: t.space.xs }}>
-              {item.title}
+              {itemTitle(item)}
             </T>
           </View>
         )}

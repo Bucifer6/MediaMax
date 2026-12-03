@@ -3,7 +3,7 @@
  *
  *   root
  *   ├── tab:home       Continue listening (audiobooks, podcast episodes) · Recently played (music)
- *   ├── tab:music      Shuffle all · Playlists › tracks · Artists › albums › tracks
+ *   ├── tab:music      Shuffle all · Liked Songs › tracks · Playlists › tracks · Artists › albums › tracks
  *   ├── tab:books      In progress · All books (each plays and resumes the book)
  *   └── tab:podcasts   Shows › newest episodes
  *
@@ -23,7 +23,7 @@ import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import type { CarNode } from '../../modules/mediamax-car';
 import { pickBestMatch, voiceQuery, type VoiceSearchHints } from './policy';
-import { t as tr } from '@/i18n';
+import { t as tr, itemTitle } from '@/i18n';
 
 const ART = 300;
 
@@ -81,6 +81,7 @@ export class CarTree {
       case 'tab:music':
         return [
           { id: 'music:shuffle', title: tr('app.tree.shuffleAll'), subtitle: tr('web.playRules.yourWholeMusicLibrary'), icon: 'shuffle', browsable: false, playable: true, mediaType: 'playlist' },
+          { id: 'music:liked', title: tr('music.liked.title'), browsable: true, playable: false, mediaType: 'playlist' },
           { id: 'music:playlists', title: tr('nav.playlists'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:artists', title: tr('web.playRules.artists'), browsable: true, playable: false, mediaType: 'folder' },
         ];
@@ -88,11 +89,18 @@ export class CarTree {
         return this.books(api);
       case 'tab:podcasts':
         return this.podcasts(api);
+      case 'music:liked': {
+        // The server keeps Liked Songs as a generated playlist, newest like first; it is also the first of /playlists.
+        const liked = (await api.playlists()).find((p) => p.generated === 'liked');
+        if (!liked) return [message('liked-empty', tr('music.liked.title'))];
+        const res = await api.children(liked.id, { limit: LIMIT.tracks });
+        return this.trackNodes(res.items.filter((t) => isAudioItem(t.type)));
+      }
       case 'music:playlists': {
         const lists = await api.playlists();
         return lists.slice(0, LIMIT.playlists).map((p) => ({
           id: `playlist:${p.id}`,
-          title: p.title,
+          title: itemTitle(p),
           subtitle: p.childCount ? tr('app.tree.items', { childCount: p.childCount }) : null,
           artworkUrl: this.art(p),
           browsable: true,

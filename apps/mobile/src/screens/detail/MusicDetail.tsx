@@ -10,6 +10,7 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
+import { LikeButton } from '@/components/LikeButton';
 import { MediaCard } from '@/components/MediaCard';
 import { OptionSheet } from '@/components/OptionSheet';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
@@ -28,7 +29,7 @@ import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
-import { t as tx } from '@/i18n';
+import { t as tx, itemTitle } from '@/i18n';
 
 export function Header({ item, subtitle, children }: { item: Item; subtitle: string; children?: React.ReactNode }) {
   const t = useTheme();
@@ -55,7 +56,7 @@ export function Header({ item, subtitle, children }: { item: Item; subtitle: str
           {item.smart ? <SmartBadge /> : null}
         </View>
         <T variant={t.isTV ? 'hero' : 'title'} center={!t.isTV}>
-          {item.title}
+          {itemTitle(item)}
         </T>
         <T tone="muted" center={!t.isTV}>
           {subtitle}
@@ -110,6 +111,9 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const isPlaylist = item.type === 'playlist';
   /** Smart playlists fill themselves from their rules: no manual add/remove. */
   const isSmart = !!item.smart;
+  /** Server-made playlists (Liked Songs, daily mixes) are read-only: no remove, delete or add. */
+  const isGenerated = !!item.generated;
+  const isLiked = item.generated === 'liked';
   const [editRules, setEditRules] = useState(false);
   const isBook = item.type === 'audiobook';
   const children = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: item.type === 'album' || isBook ? 'index' : undefined, order: 'asc', limit: 1000 }));
@@ -176,7 +180,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const mixAll = async () => {
     setMixing(true);
     try {
-      await music.playAsMix({ label: item.title, items: audio.filter((x) => x.type === 'track') });
+      await music.playAsMix({ label: itemTitle(item), items: audio.filter((x) => x.type === 'track') });
     } finally {
       setMixing(false);
     }
@@ -205,12 +209,12 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {audio.length > 1 && !isBook ? <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAt(Math.floor(Math.random() * tracks.length), true)} /> : null}
             {caps.music && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixAll()} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} /> : null}
             {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
-            <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />
+            {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
             {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={() => downloads.download(audio, 'original')} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
-            {isPlaylist && isSmart ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
-            {isPlaylist ? <Button icon="trash-outline" label={t.isTV ? tx('item.delete') : undefined} variant="secondary" onPress={() => setConfirmDelete(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
+            {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
+            {isPlaylist && !isGenerated ? <Button icon="trash-outline" label={t.isTV ? tx('item.delete') : undefined} variant="secondary" onPress={() => setConfirmDelete(true)} accessibilityLabel={tx('app.musicDetail.deletePlaylist')} /> : null}
           </View>
           {!isPlaylist ? <RatingStars rating={item.userData.rating} onRate={setRating} /> : null}
           {editError ? (
@@ -230,10 +234,10 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             />
           ) : null}
           {remote.enabled ? <PlayOnSheet visible={playOnSheet} what={{ itemId: item.id, title: item.title }} onClose={() => setPlayOnSheet(false)} /> : null}
-          <AddToPlaylistSheet visible={playlistSheet} title={item.title} getItemIds={() => tracks.map((x) => x.id)} onClose={() => setPlaylistSheet(false)} />
+          <AddToPlaylistSheet visible={playlistSheet} title={itemTitle(item)} getItemIds={() => tracks.map((x) => x.id)} onClose={() => setPlaylistSheet(false)} />
           <OptionSheet
             visible={confirmDelete}
-            title={tx('app.musicDetail.delete', { title: item.title })}
+            title={tx('app.musicDetail.delete', { title: itemTitle(item) })}
             options={[
               { key: 'delete', label: tx('app.musicDetail.deletePlaylist'), description: tx('app.musicDetail.theMediaItselfIs'), icon: 'trash-outline', destructive: true },
               { key: 'cancel', label: tx('player.cancel'), icon: 'close' },
@@ -247,7 +251,14 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
       renderItem={({ item: tr, index }) => (
         <View style={{ paddingHorizontal: t.space.gutter - t.space.sm, flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
           <TrackRow track={tr} index={index} onPress={() => playAt(index)} showArt={isPlaylist} playingId={music.current?.id} />
-          {isPlaylist && !isSmart ? (
+          {tr.type === 'track' ? (
+            <LikeButton
+              item={tr}
+              // Liked Songs lists what is liked: un-hearting takes the row away at once; if the server refuses it comes back.
+              onChange={isLiked ? (fav) => (fav ? void children.refresh() : children.setData((d) => (d ? { ...d, items: d.items.filter((x) => x.id !== tr.id), total: Math.max(0, d.total - 1) } : d))) : undefined}
+            />
+          ) : null}
+          {isPlaylist && !isSmart && !isGenerated ? (
             <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={tx('app.musicDetail.removeFromPlaylist', { title: tr.title })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
               {({ focused }) => <Icon name="remove-circle-outline" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.danger : t.colors.textMuted} />}
             </Focusable>

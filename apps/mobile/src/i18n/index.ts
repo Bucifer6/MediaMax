@@ -39,6 +39,11 @@ export function rowTitle(row: { title: string; titleKey?: string; titleVars?: Re
   return row.titleKey && row.titleKey in en ? t(row.titleKey as MessageKey, row.titleVars) : row.title;
 }
 
+/** An item's title for display: server-made playlists ("Liked Songs") carry a translation key so they read in the viewer's language. */
+export function itemTitle(item: { title: string; titleKey?: string }): string {
+  return rowTitle(item);
+}
+
 export function getLocale(): LocaleCode {
   return locale;
 }
