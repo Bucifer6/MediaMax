@@ -874,6 +874,22 @@ export interface CreatePlaylistRequest {
   itemIds?: string[];
 }
 
+/** PATCH /playlists/:id (owner only; not generated playlists). `shared` only for plain (non-smart) playlists. */
+export interface UpdatePlaylistRequest {
+  title?: string;
+  overview?: string | null;
+  /** Share with everyone on this server. */
+  shared?: boolean;
+}
+
+/** POST /playlists/:id/copy: a new private playlist of the songs the caller may see. Default title: the original's. */
+export interface CopyPlaylistRequest {
+  title?: string;
+}
+
+/** GET /playlists?scope=: mine (default, own playlists with Liked Songs first) | shared (by others) | made (made for you). */
+export type PlaylistScope = 'mine' | 'shared' | 'made';
+
 /* ------------------------------------------------------------------ */
 /* Playback                                                            */
 /* ------------------------------------------------------------------ */
@@ -6222,7 +6238,7 @@ export interface Marker {
 export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server';
 
 export interface Item {
-  /** Playlists: visible to every user with access to the library (read-only for non-owners). */
+  /** Playlists: shared with everyone on the server (read-only for non-owners; plain playlists only). */
   shared?: boolean;
   /** Playlists: set on server-generated playlists. */
   generated?: GeneratedKind | null;

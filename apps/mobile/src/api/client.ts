@@ -3,6 +3,8 @@
  * All shapes come from ./types (synced verbatim from shared/src/types.ts).
  */
 import type {
+  PlaylistScope,
+  UpdatePlaylistRequest,
   ApiError as ApiErrorBody,
   EpisodeRatings,
   SourcePlay,
@@ -520,8 +522,21 @@ export class MediaMaxClient {
   collections() {
     return this.get<Item[]>('/collections');
   }
-  playlists() {
-    return this.get<Item[]>('/playlists');
+  /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
+  playlists(scope: PlaylistScope = 'mine') {
+    return this.get<Item[]>('/playlists', scope === 'mine' ? undefined : { scope });
+  }
+  /** Owner only: rename, description, share with everyone (plain playlists only). */
+  updatePlaylist(id: string, body: UpdatePlaylistRequest) {
+    return this.patch<Item>(`/playlists/${encodeURIComponent(id)}`, body);
+  }
+  /** Owner only: the new order of the songs (ones not named keep their order after them). */
+  reorderPlaylist(id: string, itemIds: string[]) {
+    return this.put<{ ok: true }>(`/playlists/${encodeURIComponent(id)}/order`, { itemIds });
+  }
+  /** Save a copy: a new private playlist of the songs the caller may see. */
+  copyPlaylist(id: string, title?: string) {
+    return this.post<Item>(`/playlists/${encodeURIComponent(id)}/copy`, title ? { title } : {});
   }
   createPlaylist(title: string, itemIds: string[] = []) {
     return this.post<Item>('/playlists', { title, itemIds });

@@ -3,11 +3,11 @@ import { invalidateAllowed } from '../services/music/allowed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { User, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest } from '@mediamax/shared';
+import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylistRequest, ItemQuery, ItemSort, SearchResponse, UpdateItemRequest, UpdateLibraryRequest, UpdatePlaylistRequest, PlaylistScope } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertWritablePlaylist, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertWritablePlaylist, addToContainer, buildHome, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -271,7 +271,13 @@ export default async function libraryRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get('/playlists', async (req) => listContainers(requireUser(req).user, 'playlist'));
+  // scope: mine (default; own playlists, Liked Songs first) | shared (shared by others) | made (made for you).
+  app.get<{ Querystring: { scope?: string } }>('/playlists', async (req) => {
+    const { user } = requireUser(req);
+    const scope = req.query.scope ?? 'mine';
+    if (scope !== 'mine' && scope !== 'shared' && scope !== 'made') throw badRequest('scope must be mine, shared or made');
+    return listContainers(user, 'playlist', scope as PlaylistScope);
+  });
   app.post<{ Body: CreatePlaylistRequest }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.title) throw badRequest('Title required');
@@ -289,6 +295,20 @@ export default async function libraryRoutes(app: FastifyInstance) {
     assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     removeFromContainer(req.params.id, req.params.itemId);
     return { ok: true };
+  });
+  app.patch<{ Params: { id: string }; Body: UpdatePlaylistRequest }>('/playlists/:id', async (req) => {
+    const { user } = requireUser(req);
+    updatePlaylist(user, req.params.id, req.body ?? {});
+    return getItem(user, req.params.id, false);
+  });
+  app.put<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/order', async (req) => {
+    const { user } = requireUser(req);
+    reorderPlaylist(user, req.params.id, req.body?.itemIds);
+    return { ok: true };
+  });
+  app.post<{ Params: { id: string }; Body: CopyPlaylistRequest }>('/playlists/:id/copy', async (req) => {
+    const { user } = requireUser(req);
+    return getItem(user, copyPlaylist(user, req.params.id, req.body?.title), false);
   });
   app.delete<{ Params: { id: string } }>('/playlists/:id', async (req) => {
     const { user } = requireUser(req);

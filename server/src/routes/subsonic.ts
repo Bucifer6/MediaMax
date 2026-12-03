@@ -235,6 +235,16 @@ function writablePlaylist(u: User, id: string | undefined): Item {
   return p;
 }
 
+/** Playlist id → its owner's username (Subsonic `owner`). */
+function ownerUsernames(ids: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    for (const r of db.all<{ id: string; username: string }>(`SELECT i.id, u.username FROM items i JOIN users u ON u.id = i.owner_id WHERE i.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) out.set(r.id, r.username);
+  }
+  return out;
+}
+
 function ensureType(u: User, id: string | undefined, type: Item['type']): Item {
   if (!id) throw new SubsonicError(10, 'Required parameter is missing: id');
   let it: Item;
@@ -383,13 +393,18 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       });
       return {};
     },
-    getPlaylists: (_r, _p, u) => ({
-      playlists: { playlist: listContainers(u, 'playlist').map((p) => ({ id: p.id, name: p.title, owner: u.username, public: false, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
-    }),
+    getPlaylists: (_r, _p, u) => {
+      // Own playlists (made for you included), then the ones others shared with everyone (public).
+      const lists = [...listContainers(u, 'playlist', 'mine'), ...listContainers(u, 'playlist', 'made'), ...listContainers(u, 'playlist', 'shared')];
+      const owners = ownerUsernames(lists.map((p) => p.id));
+      return {
+        playlists: { playlist: lists.map((p) => ({ id: p.id, name: p.title, owner: owners.get(p.id) ?? u.username, public: !!p.shared, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
+      };
+    },
     getPlaylist: (req, _p, u) => {
       const p = ensureType(u, param(req, 'id'), 'playlist');
       const entries = getChildren(u, p.id, { limit: 2000 }).items.filter((i) => i.type === 'track');
-      return { playlist: { id: p.id, name: p.title, owner: u.username, public: false, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
+      return { playlist: { id: p.id, name: p.title, owner: ownerUsernames([p.id]).get(p.id) ?? u.username, public: !!p.shared, songCount: entries.length, duration: entries.reduce((a, s) => a + (secs(s.durationMs) ?? 0), 0), created: p.addedAt, changed: p.addedAt, coverArt: p.id, entry: entries.map(songOf) } };
     },
     createPlaylist: (req, reply, u) => {
       const existing = param(req, 'playlistId');

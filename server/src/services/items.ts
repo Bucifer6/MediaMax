@@ -1,5 +1,5 @@
 import type {
-  HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
+  HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
@@ -13,6 +13,7 @@ import { creditsFor } from './music/credits.js';
 import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
 import { invalidateAllowed } from './music/allowed.js';
 import { syncLiked } from './music/liked.js';
+import { getEnforced, rulesEmpty, ruleSetWhere } from './dj/rules.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
@@ -38,7 +39,9 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
   // is true for every such row, and leaving it out lets SQLite answer from the (library_id, type, …) indexes.
   if (!(opts.libraryId && libs.includes(opts.libraryId))) {
     const libSql = libs.length ? `${alias}.library_id IN (${libs.map(() => '?').join(',')})` : '0';
-    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND ${alias}.owner_id = ?))`);
+    // Playlists: the owner's, and plain playlists their owner shared with everyone (never generated or smart ones, and
+    // no admin exception: a private playlist is its owner's alone).
+    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL))))`);
     params.push(...libs, user.id);
   }
   const capped = ratingLevel(user.maxContentRating);
@@ -147,11 +150,27 @@ function rowsByIds(user: User, ids: string[]): Row[] {
 function visibleChildCounts(user: User, rows: Row[]): Row[] {
   const lists = rows.filter((r) => r.type === 'collection' || r.type === 'playlist');
   if (!lists.length) return rows;
-  const a = accessClause(user, 'c');
   for (const r of lists) {
-    r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items c ON c.id = ci.item_id WHERE ci.collection_id = ? AND ${a.sql}`, r.id, ...a.params)?.n ?? r.child_count;
+    const m = memberWhere(user, r);
+    r.child_count = db.get<{ n: number }>(`SELECT COUNT(*) n FROM collection_items ci JOIN items i ON i.id = ci.item_id WHERE ci.collection_id = ? AND ${m.sql}`, r.id, ...m.params)?.n ?? r.child_count;
   }
   return rows;
+}
+
+/**
+ * Which members of a collection or playlist (`list`, an items row) a viewer gets, as SQL on the member alias `i`:
+ * what they may see (library access, rating limit); for someone else's (shared) playlist also the DJ restrictions an
+ * admin enforces for the viewer (clean only, excluded genres/artists…), which are what really protect a kids' profile
+ * since music is rarely rated. Owners see their own list filtered by access only.
+ */
+function memberWhere(user: User, list: Row): { sql: string; params: Param[] } {
+  const a = accessClause(user, 'i');
+  if (list.type !== 'playlist' || list.owner_id === user.id) return a;
+  const enforced = getEnforced(user.id);
+  if (rulesEmpty(enforced)) return a;
+  const w = ruleSetWhere(user, enforced);
+  // The restrictions are about songs; other members (videos…) are covered by the access clause.
+  return { sql: `${a.sql} AND (i.type <> 'track' OR (${w.where.join(' AND ')}))`, params: [...a.params, ...w.params] };
 }
 
 /** SELECT() binds the viewer's id this many times, before any other parameter. */
@@ -485,7 +504,7 @@ export function getChildren(user: User, id: string, q: { sort?: ItemSort; order?
   const offset = toInt(q.offset, 0, 0);
   if (parent.smart && smartHooks.evaluate) return smartHooks.evaluate(user, parseJson(parent.smart, null), limit, offset);
   if (parent.type === 'collection' || parent.type === 'playlist') {
-    const a = accessClause(user);
+    const a = memberWhere(user, parent);
     const rows = db.all(
       `${SELECT()} JOIN collection_items ci ON ci.item_id = i.id AND ci.collection_id = ? WHERE ${a.sql} ORDER BY ci.sort, i.sort_title LIMIT ? OFFSET ?`,
       ...userParams(user), id, ...a.params, limit, offset);
@@ -782,19 +801,97 @@ export function assertNotGenerated(itemId: string): void {
   if (db.get('SELECT 1 FROM items WHERE id = ? AND generated IS NOT NULL', itemId)) throw forbidden('This playlist is made for you and can’t be changed');
 }
 
+/** May this user see the playlist row? Their own, or a plain playlist shared with everyone (no admin exception). */
+function playlistVisible(row: Row, user: User): boolean {
+  return row.owner_id === user.id || (!!row.shared && !row.generated && !row.smart);
+}
+
+/** A collection or playlist row for reading (shared playlists included); writes add assertWritablePlaylist. */
 export function getContainer(id: string, type: 'collection' | 'playlist', user: User): Row {
   const row = db.get('SELECT * FROM items WHERE id = ? AND type = ?', id, type);
   if (!row) throw notFound(`${type} not found`);
-  if (type === 'playlist' && row.owner_id !== user.id && !user.isAdmin) throw forbidden();
+  if (type === 'playlist' && !playlistVisible(row, user)) throw forbidden();
   return row;
 }
 
-export function listContainers(user: User, type: 'collection' | 'playlist'): Item[] {
+/**
+ * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
+ * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs.
+ */
+export function listContainers(user: User, type: 'collection' | 'playlist', scope: PlaylistScope = 'mine'): Item[] {
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
-    : selectItems(user, "i.type = 'playlist' AND i.owner_id = ?", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
+    : scope === 'shared'
+      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL", [user.id], 'ORDER BY i.sort_title')
+      : scope === 'made'
+        ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], 'ORDER BY i.generated, i.sort_title')
+        : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
   for (const it of items) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
   return items;
+}
+
+/** Ids of the members a viewer gets (see memberWhere), in playlist order; a smart list's current matches. */
+function visibleMemberIds(user: User, row: Row): string[] {
+  if (row.smart && smartHooks.evaluate) return smartHooks.evaluate(user, parseJson(row.smart, null), 2000, 0).items.map((i) => i.id);
+  const m = memberWhere(user, row);
+  return db.all<{ id: string }>(`SELECT i.id FROM collection_items ci JOIN items i ON i.id = ci.item_id WHERE ci.collection_id = ? AND ${m.sql} ORDER BY ci.sort, i.sort_title`, row.id, ...m.params).map((r) => r.id);
+}
+
+/** Owner edits of a playlist: rename, description, share with everyone (plain playlists only). */
+export function updatePlaylist(user: User, id: string, req: { title?: unknown; overview?: unknown; shared?: unknown }): void {
+  const row = getContainer(id, 'playlist', user);
+  assertWritablePlaylist(row, user);
+  const patch: Row = {};
+  if (req.title !== undefined) {
+    if (typeof req.title !== 'string' || !req.title.trim()) throw badRequest('Title can\'t be empty');
+    patch.title = req.title.trim().slice(0, 200);
+    patch.sort_title = sortTitle(patch.title);
+  }
+  if (req.overview !== undefined) {
+    if (req.overview !== null && typeof req.overview !== 'string') throw badRequest('Overview must be text');
+    patch.overview = req.overview ? req.overview.slice(0, 5000) : null;
+  }
+  if (req.shared !== undefined) {
+    if (typeof req.shared !== 'boolean') throw badRequest('shared must be true or false');
+    // Smart playlists evaluate their rules with the viewer's own data, so they mean something different to each person.
+    if (row.smart) throw badRequest('Only your own playlists can be shared');
+    patch.shared = req.shared ? 1 : 0;
+  }
+  if (!Object.keys(patch).length) return;
+  patch.updated_at = nowIso();
+  db.update('items', id, patch);
+}
+
+/**
+ * Owner reorder: `itemIds` (members, no repeats) come first in that order; members not named (for example ones the
+ * owner can no longer see) keep their relative order after them.
+ */
+export function reorderPlaylist(user: User, id: string, itemIds: unknown): void {
+  const row = getContainer(id, 'playlist', user);
+  assertWritablePlaylist(row, user);
+  if (row.smart) throw badRequest('A smart playlist is ordered by its rules');
+  if (!Array.isArray(itemIds) || itemIds.length > 20000 || itemIds.some((x) => typeof x !== 'string')) throw badRequest('itemIds must be a list of item ids');
+  const current = db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', id).map((r) => r.item_id);
+  const members = new Set(current);
+  const named = new Set<string>();
+  for (const x of itemIds as string[]) {
+    if (!members.has(x)) throw badRequest('Every id must be a song in this playlist');
+    if (named.has(x)) throw badRequest('An id appears more than once');
+    named.add(x);
+  }
+  const order = [...named, ...current.filter((x) => !named.has(x))];
+  db.tx(() => {
+    order.forEach((itemId, i) => db.run('UPDATE collection_items SET sort = ? WHERE collection_id = ? AND item_id = ?', i + 1, id, itemId));
+    db.run('UPDATE items SET updated_at = ? WHERE id = ?', nowIso(), id);
+  });
+}
+
+/** Save a copy: a new private playlist of the viewer's, holding the members they may see, in order. */
+export function copyPlaylist(user: User, id: string, title?: unknown): string {
+  const row = getContainer(id, 'playlist', user);
+  if (title !== undefined && title !== null && typeof title !== 'string') throw badRequest('Title must be text');
+  const name = typeof title === 'string' && title.trim() ? title : row.title;
+  return createContainer('playlist', name, user.id, visibleMemberIds(user, row), row.overview ?? undefined);
 }
 
 /* ------------------------------- home ------------------------------ */
