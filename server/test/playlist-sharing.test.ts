@@ -387,3 +387,64 @@ test('mine: true only for the owner, even when another user has the same display
     assert.equal(listContainers(owner, 'playlist', 'mine').find((i) => i.id === l.priv)?.mine, true);
   })();
 });
+
+test('deleting a user or profile removes their playlists (shared ones too) and Made-for-you state', async () => {
+  const { deleteUser } = await import('../src/services/auth.ts');
+  const { createProfile, deleteProfile } = await import('../src/services/profiles.ts');
+  const { setKv } = await import('../src/services/settings.ts');
+  const gone = await createUser({ username: 'ps-gone', password: 'pass1234' });
+  const prof = await createProfile(admin, gone.id, { displayName: 'Gone kid' } as any);
+  const shared = createContainer('playlist', 'Gone shared', gone.id, ALL);
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', shared);
+  const profShared = createContainer('playlist', 'Gone kid shared', prof.id, ALL);
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', profShared);
+  const gen = createContainer('playlist', 'Gone mix', gone.id, ALL);
+  db.run("UPDATE items SET generated = 'on-repeat' WHERE id = ?", gen);
+  db.run('INSERT INTO user_data (user_id, item_id, favorite) VALUES (?, ?, 1)', other.id, shared);
+  setKv(`mfy:${gone.id}:on-repeat`, '2026-12-03');
+  setKv(`mfy:${prof.id}:liked`, '2026-12-03');
+  assert.ok(canSee(other, shared) && canSee(other, profShared));
+
+  // A disabled owner's shared playlists are hidden while the account is off.
+  db.run('UPDATE users SET disabled = 1 WHERE id = ?', gone.id);
+  assert.ok(!canSee(other, shared), 'disabled owner: hidden');
+  assert.ok(!listContainers(other, 'playlist', 'shared').some((p) => p.id === shared), 'disabled owner: not listed');
+  db.run('UPDATE users SET disabled = 0 WHERE id = ?', gone.id);
+  assert.ok(canSee(other, shared));
+
+  // Deleting a profile removes its playlists.
+  deleteProfile(admin, prof.id);
+  assert.equal(db.get('SELECT 1 FROM items WHERE id = ?', profShared), undefined);
+  assert.equal(db.get("SELECT 1 FROM settings WHERE key LIKE ?", `mfy:${prof.id}:%`), undefined);
+  assert.ok(canSee(other, shared), 'the account’s own playlists stay');
+
+  deleteUser(gone.id, admin.id);
+  for (const id of [shared, gen]) {
+    assert.equal(db.get('SELECT 1 FROM items WHERE id = ?', id), undefined, `${id} deleted`);
+    assert.equal(db.get('SELECT 1 FROM collection_items WHERE collection_id = ?', id), undefined, `${id} members deleted`);
+    assert.equal(db.get('SELECT 1 FROM user_data WHERE item_id = ?', id), undefined, `${id} user data deleted`);
+  }
+  assert.equal(db.get("SELECT 1 FROM settings WHERE key LIKE ?", `mfy:${gone.id}:%`), undefined);
+  const r = await app.inject({ method: 'GET', url: `/api/v1/items/${shared}`, headers: tokenFor(other.id) });
+  assert.equal(r.statusCode, 404);
+  assert.ok(!listContainers(other, 'playlist', 'shared').some((p) => p.id === shared));
+});
+
+test('enforced restrictions apply to the owner’s own generated playlists, Liked Songs included', async () => {
+  const me = await createUser({ username: 'ps-gen-owner', password: 'pass1234' });
+  const onRepeat = createContainer('playlist', 'On Repeat', me.id, ['ps-clean', 'ps-explicit']);
+  db.run("UPDATE items SET generated = 'on-repeat' WHERE id = ?", onRepeat);
+  const liked = createContainer('playlist', 'Liked Songs', me.id, ['ps-clean', 'ps-explicit']);
+  db.run("UPDATE items SET generated = 'liked' WHERE id = ?", liked);
+  const plain = createContainer('playlist', 'Mine', me.id, ['ps-clean', 'ps-explicit']);
+  assert.deepEqual(members(me, onRepeat), ['ps-clean', 'ps-explicit']);
+  setEnforced(me.id, { cleanOnly: true });
+  try {
+    assert.deepEqual(members(me, onRepeat), ['ps-clean']);
+    assert.equal(getItem(me, onRepeat, false).childCount, 1);
+    assert.deepEqual(members(me, liked), ['ps-clean'], 'a like from before the restriction is not playable through Liked Songs');
+    assert.deepEqual(members(me, plain), ['ps-clean', 'ps-explicit'], 'their own plain playlist is unchanged');
+  } finally {
+    setEnforced(me.id, {});
+  }
+});

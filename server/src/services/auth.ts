@@ -449,6 +449,18 @@ export function requestPermsPatch(cur: Row, req: Pick<UpdateUserRequest, 'reques
 
 const adminCount = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE is_admin = 1 AND disabled = 0')!.n;
 
+/**
+ * Inside an account/profile delete: the people's playlists (shared ones included, which would otherwise stay public
+ * and un-removable; members and user data go with them by cascade) and their Made-for-you schedule keys.
+ * `ownerSql` is the condition on owner_id (e.g. `= ?`), with its parameters.
+ */
+export function deleteOwnedPlaylists(ownerSql: string, params: string[]) {
+  const ids = db.all<{ id: string }>(`SELECT id FROM users WHERE id ${ownerSql}`, ...params).map((r) => r.id);
+  db.run(`DELETE FROM items WHERE type = 'playlist' AND owner_id ${ownerSql}`, ...params);
+  // Keys `mfy:<id>:<step>` as a range (';' sorts right after ':'), so no LIKE escaping is needed.
+  for (const u of ids) db.run('DELETE FROM settings WHERE key >= ? AND key < ?', `mfy:${u}:`, `mfy:${u};`);
+}
+
 export function deleteUser(id: string, actorId: string) {
   const cur = getUserRow(id);
   if (id === actorId) throw badRequest('You cannot delete yourself');
@@ -459,6 +471,7 @@ export function deleteUser(id: string, actorId: string) {
     const members = 'SELECT id FROM users WHERE id = ? OR parent_user_id = ?';
     db.run(`DELETE FROM recording_rules WHERE created_by IN (${members})`, id, id);
     db.run(`UPDATE recordings SET status = 'cancelled' WHERE status = 'scheduled' AND created_by IN (${members})`, id, id);
+    deleteOwnedPlaylists(`IN (${members})`, [id, id]);
     db.run('DELETE FROM users WHERE parent_user_id = ?', id);
     db.run('DELETE FROM users WHERE id = ?', id);
   });

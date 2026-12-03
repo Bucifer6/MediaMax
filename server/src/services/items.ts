@@ -41,7 +41,9 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
     const libSql = libs.length ? `${alias}.library_id IN (${libs.map(() => '?').join(',')})` : '0';
     // Playlists: the owner's, and plain playlists their owner shared with everyone (never generated or smart ones, and
     // no admin exception: a private playlist is its owner's alone).
-    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL))))`);
+    // A shared playlist whose owner is disabled (or gone) is hidden until the account is back.
+    parts.push(`(${libSql} OR ${alias}.type = 'collection' OR (${alias}.type = 'playlist' AND (${alias}.owner_id = ? OR (${alias}.shared = 1 AND ${alias}.generated IS NULL AND ${alias}.smart IS NULL
+      AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = ${alias}.owner_id AND ou.disabled = 0)))))`);
     params.push(...libs, user.id);
   }
   const capped = ratingLevel(user.maxContentRating);
@@ -163,11 +165,14 @@ function visibleChildCounts(user: User, rows: Row[]): Row[] {
  * Which members of a collection or playlist (`list`, an items row) a viewer gets, as SQL on the member alias `i`:
  * what they may see (library access, rating limit); for someone else's (shared) playlist also the DJ restrictions an
  * admin enforces for the viewer (clean only, excluded genres/artists…), which are what really protect a kids' profile
- * since music is rarely rated. Owners see their own list filtered by access only.
+ * since music is rarely rated. Owners see their own plain list filtered by access only; their generated lists (Made
+ * for you, Liked Songs) also by the restrictions enforced for them.
  */
 function memberWhere(user: User, list: Row, ctx?: { access: { sql: string; params: Param[] }; enforced: DjRules }): { sql: string; params: Param[] } {
   const a = ctx?.access ?? accessClause(user, 'i');
-  if (list.type !== 'playlist' || list.owner_id === user.id) return a;
+  // Generated playlists (Liked Songs included) are filtered for their owner too: a song liked or picked before an
+  // admin restriction must not stay playable through them.
+  if (list.type !== 'playlist' || (list.owner_id === user.id && !list.generated)) return a;
   const enforced = ctx?.enforced ?? getEnforced(user.id);
   if (rulesEmpty(enforced)) return a;
   const w = ruleSetWhere(user, enforced);
@@ -818,7 +823,8 @@ export function assertNotGenerated(itemId: string): void {
 
 /** May this user see the playlist row? Their own, or a plain playlist shared with everyone (no admin exception). */
 function playlistVisible(row: Row, user: User): boolean {
-  return row.owner_id === user.id || (!!row.shared && !row.generated && !row.smart);
+  if (row.owner_id === user.id) return true;
+  return !!row.shared && !row.generated && !row.smart && !!db.get('SELECT 1 FROM users WHERE id = ? AND disabled = 0', row.owner_id);
 }
 
 /** A collection or playlist row for reading (shared playlists included); writes add assertWritablePlaylist. */
@@ -854,7 +860,7 @@ export function listContainers(user: User, type: 'collection' | 'playlist', scop
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
     : scope === 'shared'
-      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL", [user.id], 'ORDER BY i.sort_title')
+      ? selectItems(user, "i.type = 'playlist' AND i.owner_id IS NOT ? AND i.shared = 1 AND i.generated IS NULL AND i.smart IS NULL AND EXISTS (SELECT 1 FROM users ou WHERE ou.id = i.owner_id AND ou.disabled = 0)", [user.id], 'ORDER BY i.sort_title')
       : scope === 'made'
         ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], `ORDER BY ${GENERATED_ORDER}`)
         : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
