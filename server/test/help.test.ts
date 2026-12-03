@@ -64,7 +64,7 @@ test('translations: same articles, anchors, links and front-matter as English; e
   for (const l of LOCALES) if (l.code !== 'en') assert.ok(locales.has(l.code), `no help translation for ${l.code}`);
   const dir = path.resolve(import.meta.dirname, '../help/locales');
   for (const [lang, v] of locales) {
-    const files = fs.readdirSync(path.join(dir, lang), { recursive: true }).map(String).filter((f) => f.endsWith('.md'));
+    const files = fs.readdirSync(path.join(dir, lang), { recursive: true }).map(String).filter((f) => f.endsWith('.md') && path.basename(f) !== 'whats-new.md');
     assert.equal(files.length, articles.size, `${lang}: ${files.length} translated articles for ${articles.size} English ones`);
     for (const f of files) assert.ok(articles.has(path.basename(f, '.md')), `${lang}/${f}: no English original`);
     for (const [slug, a] of v.articles) {
@@ -79,6 +79,22 @@ test('translations: same articles, anchors, links and front-matter as English; e
       if (lang === 'ro') assert.ok(!/[şţŞŢ]/.test(a.title + a.summary + a.body), `ro/${slug}: cedilla ş/ţ`);
     }
   }
+});
+
+test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {
+  const dir = path.resolve(import.meta.dirname, '../help');
+  const parse = (f: string) => help.parseFrontMatter(fs.readFileSync(f, 'utf8'));
+  const en = parse(path.join(dir, 'whats-new.md'));
+  const shape = (body: string) => body.split('\n').map((l) => (l.startsWith('- ') ? '-' : /^\*\*.+\*\*$/.test(l.trim()) ? 'H' : '')).filter(Boolean).join('');
+  for (const l of i18nCore.LOCALES.filter((x) => x.code !== 'en')) {
+    const f = path.join(dir, 'locales', l.code, 'whats-new.md');
+    assert.ok(fs.existsSync(f), `${l.code}: no translated release notes — translate the new notes in help/locales/${l.code}/whats-new.md`);
+    const tr = parse(f);
+    assert.equal(tr.meta.version, en.meta.version, `${l.code}: release notes written for another version`);
+    assert.equal(shape(tr.body), shape(en.body), `${l.code}: release notes differ from English (a note added or missing?)`);
+  }
+  const w = (await app.inject({ url: '/api/v1/help/whats-new', headers: { 'accept-language': 'fr' } })).json();
+  assert.ok(!/What's new/.test(w.title), 'French title');
 });
 
 test('help in the reader\'s language: profile choice, else Accept-Language; English fallback and search', async () => {

@@ -43,8 +43,8 @@ export default async function helpRoutes(app: FastifyInstance) {
   });
 
   app.get('/help/whats-new', async (req, reply) => {
-    const { product } = ctx(req);
-    const w = helpWhatsNew(product);
+    const { product, locale } = ctx(req);
+    const w = helpWhatsNew(product, locale);
     if (!w) throw notFound('No release notes');
     return cached<HelpWhatsNew>(req, reply, 'whats-new', () => w);
   });

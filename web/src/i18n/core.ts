@@ -137,6 +137,11 @@ function matchRule(rules: ReasonRule[], text: string, t: Translate): string | nu
   return null;
 }
 
+/** Why audio isn't passed through ("device can't play TrueHD"), in the viewer's language; unknown text unchanged. */
+export function translateAudioWhy(why: string, t: Translate): string {
+  return matchRule(AUDIO_WHY, why.trim(), t) ?? why;
+}
+
 export function translateReason(reason: string, t: Translate): string {
   const r = reason.trim();
   const known = matchRule(REASONS, r, t);

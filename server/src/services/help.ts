@@ -8,6 +8,7 @@
  * Translations live in help/locales/<lang>/ with the same folders and file names (and locales/<lang>/sections.json for
  * section titles). A translation replaces the title, summary, keywords and body; section, audience, order and related
  * always come from the English article, and an article without a translation is shown in English.
+ * locales/<lang>/whats-new.md translates the release notes (used while its `version` matches the English notes).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,8 @@ export interface LoadedArticle {
 /** One language's view: its articles (translated where a translation exists, else English) and search index. */
 interface LocaleView {
   articles: Map<string, LoadedArticle>;
+  /** Translated release notes (used only while their version matches the English notes). */
+  whatsNew: { version: string; title: string; body: string } | null;
   sections: Map<string, { title: string; description: string }>;
   index: SearchIndex;
 }
@@ -314,8 +317,14 @@ function loadLocales(dir: string, english: Map<string, LoadedArticle>): Map<stri
   for (const lang of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
     const ldir = path.join(root, lang);
     const articles = new Map(english);
+    let whatsNew: LocaleView['whatsNew'] = null;
     for (const file of walk(ldir, false)) {
       const slug = path.basename(file, '.md').toLowerCase();
+      if (slug === 'whats-new') {
+        const { meta, body } = parseFrontMatter(fs.readFileSync(file, 'utf8'));
+        whatsNew = { version: meta.version ?? '', title: meta.title ?? '', body };
+        continue;
+      }
       const base = english.get(slug);
       if (!base) {
         log.warn(`Translated help article "${slug}" (${lang}) has no English original; skipped`);
@@ -331,7 +340,7 @@ function loadLocales(dir: string, english: Map<string, LoadedArticle>): Map<stri
     } catch {
       /* no translated section titles: English ones */
     }
-    out.set(lang, { articles, sections, index: buildIndex(articles.values()) });
+    out.set(lang, { articles, whatsNew, sections, index: buildIndex(articles.values()) });
   }
   return out;
 }
@@ -420,9 +429,12 @@ export function helpSearch(query: string, isAdmin: boolean, product: string, ver
 }
 
 /** The release notes, titled with the version they were written for (not the running one, which may be a later patch). */
-export function helpWhatsNew(product: string): HelpWhatsNew | null {
-  const w = loaded().whatsNew;
-  if (!w) return null;
+export function helpWhatsNew(product: string, locale = 'en'): HelpWhatsNew | null {
+  const english = loaded().whatsNew;
+  if (!english) return null;
+  // A translation written for an older version would leave out the newest notes: English then.
+  const tr = loaded().locales.get(locale)?.whatsNew;
+  const w = tr && tr.version === english.version && tr.title ? tr : english;
   return { version: w.version, title: fill(w.title, product, w.version), markdown: fill(w.body, product, w.version) };
 }
 

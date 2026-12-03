@@ -29,7 +29,8 @@ falls back to English per article. A translation replaces `title`, `summary`, `k
 then in English. Every heading carries an explicit `{#anchor}` equal to the English one, so `help:slug#anchor` links,
 the player's "Why" links and bookmarks work in every language. When you edit an English article, update its
 translations too: `server/test/help.test.ts` fails when a translation's anchors, links or front-matter drift from
-English, or when an interface language has no help translation. `whats-new.md` is English only.
+English, or when an interface language has no help translation. `locales/<lang>/whats-new.md` translates the release
+notes: add each new note there too (the test compares versions and bullets; a stale translation is replaced by English).
 
 ## Front-matter
 

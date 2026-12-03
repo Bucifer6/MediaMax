@@ -1,5 +1,6 @@
 import type { AudioDecisionInfo, AudioStream } from '@mediamax/shared';
-import { t as tr } from '../i18n';
+import { t as tr, type MessageKey } from '../i18n';
+import { translateAudioWhy } from '../i18n/core';
 
 /** "7.1", "5.1", "2.0", "Mono" from the layout or channel count. */
 export function channelText(a: Pick<AudioStream, 'channels' | 'channelLayout'>): string {
@@ -43,6 +44,6 @@ export function audioDecisionText(d: AudioDecisionInfo): string {
   if (d.delivery === 'direct' || (d.delivery === 'copy' && d.output === d.source)) {
     return `${d.source} (${d.delivery === 'direct' ? tr('web.audioBadge.direct') : tr('web.audioBadge.passedThrough')}${d.objects === 'kept' ? tr('web.audioBadge.objectsKept') : d.objects === 'lost' ? tr('web.audioBadge.playedAsChannels') : ''})`;
   }
-  const why = d.reason ? d.reason.replace(/^.*?: /, '') : null;
+  const why = d.reason ? translateAudioWhy(d.reason.replace(/^.*?: /, ''), (key, vars) => tr(key as MessageKey, vars)) : null;
   return `${d.source} → ${d.output}${why ? ` (${why})` : ''}`;
 }
