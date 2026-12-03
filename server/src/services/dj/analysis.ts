@@ -6,6 +6,7 @@ import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
 import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
+import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
 
 const log = logger('dj');
@@ -205,12 +206,14 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
       itemId, m.mtime, ANALYSIS_VERSION, a.bpm, a.bpmConfidence, a.beatOffsetMs, a.key, a.camelot, a.energy, a.loudnessDb, a.cueInMs, a.cueOutMs, a.introEndMs, a.outroStartMs, a.durationMs, nowIso(), a.timbre ? JSON.stringify(a.timbre) : null,
       a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs,
     );
+    invalidateFeatures([itemId]);
     return getAnalysis(itemId);
   } catch (e) {
     db.run(
       "INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, analyzed_at, error) VALUES (?, ?, ?, ?, ?)",
       itemId, m.mtime, ANALYSIS_VERSION, nowIso(), (e as Error).message.slice(0, 300),
     );
+    invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
     return null;
   }

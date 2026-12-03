@@ -27,6 +27,7 @@ import { externalSubsAsync } from './subtitleProviders/storage.js';
 import { applyPluginMetadata } from './plugins.js';
 import { mbTagSubset, parseMbTags, tagsWithId3, type MbTags } from './music/tags.js';
 import { rebuildCredits } from './music/credits.js';
+import { invalidate as invalidateFeatures } from './music/featureMap.js';
 import { autoIdentifyAfterScan } from './music/acoustid.js';
 
 const log = logger('scanner');
@@ -621,6 +622,7 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
       db.run('UPDATE OR IGNORE collection_items SET item_id = ? WHERE item_id = ?', trackId, m0.item_id);
       db.run('DELETE FROM items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM media WHERE item_id = ?)', m0.item_id, m0.item_id);
     }
+    invalidateFeatures(m0 && m0.item_id !== trackId ? [trackId, m0.item_id] : [trackId]);
     ctx.seenMedia.add(res.mediaId);
     ctx.seenItems.add(trackId).add(albumId).add(artistId);
     itemDuration(trackId);
@@ -1106,8 +1108,9 @@ async function doScan(libId: string, opts: ScanOptions) {
       const unreadable = (p: string | null) => !!p && failed.some((f) => p === f || p.startsWith(f + path.sep));
       if (failed.length) log.warn(`Library "${lib.name}": ${failed.length} folder(s)/file(s) could not be read; their items are kept until a scan can read them`);
       db.tx(() => {
-        const media = db.all<{ id: string; path: string | null }>('SELECT m.id, m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ?', libId);
+        const media = db.all<{ id: string; item_id: string; path: string | null }>('SELECT m.id, m.item_id, m.path FROM media m JOIN items i ON i.id = m.item_id WHERE i.library_id = ?', libId);
         const gone = media.filter((m) => !(ctx.seenMedia.has(m.id) || unreadable(m.path) || (scope && !(m.path && inScope(m.path)))));
+        if (gone.length) invalidateFeatures(gone.map((m) => m.item_id));
         carryOverMovedFiles(libId, gone.map((m) => m.id), ctx);
         for (const m of gone) db.run('DELETE FROM media WHERE id = ?', m.id);
         const leafTypes = "('movie','episode','track','photo','video','bookpart')";

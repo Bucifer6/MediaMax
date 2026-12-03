@@ -1,0 +1,232 @@
+import { db } from '../../db.js';
+import { logger } from '../../util/log.js';
+
+const log = logger('music');
+
+/** Per-track features of the whole library, for radio and recommendations (timbre lives in one packed buffer). */
+export interface TrackFeatures {
+  idx: number;
+  id: string;
+  artistId: string | null;
+  albumId: string | null;
+  libraryId: string;
+  durationMs: number;
+  year: number | null;
+  /** Interned lower-case genre ids (the track's own tags, else its album's). */
+  genres: number[];
+  bpm: number | null;
+  camelot: string | null;
+  energy: number | null;
+  hasTimbre: boolean;
+}
+
+interface Row {
+  id: string;
+  library_id: string;
+  artist_id: string | null;
+  album_id: string | null;
+  genres: string | null;
+  album_genres: string | null;
+  duration_ms: number | null;
+  year: number | null;
+  bpm: number | null;
+  camelot: string | null;
+  energy: number | null;
+  timbre: string | null;
+}
+
+const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, i.duration_ms,
+    COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre
+  FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
+  WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
+
+/** A partial reload touching more than this share of the map is done as a full rebuild instead. */
+const REBUILD_SHARE = 0.05;
+
+function parseGenres(s: string | null): string[] {
+  if (!s || s === '[]') return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? v.filter((g): g is string => typeof g === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export class FeatureMap {
+  private tracks: TrackFeatures[] = [];
+  private ids = new Map<string, TrackFeatures>();
+  private buf = new Float32Array(0);
+  private dim = 0;
+  private cap = 0;
+  private genreIds = new Map<string, number>();
+  private genreNames: string[] = [];
+  /** Bumps whenever the map changes, so per-user caches keyed on it can be dropped. */
+  version = 0;
+
+  get size() {
+    return this.tracks.length;
+  }
+  byId(id: string): TrackFeatures | undefined {
+    return this.ids.get(id);
+  }
+  at(idx: number): TrackFeatures {
+    return this.tracks[idx];
+  }
+  timbre(idx: number): Float32Array | null {
+    return this.tracks[idx]?.hasTimbre ? this.buf.subarray(idx * this.dim, (idx + 1) * this.dim) : null;
+  }
+  genreId(name: string): number | undefined {
+    return this.genreIds.get(name.toLowerCase());
+  }
+  genreName(id: number): string {
+    return this.genreNames[id];
+  }
+
+  private intern(name: string): number {
+    const k = name.toLowerCase();
+    let g = this.genreIds.get(k);
+    if (g === undefined) {
+      g = this.genreNames.length;
+      this.genreNames.push(k);
+      this.genreIds.set(k, g);
+    }
+    return g;
+  }
+
+  private ensureCap(n: number) {
+    if (n <= this.cap) return;
+    this.cap = Math.max(n, Math.ceil(this.cap * 1.5), 1024);
+    if (this.dim) {
+      const b = new Float32Array(this.cap * this.dim);
+      b.set(this.buf);
+      this.buf = b;
+    }
+  }
+
+  /** Copy a parsed vector into slot idx, L2-normalised. Returns false when it cannot be used. */
+  private setTimbre(idx: number, json: string | null): boolean {
+    if (!json) return false;
+    let v: unknown;
+    try {
+      v = JSON.parse(json);
+    } catch {
+      return false;
+    }
+    if (!Array.isArray(v) || !v.length) return false;
+    if (!this.dim) {
+      this.dim = v.length;
+      this.buf = new Float32Array(this.cap * this.dim);
+    }
+    if (v.length !== this.dim) return false;
+    let n = 0;
+    for (let i = 0; i < v.length; i++) n += v[i] * v[i];
+    n = Math.sqrt(n);
+    if (!(n > 0) || !Number.isFinite(n)) return false;
+    const o = idx * this.dim;
+    for (let i = 0; i < v.length; i++) this.buf[o + i] = v[i] / n;
+    return true;
+  }
+
+  private toFeatures(r: Row, idx: number): TrackFeatures {
+    const own = parseGenres(r.genres);
+    // A track's own genre tags win; the album's genres are only a fallback for untagged tracks.
+    const names = own.length ? own : parseGenres(r.album_genres);
+    return {
+      idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
+      genres: [...new Set(names.map((g) => this.intern(g)))], bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
+    };
+  }
+
+  private put(r: Row, idx: number): TrackFeatures {
+    const t = this.toFeatures(r, idx);
+    t.hasTimbre = this.setTimbre(idx, r.timbre);
+    return t;
+  }
+
+  /** Rebuild everything from the database (streamed, one pass). */
+  rebuild() {
+    this.tracks = [];
+    this.ids = new Map();
+    this.buf = new Float32Array(0);
+    this.dim = 0;
+    this.cap = 0;
+    const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)")?.n ?? 0;
+    this.ensureCap(total + 16);
+    for (const r of db.iterate<Row>(SQL)) {
+      const idx = this.tracks.length;
+      this.ensureCap(idx + 1);
+      const t = this.put(r, idx);
+      this.tracks.push(t);
+      this.ids.set(t.id, t);
+    }
+    this.version++;
+  }
+
+  /** Re-read just these ids: new ones are appended, changed ones updated in place, gone ones swap-removed. */
+  reload(ids: string[]) {
+    const found = new Map<string, Row>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      for (const r of db.all<Row>(`${SQL} AND i.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) found.set(r.id, r);
+    }
+    for (const id of ids) {
+      const r = found.get(id);
+      const old = this.ids.get(id);
+      if (r) {
+        const idx = old ? old.idx : this.tracks.length;
+        this.ensureCap(idx + 1);
+        const t = this.put(r, idx);
+        this.tracks[idx] = t;
+        this.ids.set(id, t);
+      } else if (old) {
+        const last = this.tracks.length - 1;
+        if (old.idx !== last) {
+          const moved = this.tracks[last];
+          if (this.dim && moved.hasTimbre) this.buf.copyWithin(old.idx * this.dim, last * this.dim, (last + 1) * this.dim);
+          moved.idx = old.idx;
+          this.tracks[old.idx] = moved;
+        }
+        this.tracks.pop();
+        this.ids.delete(id);
+      }
+    }
+    this.version++;
+  }
+}
+
+let map: FeatureMap | null = null;
+const dirty = new Set<string>();
+
+/** The feature map, built on first use; pending invalidations are applied first. */
+export function getFeatureMap(): FeatureMap {
+  if (!map) {
+    map = new FeatureMap();
+    map.rebuild();
+    dirty.clear();
+  } else if (dirty.size) {
+    const ids = [...dirty];
+    dirty.clear();
+    if (ids.length > map.size * REBUILD_SHARE) map.rebuild();
+    else map.reload(ids);
+  }
+  return map;
+}
+
+/** Mark tracks as added, changed or removed; the next getFeatureMap() reloads them. */
+export function invalidate(itemIds: string[]): void {
+  if (!map) return; // nothing built yet: the first build reads everything
+  for (const id of itemIds) dirty.add(id);
+}
+
+/** Build the map in the background after start-up so the first radio does not pay for it. */
+export async function warmFeatureMap(): Promise<void> {
+  await new Promise((r) => setImmediate(r));
+  const t = performance.now();
+  try {
+    const m = getFeatureMap();
+    log.info(`Feature map: ${m.size} tracks in ${Math.round(performance.now() - t)} ms`);
+  } catch (e) {
+    log.warn(`Feature map build failed: ${(e as Error).message}`);
+  }
+}

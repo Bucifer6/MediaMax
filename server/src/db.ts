@@ -70,6 +70,10 @@ class Database {
     if (dbTrace.start) return this.traced(sql, () => this.stmt(sql).all(...this.norm(params)) as T[]);
     return this.stmt(sql).all(...this.norm(params)) as T[];
   }
+  /** Stream rows one at a time (no result array): for whole-table scans. */
+  iterate<T = Row>(sql: string, ...params: Param[]): IterableIterator<T> {
+    return this.stmt(sql).iterate(...this.norm(params)) as IterableIterator<T>;
+  }
   get<T = Row>(sql: string, ...params: Param[]): T | undefined {
     if (dbPerf.enabled) return this.timed(sql, () => this.stmt(sql).get(...this.norm(params)) as T | undefined);
     if (dbTrace.start) return this.traced(sql, () => this.stmt(sql).get(...this.norm(params)) as T | undefined);

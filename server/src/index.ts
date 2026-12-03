@@ -24,6 +24,7 @@ import { stopActiveRecordings } from './services/dvr.js';
 import { stopNetwork } from './services/network.js';
 import { initHardwareDetection } from './services/hwdetect.js';
 import { initUpdates } from './services/updates.js';
+import { warmFeatureMap } from './services/music/featureMap.js';
 import { startWatchdog } from './util/watchdog.js';
 
 const log = logger('main');
@@ -48,6 +49,7 @@ async function main() {
   log.info(`Data directory: ${config.dataDir}`);
   log.info(`Help Centre: ${helpArticleCount()} articles from ${config.helpDir}`);
   if (process.env.MEDIAMAX_NO_SCHEDULER !== '1') startScheduler();
+  void warmFeatureMap(); // whole-library features for radio and recommendations, built in the background
   syncDlna();
   startRemoteAccess();
   initHomeAssistant();
