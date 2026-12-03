@@ -219,6 +219,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'item.yourRating': 'La tua valutazione',
   'item.thumbsRating': 'Valutazione con pollice',
   'item.liked': 'Mi piace',
+  'music.liked.title': 'Brani che ti piacciono',
   'item.likeThis': 'Mi piace',
   'item.notForMe': 'Non fa per me',
   'item.notInterested': 'Non mi interessa',

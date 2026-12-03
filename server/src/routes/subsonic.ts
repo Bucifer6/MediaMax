@@ -7,7 +7,7 @@ import type { Item, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
+import { assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
 import { resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -224,6 +224,17 @@ function artistOf(a: Item): Obj {
 
 const musicLibraries = (u: User) => db.all("SELECT * FROM libraries WHERE type = 'music' ORDER BY sort_order, name").filter((l) => allowedLibraryIds(u).includes(l.id));
 
+/** A playlist this user may change (their own, not generated), else error 50. */
+function writablePlaylist(u: User, id: string | undefined): Item {
+  const p = ensureType(u, id, 'playlist');
+  try {
+    assertWritablePlaylist(db.get('SELECT * FROM items WHERE id = ?', p.id)!, u);
+  } catch (e) {
+    throw new SubsonicError(50, (e as Error).message);
+  }
+  return p;
+}
+
 function ensureType(u: User, id: string | undefined, type: Item['type']): Item {
   if (!id) throw new SubsonicError(10, 'Required parameter is missing: id');
   let it: Item;
@@ -385,7 +396,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       const songs = params(req, 'songId');
       let id = existing;
       if (existing) {
-        ensureType(u, existing, 'playlist');
+        writablePlaylist(u, existing);
         db.run('DELETE FROM collection_items WHERE collection_id = ?', existing);
         addToContainer(existing, songs);
       } else {
@@ -394,7 +405,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       return handlers.getPlaylist({ ...req, query: { ...(req.query as Obj), id } } as FastifyRequest, reply, u);
     },
     updatePlaylist: (req, _p, u) => {
-      const p = ensureType(u, param(req, 'playlistId'), 'playlist');
+      const p = writablePlaylist(u, param(req, 'playlistId'));
       const name = param(req, 'name');
       if (name) db.run('UPDATE items SET title = ? WHERE id = ?', name, p.id);
       const idx = params(req, 'songIndexToRemove').map(Number).sort((a, b) => b - a);
@@ -406,7 +417,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       return {};
     },
     deletePlaylist: (req, _p, u) => {
-      const p = ensureType(u, param(req, 'id'), 'playlist');
+      const p = writablePlaylist(u, param(req, 'id'));
       db.run('DELETE FROM items WHERE id = ? AND owner_id = ?', p.id, u.id);
       return {};
     },

@@ -12,6 +12,7 @@ import { getSettings } from './settings.js';
 import { creditsFor } from './music/credits.js';
 import { invalidate as invalidateFeatures, refreshFeatureMap } from './music/featureMap.js';
 import { invalidateAllowed } from './music/allowed.js';
+import { syncLiked } from './music/liked.js';
 import { mdblistRowIds } from './mdblist.js';
 import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
@@ -174,6 +175,9 @@ function userData(r: Row): UserItemData {
   return ud;
 }
 
+/** Generated playlists keep an English title in `items.title`; clients show this translation key instead. */
+const GENERATED_TITLE_KEYS: Record<string, string> = { liked: 'music.liked.title' };
+
 export function rowToItem(r: Row): Item {
   const isEpisodeLike = r.type === 'episode' || r.type === 'track' || r.type === 'bookpart' || r.type === 'podcastepisode';
   const isSeason = r.type === 'season';
@@ -213,7 +217,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, ...(r.generated && GENERATED_TITLE_KEYS[r.generated] ? { titleKey: GENERATED_TITLE_KEYS[r.generated] } : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),
@@ -609,9 +613,12 @@ export function setPlayed(user: User, itemId: string, played: boolean): UserItem
 }
 
 export function setFavorite(user: User, itemId: string, fav: boolean): UserItemData {
-  assertCanSee(user, itemId);
+  const row = assertCanSee(user, itemId);
   ensureUd(user.id, itemId);
-  db.run('UPDATE user_data SET favorite = ? WHERE user_id = ? AND item_id = ?', fav, user.id, itemId);
+  // favorited_at dates the like (Liked Songs order): set when it turns on, kept on a repeat like, cleared on unlike.
+  db.run(`UPDATE user_data SET favorited_at = CASE WHEN ? THEN CASE WHEN favorite = 1 AND favorited_at IS NOT NULL THEN favorited_at ELSE ? END END, favorite = ?
+          WHERE user_id = ? AND item_id = ?`, fav, nowIso(), fav, user.id, itemId);
+  if (row.type === 'track') syncLiked(user.id, itemId, fav);
   bus.emit('userdata.changed', { userId: user.id, itemId });
   return emitUd(user, itemId);
 }
@@ -761,6 +768,12 @@ export function removeFromContainer(id: string, itemId: string) {
   db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id = ?', id, itemId);
 }
 
+/** Playlist writes (add, remove, rename, reorder, delete, share): owner only, never a generated playlist. */
+export function assertWritablePlaylist(row: Row, user: User): void {
+  if (row.generated) throw forbidden('This playlist is made for you and can’t be changed');
+  if (row.owner_id !== user.id) throw forbidden('Only the owner can change this playlist');
+}
+
 export function getContainer(id: string, type: 'collection' | 'playlist', user: User): Row {
   const row = db.get('SELECT * FROM items WHERE id = ? AND type = ?', id, type);
   if (!row) throw notFound(`${type} not found`);
@@ -771,7 +784,7 @@ export function getContainer(id: string, type: 'collection' | 'playlist', user: 
 export function listContainers(user: User, type: 'collection' | 'playlist'): Item[] {
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
-    : selectItems(user, "i.type = 'playlist' AND i.owner_id = ?", [user.id], 'ORDER BY i.sort_title');
+    : selectItems(user, "i.type = 'playlist' AND i.owner_id = ?", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
   for (const it of items) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
   return items;
 }

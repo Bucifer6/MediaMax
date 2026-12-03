@@ -7,7 +7,7 @@ import type { User, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylis
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertWritablePlaylist, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -278,19 +278,19 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/items', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     addToContainer(req.params.id, req.body?.itemIds ?? []);
     return getItem(user, req.params.id, false);
   });
   app.delete<{ Params: { id: string; itemId: string } }>('/playlists/:id/items/:itemId', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     removeFromContainer(req.params.id, req.params.itemId);
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/playlists/:id', async (req) => {
     const { user } = requireUser(req);
-    getContainer(req.params.id, 'playlist', user);
+    assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
     db.run('DELETE FROM items WHERE id = ?', req.params.id);
     return { ok: true };
   });

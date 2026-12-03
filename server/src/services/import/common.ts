@@ -8,6 +8,7 @@ import { nowIso, parseJson } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
+import { syncLiked } from '../music/liked.js';
 
 /**
  * Source-neutral parts of "Import from another server" (Emby, Jellyfin, Plex): settings, path and library mapping,
@@ -443,7 +444,8 @@ export function applyResume(userId: string, itemId: string, ud: UserData | undef
 
 export function applyFavorite(userId: string, itemId: string) {
   db.run('INSERT OR IGNORE INTO user_data (user_id, item_id) VALUES (?, ?)', userId, itemId);
-  db.run('UPDATE user_data SET favorite = 1 WHERE user_id = ? AND item_id = ?', userId, itemId);
+  db.run('UPDATE user_data SET favorite = 1, favorited_at = COALESCE(favorited_at, last_played_at, ?) WHERE user_id = ? AND item_id = ?', nowIso(), userId, itemId);
+  syncLiked(userId, itemId, true);
 }
 
 /**

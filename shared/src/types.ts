@@ -6228,6 +6228,8 @@ export interface Item {
   generated?: GeneratedKind | null;
   /** Playlists: display name of the owner. */
   ownerName?: string | null;
+  /** Generated playlists: interface-translation key for the title (shared/src/locales); `title` holds the English. */
+  titleKey?: string;
   /** Original language of a movie or show (ISO 639-1, from TMDB); episodes inherit their show's. */
   originalLanguage?: string | null;
 }
