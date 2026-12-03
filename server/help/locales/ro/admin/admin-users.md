@@ -11,7 +11,7 @@ order: 3
 ## Adăugarea persoanelor {#adding-people}
 
 - **Adaugă utilizator** (**Administrare → Utilizatori**): creezi tu un cont și îi dai persoanei parola.
-- **Invitații** (**Administrare → Invitații → Invitație nouă**): creezi un link pe care persoana îl deschide ca să-și facă singură contul. Alege ce **Utilizatorii noi primesc**, cât timp funcționează linkul (**Expiră după**: 1, 7, 30 sau 90 de zile ori niciodată) și **Utilizări maxime**. Apoi **Copiază linkul** și trimite-l.
+- **Invitații** (**Administrare → Invitații → Invitație nouă**): creezi un link pe care persoana îl deschide ca să-și facă singură contul. Alege la **Utilizatorii noi primesc** ce primesc aceștia, cât timp funcționează linkul (**Expiră după**: 1, 7, 30 sau 90 de zile ori niciodată) și **Utilizări maxime**. Apoi **Copiază linkul** și trimite-l.
 - **Autentificare unică (SSO)**: **Administrare → Setări server → SSO** le permite oamenilor să se autentifice prin furnizorul tău OpenID Connect (Authentik, Authelia, Keycloak…).
 
 ## Permisiuni {#permissions}

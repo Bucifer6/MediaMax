@@ -58,7 +58,7 @@ Dacă serverul tău are OpenSubtitles configurat, **Subtitrări → Caută onlin
 
 Subtitrările Blu-ray (PGS) sunt desenate de playerul web. Subtitrările DVD și unele subtitrări de la televiziuni (și cele Blu-ray în aplicații) trebuie desenate în imagine de către server („arse” în imagine), ceea ce necesită o conversie și poate dura puțin până pornește.
 
-Serverul tău le poate fi transformat în text cu OCR: acele piste sunt listate, de exemplu, ca **English (OCR)** și
+Este posibil ca serverul tău să le fi transformat în text cu OCR: acele piste sunt listate, de exemplu, ca **English (OCR)** și
 funcționează ca orice subtitrare text, în stilul tău și fără conversie.
 
 Încă ai probleme? Vezi [Subtitrări lipsă sau desincronizate](help:subtitle-problems).

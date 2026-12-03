@@ -21,8 +21,8 @@ Implicit, înregistrările încep cu un minut mai devreme și se termină cu câ
 
 **Înregistrări** listează:
 
-- Înregistrările **Programată**, pe care le poți anula.
-- Înregistrările **Finalizat**, care se redau ca orice alt video, cu reluare.
+- **Programată**: înregistrările programate, pe care le poți anula.
+- **Finalizat**: înregistrările terminate, care se redau ca orice alt video, cu reluare.
 - **Reguli pentru seriale**: editează în ce zile și pe ce canale înregistrează o regulă, activeaz-o, dezactiveaz-o sau șterge-o. Dacă două reguli vor același tuner în același timp, **Fă-o prioritate maximă** decide care câștigă.
 
 ## Sări peste reclame {#skipping-ad-breaks}
