@@ -62,23 +62,38 @@ const DEFAULT_FEATURES: Branding['features'] = {
 };
 
 /**
- * The Vibe theme became the default in branding v2. Installs that were already set up keep the
- * theme they had (Midnight, the old default) unless an admin had picked one; new installs get Vibe.
- * Runs once per database: the marker is written on the first look.
+ * One-time upgrades of saved branding, each run once per database (`branding.defaultsVersion` marks what's done).
+ * v2: the Vibe theme became the default. Installs that were already set up keep the theme they had (Midnight, the old
+ * default) unless an admin had picked one; new installs get Vibe.
+ * v3: the built-in Made for you row. Saved Home rows (any earlier branding save stores the whole list) get it after
+ * Continue Watching (first if there is none), customised layouts too; an admin who then turns it off keeps it off.
  */
+const DEFAULTS_VERSION = 3;
 let defaultsChecked = false;
-function keepLegacyDefaultTheme() {
+function upgradeStoredDefaults() {
   if (defaultsChecked) return;
   defaultsChecked = true;
-  if (getKv<number>('branding.defaultsVersion', 0) >= 2) return;
-  const s = getKv<Partial<StoredBranding> | null>('branding', null);
-  const hasAccounts = !!db.get('SELECT 1 AS x FROM users LIMIT 1');
-  if (hasAccounts && !s?.defaultThemeId) setKv('branding', { ...(s ?? {}), defaultThemeId: 'midnight' });
-  setKv('branding.defaultsVersion', 2);
+  const version = getKv<number>('branding.defaultsVersion', 0);
+  if (version >= DEFAULTS_VERSION) return;
+  if (version < 2) {
+    const s = getKv<Partial<StoredBranding> | null>('branding', null);
+    const hasAccounts = !!db.get('SELECT 1 AS x FROM users LIMIT 1');
+    if (hasAccounts && !s?.defaultThemeId) setKv('branding', { ...(s ?? {}), defaultThemeId: 'midnight' });
+  }
+  if (version < 3) {
+    const s = getKv<Partial<StoredBranding> | null>('branding', null);
+    const rows = s?.homeRows;
+    if (Array.isArray(rows) && !rows.some((r) => r?.type === 'madeforyou')) {
+      const row = DEFAULT_HOME_ROWS.find((r) => r.type === 'madeforyou')!;
+      const at = rows.findIndex((r) => r?.type === 'continue') + 1;
+      setKv('branding', { ...s, homeRows: [...rows.slice(0, at), { ...row }, ...rows.slice(at)] });
+    }
+  }
+  setKv('branding.defaultsVersion', DEFAULTS_VERSION);
 }
 
 function stored(): StoredBranding {
-  keepLegacyDefaultTheme();
+  upgradeStoredDefaults();
   const s = getKv<Partial<StoredBranding>>('branding', {});
   return { ...DEFAULTS, ...s, splash: { ...DEFAULTS.splash, ...(s.splash ?? {}) } };
 }
