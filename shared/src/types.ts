@@ -6248,6 +6248,8 @@ export interface Item {
   mine?: boolean;
   /** Generated playlists: interface-translation key for the title (shared/src/locales); `title` holds the English. */
   titleKey?: string;
+  /** Values for `titleKey`'s placeholders ("Daily Mix {n}", "New on {server}"). */
+  titleVars?: Record<string, string>;
   /** Original language of a movie or show (ISO 639-1, from TMDB); episodes inherit their show's. */
   originalLanguage?: string | null;
 }

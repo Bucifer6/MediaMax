@@ -1,0 +1,281 @@
+// Made for you, stored: generated playlists published in place (same id, atomic swap) and the hourly task that
+// refreshes them on schedule for active listeners.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+
+const { db, dbTrace } = await import('../src/db.ts');
+const { config } = await import('../src/config.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+const { getItem, getChildren, listContainers } = await import('../src/services/items.ts');
+const { getKv, setKv } = await import('../src/services/settings.ts');
+const { refreshFeatureMap, getFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { allowedTracks } = await import('../src/services/music/allowed.ts');
+const { listeningProfile } = await import('../src/services/music/profile.ts');
+const { newOnServer } = await import('../src/services/music/madeForYou.ts');
+const { publishGenerated, mixCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { registerImage } = await import('../src/services/images.ts');
+const { buildApp } = await import('../src/app.ts');
+
+const DAY = 86400000;
+const NOW = new Date(2026, 11, 3, 12).getTime(); // Thursday 3 Dec 2026, local noon
+const iso = (ms: number) => new Date(ms).toISOString();
+const OLD = iso(NOW - 200 * DAY);
+const LIB = 'mft-lib';
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', LIB, 'Music', 'music', '[]', OLD);
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'mft-mov', 'Movies', 'movies', '[]', OLD);
+
+function track(id: string, artist: string, addedAt = OLD) {
+  if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) {
+    db.insert('items', { id: artist, library_id: LIB, type: 'artist', title: `Artist ${artist}`, sort_title: artist, poster: `art-${artist}`, added_at: OLD, updated_at: OLD });
+    db.insert('items', { id: `${artist}-al`, library_id: LIB, type: 'album', title: `${artist} album`, sort_title: artist, parent_id: artist, poster: `cover-${artist}`, genres: '["Rock"]', added_at: OLD, updated_at: OLD });
+  }
+  db.insert('items', { id, library_id: LIB, type: 'track', title: id, sort_title: id, parent_id: `${artist}-al`, grandparent_id: artist, genres: '["Rock"]', duration_ms: 180000, added_at: addedAt, updated_at: addedAt });
+  db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+}
+for (let a = 0; a < 5; a++) for (let t = 0; t < 6; t++) track(`mft-a${a}-t${t}`, `mft-a${a}`);
+for (let t = 0; t < 4; t++) track(`mft-new${t}`, 'mft-newart', iso(NOW - 2 * DAY - t * 1000));
+db.insert('items', { id: 'mft-movie', library_id: 'mft-mov', type: 'movie', title: 'A movie', sort_title: 'a movie', added_at: OLD, updated_at: OLD });
+refreshFeatureMap();
+
+const app = await buildApp();
+const tokenFor = (id: string) => ({ authorization: `Bearer ${issueToken(id, { deviceId: `mft-${id}`, deviceName: 'test', platform: 'web' }).token}` });
+let n = 0;
+const newUser = (extra: Record<string, unknown> = {}) => createUser({ username: `mft-u${n++}`, password: 'pass1234', ...extra });
+function play(u: string, item: string, ageDays: number, times = 1) {
+  for (let i = 0; i < times; i++) db.insert('play_history', { user_id: u, item_id: item, started_at: iso(NOW - ageDays * DAY - i * 60000), duration_ms: 180000, source: null });
+}
+const tracks = (a: number) => Array.from({ length: 6 }, (_, t) => `mft-a${a}-t${t}`);
+const playlistOf = (u: string, kind: string) => db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = ?", u, kind)?.id ?? null;
+const membersOf = (id: string) => db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', id).map((r) => r.item_id);
+/** Local time on a December 2026 day. */
+const at = (day: number, hour: number, min = 0) => new Date(2026, 11, day, hour, min).getTime();
+
+test('regenerating keeps the playlist id and swaps members atomically', async () => {
+  const u = await newUser();
+  const first = publishGenerated(u.id, 'on-repeat', tracks(0), {});
+  assert.ok(first);
+  assert.deepEqual(membersOf(first), tracks(0));
+  const before = db.get<{ generated_at: string }>('SELECT generated_at FROM items WHERE id = ?', first)!.generated_at;
+  // A smart-download rule on a phone points at the playlist (Review Focus 4).
+  db.insert('download_rules', { id: 'mft-rule', user_id: u.id, device_id: 'phone', device_name: 'Phone', platform: 'android', show_id: first, keep_count: 3, created_at: OLD, updated_at: OLD });
+
+  // A second connection reads the playlist at every statement of the swap: it sees the old or the new list, never empty.
+  const reader = new DatabaseSync(config.dbPath, { readOnly: true });
+  const count = reader.prepare('SELECT COUNT(*) n FROM collection_items WHERE collection_id = ?');
+  const seen: number[] = [];
+  dbTrace.start = () => {
+    seen.push(Number((count.get(first) as { n: number }).n));
+  };
+  await new Promise((r) => setTimeout(r, 5));
+  let second: string;
+  try {
+    second = publishGenerated(u.id, 'on-repeat', [...tracks(1), ...tracks(2).slice(0, 2)], {});
+  } finally {
+    delete dbTrace.start;
+  }
+  assert.ok(seen.length >= 3, 'the reader looked during the swap');
+  assert.ok(seen.every((c) => c === 6 || c === 8), `reader saw ${seen.join(',')}`);
+  assert.equal(Number((count.get(first) as { n: number }).n), 8, 'and the new list once committed');
+  reader.close();
+
+  assert.equal(second, first, 'same item id');
+  assert.deepEqual(membersOf(first), [...tracks(1), ...tracks(2).slice(0, 2)]);
+  assert.ok(db.get<{ generated_at: string }>('SELECT generated_at FROM items WHERE id = ?', first)!.generated_at >= before);
+  assert.ok(db.get('SELECT 1 FROM download_rules WHERE id = ? AND show_id = ?', 'mft-rule', first), 'the download rule still points at it');
+  assert.equal(db.all("SELECT id FROM items WHERE owner_id = ? AND generated = 'on-repeat'", u.id).length, 1);
+
+  // Songs deleted between generation and publishing are skipped, not an error.
+  assert.equal(publishGenerated(u.id, 'on-repeat', ['mft-gone', ...tracks(3)], {}), first);
+  assert.deepEqual(membersOf(first), tracks(3));
+});
+
+test('titles, overview and artwork', async () => {
+  const u = await newUser();
+  const id = publishGenerated(u.id, 'daily-mix-2', [...tracks(1), ...tracks(0)], { artistIds: ['mft-a1', 'mft-a0', 'mft-a2', 'mft-a3'] });
+  const it = getItem(u, id, false);
+  assert.equal(it.title, 'Daily Mix 2');
+  assert.equal(it.titleKey, 'music.made.dailyMix');
+  assert.deepEqual(it.titleVars, { n: '2' });
+  assert.equal(it.overview, 'Artist mft-a1, Artist mft-a0, Artist mft-a2 and more');
+  assert.equal(it.posterUrl, '/api/v1/images/art-mft-a1', 'no collage given: the first artist');
+  assert.equal(it.generated, 'daily-mix-2');
+  assert.equal(it.shared, false);
+
+  const nos = getItem(u, publishGenerated(u.id, 'new-on-server', ['mft-new0', 'mft-new1', 'mft-a4-t0'], {}), false);
+  assert.equal(nos.titleKey, 'music.made.newOnServer');
+  assert.ok(nos.titleVars?.server, 'server name filled in when read');
+  assert.equal(nos.posterUrl, '/api/v1/images/cover-mft-newart', 'first track’s album art');
+  assert.equal(nos.overview, 'Artist mft-newart, Artist mft-a4 and more');
+
+  const dw = getItem(u, publishGenerated(u.id, 'discover-weekly', tracks(4), {}), false);
+  assert.equal(dw.titleKey, 'music.made.discoverWeekly');
+  assert.equal(dw.titleVars, undefined);
+
+  // The owner's language: overview written in Romanian for a Romanian listener.
+  const ro = await newUser({ preferences: { uiLanguage: 'ro' } });
+  db.run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify({ uiLanguage: 'ro' }), ro.id);
+  assert.equal(getItem(ro, publishGenerated(ro.id, 'on-repeat', tracks(2), {}), false).overview, 'Artist mft-a2 și alții');
+});
+
+test('Daily Mix cover is a 2×2 of artist art', { skip: spawnSync(config.ffmpeg, ['-version']).status !== 0 && 'no ffmpeg' }, async () => {
+  const dir = path.join(config.dataDir, 'mft-art');
+  fs.mkdirSync(dir, { recursive: true });
+  const ids: string[] = [];
+  for (const [i, colour] of ['red', 'green', 'blue', 'yellow'].entries()) {
+    const f = path.join(dir, `${colour}.jpg`);
+    assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${colour}:s=${64 + i * 16}x64`, '-frames:v', '1', f]).status, 0);
+    const img = registerImage(f)!;
+    db.run('UPDATE items SET poster = ? WHERE id = ?', img, `mft-a${i}`);
+    ids.push(img);
+  }
+  const cover = await mixCover(['mft-a0', 'mft-a1', 'mft-a2', 'mft-a3', 'mft-a4']);
+  assert.ok(cover);
+  const src = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', cover)!.source;
+  assert.ok(src.startsWith(path.join(config.imageCacheDir, 'mixes')), src);
+  assert.ok(fs.statSync(src).size > 0);
+  assert.equal(await mixCover(['mft-a0', 'mft-a1', 'mft-a2', 'mft-a3']), cover, 'same artists, same cover');
+  assert.equal(await mixCover(['mft-a0', 'mft-a1']), null, 'fewer than four pictures: no collage');
+
+  const u = await newUser();
+  const id = publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a0'], cover });
+  assert.equal(getItem(u, id, false).posterUrl, `/api/v1/images/${cover}`);
+  // The collage nobody uses any more is removed with its image row.
+  const other = await mixCover(['mft-a3', 'mft-a2', 'mft-a1', 'mft-a0']);
+  assert.notEqual(other, cover);
+  publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a3'], cover: other });
+  assert.equal(fs.existsSync(src), false);
+  assert.equal(db.get('SELECT 1 FROM images WHERE id = ?', cover), undefined);
+  for (let i = 0; i < 4; i++) db.run('UPDATE items SET poster = ? WHERE id = ?', `art-mft-a${i}`, `mft-a${i}`);
+});
+
+test('empty result removes the playlist', async () => {
+  const u = await newUser();
+  const id = publishGenerated(u.id, 'daily-mix-3', tracks(0), {});
+  assert.ok(db.get('SELECT 1 FROM items WHERE id = ?', id));
+  assert.equal(publishGenerated(u.id, 'daily-mix-3', [], {}), '');
+  assert.equal(db.get('SELECT 1 FROM items WHERE id = ?', id), undefined);
+  assert.equal(db.get('SELECT 1 FROM collection_items WHERE collection_id = ?', id), undefined);
+  // Nothing to remove: still fine; nothing created.
+  assert.equal(publishGenerated(u.id, 'daily-mix-3', [], {}), '');
+  // Only deleted songs: nothing left to hold, so no playlist either.
+  assert.equal(publishGenerated(u.id, 'daily-mix-3', ['mft-gone'], {}), '');
+  assert.equal(playlistOf(u.id, 'daily-mix-3'), null);
+  assert.throws(() => publishGenerated(u.id, 'liked', tracks(0), {}), /Liked Songs/);
+});
+
+test('generated playlists are read-only and private', async () => {
+  const owner = await newUser();
+  const other = await newUser();
+  const admin = await newUser({ isAdmin: true });
+  const id = publishGenerated(owner.id, 'discover-weekly', tracks(0), {});
+  const call = (u: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: unknown) =>
+    app.inject({ method, url: `/api/v1${url}`, headers: tokenFor(u), ...(payload ? { payload } : {}) });
+
+  assert.equal((await call(owner.id, 'GET', `/items/${id}`)).statusCode, 200);
+  assert.equal((await call(other.id, 'GET', `/items/${id}`)).statusCode, 404);
+  assert.equal((await call(admin.id, 'GET', `/items/${id}`)).statusCode, 404, 'no admin exception');
+  assert.equal((await call(owner.id, 'POST', `/playlists/${id}/items`, { itemIds: ['mft-a1-t0'] })).statusCode, 403);
+  assert.equal((await call(owner.id, 'DELETE', `/playlists/${id}/items/mft-a0-t0`)).statusCode, 403);
+  assert.equal((await call(owner.id, 'PATCH', `/playlists/${id}`, { title: 'Mine now' })).statusCode, 403);
+  assert.equal((await call(owner.id, 'PATCH', `/playlists/${id}`, { shared: true })).statusCode, 403);
+  assert.equal((await call(owner.id, 'PUT', `/playlists/${id}/order`, { itemIds: tracks(0).reverse() })).statusCode, 403);
+  assert.equal((await call(owner.id, 'DELETE', `/playlists/${id}`)).statusCode, 403);
+  assert.deepEqual(membersOf(id), tracks(0));
+
+  // Even a stray shared flag never exposes it, and the next refresh clears it.
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', id);
+  assert.deepEqual(listContainers(other, 'playlist', 'shared').map((p) => p.id).filter((x) => x === id), []);
+  assert.equal((await call(other.id, 'GET', `/items/${id}`)).statusCode, 404);
+  publishGenerated(owner.id, 'discover-weekly', tracks(1), {});
+  assert.equal(db.get<{ shared: number }>('SELECT shared FROM items WHERE id = ?', id)!.shared, 0);
+
+  assert.deepEqual(listContainers(owner, 'playlist', 'made').map((p) => p.id), [id]);
+  assert.deepEqual(listContainers(owner, 'playlist', 'mine').map((p) => p.id), []);
+  assert.deepEqual(getChildren(owner, id, {}).items.map((i) => i.id), tracks(1));
+});
+
+test('due rules by weekday', async () => {
+  const u = await newUser();
+  const all = ['daily-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server'];
+  const mark = (now: number) => {
+    for (const s of dueSteps(u.id, now)) setKv(`mfy:${u.id}:${s}`, dueDay(now));
+  };
+  const dueDay = (now: number) => {
+    const d = new Date(now - (new Date(now).getHours() < 4 ? DAY : 0));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  // Never made: everything is due at once (a new listener doesn't wait for Monday or Friday).
+  assert.deepEqual(dueSteps(u.id, at(3, 12)).sort(), [...all].sort());
+  mark(at(3, 12)); // Thursday
+  assert.deepEqual(dueSteps(u.id, at(3, 23)), [], 'same day: nothing');
+  assert.deepEqual(dueSteps(u.id, at(4, 3, 59)), [], 'Friday before 04:00 still counts as Thursday');
+  assert.deepEqual(dueSteps(u.id, at(4, 4, 1)).sort(), ['daily-mix', 'liked', 'new-on-server', 'on-repeat'], 'Friday after 04:00');
+  mark(at(4, 4, 1));
+  assert.deepEqual(dueSteps(u.id, at(4, 18)), []);
+  assert.deepEqual(dueSteps(u.id, at(5, 5)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Saturday: daily only');
+  mark(at(5, 5));
+  assert.deepEqual(dueSteps(u.id, at(7, 2)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Monday 02:00 is still Sunday');
+  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['daily-mix', 'discover-weekly', 'liked', 'on-repeat'], 'Monday after 04:00');
+  mark(at(7, 4, 30));
+  assert.deepEqual(dueSteps(u.id, at(8, 9)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Tuesday: daily only');
+  // A missed Friday (server off) is caught up on the next run.
+  assert.deepEqual(dueSteps(u.id, at(12, 9)).sort(), ['daily-mix', 'liked', 'new-on-server', 'on-repeat'], 'Saturday after a missed Friday');
+  assert.equal(getKv(`mfy:${u.id}:discover-weekly`, null), '2026-12-07');
+});
+
+test('the task refreshes active users only, with enforced rules and the shared played set', async () => {
+  const active = await newUser();
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(active.id, t, 3, 2);
+  db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', active.id, 'mft-a3-t0', OLD);
+  // Their own play-rules preset (no a1) is for radio and mixes they start, never Made for you.
+  db.run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify({ djRules: { activePresetId: 'x', presets: [{ id: 'x', name: 'No a1', rules: { excludeArtists: ['Artist mft-a1'] } }] } }), active.id);
+  const stale = await newUser();
+  for (const t of tracks(0)) play(stale.id, t, 70, 3);
+  const videoOnly = await newUser();
+  play(videoOnly.id, 'mft-movie', 1, 5);
+  const disabled = await newUser();
+  for (const t of tracks(0)) play(disabled.id, t, 1, 3);
+  db.run('UPDATE users SET disabled = 1 WHERE id = ?', disabled.id);
+
+  const progress: number[] = [];
+  await refreshMadeForYou((p) => progress.push(p), at(3, 12));
+  assert.ok(progress.length && progress[progress.length - 1] === 100);
+
+  const or = playlistOf(active.id, 'on-repeat');
+  assert.ok(or, 'On Repeat for the active listener');
+  assert.equal(membersOf(or!).length, 18);
+  assert.ok(membersOf(or!).some((id) => id.startsWith('mft-a1-')), 'the personal preset is ignored');
+  assert.ok(playlistOf(active.id, 'new-on-server'), 'New on server');
+  assert.ok(db.get("SELECT 1 FROM items WHERE owner_id = ? AND generated = 'liked'", active.id), 'Liked Songs rebuilt');
+  assert.equal(getKv(`mfy:${active.id}:on-repeat`, null), '2026-12-03');
+  for (const u of [stale, videoOnly, disabled]) {
+    assert.equal(db.get('SELECT 1 FROM items WHERE owner_id = ? AND generated IS NOT NULL', u.id), undefined, u.username);
+    assert.equal(db.get("SELECT 1 FROM settings WHERE key LIKE ?", `mfy:${u.id}:%`), undefined, u.username);
+  }
+
+  // Admin-enforced restrictions shape the lists: block artist a0 and the next day's On Repeat drops it.
+  const { setEnforced } = await import('../src/services/dj/rules.ts');
+  setEnforced(active.id, { excludeArtists: ['Artist mft-a0'] });
+  await refreshMadeForYou(() => {}, at(4, 5));
+  assert.equal(playlistOf(active.id, 'on-repeat'), or, 'same id');
+  assert.ok(membersOf(or!).every((id) => !id.startsWith('mft-a0-')), membersOf(or!).join(','));
+  assert.equal(membersOf(or!).length, 12);
+
+  // Running again the same day changes nothing.
+  const at1 = db.get<{ generated_at: string }>('SELECT generated_at FROM items WHERE id = ?', or)!.generated_at;
+  await new Promise((r) => setTimeout(r, 5));
+  await refreshMadeForYou(() => {}, at(4, 9));
+  assert.equal(db.get<{ generated_at: string }>('SELECT generated_at FROM items WHERE id = ?', or)!.generated_at, at1);
+
+  // Generators take the person's played set from the context when the task passes it.
+  const user = active;
+  const allowed = allowedTracks(user);
+  const ctx = { user, allowed, map: getFeatureMap(), now: NOW };
+  const p = listeningProfile(user.id, NOW);
+  assert.ok(newOnServer(p, ctx).includes('mft-new0'));
+  assert.ok(!newOnServer(p, { ...ctx, played: new Set(['mft-new0']) }).includes('mft-new0'));
+});

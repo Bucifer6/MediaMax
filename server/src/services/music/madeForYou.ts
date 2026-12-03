@@ -21,6 +21,8 @@ export interface MadeForYouCtx {
   allowed: Uint8Array;
   map: FeatureMap;
   now: number;
+  /** playedTrackIds(user.id), when the caller computed it once for several generators. */
+  played?: Set<string>;
 }
 
 const DAY = 86400000;
@@ -345,7 +347,7 @@ export function dailyMixes(p: ListeningProfile, ctx: MadeForYouCtx): { trackIds:
   const rng = rngFor(ctx, 'daily-mix');
   const k = Math.min(MIX_GROUPS, Math.floor(arts.length / 3));
   const groups = groupArtists(arts, k, rng).filter((g) => g.some((i) => arts[i].qualifies));
-  const played = playedTrackIds(ctx.user.id);
+  const played = ctx.played ?? playedTrackIds(ctx.user.id);
   const used = new Set<string>();
   const out: { trackIds: string[]; artistIds: string[] }[] = [];
   for (const g of groups) {
@@ -441,7 +443,7 @@ export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek
   const { map, allowed } = ctx;
   const genreOf = genreScorer(p.genres);
   if (!p.centroid && !p.genres.size) return [];
-  const played = playedTrackIds(ctx.user.id);
+  const played = ctx.played ?? playedTrackIds(ctx.user.id);
   const fresh = addedSince(ctx.now - DW_NEW_DAYS * DAY);
   const rng = rngFor(ctx, 'discover-weekly');
   const scored: { t: TrackFeatures; s: number }[] = [];
@@ -485,7 +487,7 @@ export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek
 export function newOnServer(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
   const added = addedSince(ctx.now - NEW_WINDOWS[NEW_WINDOWS.length - 1] * DAY, ctx.now);
   if (!added.size) return [];
-  const played = playedTrackIds(ctx.user.id);
+  const played = ctx.played ?? playedTrackIds(ctx.user.id);
   const genreOf = genreScorer(p.genres);
   const cands: { id: string; at: number; aw: number; gw: number }[] = [];
   for (const [id, at] of added) {
@@ -525,7 +527,7 @@ function recentPlayCounts(userId: string, now: number, days: number): Map<string
 }
 
 /** Every item the person has ever played (play history of any length, or marked played / counted). */
-function playedTrackIds(userId: string): Set<string> {
+export function playedTrackIds(userId: string): Set<string> {
   const out = new Set<string>();
   for (const r of db.iterate<{ item_id: string }>(
     `SELECT item_id FROM user_data WHERE user_id = ? AND (played = 1 OR play_count > 0)

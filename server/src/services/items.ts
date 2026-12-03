@@ -197,7 +197,20 @@ function userData(r: Row): UserItemData {
 }
 
 /** Generated playlists keep an English title in `items.title`; clients show this translation key instead. */
-const GENERATED_TITLE_KEYS: Record<string, string> = { liked: 'music.liked.title' };
+const GENERATED_TITLE_KEYS: Record<string, string> = {
+  liked: 'music.liked.title',
+  'discover-weekly': 'music.made.discoverWeekly',
+  'on-repeat': 'music.made.onRepeat',
+  'new-on-server': 'music.made.newOnServer',
+};
+
+/** The translation key (and its values) of a generated playlist's title; the server name is the current one. */
+function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
+  const mix = /^daily-mix-(\d)$/.exec(kind);
+  if (mix) return { titleKey: 'music.made.dailyMix', titleVars: { n: mix[1] } };
+  if (kind === 'new-on-server') return { titleKey: GENERATED_TITLE_KEYS[kind], titleVars: { server: getBranding().serverName } };
+  return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
+}
 
 export function rowToItem(r: Row): Item {
   const isEpisodeLike = r.type === 'episode' || r.type === 'track' || r.type === 'bookpart' || r.type === 'podcastepisode';
@@ -238,7 +251,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated && GENERATED_TITLE_KEYS[r.generated] ? { titleKey: GENERATED_TITLE_KEYS[r.generated] } : {}) } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),

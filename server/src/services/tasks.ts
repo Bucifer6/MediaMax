@@ -45,6 +45,7 @@ import { backfillVideoRanges } from './hdrBackfill.js';
 import { identifyUntagged } from './music/acoustid.js';
 import { flushQueue as flushListenBrainz } from './listenbrainz.js';
 import { getMusicSettings } from './music/settings.js';
+import { refreshMadeForYou } from './music/publish.js';
 import { checkForUpdates, maybeAutoInstall, updateStatus } from './updates.js';
 import { planScheduledRun, taskRunFinished, isDiskTask, getStorageSettings, DISK_TASKS, type PathFilter, type RunPlan } from './storage/storage.js';
 import { lowPriority } from '../util/lowPriority.js';
@@ -266,6 +267,15 @@ const DEFS: TaskDef[] = [
     interval: () => (getMusicSettings().acoustid.autoIdentify ? 24 * 60 : null),
     run: async (progress) => {
       await identifyUntagged(progress, 2000);
+    },
+  },
+  {
+    id: 'made-for-you', name: 'Make “Made for you” playlists',
+    description: 'Refresh each active listener’s Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays and New on the server on Fridays, at the first run after 04:00 server time.',
+    // Hourly: each run only does what is due (see music/publish.ts), so the first run after 04:00 does the day's work.
+    interval: () => 60,
+    run: async (progress) => {
+      await refreshMadeForYou(progress);
     },
   },
   {

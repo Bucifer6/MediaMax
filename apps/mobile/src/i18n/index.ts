@@ -40,7 +40,7 @@ export function rowTitle(row: { title: string; titleKey?: string; titleVars?: Re
 }
 
 /** An item's title for display: server-made playlists ("Liked Songs") carry a translation key so they read in the viewer's language. */
-export function itemTitle(item: { title: string; titleKey?: string }): string {
+export function itemTitle(item: { title: string; titleKey?: string; titleVars?: Record<string, string> }): string {
   return rowTitle(item);
 }
 

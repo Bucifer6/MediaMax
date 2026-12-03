@@ -178,6 +178,6 @@ export function itemTypeLabel(type: ItemType): string {
 }
 
 /** A title for display: server-made playlists ("Liked Songs") carry a translation key so they read in the viewer's language. */
-export function itemTitle(item: Pick<Item, 'title' | 'titleKey'>): string {
+export function itemTitle(item: Pick<Item, 'title' | 'titleKey' | 'titleVars'>): string {
   return rowTitle(item);
 }
