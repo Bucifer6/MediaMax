@@ -1,0 +1,41 @@
+---
+title: Qualità dello streaming, Auto e consumo di dati
+summary: Come funziona la qualità Auto, come scegliere una qualità fissa e come consumare meno dati mobili.
+section: watching
+audience: everyone
+keywords: qualità, quality, auto, bitrate, risoluzione, 4k, 1080p, 720p, dati, dati mobili, traffico, giga, larghezza di banda, banda, originale, riproduzione diretta, direct play, qualità ridotta
+related: buffering, why-transcoding, playing-videos
+order: 2
+---
+
+## Auto (l'impostazione predefinita) {#auto-the-default}
+
+Con **Auto**, il player misura la tua connessione quando parte un video e continua a misurarla mentre guardi:
+
+- Se il file originale è adatto alla tua connessione, viene riprodotto così com'è (**Riproduzione diretta**), alla massima qualità.
+- Altrimenti, il server lo converte in una qualità adatta.
+- Quando la connessione peggiora, la qualità scende rapidamente così il video non si ferma. Un messaggio te lo segnala, per esempio *"Qualità ridotta a 720p per la velocità della connessione"*.
+- Quando la connessione migliora, la qualità risale un livello alla volta, fino a tornare al file originale quando è di nuovo adatto.
+
+## Scegliere una qualità fissa {#choosing-a-fixed-quality}
+
+- **Per un solo video**: apri il menu della qualità nel player e scegli un livello, come *Originale* o *1080p · 8 Mbps*.
+- **Come impostazione predefinita**: **Impostazioni → Riproduzione → Qualità dello streaming**.
+
+Una scelta fissa disattiva Auto. *Originale* invia sempre il file così com'è, anche con una connessione lenta.
+
+| Qualità | Dati all'ora (circa) |
+|---|---|
+| 4K · 40 Mbps | 18 GB |
+| 1080p · 8 Mbps | 3,6 GB |
+| 720p · 4 Mbps | 1,8 GB |
+| 480p · 1.5 Mbps | 0,7 GB |
+| 360p · 720 kbps | 0,3 GB |
+
+## Risparmiare dati mobili {#saving-mobile-data}
+
+Sul telefono scegli come predefinita **720p · 3 Mbps** o una qualità inferiore, oppure scarica i titoli con il Wi-Fi per guardarli in seguito (vedi [Download e visione offline](help:downloads)).
+
+## Perché non è alla massima qualità? {#why-isn-t-it-in-full-quality}
+
+Il tuo amministratore potrebbe aver impostato un limite per gli stream fuori dalla rete di casa, oppure il tuo account potrebbe non essere autorizzato a usare la conversione. Premi <kbd>I</kbd> nel player: la riga *Qualità* mostra il livello attuale e la banda misurata.

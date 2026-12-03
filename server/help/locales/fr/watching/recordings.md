@@ -21,9 +21,9 @@ Par défaut, les enregistrements commencent une minute plus tôt et se terminent
 
 **Enregistrements** liste :
 
-- les enregistrements **Planifiée**s, que vous pouvez annuler ;
-- les enregistrements **Terminé**s, qui se lisent comme n’importe quelle autre vidéo, avec reprise ;
-- les **Règles de série** : modifiez les jours et les chaînes qu’une règle enregistre, activez-la, désactivez-la ou supprimez-la. Si deux règles veulent le même tuner en même temps, **Donner la priorité maximale** décide laquelle l’emporte.
+- **Planifiée** : les enregistrements à venir, que vous pouvez annuler ;
+- **Terminé** : les enregistrements finis, qui se lisent comme n’importe quelle autre vidéo, avec reprise ;
+- **Règles de série** : modifiez les jours et les chaînes qu’une règle enregistre, activez-la, désactivez-la ou supprimez-la. Si deux règles veulent le même tuner en même temps, **Donner la priorité maximale** décide laquelle l’emporte.
 
 ## Passer les pages de pub {#skipping-ad-breaks}
 
