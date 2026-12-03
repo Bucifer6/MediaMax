@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 const { createUser } = await import('../src/services/auth.ts');
 const { db } = await import('../src/db.ts');
 const { buildMix } = await import('../src/services/dj/mix.ts');
+const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { allowedTracks, invalidateAllowed } = await import('../src/services/music/allowed.ts');
 
 const now = new Date().toISOString();
 const LIB = 'rs-lib';
@@ -36,17 +38,51 @@ test('the playing song seeds the radio even when the active play rules leave out
   }
 });
 
+test('a deleted track never appears', async () => {
+  const u = await createUser({ username: 'rs-deleted', password: 'pass1234' });
+  album('rs-gone', 'rs-gone-artist', 'Ska', 4);
+  refreshFeatureMap();
+  const map = getFeatureMap();
+  assert.ok(map.byId('rs-gone-t2'), 'the map knows the track');
+  // Deleted elsewhere; the map is not told (it may lag), the allowed set is read live.
+  db.run('DELETE FROM media WHERE item_id = ?', 'rs-gone-t2');
+  db.run('DELETE FROM items WHERE id = ?', 'rs-gone-t2');
+  invalidateAllowed();
+  assert.equal(allowedTracks(u)[map.byId('rs-gone-t2')!.idx], 0);
+  for (let i = 0; i < 20; i++) {
+    const mix = buildMix(u, { seedItemId: 'rs-gone-t0', count: 25 });
+    assert.ok(mix.tracks.length > 0);
+    assert.ok(!mix.tracks.some((t) => t.item.id === 'rs-gone-t2'), `mix ${i} has the deleted track`);
+  }
+});
+
 test('the playing song seeds the radio in a library larger than the candidate cap', async () => {
   const u = await createUser({ username: 'rs-big', password: 'pass1234' });
-  // 50,000+ filler tracks inserted before the seed, so a capped candidate list would not contain it.
+  // 60,000 filler tracks inserted before the seed, so a capped candidate list would not contain it.
   db.tx(() => {
-    for (let i = 0; i < 50010; i++) {
+    for (let i = 0; i < 60000; i++) {
       const t = `rs-fill-${i}`;
       db.run('INSERT INTO items (id, library_id, type, title, sort_title, parent_id, grandparent_id, genres, duration_ms, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t, LIB, 'track', t, t, 'rs-rock', 'rs-rocker', '["Rock"]', 180000, now, now);
       db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?, ?, ?, ?, ?, ?, ?)', `${t}-m`, t, `/f/${t}.mp3`, 'mp3', 180000, 1, 1);
     }
   });
   album('rs-late', 'rs-late-artist', 'Jazz', 3);
+  refreshFeatureMap(); // as the scanner does at the end of a scan
   const mix = buildMix(u, { seedItemId: 'rs-late-t1', count: 10 });
   assert.equal(mix.tracks[0].item.id, 'rs-late-t1');
+});
+
+test('a radio from a song in a 60k library can reach a track inserted last', async () => {
+  const u = await createUser({ username: 'rs-reach', password: 'pass1234' });
+  album('rs-last', 'rs-last-artist', 'Polka', 4);
+  refreshFeatureMap();
+  getFeatureMap(); // built in the background at start-up in the server
+  const t0 = performance.now();
+  const mix = buildMix(u, { seedItemId: 'rs-last-t0', count: 25 });
+  const ms = performance.now() - t0;
+  assert.ok(mix.tracks.length > 0, 'a radio');
+  assert.equal(mix.tracks[0].item.id, 'rs-last-t0');
+  // The rest of the seed's album sits at the very end of the library, beyond any old candidate cap.
+  assert.ok(mix.tracks.slice(1).some((t) => t.item.id.startsWith('rs-last-')), 'reaches the seed album');
+  assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
 });

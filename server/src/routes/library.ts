@@ -1,4 +1,5 @@
 import { refreshFeatureMap } from '../services/music/featureMap.js';
+import { invalidateAllowed } from '../services/music/allowed.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -90,6 +91,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     if (!lib) throw notFound('Library not found');
     db.run('DELETE FROM libraries WHERE id = ?', req.params.id);
     refreshFeatureMap();
+    invalidateAllowed();
     logActivity('library.delete', `Library "${lib.name}" removed`, { userId: a.user.id, userName: a.user.displayName });
     return { ok: true };
   });

@@ -8,6 +8,7 @@ import type { DjRules, DjRulesResponse, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { parseJson } from '../../util/misc.js';
 import { sourceWhere } from './mix.js';
+import { invalidateAllowed } from '../music/allowed.js';
 import { normaliseHostPrefs, normalisePresets, normaliseRules, rulesEmpty } from './rulesNormalise.js';
 
 export { normaliseRules, normalisePresets, rulesEmpty, normaliseHostPrefs };
@@ -23,6 +24,7 @@ export function setEnforced(userId: string, rules: unknown): DjRules {
   const r = normaliseRules(rules);
   if (rulesEmpty(r)) db.run('DELETE FROM dj_restrictions WHERE user_id = ?', userId);
   else db.run('INSERT INTO dj_restrictions (user_id, rules, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET rules = excluded.rules, updated_at = excluded.updated_at', userId, JSON.stringify(r), new Date().toISOString());
+  invalidateAllowed(userId);
   return r;
 }
 

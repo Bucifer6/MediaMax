@@ -22,6 +22,7 @@ import { isHexColor } from './playerPrefs.js';
 import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { invalidateAllowed } from './music/allowed.js';
 
 /* ----------------------------- hashing ----------------------------- */
 
@@ -415,6 +416,8 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   const adminAfter = patch.is_admin !== undefined ? !!patch.is_admin : !!cur.is_admin;
   if (req.password !== undefined && !req.password && adminAfter && !cur.oidc_sub) throw badRequest('Administrators must keep a password');
   db.update('users', id, patch);
+  // Library access and rating caps bound what music a person (and, through the owner, their profiles) may hear.
+  if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined) invalidateAllowed();
   if (patch.pin_hash !== undefined) clearFailures(`p:${id}`);
   if (patch.disabled || patch.password_hash !== undefined) {
     // Signs the account out everywhere, including its profiles' sessions.

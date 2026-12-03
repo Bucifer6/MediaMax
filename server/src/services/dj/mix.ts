@@ -4,14 +4,19 @@ import { db, type Param } from '../../db.js';
 import { accessClause, allowedLibraryIds, assertCanSee, getItem } from '../items.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { parseJson } from '../../util/misc.js';
-import { getAnalysis, getMixFeatures, type MixFeatures } from './analysis.js';
+import { getAnalysis, type MixFeatures } from './analysis.js';
 import { keyCompatibility, similarity } from './dsp.js';
 import { firstDownbeat, phraseAt, phraseMixPoints } from './phrases.js';
 export { firstDownbeat };
 import { skipStats } from './ai.js';
-import { effectiveRules, rulesWhere, type EffectiveRules } from './rules.js';
+import { effectiveRules, type EffectiveRules } from './rules.js';
+import { getFeatureMap, type FeatureMap, type TrackFeatures } from '../music/featureMap.js';
+import { allowedTracks } from '../music/allowed.js';
 
-interface Cand {
+/** Lean analysis features for scoring; timbre is a view into the feature map (L2-normalised). */
+type CandFeatures = Pick<MixFeatures, 'bpm' | 'camelot' | 'energy'> & { timbre: ArrayLike<number> | null };
+
+export interface Cand {
   id: string;
   artistId: string | null;
   albumId: string | null;
@@ -21,7 +26,7 @@ interface Cand {
   rating: number | null;
   year: number | null;
   /** Lean analysis features for scoring (null = not analysed yet). */
-  f: MixFeatures | null;
+  f: CandFeatures | null;
 }
 
 const CURVES: DjEnergyCurve[] = ['steady', 'build', 'peak', 'wave', 'chill'];
@@ -238,50 +243,79 @@ export function bassSwapPoint(b: TrackAnalysis, mixInMs: number, crossfadeMs: nu
 
 const lc = (s: string) => s.toLowerCase();
 
-const CAND_SQL = `SELECT i.id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, i.duration_ms, al.genres album_genres, ud.favorite, ud.rating, COALESCE(i.year, al.year) year
-     FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?`;
+/** The listener's own rule sets (their preset); admin-enforced restrictions are always applied by allowedTracks. */
+const personalSets = (rules: EffectiveRules) => rules.sets.filter((r) => r !== rules.enforced);
 
-/** Tracks the user can see matching `where` (plus the access clause), with their mix features (one lean query each). */
-function selectCandidates(user: User, where: string[], params: Param[], limit = 50000): Cand[] {
-  const acc = accessClause(user, 'i');
-  const rows = db.all(
-    `${CAND_SQL} WHERE ${[acc.sql, "i.type = 'track'", 'EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)', ...where].join(' AND ')} LIMIT ${limit}`,
-    user.id, ...acc.params, ...params);
-  const feats = getMixFeatures(rows.map((r) => r.id));
-  return rows.map((r) => {
-    const own = parseJson<string[]>(r.genres, []);
-    return {
-      id: r.id, artistId: r.artist_id, albumId: r.album_id,
-      // A track's own genre tags win; the album's genres are only a fallback for untagged tracks.
-      genres: [...new Set((own.length ? own : parseJson<string[]>(r.album_genres, [])).map(lc))],
-      durationMs: r.duration_ms ?? 0, favorite: !!r.favorite, rating: r.rating ?? null, year: r.year ?? null, f: feats.get(r.id) ?? null,
-    };
-  });
+type Taste = Map<string, { favorite: boolean; rating: number | null }>;
+/** The person's likes and ratings (one query; only rows that carry either). */
+function userTaste(userId: string): Taste {
+  const out: Taste = new Map();
+  for (const r of db.iterate<{ item_id: string; favorite: number | null; rating: number | null }>(
+    'SELECT item_id, favorite, rating FROM user_data WHERE user_id = ? AND (favorite = 1 OR rating IS NOT NULL)', userId)) {
+    out.set(r.item_id, { favorite: !!r.favorite, rating: r.rating ?? null });
+  }
+  return out;
 }
 
-function loadCandidates(user: User, req: DjMixRequest, rules: EffectiveRules): Cand[] {
-  // DJ rules (the listener's preset ∩ admin-enforced restrictions) bound every candidate, endless top-ups included.
-  const { where, params } = rulesWhere(user, rules);
-  if (req.libraryId) {
-    where.push('i.library_id = ?');
-    params.push(req.libraryId);
+/** A scoring candidate from the feature map. */
+function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
+  const ud = taste.get(t.id);
+  const analysed = t.energy != null || t.bpm != null || t.camelot != null || t.hasTimbre;
+  return {
+    id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
+    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year,
+    f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
+  };
+}
+
+/** Candidates for these ids (in order, deduplicated, at most `max`) that are in the map and allowed. */
+function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max = Infinity): Cand[] {
+  const map = getFeatureMap();
+  const picked = new Map<string, TrackFeatures>();
+  for (const id of ids) {
+    if (picked.size >= max) break;
+    const t = map.byId(id);
+    if (t && allowed[t.idx]) picked.set(id, t);
   }
-  const wantGenres = (req.genres ?? []).map(lc);
-  return selectCandidates(user, where, params)
-    .filter((c) => !wantGenres.length || c.genres.some((g) => wantGenres.includes(g)))
-    .filter((c) => (req.yearFrom == null || (c.year != null && c.year >= req.yearFrom)) && (req.yearTo == null || (c.year != null && c.year <= req.yearTo)))
-    .filter((c) => req.maxTrackMinutes == null || !c.durationMs || c.durationMs <= req.maxTrackMinutes * 60000)
-    .filter((c) => {
-      if (req.bpmMin == null && req.bpmMax == null) return true;
-      const b = c.f?.bpm;
-      if (!b) return false;
+  if (!picked.size) return [];
+  const taste = userTaste(user.id);
+  return [...picked.values()].map((t) => toCand(map, t, taste));
+}
+
+/**
+ * Every track of the whole library the person may hear (access, rating cap, enforced restrictions and their play
+ * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
+ */
+export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRules): Cand[] {
+  const allowed = allowedTracks(user, { rules: personalSets(rules) });
+  const map = getFeatureMap(); // after allowedTracks, which may reload it
+  const taste = userTaste(user.id);
+  const wantNames = (req.genres ?? []).map(lc);
+  const want = new Set(wantNames.map((g) => map.genreId(g)).filter((g): g is number => g !== undefined));
+  if (wantNames.length && !want.size) return []; // none of the asked genres exists
+  const maxMs = req.maxTrackMinutes != null ? req.maxTrackMinutes * 60000 : null;
+  const out: Cand[] = [];
+  for (let i = 0; i < map.size; i++) {
+    if (!allowed[i]) continue;
+    const t = map.at(i);
+    if (req.libraryId && t.libraryId !== req.libraryId) continue;
+    if (want.size && !t.genres.some((g) => want.has(g))) continue;
+    if (req.yearFrom != null && (t.year == null || t.year < req.yearFrom)) continue;
+    if (req.yearTo != null && (t.year == null || t.year > req.yearTo)) continue;
+    if (maxMs != null && t.durationMs && t.durationMs > maxMs) continue;
+    if (req.bpmMin != null || req.bpmMax != null) {
+      const b = t.bpm;
+      if (!b) continue;
       // Half/double time counts as in range.
-      return [b, b * 2, b / 2].some((x) => (req.bpmMin == null || x >= req.bpmMin) && (req.bpmMax == null || x <= req.bpmMax));
-    });
+      if (![b, b * 2, b / 2].some((x) => (req.bpmMin == null || x >= req.bpmMin) && (req.bpmMax == null || x <= req.bpmMax))) continue;
+    }
+    out.push(toCand(map, t, taste));
+  }
+  return out;
 }
 
 /** Resolve the seed into a starting track and a "flavour" (genres) for the mix. */
-function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>, rules: EffectiveRules): { start: Cand | null; genres: Set<string> } {
+function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>): { start: Cand | null; genres: Set<string> } {
   const genres = new Set((req.genres ?? []).map(lc));
   const history = req.history ?? [];
   const last = history.length ? byId.get(history[history.length - 1]) ?? null : null;
@@ -297,28 +331,28 @@ function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<str
   const seed = db.get<{ id: string; type: string }>('SELECT id, type FROM items WHERE id = ?', req.seedItemId);
   if (!seed) throw notFound('Seed item not found');
   getItem(user, seed.id, false); // access check
-  let pool: Cand[] = [];
-  let seedWhere: string;
-  if (seed.type === 'track') {
-    pool = cands.filter((c) => c.id === seed.id);
-    seedWhere = 'i.id = ?';
-  } else if (seed.type === 'album') {
-    pool = cands.filter((c) => c.albumId === seed.id);
-    seedWhere = 'i.parent_id = ?';
-  } else if (seed.type === 'artist') {
-    pool = cands.filter((c) => c.artistId === seed.id);
-    seedWhere = 'i.grandparent_id = ?';
-  } else if (seed.type === 'playlist' || seed.type === 'collection') {
+  let match: (t: TrackFeatures) => boolean;
+  if (seed.type === 'track') match = (t) => t.id === seed.id;
+  else if (seed.type === 'album') match = (t) => t.albumId === seed.id;
+  else if (seed.type === 'artist') match = (t) => t.artistId === seed.id;
+  else if (seed.type === 'playlist' || seed.type === 'collection') {
     const ids = new Set(db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', seed.id).map((r) => r.item_id));
-    pool = cands.filter((c) => ids.has(c.id));
-    seedWhere = 'i.id IN (SELECT item_id FROM collection_items WHERE collection_id = ?)';
+    match = (t) => ids.has(t.id);
   } else throw badRequest('Seed must be a track, album, artist or playlist');
+  const inMap = getFeatureMap();
+  let pool = cands.filter((c) => {
+    const t = inMap.byId(c.id);
+    return !!t && match(t);
+  });
   if (!pool.length) {
-    // The candidate list is capped, so in a large library the seed may simply not be in it ("start radio" from the song
-    // that is playing). Load the seed's own tracks: within the play rules, else as chosen (the listener picked it).
-    const { where, params } = rulesWhere(user, rules);
-    pool = selectCandidates(user, [...where, seedWhere], [...params, seed.id], 500);
-    if (!pool.length) pool = selectCandidates(user, [seedWhere], [seed.id], 500);
+    // The seed is outside the play rules or the request's filters ("start radio" from the song that is playing): its
+    // own tracks still start the radio, as chosen, within what the person may hear (access and enforced restrictions).
+    const allowed = allowedTracks(user);
+    const map = getFeatureMap();
+    const ids: string[] = [];
+    if (seed.type === 'track') ids.push(seed.id);
+    else for (let i = 0; i < map.size && ids.length < 500; i++) if (allowed[i] && match(map.at(i))) ids.push(map.at(i).id);
+    pool = candsForIds(user, ids, allowed);
     for (const c of pool) {
       if (byId.has(c.id)) continue;
       cands.push(c);
@@ -503,10 +537,10 @@ class MixClock {
 export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = effectiveRules(user, req)): DjMix {
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'steady';
   const artistGap = Math.max(0, Math.min(20, req.artistGap ?? 3));
-  const cands = loadCandidates(user, req, rules);
+  const cands = candidatesFor(user, req, rules);
   if (!cands.length) throw badRequest('No music matches those filters');
   const byId = new Map(cands.map((c) => [c.id, c]));
-  const { start, genres } = resolveSeed(user, req, cands, byId, rules);
+  const { start, genres } = resolveSeed(user, req, cands, byId);
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(cands);
   const seedCand = start ?? (req.history?.length ? byId.get(req.history[req.history.length - 1]) : null) ?? null;
@@ -633,18 +667,16 @@ export function sourceWhere(user: User, src: DjOrderSource): { where: string[]; 
 }
 
 /** Explicit ids (a queue): tracks as is; albums, artists and playlists expand to their tracks. */
-function idsCandidates(user: User, ids: string[], extra: { where: string[]; params: Param[] }): Cand[] {
-  const out = new Map<string, Cand>();
+function idsCandidates(user: User, ids: string[], allowed: Uint8Array): Cand[] {
+  const found: string[] = [];
   for (let i = 0; i < ids.length; i += 400) {
     const chunk = ids.slice(i, i + 400);
     const q = chunk.map(() => '?').join(',');
     const pl = accessClause(user, 'pl');
-    for (const c of selectCandidates(user, [`(i.id IN (${q}) OR i.parent_id IN (${q}) OR i.grandparent_id IN (${q}) OR i.id IN (SELECT ci.item_id FROM collection_items ci WHERE ci.collection_id IN (SELECT pl.id FROM items pl WHERE pl.id IN (${q}) AND pl.type IN ('playlist','collection') AND ${pl.sql})))`, ...extra.where],
-      [...chunk, ...chunk, ...chunk, ...chunk, ...pl.params, ...extra.params], MAX_ORDER_IDS)) {
-      if (out.size < MAX_ORDER_IDS) out.set(c.id, c);
-    }
+    for (const r of db.iterate<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND (i.id IN (${q}) OR i.parent_id IN (${q}) OR i.grandparent_id IN (${q}) OR i.id IN (SELECT ci.item_id FROM collection_items ci WHERE ci.collection_id IN (SELECT pl.id FROM items pl WHERE pl.id IN (${q}) AND pl.type IN ('playlist','collection') AND ${pl.sql})))`,
+      ...chunk, ...chunk, ...chunk, ...chunk, ...pl.params)) found.push(r.id);
   }
-  return [...out.values()];
+  return candsForIds(user, found, allowed, MAX_ORDER_IDS);
 }
 
 /**
@@ -659,11 +691,13 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   if (req.history != null && (!Array.isArray(req.history) || req.history.length > 5000 || req.history.some((x) => typeof x !== 'string'))) throw badRequest('history must be a list of up to 5000 ids');
   if (!req.itemIds?.length && !req.source) throw badRequest('Send itemIds or a source');
   const limit = Math.max(1, Math.min(500, Math.floor(Number(req.limit) || 100)));
-  const rw = rulesWhere(user, rules);
-  let cands = req.itemIds?.length ? idsCandidates(user, req.itemIds, rw) : [];
+  // Everything the person may hear within their play rules (and admin-enforced restrictions).
+  const allowed = allowedTracks(user, { rules: personalSets(rules) });
+  let cands = req.itemIds?.length ? idsCandidates(user, req.itemIds, allowed) : [];
   if (req.source) {
     const { where, params } = sourceWhere(user, req.source);
-    const fromSource = selectCandidates(user, [...where, ...rw.where], [...params, ...rw.params]);
+    const ids = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND ${where.join(' AND ')}`, ...params).map((r) => r.id);
+    const fromSource = candsForIds(user, ids, allowed);
     if (req.itemIds?.length) {
       const keep = new Set(fromSource.map((c) => c.id));
       cands = cands.filter((c) => keep.has(c.id));
@@ -678,7 +712,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   // Continue from the last played track, even when it is not part of this source.
   const lastId = history[history.length - 1];
   let prev: Cand | null = lastId ? byId.get(lastId) ?? null : null;
-  if (lastId && !prev) prev = selectCandidates(user, ['i.id = ?'], [lastId], 1)[0] ?? null;
+  if (lastId && !prev) prev = candsForIds(user, [lastId], allowedTracks(user))[0] ?? null;
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
   const genres = new Set<string>();
