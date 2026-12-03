@@ -53,6 +53,7 @@ version: 0.9.0
 - **Radio con toda tu biblioteca**: **Iniciar radio**, Tu DJ y los mixes eligen ahora entre todas las canciones que puedes reproducir, no solo entre una parte de una biblioteca grande.
 - **Nuevos lanzamientos** (los viernes): álbumes, EP y sencillos nuevos de artistas que escuchas y que el servidor aún no tiene, cada uno con un botón **Pedir** que luego muestra **Solicitado** y, al final, **Disponible**.
 - Actualiza la app para móvil y TV para tener los corazones, Hecho para ti, Nuevos lanzamientos y los botones para compartir playlists; las playlists compartidas, Canciones que te gustan y la nueva radio ya funcionan con la app actual.
+- **Reproduciendo ahora cabe en teléfonos pequeños**: en los iPhone pequeños, los botones de reproducir, pausa y saltar ya no se salen por abajo de la pantalla Reproduciendo ahora de la app del teléfono; la carátula se reduce para dejarles sitio.
 - Cada cliente está limitado a 1200 solicitudes por minuto (muy por encima del uso normal); consulta `MEDIAMAX_RATE_LIMIT`.
 - Las notas de la versión se han trasladado aquí desde la ventana emergente que aparecía tras una actualización.
 - Los años se muestran como "2026" en todas partes, no "2,026".

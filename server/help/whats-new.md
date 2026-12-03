@@ -53,6 +53,7 @@ version: 0.9.0
 - **Radio from your whole library**: **Start radio**, Your DJ and mixes now pick from every song you may play, not from part of a large library.
 - **New releases** (Fridays): new albums, EPs and singles from artists you listen to that the server doesn't have yet, each with a **Request** button that shows **Requested** and then **Available**.
 - Update the phone and TV app to get the hearts, Made for you, New releases and the playlist sharing buttons; shared playlists, Liked Songs and the new radio already work with the current app.
+- **Now Playing fits small phones**: on small iPhones the play, pause and skip buttons no longer fall off the bottom of the phone app's Now Playing screen; the artwork shrinks to make room.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".
