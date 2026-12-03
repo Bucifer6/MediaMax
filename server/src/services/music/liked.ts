@@ -30,14 +30,15 @@ const sortOf = (at: string | null | undefined): number => {
 /** Mirror one like/unlike. Only tracks count; an unlike never creates the playlist. */
 export function syncLiked(userId: string, trackId: string, liked: boolean): void {
   if (db.get<{ type: string }>('SELECT type FROM items WHERE id = ?', trackId)?.type !== 'track') return;
-  let id = likedPlaylistId(userId);
+  const id = likedPlaylistId(userId);
   if (!liked) {
     if (id) db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id = ?', id, trackId);
     return;
   }
+  // First like: build it from every like so far (an upgraded server already has dated likes), this one included.
+  if (!id) return rebuildLiked(userId);
   const at = db.get<{ favorited_at: string | null }>('SELECT favorited_at FROM user_data WHERE user_id = ? AND item_id = ?', userId, trackId)?.favorited_at;
   db.tx(() => {
-    id ??= createLiked(userId);
     db.run('INSERT INTO collection_items (collection_id, item_id, sort) VALUES (?, ?, ?) ON CONFLICT(collection_id, item_id) DO UPDATE SET sort = excluded.sort', id, trackId, sortOf(at ?? nowIso()));
     db.run('UPDATE items SET generated_at = ? WHERE id = ?', nowIso(), id);
   });

@@ -187,3 +187,49 @@ test('likes from the DJ and from imports land in Liked Songs too', async () => {
   const dated = db.get<{ n: number }>('SELECT COUNT(*) n FROM user_data WHERE user_id = ? AND favorite = 1 AND favorited_at IS NOT NULL', u.id)!.n;
   assert.equal(dated, 3);
 });
+
+test('the first like on an upgraded server brings in the earlier likes, newest first', async () => {
+  const u = await createUser({ username: 'ls-upgrade', password: 'pass1234' });
+  // Likes from before Liked Songs existed (dated by the migration backfill); a liked album stays out.
+  const ins = (item: string, at: string) => db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', u.id, item, at);
+  ins('ls-t1', '2025-01-01T00:00:00.000Z');
+  ins('ls-t2', '2025-03-01T00:00:00.000Z');
+  ins('ls-album', '2025-04-01T00:00:00.000Z');
+  assert.equal(likedPlaylistId(u.id), null);
+  setFavorite(u, 'ls-t3', true);
+  const id = likedPlaylistId(u.id)!;
+  assert.deepEqual(members(u, id), ['ls-t3', 'ls-t2', 'ls-t1']);
+});
+
+test('admins cannot rename or delete a generated playlist through the item endpoints', async () => {
+  const owner = await createUser({ username: 'ls-adm-owner', password: 'pass1234' });
+  const admin = await createUser({ username: 'ls-adm', password: 'pass1234', isAdmin: true } as any);
+  setFavorite(owner, 'ls-t1', true);
+  const id = likedPlaylistId(owner.id)!;
+  const h = tokenFor(admin.id);
+  let r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${id}`, headers: h, payload: { title: 'Hacked' } });
+  assert.equal(r.statusCode, 403);
+  r = await app.inject({ method: 'DELETE', url: `/api/v1/items/${id}`, headers: h });
+  assert.equal(r.statusCode, 403);
+  assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)?.title, 'Liked Songs');
+  assert.deepEqual(members(owner, id), ['ls-t1']);
+  // Ordinary items are still the admin's to edit.
+  r = await app.inject({ method: 'PATCH', url: '/api/v1/items/ls-t5', headers: h, payload: { title: 'Renamed track' } });
+  assert.equal(r.statusCode, 200);
+});
+
+test('a like and Liked Songs change together or not at all', async () => {
+  const u = await createUser({ username: 'ls-atomic', password: 'pass1234' });
+  setFavorite(u, 'ls-t1', true);
+  const id = likedPlaylistId(u.id)!;
+  // Make the Liked Songs write fail: the like must not be recorded either.
+  db.exec(`CREATE TEMP TRIGGER ls_fail BEFORE INSERT ON collection_items WHEN NEW.item_id = 'ls-t2' BEGIN SELECT RAISE(ABORT, 'boom'); END;`);
+  try {
+    assert.throws(() => setFavorite(u, 'ls-t2', true), /boom/);
+  } finally {
+    db.exec('DROP TRIGGER ls_fail');
+  }
+  const fav = db.get<{ favorite: number }>('SELECT favorite FROM user_data WHERE user_id = ? AND item_id = ?', u.id, 'ls-t2')?.favorite ?? 0;
+  assert.equal(fav, 0);
+  assert.deepEqual(members(u, id), ['ls-t1']);
+});

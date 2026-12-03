@@ -614,11 +614,14 @@ export function setPlayed(user: User, itemId: string, played: boolean): UserItem
 
 export function setFavorite(user: User, itemId: string, fav: boolean): UserItemData {
   const row = assertCanSee(user, itemId);
-  ensureUd(user.id, itemId);
-  // favorited_at dates the like (Liked Songs order): set when it turns on, kept on a repeat like, cleared on unlike.
-  db.run(`UPDATE user_data SET favorited_at = CASE WHEN ? THEN CASE WHEN favorite = 1 AND favorited_at IS NOT NULL THEN favorited_at ELSE ? END END, favorite = ?
-          WHERE user_id = ? AND item_id = ?`, fav, nowIso(), fav, user.id, itemId);
-  if (row.type === 'track') syncLiked(user.id, itemId, fav);
+  // One transaction: the like and Liked Songs never disagree.
+  db.tx(() => {
+    ensureUd(user.id, itemId);
+    // favorited_at dates the like (Liked Songs order): set when it turns on, kept on a repeat like, cleared on unlike.
+    db.run(`UPDATE user_data SET favorited_at = CASE WHEN ? THEN CASE WHEN favorite = 1 AND favorited_at IS NOT NULL THEN favorited_at ELSE ? END END, favorite = ?
+            WHERE user_id = ? AND item_id = ?`, fav, nowIso(), fav, user.id, itemId);
+    if (row.type === 'track') syncLiked(user.id, itemId, fav);
+  });
   bus.emit('userdata.changed', { userId: user.id, itemId });
   return emitUd(user, itemId);
 }
@@ -772,6 +775,11 @@ export function removeFromContainer(id: string, itemId: string) {
 export function assertWritablePlaylist(row: Row, user: User): void {
   if (row.generated) throw forbidden('This playlist is made for you and can’t be changed');
   if (row.owner_id !== user.id) throw forbidden('Only the owner can change this playlist');
+}
+
+/** Server-generated playlists (Liked Songs, Made for you) are never edited or deleted by hand, admins included. */
+export function assertNotGenerated(itemId: string): void {
+  if (db.get('SELECT 1 FROM items WHERE id = ? AND generated IS NOT NULL', itemId)) throw forbidden('This playlist is made for you and can’t be changed');
 }
 
 export function getContainer(id: string, type: 'collection' | 'playlist', user: User): Row {

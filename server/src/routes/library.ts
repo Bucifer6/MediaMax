@@ -7,7 +7,7 @@ import type { User, CreateCollectionRequest, CreateLibraryRequest, CreatePlaylis
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertWritablePlaylist, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertWritablePlaylist, addToContainer, buildHome, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -164,6 +164,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string }; Body: UpdateItemRequest }>('/items/:id', async (req) => {
     const a = requireAdmin(req);
+    assertNotGenerated(req.params.id);
     const before = req.body?.episodeOrder !== undefined ? getItem(a.user, req.params.id, false).episodeOrder : undefined;
     updateItem(req.params.id, req.body ?? {});
     const item = getItem(a.user, req.params.id, true);
@@ -212,6 +213,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.delete<{ Params: { id: string } }>('/items/:id', async (req) => {
     requireAdmin(req);
+    assertNotGenerated(req.params.id);
     db.run('DELETE FROM items WHERE id = ? OR parent_id = ? OR grandparent_id = ?', req.params.id, req.params.id, req.params.id);
     return { ok: true };
   });
