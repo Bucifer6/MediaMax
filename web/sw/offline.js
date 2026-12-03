@@ -47,7 +47,13 @@
   }
   // The server's own logo comes from the browser's HTTP cache if it is there (branding files are cached as immutable);
   // the service worker never stores it. Without it: the Vibe wordmark, or the mark plus the server's name.
-  var logoUrl = brand && typeof brand.logo === 'string' && /^(\/|https?:)/.test(brand.logo) ? brand.logo : null;
+  var logoUrl = null;
+  if (brand && typeof brand.logo === 'string') {
+    try {
+      var u = new URL(brand.logo, location.href);
+      if (u.protocol === 'http:' || u.protocol === 'https:') logoUrl = u.href;
+    } catch (e) { logoUrl = null; }
+  }
   if (logoUrl) {
     logo.textContent = '';
     logo.appendChild(img(logoUrl, name, fallbackLogo));

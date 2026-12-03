@@ -9,6 +9,7 @@ import { diagnosticsZip } from '../services/diagnostics.js';
 import { logActivity } from '../services/activity.js';
 import { HttpError, notFound } from '../util/errors.js';
 import { requestLocale } from '../services/translate.js';
+import { LOCALES } from '../services/i18n/core.js';
 
 /**
  * Help Centre (articles in server/help, see docs/HELP.md) and the admin diagnostics bundle.
@@ -23,7 +24,9 @@ export default async function helpRoutes(app: FastifyInstance) {
   /** Articles only change with the server version and the product name: cache per audience with an ETag. */
   function cached<T>(req: FastifyRequest, reply: FastifyReply, key: string, body: () => T): T | FastifyReply {
     const { isAdmin, product, locale } = ctx(req);
-    const etag = `"${crypto.createHash('sha1').update(`${config.version}|${product}|${isAdmin ? 'a' : 'u'}|${locale}|${key}`).digest('base64url').slice(0, 20)}"`;
+    // The language goes next to the hash, not into it: only fixed values (version, branding, the article key) are hashed.
+    const lang = LOCALES.findIndex((l) => l.code === locale);
+    const etag = `"${crypto.createHash('sha1').update(`${config.version}|${product}|${key}`).digest('base64url').slice(0, 20)}-${isAdmin ? 'a' : 'u'}${lang}"`;
     reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization, Accept-Language');
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     return body();

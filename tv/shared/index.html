@@ -58,6 +58,12 @@
     } catch (e) { return null; }
   }
   function connect(url, quiet) {
+    // Only an http(s) address, rebuilt from its parts: a saved or typed value is never used as a URL as it is.
+    try {
+      var u = new URL(url);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('not http');
+      url = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
+    } catch (e) { err.textContent = quiet ? '' : 'Type your server address first.'; return; }
     // Hosted over HTTPS (the VIDAA store app) and the server is plain http: the browser blocks the check request as
     // mixed content, so go straight there. Remember the attempt: coming Back to this page then shows the form instead
     // of reconnecting in a loop.
