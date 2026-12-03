@@ -176,6 +176,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/items/:id/refresh', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     const row = db.get('SELECT type, parent_id FROM items WHERE id = ?', req.params.id);
     if (!row) throw notFound('Item not found');
     db.run('UPDATE items SET metadata_fetched_at = NULL WHERE id = ?', req.params.id);
@@ -186,6 +187,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/items/:id/detect-intros', async (req) => {
     const a = requireAdmin(req);
+    assertNotOthersPlaylist(req.params.id, a.user);
     const row = db.get('SELECT type, parent_id FROM items WHERE id = ?', req.params.id);
     if (!row) throw notFound('Item not found');
     const seasonIds = row.type === 'season' ? [req.params.id] : row.type === 'episode' ? [row.parent_id] : row.type === 'show' ? db.all<{ id: string }>("SELECT id FROM items WHERE parent_id = ? AND type = 'season'", req.params.id).map((r) => r.id) : [];
@@ -199,6 +201,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const kind = req.params.kind;
     if (!['poster', 'backdrop', 'logo', 'thumb'].includes(kind)) throw badRequest('Invalid image kind');
     if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
+    assertNotOthersPlaylist(req.params.id, a.user); // same answer as a missing id, before reading the upload
     const file = await req.file();
     if (!file) throw badRequest('No file uploaded');
     const ext = path.extname(file.filename).toLowerCase() || '.jpg';
@@ -214,6 +217,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.delete<{ Params: { id: string } }>('/items/:id', async (req) => {
     const a = requireAdmin(req);
+    // Missing and someone else's playlist answer alike (assertNotOthersPlaylist): no existence oracle.
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
     assertNotOthersPlaylist(req.params.id, a.user);
     assertNotGenerated(req.params.id);
     db.run('DELETE FROM items WHERE id = ? OR parent_id = ? OR grandparent_id = ?', req.params.id, req.params.id, req.params.id);

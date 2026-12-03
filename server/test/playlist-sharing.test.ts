@@ -246,6 +246,25 @@ test('admins cannot rename or delete someone else’s playlist through the item 
     assert.equal(r.statusCode, 404, `DELETE ${id}`);
   }
   for (const id of [priv, shared]) assert.equal(db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', id)?.title, id === priv ? 'Owner only' : 'Owner shared');
+  // Every admin item route answers the same for someone's playlist as for an id that does not exist (no oracle), and
+  // leaves the playlist alone.
+  const before = db.get('SELECT * FROM items WHERE id = ?', priv);
+  for (const [method, path, payload] of [
+    ['PATCH', '', { title: 'Renamed' }],
+    ['DELETE', '', undefined],
+    ['POST', '/refresh', undefined],
+    ['POST', '/detect-intros', undefined],
+    ['POST', '/images/poster', undefined],
+    ['POST', '/images/bogus', undefined],
+  ] as const) {
+    const missing = await app.inject({ method, url: `/api/v1/items/ps-no-such-item${path}`, headers: h, payload });
+    const theirs = await app.inject({ method, url: `/api/v1/items/${priv}${path}`, headers: h, payload });
+    assert.equal(theirs.statusCode, missing.statusCode, `${method} ${path}: status`);
+    assert.deepEqual(theirs.json(), missing.json(), `${method} ${path}: body`);
+    assert.ok(theirs.statusCode >= 400, `${method} ${path}: refused`);
+  }
+  assert.deepEqual(db.get('SELECT * FROM items WHERE id = ?', priv), before, 'the playlist is unchanged');
+  assert.deepEqual(members(owner, priv), ['ps-clean']);
   // The admin's own playlist is still theirs to edit through the item endpoints.
   const mine = createContainer('playlist', 'Admin list', admin.id, ['ps-clean']);
   const r = await app.inject({ method: 'PATCH', url: `/api/v1/items/${mine}`, headers: h, payload: { title: 'Admin list 2' } });
