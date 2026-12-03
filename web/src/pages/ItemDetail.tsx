@@ -411,7 +411,7 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
                 {showDisc && <span className="muted track-disc">{tr('web.itemDetail.disc')} {t.parentIndex}{parent.music?.discTitles?.[String(t.parentIndex)] ? ` · ${parent.music.discTitles[String(t.parentIndex)]}` : ''}</span>}
                 <span className="track-dur">{t.durationMs ? formatClock(t.durationMs) : ''}</span>
               </div>
-              {t.type === 'track' && <LikeButton item={t} size="sm" />}
+              {t.type === 'track' && <LikeButton item={t} size="sm" onChange={parent.generated === 'liked' ? (fav) => (fav ? tracks.reload() : tracks.setData((d) => d && { ...d, items: d.items.filter((x) => x.id !== t.id) })) : undefined} />}
               <Dropdown
                 trigger={({ onClick }) => <button className="btn-icon track-more" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" size={18} /></button>}
                 items={[

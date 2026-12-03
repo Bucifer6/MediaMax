@@ -41,3 +41,38 @@ test('likeStore only notifies on change', () => {
   assert.equal(n, 2);
   off();
 });
+
+test('a second click while a toggle is pending is ignored', async () => {
+  likeStore.clear();
+  let calls = 0;
+  let release!: () => void;
+  const api = () => { calls++; return new Promise<{ favorite: boolean }>((res) => { release = () => res({ favorite: true }); }); };
+  const first = toggleLike('p1', false, api, () => {});
+  assert.equal(likeStore.isPending('p1'), true);
+  assert.equal(await toggleLike('p1', true, api, () => {}), true, 'ignored, reports the optimistic state');
+  assert.equal(calls, 1);
+  release();
+  await first;
+  assert.equal(likeStore.isPending('p1'), false);
+  assert.equal(likeStore.get('p1'), true);
+});
+
+test('store is cleared on user change and fresh data replaces a stored value unless a toggle is pending', async () => {
+  likeStore.clear();
+  likeStore.set('x', true);
+  let n = 0;
+  const off = likeStore.subscribe(() => n++);
+  likeStore.clear();
+  assert.equal(likeStore.get('x'), undefined);
+  assert.equal(n, 1, 'hearts are told to re-read');
+  likeStore.seed('x', true);
+  likeStore.seed('x', false);
+  assert.equal(likeStore.get('x'), false, 'a fresh fetch replaces what was stored');
+  let release!: () => void;
+  const pend = toggleLike('x', false, () => new Promise((res) => { release = () => res({ favorite: true }); }), () => {});
+  likeStore.seed('x', false);
+  assert.equal(likeStore.get('x'), true, 'a pending toggle is not overwritten');
+  release();
+  await pend;
+  off();
+});

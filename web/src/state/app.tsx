@@ -3,6 +3,7 @@ import type { AuthResponse, Branding, FeatureFlags, Library, SystemInfo, Theme, 
 import { api } from '../api/endpoints';
 import { ApiRequestError, getToken, setToken } from '../api/client';
 import { realtime } from '../api/ws';
+import { likeStore } from '../utils/like';
 import { DEFAULT_BRANDING, DEFAULT_FEATURES } from '../theme/defaults';
 import { applyBrandingChrome, applyCustomCss, applyTheme, resolveTheme } from '../theme/applyTheme';
 import { rememberOfflineBrand } from '../sw/register';
@@ -140,6 +141,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (branding !== DEFAULT_BRANDING && !brandingError && !previewTheme) rememberOfflineBrand(branding, theme);
   }, [branding, brandingError, previewTheme, theme]);
+
+  // Hearts belong to whoever is signed in: another user or profile starts from what the server says.
+  useEffect(() => likeStore.clear(), [user?.id]);
 
   // Realtime connection while signed in.
   useEffect(() => {
