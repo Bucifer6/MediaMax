@@ -8,6 +8,12 @@ import { Icon } from '../components/Icon';
 import { relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+import { PLATFORM_LABELS } from './Stats';
+
+/** Device names the server falls back to when a client sent none: generic words, shown translated. */
+export function deviceNameLabel(name: string): string {
+  return name === 'Browser' ? tr('web.device.browser') : name;
+}
 
 export function DevicesAdmin() {
   const toast = useToast();
@@ -35,9 +41,9 @@ export function DevicesAdmin() {
             <tbody>
               {list.map((d) => (
                 <tr key={d.id}>
-                  <td><div className="user-cell"><Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={20} /> <span>{d.deviceName} {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}</span></div></td>
+                  <td><div className="user-cell"><Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={20} /> <span>{deviceNameLabel(d.deviceName)} {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}</span></div></td>
                   <td>{d.userName}</td>
-                  <td className="muted">{d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''}</td>
+                  <td className="muted">{PLATFORM_LABELS[d.platform] ?? d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''}</td>
                   <td className="muted">{relativeTime(d.lastSeenAt)}</td>
                   <td className="td-actions">{!d.current && <button className="btn btn-ghost btn-sm" onClick={() => revoke(d)}>{tr('admin.devices.revoke')}</button>}</td>
                 </tr>

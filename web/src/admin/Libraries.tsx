@@ -12,6 +12,20 @@ import { relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 
+/** Translated label for a library type (shown in the library list). */
+function libraryTypeLabel(type: Library['type']): string {
+  switch (type) {
+    case 'movies': case 'iptv-movies': return tr('admin.branding.movies');
+    case 'shows': case 'iptv-shows': return tr('web.search.tvShows');
+    case 'music': return tr('settings.music');
+    case 'audiobooks': return tr('web.search.audiobooks');
+    case 'photos': return tr('admin.branding.photos');
+    case 'videos': return tr('web.libraryForm.homeVideos');
+    case 'podcasts': return tr('nav.podcasts');
+    default: return type;
+  }
+}
+
 export function LibrariesAdmin() {
   const { refreshLibraries } = useApp();
   const toast = useToast();
@@ -136,7 +150,7 @@ export function LibrariesAdmin() {
                 <div className="lib-info">
                   <div className="lib-name">{l.name} {isIptvLibrary(l.type) && <Badge tone="accent">IPTV</Badge>} {!l.fetchMetadata && <Badge tone="muted">{tr('admin.libraries.localMetadata')}</Badge>}</div>
                   <div className="muted lib-sub">
-                    {tr('admin.libraries.items', { count: l.itemCount, value: l.itemCount.toLocaleString() })} · {l.type} {tr('admin.libraries.lastScan')} {relativeTime(l.lastScanAt)}
+                    {tr('admin.libraries.items', { count: l.itemCount, value: l.itemCount.toLocaleString() })} · {libraryTypeLabel(l.type)} {tr('admin.libraries.lastScan')} {relativeTime(l.lastScanAt)}
                   </div>
                   {l.paths.length > 0 && <div className="lib-paths">{l.paths.map((p) => <code key={p}>{p}</code>)}</div>}
                   {l.skippedNames && l.skippedNames.count > 0 && <SkippedNamesNote skipped={l.skippedNames} />}
@@ -208,7 +222,7 @@ function SkippedNamesNote({ skipped }: { skipped: SkippedNames }) {
           </li>
         ))}
       </ul>
-      {n > Math.min(SHOW, skipped.paths.length) && <p className="muted">{tr('admin.libraries.and')} {n - Math.min(SHOW, skipped.paths.length)} {tr('admin.libraries.moreSeeTheServer')}</p>}
+      {n > Math.min(SHOW, skipped.paths.length) && <p className="muted">{tr('admin.libraries.andMoreSeeServerLog', { count: n - Math.min(SHOW, skipped.paths.length) })}</p>}
     </details>
   );
 }

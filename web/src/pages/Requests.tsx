@@ -31,7 +31,7 @@ const ACT_ICON: Record<RequestActivity['kind'], IconName> = {
   created: 'plus', approved: 'check', declined: 'x', processing: 'download', failed: 'alert', available: 'play', edited: 'edit', comment: 'info', retried: 'refresh',
 };
 const ACT_TEXT: Record<RequestActivity['kind'], string> = {
-  created: 'requested', approved: 'approved', declined: 'declined', get processing() { return tr('web.requests.sentForDownload'); }, get failed() { return tr('web.requests.sendingFailed'); }, get available() { return tr('web.requests.nowAvailable'); }, get edited() { return tr('web.requests.editedTheRequest'); }, comment: 'commented', retried: 'retried',
+  get created() { return tr('web.requests.act.requested'); }, get approved() { return tr('web.requests.act.approved'); }, get declined() { return tr('web.requests.act.declined'); }, get processing() { return tr('web.requests.sentForDownload'); }, get failed() { return tr('web.requests.sendingFailed'); }, get available() { return tr('web.requests.nowAvailable'); }, get edited() { return tr('web.requests.editedTheRequest'); }, get comment() { return tr('web.requests.act.commented'); }, get retried() { return tr('web.requests.act.retried'); },
 };
 
 function seasonText(r: MediaRequest): string {
@@ -193,7 +193,7 @@ function ApproveModal({ req, onClose, onDone }: { req: MediaRequest | null; onCl
                           })} /></td>
                           <td>{s.name}</td>
                           <td>{s.libraryEpisodes ? `${s.libraryEpisodes}/` : ''}{s.episodeCount}</td>
-                          <td><Badge tone={s.status === 'available' ? 'success' : s.status === 'missing' ? 'muted' : 'warning'}>{s.status}</Badge></td>
+                          <td><Badge tone={s.status === 'available' ? 'success' : s.status === 'missing' ? 'muted' : 'warning'}>{tr(`web.requests.seasonStatus.${s.status}`)}</Badge></td>
                         </tr>
                       );
                     })}
@@ -205,7 +205,7 @@ function ApproveModal({ req, onClose, onDone }: { req: MediaRequest | null; onCl
         )}
         {(req.mediaType === 'movie' || req.mediaType === 'show') && has4k && <Switch checked={also4k} onChange={setAlso4k} label={tr('web.requests.alsoSendToThe')} />}
         {choices.loading && !choices.data ? <Skeleton h={120} /> : choices.error ? <ErrorState message={choices.error} /> : !main.length ? (
-          <p className="callout-warning"><Icon name="alert" size={16} /> {tr('web.match.no')} {ARR_FOR[req.mediaType]} {tr('web.requests.isSetUpApproving')}</p>
+          <p className="callout-warning"><Icon name="alert" size={16} /> {tr('web.requests.noArrSetUp', { arr: ARR_FOR[req.mediaType] })}</p>
         ) : (
           <>
             <div className="form-row">
@@ -531,7 +531,7 @@ export default function RequestsPage() {
           ) : !list.length ? (
             <EmptyState
               icon="inbox"
-              title={status ? tr('web.requests.noRequests', { status }) : tr('web.requests.noRequestsYet')}
+              title={status ? tr(`web.requests.noRequestsByStatus.${status}`) : tr('web.requests.noRequestsYet')}
               message={!features.requests ? tr('web.discoverCards.requestsAreTurnedOff') : !canRequest ? tr('web.requests.youCantRequestTitles') : <>{tr('web.requests.findSomethingToWatch')} <Link className="link-strong" to="/discover">{tr('nav.discover')}</Link> {tr('web.requests.andRequestIt')}</>}
             />
           ) : (

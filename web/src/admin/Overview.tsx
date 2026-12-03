@@ -9,6 +9,7 @@ import { Badge, EmptyState, Field, Img, Modal, ProgressBar, Skeleton, useConfirm
 import { Icon, type IconName } from '../components/Icon';
 import { formatBitrate, formatBytes, formatClock, formatUptime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
+import { deviceNameLabel } from './Devices';
 import { t as tr } from '../i18n';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
@@ -33,7 +34,7 @@ function UpdateBanner() {
   return (
     <Link to="/admin/updates" className="update-banner" role="status">
       <Icon name="sparkles" size={20} />
-      <span><strong>{tr('admin.overview.vibeVersionIsAvailable', { version: s.latest.version })}</strong> <span className="muted">{tr('admin.overview.youHave')} {s.currentVersion}. {s.canSelfUpdate ? tr('admin.overview.updateFromAdminUpdates') : tr('admin.overview.seeHowToUpdate')}</span></span>
+      <span><strong>{tr('admin.overview.vibeVersionIsAvailable', { version: s.latest.version })}</strong> <span className="muted">{tr('admin.overview.youHaveVersion', { version: s.currentVersion })} {s.canSelfUpdate ? tr('admin.overview.updateFromAdminUpdates') : tr('admin.overview.seeHowToUpdate')}</span></span>
       <Icon name="chevronRight" size={16} />
     </Link>
   );
@@ -52,6 +53,14 @@ function Stat({ icon, label, value, to }: { icon: IconName; label: string; value
 
 const ACTION_LABEL: Record<StreamAction, string> = {
   get direct() { return tr('admin.overview.directPlay'); }, get copy() { return tr('admin.overview.directStream'); }, get transcode() { return tr('admin.stats.transcode'); }, get 'burn-in'() { return tr('admin.overview.burnIn'); }, get external() { return tr('admin.overview.externalFile'); }, get embedded() { return tr('admin.overview.extractedFromFile'); }, get live() { return tr('nav.live'); },
+};
+
+const STATE_LABEL: Record<ActiveSession['state'], string> = {
+  get playing() { return tr('admin.overview.statePlaying'); }, get paused() { return tr('player.paused'); }, get buffering() { return tr('admin.overview.stateBuffering'); },
+};
+
+const METHOD_LABEL: Record<ActiveSession['method'], string> = {
+  get direct() { return tr('player.method.direct'); }, get remux() { return tr('player.method.remux'); }, get transcode() { return tr('player.method.transcode'); }, get live() { return tr('player.method.live'); },
 };
 
 function Outcome({ children }: { children: React.ReactNode }) {
@@ -75,7 +84,7 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
         <Icon name={s.platform === 'web' ? 'monitor' : s.platform === 'androidtv' || s.platform === 'tvos' || s.platform === 'roku' ? 'tv' : 'device'} size={22} />
         <div>
           <div>{d.client.app}{d.client.version ? ` ${d.client.version}` : ''}{d.client.browser ? <span className="muted"> · {d.client.browser}</span> : null}</div>
-          <div className="muted">{s.deviceName}</div>
+          <div className="muted">{deviceNameLabel(s.deviceName)}</div>
           <div className="muted">
             {s.remoteAddress ?? tr('admin.overview.unknownAddress')}
             {d.client.protocol ? ` ${d.client.protocol.toLowerCase()}` : ''}
@@ -128,11 +137,11 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
           {s.durationMs ? (
             <small className="muted session-time">{formatClock(s.positionMs)} / {formatClock(s.durationMs)}</small>
           ) : (
-            <small className="muted session-time">{tr('admin.overview.started')} {relativeTime(s.startedAt)}</small>
+            <small className="muted session-time">{tr('admin.overview.startedAgo', { time: relativeTime(s.startedAt) })}</small>
           )}
           <div className="session-badges">
-            <Badge tone={s.state === 'playing' ? 'success' : s.state === 'paused' ? 'muted' : 'warning'}>{s.state}</Badge>
-            <Badge tone={s.method === 'transcode' ? 'warning' : s.method === 'live' ? 'danger' : 'accent'}>{s.method}</Badge>
+            <Badge tone={s.state === 'playing' ? 'success' : s.state === 'paused' ? 'muted' : 'warning'}>{STATE_LABEL[s.state] ?? s.state}</Badge>
+            <Badge tone={s.method === 'transcode' ? 'warning' : s.method === 'live' ? 'danger' : 'accent'}>{METHOD_LABEL[s.method] ?? s.method}</Badge>
             {!s.details && s.transcodeInfo && (
               <Badge tone="muted">
                 {s.transcodeInfo.videoCodec}/{s.transcodeInfo.audioCodec} · {formatBitrate(s.transcodeInfo.bitrate)} · {s.transcodeInfo.hwAccel === 'none' ? 'CPU' : s.transcodeInfo.hwAccel.toUpperCase()}
@@ -144,7 +153,7 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
       {s.durationMs ? <ProgressBar value={pct} className="session-bar" /> : null}
       {s.details ? <SessionDetailsView s={s} d={s.details} /> : (
         <div className="session-meta">
-          <span><Icon name={s.platform === 'web' ? 'monitor' : 'device'} size={13} /> {s.deviceName}</span>
+          <span><Icon name={s.platform === 'web' ? 'monitor' : 'device'} size={13} /> {deviceNameLabel(s.deviceName)}</span>
           {s.remoteAddress && <span><Icon name="globe" size={13} /> {s.remoteAddress}</span>}
         </div>
       )}
@@ -185,7 +194,7 @@ function MessageDialog({ s, onClose }: { s: ActiveSession | null; onClose: () =>
     }
   };
   return (
-    <Modal open={!!s} onClose={onClose} title={s ? tr('admin.overview.messageOn', { userName: s.userName, deviceName: s.deviceName }) : ''} size="sm"
+    <Modal open={!!s} onClose={onClose} title={s ? tr('admin.overview.messageOn', { userName: s.userName, deviceName: deviceNameLabel(s.deviceName) }) : ''} size="sm"
       footer={<><button className="btn" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" disabled={busy || !text.trim()} onClick={send}>{tr('admin.overview.send')}</button></>}>
       <Field label={tr('admin.overview.headerOptional')}><input className="input" value={header} maxLength={100} onChange={(e) => setHeader(e.target.value)} placeholder={tr('admin.overview.messageFromTheServer')} /></Field>
       <Field label={tr('admin.overview.message')}><textarea className="input" rows={3} value={text} maxLength={500} autoFocus onChange={(e) => setText(e.target.value)} /></Field>
@@ -249,7 +258,7 @@ export function Overview() {
               <Health icon="server" label={tr('admin.overview.server')} value={tr('admin.overview.running')} sub={tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) })} tone="ok" to="/admin/activity" />
               <Health icon="play" label={tr('admin.overview.streams')} value={streams} sub={streams ? tr('admin.overview.transcoding', { transcodes }) : tr('admin.overview.nobodyIsWatching')} tone={transcodes > 0 ? 'warn' : 'ok'} to="/admin/settings?tab=transcoding" />
               <Health icon="database" label={tr('admin.overview.freeDisk')} value={formatBytes(st.diskFreeBytes)} sub={lowDisk ? tr('admin.overview.runningLow') : tr('admin.overview.spaceForRecordingsAnd')} tone={st.diskFreeBytes == null ? undefined : lowDisk ? 'warn' : 'ok'} to="/admin/storage" />
-              <Health icon="clock" label={tr('admin.overview.scheduledTasks')} value={tasks.data ? (failed.length ? tr('admin.overview.tasksFailed', { count: failed.length }) : running.length ? tr('admin.overview.tasksRunning', { count: running.length }) : tr('admin.overview.allGood')) : '…'} sub={failed[0]?.name ?? (running[0] ? running[0].name : tasks.data ? tr('admin.overview.tasks', { data: tasks.data.length }) : undefined)} tone={!tasks.data ? undefined : failed.length ? 'err' : 'ok'} to="/admin/tasks" />
+              <Health icon="clock" label={tr('admin.overview.scheduledTasks')} value={tasks.data ? (failed.length ? tr('admin.overview.tasksFailed', { count: failed.length }) : running.length ? tr('admin.overview.tasksRunning', { count: running.length }) : tr('admin.overview.allGood')) : '…'} sub={failed[0]?.name ?? (running[0] ? running[0].name : tasks.data ? tr('admin.overview.taskCount', { count: tasks.data.length }) : undefined)} tone={!tasks.data ? undefined : failed.length ? 'err' : 'ok'} to="/admin/tasks" />
             </>
           );
         })()}

@@ -413,7 +413,7 @@ export default function NowPlaying() {
           <div className="np-meta">
             <div className="np-title" title={t.title}>{t.title}</div>
             <div className="np-artist">
-              {m.casting ? <><Icon name="cast" size={13} /> {tr('player.castingTo')} {m.cast.deviceName ?? 'device'}</> : artist}
+              {m.casting ? <><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</> : artist}
               {m.radio && !m.casting && <span className="np-radio"><Icon name="antenna" size={12} /> {m.radio.label}</span>}
               {!m.casting && !spoken && <MixStatus />}
             </div>
@@ -529,7 +529,7 @@ function AutomixMenu() {
     <Dropdown
       className="np-automix"
       trigger={({ onClick, open }) => (
-        <button className={`btn-icon ${m.automix ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={tr('web.nowPlayingScreen.automixAutomix', { automix: m.automix ? 'on' : 'off' })} title={tr('settings.automix')}>
+        <button className={`btn-icon ${m.automix ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-haspopup="menu" aria-label={m.automix ? tr('web.nowPlayingScreen.automixOn') : tr('web.nowPlayingScreen.automixOff')} title={tr('settings.automix')}>
           <Icon name="layers" size={20} />
         </button>
       )}
@@ -544,7 +544,7 @@ function AutomixMenu() {
           : HOST_LEVELS.map((x) => ({ label: x.value === 'off' ? tr('web.nowPlayingScreen.radioHostOff') : tr('web.nowPlayingScreen.radioHost', { label: x.label }), checked: host.chattiness === x.value, onClick: () => setHost(x.value) }))),
         ...(m.host.muted ? [{ get label() { return tr('web.nowPlayingScreen.unmuteTheHost'); }, icon: 'volume' as const, onClick: () => m.host.setMuted(false) }] : []),
         { divider: true, label: '' },
-        { label: label('Play rules…', active ? active.name : 'Everything'), icon: 'filter' as const, onClick: () => openPlayRules() },
+        { label: label(tr('web.nowPlayingScreen.playRulesMenu'), active ? active.name : tr('web.playRules.everything')), icon: 'filter' as const, onClick: () => openPlayRules() },
       ]}
     />
   );

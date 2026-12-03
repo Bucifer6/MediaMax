@@ -94,6 +94,20 @@ function HealthCard({ s }: { s: ArrHealthSection }) {
   );
 }
 
+/** The download client's queue status ("downloading", "completed"…) in the interface language; anything unknown as sent. */
+function queueStatusLabel(status: string): string {
+  switch (status.toLowerCase()) {
+    case 'queued': return tr('status.job.queued');
+    case 'paused': return tr('player.paused');
+    case 'downloading': return tr('admin.updates.downloading');
+    case 'completed': return tr('admin.downloads.statusCompleted');
+    case 'failed': return tr('admin.serverImport.failed');
+    case 'warning': return tr('admin.downloads.statusWarning');
+    case 'delay': return tr('admin.downloads.statusDelayed');
+    default: return status;
+  }
+}
+
 function QueueTable({ data }: { data: ArrListResponse<ArrQueueItem> }) {
   const rows = data.sections.flatMap((s) => s.items.map((q) => ({ q, i: s.instance })));
   if (!rows.length) return <EmptyState icon="download" title={tr('admin.downloads.nothingDownloading')} message={tr('admin.downloads.grabbedReleasesShowUp')} />;
@@ -120,7 +134,7 @@ function QueueTable({ data }: { data: ArrListResponse<ArrQueueItem> }) {
                 <div className="muted arr-sub nowrap">{formatBytes(q.size)}{q.timeLeft ? ` ${tr('admin.downloads.left', { value: timeLeft(q.timeLeft) })}` : ''}</div>
               </td>
               <td>
-                <Badge tone={q.warnings.length ? 'warning' : q.status === 'downloading' ? 'primary' : q.status === 'completed' ? 'success' : 'muted'} className="arr-status">{q.status}</Badge>
+                <Badge tone={q.warnings.length ? 'warning' : q.status === 'downloading' ? 'primary' : q.status === 'completed' ? 'success' : 'muted'} className="arr-status">{queueStatusLabel(q.status)}</Badge>
                 <div className="muted arr-sub">{[q.trackedState && q.trackedState !== q.status ? q.trackedState.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : null, q.downloadClient].filter(Boolean).join(' · ')}</div>
               </td>
             </tr>
@@ -272,7 +286,7 @@ export function DownloadsAdmin() {
             <div aria-live="polite">
               <SectionErrors data={queue.data} />
               {queue.error ? <ErrorState message={queue.error} onRetry={queue.reload} /> : !queue.data ? <Skeleton h={220} r={16} /> : <QueueTable data={queue.data} />}
-              {queue.data && <p className="muted arr-updated">{tr('admin.serverImport.updated')} {relativeTime(queue.data.fetchedAt)} {tr('admin.downloads.refreshesEvery10Seconds')}</p>}
+              {queue.data && <p className="muted arr-updated">{tr('admin.downloads.updatedRefreshesEvery10Seconds', { time: relativeTime(queue.data.fetchedAt) })}</p>}
             </div>
           )}
           {tab === 'calendar' && (

@@ -330,7 +330,7 @@ function PinnedTitles({ ids, onChange }: { ids: string[]; onChange: (ids: string
   useEffect(() => {
     const missing = ids.filter((id) => !(id in titles));
     if (!missing.length) return;
-    void Promise.all(missing.map((id) => api.items.get(id).then((it) => [id, it.title] as const).catch(() => [id, 'Unavailable title'] as const)))
+    void Promise.all(missing.map((id) => api.items.get(id).then((it) => [id, it.title] as const).catch(() => [id, tr('admin.branding.unavailableTitle')] as const)))
       .then((pairs) => setTitles((t) => ({ ...t, ...Object.fromEntries(pairs) })));
   }, [ids, titles]);
   const move = (from: number, to: number) => {
@@ -464,7 +464,7 @@ function RowBuilder({ rows, onChange }: { rows: HomeRowConfig[]; onChange: (r: H
               )}
               {(r.type === 'collection' || r.type === 'playlist') && (
                 <select className="select" value={r.itemId ?? ''} onChange={(e) => update(i, { itemId: e.target.value || undefined })}>
-                  <option value="">{tr('admin.branding.chooseAType', { type: r.type })}</option>
+                  <option value="">{r.type === 'collection' ? tr('admin.branding.chooseACollection') : tr('admin.branding.chooseAPlaylist')}</option>
                   {((r.type === 'collection' ? collections.data : playlists.data) ?? []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
                 </select>
               )}

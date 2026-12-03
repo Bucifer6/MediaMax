@@ -318,7 +318,7 @@ function AskDj({ ai, artist, busy, onAsk }: { ai: DjStatus['ai']; artist: string
           <Chip
             key={p}
             label={p}
-            icon={p.startsWith('Something like') ? 'musical-notes-outline' : undefined}
+            icon={artist && p === tx('web.dj.somethingLike', { artist }) ? 'musical-notes-outline' : undefined}
             hasTVPreferredFocus={i === 0}
             onPress={() => {
               setText(p);

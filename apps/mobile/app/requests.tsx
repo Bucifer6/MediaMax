@@ -202,9 +202,9 @@ function RequestRow({
   const t = useTheme();
   const posterW = t.isTV ? t.s(70) : 56;
   const seasons = req.mediaType === 'show' ? (req.seasons.length ? tr('common.seasonList', { count: req.seasons.length, seasons: req.seasons.join(', ') }) : tr('common.allSeasons')) : null;
-  const meta = [req.year, req.mediaType === 'show' ? 'Show' : 'Movie', seasons].filter(Boolean).join(' · ');
+  const meta = [req.year, req.mediaType === 'show' ? tr('web.smartListModal.tvShow') : tr('roulette.movie'), seasons].filter(Boolean).join(' · ');
   const who = [showRequester ? req.requestedBy.displayName : null, formatDate(req.requestedAt)].filter(Boolean).join(' · ');
-  const decided = req.decidedBy && req.decidedAt ? `${req.status === 'declined' ? 'Declined' : 'Approved'} by ${req.decidedBy.displayName} · ${formatDate(req.decidedAt)}` : null;
+  const decided = req.decidedBy && req.decidedAt ? `${tr(req.status === 'declined' ? 'app.requests.declinedBy' : 'app.requests.approvedBy', { name: req.decidedBy.displayName })} · ${formatDate(req.decidedAt)}` : null;
   const hasActions = canApprove || canDecline || canWithdraw || (req.status === 'available' && !!req.itemId);
   return (
     <View style={{ flexDirection: 'row', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>

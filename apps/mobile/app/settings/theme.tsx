@@ -70,7 +70,7 @@ function ThemeCard({ theme, label, width, selected, onPress, preferred }: { them
         ) : null}
       </Focusable>
       <T variant="small" weight="700" numberOfLines={1}>{label}</T>
-      <T variant="caption" tone="muted" numberOfLines={1}>{theme.mode} · {theme.cardSize} {tr('app.theme.cards')} {tr('app.theme.heroStyle', { style: theme.heroStyle })}</T>
+      <T variant="caption" tone="muted" numberOfLines={1}>{theme.mode === 'light' ? tr('settings.light') : tr('settings.dark')} · {{ small: tr('app.theme.cardsSmall'), medium: tr('app.theme.cardsMedium'), large: tr('app.theme.cardsLarge') }[theme.cardSize] ?? theme.cardSize} · {{ carousel: tr('app.theme.heroCarousel'), static: tr('app.theme.heroStatic'), none: tr('app.theme.heroNone') }[theme.heroStyle] ?? theme.heroStyle}</T>
     </View>
   );
 }

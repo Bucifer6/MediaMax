@@ -53,9 +53,9 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={tr('web.itemModals.addToKind', { kind })} size="sm">
+    <Modal open={open} onClose={onClose} title={kind === 'playlist' ? tr('item.addToPlaylist') : tr('item.addToCollection')} size="sm">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr('web.itemModals.newKindName', { kind })} />
+        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'playlist' ? tr('web.itemModals.newPlaylistName') : tr('web.itemModals.newCollectionName')} />
         <button className="btn btn-primary" disabled={busy || !title.trim()}>
           <Icon name="plus" size={16} /> {tr('admin.serverImport.create')}
         </button>
@@ -64,7 +64,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
         {lists === null ? (
           <div className="center-pad"><Spinner /></div>
         ) : lists.length === 0 ? (
-          <p className="muted center-pad">{tr('web.match.no')} {kind}{tr('web.itemModals.sYet')}</p>
+          <p className="muted center-pad">{kind === 'playlist' ? tr('web.itemModals.noPlaylistsYet') : tr('web.itemModals.noCollectionsYet')}</p>
         ) : (
           lists.map((l) => (
             <button key={l.id} className="pick-item" onClick={() => add(l)} disabled={busy}>
@@ -129,7 +129,7 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
     >
       <div className="segmented">
         {(['poster', 'backdrop', 'logo', 'thumb'] as ArtKind[]).map((k) => (
-          <button key={k} className={kind === k ? 'active' : ''} onClick={() => setKind(k)}>{k[0]!.toUpperCase() + k.slice(1)}</button>
+          <button key={k} className={kind === k ? 'active' : ''} onClick={() => setKind(k)}>{FIELD_LABELS[k]}</button>
         ))}
       </div>
       <label className={`dropzone art-${kind}`}
@@ -264,7 +264,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
         const s = parseClock(m.start);
         const e = parseClock(m.end);
         if (s == null || e == null || e <= s) {
-          toast.show(tr('web.itemModals.invalidTypeMarkerTimes', { type: m.type }), 'error');
+          toast.show(tr('web.itemModals.invalidTypeMarkerTimes', { type: tr(`web.itemModals.marker.${m.type}`) }), 'error');
           return;
         }
         parsed.push({ type: m.type, startMs: s, endMs: e });
@@ -374,7 +374,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
               {markers.map((m, i) => (
                 <div key={i} className="marker-row">
                   <select className="select" value={m.type} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, type: e.target.value as Marker['type'] } : x)))}>
-                    {MARKER_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    {MARKER_TYPES.map((t) => <option key={t} value={t}>{tr(`web.itemModals.marker.${t}`)}</option>)}
                   </select>
                   <input className="input" value={m.start} onChange={(e) => setMarkers((ms) => ms.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} placeholder="0:30" aria-label={tr('web.itemModals.start')} />
                   <span className="muted">→</span>

@@ -129,8 +129,8 @@ interface Stats {
 /** "night mode (server), dialogue boost (browser)" for the stats overlay. */
 function audioFxText(pi: PlaybackInfo | null, c: AudioComforts, webFx: boolean): string | undefined {
   const applied = new Set(pi?.audio?.applied ?? []);
-  const names: [keyof AudioComforts, string][] = [['nightMode', 'night mode'], ['dialogueBoost', 'dialogue boost'], ['normalize', 'normalise'], ['delayMs', `lip-sync ${formatDelay(c.delayMs ?? 0)}`]];
-  const parts = names.filter(([k]) => c[k]).map(([k, n]) => `${n} (${applied.has(k) ? 'server' : webFx && k !== 'normalize' && !(k === 'delayMs' && (c.delayMs ?? 0) < 0) ? 'browser' : 'off'})`);
+  const names: [keyof AudioComforts, string][] = [['nightMode', tr('player.nightMode')], ['dialogueBoost', tr('player.dialogueBoost')], ['normalize', tr('player.normalize')], ['delayMs', tr('web.videoPlayer.fxLipSync', { delay: formatDelay(c.delayMs ?? 0) })]];
+  const parts = names.filter(([k]) => c[k]).map(([k, n]) => (applied.has(k) ? tr('web.videoPlayer.fxOnServer', { effect: n }) : webFx && k !== 'normalize' && !(k === 'delayMs' && (c.delayMs ?? 0) < 0) ? tr('web.videoPlayer.fxInBrowser', { effect: n }) : tr('web.videoPlayer.fxOff', { effect: n })));
   return parts.length ? parts.join(', ') : undefined;
 }
 
@@ -963,18 +963,18 @@ export default function VideoPlayer() {
       setStats({
         engine: attached.current?.engine ?? (castingRef.current ? 'cast' : '—'),
         method: pi ? (pi.method === 'direct' ? tr('player.method.direct') : pi.method === 'remux' ? tr('web.videoPlayer.directStreamRemux') : pi.method === 'transcode' ? tr('web.useAdaptive.transcode') : pi.method) : '—',
-        resolution: v.videoWidth ? `${v.videoWidth}×${v.videoHeight}${media?.width && media.width !== v.videoWidth ? ` (source ${media.width}×${media.height})` : ''}` : '—',
-        videoCodec: es.videoCodec || (direct ? media?.videoCodec : null) || (pi?.method === 'transcode' ? 'h264 (transcoded)' : '—'),
+        resolution: v.videoWidth ? (media?.width && media.width !== v.videoWidth ? tr('web.videoPlayer.statResolutionFromSource', { size: `${v.videoWidth}×${v.videoHeight}`, source: `${media.width}×${media.height}` }) : `${v.videoWidth}×${v.videoHeight}`) : '—',
+        videoCodec: es.videoCodec || (direct ? media?.videoCodec : null) || (pi?.method === 'transcode' ? tr('web.videoPlayer.statTranscodedCodec', { codec: 'h264' }) : '—'),
         audioCodec: pi?.audio ? audioDecisionText(pi.audio) : es.audioCodec || (audio ? `${audio.codec}${audio.channels ? ` · ${audio.channels}ch` : ''}` : '—'),
         audioFx: audioFxText(pi, comfortsRef.current, webFx),
         // MediaSource.bitrate is in kbps.
         bitrate: kbps(es.bitrate ?? (direct && media?.bitrate ? media.bitrate * 1000 : null)),
-        bandwidth: es.bandwidth ? kbps(es.bandwidth) : adaptiveRef.current.state.estimate ? `${kbps(adaptiveRef.current.state.estimate)} (estimated)` : attached.current?.engine === 'native' ? 'n/a (progressive download)' : '—',
-        abr: optsRef.current.auto ? adaptiveRef.current.describe() : `Fixed · ${QUALITY_OPTIONS.find((q) => q.kbps === optsRef.current.maxBitrate)?.label ?? 'Original'}`,
-        subs: subStatusRef.current?.renderer ? `${subStatusRef.current.renderer}${subStatusRef.current.loading ? ` (loading${subStatusRef.current.progress != null ? ` ${Math.round(subStatusRef.current.progress * 100)}%` : ''})` : ''}` : undefined,
+        bandwidth: es.bandwidth ? kbps(es.bandwidth) : adaptiveRef.current.state.estimate ? tr('web.videoPlayer.statEstimated', { value: kbps(adaptiveRef.current.state.estimate) }) : attached.current?.engine === 'native' ? tr('web.videoPlayer.statProgressiveDownload') : '—',
+        abr: optsRef.current.auto ? adaptiveRef.current.describe() : tr('web.videoPlayer.statFixedQuality', { quality: QUALITY_OPTIONS.find((q) => q.kbps === optsRef.current.maxBitrate)?.label ?? tr('web.abr.original') }),
+        subs: subStatusRef.current?.renderer ? (!subStatusRef.current.loading ? subStatusRef.current.renderer : subStatusRef.current.progress != null ? tr('web.videoPlayer.statSubsLoadingPercent', { renderer: subStatusRef.current.renderer, percent: Math.round(subStatusRef.current.progress * 100) }) : tr('web.videoPlayer.statSubsLoading', { renderer: subStatusRef.current.renderer })) : undefined,
         buffer: `${ahead.toFixed(1)} s`,
         dropped,
-        extra: `${rate}× · subs ${formatDelay(subDelayRef.current)} · audio ${formatDelay(audioDelayMs)}`,
+        extra: tr('web.videoPlayer.statSpeedSync', { rate, subs: formatDelay(subDelayRef.current), audio: formatDelay(audioDelayMs) }),
         range: pi?.videoRange ? rangeDeliveryText(pi.videoRange, pi.dolbyVision) : media?.videoRange?.label ?? (media?.hdr ? tr('web.videoPlayer.hdr') : tr('web.videoPlayer.sdr')),
         why: pi?.reasons?.length ? pi.reasons : undefined,
       });
@@ -1862,7 +1862,7 @@ export default function VideoPlayer() {
                         </button>
                       ))}
                       {!webFx && <p className="audio-note">{tr('player.serverFxNote')}</p>}
-                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">{tr('web.videoPlayer.lipSyncForThis')} {formatDelay(comforts.delayMs ?? 0)} {tr('web.videoPlayer.settingsAudio')}</p>}
+                      {(comforts.delayMs ?? 0) !== 0 && <p className="audio-note">{tr('web.videoPlayer.lipSyncForThisDevice', { delay: formatDelay(comforts.delayMs ?? 0) })}</p>}
                     </div>
                   )}
                 </div>
@@ -1886,7 +1886,7 @@ export default function VideoPlayer() {
                   <span className="option-check"><Icon name="clock" size={16} /></span>
                   <span className="option-label">
                     {tr('web.videoPlayer.syncDelay')}
-                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>{tr('settings.subtitles')} {formatDelay(subDelayMs)} {tr('web.videoPlayer.audio')} {formatDelay(audioDelayMs)}</small>}
+                    {(subDelayMs !== 0 || audioDelayMs !== 0) && <small>{tr('web.videoPlayer.subtitleAudioDelays', { subs: formatDelay(subDelayMs), audio: formatDelay(audioDelayMs) })}</small>}
                   </span>
                 </button>
                 {canSearchSubtitles(item) && (

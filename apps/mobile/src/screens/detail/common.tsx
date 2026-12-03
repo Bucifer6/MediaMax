@@ -267,9 +267,9 @@ export function ActionBar({
   const onDownload = async () => {
     if (groupRecs) {
       if (rec?.state === 'done') {
-        Alert.alert('Remove downloads?', `${groupDone} episodes`, [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Remove', style: 'destructive', onPress: () => downloadIds!.forEach((id) => downloads.get(id) && downloads.remove(id)) },
+        Alert.alert(tr('app.detail.removeDownloads'), tr('web.items.episodes', { count: groupDone }), [
+          { text: tr('player.cancel'), style: 'cancel' },
+          { text: tr('item.remove'), style: 'destructive', onPress: () => downloadIds!.forEach((id) => downloads.get(id) && downloads.remove(id)) },
         ]);
         return;
       }

@@ -125,7 +125,7 @@ export default function LibraryScreen() {
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
         <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
-        <Chip label={{ all: 'All', unplayed: 'Unwatched', played: 'Watched', favorites: 'Favourites' }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
+        <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
         {lib.type === 'music' ? (
           <Chip
             label={mixing ? tr('app.libraryItem.mixing') : tr('item.mix')}

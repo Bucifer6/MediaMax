@@ -240,7 +240,7 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
             { get label() { return tr('web.marathon.60Minutes'); }, value: 'm60' },
             { get label() { return tr('web.marathon.90Minutes'); }, value: 'm90' },
             { label: item?.type === 'episode' ? tr('web.marathon.endOfThisEpisode') : tr('web.marathon.endOfThisFilm'), value: 'end' },
-            ...(marathonId ? [2, 3, 4].map((n) => ({ label: tr('web.marathon.afterNType', { n, type: item?.type === 'episode' ? 'episodes' : 'films' }), value: `i${n}` })) : []),
+            ...(marathonId ? [2, 3, 4].map((n) => ({ label: item?.type === 'episode' ? tr('web.marathon.afterNEpisodes', { count: n }) : tr('web.marathon.afterNFilms', { count: n }), value: `i${n}` })) : []),
           ]}
         />
         <p className="sleep-note muted">{tr('web.marathon.soundFadesOutOver')}</p>
@@ -260,7 +260,7 @@ export function useMarathon({ videoRef, item, marathonId, ended, positionMs, dur
       <div className="still-watching" role="dialog" aria-modal="true" aria-labelledby="sw-title">
         <div className="still-watching-box">
           <h2 id="sw-title">{tr('web.marathon.areYouStillWatching')}</h2>
-          <p className="muted">{tr('web.marathon.wellPauseIn')} {asking.left} {tr('web.marathon.sSoNothingStreams')}</p>
+          <p className="muted">{tr('web.marathon.wellPauseInSeconds', { seconds: asking.left })}</p>
           <div className="row-gap">
             <button className="btn btn-primary btn-lg" autoFocus onClick={stillHere}><Icon name="play" size={18} /> {tr('web.marathon.keepWatching')}</button>
             <button className="btn btn-glass btn-lg" onClick={() => stop(tr('web.marathon.stoppedSaved'))}>{tr('settings.downloadRules.stop')}</button>

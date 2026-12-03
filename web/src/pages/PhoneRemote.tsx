@@ -8,6 +8,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { formatClock } from '../utils/format';
 import { pairApi, remoteSend } from '../remote/api';
+import { personRole } from '../utils/items';
 import { classifyGesture, estimatePosition, swipeSteps, textDiff, trickplayTile } from '../remote/gesture';
 import { SongId } from '../remote/SongId';
 import { t as tr } from '../i18n';
@@ -99,7 +100,7 @@ export default function PhoneRemotePage() {
                       <Icon name="tv" size={22} />
                       <span>
                         <strong>{t.name}</strong>
-                        <small className="muted">{[t.ownerName && `${t.ownerName}’s TV`, t.paired ? tr('web.phoneRemote.paired') : tr('settings.linkDevice.yourDevice'), t.online ? (t.state?.title ? `Playing ${t.state.title}` : 'Online') : 'Offline'].filter(Boolean).join(' · ')}</small>
+                        <small className="muted">{[t.ownerName && tr('web.phoneRemote.ownersTv', { name: t.ownerName }), t.paired ? tr('web.phoneRemote.paired') : tr('settings.linkDevice.yourDevice'), t.online ? (t.state?.title ? tr('app.tvremote.playing', { title: t.state.title }) : tr('web.phoneRemote.online')) : tr('nav.offline')].filter(Boolean).join(' · ')}</small>
                       </span>
                       <Icon name="chevronRight" size={18} />
                     </Link>
@@ -420,7 +421,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
               <li key={`${p.name}-${i}`}>
                 <div className="ss-person-img"><Img src={p.imageUrl} width={120} alt="" fallback={<Icon name="user" size={22} />} /></div>
                 <strong>{p.name}</strong>
-                <small className="muted">{p.role || p.kind}</small>
+                <small className="muted">{personRole(p)}</small>
               </li>
             ))}
           </ul>
@@ -436,7 +437,7 @@ function SecondScreen({ target, pos, cmd }: { target: Target; pos: number; cmd: 
                 <button className={e.id === st.itemId ? 'active' : ''} onClick={() => e.id !== st.itemId && cmd('playItem', { itemId: e.id })}>
                   <span className="ss-ep-n">{e.index ?? ''}</span>
                   <span className="ss-ep-t">{e.title}</span>
-                  {e.id === st.itemId ? <Icon name="play" size={14} /> : e.durationMs ? <small className="muted">{Math.round(e.durationMs / 60000)} min</small> : null}
+                  {e.id === st.itemId ? <Icon name="play" size={14} /> : e.durationMs ? <small className="muted">{tr('settings.minutes', { n: Math.round(e.durationMs / 60000) })}</small> : null}
                 </button>
               </li>
             ))}
@@ -479,7 +480,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
         <Img src={it.posterUrl ?? it.thumbUrl} width={90} alt="" fallback={<Icon name="film" size={18} />} />
         <span>
           <strong>{it.type === 'episode' && it.index != null ? `${it.index}. ` : ''}{it.title}</strong>
-          <small className="muted">{[it.year, it.type === 'show' ? 'Series' : it.type === 'season' ? 'Season' : null].filter(Boolean).join(' · ')}</small>
+          <small className="muted">{[it.year, it.type === 'show' ? tr('roulette.series') : it.type === 'season' ? tr('item.season') : null].filter(Boolean).join(' · ')}</small>
         </span>
         <Icon name={it.type === 'show' || it.type === 'season' ? 'chevronRight' : 'play'} size={18} />
       </button>
@@ -490,7 +491,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
       {parent ? (
         <button className="btn btn-ghost btn-sm" onClick={() => setStack((s) => s.slice(0, -1))}><Icon name="chevronLeft" size={16} /> {parent.title}</button>
       ) : (
-        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('web.phoneRemote.searchLibrary', { value: target.crossUser ? `${target.ownerName}’s` : 'your' })} aria-label={tr('nav.search')} />
+        <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={target.crossUser ? tr('web.phoneRemote.searchOwnersLibrary', { name: target.ownerName ?? '' }) : tr('web.phoneRemote.searchYourLibrary')} aria-label={tr('nav.search')} />
       )}
       {loading && !data ? <Spinner /> : (
         <>

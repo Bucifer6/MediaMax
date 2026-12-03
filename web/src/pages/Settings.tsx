@@ -18,7 +18,7 @@ import { AUTOMIX_DEFAULT } from '../player/automix';
 import { advancedDjEnabled } from '../player/djAccess';
 import { shouldAutoSkip, type SkipType } from '../player/playerPrefs';
 import { DEFAULT_SUBTITLE_STYLE, RESET_SUBTITLE_STYLE, SUBTITLE_FIELD_LABELS, SUBTITLE_FREE_FIELDS, SUBTITLE_OPTIONS, subtitlePreviewStyle, subtitleStyleOf, type SubtitlePresetField } from '../player/subtitleStyle';
-import { relativeTime } from '../utils/format';
+import { platformLabel, relativeTime } from '../utils/format';
 import { LinkDeviceForm } from './LinkDevice';
 import { ApiKeysCard, SubsonicCard, TwoFactorCard } from './SecuritySettings';
 import { DownloadRulesSettings } from './DownloadRules';
@@ -708,7 +708,7 @@ function Devices() {
               <Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={22} />
               <div>
                 <strong>{d.deviceName}</strong> {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}
-                <div className="muted">{d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''} {tr('web.settings.active')} {relativeTime(d.lastSeenAt)}</div>
+                <div className="muted">{platformLabel(d.platform)}{d.appVersion ? ` · v${d.appVersion}` : ''} {tr('web.settings.activeWhen', { when: relativeTime(d.lastSeenAt) })}</div>
               </div>
               {!d.current && <button className="btn btn-ghost btn-sm" onClick={() => revoke(d)}>{tr('settings.signOut')}</button>}
             </li>

@@ -202,13 +202,13 @@ function PreviewView({ p, selected, setSelected }: { p: ImportPreview; selected:
               <tr key={l.sourceId}>
                 <td><strong>{l.name}</strong></td>
                 <td className="muted">{l.locations.join(', ') || '—'}</td>
-                <td>{l.libraryName ? <>{l.libraryName} <Badge tone="muted">{tr('admin.serverImport.byMethod', { method: l.method })}</Badge></> : <Badge tone="warning">{tr('admin.serverImport.noMatch')}</Badge>}</td>
+                <td>{l.libraryName ? <>{l.libraryName} <Badge tone="muted">{l.method === 'path' ? tr('admin.serverImport.byPath') : l.method === 'name' ? tr('admin.serverImport.byName') : tr('admin.serverImport.byMethod', { method: l.method })}</Badge></> : <Badge tone="warning">{tr('admin.serverImport.noMatch')}</Badge>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {p.libraries.some((l) => !l.libraryId) && <p className="muted">{tr('admin.serverImport.usersOnlyGetVibe')} {S.name} {tr('admin.serverImport.libraryTheyCouldSee')}</p>}
+      {p.libraries.some((l) => !l.libraryId) && <p className="muted">{tr('admin.serverImport.usersOnlyGetMatchingLibraries', { name: S.name })}</p>}
 
       <h3 className="form-section-title">{tr('admin.serverSettings.users')}</h3>
       <div className="table-wrap">
@@ -257,7 +257,7 @@ function PreviewView({ p, selected, setSelected }: { p: ImportPreview; selected:
       {p.unmatchedSamples.length > 0 && (
         <details className="settings-card">
           <summary><strong>{tr('admin.serverImport.someTitlesWerentFound')}</strong> <span className="muted">{tr('admin.serverImport.examples')}</span></summary>
-          <p className="muted">{tr('admin.serverImport.usuallyTheTitleIsnt')} {S.name}{tr('admin.serverImport.sFilePathsNeed')}</p>
+          <p className="muted">{tr('admin.serverImport.unmatchedTitlesHint', { name: S.name })}</p>
           <ul>{p.unmatchedSamples.map((s) => <li key={s}>{s}</li>)}</ul>
         </details>
       )}
@@ -269,8 +269,8 @@ function ResultsView({ job }: { job: ImportJob }) {
   const toast = useToast();
   const S = SOURCES[job.source];
   const withLinks = job.results.filter((r) => r.setPasswordUrl);
-  const copy = async (text: string, what: string) => {
-    if (await copyText(text)) toast.success(tr('admin.serverImport.whatCopied', { what }));
+  const copy = async (text: string, copied: string) => {
+    if (await copyText(text)) toast.success(copied);
     else toast.show(tr('admin.serverImport.couldNotCopy'), 'error');
   };
   const n = (s: ImportUserResult['status']) => job.results.filter((r) => r.status === s).length;
@@ -278,22 +278,22 @@ function ResultsView({ job }: { job: ImportJob }) {
     <div className="settings-card">
       <div className="admin-head">
         <div>
-          <h2>{tr('admin.serverImport.resultsImportFrom')} {S.name}</h2>
+          <h2>{tr('admin.serverImport.resultsImportFromName', { name: S.name })}</h2>
           <p className="muted">
-            {job.finishedAt ? tr('admin.serverImport.finished', { value: formatDateTime(job.finishedAt) }) : tr('admin.serverImport.started', { value: formatDateTime(job.startedAt) })} · {n('created')} {tr('admin.serverImport.created2')} {n('updated') + n('merged')} {tr('admin.serverImport.updated2')} {tr('admin.serverImport.skippedN', { value: n('skipped') })}{n('error') ? tr('admin.serverImport.failed2', { value: n('error') }) : ''}
+            {job.finishedAt ? tr('admin.serverImport.finished', { value: formatDateTime(job.finishedAt) }) : tr('admin.serverImport.started', { value: formatDateTime(job.startedAt) })} · {tr('admin.serverImport.createdN', { value: n('created') })} {tr('admin.serverImport.updatedN', { value: n('updated') + n('merged') })} {tr('admin.serverImport.skippedN', { value: n('skipped') })}{n('error') ? tr('admin.serverImport.failed2', { value: n('error') }) : ''}
             {job.options.importCollections ? ` ${tr('admin.serverImport.collectionsNewUpdated', { created: job.collections.created, updated: job.collections.updated })}` : ''}
             {job.metadata ? ` ${tr('admin.serverImport.metadataTitlesUpdatedImages', { updated: job.metadata.updated, images: job.metadata.images, matched: job.metadata.matched, read: job.metadata.read })}` : ''}
           </p>
         </div>
         <div className="row-gap">
-          {withLinks.length > 0 && <button className="btn" onClick={() => void copy(withLinks.map((r) => `${r.username}: ${r.setPasswordUrl}`).join('\n'), 'Links')}><Icon name="copy" size={16} /> {tr('admin.serverImport.copyAllLinks')}</button>}
+          {withLinks.length > 0 && <button className="btn" onClick={() => void copy(withLinks.map((r) => `${r.username}: ${r.setPasswordUrl}`).join('\n'), tr('admin.serverImport.linksCopied'))}><Icon name="copy" size={16} /> {tr('admin.serverImport.copyAllLinks')}</button>}
           <button className="btn btn-primary" onClick={() => download(`${job.source}-import-${job.startedAt.slice(0, 10)}.csv`, toCsv(job.results))}><Icon name="download" size={16} /> {tr('admin.serverImport.downloadCsv')}</button>
         </div>
       </div>
       {job.notes.length > 0 && <ul className="muted">{job.notes.map((x) => <li key={x}>{x}</li>)}</ul>}
       {withLinks.length > 0 && (
         <p className="muted">
-          {tr('admin.serverImport.sendEachPersonTheir')}{S.name} {tr('admin.serverImport.passwordsCantBeCopied')} {formatDate(withLinks[0].setPasswordExpiresAt)}. {tr('admin.serverImport.treatLikePasswords')}
+          {tr('admin.serverImport.sendEachPersonTheirLink', { name: S.name, date: formatDate(withLinks[0].setPasswordExpiresAt) })} {tr('admin.serverImport.treatLikePasswords')}
         </p>
       )}
       <div className="table-wrap">
@@ -304,7 +304,7 @@ function ResultsView({ job }: { job: ImportJob }) {
               <tr key={r.sourceId}>
                 <td><strong>{r.displayName}</strong><div className="muted">@{r.username}</div>{r.message && <div className="muted">{r.message}</div>}</td>
                 <td><Badge tone={ACTION[r.status].tone}>{ACTION[r.status].label}</Badge></td>
-                <td>{r.setPasswordUrl ? <button className="btn btn-sm" onClick={() => void copy(r.setPasswordUrl!, 'Link')}><Icon name="copy" size={14} /> {tr('admin.serverImport.copyLink')}</button> : <span className="muted">—</span>}</td>
+                <td>{r.setPasswordUrl ? <button className="btn btn-sm" onClick={() => void copy(r.setPasswordUrl!, tr('admin.serverImport.linkCopied'))}><Icon name="copy" size={14} /> {tr('admin.serverImport.copyLink')}</button> : <span className="muted">—</span>}</td>
                 <td>{r.watched}</td><td>{r.resume}</td><td>{r.favorites}</td><td>{r.history}</td><td>{r.playlists}</td><td>{r.unmatched}</td>
               </tr>
             ))}
@@ -419,7 +419,7 @@ export function ServerImportAdmin() {
           <div className="row-gap">
             <button className="btn" onClick={() => void runPreview(true)} disabled={!configured || !!previewing || running}>{previewing === 'quick' ? <><Spinner size={16} /> {tr('admin.serverImport.counting')}</> : <><Icon name="zap" size={16} /> {tr('admin.serverImport.quickPreview')}</>}</button>
             <button className="btn btn-primary" onClick={() => void runPreview(false)} disabled={!configured || !!previewing || running}>{previewing === 'full' ? <><Spinner size={16} /> {tr('admin.serverImport.readingName', { name: S.name })}</> : <><Icon name="eye" size={16} /> {shown && !shown.quick ? tr('admin.serverImport.fullPreviewAgain') : tr('admin.serverImport.fullPreview')}</>}</button>
-            {!configured && <span className="muted">{tr('admin.serverImport.saveThe')} {S.name} {tr('admin.serverImport.addressAnd')} {S.keyLabel.toLowerCase()} {tr('admin.serverImport.first')}</span>}
+            {!configured && <span className="muted">{tr('admin.serverImport.saveAddressAndKeyFirst', { name: S.name, key: S.keyLabel })}</span>}
           </div>
           {shown && <PreviewView p={shown} selected={selected} setSelected={setSelected} />}
           {shown && (
@@ -430,13 +430,13 @@ export function ServerImportAdmin() {
         </div>
         {job && running && (
           <div className="settings-card" role="status" aria-live="polite">
-            <h2>{tr('admin.serverImport.importingFrom')} {SOURCES[job.source].name}…</h2>
+            <h2>{tr('admin.serverImport.importingFromName', { name: SOURCES[job.source].name })}</h2>
             <p className="muted">{job.phase}</p>
             <ProgressBar value={job.progress} />
             <p className="muted">{tr('admin.serverImport.youCanLeaveThis')}</p>
           </div>
         )}
-        {job && job.status === 'error' && <p className="form-error">{tr('admin.serverImport.theLastImportFrom')} {SOURCES[job.source].name} {tr('admin.serverImport.stopped')} {job.error}</p>}
+        {job && job.status === 'error' && <p className="form-error">{tr('admin.serverImport.lastImportFromStopped', { name: SOURCES[job.source].name, error: job.error })}</p>}
         {job && !running && job.results.length > 0 && <ResultsView job={job} />}
       </div>
     </div>

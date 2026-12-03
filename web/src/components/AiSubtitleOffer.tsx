@@ -43,7 +43,7 @@ export function AiSubtitleOffer({ itemId, languages }: { itemId: string; languag
             ? <>{tr('web.aiSubtitleOffer.generateItFromThe')}{langs.some((l) => l !== 'en') ? tr('web.aiSubtitleOffer.translatedByTheAi') : ''}. {tr('web.aiSubtitleOffer.labelledRunsInBackground')} (<Link to="/admin/ai">{tr('admin.aiDjSettings.adminAi')}</Link>).</>
             : <>{tr('web.aiSubtitleOffer.automaticSubtitlesCanBe')} <Link to="/admin/ai">{tr('admin.aiDjSettings.adminAi')}</Link>.</>}
         </span>
-        {queued.length > 0 && <div className="muted">{queued.map((j) => `${j.language.toUpperCase()}: ${j.status}`).join(' · ')}</div>}
+        {queued.length > 0 && <div className="muted">{queued.map((j) => `${j.language.toUpperCase()}: ${tr(`status.job.${j.status}`)}`).join(' · ')}</div>}
       </div>
       {enabled && (
         <button className="btn btn-sm" onClick={() => void generate()} disabled={busy || !langs.length}>

@@ -46,7 +46,7 @@ function downloadText(filename: string, text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function CopyButton({ text, label = 'Copy', what = 'Copied', className = 'btn btn-sm' }: { text: string; label?: string; what?: string; className?: string }) {
+function CopyButton({ text, label = tr('admin.serverSettings.copy'), what = tr('admin.serverSettings.copied'), className = 'btn btn-sm' }: { text: string; label?: string; what?: string; className?: string }) {
   const toast = useToast();
   return (
     <button type="button" className={className} onClick={async () => (await copyText(text)) ? toast.success(what) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')}>

@@ -59,11 +59,11 @@ function RecordingRow({ r, onDelete, onPriority }: { r: Recording; onDelete: (r:
         )}
         {r.error && <div className="rec-error">{r.error}</div>}
         {!!r.gapSeconds && r.gapSeconds > 0 && (
-          <div className="rec-note"><Icon name="alert" size={12} /> {tr('web.dvr.recordingWasInterruptedFor')}{formatGap(r.gapSeconds)} {tr('web.dvr.serverRestartTheParts')}</div>
+          <div className="rec-note"><Icon name="alert" size={12} /> {tr('web.dvr.interruptedPartsJoined', { duration: formatGap(r.gapSeconds) })}</div>
         )}
         {!!r.leftoverParts?.length && (
           <div className="rec-note">
-            {r.leftoverParts.length === 1 ? tr('web.dvr.aPartRecordedBefore') : tr('web.dvr.partsRecordedBeforeThe', { leftoverParts: r.leftoverParts.length })} {tr('web.dvr.couldNotBeJoined')} {r.leftoverParts.length === 1 ? 'is' : 'are'} {tr('web.dvr.keptSeparatelyDeletedWith')}{' '}
+            {tr('web.dvr.leftoverPartsKept', { count: r.leftoverParts.length })}{' '}
             {r.leftoverParts.map((p) => <code key={p.name}>{p.name}{p.sizeBytes ? ` (${formatBytes(p.sizeBytes)})` : ''}</code>)}
           </div>
         )}

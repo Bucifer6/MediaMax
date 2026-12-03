@@ -9,7 +9,7 @@ import { Badge, EmptyState, ErrorState, Field, Modal, Skeleton, Switch, Tabs, us
 import { Icon, type IconName } from '../components/Icon';
 import { formatTime, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/epg.css';
 
 type Tab = 'sources' | 'matching';
@@ -354,7 +354,27 @@ function GuideForm({ initial, liveSources, onCancel, onSaved }: { initial?: EpgS
   );
 }
 
-const SD_COUNTRIES: [string, string][] = [['USA', 'United States'], ['CAN', 'Canada'], ['GBR', 'United Kingdom'], ['AUS', 'Australia'], ['NZL', 'New Zealand'], ['DEU', 'Germany'], ['FRA', 'France'], ['ESP', 'Spain'], ['ITA', 'Italy'], ['NLD', 'Netherlands'], ['MEX', 'Mexico'], ['BRA', 'Brazil']];
+/** How a channel was matched to its guide (id, number, callsign, name, fuzzy) in the interface language; anything unknown as sent. */
+function matchMethodLabel(method: string): string {
+  switch (method) {
+    case 'id': return tr('admin.guideAdmin.matchedById');
+    case 'number': return tr('admin.guideAdmin.matchedByNumber');
+    case 'callsign': return tr('admin.guideAdmin.matchedByCallsign');
+    case 'name': return tr('admin.guideAdmin.matchedByName');
+    case 'fuzzy': return tr('admin.guideAdmin.matchedFuzzy');
+    default: return method;
+  }
+}
+
+/** Schedules Direct country codes (ISO 3166 alpha-3) with their alpha-2 code, for the country name in the interface language. */
+const SD_COUNTRIES: [string, string][] = [['USA', 'US'], ['CAN', 'CA'], ['GBR', 'GB'], ['AUS', 'AU'], ['NZL', 'NZ'], ['DEU', 'DE'], ['FRA', 'FR'], ['ESP', 'ES'], ['ITA', 'IT'], ['NLD', 'NL'], ['MEX', 'MX'], ['BRA', 'BR']];
+function countryName(alpha2: string): string {
+  try {
+    return new Intl.DisplayNames([formatLocale()], { type: 'region' }).of(alpha2) ?? alpha2;
+  } catch {
+    return alpha2;
+  }
+}
 
 function SdLineups({ source }: { source: EpgSource }) {
   const toast = useToast();
@@ -414,7 +434,7 @@ function SdLineups({ source }: { source: EpgSource }) {
       <div className="form-row">
         <Field label={tr('admin.guideAdmin.country')}>
           <select className="select" value={country} onChange={(e) => setCountry(e.target.value)}>
-            {SD_COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+            {SD_COUNTRIES.map(([c, a2]) => <option key={c} value={c}>{countryName(a2)}</option>)}
           </select>
         </Field>
         <Field label={tr('admin.guideAdmin.postcodeZip')}><input className="input" value={postcode} onChange={(e) => setPostcode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></Field>
@@ -536,7 +556,7 @@ function MatchingTab({ liveSources }: { liveSources: LiveSource[] }) {
         <button className="btn btn-sm" onClick={rematch}><Icon name="refresh" size={14} /> {tr('admin.guideAdmin.reRunMatching')}</button>
         <button className="btn btn-sm btn-primary" onClick={acceptAll} disabled={!c?.review}><Icon name="check" size={14} /> {tr('admin.guideAdmin.acceptAllSuggestions')}{c?.review ? ` (${c.review})` : ''}</button>
       </div>
-      {data && <p className="muted epg-note">{tr('admin.guideAdmin.matchesAt')} {Math.round(data.thresholds.auto * 100)}{tr('admin.guideAdmin.confidenceOrMoreAre')} {Math.round(data.thresholds.suggest * 100)}{tr('admin.guideAdmin.and')} {Math.round(data.thresholds.auto * 100)}{tr('admin.guideAdmin.theyWaitHereAs')}</p>}
+      {data && <p className="muted epg-note">{tr('admin.guideAdmin.matchThresholdsNote', { auto: Math.round(data.thresholds.auto * 100), suggest: Math.round(data.thresholds.suggest * 100) })}</p>}
       {loading && !data ? <Skeleton h={300} /> : !data?.items.length ? (
         <EmptyState icon="guide" title={filter === 'all' ? tr('admin.guideAdmin.noChannelsYet') : tr('admin.guideAdmin.nothingHere')} message={filter === 'all' ? tr('admin.guideAdmin.addALiveTv') : tr('admin.guideAdmin.noChannelsMatchThis')} />
       ) : (
@@ -553,7 +573,7 @@ function MatchingTab({ liveSources }: { liveSources: LiveSource[] }) {
                     {m.epgChannelId ? (
                       <>
                         <div className={m.status === 'review' ? 'epg-suggested' : ''}>{m.epgChannelName ?? m.epgChannelId}</div>
-                        <div className="muted epg-small">{m.epgSourceName ?? tr('admin.guideAdmin.unknownGuide')} · <code>{m.epgChannelId}</code>{m.method && m.method !== 'manual' ? ` · ${m.method}` : ''}</div>
+                        <div className="muted epg-small">{m.epgSourceName ?? tr('admin.guideAdmin.unknownGuide')} · <code>{m.epgChannelId}</code>{m.method && m.method !== 'manual' ? ` · ${matchMethodLabel(m.method)}` : ''}</div>
                       </>
                     ) : <span className="muted">—</span>}
                   </td>
@@ -568,7 +588,7 @@ function MatchingTab({ liveSources }: { liveSources: LiveSource[] }) {
             </tbody>
           </table>
           {data.items.length < data.total && (
-            <div className="center-pad"><button className="btn" onClick={() => load(data.items.length)} disabled={loading}>{tr('admin.channels.loadMore')}{data.total - data.items.length} {tr('admin.channels.remaining')}</button></div>
+            <div className="center-pad"><button className="btn" onClick={() => load(data.items.length)} disabled={loading}>{tr('admin.channels.loadMoreRemaining', { count: data.total - data.items.length })}</button></div>
           )}
         </div>
       )}

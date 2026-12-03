@@ -137,7 +137,7 @@ export function ChannelsAdmin() {
             </tbody>
           </table>
           {channels.length < total && (
-            <div className="center-pad"><button className="btn" onClick={() => load(channels.length)} disabled={loading}>{tr('admin.channels.loadMore')}{total - channels.length} {tr('admin.channels.remaining')}</button></div>
+            <div className="center-pad"><button className="btn" onClick={() => load(channels.length)} disabled={loading}>{tr('admin.channels.loadMoreRemaining', { count: total - channels.length })}</button></div>
           )}
         </div>
       )}

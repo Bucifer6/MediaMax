@@ -561,7 +561,7 @@ export function PageHeader({ title, subtitle, eyebrow, icon, actions, children, 
 }
 
 /** Section title with an optional "See all" link and actions. `flush` drops the page gutter (inside padded pages). */
-export function SectionHeader({ title, subtitle, link, linkLabel = 'See all', actions, flush, as: Tag = 'h2', id }: { title: ReactNode; subtitle?: ReactNode; link?: string; linkLabel?: string; actions?: ReactNode; flush?: boolean; as?: 'h2' | 'h3'; id?: string }) {
+export function SectionHeader({ title, subtitle, link, linkLabel = tr('row.seeAll'), actions, flush, as: Tag = 'h2', id }: { title: ReactNode; subtitle?: ReactNode; link?: string; linkLabel?: string; actions?: ReactNode; flush?: boolean; as?: 'h2' | 'h3'; id?: string }) {
   return (
     <div className={`section-header ${flush ? 'flush' : ''}`}>
       <Tag className="section-header-title" id={id}>{title}</Tag>

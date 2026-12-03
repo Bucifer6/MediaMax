@@ -263,7 +263,7 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
             {MONITOR[v.kind] && (
               <Field label={tr('admin.arrSettings.monitorWhenAdding')} hint={v.kind === 'sonarr' ? tr('admin.arrSettings.usedWhenAllSeasons') : undefined}>
                 <select className="select" value={v.monitor ?? ''} onChange={(e) => set({ monitor: e.target.value || undefined })}>
-                  <option value="">{tr('admin.arrSettings.default')}{MONITOR[v.kind]![0].label})</option>
+                  <option value="">{tr('admin.arrSettings.defaultValue', { value: MONITOR[v.kind]![0].label })}</option>
                   {MONITOR[v.kind]!.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </Field>
@@ -288,7 +288,7 @@ function InstanceModal({ initial, isNew, onClose, onSave }: { initial: ArrInstan
 
             <fieldset className="settings-fieldset">
               <legend className="field-label">{tr('admin.serverImport.pathMappings')}</legend>
-              <small className="field-hint">{tr('admin.arrSettings.forWebhooksHowA')} {ARR_NAME[v.kind]} {tr('admin.arrSettings.leftLooksToVibe')}</small>
+              <small className="field-hint">{tr('admin.arrSettings.webhookPathMappingHint', { name: ARR_NAME[v.kind] })}</small>
               {maps.map((m, i) => (
                 <div key={i} className="arr-mapping" style={{ marginTop: 8 }}>
                   <input className="input mono" value={m.remotePath} onChange={(e) => setMap(i, { remotePath: e.target.value })} placeholder={`/${v.kind === 'radarr' ? 'movies' : v.kind === 'sonarr' ? 'tv' : v.kind === 'lidarr' ? 'music' : 'books'}`} aria-label={tr('admin.arrSettings.kindPath', { kind: ARR_NAME[v.kind] })} spellCheck={false} />

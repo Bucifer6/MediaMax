@@ -120,7 +120,7 @@ export function ProgramDetails({ program, channel, onClose, onChanged, onChannel
           {live && <span className="live-pill"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}
           <span>{new Date(program.start).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}</span>
           <span className="tabular">{formatTime(program.start)} – {formatTime(program.end)}</span>
-          <span>{Math.round((end - start) / 60000)} min</span>
+          <span>{tr('settings.minutes', { n: Math.round((end - start) / 60000) })}</span>
           {program.episodeNum && <Badge tone="muted">{program.episodeNum}</Badge>}
           {program.category && <Badge tone="muted">{program.category}</Badge>}
           {program.isNew && <Badge tone="new">{tr('web.programModal.new')}</Badge>}

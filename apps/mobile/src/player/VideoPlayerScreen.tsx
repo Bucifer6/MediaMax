@@ -1094,7 +1094,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const audioOptions: SheetOption<number>[] = audioStreams.map((a) => ({
     key: a.index,
     label: a.title ?? languageName(a.language),
-    description: [a.language ? languageName(a.language) : null, a.codec.toUpperCase(), a.channels >= 6 ? (a.channels >= 8 ? '7.1' : '5.1') : a.channels === 2 ? 'Stereo' : a.channels === 1 ? 'Mono' : null].filter(Boolean).join(' · '),
+    description: [a.language ? languageName(a.language) : null, a.codec.toUpperCase(), a.channels >= 6 ? (a.channels >= 8 ? '7.1' : '5.1') : a.channels === 2 ? tx('settings.audio.stereo') : a.channels === 1 ? tx('web.audioBadge.mono') : null].filter(Boolean).join(' · '),
     selected: a.index === currentAudio,
   }));
   const selectAudio = (index: number) => {
@@ -1125,7 +1125,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         options: serverTracks.map((s) => ({
           key: `s:${s.index}`,
           label: s.title ?? languageName(s.language),
-          description: [s.language ? languageName(s.language) : null, s.forced ? 'Forced' : null, s.default ? 'Default' : null].filter(Boolean).join(' · ') || undefined,
+          description: [s.language ? languageName(s.language) : null, s.forced ? tx('item.forced') : null, s.default ? tx('item.default') : null].filter(Boolean).join(' · ') || undefined,
           selected: sub.kind === 'server' && sub.track.index === s.index,
         })),
       });
@@ -1701,7 +1701,7 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
   return (
     <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 16), bottom: t.isTV ? t.s(60) : Math.max(insets.bottom, 16) + 8, width: w + t.space.md * 2, backgroundColor: 'rgba(20,20,28,0.94)', borderRadius: t.radius * 1.2, padding: t.space.md, gap: t.space.sm, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.4) }}>
       <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
-        {tx('app.videoPlayerScreen.upNextIn')} {seconds}s
+        {tx('app.videoPlayerScreen.upNextInSeconds', { seconds })}
       </T>
       <View style={{ width: w, height: (w * 9) / 16, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#111' }}>
         {item ? <Img path={item.thumbUrl ?? item.backdropUrl ?? item.posterUrl} width={w} style={{ width: '100%', height: '100%' }} /> : null}
@@ -1729,7 +1729,7 @@ function CastingPanel({ deviceName, title, art }: { deviceName: string | null; t
       <View style={{ alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.xl }}>
         <Icon name="tv-outline" size={56} color={t.colors.primary} />
         <T variant="heading" color="#fff" center>
-          {tx('player.castingTo')} {deviceName ?? 'Chromecast'}
+          {tx('app.player.castingToName', { name: deviceName ?? 'Chromecast' })}
         </T>
         {title ? (
           <T color="rgba(255,255,255,0.75)" center numberOfLines={2}>

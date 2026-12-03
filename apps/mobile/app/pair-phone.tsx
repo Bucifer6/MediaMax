@@ -85,7 +85,7 @@ export default function PairPhoneScreen() {
             <T>{tr('app.pairphone.3YourPhoneBecomes')}</T>
             <T tone="muted">{tr('app.pairphone.orOpenAndType', { url: `${host}/pair` })}</T>
             <T variant="title" weight="800" style={{ letterSpacing: 6 }}>{start ? fmtCode(start.code) : '••• •••'}</T>
-            {start ? <T variant="small" tone="muted">{tr('web.pairDialog.newCodeIn')} {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</T> : null}
+            {start ? <T variant="small" tone="muted">{tr('app.pairPhone.newCodeIn', { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` })}</T> : null}
             {error ? <T tone="danger">{error}</T> : null}
             <T variant="small" tone="muted">{tr('app.pairphone.someoneSignedInWith')}</T>
           </View>

@@ -81,7 +81,7 @@ export default function NowPlaying() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }} accessibilityLiveRegion="polite">
             <Icon name="infinite-outline" size={14} color={t.colors.primary} />
             <T variant="small" weight="700" color={t.colors.primary} numberOfLines={1} style={{ flexShrink: 1 }}>
-              {tr('web.nowPlayingScreen.mixingInto')} {m.blend.into.title}
+              {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
             </T>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>· {m.blend.label}</T>
           </View>
@@ -209,7 +209,7 @@ export default function NowPlaying() {
             {m.castingTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Icon name="tv-outline" size={13} color={t.colors.primary} />
-                <T variant="caption" color={t.colors.primary} numberOfLines={1}>{tr('player.castingTo')} {m.castingTo}</T>
+                <T variant="caption" color={t.colors.primary} numberOfLines={1}>{tr('app.player.castingToName', { name: m.castingTo })}</T>
               </View>
             ) : null}
           </View>

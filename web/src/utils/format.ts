@@ -150,3 +150,17 @@ export function initials(name: string): string {
     .map((p) => p[0]!.toUpperCase())
     .join('');
 }
+
+/** A device platform for the viewer: product names as they are, the generic ones ("web", "other") translated. */
+export function platformLabel(platform: string): string {
+  switch (platform) {
+    case 'web': return tr('admin.stats.web');
+    case 'ios': return 'iOS';
+    case 'android': return 'Android';
+    case 'androidtv': return tr('admin.stats.androidTv');
+    case 'tvos': return 'Apple TV';
+    case 'roku': return 'Roku';
+    case 'other': return tr('web.search.other');
+    default: return platform;
+  }
+}

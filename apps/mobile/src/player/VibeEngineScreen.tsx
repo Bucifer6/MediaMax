@@ -207,7 +207,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId }: { itemId: string;
     ...choosable.map((s) => ({
       key: String(s.index),
       label: s.title ?? languageName(s.language),
-      description: [s.language ? languageName(s.language) : null, s.forced ? 'Forced' : null, s.isImage ? 'Image' : null].filter(Boolean).join(' · ') || undefined,
+      description: [s.language ? languageName(s.language) : null, s.forced ? tr('item.forced') : null, s.isImage ? tr('app.vibeEngineScreen.imageSubtitle') : null].filter(Boolean).join(' · ') || undefined,
       selected: shown?.index === s.index,
     })),
   ];

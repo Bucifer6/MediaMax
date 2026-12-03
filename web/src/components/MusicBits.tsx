@@ -14,6 +14,13 @@ const TYPE_LABEL: Record<string, string> = {
   get broadcast() { return tr('web.musicBits.broadcast'); }, get other() { return tr('web.search.other'); }, get 'dj-mix'() { return tr('web.musicBits.djMix'); }, get mixtape() { return tr('web.musicBits.mixtape'); }, get spokenword() { return tr('web.musicBits.spokenWord'); }, get interview() { return tr('web.musicBits.interview'); }, get audiobook() { return tr('item.audiobook'); },
 };
 export const releaseTypeLabel = (t: string) => TYPE_LABEL[t] ?? t.replace(/\b\w/g, (c) => c.toUpperCase());
+/** MusicBrainz release statuses other than "official". */
+const STATUS_LABEL: Record<string, () => string> = {
+  promotion: () => tr('web.musicBits.releaseStatus.promotion'), bootleg: () => tr('web.musicBits.releaseStatus.bootleg'),
+  'pseudo-release': () => tr('web.musicBits.releaseStatus.pseudoRelease'), withdrawn: () => tr('web.musicBits.releaseStatus.withdrawn'),
+  cancelled: () => tr('web.musicBits.releaseStatus.cancelled'),
+};
+const releaseStatusLabel = (s: string) => STATUS_LABEL[s.toLowerCase()]?.() ?? releaseTypeLabel(s);
 
 /** Badges for an album's release types ("EP", "Live", "Compilation"); plain albums show none unless `all`. */
 export function ReleaseTypeBadges({ types, all = false }: { types?: string[] | null; all?: boolean }) {
@@ -73,10 +80,10 @@ export function AlbumFacts({ item }: { item: Item }) {
   const m = item.music;
   if (!m) return null;
   const rows: [string, string][] = [];
-  if (m.originalYear && m.originalYear !== item.year) rows.push(['Originally released', String(m.originalYear)]);
-  if (m.label) rows.push(['Label', m.label + (m.catalogNumber ? ` · ${m.catalogNumber}` : '')]);
-  if (m.releaseStatus && m.releaseStatus !== 'official') rows.push(['Status', releaseTypeLabel(m.releaseStatus)]);
-  if (m.barcode) rows.push(['Barcode', m.barcode]);
+  if (m.originalYear && m.originalYear !== item.year) rows.push([tr('web.musicBits.originallyReleased'), String(m.originalYear)]);
+  if (m.label) rows.push([tr('web.musicBits.recordLabel'), m.label + (m.catalogNumber ? ` · ${m.catalogNumber}` : '')]);
+  if (m.releaseStatus && m.releaseStatus !== 'official') rows.push([tr('admin.guideAdmin.status'), releaseStatusLabel(m.releaseStatus)]);
+  if (m.barcode) rows.push([tr('web.musicBits.barcode'), m.barcode]);
   if (!rows.length) return null;
   return <>{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</>;
 }

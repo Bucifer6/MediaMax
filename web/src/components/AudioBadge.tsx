@@ -41,7 +41,7 @@ export function AudioBadges({ stream, channels = true }: { stream: AudioStream; 
 /** "TrueHD Atmos 7.1 → E-AC-3 5.1 (device can't play TrueHD)" for the stats overlay. */
 export function audioDecisionText(d: AudioDecisionInfo): string {
   if (d.delivery === 'direct' || (d.delivery === 'copy' && d.output === d.source)) {
-    return `${d.source} (${d.delivery === 'direct' ? 'direct' : tr('web.audioBadge.passedThrough')}${d.objects === 'kept' ? tr('web.audioBadge.objectsKept') : d.objects === 'lost' ? tr('web.audioBadge.playedAsChannels') : ''})`;
+    return `${d.source} (${d.delivery === 'direct' ? tr('web.audioBadge.direct') : tr('web.audioBadge.passedThrough')}${d.objects === 'kept' ? tr('web.audioBadge.objectsKept') : d.objects === 'lost' ? tr('web.audioBadge.playedAsChannels') : ''})`;
   }
   const why = d.reason ? d.reason.replace(/^.*?: /, '') : null;
   return `${d.source} → ${d.output}${why ? ` (${why})` : ''}`;

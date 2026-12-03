@@ -36,7 +36,7 @@ export function CastMenu({
   const shown = castShown || renderers.length > 0 || !!airplay?.available;
   if (!shown) return null;
   const activeId = remote.state && remote.state.state !== 'stopped' && remote.state.state !== 'idle' ? remote.active?.id : null;
-  const connectedLabel = cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? 'device' }) : airplay?.active ? tr('web.castMenu.playingOnAirplay') : activeId ? tr('player.playingOn', { name: remote.active?.name }) : tr('web.castMenu.playTo2');
+  const connectedLabel = cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? tr('web.livePlayer.yourCastDevice') }) : airplay?.active ? tr('web.castMenu.playingOnAirplay') : activeId ? tr('player.playingOn', { name: remote.active?.name }) : tr('web.castMenu.playTo2');
 
   const pick = async (r: Renderer) => {
     setBusy(r.id);
@@ -70,7 +70,7 @@ export function CastMenu({
             <button className={`option cast-option ${cast.connected ? 'selected' : ''}`} role="menuitem" onClick={() => { setOpen(false); cast.toggle(); }}>
               <Icon name="cast" size={18} />
               <span className="cast-option-text">
-                <span>{cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? 'device' }) : tr('web.castMenu.chromecast')}</span>
+                <span>{cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? tr('web.livePlayer.yourCastDevice') }) : tr('web.castMenu.chromecast')}</span>
                 <small>{tr('web.castMenu.googleCast')}</small>
               </span>
             </button>

@@ -127,7 +127,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const narrators = isBook ? (item.people ?? []).filter((p) => p.role?.toLowerCase() === 'narrator').map((p) => p.name) : [];
   const author = isBook ? item.parentTitle ?? item.people?.find((p) => p.role?.toLowerCase() === 'author')?.name ?? null : null;
   const countLabel = isBook ? tx('app.musicDetail.parts', { count: tracks.length }) : (audio.length === tracks.length ? tx('app.musicDetail.songs', { count: tracks.length }) : tx('app.addToPlaylistSheet.items', { count: tracks.length }));
-  const subtitle = [item.type === 'album' ? item.parentTitle : author, narrators.length ? `Narrated by ${narrators.join(', ')}` : null, item.year, countLabel, formatDuration(total)].filter(Boolean).join(' · ');
+  const subtitle = [item.type === 'album' ? item.parentTitle : author, narrators.length ? tx('app.musicDetail.narratedByNames', { names: narrators.join(', ') }) : null, item.year, countLabel, formatDuration(total)].filter(Boolean).join(' · ');
   const started = isBook && tracks.some((x) => x.userData.positionMs > 0 || x.userData.played);
   const [resuming, setResuming] = useState(false);
   /** Audiobooks: GET /items/:id/next picks the part to resume (music state resumes the position). */

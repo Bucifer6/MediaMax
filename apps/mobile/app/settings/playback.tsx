@@ -34,7 +34,13 @@ const TRICKPLAY_MODES: { key: TrickplayMode; label: string; description: string 
   { key: 'off', get label() { return tr('player.off'); }, get description() { return tr('app.playback.noPreviewImagesOn'); } },
 ];
 
-const SKIP_SEGMENTS: [SkipType, string][] = [['intro', 'intros'], ['recap', 'recaps'], ['commercial', 'ad breaks'], ['preview', 'previews'], ['credits', 'end credits']];
+const SKIP_SEGMENTS: [SkipType, () => string][] = [
+  ['intro', () => tr('app.playback.skipIntrosAutomatically')],
+  ['recap', () => tr('app.playback.skipRecapsAutomatically')],
+  ['commercial', () => tr('app.playback.skipAdBreaksAutomatically')],
+  ['preview', () => tr('app.playback.skipPreviewsAutomatically')],
+  ['credits', () => tr('app.playback.skipEndCreditsAutomatically')],
+];
 
 const LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
 const SUB_MODES: { key: UserPreferences['subtitleMode']; label: string; description: string }[] = [
@@ -136,7 +142,7 @@ export default function PlaybackSettings() {
     ...(original ? [{ key: 'original', label: tr('settings.originalLanguage'), description: tr('app.playback.theTitlesOwnLanguage'), selected: sel === 'original' }] : []),
     ...LANGS.map((l) => ({ key: l, label: languageName(l), selected: sel === l })),
   ];
-  const langLabel = (v: string | null, none = 'Default') => (v === 'original' ? tr('settings.originalLanguage') : v ? languageName(v) : none);
+  const langLabel = (v: string | null, none = tr('settings.langDefault')) => (v === 'original' ? tr('settings.originalLanguage') : v ? languageName(v) : none);
 
   return (
     <Screen>
@@ -150,7 +156,7 @@ export default function PlaybackSettings() {
           <SettingSection title={tr('app.playback.watching')}>
             <SettingRow icon="play-skip-forward-outline" label={tr('settings.autoplayNextEpisode')} toggle={p.autoplayNext} onToggle={(v) => set({ autoplayNext: v })} />
             {SKIP_SEGMENTS.map(([type, label]) => (
-              <SettingRow key={type} icon="flash-outline" label={tr('app.playback.skipAutomatically', { label })} toggle={shouldAutoSkip(p, type)} onToggle={(v) => set({ autoSkip: { [type]: v } })} />
+              <SettingRow key={type} icon="flash-outline" label={label()} toggle={shouldAutoSkip(p, type)} onToggle={(v) => set({ autoSkip: { [type]: v } })} />
             ))}
             <SettingRow icon="eye-off-outline" label={tr('settings.blurUnwatchedEpisodes')} toggle={!!p.blurUnwatchedEpisodes} onToggle={(v) => set({ blurUnwatchedEpisodes: v })} />
             <SettingRow icon="eye-off-outline" label={tr('app.playback.blurContinueWatchingNext')} toggle={!!p.blurNextUp} onToggle={(v) => set({ blurNextUp: v })} />
@@ -235,10 +241,10 @@ export default function PlaybackSettings() {
           </SettingSection>
           <SettingSection title={tr('admin.subtitleSettings.languages')}>
             <SettingRow icon="musical-note-outline" label={tr('app.playback.audioLanguage')} value={langLabel(p.audioLanguage)} onPress={() => setSheet('audioLang')} />
-            <SettingRow icon="musical-notes-outline" label={tr('settings.secondAudioLanguage')} value={langLabel(p.secondaryAudioLanguage ?? null, 'None')} onPress={() => setSheet('audioLang2')} />
+            <SettingRow icon="musical-notes-outline" label={tr('settings.secondAudioLanguage')} value={langLabel(p.secondaryAudioLanguage ?? null, tr('settings.none'))} onPress={() => setSheet('audioLang2')} />
             <SettingRow icon="chatbox-outline" label={tr('settings.subtitles')} value={SUB_MODES.find((m) => m.key === p.subtitleMode)?.label} onPress={() => setSheet('subMode')} />
             <SettingRow icon="language-outline" label={tr('app.playback.subtitleLanguage')} value={langLabel(p.subtitleLanguage)} onPress={() => setSheet('subLang')} />
-            <SettingRow icon="language-outline" label={tr('settings.secondSubtitleLanguage')} value={langLabel(p.secondarySubtitleLanguage ?? null, 'None')} onPress={() => setSheet('subLang2')} />
+            <SettingRow icon="language-outline" label={tr('settings.secondSubtitleLanguage')} value={langLabel(p.secondarySubtitleLanguage ?? null, tr('settings.none'))} onPress={() => setSheet('subLang2')} />
             <SettingRow icon="filter-outline" label={tr('settings.onlyListSubtitlesIn')} toggle={!!p.showOnlyPreferredSubtitles} onToggle={(v) => set({ showOnlyPreferredSubtitles: v })} />
             <SettingRow icon="ear-outline" label={tr('settings.hideHearingImpairedCues')} toggle={!!p.subtitleStyle?.stripSdh} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, stripSdh: v } })} />
             <SettingRow icon="eye-off-outline" label={tr('settings.hideSwearWords')} toggle={!!p.subtitleFilter?.profanity} onToggle={(v) => set({ subtitleFilter: { ...(p.subtitleFilter ?? {}), profanity: v } })} />

@@ -172,11 +172,11 @@ export class CarTree {
     const nodes: CarNode[] = [];
     for (const it of spoken.slice(0, LIMIT.continue)) {
       const node = it.type === 'bookpart' && it.parentId ? this.bookPartNode(it) : this.episodeNode(it);
-      nodes.push({ ...node, group: 'Continue listening' });
+      nodes.push({ ...node, group: GROUP.continueListening });
     }
     if (recent.length) {
       const ctx = this.context(recent);
-      recent.forEach((_, i) => nodes.push({ ...this.trackNode(ctx, recent, i), group: 'Recently played' }));
+      recent.forEach((_, i) => nodes.push({ ...this.trackNode(ctx, recent, i), group: GROUP.recentlyPlayed }));
     }
     if (!nodes.length) nodes.push(message('home-empty', tr('app.car.nothingInProgress'), tr('app.car.pickFromTabs')));
     return nodes;
@@ -211,9 +211,9 @@ export class CarTree {
     const nodes: CarNode[] = progress
       .filter((p) => p.type === 'bookpart' && p.parentId)
       .slice(0, LIMIT.booksInProgress)
-      .map((p) => ({ ...this.bookPartNode(p), group: 'In progress' }));
+      .map((p) => ({ ...this.bookPartNode(p), group: GROUP.inProgress }));
     for (const b of all.items) {
-      nodes.push({ id: `book:${b.id}`, title: b.title, subtitle: b.parentTitle ?? null, artworkUrl: this.art(b), browsable: false, playable: true, group: 'All books', mediaType: 'audiobook' });
+      nodes.push({ id: `book:${b.id}`, title: b.title, subtitle: b.parentTitle ?? null, artworkUrl: this.art(b), browsable: false, playable: true, group: GROUP.allBooks, mediaType: 'audiobook' });
     }
     if (!nodes.length) nodes.push(message('books-empty', tr('app.car.noAudiobooks')));
     return nodes;
@@ -261,33 +261,34 @@ export class CarTree {
     for (const it of audio) {
       switch (it.type) {
         case 'track':
-          nodes.push({ ...this.trackNode(ctx, tracks, tracks.indexOf(it)), group: 'Songs' });
+          nodes.push({ ...this.trackNode(ctx, tracks, tracks.indexOf(it)), group: GROUP.songs });
           break;
         case 'album':
-          nodes.push({ id: `album:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: true, playable: false, group: 'Albums', mediaType: 'album' });
+          nodes.push({ id: `album:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.albums, mediaType: 'album' });
           break;
         case 'artist':
-          nodes.push({ id: `artist:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: 'Artists', mediaType: 'artist' });
+          nodes.push({ id: `artist:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.artists, mediaType: 'artist' });
           break;
         case 'playlist':
-          nodes.push({ id: `playlist:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: 'Playlists', mediaType: 'playlist' });
+          nodes.push({ id: `playlist:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.playlists, mediaType: 'playlist' });
           break;
         case 'audiobook':
-          nodes.push({ id: `book:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: false, playable: true, group: 'Audiobooks', mediaType: 'audiobook' });
+          nodes.push({ id: `book:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: false, playable: true, group: GROUP.audiobooks, mediaType: 'audiobook' });
           break;
         case 'bookpart':
-          if (it.parentId) nodes.push({ ...this.bookPartNode(it), group: 'Audiobooks' });
+          if (it.parentId) nodes.push({ ...this.bookPartNode(it), group: GROUP.audiobooks });
           break;
         case 'podcast':
-          nodes.push({ id: `podcast:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: 'Podcasts', mediaType: 'podcast' });
+          nodes.push({ id: `podcast:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.podcasts, mediaType: 'podcast' });
           break;
         case 'podcastepisode':
-          nodes.push({ ...this.episodeNode(it), group: 'Episodes' });
+          nodes.push({ ...this.episodeNode(it), group: GROUP.episodes });
           break;
       }
     }
     // Group rows by kind (CarPlay / Android Auto show one header per run of the same group).
-    return nodes.sort((a, b) => GROUP_ORDER.indexOf(a.group ?? '') - GROUP_ORDER.indexOf(b.group ?? ''));
+    const order = groupOrder();
+    return nodes.sort((a, b) => order.indexOf(a.group ?? '') - order.indexOf(b.group ?? ''));
   }
 
   // ----------------------------------------------------------------- play
@@ -459,4 +460,18 @@ export class CarTree {
 
 /** Item types the car can play or browse. Voice requests play the server's best-ranked match among them. */
 const SEARCH_ORDER: Item['type'][] = ['track', 'album', 'artist', 'playlist', 'audiobook', 'bookpart', 'podcast', 'podcastepisode'];
-const GROUP_ORDER = ['Songs', 'Albums', 'Artists', 'Playlists', 'Audiobooks', 'Podcasts', 'Episodes', ''];
+/** Section headers (shown by Android Auto / CarPlay), in the viewer's language. */
+const GROUP = {
+  get continueListening() { return tr('app.car.continueListening'); },
+  get recentlyPlayed() { return tr('app.car.recentlyPlayed'); },
+  get inProgress() { return tr('web.smartListModal.inProgress'); },
+  get allBooks() { return tr('app.car.allBooks'); },
+  get songs() { return tr('web.search.songs'); },
+  get albums() { return tr('web.library.albums'); },
+  get artists() { return tr('web.playRules.artists'); },
+  get playlists() { return tr('nav.playlists'); },
+  get audiobooks() { return tr('web.search.audiobooks'); },
+  get podcasts() { return tr('nav.podcasts'); },
+  get episodes() { return tr('item.episodes'); },
+};
+const groupOrder = () => [GROUP.songs, GROUP.albums, GROUP.artists, GROUP.playlists, GROUP.audiobooks, GROUP.podcasts, GROUP.episodes, ''];

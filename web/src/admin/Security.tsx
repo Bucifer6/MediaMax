@@ -227,7 +227,7 @@ export function SecurityAdmin() {
           )}
         </section>
       </div>
-      <p className="muted small">{tr('admin.serverImport.updated')} {relativeTime(d.generatedAt)} {tr('admin.security.refreshesEvery30Seconds')}</p>
+      <p className="muted small">{tr('admin.security.updatedRefreshesEvery30Seconds', { time: relativeTime(d.generatedAt) })}</p>
 
       {banOpen && <BanModal initialIp={banOpen.ip} data={d} onClose={() => setBanOpen(null)} onDone={() => { setBanOpen(null); void load(true); }} />}
       {settingsOpen && <ConnectionsModal onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); void load(true); }} />}

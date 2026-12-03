@@ -116,8 +116,8 @@ export function radioMenuItems(t: Item, start: (seedId: string, title: string) =
   if (t.type !== 'track') return [];
   return [
     { get label() { return tr('web.miniPlayer.startRadio'); }, icon: 'antenna', onClick: () => start(t.id, t.title) },
-    ...(t.parentId ? [{ get label() { return tr('web.miniPlayer.albumRadio'); }, icon: 'antenna' as const, onClick: () => start(t.parentId!, t.parentTitle ?? 'this album') }] : []),
-    ...(t.grandparentId ? [{ get label() { return tr('web.miniPlayer.artistRadio'); }, icon: 'antenna' as const, onClick: () => start(t.grandparentId!, t.grandparentTitle ?? 'this artist') }] : []),
+    ...(t.parentId ? [{ get label() { return tr('web.miniPlayer.albumRadio'); }, icon: 'antenna' as const, onClick: () => start(t.parentId!, t.parentTitle ?? tr('web.miniPlayer.thisAlbum')) }] : []),
+    ...(t.grandparentId ? [{ get label() { return tr('web.miniPlayer.artistRadio'); }, icon: 'antenna' as const, onClick: () => start(t.grandparentId!, t.grandparentTitle ?? tr('web.miniPlayer.thisArtist')) }] : []),
   ];
 }
 
@@ -179,7 +179,7 @@ export function MiniPlayer() {
           <div className="mini-text">
             <div className="mini-title"><Link to={t.parentId ? `/item/${t.parentId}` : `/item/${t.id}`}>{t.title}</Link></div>
             <div className="mini-sub">
-              {m.casting ? <span className="mini-casting"><Icon name="cast" size={13} /> {tr('player.castingTo')} {m.cast.deviceName ?? 'device'}</span> : artist}
+              {m.casting ? <span className="mini-casting"><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</span> : artist}
               {m.radio && !m.casting && <span className="mini-radio" title={m.radio.label}><Icon name="antenna" size={12} /> {m.radio.label}</span>}
               {m.yourDj && !m.blend && !m.casting && reasonLabel(m.yourDj, t.id) && <span className="mini-radio mini-reason" title={reasonLabel(m.yourDj, t.id)!}><Icon name="sparkles" size={12} /> {reasonLabel(m.yourDj, t.id)}</span>}
               {m.blend && !m.casting && <span className="mini-radio" role="status" title={`${m.blend.label} · ${Math.round(m.blend.progress * 100)} %`}><Icon name="layers" size={12} /> {tr('web.miniPlayer.mixingIntoTitle', { title: m.blend.into.title })}</span>}

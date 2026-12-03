@@ -1,4 +1,4 @@
-import type { Item, ItemType, LibraryType } from '@mediamax/shared';
+import type { Item, ItemType, LibraryType, Person } from '@mediamax/shared';
 import type { IconName } from '../components/Icon';
 import { t as tr } from '../i18n';
 
@@ -127,3 +127,36 @@ export function isIptvLibrary(type: LibraryType) {
 }
 
 export const CONTENT_RATINGS = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'];
+
+/** A cast/crew role to show: the scanner's own "Author"/"Narrator" and the bare credit kind are translated; character names are shown as given. */
+export function personRole(p: Pick<Person, 'role' | 'kind'>): string {
+  if (p.role && /^author$/i.test(p.role)) return tr('item.author');
+  if (p.role && /^narrator$/i.test(p.role)) return tr('web.itemDetail.role.narrator');
+  return p.role || tr(`web.itemDetail.role.${p.kind}`);
+}
+
+/** A genre to show: the placeholder genre the scanner gives untagged audiobooks is translated; real genres are shown as given. */
+export function genreLabel(genre: string): string {
+  return genre === 'Audiobook' ? tr('item.audiobook') : genre;
+}
+
+/** An item type as a word for the viewer ("Song", "Episode"…). */
+export function itemTypeLabel(type: ItemType): string {
+  switch (type) {
+    case 'movie': return tr('roulette.movie');
+    case 'show': return tr('web.smartListModal.tvShow');
+    case 'season': return tr('item.season');
+    case 'episode': return tr('web.smartListModal.episode');
+    case 'video': return tr('item.video');
+    case 'artist': return tr('item.artist');
+    case 'album': return tr('web.smartListModal.album');
+    case 'track': return tr('web.smartListModal.song');
+    case 'photo': return tr('web.smartListModal.photo');
+    case 'collection': return tr('admin.branding.collection');
+    case 'playlist': return tr('admin.branding.playlist');
+    case 'audiobook': return tr('item.audiobook');
+    case 'bookpart': return tr('web.items.typeBookpart');
+    case 'podcast': return tr('item.podcast');
+    case 'podcastepisode': return tr('web.smartListModal.podcastEpisode');
+  }
+}

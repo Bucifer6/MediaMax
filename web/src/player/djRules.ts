@@ -105,7 +105,7 @@ export const newPresetId = (): string => `p-${Date.now().toString(36)}${Math.ran
 
 /** A preset name that isn't taken yet ("Kids", "Kids 2"…). */
 export function uniqueName(base: string, presets: DjRulePreset[], exceptId?: string): string {
-  const name = base.trim() || 'My rules';
+  const name = base.trim() || tr('web.djRules.myRules');
   const taken = new Set(presets.filter((p) => p.id !== exceptId).map((p) => p.name.toLowerCase()));
   if (!taken.has(name.toLowerCase())) return name;
   for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;

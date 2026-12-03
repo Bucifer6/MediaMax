@@ -230,7 +230,7 @@ export default function LoginScreen() {
               {mode === 'pin' && selected ? (
                 <View style={{ alignItems: 'center', gap: t.space.lg }}>
                   <Avatar profile={selected} size={t.isTV ? t.s(96) : 80} />
-                  <T variant="heading">{tr('app.login.enterPinFor')} {selected.displayName}</T>
+                  <T variant="heading">{tr('app.login.enterPinForName', { name: selected.displayName })}</T>
                   <PinPad value={pin} onChange={setPin} length={selected.pinLength ?? 4} onComplete={(p) => enterProfile(selected, p)} error={!!error} />
                   {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
                 </View>

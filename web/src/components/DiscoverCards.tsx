@@ -215,13 +215,13 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
     }
   };
 
-  const unit = isShow ? 'season' : type === 'movie' ? 'movie' : type === 'book' ? 'book' : 'request';
+  const unit = isShow ? 'season' : type === 'movie' ? 'movie' : type === 'book' ? 'book' : 'music';
   return (
     <Modal
       open
       onClose={onClose}
       size="md"
-      title={tr('web.discoverCards.requestTolowercase', { toLowerCase: TYPE_LABEL[type] === 'TV' ? 'show' : TYPE_LABEL[type].toLowerCase() })}
+      title={tr(`web.discoverCards.requestType.${type}`)}
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
@@ -300,8 +300,8 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
               <Icon name={overQuota ? 'alert' : 'clock'} size={16} />
               <span>
                 {overQuota
-                  ? q.remaining ? tr('web.discoverCards.thisNeedsSBut', { units, unit, remaining: q.remaining }) : tr('web.discoverCards.youveUsedAllRequests', { limit: q.limit, unit, days: q.days })
-                  : tr('web.discoverCards.ofRequestsLeftIn', { remaining: q.remaining, count: q.limit, unit, days: q.days, value: isShow && units > 1 ? ` ${tr('web.discoverCards.thisUses', { units })}` : '' })}
+                  ? q.remaining ? tr('web.discoverCards.needsSeasonsButLeft', { count: units, remaining: q.remaining }) : tr(`web.discoverCards.usedAllRequests.${unit}`, { limit: q.limit, days: q.days })
+                  : tr(`web.discoverCards.requestsLeft.${unit}`, { remaining: q.remaining, count: q.limit, days: q.days, value: isShow && units > 1 ? ` ${tr('web.discoverCards.thisUses', { units })}` : '' })}
                 {q.resetsAt && overQuota ? ` ${tr('web.discoverCards.nextOneFreesUp', { toLocaleDateString: new Date(q.resetsAt).toLocaleDateString() })}` : ''}
               </span>
             </div>

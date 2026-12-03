@@ -141,7 +141,7 @@ export function SmartHomeAdmin() {
               <Switch checked={m.enabled} onChange={(v) => setM({ enabled: v })} label={tr('admin.smartHome.publishToHomeAssistant')}
                 hint={tr('admin.smartHome.usesMqttDiscoverySo')} />
               <div className="form-row form-row-3">
-                <Field label={tr('admin.smartHome.brokerUrl')} hint="mqtt://host:1883, or mqtts://host:8883 for TLS.">
+                <Field label={tr('admin.smartHome.brokerUrl')} hint={tr('admin.smartHome.brokerUrlHint')}>
                   <input className="input mono" value={m.brokerUrl} onChange={(e) => setM({ brokerUrl: e.target.value })} placeholder="mqtt://192.168.1.10:1883" spellCheck={false} autoCapitalize="none" />
                 </Field>
                 <Field label={tr('settings.security.username')}>

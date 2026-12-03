@@ -190,7 +190,7 @@ function StillWatching({ visible, seconds, onYes, onNo }: { visible: boolean; se
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center', padding: t.space.gutter }}>
         <View style={{ backgroundColor: 'rgba(20,20,28,0.96)', borderRadius: t.radius * 1.5, padding: t.space.lg, gap: t.space.md, maxWidth: 420, width: '100%' }}>
           <T variant="title" color="#fff" center>{tr('web.marathon.areYouStillWatching')}</T>
-          <T tone="muted" center>{tr('web.marathon.wellPauseIn')} {seconds} {tr('web.marathon.sSoNothingStreams')}</T>
+          <T tone="muted" center>{tr('app.marathon.wellPauseInSeconds', { seconds })}</T>
           <Button label={tr('web.marathon.keepWatching')} icon="play" block onPress={onYes} hasTVPreferredFocus />
           <Button label={tr('settings.downloadRules.stop')} variant="secondary" block onPress={onNo} />
         </View>

@@ -52,7 +52,7 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
       ) : sentTo ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.space.md }}>
           <Icon name="checkmark-circle" color={t.colors.success} />
-          <T weight="700">{tr('app.playOnSheet.sentTo')} {sentTo}</T>
+          <T weight="700">{tr('app.playOnSheet.sentToName', { name: sentTo })}</T>
         </View>
       ) : remote.targets.length ? (
         <View style={{ gap: t.space.xs }}>
@@ -80,7 +80,7 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
 function TargetRow({ target, first, onPick, onToggle }: { target: RemoteTarget; first: boolean; onPick: () => void; onToggle: () => void }) {
   const t = useTheme();
   const st = target.state;
-  const playingLine = st && (st.title || st.itemId || st.channelId) ? `${st.paused ? 'Paused' : 'Playing'} · ${st.title ?? ''}${st.durationMs ? ` · ${formatClock(st.positionMs)} / ${formatClock(st.durationMs)}` : ''}` : 'Idle';
+  const playingLine = st && (st.title || st.itemId || st.channelId) ? `${st.paused ? tr('player.paused') : tr('app.app.playing')} · ${st.title ?? ''}${st.durationMs ? ` · ${formatClock(st.positionMs)} / ${formatClock(st.durationMs)}` : ''}` : tr('app.playOnSheet.idle');
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
       <Focusable
@@ -180,7 +180,7 @@ function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.alpha(t.colors.primary, 0.12) }}>
           <Icon name="radio-outline" color={t.colors.primary} />
           <T weight="700" numberOfLines={1} style={{ flex: 1 }}>
-            {tr('web.rendererBar.playingOn')} {playing.renderer.name}
+            {tr('app.playOnSheet.playingOnName', { name: playing.renderer.name })}
           </T>
           <Button icon={playing.state.state === 'paused' ? 'play' : 'pause'} variant="secondary" size="sm" onPress={() => void control(playing.state.state === 'paused' ? 'resume' : 'pause')} accessibilityLabel={playing.state.state === 'paused' ? tr('common.resume') : tr('player.pause')} />
           <Button icon="stop" variant="secondary" size="sm" onPress={() => void control('stop')} accessibilityLabel={tr('app.playOnSheet.stopOn', { name: playing.renderer.name })} />

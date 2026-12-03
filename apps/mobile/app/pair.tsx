@@ -84,8 +84,8 @@ export default function PairScreen() {
             </View>
             {status === 'pending' && claim ? (
               <>
-                <T variant="title" center>{tr('web.pair.waitingFor')} {claim.ownerName}</T>
-                <T tone="muted" center>{tr('web.pair.acceptTheRequestOn')} {claim.targetName}. {tr('web.pair.otherAccount')}</T>
+                <T variant="title" center>{tr('app.pair.waitingForName', { name: claim.ownerName })}</T>
+                <T tone="muted" center>{tr('app.pair.acceptTheRequestOnName', { name: claim.targetName })} {tr('web.pair.otherAccount')}</T>
                 <ActivityIndicator color={t.colors.primary} />
               </>
             ) : status === 'declined' || status === 'expired' ? (
@@ -96,7 +96,7 @@ export default function PairScreen() {
             ) : wrongServer ? (
               <>
                 <T variant="title" center>{tr('app.pair.differentServer')}</T>
-                <T tone="muted" center>{tr('app.pair.thisCodeIsFor')} {fromServer}{tr('app.pair.butTheAppIs')} {server?.url}. {tr('app.pair.switchServersFirst')}</T>
+                <T tone="muted" center>{tr('app.pair.codeIsForOtherServer', { codeServer: fromServer, appServer: server?.url })} {tr('app.pair.switchServersFirst')}</T>
               </>
             ) : (
               <>

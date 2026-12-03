@@ -20,6 +20,9 @@ const MASK = '••••••••';
 const STATUS_TONE: Record<PluginStatus, 'success' | 'muted' | 'danger' | 'warning'> = {
   active: 'success', disabled: 'muted', error: 'danger', incompatible: 'warning',
 };
+const STATUS_LABEL: Record<PluginStatus, string> = {
+  get active() { return tr('admin.invites.active'); }, get disabled() { return tr('admin.users.disabled'); }, get error() { return tr('status.job.error'); }, get incompatible() { return tr('admin.plugins.statusIncompatible'); },
+};
 const SOURCE_LABEL: Record<PluginInfo['source'], string> = { get repository() { return tr('admin.plugins.repository'); }, get upload() { return tr('admin.branding.uploaded'); }, get local() { return tr('admin.plugins.localFolder'); } };
 const CAP_LABEL: Record<NonNullable<PluginManifest['capabilities']>[number], string> = {
   get routes() { return tr('admin.plugins.apiRoutes'); }, get events() { return tr('admin.plugins.events'); }, get tasks() { return tr('admin.overview.scheduledTasks'); }, get metadata() { return tr('admin.serverSettings.metadata'); }, get subtitles() { return tr('admin.plugins.subtitleProvider'); }, get adminPage() { return tr('admin.plugins.adminPage'); }, get network() { return tr('admin.plugins.networkAccess'); }, get sources() { return tr('admin.plugins.streamsCatalogsExternalSources'); },
@@ -203,7 +206,7 @@ function InstalledTab({ state, onOpen, onBrowse }: { state: AsyncState<PluginInf
                     <h3>{m.name} <span className="muted plugin-version">v{m.version}</span></h3>
                     <p className="muted">{m.author ? tr('admin.plugins.by', { author: m.author }) : m.id}</p>
                   </div>
-                  <Badge tone={STATUS_TONE[p.status]} className="plugin-status">{p.status}</Badge>
+                  <Badge tone={STATUS_TONE[p.status]} className="plugin-status">{STATUS_LABEL[p.status] ?? p.status}</Badge>
                 </div>
                 {m.description && <p className="plugin-desc">{m.description}</p>}
                 {p.error && <p className="form-error plugin-error"><Icon name="alert" size={14} /> {p.error}</p>}
@@ -285,11 +288,11 @@ function SettingsModal({ plugin, onClose, onSaved }: { plugin: PluginInfo; onClo
     for (const s of defs) {
       const v = values[s.key];
       if (s.type === 'secret' && !touched.has(s.key)) {
-        if (s.required && !v) errs[s.key] = 'Required';
+        if (s.required && !v) errs[s.key] = tr('admin.plugins.required');
         continue; // unchanged secret: keep server value
       }
-      if (s.type === 'number' && v !== '' && v != null && !Number.isFinite(Number(v))) errs[s.key] = 'Enter a number';
-      if (s.required && s.type !== 'boolean' && (v === '' || v == null)) errs[s.key] = 'Required';
+      if (s.type === 'number' && v !== '' && v != null && !Number.isFinite(Number(v))) errs[s.key] = tr('admin.plugins.enterANumber');
+      if (s.required && s.type !== 'boolean' && (v === '' || v == null)) errs[s.key] = tr('admin.plugins.required');
       out[s.key] = s.type === 'number' ? (v === '' || v == null ? null : Number(v)) : v;
     }
     setErrors(errs);

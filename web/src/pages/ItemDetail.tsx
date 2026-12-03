@@ -30,7 +30,7 @@ import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue'
 import { canFixMatch } from '../components/FixMatch';
 import { canSearchSubtitles, SubtitleSearchModal } from '../components/SubtitleSearch';
 import { formatBitrate, formatBytes, formatClock, formatDate, formatDuration, languageName } from '../utils/format';
-import { episodeCode, hasAudioResume, isAudio, isResumable, isVideo, itemLink, playLink, posterFor, progressPct } from '../utils/items';
+import { episodeCode, genreLabel, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, posterFor, progressPct } from '../utils/items';
 import { useAmbientFrom } from '../theme/ambient';
 import { POSTER_VT, previewFromState } from '../utils/viewTransition';
 import { RecapCard } from '../components/RecapCard';
@@ -131,7 +131,7 @@ function CastRow({ item }: { item: Item }) {
             <Img src={p.imageUrl} width={160} alt={p.name} fallback={<Icon name="user" size={30} />} />
           </span>
           <span className="person-name">{p.name}</span>
-          <span className="person-role">{p.role || p.kind}</span>
+          <span className="person-role">{personRole(p)}</span>
         </button>
       ))}
     </Row>
@@ -839,7 +839,7 @@ export function ItemPage() {
           <StreamPicker item={item} />
           {item.genres.length > 0 && (
             <p className="tp-genres">
-              {item.genres.slice(0, 4).map((g) => <Link key={g} to={genreLink(g)}>{g}</Link>)}
+              {item.genres.slice(0, 4).map((g) => <Link key={g} to={genreLink(g)}>{genreLabel(g)}</Link>)}
             </p>
           )}
           {item.type === 'audiobook' && item.series?.name && (
@@ -986,7 +986,7 @@ export function ItemPage() {
                   {directors.length > 0 && (<><dt>{tr('item.director')}</dt><dd>{directors.join(', ')}</dd></>)}
                   {writers.length > 0 && (<><dt>{tr('item.writers')}</dt><dd>{writers.slice(0, 4).join(', ')}</dd></>)}
                   {item.studios.length > 0 && (<><dt>{tr('item.studio')}</dt><dd>{item.studios.slice(0, 3).join(', ')}</dd></>)}
-                  {item.genres.length > 0 && (<><dt>{tr('roulette.genres')}</dt><dd className="tp-genre-links">{item.genres.map((g) => <Link key={g} to={genreLink(g)}>{g}</Link>)}</dd></>)}
+                  {item.genres.length > 0 && (<><dt>{tr('roulette.genres')}</dt><dd className="tp-genre-links">{item.genres.map((g) => <Link key={g} to={genreLink(g)}>{genreLabel(g)}</Link>)}</dd></>)}
                   {item.releaseDate && (<><dt>{tr('item.released')}</dt><dd>{formatDate(item.releaseDate)}</dd></>)}
                   {item.userData.lastPlayedAt && (<><dt>{tr('item.lastPlayed')}</dt><dd>{formatDate(item.userData.lastPlayedAt)}</dd></>)}
                 </dl>

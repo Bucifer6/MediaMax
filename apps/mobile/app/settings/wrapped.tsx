@@ -362,7 +362,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
     add('streak', () => (
       <View>
         <Kicker icon="flame-outline">{tr('app.wrapped.onARoll')}</Kicker>
-        <Huge sub={s.longestStreakDays === 1 ? tr('app.wrapped.dayInARow') : tr('app.wrapped.daysInARow')}>{fmt(s.longestStreakDays)}</Huge>
+        <Huge sub={tr('app.wrapped.daysInARowCount', { count: s.longestStreakDays })}>{fmt(s.longestStreakDays)}</Huge>
         <Line>
           {tr('app.wrapped.yourLongestStreak')}{day ? `. ${tr('app.wrapped.favouriteDay', { day })}` : ''}
           {hour != null ? tr('app.wrapped.andYouWereMost', { value: hourLabel(hour) }) : ''}.

@@ -34,7 +34,7 @@ export function ServerMessages() {
   useServerEvent((ev) => {
     if (ev.type === 'session.message') push({ from: ev.from, header: ev.header, text: ev.text, tone: 'info' }, ev.timeoutMs);
     else if (ev.type === 'session.terminated' && ev.reason !== 'idle') {
-      push({ from: 'Server', header: 'Playback stopped', text: ev.reason === 'user_deleted' ? tr('web.serverMessages.thisAccountWasRemoved') : ev.reason, tone: 'warning' }, 10000);
+      push({ from: 'Server', header: tr('web.serverMessages.playbackStopped'), text: ev.reason === 'user_deleted' ? tr('web.serverMessages.thisAccountWasRemoved') : ev.reason, tone: 'warning' }, 10000);
     }
   });
   if (!items.length) return null;
