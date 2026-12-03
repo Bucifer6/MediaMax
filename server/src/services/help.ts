@@ -4,6 +4,10 @@
  * Articles are read and indexed once (at startup, or on first use) and kept in memory. `{{product}}` and
  * `{{version}}` are filled in per request from the branding, so white-labelled servers show their own name.
  * Admin-only articles are invisible to everyone else (index, search and direct links alike).
+ *
+ * Translations live in help/locales/<lang>/ with the same folders and file names (and locales/<lang>/sections.json for
+ * section titles). A translation replaces the title, summary, keywords and body; section, audience, order and related
+ * always come from the English article, and an article without a translation is shown in English.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,11 +33,20 @@ export interface LoadedArticle {
   headings: HelpHeading[];
 }
 
+/** One language's view: its articles (translated where a translation exists, else English) and search index. */
+interface LocaleView {
+  articles: Map<string, LoadedArticle>;
+  sections: Map<string, { title: string; description: string }>;
+  index: SearchIndex;
+}
+
 interface Loaded {
   sections: SectionDef[];
   articles: Map<string, LoadedArticle>;
   whatsNew: { version: string; title: string; body: string } | null;
   index: SearchIndex;
+  /** Translations by language code ("es", "fr"…); English is `articles` / `index` above. */
+  locales: Map<string, LocaleView>;
 }
 
 const DEFAULT_SECTIONS: SectionDef[] = [
@@ -96,7 +109,14 @@ export function plainText(md: string): string {
 
 /* ------------------------------- search ------------------------------- */
 
-const STOP = new Set('a an and are as at be by can do does for from how i if in into is it its me my no not of on or so that the their them then there this to up was what when where which who why will with you your'.split(' '));
+const STOP = new Set([
+  'a an and are as at be by can do does for from how i if in into is it its me my no not of on or so that the their them then there this to up was what when where which who why will with you your',
+  // Spanish, French, Italian, Romanian (accents are stripped before the check).
+  'al como con de del el en es la las lo los mi no o para por que se si su sus tu un una y',
+  'au aux avec ce ces dans de des du elle en est et il je la le les leur mais ne ou par pas pour qu que qui sa se ses son sur un une vos votre vous',
+  'ai al alla che col come con da dal dei del della di e gli il in la le lo nel non per piu se si su sul tu tuo un una',
+  'al ale ca care cu da de din este iar in la mai nu pe pentru sa se si sunt un una unei unui',
+].join(' ').split(' '));
 
 export function tokenize(text: string): string[] {
   return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !STOP.has(t));
@@ -230,11 +250,12 @@ export function fill(text: string, product: string, version: string): string {
   return text.replace(/\{\{\s*product\s*\}\}/g, product).replace(/\{\{\s*version\s*\}\}/g, version);
 }
 
-function walk(dir: string): string[] {
+function walk(dir: string, top = true): string[] {
   const out: string[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...walk(p));
+    if (e.isDirectory() && top && e.name === 'locales') continue; // translations, loaded separately
+    if (e.isDirectory()) out.push(...walk(p, false));
     else if (e.name.endsWith('.md')) out.push(p);
   }
   return out;
@@ -246,7 +267,7 @@ export function loadHelp(dir = config.helpDir): Loaded {
   let whatsNew: Loaded['whatsNew'] = null;
   if (!fs.existsSync(dir)) {
     log.warn(`Help articles not found at ${dir}`);
-    return { sections, articles, whatsNew, index: buildIndex([]) };
+    return { sections, articles, whatsNew, index: buildIndex([]), locales: new Map() };
   }
   try {
     const custom = JSON.parse(fs.readFileSync(path.join(dir, 'sections.json'), 'utf8')) as Partial<SectionDef>[];
@@ -282,7 +303,37 @@ export function loadHelp(dir = config.helpDir): Loaded {
       headings: extractHeadings(body),
     });
   }
-  return { sections: [...sections].sort((a, b) => a.order - b.order), articles, whatsNew, index: buildIndex(articles.values()) };
+  return { sections: [...sections].sort((a, b) => a.order - b.order), articles, whatsNew, index: buildIndex(articles.values()), locales: loadLocales(dir, articles) };
+}
+
+/** help/locales/<lang>/…: translated articles over the English ones (same slugs), plus translated section titles. */
+function loadLocales(dir: string, english: Map<string, LoadedArticle>): Map<string, LocaleView> {
+  const out = new Map<string, LocaleView>();
+  const root = path.join(dir, 'locales');
+  if (!fs.existsSync(root)) return out;
+  for (const lang of fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)) {
+    const ldir = path.join(root, lang);
+    const articles = new Map(english);
+    for (const file of walk(ldir, false)) {
+      const slug = path.basename(file, '.md').toLowerCase();
+      const base = english.get(slug);
+      if (!base) {
+        log.warn(`Translated help article "${slug}" (${lang}) has no English original; skipped`);
+        continue;
+      }
+      const { meta, body } = parseFrontMatter(fs.readFileSync(file, 'utf8'));
+      articles.set(slug, { ...base, title: meta.title || base.title, summary: meta.summary || base.summary, keywords: meta.keywords ? list(meta.keywords) : base.keywords, body, headings: extractHeadings(body) });
+    }
+    const sections = new Map<string, { title: string; description: string }>();
+    try {
+      const list = JSON.parse(fs.readFileSync(path.join(ldir, 'sections.json'), 'utf8')) as { id?: string; title?: string; description?: string }[];
+      for (const s of Array.isArray(list) ? list : []) if (s.id && s.title) sections.set(s.id, { title: s.title, description: s.description ?? '' });
+    } catch {
+      /* no translated section titles: English ones */
+    }
+    out.set(lang, { articles, sections, index: buildIndex(articles.values()) });
+  }
+  return out;
 }
 
 let cache: Loaded | null = null;
@@ -292,12 +343,24 @@ const loaded = () => (cache ??= loadHelp());
 
 const visible = (a: LoadedArticle, isAdmin: boolean) => isAdmin || a.audience !== 'admin';
 
+/** Articles, search index and section titles in `locale` (English where there is no translation). */
+function view(locale: string): { articles: Map<string, LoadedArticle>; index: SearchIndex; section: (s: SectionDef) => { title: string; description: string } } {
+  const l = loaded();
+  const v = l.locales.get(locale);
+  return {
+    articles: v?.articles ?? l.articles,
+    index: v?.index ?? l.index,
+    section: (s) => v?.sections.get(s.id) ?? s,
+  };
+}
+
 function summaryOf(a: LoadedArticle, product: string, version: string): HelpArticleSummary {
   return { slug: a.slug, title: fill(a.title, product, version), summary: fill(a.summary, product, version), section: a.section, audience: a.audience };
 }
 
-export function helpIndex(isAdmin: boolean, product: string, version = config.version): HelpIndex {
-  const { sections, articles } = loaded();
+export function helpIndex(isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpIndex {
+  const { sections } = loaded();
+  const { articles, section } = view(locale);
   const bySection = new Map<string, LoadedArticle[]>();
   for (const a of articles.values()) {
     if (!visible(a, isAdmin)) continue;
@@ -307,16 +370,20 @@ export function helpIndex(isAdmin: boolean, product: string, version = config.ve
   for (const s of sections) {
     const list = (bySection.get(s.id) ?? []).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
     if (!list.length || (s.audience === 'admin' && !isAdmin)) continue;
-    out.push({ id: s.id, title: fill(s.title, product, version), description: fill(s.description, product, version), icon: s.icon, audience: s.audience, articles: list.map((a) => summaryOf(a, product, version)) });
+    const t = section(s);
+    out.push({ id: s.id, title: fill(t.title, product, version), description: fill(t.description, product, version), icon: s.icon, audience: s.audience, articles: list.map((a) => summaryOf(a, product, version)) });
   }
   return { product, version, sections: out };
 }
 
-const sectionTitle = (id: string) => loaded().sections.find((s) => s.id === id)?.title ?? id;
+const sectionTitle = (id: string, locale = 'en') => {
+  const s = loaded().sections.find((x) => x.id === id);
+  return s ? view(locale).section(s).title : id;
+};
 
 /** One article, or null when it doesn't exist or the caller may not read it (the route answers 404 either way). */
-export function helpArticle(slug: string, isAdmin: boolean, product: string, version = config.version): HelpArticle | null {
-  const { articles } = loaded();
+export function helpArticle(slug: string, isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpArticle | null {
+  const { articles } = view(locale);
   const a = articles.get(String(slug).toLowerCase());
   if (!a || !visible(a, isAdmin)) return null;
   const related = a.related.map((r) => articles.get(r)).filter((r): r is LoadedArticle => !!r && visible(r, isAdmin) && r.slug !== a.slug);
@@ -327,7 +394,7 @@ export function helpArticle(slug: string, isAdmin: boolean, product: string, ver
   }
   return {
     ...summaryOf(a, product, version),
-    sectionTitle: fill(sectionTitle(a.section), product, version),
+    sectionTitle: fill(sectionTitle(a.section, locale), product, version),
     keywords: a.keywords,
     markdown: fill(a.body, product, version),
     headings: a.headings.map((h) => ({ ...h, text: fill(h.text, product, version) })),
@@ -335,16 +402,19 @@ export function helpArticle(slug: string, isAdmin: boolean, product: string, ver
   };
 }
 
-export function helpSearch(query: string, isAdmin: boolean, product: string, version = config.version): HelpSearchResponse {
+export function helpSearch(query: string, isAdmin: boolean, product: string, version = config.version, locale = 'en'): HelpSearchResponse {
   const q = String(query ?? '').slice(0, 200);
-  const { articles, index } = loaded();
-  const hits = searchIndex(index, fill(q, product, version), (slug) => {
+  const { articles, index } = view(locale);
+  const allowed = (slug: string) => {
     const a = articles.get(slug);
     return !!a && visible(a, isAdmin);
-  });
+  };
+  // In the reader's language first; English terms ("transcoding", "buffering") still find articles when that misses.
+  let hits = searchIndex(index, fill(q, product, version), allowed);
+  if (!hits.length && index !== loaded().index) hits = searchIndex(loaded().index, fill(q, product, version), allowed);
   const results: HelpSearchResult[] = hits.map((h) => {
     const a = articles.get(h.slug)!;
-    return { ...summaryOf(a, product, version), sectionTitle: fill(sectionTitle(a.section), product, version), snippet: snippet(fill(plainText(a.body), product, version), h.terms), score: h.score };
+    return { ...summaryOf(a, product, version), sectionTitle: fill(sectionTitle(a.section, locale), product, version), snippet: snippet(fill(plainText(a.body), product, version), h.terms), score: h.score };
   });
   return { query: q, results };
 }

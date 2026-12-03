@@ -40,7 +40,7 @@ export function describeUserAgent(ua: string | null | undefined): string | null 
   ];
   for (const [name, re] of browsers) {
     const m = ua.match(re);
-    if (m) return `${name} ${m[1]}${os ? ` on ${os}` : ''}`;
+    if (m) return `${name} ${m[1]}${os ? ` · ${os}` : ''}`;
   }
   return os;
 }

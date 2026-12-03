@@ -1,0 +1,32 @@
+---
+title: Configurarea inițială
+summary: Ce face asistentul de configurare și ce să configurezi în continuare.
+section: admin
+audience: admin
+keywords: configurare, setup, asistent, wizard, instalare, install, prima pornire, first run, cont de administrator, admin account, numele serverului, server name, url public, public url, tmdb, primii pași, getting started
+related: admin-libraries, admin-users, admin-network
+order: 1
+---
+
+Prima dată când deschizi un server nou, asistentul de configurare îți cere:
+
+1. **Numele serverului**: afișat în fiecare aplicație. Îl poți schimba mai târziu în **Administrare → Studio de branding**.
+2. **Creează contul de administrator**: acest cont gestionează serverul, utilizatorii și brandingul. Folosește o parolă puternică; administratorii au mereu nevoie de una.
+3. **Adaugă prima bibliotecă**: un folder cu filme, seriale, muzică sau fotografii (vezi [Biblioteci, scanare și denumirea folderelor](help:admin-libraries)).
+4. **TV live și IPTV**: opțional; alege **Sari deocamdată** dacă nu ai nevoie.
+
+## Pașii următori {#next-steps}
+
+| Ce faci | Unde |
+|---|---|
+| Adaugă o cheie API TMDB pentru postere, rezumate și distribuție (gratuită pentru uz personal) | **Administrare → Setări server → General** |
+| Setează **URL public** dacă oamenii se vor conecta din afară | **Administrare → Setări server → General** |
+| Decide cum ajung oamenii la server (direct, prin propriul proxy sau cu HTTPS integrat) | **Administrare → Rețea și HTTPS** ([ghid](help:admin-network)) |
+| Activează transcodarea hardware | **Administrare → Setări server → Transcodare** ([ghid](help:admin-transcoding)) |
+| Invită familia și prietenii | **Administrare → Invitații** ([ghid](help:admin-users)) |
+| Personalizează-l: logo, culori, rânduri pe pagina principală | **Administrare → Studio de branding** ([ghid](help:admin-branding)) |
+| Programează copiile de rezervă | **Administrare → Copii de rezervă** ([ghid](help:admin-backups)) |
+
+## Panoul de administrare {#the-admin-dashboard}
+
+**Administrare → Prezentare generală** arată cine se uită acum (cu metoda de redare și motivul pentru care ceva se transcodează), numărul de titluri din biblioteci, spațiul pe disc și activitatea recentă. Totul se găsește și în **Administrare → Activitate și jurnale**.

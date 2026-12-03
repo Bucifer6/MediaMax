@@ -15,6 +15,22 @@ server/help/
   watching/…  requests/…  tv/…  admin/…  troubleshooting/…
 ```
 
+## Translations
+
+```
+server/help/locales/<lang>/
+  sections.json                 [{ "id", "title", "description" }] — section titles in that language
+  watching/subtitles.md         same folder and file name as the English article
+```
+
+The server answers in the reader's language (their profile's interface language, else the app's `Accept-Language`) and
+falls back to English per article. A translation replaces `title`, `summary`, `keywords` and the body; `section`,
+`audience`, `order` and `related` always come from the English file. Search runs in the reader's language first and
+then in English. Every heading carries an explicit `{#anchor}` equal to the English one, so `help:slug#anchor` links,
+the player's "Why" links and bookmarks work in every language. When you edit an English article, update its
+translations too: `server/test/help.test.ts` fails when a translation's anchors, links or front-matter drift from
+English, or when an interface language has no help translation. `whats-new.md` is English only.
+
 ## Front-matter
 
 ```markdown

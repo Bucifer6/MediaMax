@@ -8,33 +8,35 @@ import { helpArticle, helpIndex, helpSearch, helpWhatsNew } from '../services/he
 import { diagnosticsZip } from '../services/diagnostics.js';
 import { logActivity } from '../services/activity.js';
 import { HttpError, notFound } from '../util/errors.js';
+import { requestLocale } from '../services/translate.js';
 
 /**
  * Help Centre (articles in server/help, see docs/HELP.md) and the admin diagnostics bundle.
  *
  * Help is readable without signing in (the login screen and the phone/TV apps link to it), but admin-only
  * articles exist only for administrators: anyone else gets 404 for them and never sees them in the index or search.
+ * Articles come in the reader's language (their profile's choice, else the app's Accept-Language), English otherwise.
  */
 export default async function helpRoutes(app: FastifyInstance) {
-  const ctx = (req: FastifyRequest) => ({ isAdmin: !!req.auth?.user.isAdmin, product: getBranding().serverName || 'Vibe' });
+  const ctx = (req: FastifyRequest) => ({ isAdmin: !!req.auth?.user.isAdmin, product: getBranding().serverName || 'Vibe', locale: requestLocale(req) });
 
   /** Articles only change with the server version and the product name: cache per audience with an ETag. */
   function cached<T>(req: FastifyRequest, reply: FastifyReply, key: string, body: () => T): T | FastifyReply {
-    const { isAdmin, product } = ctx(req);
-    const etag = `"${crypto.createHash('sha1').update(`${config.version}|${product}|${isAdmin ? 'a' : 'u'}|${key}`).digest('base64url').slice(0, 20)}"`;
-    reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization');
+    const { isAdmin, product, locale } = ctx(req);
+    const etag = `"${crypto.createHash('sha1').update(`${config.version}|${product}|${isAdmin ? 'a' : 'u'}|${locale}|${key}`).digest('base64url').slice(0, 20)}"`;
+    reply.header('ETag', etag).header('Cache-Control', 'private, max-age=300').header('Vary', 'Authorization, Accept-Language');
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     return body();
   }
 
   app.get('/help', async (req, reply) => {
-    const { isAdmin, product } = ctx(req);
-    return cached<HelpIndex>(req, reply, 'index', () => helpIndex(isAdmin, product));
+    const { isAdmin, product, locale } = ctx(req);
+    return cached<HelpIndex>(req, reply, 'index', () => helpIndex(isAdmin, product, config.version, locale));
   });
 
   app.get<{ Querystring: { q?: string } }>('/help/search', async (req): Promise<HelpSearchResponse> => {
-    const { isAdmin, product } = ctx(req);
-    return helpSearch(String(req.query.q ?? ''), isAdmin, product);
+    const { isAdmin, product, locale } = ctx(req);
+    return helpSearch(String(req.query.q ?? ''), isAdmin, product, config.version, locale);
   });
 
   app.get('/help/whats-new', async (req, reply) => {
@@ -45,8 +47,8 @@ export default async function helpRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { slug: string } }>('/help/:slug', async (req, reply) => {
-    const { isAdmin, product } = ctx(req);
-    const a = helpArticle(req.params.slug, isAdmin, product);
+    const { isAdmin, product, locale } = ctx(req);
+    const a = helpArticle(req.params.slug, isAdmin, product, config.version, locale);
     if (!a) throw notFound('Article not found');
     return cached<HelpArticle>(req, reply, `a:${a.slug}`, () => a);
   });

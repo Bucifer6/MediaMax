@@ -7,6 +7,11 @@ export function weekdayNames(weekday: 'long' | 'short' = 'long'): string[] {
   return Array.from({ length: 7 }, (_, i) => f.format(new Date(Date.UTC(2024, 0, 7 + i))));
 }
 
+/** Device names are stored without words ("Chrome · Windows"); the one generic word, "Browser", is shown translated. */
+export function deviceNameLabel(name: string): string {
+  return name === 'Browser' || name.startsWith('Browser · ') ? tr('web.device.browser') + name.slice(7) : name;
+}
+
 export function formatDuration(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return '';
   const totalMin = Math.round(ms / 60000);

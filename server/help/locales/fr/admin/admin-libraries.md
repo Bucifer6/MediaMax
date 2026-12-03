@@ -1,0 +1,73 @@
+---
+title: Bibliothèques, analyse et nommage des dossiers
+summary: Ajoutez des bibliothèques, nommez les dossiers pour que les titres soient bien reconnus et contrôlez l’analyse.
+section: admin
+audience: admin
+keywords: bibliothèque, ajouter une bibliothèque, dossier, partage réseau, nas, smb, unc, lecteur réseau, lecteur mappé, analyse, scan, nouvelle analyse, rescan, nommage, noms de fichiers, films, séries tv, musique, livres audio, photos, vidéos personnelles, nfo, illustrations, bonus, extras, bandes-annonces, éditions, actualiser les métadonnées
+related: admin-metadata, missing-items, admin-storage
+order: 2
+---
+
+## Ajouter une bibliothèque {#adding-a-library}
+
+1. **Administration → Bibliothèques → Ajouter une bibliothèque**.
+2. Choisissez le type : **Films**, **Séries TV**, **Musique**, **Livres audio**, **Photos** ou **Vidéos personnelles**.
+3. Donnez-lui un nom et ajoutez un ou plusieurs **Dossiers**. Le serveur doit pouvoir les lire (avec Docker, les dossiers doivent être montés dans le conteneur).
+4. Laissez **Récupérer les métadonnées en ligne** activé pour obtenir les affiches, les résumés et la distribution.
+
+### Partages réseau (NAS, autre PC) {#network-shares-nas-another-pc}
+
+Sous Windows, ajoutez un partage par son chemin réseau : tapez `\\nas\media\Movies` dans le champ du dossier et appuyez sur Entrée, ou dans
+**Parcourir**, tapez-le en haut et appuyez sur **Aller**. **Parcourir** liste aussi les lecteurs réseau mappés sur ce PC
+(`Z: \\nas\media`) et les ajoute par leur chemin réseau, car les lettres de lecteur sont propres à une session Windows.
+
+{{product}} ouvre les partages avec le compte Windows sous lequel il s’exécute :
+
+- **Application de la barre des tâches :** votre propre compte, avec les mots de passe que Windows a enregistrés pour vous.
+- **Service d’arrière-plan :** SYSTEM par défaut, que la plupart des partages NAS refusent. Relancez l’installation, conservez **En tant que service
+  d’arrière-plan**, et sur la page **Compte de service**, saisissez un compte Windows capable d’ouvrir le partage dans l’Explorateur de fichiers
+  (un administrateur, pour que Administration → Mises à jour puisse toujours installer les mises à jour). Connectez-vous une fois au partage avec ce compte et
+  cochez *Mémoriser mes informations d’identification*, ou utilisez les mêmes nom d’utilisateur et mot de passe sur le NAS.
+
+Chaque bibliothèque propose **Analyser** (rechercher les fichiers nouveaux ou modifiés) et, sous **Plus**, **Modifier**, **Actualiser toutes les métadonnées** et **Supprimer**. Utilisez les flèches pour changer l’ordre dans la barre latérale. Supprimer une bibliothèque ne supprime jamais vos fichiers.
+
+## Nommer les dossiers et les fichiers {#naming-folders-and-files}
+
+{{product}} comprend le nommage utilisé par Plex, Jellyfin, Emby et Kodi.
+
+**Films** — un dossier par film :
+
+```
+Movies/The Matrix (1999)/The Matrix (1999).mkv
+Movies/Blade Runner (1982)/Blade Runner (1982) - Director's Cut.mkv
+Movies/Heat (1995) [tmdbid-949]/Heat.mkv
+```
+
+L’année est l’élément le plus important. `{edition-Extended}` ou des mots comme *Director's Cut* signalent une édition. `[tmdbid-…]` ou un identifiant IMDb (`tt0133093`) force la correspondance.
+
+**Séries TV** — un dossier par série, avec les saisons à l’intérieur :
+
+```
+TV Shows/Breaking Bad (2008)/Season 01/Breaking Bad - S01E01 - Pilot.mkv
+TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
+```
+
+**Musique** — `Artist/Album/01 - Track.flac`. Les tags contenus dans les fichiers (artiste, album, numéro de piste) sont prioritaires.
+
+**Bonus** — les dossiers nommés `Trailers`, `Featurettes`, `Behind The Scenes`, `Deleted Scenes`, `Interviews` ou `Extras` placés à côté de la vidéo sont affichés comme bonus, et non comme des titres distincts.
+
+## Métadonnées locales {#local-metadata}
+
+Les fichiers `.nfo`, `poster.jpg`, `folder.jpg`, `fanart.jpg`, les tags intégrés et les paroles `.lrc` placés à côté de vos médias sont utilisés en priorité. Les bibliothèques dont **Récupérer les métadonnées en ligne** est désactivé affichent un badge *Métadonnées locales*.
+
+## Quand les analyses ont lieu {#when-scans-happen}
+
+- Les nouveaux fichiers sont détectés automatiquement quand le dossier change (sur les partages réseau, il peut falloir une interrogation périodique : voir **Administration → Stockage et disques**).
+- Une analyse complète s’exécute à chaque **Intervalle d’analyse des bibliothèques** (**Administration → Paramètres du serveur → Général**, 360 minutes par défaut).
+- Appuyez sur **Analyser** pour lancer une analyse immédiatement.
+
+### « Fichiers ignorés : jeu de caractères non pris en charge » {#files-skipped-unsupported-character-set}
+
+Les fichiers dont le nom n’est pas en UTF-8 valide sont ignorés, car ils casseraient les liens de lecture et l’association des sous-titres. Cela arrive généralement avec des fichiers copiés depuis un ancien PC Windows ou un partage Samba utilisant un ancien jeu de caractères (comme Windows-1252 ou Shift-JIS). La bibliothèque indique combien ont été ignorés et les liste (les caractères illisibles apparaissent sous la forme `\xNN`) ; le journal du serveur contient un avertissement pour chacun. Renommez-les, par exemple avec `convmv -f cp1252 -t utf8 -r --notest <folder>`, puis appuyez sur **Analyser**.
+
+Un élément manque ou est mal reconnu ? Consultez [Titres manquants ou mauvaises correspondances](help:missing-items).

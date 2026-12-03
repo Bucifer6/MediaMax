@@ -1,0 +1,82 @@
+---
+title: ¿Por qué se está transcodificando?
+summary: Qué significan la reproducción directa, el remux y la transcodificación, y qué significa cada motivo de la línea "Motivo" del reproductor.
+section: troubleshooting
+audience: everyone
+keywords: transcodificar, transcodificación, transcode, remux, reproducción directa, direct play, direct stream, transmisión directa, por qué, motivo, estadísticas para nerds, stats for nerds, no compatible, códec, contenedor, tasa de bits, bitrate, tone-mapping, mapeo de tonos, hdr, dolby vision, audio, cpu, calidad
+related: streaming-quality, hdr-dolby-vision, audio, admin-transcoding
+order: 1
+---
+
+Pulsa <kbd>I</kbd> en el reproductor (o **Info** / **Azul** en el mando de la TV) para abrir *Estadísticas para nerds*. La línea **Reproducción** muestra cómo te llega el vídeo, y la línea **Motivo** enumera las razones. Cada motivo enlaza con su explicación más abajo.
+
+## Reproducción directa, remux y transcodificación {#methods}
+
+| Método | Qué ocurre | Calidad | Carga del servidor |
+|---|---|---|---|
+| **Reproducción directa** | Tu dispositivo reproduce el archivo original. | Original | Ninguna |
+| **Transmisión directa (remux)** | El vídeo se copia a un formato que tu dispositivo acepta; a veces solo se convierte el audio. | Imagen original | Muy baja |
+| **Transcodificación** | El servidor convierte el vídeo. | Puede ser menor | Alta (salvo que el servidor tenga GPU) |
+
+Un remux no es motivo de preocupación. Una transcodificación es normal en dispositivos antiguos y conexiones lentas, pero si pasa a menudo, los consejos de abajo pueden ayudarte.
+
+## Códec de vídeo no compatible {#video-codec}
+
+*"video codec hevc not supported"* (o `av1`, `vc1`, `mpeg2video`…): tu dispositivo o navegador no puede decodificar este tipo de vídeo, así que el servidor lo convierte a H.264.
+
+- Chrome y Firefox no pueden reproducir HEVC (H.265) en algunos ordenadores. Prueba el navegador Edge o Safari, o la app de teléfono o de TV.
+- Las TV y los sticks de streaming antiguos a menudo no pueden reproducir AV1.
+
+## Vídeo de 10 bits no compatible {#ten-bit}
+
+*"10-bit hevc not supported"*: el dispositivo reproduce vídeo normal de 8 bits de este tipo, pero no la versión de 10 bits (habitual en HDR y anime). El servidor lo convierte a 8 bits.
+
+## Resolución demasiado alta {#resolution}
+
+*"resolution exceeds 1080p"* (o un ancho como *"resolution exceeds 1920"*): el vídeo es más grande de lo que admite tu dispositivo o pantalla, por ejemplo 4K en una TV 1080p, así que se reduce de tamaño.
+
+## El HDR necesita tone-mapping {#hdr-tone-mapping}
+
+*"HDR10 needs tone-mapping for this SDR device"*, *"HLG needs tone-mapping…"*, *"Dolby Vision profile 5 needs tone-mapping…"* o *"…has no HDR10 fallback layer; tone-mapping"*: el vídeo es HDR, pero tu pantalla (o navegador) no puede mostrar HDR, así que el servidor convierte los colores a SDR. Sin esto, la imagen se vería gris y desvaída. Consulta [HDR y Dolby Vision explicados](help:hdr-dolby-vision).
+
+## Dolby Vision convertido por remux a HDR10 {#dolby-vision-dual-layer}
+
+*"Dolby Vision profile 7 (dual-layer) remuxed to its HDR10 base layer"*: un archivo tipo UHD Blu-ray cuyas capas extra de Dolby Vision confunden a la mayoría de reproductores. El servidor las elimina sin recodificar, así que obtienes HDR10 limpio con la calidad completa.
+
+## Dolby Vision no se puede convertir por remux {#dolby-vision-ffmpeg}
+
+*"Dolby Vision 8 can't be remuxed with its Dolby Vision signalling by this FFmpeg"*: tu dispositivo admite Dolby Vision, pero el ffmpeg del servidor es demasiado antiguo para transmitirlo tal cual. Recibes la versión HDR10 (o una con tone-mapping). Administradores: actualizad ffmpeg (la imagen de Docker y las versiones publicadas incluyen uno adecuado).
+
+## Formato de audio no compatible {#audio-format}
+
+*"audio codec dts not supported"*, *"TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD"*, *"DTS-HD MA → DTS core: device plays DTS but not DTS-HD"*: el dispositivo no puede reproducir este formato de sonido, así que solo se convierte el audio. La imagen normalmente se copia sin tocar (un remux). Dolby Atmos y DTS:X pasan a ser sonido envolvente normal.
+
+## Procesamiento de audio solicitado {#audio-processing}
+
+*"… : audio processing requested"*: has activado **Modo nocturno**, **Realce de diálogos**, **Normalizar volumen** o un retraso de sincronización labial negativo, y este dispositivo solo puede obtenerlos del servidor. Solo se recodifica el audio. Desactívalos en **Ajustes → Reproducción → Audio** para recibir el sonido original.
+
+*"… : transcoding requested"* significa que se ha pedido una transcodificación (por ejemplo, con **Prueba una calidad menor** tras un error), así que el audio se convierte junto con el vídeo.
+
+## Contenedor no compatible {#container}
+
+*"container mkv not supported"* (o `avi`, `ts`…): el dispositivo no puede abrir este tipo de archivo, pero sí reproducir lo que lleva dentro. El servidor lo reempaqueta (remux) sin tocar la imagen.
+
+## Tasa de bits demasiado alta {#bitrate}
+
+*"bitrate 45000k exceeds 8000k"*: el archivo necesita más ancho de banda del que permiten tu ajuste de calidad, tu conexión o el límite remoto del servidor. Elige **Original** en el menú de calidad si tu conexión lo aguanta, o consulta [Buffering y reproducción lenta](help:buffering).
+
+## Pista de audio no predeterminada {#audio-track}
+
+*"non-default audio track selected"*: has elegido una pista de audio distinta de la predeterminada del archivo, y este reproductor no puede cambiar de pista dentro del archivo original, así que el servidor lo reempaqueta con la pista que has elegido.
+
+## Transcodificación no permitida {#transcoding-not-permitted}
+
+*"transcoding not permitted"*: la transcodificación está desactivada para tu cuenta o para todo el servidor, así que se envía el original igualmente, aunque puede que tu dispositivo no lo reproduzca. Si no se reproduce, pregunta a tu administrador.
+
+## Subtítulos incrustados {#subtitles-burn-in}
+
+Los subtítulos en imagen (DVD, algunas emisiones) que el reproductor no puede dibujar por sí mismo los dibuja el servidor dentro del vídeo, lo que requiere una transcodificación. Para evitarlo, desactiva los subtítulos o elige una pista de subtítulos de texto. Los administradores pueden convertir una sola vez los subtítulos en imagen en pistas de texto, para que nunca haya que incrustarlos: consulta [Subtítulos a partir de imágenes (OCR)](help:admin-subtitles).
+
+## ¿Demasiadas transcodificaciones? {#too-many-transcodes}
+
+Administradores: una GPU hace que transcodificar salga barato. Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding).

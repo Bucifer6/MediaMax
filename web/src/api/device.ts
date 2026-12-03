@@ -1,5 +1,4 @@
 import type { DeviceInfo, Platform } from '@mediamax/shared';
-import { t as tr } from '../i18n';
 
 const DEVICE_KEY = 'mm.deviceId';
 export const APP_VERSION = '0.1.0';
@@ -27,12 +26,12 @@ export function getDeviceId(): string {
 
 function browserName(): string {
   const ua = navigator.userAgent;
-  if (/Edg\//.test(ua)) return tr('web.device.edge');
-  if (/OPR\//.test(ua)) return tr('web.device.opera');
-  if (/Firefox\//.test(ua)) return tr('web.device.firefox');
-  if (/Chrome\//.test(ua)) return tr('web.device.chrome');
-  if (/Safari\//.test(ua)) return tr('web.device.safari');
-  return tr('web.device.browser');
+  if (/Edg\//.test(ua)) return 'Edge';
+  if (/OPR\//.test(ua)) return 'Opera';
+  if (/Firefox\//.test(ua)) return 'Firefox';
+  if (/Chrome\//.test(ua)) return 'Chrome';
+  if (/Safari\//.test(ua)) return 'Safari';
+  return 'Browser';
 }
 
 function osName(): string {
@@ -46,9 +45,13 @@ function osName(): string {
   return '';
 }
 
+/**
+ * The name this browser signs in with, e.g. "Chrome · Windows". Stored once on the server and shown to everyone in
+ * their own language, so it holds no words: product names and a separator (a bare "Browser" is translated on display).
+ */
 export function getDeviceName(): string {
   const os = osName();
-  return `${browserName()}${os ? ' on ' + os : ''}`;
+  return `${browserName()}${os ? ' · ' + os : ''}`;
 }
 
 export const PLATFORM: Platform = 'web';
