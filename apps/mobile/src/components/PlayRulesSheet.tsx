@@ -133,7 +133,7 @@ export function PlayRulesSheet({ visible, onClose }: { visible: boolean; onClose
   return (
     <Sheet visible={visible} title={tr('settings.radioHost.playRules')} subtitle={tr('app.playRulesSheet.whatYourDjMix')} onClose={onClose}>
       {error ? <T tone="danger" variant="small">{error}</T> : null}
-      <PresetRow name="Everything" summary={tr('web.playRules.yourWholeMusicLibrary')} selected={!prefs.activePresetId} onPress={() => choose(null)} />
+      <PresetRow name={tr('web.playRules.everything')} summary={tr('web.playRules.yourWholeMusicLibrary')} selected={!prefs.activePresetId} onPress={() => choose(null)} />
       {prefs.presets.map((p) => (
         <PresetRow key={p.id} name={p.name} summary={rulesSummary(p.rules, 3)} selected={prefs.activePresetId === p.id} onPress={() => choose(p.id)} onEdit={() => setEditing(p)} />
       ))}

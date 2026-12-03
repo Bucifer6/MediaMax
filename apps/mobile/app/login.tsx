@@ -141,7 +141,7 @@ export default function LoginScreen() {
       if (res.type !== 'success') return; // cancelled / dismissed
       const frag = parseFragment(res.url);
       if (frag.error) throw new Error(frag.error);
-      if (!frag.token) throw new Error('Sign-in did not return a session. Try again.');
+      if (!frag.token) throw new Error(tr('app.login.noSessionReturned'));
       const user = await api.withToken(frag.token).me();
       await completeLogin({ token: frag.token, user });
       router.replace('/(tabs)');
@@ -230,7 +230,7 @@ export default function LoginScreen() {
               {mode === 'pin' && selected ? (
                 <View style={{ alignItems: 'center', gap: t.space.lg }}>
                   <Avatar profile={selected} size={t.isTV ? t.s(96) : 80} />
-                  <T variant="heading">{tr('app.login.enterPinFor')} {selected.displayName}</T>
+                  <T variant="heading">{tr('app.login.enterPinForName', { name: selected.displayName })}</T>
                   <PinPad value={pin} onChange={setPin} length={selected.pinLength ?? 4} onComplete={(p) => enterProfile(selected, p)} error={!!error} />
                   {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
                 </View>

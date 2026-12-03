@@ -87,7 +87,7 @@ function AppearsOn({ tracks }: { tracks: Item[] }) {
   );
 }
 
-const HIDDEN_LABEL: Record<string, string> = { single: 'singles', get ep() { return tr('admin.musicIdentification.eps'); }, compilation: 'compilations', get live() { return tr('web.artistMusic.liveAlbums'); }, get other() { return tr('web.artistMusic.otherReleases'); } };
+const HIDDEN_LABEL: Record<string, string> = { get single() { return tr('web.artistMusic.singles'); }, get ep() { return tr('admin.musicIdentification.eps'); }, get compilation() { return tr('web.artistMusic.compilations'); }, get live() { return tr('web.artistMusic.liveAlbums'); }, get other() { return tr('web.artistMusic.otherReleases'); } };
 
 function MissingAlbums({ d, isAdmin }: { d: DiscographyResponse; isAdmin: boolean }) {
   const toast = useToast();
@@ -166,7 +166,7 @@ export function RelatedArtists({ artist }: { artist: Item }) {
       toast.error(e);
     }
   };
-  const rows: [string, RelatedArtist[]][] = [['Members', r.members], ['Member of', r.memberOf], ['Collaborations', r.collaborations], ['Related', r.related], ['Similar artists', r.similar]];
+  const rows: [string, RelatedArtist[]][] = [[tr('web.artistMusic.members'), r.members], [tr('web.artistMusic.memberOf'), r.memberOf], [tr('web.artistMusic.collaborations'), r.collaborations], [tr('web.artistMusic.related'), r.related], [tr('web.artistMusic.similarArtists'), r.similar]];
   if (!rows.some(([, l]) => l.length)) return null;
   return (
     <section className="related-artists">

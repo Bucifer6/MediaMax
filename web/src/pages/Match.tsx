@@ -303,7 +303,7 @@ function MatchSession({ id }: { id: string }) {
             <li key={m.userId} className={`match-member ${m.online ? 'online' : 'offline'}`}>
               <Avatar name={m.displayName} url={m.avatarUrl} size={isTv() ? 48 : 36} />
               <span className="match-member-name">{m.displayName}{m.isHost && <small className="muted"> {tr('web.match.host')}</small>}</span>
-              <small className={`match-member-status ${m.done ? 'done' : ''}`}>{!m.online ? 'away' : m.done ? 'done' : tr('web.match.swiping', { voted: m.voted, deckSize: state.deckSize })}</small>
+              <small className={`match-member-status ${m.done ? 'done' : ''}`}>{!m.online ? tr('web.match.memberAway') : m.done ? tr('web.match.memberDone') : tr('web.match.swiping', { voted: m.voted, deckSize: state.deckSize })}</small>
             </li>
           ))}
         </ul>
@@ -457,7 +457,7 @@ function SwipeDeck({ cards, onVote, done, onMore }: { cards: Item[]; onVote: (it
           <span className="match-stamp super" style={{ opacity: hint.vote === 'super' ? hint.strength : 0 }}>{tr('web.match.super')}</span>
           <div className="match-card-info">
             <strong>{top.title}</strong>
-            <small>{[top.year, top.contentRating, top.durationMs ? formatDuration(top.durationMs) : top.type === 'show' ? `${top.childCount} seasons` : null, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</small>
+            <small>{[top.year, top.contentRating, top.durationMs ? formatDuration(top.durationMs) : top.type === 'show' ? tr('common.seasons', { count: top.childCount }) : null, top.communityRating ? `★ ${top.communityRating.toFixed(1)}` : null].filter(Boolean).join(' · ')}</small>
             {top.overview && <p>{top.overview}</p>}
           </div>
         </div>

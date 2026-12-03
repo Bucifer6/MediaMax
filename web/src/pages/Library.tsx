@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, Badge, Button, Chip, IconButton, Img, ProgressB
 import { openPlayRules } from '../components/PlayRules';
 import { YourDjCard, useYourDjAvailable } from '../components/YourDjCard';
 import { Icon } from '../components/Icon';
-import { isIptvLibrary, isSquare, itemLink, itemSubtitle, libraryIcon, libraryItemTypes, posterFor, progressPct } from '../utils/items';
+import { genreLabel, isIptvLibrary, isSquare, itemLink, itemSubtitle, libraryIcon, libraryItemTypes, posterFor, progressPct } from '../utils/items';
 import { formatDuration } from '../utils/format';
 import { ListenBrainzRow } from '../components/ListenBrainz';
 import { LibraryDecideButtons } from '../components/decide/DecideBar';
@@ -64,16 +64,16 @@ function letterOf(item: Item): string {
   return c >= 'A' && c <= 'Z' ? c : '#';
 }
 
-function nounFor(library: Library | undefined, artists: boolean, n: number): string {
-  const one = n === 1;
+type CountNoun = 'movies' | 'shows' | 'artists' | 'albums' | 'books' | 'photos' | 'podcasts' | 'items';
+function nounFor(library: Library | undefined, artists: boolean): CountNoun {
   switch (library?.type) {
-    case 'movies': return one ? 'movie' : 'movies';
-    case 'shows': return one ? 'show' : 'shows';
-    case 'music': return artists ? (one ? 'artist' : 'artists') : one ? 'album' : 'albums';
-    case 'audiobooks': return one ? 'book' : 'books';
-    case 'photos': return one ? 'photo' : 'photos';
-    case 'podcasts': return one ? 'podcast' : 'podcasts';
-    default: return one ? 'item' : 'items';
+    case 'movies': return 'movies';
+    case 'shows': return 'shows';
+    case 'music': return artists ? 'artists' : 'albums';
+    case 'audiobooks': return 'books';
+    case 'photos': return 'photos';
+    case 'podcasts': return 'podcasts';
+    default: return 'items';
   }
 }
 
@@ -262,7 +262,7 @@ export function LibraryPage() {
   const listen = isMusic || library?.type === 'audiobooks' || library?.type === 'podcasts';
   const filtered = !!(genre || year || played || fav || letter || series);
   const scanning = scanProgress != null || !!library?.scanning;
-  const countLabel = loading && !items.length ? tr('admin.overview.loading') : `${total.toLocaleString()} ${nounFor(library, artists, total)}${filtered ? ' match' : ''}`;
+  const countLabel = loading && !items.length ? tr('admin.overview.loading') : filtered ? tr(`web.library.matchCount.${nounFor(library, artists)}`, { count: total }) : tr(`web.library.count.${nounFor(library, artists)}`, { count: total });
   const showJump = sort === 'title' && !seriesOrder && order === 'asc';
   const skeletons = loading ? Array.from({ length: items.length ? 6 : 18 }).map((_, i) => <CardSkeleton key={`s${i}`} shape={shape} />) : null;
 
@@ -377,7 +377,7 @@ export function LibraryPage() {
             <span className="sr-only">{tr('admin.branding.genre')}</span>
             <select value={genre} onChange={(e) => set('genre', e.target.value || null)}>
               <option value="">{tr('admin.branding.genre')}</option>
-              {(genres.data ?? []).map((g) => <option key={g} value={g}>{g}</option>)}
+              {(genres.data ?? []).map((g) => <option key={g} value={g}>{genreLabel(g)}</option>)}
             </select>
             <Icon name="chevronDown" size={14} />
           </label>

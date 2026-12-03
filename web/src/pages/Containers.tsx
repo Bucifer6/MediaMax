@@ -40,14 +40,14 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
     <div className="page containers-page">
       <PageHeader
         title={kind === 'playlists' ? tr('nav.playlists') : tr('nav.collections')}
-        subtitle={res.data?.length ? <span className="tabular">{res.data.length} {kind === 'playlists' ? (res.data.length === 1 ? 'playlist' : 'playlists') : res.data.length === 1 ? 'collection' : 'collections'}</span> : kind === 'playlists' ? tr('web.containers.yourMixesOfMovies') : tr('web.containers.relatedTitlesGrouped')}
+        subtitle={res.data?.length ? <span className="tabular">{kind === 'playlists' ? tr('web.containers.playlistCount', { count: res.data.length }) : tr('web.containers.collectionCount', { count: res.data.length })}</span> : kind === 'playlists' ? tr('web.containers.yourMixesOfMovies') : tr('web.containers.relatedTitlesGrouped')}
         actions={canCreate && (
           <>
             <button className="btn btn-ghost" onClick={() => setSmart(true)}>
-              <Icon name="wand" size={16} /> {tr('web.containers.newSmart')} {kind === 'playlists' ? 'playlist' : 'collection'}
+              <Icon name="wand" size={16} /> {kind === 'playlists' ? tr('web.containers.newSmartPlaylist') : tr('web.containers.newSmartCollection')}
             </button>
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
-              <Icon name="plus" size={16} /> {tr('web.cards.new')} {kind === 'playlists' ? 'playlist' : 'collection'}
+              <Icon name="plus" size={16} /> {kind === 'playlists' ? tr('web.containers.newPlaylist') : tr('web.containers.newCollection')}
             </button>
           </>
         )}
@@ -59,7 +59,7 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       ) : !res.data?.length ? (
         <EmptyState
           icon={kind === 'playlists' ? 'playlist' : 'collection'}
-          title={tr('web.containers.noKindYet', { kind })}
+          title={kind === 'playlists' ? tr('web.containers.noPlaylistsYet') : tr('web.containers.noCollectionsYet')}
           message={kind === 'playlists' ? tr('web.containers.buildPlaylistsFromAny') : tr('web.containers.collectionsGroupRelatedTitles')}
         />
       ) : (
@@ -83,7 +83,7 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
       <Modal
         open={creating}
         onClose={() => setCreating(false)}
-        title={tr('web.containers.newValue', { value: kind === 'playlists' ? 'playlist' : 'collection' })}
+        title={kind === 'playlists' ? tr('web.containers.newPlaylist') : tr('web.containers.newCollection')}
         size="sm"
         footer={<><button className="btn btn-ghost" onClick={() => setCreating(false)}>{tr('player.cancel')}</button><button className="btn btn-primary" disabled={!title.trim()} onClick={create}>{tr('admin.serverImport.create')}</button></>}
       >

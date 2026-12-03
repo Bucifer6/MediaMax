@@ -9,7 +9,7 @@ import { Loading } from '@/components/States';
 import { useDownloads } from '@/state/downloads';
 import { useApi, useSession } from '@/state/session';
 
-type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string };
+type Params = { id: string; start?: string; then?: string; intros?: string; nointro?: string; media?: string; thenMedia?: string; marathon?: string; engine?: string; audio?: string; sub?: string };
 
 /**
  * Video player route. Cinema mode: a movie started from the beginning first plays the server's intros
@@ -19,7 +19,12 @@ type Params = { id: string; start?: string; then?: string; intros?: string; noin
  * downloads still play here).
  */
 export default function PlayerRoute() {
-  const { id, start, then, intros, nointro, media, thenMedia, marathon, engine: engineParam } = useLocalSearchParams<Params>();
+  const { id, start, then, intros, nointro, media, thenMedia, marathon, engine: engineParam, audio, sub } = useLocalSearchParams<Params>();
+  // Tracks chosen on the title screen (?audio= / ?sub=): only for the title itself, not an intro or trailer before it.
+  const audioPick = !then && audio != null && audio !== '' && Number.isFinite(Number(audio)) ? Number(audio) : undefined;
+  const subPick: number | 'off' | undefined = then || sub == null || sub === '' ? undefined : sub === 'off' ? 'off' : Number.isFinite(Number(sub)) ? Number(sub) : undefined;
+  /** The choice, handed along the cinema-mode intro chain to the film. */
+  const tracks = { ...(audio ? { audio } : {}), ...(sub ? { sub } : {}) };
   const api = useApi();
   const { user } = useSession();
   const downloaded = useDownloads().get(id)?.state === 'done';
@@ -52,7 +57,7 @@ export default function PlayerRoute() {
         if (!alive) return;
         if (list.length) {
           const [first, ...rest] = list.map((x) => x.id);
-          router.replace({ pathname: '/player/[id]', params: { id: first, then: id, ...(media ? { thenMedia: media } : {}), ...(rest.length ? { intros: rest.join(',') } : {}) } } as never);
+          router.replace({ pathname: '/player/[id]', params: { id: first, then: id, ...(media ? { thenMedia: media } : {}), ...(rest.length ? { intros: rest.join(',') } : {}), ...tracks } } as never);
           return;
         }
       } catch {
@@ -68,8 +73,8 @@ export default function PlayerRoute() {
   // One object per title: this route re-renders every 500 ms while a download runs (useDownloads), and a fresh
   // target each time would recreate the player's callbacks and keep resetting its progress and Up Next timers.
   const target = useMemo<PlayerTarget>(
-    () => ({ kind: 'vod', itemId: id, startMs: start ? Number(start) : then ? 0 : undefined, mediaId: then ? undefined : media }),
-    [id, start, then, media],
+    () => ({ kind: 'vod', itemId: id, startMs: start ? Number(start) : then ? 0 : undefined, mediaId: then ? undefined : media, audio: audioPick, sub: subPick }),
+    [id, start, then, media, audioPick, subPick],
   );
 
   if (ext && external) {
@@ -79,18 +84,18 @@ export default function PlayerRoute() {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;
   }
   if (vibeEngine && !intros) {
-    return <VibeEngineScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} />;
+    return <VibeEngineScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} audio={audioPick} sub={subPick} />;
   }
 
   let chain: IntroChain | undefined;
   if (then) {
-    const toMovie = () => router.replace({ pathname: '/player/[id]', params: { id: then, start: '0', nointro: '1', ...(thenMedia ? { media: thenMedia } : {}) } } as never);
+    const toMovie = () => router.replace({ pathname: '/player/[id]', params: { id: then, start: '0', nointro: '1', ...(thenMedia ? { media: thenMedia } : {}), ...tracks } } as never);
     chain = {
       skip: toMovie,
       next: () => {
         const [n, ...rest] = (intros ?? '').split(',').filter(Boolean);
         if (!n) return toMovie();
-        router.replace({ pathname: '/player/[id]', params: { id: n, then, ...(thenMedia ? { thenMedia } : {}), ...(rest.length ? { intros: rest.join(',') } : {}) } } as never);
+        router.replace({ pathname: '/player/[id]', params: { id: n, then, ...(thenMedia ? { thenMedia } : {}), ...(rest.length ? { intros: rest.join(',') } : {}), ...tracks } } as never);
       },
     };
   }

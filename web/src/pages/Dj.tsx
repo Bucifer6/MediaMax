@@ -11,6 +11,7 @@ import { transitionLabel, type KeyLockMode } from '../player/djMixer';
 import { Icon } from '../components/Icon';
 import { Badge, Field, Img, PageHeader, Spinner, Switch } from '../components/ui';
 import { formatClock, formatDuration } from '../utils/format';
+import { itemTypeLabel } from '../utils/items';
 import { HelpLink } from '../components/HelpLink';
 import { advancedDjEnabled } from '../player/djAccess';
 import { t as tr } from '../i18n';
@@ -193,7 +194,7 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
         {picked ? (
           <div className="dj-seed">
             <Img src={picked.posterUrl} alt="" className="dj-seed-art" width={96} />
-            <div><strong>{picked.title}</strong><div className="muted">{picked.type}{picked.grandparentTitle || picked.parentTitle ? ` · ${picked.grandparentTitle ?? picked.parentTitle}` : ''}</div></div>
+            <div><strong>{picked.title}</strong><div className="muted">{itemTypeLabel(picked.type)}{picked.grandparentTitle || picked.parentTitle ? ` · ${picked.grandparentTitle ?? picked.parentTitle}` : ''}</div></div>
             <button className="btn btn-ghost btn-sm" onClick={() => setPicked(null)}>{tr('admin.guideAdmin.change')}</button>
           </div>
         ) : (
@@ -202,7 +203,7 @@ function Setup({ onStart, seed }: { onStart: (req: DjMixRequest, continuous: boo
             {!!results.data?.length && (
               <ul className="dj-results">
                 {results.data.map((i) => (
-                  <li key={i.id}><button onClick={() => { setPicked(i); setQ(''); }}><Img src={i.posterUrl} alt="" width={64} /><span><strong>{i.title}</strong><small className="muted">{i.type}{i.grandparentTitle ? ` · ${i.grandparentTitle}` : i.parentTitle ? ` · ${i.parentTitle}` : ''}</small></span></button></li>
+                  <li key={i.id}><button onClick={() => { setPicked(i); setQ(''); }}><Img src={i.posterUrl} alt="" width={64} /><span><strong>{i.title}</strong><small className="muted">{itemTypeLabel(i.type)}{i.grandparentTitle ? ` · ${i.grandparentTitle}` : i.parentTitle ? ` · ${i.parentTitle}` : ''}</small></span></button></li>
                 ))}
               </ul>
             )}
@@ -348,7 +349,7 @@ export default function DjPage() {
       const o = engine.getOptions();
       req = { transitions: o.transitions, maxStretchPct: o.maxStretchPct, ...req };
       const mix = await api.dj.mix(req);
-      if (!mix.tracks.length) throw new Error('No tracks matched — try fewer filters');
+      if (!mix.tracks.length) throw new Error(tr('app.dj.noTracksMatchedTry'));
       // Prompt mixes come back with the resolved settings; top-ups reuse those instead of re-reading the prompt.
       await engine.start(mix, mix.request ?? req, mix.continuous ?? continuous);
       // The setup form is long: bring the decks (top of the booth) into view.

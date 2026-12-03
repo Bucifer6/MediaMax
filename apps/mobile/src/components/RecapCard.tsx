@@ -41,7 +41,7 @@ export function RecapCard({ itemId }: { itemId: string }) {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
         <Icon name="book-outline" size={18} color={t.colors.text} />
         <View style={{ flex: 1 }}>
-          <T weight="700">{tr('web.recapCard.previouslyOn')}{recap.showTitle ? ` ${recap.showTitle}` : ''}…</T>
+          <T weight="700">{recap.showTitle ? tr('app.recapCard.previouslyOnShow', { show: recap.showTitle }) : `${tr('web.recapCard.previouslyOn')}…`}</T>
           {why ? <T variant="caption" tone="muted">{why} {tr('app.recapCard.onlyWhatYouveWatched')}</T> : null}
         </View>
         <Focusable onPress={() => setHidden(true)} accessibilityLabel={tr('web.recapCard.dismissRecap')} style={{ padding: 6 }}>

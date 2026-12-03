@@ -1,0 +1,77 @@
+---
+title: Transcodage matériel et détection du matériel
+summary: Utilisez le GPU pour convertir la vidéo, trouvez la bonne méthode avec Détecter le matériel et ajustez les paramètres de transcodage.
+section: admin
+audience: admin
+keywords: transcodage, transcoding, accélération matérielle, hardware acceleration, gpu, carte graphique, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, détecter le matériel, hevc, av1, tone mapping, hdr, transcodages simultanés, préréglage, preset, docker, /dev/dri
+related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
+order: 6
+---
+
+{{product}} convertit (transcode) la vidéo uniquement quand un appareil ne peut pas lire l’original. Le CPU peut s’en charger, mais un GPU est bien plus rapide et consomme beaucoup moins d’énergie.
+
+## L’activer {#turning-it-on}
+
+1. Donnez à {{product}} l’accès au GPU (voir ci-dessous).
+2. Ouvrez **Administration → Paramètres du serveur → Transcodage** et appuyez sur **Détecter le matériel**.
+3. Le serveur liste les GPU qu’il voit et lance un transcodage de test de 2 secondes avec chaque méthode (encodage H.264, HEVC et AV1, décodage matériel, décodage HEVC 10 bits et tone mapping HDR). Chaque carte indique ce qui fonctionne, avec sa vitesse, ou l’erreur de ffmpeg.
+4. Appuyez sur **Utiliser** sur la carte recommandée, puis sur **Enregistrer les modifications**.
+
+Les résultats sont conservés jusqu’à ce que la version de ffmpeg ou les GPU changent. La tâche planifiée **Détecter le matériel de transcodage** (Administration → Tâches planifiées) vérifie toutes les 6 heures et refait le test d’elle-même quand un GPU est ajouté, retiré ou remplacé, ou qu’un pilote change ; appuyez sur **Exécuter maintenant** à cet endroit, ou sur **Relancer la détection** ici, pour refaire le test à tout moment.
+
+## Plusieurs GPU : mode Avancé {#several-gpus-advanced-mode}
+
+Le mode **Basique** utilise une seule méthode matérielle pour tous les transcodages, avec le CPU en secours. Passez le **Mode de configuration** sur **Avancé** pour lister plusieurs entrées, dans l’ordre où les essayer. Une entrée est un GPU avec ses propres réglages ; le même GPU peut figurer plusieurs fois avec des réglages différents, par exemple un préréglage axé sur la vitesse pour certains utilisateurs ou bibliothèques et un préréglage axé sur la qualité pour tout le reste. Dans **Détecter le matériel**, **Ajouter à la liste** ajoute une méthode fonctionnelle comme nouvelle entrée.
+
+Chaque nouveau transcodage va à la première entrée qui correspond et qui a de la place :
+
+| Par entrée | Ce que cela fait |
+|---|---|
+| **Transcodages max.** | Combien peuvent s’exécuter en même temps sur l’entrée. Les entrées d’un même GPU partagent aussi la limite de sessions du GPU (cartes NVIDIA GeForce : 8). |
+| **Réglages de l’encodeur** | Préréglages *Standard*, *Plus rapide*, *Qualité supérieure* ou *Faible latence* pour l’encodeur du GPU. |
+| **Décoder sur le CPU quand ce GPU ne peut pas** | Quand le GPU ne peut pas décoder une source (constaté dans Détecter le matériel, ou lors d’un échec au démarrage), décoder sur le CPU et encoder quand même sur le GPU. Si c’est désactivé, ces sources sautent l’entrée. |
+| **En cas d’échec au démarrage** | *Essayer les entrées suivantes*, ou *Arrêter* pour mettre fin aux tentatives à ce stade. |
+| **Conditions** | N’utiliser l’entrée que pour certains codecs de sortie (H.264, HEVC, AV1), pour les sources HDR ou SDR, au-dessus ou en dessous d’une hauteur de source, avec ou sans sous-titres incrustés, ou pour certains utilisateurs ou bibliothèques. |
+
+**Répartition de charge** décide quelle entrée disposant de place reçoit un nouveau transcodage : *Remplir dans l’ordre de la liste*, *Le moins occupé d’abord* ou *Selon la part de chaque limite*. **Basculer sur le CPU** encode sur le CPU quand aucune entrée ne peut prendre un transcodage ; si c’est désactivé, les entrées sont utilisées malgré tout, même quand elles sont pleines ou que leurs conditions ne correspondent pas.
+
+Les entrées mémorisent la carte par son adresse PCI ; elles continuent donc de fonctionner quand les nœuds de rendu ou les numéros d’adaptateur changent (carte ajoutée ou déplacée vers un autre emplacement). Le tableau de bord indique quelle entrée exécute chaque transcodage, et la liste indique combien sont en cours sur chacune.
+
+## Les GPU d’autres ordinateurs : machines distantes {#other-computers-gpus-remote-workers}
+
+En mode Avancé, **Machines de transcodage distantes** permet aux GPU d’autres ordinateurs Windows, Linux ou Mac de transcoder pour ce serveur :
+
+1. Appuyez sur **Associer une machine**, donnez-lui un nom et copiez la commande affichée (la clé n’est affichée qu’une seule fois).
+2. Sur l’autre ordinateur, installez {{product}} et exécutez cette commande : `vibe worker --server http://your-server:port --key …` (`vibe.exe` sous Windows). Laissez-la tourner, par exemple en tant que service.
+3. La machine se connecte, teste son propre matériel et apparaît comme *Connectée*. Ses GPU figurent alors dans la liste **GPU / méthode** d’une entrée, sous le nom de la machine.
+
+La machine lit les films depuis ce serveur et renvoie le flux ; elle n’a donc besoin ni de dossiers partagés ni de copies de la bibliothèque. La TV en direct, les sources distantes et les sous-titres texte à incruster restent sur ce serveur. Si une machine se déconnecte pendant un film, le flux continue avec l’entrée suivante ou le CPU de ce serveur.
+
+## Sous-titres incrustés {#burned-in-subtitles}
+
+Quand un appareil ne peut pas afficher une piste de sous-titres par lui-même, le serveur les dessine dans l’image. Avec VA-API, Quick Sync ou NVIDIA, et quand **Détecter le matériel** indique que *Incrustation des sous-titres sur le GPU* fonctionne, cela se fait sur le GPU et la vidéo ne le quitte jamais, ce qui compte pour les films en 4K. Sinon, les sous-titres sont dessinés sur le CPU (le GPU continue de décoder et d’encoder). Si l’incrustation sur le GPU ne démarre pas, {{product}} passe de lui-même au CPU pour ce flux. Le tableau de bord affiche *Sous-titres incrustés sur le GPU* ou *sur le CPU*.
+
+## Donner le GPU au serveur {#giving-the-server-the-gpu}
+
+| Installation | Que faire |
+|---|---|
+| **Docker, Intel ou AMD** | Ajoutez le périphérique `/dev/dri:/dev/dri`. L’image contient déjà les pilotes. |
+| **Docker, NVIDIA** | Installez le NVIDIA Container Toolkit et donnez le GPU au conteneur (`--gpus all`, capacités `gpu,video`). `nvidia-smi` doit fonctionner dans le conteneur. |
+| **Service Linux** | Ajoutez l’utilisateur du service aux groupes `render` et `video` et installez le pilote VA-API. |
+| **Windows** | Installez le pilote GPU à jour. Rien d’autre n’est nécessaire. |
+| **Synology** | Associez `/dev/dri`. Si le test indique *permission denied*, exécutez `sudo chmod 666 /dev/dri/renderD128` (DSM le réinitialise au démarrage ; ajoutez-le comme tâche de démarrage). |
+| **Raspberry Pi 4** | `v4l2m2m`, H.264 uniquement, environ un flux 1080p. Le Pi 5 n’a pas d’encodeur matériel. |
+
+## Autres paramètres {#other-settings}
+
+| Paramètre | Ce que cela fait |
+|---|---|
+| **Activer le transcodage** | Si c’est désactivé, les appareils doivent lire l’original ou un remux. |
+| **Codecs de sortie préférés**, **Autoriser l’encodage HEVC**, **Autoriser l’encodage AV1** | Avec un encodeur matériel, les appareils qui lisent le HEVC ou l’AV1 le reçoivent à environ deux tiers du débit du H.264. Jamais encodé sur le CPU. |
+| **Transcodages simultanés max.** | Les transcodages supplémentaires attendent ou sont refusés. |
+| **Préréglage de l’encodeur** | Encodage CPU uniquement : les préréglages plus rapides utilisent moins de CPU mais donnent une image plus douce. |
+| **Tone mapping HDR vers SDR** et **Tone mapping sur le GPU si possible** | Préserve des couleurs justes sur les écrans SDR. |
+| **Courbe de tone mapping** | La façon dont la luminosité HDR est comprimée en SDR : BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 et ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear ou Gamma. *Automatique* conserve la valeur par défaut de chaque chaîne de traitement. libplacebo (Vulkan) dispose de toutes les courbes ; les chaînes CPU et OpenCL disposent de Hable, Reinhard, Möbius, Clip, Linear et Gamma (et de BT.2390 avec jellyfin-ffmpeg) ; VA-API et Quick Sync utilisent toujours la courbe du pilote. Une chaîne qui ne dispose pas de la courbe choisie utilise sa courbe par défaut. **Courbe par format HDR** en définit une différente pour HDR10, HDR10+, HLG ou Dolby Vision. |
+| **Tone mapping des aperçus de navigation et des miniatures** | Les films HDR ont des couleurs correctes dans les aperçus de la barre de lecture et les miniatures d’épisodes, au lieu de couleurs grises et délavées. Les aperçus créés auparavant sont recréés lors de la prochaine exécution de **Générer les aperçus de navigation**. |
+
+Si une courbe de tone mapping choisie échoue (une ancienne version de libplacebo peut ne pas avoir toutes les courbes), {{product}} réessaie avec la courbe par défaut. Si un transcodage matériel ne démarre pas, {{product}} réessaie automatiquement en logiciel et affiche *« Échec du transcodage matériel, logiciel utilisé »* sur le tableau de bord. Consultez [Le transcodage matériel ne fonctionne pas](help:hwaccel-problems).

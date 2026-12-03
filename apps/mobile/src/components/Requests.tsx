@@ -138,7 +138,7 @@ export const DiscoverCard = memo(function DiscoverCard({ result, width, onPress,
           {result.title}
         </T>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
-          {[result.year, result.mediaType === 'show' ? 'Show' : 'Movie'].filter(Boolean).join(' · ')}
+          {[result.year, result.mediaType === 'show' ? tr('web.smartListModal.tvShow') : tr('roulette.movie')].filter(Boolean).join(' · ')}
         </T>
       </View>
     </View>
@@ -226,7 +226,7 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
   };
 
   return (
-    <Sheet visible={!!result} title={result.title} subtitle={[result.year, isShow ? 'TV show' : 'Movie', result.rating ? `★ ${result.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
+    <Sheet visible={!!result} title={result.title} subtitle={[result.year, isShow ? tr('web.smartListModal.tvShow') : tr('roulette.movie'), result.rating ? `★ ${result.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')} onClose={onClose} width={680}>
       <View style={{ flexDirection: 'row', gap: t.space.md }}>
         {result.posterUrl ? <Img path={result.posterUrl} width={t.s(96)} style={{ width: t.s(96), height: t.s(144), borderRadius: t.radius }} /> : null}
         <View style={{ flex: 1, gap: t.space.sm }}>
@@ -281,8 +281,8 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
           {quota && !quota.exempt && quota.limit > 0 ? (
             <T variant="small" tone={overQuota ? 'danger' : 'muted'}>
               {overQuota
-                ? tr('app.requests.quotaReachedOfLeft', { value: quota.remaining ?? 0, limit: quota.limit, value2: isShow ? 'seasons' : 'requests', days: quota.days })
-                : tr('app.requests.ofLeftInThe', { remaining: quota.remaining, limit: quota.limit, value: isShow ? 'seasons' : 'requests', days: quota.days })}
+                ? tr(isShow ? 'app.requests.quotaReachedSeasons' : 'app.requests.quotaReachedRequests', { remaining: quota.remaining ?? 0, count: quota.limit, days: quota.days })
+                : tr(isShow ? 'app.requests.quotaLeftSeasons' : 'app.requests.quotaLeftRequests', { remaining: quota.remaining, count: quota.limit, days: quota.days })}
             </T>
           ) : null}
           {level === 'auto' ? <T variant="small" tone="muted">{tr('web.discoverCards.approvedAutomatically')}</T> : null}

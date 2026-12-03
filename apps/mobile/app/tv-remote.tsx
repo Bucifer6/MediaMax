@@ -94,7 +94,7 @@ function TargetList({ targets, loaded }: { targets: Target[]; loaded: boolean })
             <Icon name="tv-outline" size={24} color={t.colors.text} />
             <View style={{ flex: 1 }}>
               <T weight="700">{x.name}</T>
-              <T variant="small" tone="muted">{[x.ownerName && `${x.ownerName}’s TV`, x.paired ? 'Paired' : 'Your device', x.online ? (x.state?.title ? `Playing ${x.state.title}` : 'Online') : 'Offline'].filter(Boolean).join(' · ')}</T>
+              <T variant="small" tone="muted">{[x.ownerName && tr('app.tvremote.ownersTv', { name: x.ownerName }), x.paired ? tr('web.phoneRemote.paired') : tr('settings.linkDevice.yourDevice'), x.online ? (x.state?.title ? tr('app.tvremote.playing', { title: x.state.title }) : tr('app.tvremote.online')) : tr('nav.offline')].filter(Boolean).join(' · ')}</T>
             </View>
             <Icon name="chevron-forward" size={18} color={t.colors.textMuted} />
           </Pressable>
@@ -442,7 +442,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
       {parent ? (
         <Button label={parent.title} icon="chevron-back" variant="ghost" size="sm" onPress={() => setStack((s) => s.slice(0, -1))} style={{ alignSelf: 'flex-start' }} />
       ) : (
-        <Input icon="search" value={q} onChangeText={setQ} placeholder={tr('web.phoneRemote.searchLibrary', { value: target.crossUser ? `${target.ownerName}’s` : 'your' })} autoCorrect={false} returnKeyType="search" />
+        <Input icon="search" value={q} onChangeText={setQ} placeholder={target.crossUser ? tr('app.tvremote.searchOwnersLibrary', { name: target.ownerName }) : tr('app.tvremote.searchYourLibrary')} autoCorrect={false} returnKeyType="search" />
       )}
       {items.map((it) => (
         <Pressable key={it.id} onPress={() => (it.type === 'show' || it.type === 'season' ? setStack((s) => [...s, it]) : onPlay(it))}
@@ -450,7 +450,7 @@ function Browse({ target, onPlay }: { target: Target; onPlay: (it: Item) => void
           <Img path={it.posterUrl ?? it.thumbUrl} width={46} style={{ width: 46, height: 69, borderRadius: 4, backgroundColor: t.colors.surfaceAlt }} />
           <View style={{ flex: 1 }}>
             <T weight="700" numberOfLines={2}>{it.type === 'episode' && it.index != null ? `${it.index}. ` : ''}{it.title}</T>
-            <T variant="small" tone="muted">{[it.year, it.type === 'show' ? 'Series' : it.type === 'season' ? 'Season' : null].filter(Boolean).join(' · ')}</T>
+            <T variant="small" tone="muted">{[it.year, it.type === 'show' ? tr('roulette.series') : it.type === 'season' ? tr('item.season') : null].filter(Boolean).join(' · ')}</T>
           </View>
           <Icon name={it.type === 'show' || it.type === 'season' ? 'chevron-forward' : 'play'} size={18} color={t.colors.textMuted} />
         </Pressable>

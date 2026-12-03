@@ -118,6 +118,15 @@ class Database {
   }
 }
 
+/* Device names generated for browsers become language-neutral: "Chrome on Windows" → "Chrome · Windows", and a
+   browser name stored in another language ("Navegador") → "Browser", translated when shown. Web sign-ins only. */
+export const DEVICE_NAME_MIGRATION = ['devices', 'download_rules'].map((t) => [
+  ...['Windows', 'macOS', 'Linux', 'Android', 'iOS', 'iPhone', 'iPad', 'ChromeOS', 'Fire TV'].map((os) =>
+    `UPDATE ${t} SET device_name = substr(device_name, 1, length(device_name) - ${(' on ' + os).length}) || ' · ${os}' WHERE platform = 'web' AND device_name LIKE '% on ${os}';`),
+  ...['Navegador', 'Navigateur'].map((w) =>
+    `UPDATE ${t} SET device_name = 'Browser' || substr(device_name, ${w.length + 1}) WHERE platform = 'web' AND (device_name = '${w}' OR device_name LIKE '${w} · %');`),
+].join('\n')).join('\n');
+
 const MIGRATIONS: string[] = [
   /* 1: initial schema */ `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -690,6 +699,7 @@ const MIGRATIONS: string[] = [
   CREATE UNIQUE INDEX IF NOT EXISTS idx_subtitle_ocr_jobs_track ON subtitle_ocr_jobs(media_id, stream_index);
   CREATE INDEX IF NOT EXISTS idx_subtitle_ocr_jobs_queue ON subtitle_ocr_jobs(status, priority, created_at);
   `,
+  DEVICE_NAME_MIGRATION,
 ];
 
 function migrate(db: Database) {

@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { DeviceProfile } from '@mediamax/shared';
+import { t as tr } from '../i18n';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type CastNs = any;
@@ -246,7 +247,7 @@ export function useCast(enabled: boolean): CastHandle {
   const load = useCallback(async (m: CastMedia) => {
     const { chrome } = window;
     const session = ctx().getCurrentSession();
-    if (!session) throw new Error('Not connected to a Cast device');
+    if (!session) throw new Error(tr('web.cast.notConnected'));
     const info = new chrome.cast.media.MediaInfo(m.url, m.contentType);
     info.streamType = m.live ? chrome.cast.media.StreamType.LIVE : chrome.cast.media.StreamType.BUFFERED;
     if (/mpegurl/i.test(m.contentType)) {
@@ -294,7 +295,7 @@ export function useCast(enabled: boolean): CastHandle {
     req.currentTime = m.live ? undefined : Math.max(0, m.startSeconds ?? 0);
     req.activeTrackIds = m.activeSubtitle != null && subs[m.activeSubtitle] ? [m.activeSubtitle + 1] : [];
     const err = await session.loadMedia(req);
-    if (err) throw new Error(`Cast device refused the stream (${String(err)})`);
+    if (err) throw new Error(tr('web.cast.deviceRefusedStream', { error: String(err) }));
   }, []);
 
   const playOrPause = useCallback(() => {

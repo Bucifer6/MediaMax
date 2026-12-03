@@ -165,7 +165,7 @@ export function UpdatesAdmin() {
               <div className="restart-text">
                 {phase === 'stuck'
                   ? <><strong>{tr('admin.updates.vibeHasntComeBack')}</strong> <span>{tr('admin.updates.checkTheWindowsSetup')}</span></>
-                  : <><strong>{tr('admin.updates.installingVibe')} {s.latest?.version}…</strong> <span>{tr('admin.updates.vibeStopsUpdatesAnd')}</span></>}
+                  : <><strong>{tr('admin.updates.installingVibeVersion', { version: s.latest?.version })}</strong> <span>{tr('admin.updates.vibeStopsUpdatesAnd')}</span></>}
               </div>
               {phase === 'stuck' ? <button className="btn" onClick={() => location.reload()}>{tr('admin.backups.reloadPage')}</button> : <Spinner size={20} />}
             </div>
@@ -209,7 +209,7 @@ export function UpdatesAdmin() {
 
           {s.updateAvailable && s.latest?.notes && (
             <div className="settings-card">
-              <h2>{tr('admin.updates.whatsNewIn')} {s.latest.name}</h2>
+              <h2>{tr('admin.updates.whatsNewInName', { name: s.latest.name })}</h2>
               {s.latest.publishedAt && <p className="muted">{tr('item.released')} {formatDateTime(s.latest.publishedAt)}</p>}
               <Markdown source={s.latest.notes} />
             </div>

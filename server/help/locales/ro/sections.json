@@ -1,0 +1,8 @@
+[
+  { "id": "getting-started", "title": "Primii pași", "description": "Conturi, profiluri și aplicații." },
+  { "id": "watching", "title": "Vizionare și ascultare", "description": "Redare, subtitrări, audio, muzică și TV live." },
+  { "id": "requests", "title": "Cereri și probleme", "description": "Cere titluri noi și raportează probleme." },
+  { "id": "tv", "title": "TV și telecomenzi", "description": "Folosirea unui televizor și a telecomenzii." },
+  { "id": "admin", "title": "Pentru administratori", "description": "Instalarea și administrarea serverului." },
+  { "id": "troubleshooting", "title": "Depanare", "description": "Când ceva nu funcționează cum te aștepți." }
+]

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const help = await import('../src/services/help.ts');
+const i18nCore = await import('../src/services/i18n/core.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { updateSettings, setKv } = await import('../src/services/settings.ts');
 const { updateBranding } = await import('../src/services/branding.ts');
@@ -55,6 +56,70 @@ test('why-transcoding has an anchor for every reason the player links to', async
   // The web map (reason text → anchor) only points at anchors that exist.
   const map = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/utils/helpLinks.ts'), 'utf8');
   for (const m of map.matchAll(/'why-transcoding#([\w-]+)'/g)) assert.ok(ids.has(m[1]), `web map points at missing #${m[1]}`);
+});
+
+test('translations: same articles, anchors, links and front-matter as English; every interface language covered', () => {
+  const { articles, locales } = help.loadHelp();
+  const { LOCALES } = i18nCore;
+  for (const l of LOCALES) if (l.code !== 'en') assert.ok(locales.has(l.code), `no help translation for ${l.code}`);
+  const dir = path.resolve(import.meta.dirname, '../help/locales');
+  for (const [lang, v] of locales) {
+    const files = fs.readdirSync(path.join(dir, lang), { recursive: true }).map(String).filter((f) => f.endsWith('.md') && path.basename(f) !== 'whats-new.md');
+    assert.equal(files.length, articles.size, `${lang}: ${files.length} translated articles for ${articles.size} English ones`);
+    for (const f of files) assert.ok(articles.has(path.basename(f, '.md')), `${lang}/${f}: no English original`);
+    for (const [slug, a] of v.articles) {
+      const en = articles.get(slug)!;
+      assert.notEqual(a.body, en.body, `${lang}/${slug}: not translated`);
+      assert.deepEqual(a.headings.map((h) => h.id), en.headings.map((h) => h.id), `${lang}/${slug}: heading anchors differ from English`);
+      assert.deepEqual([a.section, a.audience, a.order, a.related.join()], [en.section, en.audience, en.order, en.related.join()], `${lang}/${slug}: front-matter`);
+      assert.ok(a.title && a.summary && a.keywords.length, `${lang}/${slug}: title, summary and keywords`);
+      const links = (b: string) => [...b.matchAll(/\]\(((?:help:|\/|https?:)[^)]*)\)/g)].map((m) => m[1]).sort();
+      assert.deepEqual(links(a.body), links(en.body), `${lang}/${slug}: links differ from English`);
+      assert.ok(!/\{\{(?!\s*(product|version)\s*\}\})/.test(a.body), `${lang}/${slug}: unknown placeholder`);
+      if (lang === 'ro') assert.ok(!/[şţŞŢ]/.test(a.title + a.summary + a.body), `ro/${slug}: cedilla ş/ţ`);
+    }
+  }
+});
+
+test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {
+  const dir = path.resolve(import.meta.dirname, '../help');
+  const parse = (f: string) => help.parseFrontMatter(fs.readFileSync(f, 'utf8'));
+  const en = parse(path.join(dir, 'whats-new.md'));
+  const shape = (body: string) => body.split('\n').map((l) => (l.startsWith('- ') ? '-' : /^\*\*.+\*\*$/.test(l.trim()) ? 'H' : '')).filter(Boolean).join('');
+  for (const l of i18nCore.LOCALES.filter((x) => x.code !== 'en')) {
+    const f = path.join(dir, 'locales', l.code, 'whats-new.md');
+    assert.ok(fs.existsSync(f), `${l.code}: no translated release notes — translate the new notes in help/locales/${l.code}/whats-new.md`);
+    const tr = parse(f);
+    assert.equal(tr.meta.version, en.meta.version, `${l.code}: release notes written for another version`);
+    assert.equal(shape(tr.body), shape(en.body), `${l.code}: release notes differ from English (a note added or missing?)`);
+  }
+  const w = (await app.inject({ url: '/api/v1/help/whats-new', headers: { 'accept-language': 'fr' } })).json();
+  assert.ok(!/What's new/.test(w.title), 'French title');
+});
+
+test('help in the reader\'s language: profile choice, else Accept-Language; English fallback and search', async () => {
+  const es = { 'accept-language': 'es' };
+  const en = (await app.inject({ url: '/api/v1/help/why-transcoding' })).json();
+  const res = await app.inject({ url: '/api/v1/help/why-transcoding', headers: es });
+  const a = res.json();
+  assert.notEqual(a.title, en.title, 'Spanish title');
+  assert.deepEqual(a.headings.map((h: any) => h.id), en.headings.map((h: any) => h.id), 'same anchors, so links keep working');
+  assert.match(res.headers.vary as string, /Accept-Language/);
+  assert.notEqual(res.headers.etag, (await app.inject({ url: '/api/v1/help/why-transcoding' })).headers.etag, 'ETag per language');
+  const idx = (await app.inject({ url: '/api/v1/help', headers: es })).json();
+  assert.equal(idx.sections[0].title, 'Primeros pasos');
+  // A profile's own language wins over the header.
+  const fr = await createUser({ username: 'help-fr', password: 'pass1234' });
+  (await import('../src/services/auth.ts')).updateMe(fr.id, { preferences: { uiLanguage: 'fr' } } as never);
+  const frTok = issueToken(fr.id, { deviceId: 'help-fr', deviceName: 'test', platform: 'web' }).token;
+  assert.equal((await app.inject({ url: '/api/v1/help', headers: { ...auth(frTok), ...es } })).json().sections[0].title, 'Premiers pas');
+  // Search in Spanish, and English terms still find articles from a Spanish interface.
+  const sEs = (await app.inject({ url: '/api/v1/help/search?q=subt%C3%ADtulos', headers: es })).json();
+  assert.ok(sEs.results.some((r: any) => r.slug === 'subtitles'), 'Spanish query');
+  const sEn = (await app.inject({ url: '/api/v1/help/search?q=transcoding', headers: es })).json();
+  assert.ok(sEn.results.length > 0, 'English query from a Spanish interface');
+  // An unsupported language reads English.
+  assert.equal((await app.inject({ url: '/api/v1/help/why-transcoding', headers: { 'accept-language': 'de' } })).json().title, en.title);
 });
 
 test('front-matter parser and heading ids', () => {

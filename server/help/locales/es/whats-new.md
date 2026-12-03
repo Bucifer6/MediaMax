@@ -1,0 +1,54 @@
+---
+title: Novedades de {{product}} {{version}}
+version: 0.9.0
+---
+
+**Imagen**
+
+- **El HDR se ve bien en todas partes**: las vistas previas de la barra de búsqueda y las miniaturas de episodios de películas HDR ahora tienen sus colores reales en lugar de un aspecto gris y desvaído.
+- **Elige cómo se convierte el HDR en SDR**: once curvas de mapeo de tonos (BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094, Hable, Reinhard, Möbius y más), con una distinta para cada formato HDR si quieres.
+
+**Subtítulos**
+
+- **Subtítulos incrustados en la GPU**: cuando un dispositivo no puede mostrar una pista de subtítulos por sí mismo, las gráficas Intel, AMD y NVIDIA ahora la dibujan en la imagen sin que el vídeo salga de la GPU, así que las películas en 4K se reproducen con fluidez. Los subtítulos de Blu-ray ahora también llenan bien una imagen 4K.
+- **Los subtítulos de imagen pasan a texto**: las pistas de subtítulos de Blu-ray, DVD y DVB se pueden convertir a texto, así que los dispositivos que no pueden dibujarlas reciben texto limpio en lugar de imágenes incrustadas (necesita Tesseract en el servidor).
+- **Filtro de palabrotas y sustitución de palabras** para los subtítulos, por perfil, activado por defecto en los perfiles infantiles (**Ajustes → Subtítulos**).
+
+**Para administradores**
+
+- **Varias GPU**: el modo de transcodificación **Avanzado** enumera las GPU en el orden en que se usan, cada una con su propio límite, ajustes del codificador y condiciones (solo HDR, algunos códecs, usuarios o bibliotecas…), con reparto de carga y alternativas si una falla. La misma GPU puede aparecer dos veces con ajustes distintos.
+- **GPU de otros ordenadores**: vincula un ordenador Windows, Linux o Mac como **worker remoto** y su GPU transcodificará para este servidor. Lee las películas del servidor, así que no hacen falta carpetas compartidas, y si se desconecta en mitad de una película, la reproducción continúa.
+- **Detectar hardware de transcodificación** ahora es una tarea programada que vuelve a hacer las pruebas sola cuando cambian las GPU o los controladores, y también prueba la incrustación de subtítulos en la GPU.
+- El panel muestra qué GPU hace cada transcodificación, la curva de mapeo de tonos y dónde se incrustan los subtítulos.
+
+**Desde la 0.9.0**
+
+- Los workers remotos solo ejecutan los comandos que necesita una transcodificación: su comprobación de comandos se ha endurecido dos veces (actualiza también los workers, no solo el servidor), y el mapeo de tonos con libplacebo ya funciona en ellos.
+- Un worker que se reconecta tras un corte de red ya no deja sus películas atascadas; continúan en la siguiente entrada.
+- Con varias GPU, el paso de una entrada a otra sigue reproduciéndose en todos los dispositivos (nunca se envía HEVC en un formato que el reproductor no pueda leer), y el HEVC en la GPU de un worker remoto se ofrece a los dispositivos que pueden reproducirlo.
+- El filtro de palabrotas ya no oculta palabras normales ("curve", el rumano "arse").
+- Las películas IPTV (Xtream) en MKV o TS se reproducen con imagen y duración completa: se comprueban una vez en la primera reproducción en lugar de tomarse por audio.
+- Los archivos de subtítulos con codificaciones antiguas (Windows-1252, ISO-8859) conservan sus líneas con acentos.
+- El filtro de palabrotas y la sustitución de palabras también se aplican en Cast y en el Vibe player de la app.
+- Una película en pausa ya no hace que el servidor siga codificando hasta el final; cambiar la calidad empieza donde estás; una reproducción detenida responde al momento en lugar de tras 45 segundos.
+- Al vincular un worker remoto desde el propio ordenador del servidor se muestra su dirección de red, no "localhost"; Copiar funciona en páginas http sin cifrar.
+- Renombrar o mover la carpeta de una película o serie conserva el estado de visto, los puntos de reanudación, los favoritos, Mi lista y las colecciones de todos.
+- Escaneos de biblioteca: los episodios con nombres de escena ("S01E05.720p") reciben sus títulos reales, las películas sin año en una carpeta compartida son películas separadas, una serie llamada "Extras" o una carpeta "Shorts" de películas ya no se ocultan, y una serie repartida en dos carpetas de biblioteca es una sola serie.
+- El filtro Visto y el orden Última reproducción funcionan con las series; Aleatorio ya no repite títulos al desplazarte; las colecciones cuentan solo lo que cada perfil puede ver.
+- TV en vivo: una respuesta vacía de un proveedor ya no borra la lista de canales (con tus números y nombres) ni las películas IPTV; aparecen los nuevos episodios de series de Xtream; los programas sin hora de fin se quedan en la guía.
+- Grabaciones: una emisión que se corta a mitad se reanuda y se une en lugar de guardarse incompleta; el mismo programa en dos canales se graba en dos archivos; las reglas de series de un canal concreto encuentran todas sus emisiones.
+- Los álbumes recopilatorios siguen siendo un solo álbum; los títulos de los pódcasts muestran sus apóstrofos.
+- **Español, Français e Italiano**: la interfaz ahora también está en español, francés e italiano (**Ajustes → Pantalla → Idioma**), y el rumano se puede elegir como idioma preferido de subtítulos y audio.
+- **Todas las pantallas en tu idioma**: más de 100 lugares que aún mostraban palabras en inglés en español, francés, italiano y rumano (pantallas de listas de reproducción y colecciones, recuentos de la biblioteca, cuotas de solicitudes, papeles del reparto y del equipo, las estadísticas del reproductor, listas de dispositivos, encabezados de CarPlay y Android Auto, mensajes de error…) ahora están traducidos, y las frases ya no se montan con trozos en inglés.
+- **Ayuda en tu idioma**: todos los artículos del Centro de ayuda ahora están también en español, francés, italiano y rumano, y la búsqueda funciona en tu idioma.
+- La línea **Motivo** del reproductor (en *Estadísticas para nerds*) y el panel de administración explican la transcodificación en tu idioma, y la página "Servidor sin conexión" también lo habla.
+- Los nombres de dispositivos ya no mezclan idiomas: los navegadores inician sesión como, por ejemplo, "Chrome · Windows" (los existentes se renombran al actualizar).
+- Las páginas de administración también hablan tu idioma: el informe de detección de hardware, los detalles de cada emisión en el panel, el progreso de importación, el estado de las descargas y estas notas de la versión.
+- **Subtítulos con el nombre del idioma** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") ahora se reconocen, así que tu idioma de subtítulos preferido los activa (antes se ofrecían, pero nunca se elegían automáticamente). Vuelve a escanear la biblioteca para detectarlos.
+- **Elige el audio y los subtítulos antes de pulsar Reproducir**: la página de una película o episodio tiene selectores de audio y subtítulos junto a Reproducir (web, TV y app del móvil). *Automático* muestra lo que elegirían tus preferencias.
+- **Iniciar radio** desde la canción que suena funciona en bibliotecas de música grandes (fallaba con "No playable tracks for that seed").
+- Cada cliente está limitado a 1200 solicitudes por minuto (muy por encima del uso normal); consulta `MEDIAMAX_RATE_LIMIT`.
+- Las notas de la versión se han trasladado aquí desde la ventana emergente que aparecía tras una actualización.
+- Los años se muestran como "2026" en todas partes, no "2,026".
+
+Consulta [Transcodificación por hardware y Detectar hardware](help:admin-transcoding) para más detalles.

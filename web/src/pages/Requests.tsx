@@ -16,6 +16,7 @@ import { formatDateTime, relativeTime } from '../utils/format';
 import { canManageRequests, notifyRequestsChanged, REQUEST_STATUS_TONE, requestStatusLabel } from '../utils/requests';
 import { HelpLink } from '../components/HelpLink';
 import { t as tr } from '../i18n';
+import { downloadStatusText } from '../utils/serverText';
 
 const STATUSES: RequestStatus[] = ['pending', 'approved', 'processing', 'available', 'declined', 'failed'];
 const TYPE_LABEL: Record<RequestMediaType, string> = { get movie() { return tr('roulette.movie'); }, show: 'TV', get artist() { return tr('item.artist'); }, get album() { return tr('web.smartListModal.album'); }, get book() { return tr('web.itemDetail.book'); } };
@@ -31,7 +32,7 @@ const ACT_ICON: Record<RequestActivity['kind'], IconName> = {
   created: 'plus', approved: 'check', declined: 'x', processing: 'download', failed: 'alert', available: 'play', edited: 'edit', comment: 'info', retried: 'refresh',
 };
 const ACT_TEXT: Record<RequestActivity['kind'], string> = {
-  created: 'requested', approved: 'approved', declined: 'declined', get processing() { return tr('web.requests.sentForDownload'); }, get failed() { return tr('web.requests.sendingFailed'); }, get available() { return tr('web.requests.nowAvailable'); }, get edited() { return tr('web.requests.editedTheRequest'); }, comment: 'commented', retried: 'retried',
+  get created() { return tr('web.requests.act.requested'); }, get approved() { return tr('web.requests.act.approved'); }, get declined() { return tr('web.requests.act.declined'); }, get processing() { return tr('web.requests.sentForDownload'); }, get failed() { return tr('web.requests.sendingFailed'); }, get available() { return tr('web.requests.nowAvailable'); }, get edited() { return tr('web.requests.editedTheRequest'); }, get comment() { return tr('web.requests.act.commented'); }, get retried() { return tr('web.requests.act.retried'); },
 };
 
 function seasonText(r: MediaRequest): string {
@@ -89,7 +90,7 @@ function RequestRow({
         {r.note && <p className="req-note"><Icon name="info" size={13} /> {r.note}</p>}
         {r.status === 'declined' && r.declineReason && <p className="req-note"><Icon name="x" size={13} /> {tr('web.requests.declinedDeclinereason', { declineReason: r.declineReason })}</p>}
         {r.download && (
-          <div className="req-download" title={`${r.download.instance}: ${r.download.status}`}>
+          <div className="req-download" title={`${r.download.instance}: ${downloadStatusText(r.download.status)}`}>
             <Icon name="download" size={14} />
             <span>{tr('web.requests.downloadingProgress', { progress: r.download.progress })}</span>
             <ProgressBar value={r.download.progress} />
@@ -193,7 +194,7 @@ function ApproveModal({ req, onClose, onDone }: { req: MediaRequest | null; onCl
                           })} /></td>
                           <td>{s.name}</td>
                           <td>{s.libraryEpisodes ? `${s.libraryEpisodes}/` : ''}{s.episodeCount}</td>
-                          <td><Badge tone={s.status === 'available' ? 'success' : s.status === 'missing' ? 'muted' : 'warning'}>{s.status}</Badge></td>
+                          <td><Badge tone={s.status === 'available' ? 'success' : s.status === 'missing' ? 'muted' : 'warning'}>{tr(`web.requests.seasonStatus.${s.status}`)}</Badge></td>
                         </tr>
                       );
                     })}
@@ -205,7 +206,7 @@ function ApproveModal({ req, onClose, onDone }: { req: MediaRequest | null; onCl
         )}
         {(req.mediaType === 'movie' || req.mediaType === 'show') && has4k && <Switch checked={also4k} onChange={setAlso4k} label={tr('web.requests.alsoSendToThe')} />}
         {choices.loading && !choices.data ? <Skeleton h={120} /> : choices.error ? <ErrorState message={choices.error} /> : !main.length ? (
-          <p className="callout-warning"><Icon name="alert" size={16} /> {tr('web.match.no')} {ARR_FOR[req.mediaType]} {tr('web.requests.isSetUpApproving')}</p>
+          <p className="callout-warning"><Icon name="alert" size={16} /> {tr('web.requests.noArrSetUp', { arr: ARR_FOR[req.mediaType] })}</p>
         ) : (
           <>
             <div className="form-row">
@@ -531,7 +532,7 @@ export default function RequestsPage() {
           ) : !list.length ? (
             <EmptyState
               icon="inbox"
-              title={status ? tr('web.requests.noRequests', { status }) : tr('web.requests.noRequestsYet')}
+              title={status ? tr(`web.requests.noRequestsByStatus.${status}`) : tr('web.requests.noRequestsYet')}
               message={!features.requests ? tr('web.discoverCards.requestsAreTurnedOff') : !canRequest ? tr('web.requests.youCantRequestTitles') : <>{tr('web.requests.findSomethingToWatch')} <Link className="link-strong" to="/discover">{tr('nav.discover')}</Link> {tr('web.requests.andRequestIt')}</>}
             />
           ) : (

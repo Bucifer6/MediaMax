@@ -194,7 +194,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
           </Field>
           <Field label={tr('web.profileEditor.audioSubtitleLanguage')}>
             <select className="input" value={d.language} onChange={(e) => set('language', e.target.value)}>
-              {LANGUAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {LANGUAGES.map(([v, l]) => <option key={v} value={v}>{v ? l : tr('settings.serverDefault')}</option>)}
             </select>
           </Field>
           <Field label={tr('web.profileEditor.maturityRatingLimit')} hint={tr('web.profileEditor.titlesRatedAboveThis')}>

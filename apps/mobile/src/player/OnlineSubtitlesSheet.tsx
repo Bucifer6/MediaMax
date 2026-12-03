@@ -104,7 +104,7 @@ export function OnlineSubtitlesSheet({
       {searching && !results ? <ActivityIndicator color={t.colors.primary} style={{ marginVertical: t.space.lg }} /> : null}
       {results && !results.length && !searching ? (
         <T tone="muted" center style={{ marginVertical: t.space.lg }}>
-          {tr('app.onlineSubtitlesSheet.noSubtitlesFoundFor')} {lang}.
+          {tr('app.onlineSubtitlesSheet.noSubtitlesFoundForLang', { lang })}
         </T>
       ) : null}
       {results?.map((s) => (
@@ -114,7 +114,7 @@ export function OnlineSubtitlesSheet({
               {s.release || languageName(s.language)}
             </T>
             <T variant="small" tone="muted" numberOfLines={1}>
-              {[languageName(s.language), `${s.downloads.toLocaleString()} downloads`, s.rating != null ? `★ ${s.rating.toFixed(1)}` : null, s.hearingImpaired ? 'SDH' : null, s.forced ? 'Forced' : null, s.aiTranslated ? 'AI translated' : null]
+              {[languageName(s.language), tr('app.onlineSubtitlesSheet.downloadsCount', { count: s.downloads }), s.rating != null ? `★ ${s.rating.toFixed(1)}` : null, s.hearingImpaired ? tr('web.subtitleSearch.sdh') : null, s.forced ? tr('item.forced') : null, s.aiTranslated ? tr('web.subtitleSearch.aiTranslated') : null]
                 .filter(Boolean)
                 .join(' · ')}
             </T>

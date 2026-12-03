@@ -7,8 +7,12 @@ import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
-import { formatDay, formatTime } from '@/utils/format';
+import { deviceNameLabel, formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
+
+/** The platform as people know it (generic ones translated, product names as they are). */
+const platformLabel = (p: string) =>
+  ({ ios: 'iOS', android: 'Android', androidtv: tr('admin.stats.androidTv'), tvos: 'Apple TV', roku: 'Roku', web: tr('admin.stats.web'), other: tr('web.search.other') } as Record<string, string>)[p] ?? p;
 
 const ICONS = { ios: 'phone-portrait-outline', android: 'phone-portrait-outline', tvos: 'tv-outline', androidtv: 'tv-outline', roku: 'tv-outline', web: 'desktop-outline', other: 'hardware-chip-outline' } as const;
 
@@ -33,10 +37,10 @@ export default function DevicesScreen() {
             <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <Icon name={ICONS[d.platform] ?? 'hardware-chip-outline'} color={t.colors.primary} />
               <View style={{ flex: 1 }}>
-                <T weight="700">{d.deviceName}{d.current ? ` ${tr('app.devices.thisDevice')}` : ''}</T>
-                <T variant="small" tone="muted">{d.platform} · {d.appVersion ?? ''} {tr('app.devices.lastSeen')} {formatDay(d.lastSeenAt)} {formatTime(d.lastSeenAt)}</T>
+                <T weight="700">{deviceNameLabel(d.deviceName)}{d.current ? ` ${tr('app.devices.thisDevice')}` : ''}</T>
+                <T variant="small" tone="muted">{platformLabel(d.platform)} · {d.appVersion ?? ''} · {tr('app.devices.lastSeenWhen', { when: `${formatDay(d.lastSeenAt)} ${formatTime(d.lastSeenAt)}` })}</T>
               </View>
-              {!d.current ? <Button icon="log-out-outline" variant="secondary" size="sm" onPress={() => revoke(d.id, d.deviceName)} accessibilityLabel={tr('settings.signOutDevice')} hasTVPreferredFocus={i === 0} /> : null}
+              {!d.current ? <Button icon="log-out-outline" variant="secondary" size="sm" onPress={() => revoke(d.id, deviceNameLabel(d.deviceName))} accessibilityLabel={tr('settings.signOutDevice')} hasTVPreferredFocus={i === 0} /> : null}
             </View>
           ))}
         </ScrollView>

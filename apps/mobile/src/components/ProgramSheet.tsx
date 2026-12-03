@@ -59,18 +59,18 @@ export function ProgramSheet({
     run('rec', async () => {
       const r = await api.createRecording({ channelId: program.channelId, programId: program.id });
       onChanged?.({ ...program, recordingId: r.id });
-    }, 'Recording scheduled');
+    }, tr('app.videoPlayerScreen.recordingScheduled'));
   const cancel = () =>
     run('cancel', async () => {
       await api.deleteRecording(program.recordingId!);
       onChanged?.({ ...program, recordingId: null });
-    }, 'Recording cancelled');
+    }, tr('web.programModal.recordingCancelled'));
   const series = () =>
     run('series', async () => {
       // Use the server's DVR padding defaults; fall back if the call fails.
       const pad = await api.dvrDefaults().catch(() => ({ paddingBeforeMin: 1, paddingAfterMin: 5 }));
       await api.createRule({ titleMatch: program.title, channelId: program.channelId, newOnly: true, keepLatest: null, paddingBeforeMin: pad.paddingBeforeMin, paddingAfterMin: pad.paddingAfterMin });
-    }, `Recording every "${program.title}"`);
+    }, tr('app.programSheet.recordingEvery', { title: program.title }));
 
   const go = (fn: () => void) => {
     onClose();
@@ -96,7 +96,7 @@ export function ProgramSheet({
                   </T>
                 ) : null}
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  {program.isNew ? <Badge label="NEW" color={t.colors.success} /> : null}
+                  {program.isNew ? <Badge label={tr('app.calendar.newBadge')} color={t.colors.success} /> : null}
                   {program.category ? <Badge label={program.category} color={t.colors.textMuted} /> : null}
                   {program.recordingId ? <Badge label={tr('app.guide.rec')} color={t.colors.danger} /> : null}
                   {airing ? <Badge label={tr('app.programSheet.onNow')} color={t.colors.primary} /> : null}

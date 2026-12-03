@@ -1,0 +1,54 @@
+---
+title: Nouveautés de {{product}} {{version}}
+version: 0.9.0
+---
+
+**Image**
+
+- **Le HDR s’affiche correctement partout** : les aperçus de la barre de lecture et les miniatures d’épisodes des films HDR ont désormais leurs vraies couleurs au lieu d’un aspect gris et délavé.
+- **Choisissez comment le HDR est converti en SDR** : onze courbes de tone mapping (BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094, Hable, Reinhard, Möbius, etc.), avec une courbe différente par format HDR si vous le souhaitez.
+
+**Sous-titres**
+
+- **Sous-titres incrustés sur le GPU** : quand un appareil ne peut pas afficher lui-même une piste de sous-titres, les cartes graphiques Intel, AMD et NVIDIA la dessinent désormais dans l’image sans que la vidéo quitte le GPU, et les films 4K sont donc lus de façon fluide. Les sous-titres Blu-ray remplissent aussi correctement une image 4K.
+- **Les sous-titres en image deviennent du texte** : les pistes de sous-titres Blu-ray, DVD et DVB peuvent être converties en texte, et les appareils qui ne savent pas les dessiner reçoivent ainsi du texte net au lieu d’images incrustées (Tesseract doit être installé sur le serveur).
+- **Filtre de grossièretés et remplacements de mots** pour les sous-titres, par profil, activés par défaut pour les profils Enfants (**Paramètres → Sous-titres**).
+
+**Pour les administrateurs**
+
+- **Plusieurs GPU** : le mode de transcodage **Avancé** liste les GPU dans leur ordre d’utilisation, chacun avec sa propre limite, ses réglages d’encodeur et ses conditions (HDR uniquement, certains codecs, utilisateurs ou bibliothèques…), avec répartition de charge et solutions de repli en cas de panne. Le même GPU peut figurer deux fois avec des réglages différents.
+- **Les GPU d’autres ordinateurs** : associez un ordinateur Windows, Linux ou Mac comme **machine de transcodage distante** et son GPU transcode pour ce serveur. Il lit les films depuis le serveur, sans dossier partagé, et s’il disparaît en cours de film, la lecture continue.
+- **Détecter le matériel de transcodage** est désormais une tâche planifiée qui refait les tests d’elle-même quand les GPU ou les pilotes changent, et qui teste aussi l’incrustation des sous-titres sur le GPU.
+- Le tableau de bord indique quel GPU exécute chaque transcodage, la courbe de tone mapping et l’endroit où les sous-titres sont incrustés.
+
+**Depuis la 0.9.0**
+
+- Les machines de transcodage distantes n’exécutent que les commandes nécessaires à un transcodage : leur contrôle des commandes a été renforcé deux fois (mettez aussi à jour les machines, pas seulement le serveur), et le tone mapping libplacebo y fonctionne désormais.
+- Une machine qui se reconnecte après une coupure réseau ne laisse plus ses films bloqués ; ils continuent sur l’entrée suivante.
+- Avec plusieurs GPU, un repli d’une entrée vers une autre continue la lecture sur tous les appareils (le HEVC n’est jamais envoyé dans un format que le lecteur ne sait pas lire), et le HEVC sur le GPU d’une machine distante est proposé aux appareils capables de le lire.
+- Le filtre de grossièretés ne masque plus des mots ordinaires ("curve", le roumain "arse").
+- Les films IPTV (Xtream) en MKV ou TS sont lus avec leur image et leur durée complète : ils sont vérifiés une fois à la première lecture au lieu d’être pris pour de l’audio.
+- Les fichiers de sous-titres dans d’anciens encodages (Windows-1252, ISO-8859) gardent leurs lignes accentuées.
+- Le filtre de grossièretés et les remplacements de mots s’appliquent aussi sur Cast et dans le Vibe player de l’application.
+- Un film en pause n’oblige plus le serveur à encoder jusqu’à la fin ; changer de qualité reprend là où vous en êtes ; un flux arrêté répond immédiatement au lieu d’attendre 45 secondes.
+- Associer une machine de transcodage distante depuis l’ordinateur du serveur affiche son adresse réseau, et non "localhost" ; Copier fonctionne sur les pages en http simple.
+- Renommer ou déplacer le dossier d’un film ou d’une série conserve l’état Vu, les points de reprise, les favoris, Ma liste et les collections de chacun.
+- Analyses de bibliothèque : les épisodes nommés à la manière de la scène ("S01E05.720p") reçoivent leur vrai titre, les films sans année dans un dossier commun sont des films distincts, une série appelée "Extras" ou un dossier de films "Shorts" ne sont plus masqués, et une série répartie sur deux dossiers de bibliothèque ne forme qu’une série.
+- Le filtre Vu et le tri Dernière lecture fonctionnent pour les séries ; Aléatoire ne répète plus de titres pendant le défilement ; les collections ne comptent que ce que chaque profil peut voir.
+- TV en direct : une réponse vide d’un fournisseur n’efface plus la liste des chaînes (avec vos numéros et noms) ni les films IPTV ; les nouveaux épisodes des séries Xtream apparaissent ; les programmes sans heure de fin restent dans le guide.
+- Enregistrements : un flux qui coupe en cours de route est repris et raccordé au lieu d’être enregistré incomplet ; le même programme sur deux chaînes est enregistré dans deux fichiers ; les règles de série propres à une chaîne trouvent toutes leurs diffusions.
+- Les compilations restent un seul album ; les titres de podcasts affichent leurs apostrophes.
+- **Español, Français et Italiano** : l’interface existe désormais aussi en espagnol, en français et en italien (**Paramètres → Affichage → Langue**), et le roumain peut être choisi comme langue préférée des sous-titres et de l’audio.
+- **Chaque écran dans votre langue** : plus de 100 endroits qui affichaient encore des mots anglais en espagnol, français, italien et roumain (écrans des playlists et des collections, compteurs de bibliothèque, quotas de demandes, rôles des acteurs et de l’équipe, statistiques du lecteur, listes d’appareils, en-têtes CarPlay et Android Auto, messages d’erreur…) sont désormais traduits, et les phrases ne sont plus assemblées à partir de morceaux en anglais.
+- **L’aide dans votre langue** : tous les articles du Centre d’aide existent désormais aussi en espagnol, français, italien et roumain, et la recherche fonctionne dans votre langue.
+- La ligne **Raison** du lecteur (dans *Statistiques pour les geeks*) et le tableau de bord d’administration expliquent le transcodage dans votre langue, tout comme la page "Serveur hors ligne".
+- Les noms d’appareils ne mélangent plus les langues : les navigateurs se connectent par exemple sous le nom "Chrome · Windows" (les noms existants sont modifiés lors de la mise à jour).
+- Les pages d’administration parlent aussi votre langue : le rapport de détection du matériel, le détail de chaque flux sur le tableau de bord, la progression des imports, l’état des téléchargements et ces notes de version.
+- **Sous-titres nommés avec une langue** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") : ils sont reconnus, et votre langue de sous-titres préférée les active (avant, ils étaient proposés mais jamais choisis automatiquement). Relancez l’analyse de la bibliothèque pour les prendre en compte.
+- **Choisissez l’audio et les sous-titres avant d’appuyer sur Lecture** : la page d’un film ou d’un épisode propose des sélecteurs d’audio et de sous-titres à côté de Lecture (web, TV et application mobile). *Automatique* indique ce que vos préférences choisiraient.
+- **Lancer la radio** depuis le titre en cours fonctionne dans les grandes bibliothèques musicales (elle échouait avec « No playable tracks for that seed »).
+- Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
+- Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
+- Les années s’affichent "2026" partout, et non "2,026".
+
+Consultez [Transcodage matériel et détection du matériel](help:admin-transcoding) pour plus de détails.

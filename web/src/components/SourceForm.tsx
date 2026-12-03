@@ -7,12 +7,19 @@ import { Field, Spinner, Switch } from './ui';
 import { formatDate } from '../utils/format';
 import { t as tr } from '../i18n';
 
+const ACCOUNT_STATUS: Record<string, () => string> = {
+  active: () => tr('web.sourceForm.accountStatus.active'), expired: () => tr('web.sourceForm.accountStatus.expired'),
+  banned: () => tr('web.sourceForm.accountStatus.banned'), disabled: () => tr('web.sourceForm.accountStatus.disabled'),
+};
+/** The provider's account status (Xtream sends English words such as "Active"); an unknown one is shown as sent. */
+const accountStatusLabel = (status: string) => ACCOUNT_STATUS[status.toLowerCase()]?.() ?? status;
+
 export function AccountInfo({ info }: { info: NonNullable<LiveSource['accountInfo']> }) {
   const expires = info.expiresAt ? new Date(info.expiresAt) : null;
   const days = expires ? Math.round((expires.getTime() - Date.now()) / 86400000) : null;
   return (
     <div className="account-info">
-      <span className={`badge ${info.status.toLowerCase() === 'active' ? 'badge-success' : 'badge-warning'}`}>{info.status}</span>
+      <span className={`badge ${info.status.toLowerCase() === 'active' ? 'badge-success' : 'badge-warning'}`}>{accountStatusLabel(info.status)}</span>
       {info.isTrial && <span className="badge badge-accent">{tr('web.sourceForm.trial')}</span>}
       <span>
         <Icon name="users" size={14} /> {tr('web.sourceForm.connections', { value: info.activeConnections, max: info.maxConnections })}
@@ -237,7 +244,7 @@ export function SourceForm({ initial, onSaved, onCancel, compact }: { initial?: 
               </div>
             </Field>
           ) : (
-            <Field label={tr('web.sourceForm.channelListUrl')} hint="rtsp://… or http://<ip>/?src=1&freq=… entries; a “sat.ip” host is replaced by the device address.">
+            <Field label={tr('web.sourceForm.channelListUrl')} hint={tr('web.sourceForm.channelListUrlHint')}>
               <input className="input" value={opts.playlistUrl ?? ''} onChange={(e) => setOpt('playlistUrl', e.target.value)} placeholder="https://…/astra19.2.m3u" />
             </Field>
           )}

@@ -18,7 +18,7 @@ const METHODS: Record<string, { label: string; color: string }> = {
   live: { get label() { return tr('nav.liveTv'); }, color: 'var(--c-danger)' },
 };
 
-const PLATFORM_LABELS: Record<string, string> = {
+export const PLATFORM_LABELS: Record<string, string> = {
   get web() { return tr('admin.stats.web'); }, ios: 'iOS', android: 'Android', get androidtv() { return tr('admin.stats.androidTv'); }, tvos: 'Apple TV', roku: 'Roku', get tizen() { return tr('admin.stats.samsungTv'); }, get webos() { return tr('admin.stats.lgTv'); }, dlna: 'DLNA', get desktop() { return tr('admin.stats.desktop'); },
 };
 
@@ -97,7 +97,7 @@ export function StatsAdmin() {
                   values={perDay.map((d) => d.plays)}
                   labels={perDay.map((d) => `${shortDate(d.date, true)} (${formatMinutes(d.minutes)})`)}
                   axisLabels={perDay.map((d, i) => (i % axisEvery === 0 ? shortDate(d.date) : null))}
-                  format={(v) => `${v} play${v === 1 ? '' : 's'}`}
+                  format={(v) => tr('web.cards.playsCount', { count: v })}
                 />
               </section>
 
@@ -158,7 +158,7 @@ export function StatsAdmin() {
                   <HBars
                     tone="accent"
                     rows={[...s.byPlatform].sort((a, b) => b.plays - a.plays).map((p) => ({ key: p.platform, label: PLATFORM_LABELS[p.platform] ?? p.platform, value: p.plays }))}
-                    format={(v) => `${v.toLocaleString()} play${v === 1 ? '' : 's'}`}
+                    format={(v) => tr('web.cards.playsCount', { count: v })}
                   />
                 )}
               </section>

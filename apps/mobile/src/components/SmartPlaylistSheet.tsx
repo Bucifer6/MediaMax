@@ -51,7 +51,7 @@ const FIELDS: Partial<Record<SmartRuleField, FieldDef>> = {
     icon: 'albums-outline',
     ops: [{ op: 'is', get label() { return tr('web.smartListModal.is'); } }, { op: 'isNot', get label() { return tr('web.smartListModal.isNot'); } }],
     kind: 'choice',
-    choices: [['movie', 'Movie'], ['show', 'Show'], ['episode', 'Episode'], ['video', 'Video'], ['album', 'Album'], ['track', 'Song'], ['audiobook', 'Audiobook'], ['podcast', 'Podcast']],
+    get choices(): [string, string][] { return [['movie', tr('roulette.movie')], ['show', tr('web.smartListModal.tvShow')], ['episode', tr('web.smartListModal.episode')], ['video', tr('item.video')], ['album', tr('web.smartListModal.album')], ['track', tr('web.smartListModal.song')], ['audiobook', tr('item.audiobook')], ['podcast', tr('item.podcast')]]; },
     defaultValue: 'movie',
   },
   person: { get label() { return tr('web.smartListModal.person'); }, icon: 'person-outline', ops: [{ op: 'contains', get label() { return tr('app.smartPlaylistSheet.includes'); } }, { op: 'isNot', get label() { return tr('app.smartPlaylistSheet.excludes'); } }], kind: 'text', defaultValue: '' },
@@ -151,7 +151,7 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
           setPreview({ total: complete.limit ? Math.min(r.total, complete.limit) : r.total, items: r.items });
           setPreviewError(null);
         })
-        .catch((e) => alive && setPreviewError(e instanceof Error ? e.message : 'Preview failed'))
+        .catch((e) => alive && setPreviewError(e instanceof Error ? e.message : tr('app.smartPlaylistSheet.previewFailed')))
         .finally(() => alive && setPreviewing(false));
     }, 500);
     return () => {
@@ -300,7 +300,7 @@ export function SmartPlaylistSheet({ visible, onClose, onSaved, existing }: { vi
         ) : null}
         {incomplete && complete.rules.length ? (
           <T variant="small" tone="warning">
-            {incomplete === 1 ? tr('app.smartPlaylistSheet.oneRuleIs') : tr('app.smartPlaylistSheet.rulesAre', { incomplete })} {tr('app.smartPlaylistSheet.emptyAndNotIncluded')}
+            {tr('app.smartPlaylistSheet.rulesEmptyNotIncluded', { count: incomplete })}
           </T>
         ) : null}
         {preview?.items.length && !previewError ? (

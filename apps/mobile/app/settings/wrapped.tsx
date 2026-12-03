@@ -228,7 +228,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
             </T>
           ) : null}
           <T variant="heading" color="#fff" style={{ marginTop: 6 }}>
-            {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(entry.plays) }) : tr('app.wrapped.hours', { value: hours(entry.minutes) })}
+            {unit === 'plays' ? tr('web.cards.playsCount', { count: Math.round(entry.plays) }) : tr('app.wrapped.hours', { value: hours(entry.minutes) })}
           </T>
         </View>
       </View>
@@ -243,7 +243,7 @@ function TopEntryCard({ entry, others, unit }: { entry: StatsTopEntry; others: S
                 {o.title}
               </T>
               <T variant="small" color="rgba(255,255,255,0.75)">
-                {unit === 'plays' ? tr('app.wrapped.plays', { value: fmt(o.plays) }) : tr('app.wrapped.hours', { value: hours(o.minutes) })}
+                {unit === 'plays' ? tr('web.cards.playsCount', { count: Math.round(o.plays) }) : tr('app.wrapped.hours', { value: hours(o.minutes) })}
               </T>
             </View>
           ))}
@@ -362,7 +362,7 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
     add('streak', () => (
       <View>
         <Kicker icon="flame-outline">{tr('app.wrapped.onARoll')}</Kicker>
-        <Huge sub={s.longestStreakDays === 1 ? tr('app.wrapped.dayInARow') : tr('app.wrapped.daysInARow')}>{fmt(s.longestStreakDays)}</Huge>
+        <Huge sub={tr('app.wrapped.daysInARowCount', { count: s.longestStreakDays })}>{fmt(s.longestStreakDays)}</Huge>
         <Line>
           {tr('app.wrapped.yourLongestStreak')}{day ? `. ${tr('app.wrapped.favouriteDay', { day })}` : ''}
           {hour != null ? tr('app.wrapped.andYouWereMost', { value: hourLabel(hour) }) : ''}.

@@ -281,7 +281,7 @@ function loadCandidates(user: User, req: DjMixRequest, rules: EffectiveRules): C
 }
 
 /** Resolve the seed into a starting track and a "flavour" (genres) for the mix. */
-function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>): { start: Cand | null; genres: Set<string> } {
+function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>, rules: EffectiveRules): { start: Cand | null; genres: Set<string> } {
   const genres = new Set((req.genres ?? []).map(lc));
   const history = req.history ?? [];
   const last = history.length ? byId.get(history[history.length - 1]) ?? null : null;
@@ -298,13 +298,33 @@ function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<str
   if (!seed) throw notFound('Seed item not found');
   getItem(user, seed.id, false); // access check
   let pool: Cand[] = [];
-  if (seed.type === 'track') pool = cands.filter((c) => c.id === seed.id);
-  else if (seed.type === 'album') pool = cands.filter((c) => c.albumId === seed.id);
-  else if (seed.type === 'artist') pool = cands.filter((c) => c.artistId === seed.id);
-  else if (seed.type === 'playlist' || seed.type === 'collection') {
+  let seedWhere: string;
+  if (seed.type === 'track') {
+    pool = cands.filter((c) => c.id === seed.id);
+    seedWhere = 'i.id = ?';
+  } else if (seed.type === 'album') {
+    pool = cands.filter((c) => c.albumId === seed.id);
+    seedWhere = 'i.parent_id = ?';
+  } else if (seed.type === 'artist') {
+    pool = cands.filter((c) => c.artistId === seed.id);
+    seedWhere = 'i.grandparent_id = ?';
+  } else if (seed.type === 'playlist' || seed.type === 'collection') {
     const ids = new Set(db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', seed.id).map((r) => r.item_id));
     pool = cands.filter((c) => ids.has(c.id));
+    seedWhere = 'i.id IN (SELECT item_id FROM collection_items WHERE collection_id = ?)';
   } else throw badRequest('Seed must be a track, album, artist or playlist');
+  if (!pool.length) {
+    // The candidate list is capped, so in a large library the seed may simply not be in it ("start radio" from the song
+    // that is playing). Load the seed's own tracks: within the play rules, else as chosen (the listener picked it).
+    const { where, params } = rulesWhere(user, rules);
+    pool = selectCandidates(user, [...where, seedWhere], [...params, seed.id], 500);
+    if (!pool.length) pool = selectCandidates(user, [seedWhere], [seed.id], 500);
+    for (const c of pool) {
+      if (byId.has(c.id)) continue;
+      cands.push(c);
+      byId.set(c.id, c);
+    }
+  }
   if (!pool.length) throw badRequest('No playable tracks for that seed');
   for (const c of pool) c.genres.forEach((g) => genres.add(g));
   const start = pool.find((c) => c.id === seed.id) ?? pool.slice().sort((x, y) => Number(y.favorite) - Number(x.favorite) || (y.rating ?? 0) - (x.rating ?? 0))[0];
@@ -486,7 +506,7 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   const cands = loadCandidates(user, req, rules);
   if (!cands.length) throw badRequest('No music matches those filters');
   const byId = new Map(cands.map((c) => [c.id, c]));
-  const { start, genres } = resolveSeed(user, req, cands, byId);
+  const { start, genres } = resolveSeed(user, req, cands, byId, rules);
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(cands);
   const seedCand = start ?? (req.history?.length ? byId.get(req.history[req.history.length - 1]) : null) ?? null;

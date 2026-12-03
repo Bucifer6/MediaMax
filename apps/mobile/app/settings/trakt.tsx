@@ -115,7 +115,7 @@ export default function TraktScreen() {
               const r = await api.traktSync();
               setStatus(await api.trakt());
               setNote(tr('app.trakt.syncSummary', { watched: r.watched, resumed: r.resumed, watchlist: r.watchlist, rated: r.rated }));
-            }, 'Sync failed')} />
+            }, tr('app.trakt.syncFailed'))} />
           </SettingSection>
           {note ? <T variant="small" tone="muted" style={{ paddingHorizontal: t.space.sm, marginBottom: t.space.sm }}>{note}</T> : null}
           <T variant="small" tone="muted" style={{ marginBottom: t.space.lg, paddingHorizontal: t.space.sm }}>

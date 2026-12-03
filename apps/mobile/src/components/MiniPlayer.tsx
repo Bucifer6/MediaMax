@@ -38,7 +38,7 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
               <HostCaption variant="mini" />
             ) : m.blend ? (
               <T variant="caption" tone="primary" numberOfLines={1}>
-                {tr('web.nowPlayingScreen.mixingInto')} {m.blend.into.title}
+                {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
               </T>
             ) : (
               <T variant="caption" tone="muted" numberOfLines={1}>

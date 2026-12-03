@@ -21,7 +21,7 @@ export function CollectionDetail({ item, onUserData }: { item: Item; onUserData:
   const header = (
     <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md, marginTop: t.isTV ? t.height * 0.25 : -t.space.xxl, marginBottom: t.space.xl, maxWidth: t.isTV ? t.width * 0.6 : undefined }}>
       <TitleBlock item={item} />
-      <ActionBar item={item} onPlay={firstUnplayed ? () => playOrOpen(firstUnplayed) : undefined} playLabel="Play" togglePlayed={togglePlayed} toggleFavorite={toggleFavorite} onRate={setRating} playlistItems={async () => list.map((c) => c.id)} />
+      <ActionBar item={item} onPlay={firstUnplayed ? () => playOrOpen(firstUnplayed) : undefined} togglePlayed={togglePlayed} toggleFavorite={toggleFavorite} onRate={setRating} playlistItems={async () => list.map((c) => c.id)} />
       <Overview text={item.overview} />
     </View>
   );

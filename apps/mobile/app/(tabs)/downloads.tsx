@@ -110,7 +110,7 @@ export default function DownloadsScreen() {
                     </T>
                     {r.ruleId || r.watched ? (
                       <T variant="caption" tone="muted" numberOfLines={1}>
-                        {[r.ruleId ? 'Smart download' : null, r.watched ? 'Watched' : null].filter(Boolean).join(' · ')}
+                        {[r.ruleId ? tr('app.smartDownloadButton.smartDownload') : null, r.watched ? tr('item.watched') : null].filter(Boolean).join(' · ')}
                       </T>
                     ) : null}
                     {r.state === 'downloading' || r.state === 'queued' ? (

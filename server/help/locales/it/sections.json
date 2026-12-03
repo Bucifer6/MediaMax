@@ -1,0 +1,8 @@
+[
+  { "id": "getting-started", "title": "Per iniziare", "description": "Account, profili e app." },
+  { "id": "watching", "title": "Guardare e ascoltare", "description": "Riproduzione, sottotitoli, audio, musica e TV in diretta." },
+  { "id": "requests", "title": "Richieste e segnalazioni", "description": "Chiedi nuovi titoli e segnala problemi." },
+  { "id": "tv", "title": "TV e telecomandi", "description": "Usare una TV e il suo telecomando." },
+  { "id": "admin", "title": "Per gli amministratori", "description": "Configurare e gestire il server." },
+  { "id": "troubleshooting", "title": "Risoluzione dei problemi", "description": "Quando qualcosa non funziona come previsto." }
+]

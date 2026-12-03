@@ -102,7 +102,7 @@ export default function PodcastsScreen() {
       async () => {
         const sub = await api.subscribePodcast(feedUrl, false);
         setSubs((s) => [sub, ...(s ?? []).filter((x) => x.id !== sub.id)]);
-        setNotice(tr('app.podcasts.subscribedTo', { value: sub.title || title || 'podcast' }));
+        setNotice((sub.title || title ? tr('app.podcasts.subscribedTo', { value: sub.title || title }) : tr('app.podcasts.subscribedToPodcast')));
         invalidate('libraries');
         invalidate('home');
       },
@@ -237,7 +237,7 @@ export default function PodcastsScreen() {
                   variant="secondary"
                   onPress={() => void toggleAuto(s)}
                   loading={busy === `auto:${s.id}`}
-                  accessibilityLabel={tr('app.podcasts.automaticallyDownloadNewEpisodes', { value: s.autoDownload ? 'on' : 'off' })}
+                  accessibilityLabel={s.autoDownload ? tr('app.podcasts.autoDownloadNewEpisodesOn') : tr('app.podcasts.autoDownloadNewEpisodesOff')}
                 />
                 <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" size="sm" variant="secondary" onPress={() => void refresh(s)} loading={busy === `refresh:${s.id}`} />
                 <Button label={tr('web.podcasts.unsubscribe')} icon="trash-outline" size="sm" variant="ghost" onPress={() => setConfirm(s)} loading={busy === `del:${s.id}`} />

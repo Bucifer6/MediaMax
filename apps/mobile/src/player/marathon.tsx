@@ -147,7 +147,7 @@ export function useMarathon(opts: {
 
   const sleepOptions: SheetOption<string>[] = [
     { key: 'off', label: tr('player.off'), selected: !sleep },
-    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: tr('app.music.minutes', { value: m }), selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
+    ...[30, 60, 90].map((m) => ({ key: `m${m}`, label: tr('web.playRules.minutes', { count: m }), selected: sleep?.kind === 'minutes' && sleep.minutes === m })),
     { key: 'end', label: opts.itemType === 'episode' ? tr('web.marathon.endOfThisEpisode') : tr('web.marathon.endOfThisFilm'), selected: sleep?.kind === 'end' },
     ...(marathonId ? [2, 3].map((n) => ({ key: `i${n}`, label: tr('app.marathon.afterTitles', { value: n }), selected: sleep?.kind === 'items' && sleep.left === n })) : []),
     { key: 'sw', label: tr('web.marathon.askAreYouStill'), description: tr('app.marathon.afterTitlesOrH', { afterItems: STILL.afterItems, value: STILL.afterMinutes / 60 }), selected: STILL.enabled },
@@ -190,7 +190,7 @@ function StillWatching({ visible, seconds, onYes, onNo }: { visible: boolean; se
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center', padding: t.space.gutter }}>
         <View style={{ backgroundColor: 'rgba(20,20,28,0.96)', borderRadius: t.radius * 1.5, padding: t.space.lg, gap: t.space.md, maxWidth: 420, width: '100%' }}>
           <T variant="title" color="#fff" center>{tr('web.marathon.areYouStillWatching')}</T>
-          <T tone="muted" center>{tr('web.marathon.wellPauseIn')} {seconds} {tr('web.marathon.sSoNothingStreams')}</T>
+          <T tone="muted" center>{tr('app.marathon.wellPauseInSeconds', { seconds })}</T>
           <Button label={tr('web.marathon.keepWatching')} icon="play" block onPress={onYes} hasTVPreferredFocus />
           <Button label={tr('settings.downloadRules.stop')} variant="secondary" block onPress={onNo} />
         </View>

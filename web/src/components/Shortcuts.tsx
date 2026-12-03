@@ -120,7 +120,7 @@ export function ShortcutsHost() {
               <dl className="shortcut-list">
                 {g.rows.map(([keys, action]) => (
                   <Fragment key={action}>
-                    <dt>{keys.map((k, i) => (k === '…' ? <span key={i} className="muted">–</span> : <kbd key={i}>{k}</kbd>))}</dt>
+                    <dt>{keys.map((k, i) => (k === '…' ? <span key={i} className="muted">–</span> : <kbd key={i}>{k === 'Space' ? tr('web.shortcuts.key.space') : k}</kbd>))}</dt>
                     <dd>{action}</dd>
                   </Fragment>
                 ))}

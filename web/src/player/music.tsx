@@ -15,7 +15,7 @@ import { glideMs, matchRates, nativeKeyLock, transitionPoints } from './djMixer'
 import { echoDelaySec } from './djStrip';
 import { useToast } from '../state/toast';
 import { findNextEpisode, shuffled, tracksFor } from '../utils/playback';
-import { hasAudioResume, isAudio, isResumable, isVideo, playLink } from '../utils/items';
+import { hasAudioResume, isAudio, isResumable, isVideo, playLink, type TrackChoice } from '../utils/items';
 import { askState, createHostVoice, GAP_FADE_MS, RadioHost, talkWindowMs, type HostSnapshot } from './radioHost';
 import { appendTracks, sessionHistory, switchAck, switchQueue, yourDjReducer, type YourDjAction, type YourDjState } from './yourDj';
 import { djRulesPrefs, radioHostPrefs, yourDjCommentary, type DjBreak, type DjSession } from './djTypes';
@@ -2062,7 +2062,7 @@ export function usePlayItem() {
   if (!music) throw new Error('usePlayItem outside MusicProvider');
   const toast = useToast();
   return useCallback(
-    async (item: Item, opts: { shuffle?: boolean; fromStart?: boolean } = {}) => {
+    async (item: Item, opts: { shuffle?: boolean; fromStart?: boolean } & TrackChoice = {}) => {
       try {
         if (isVideo(item)) {
           navigate(playLink(item, opts));

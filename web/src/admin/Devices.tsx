@@ -5,9 +5,10 @@ import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { Badge, EmptyState, ErrorState, Skeleton, useConfirm } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { relativeTime } from '../utils/format';
+import { deviceNameLabel, relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+import { PLATFORM_LABELS } from './Stats';
 
 export function DevicesAdmin() {
   const toast = useToast();
@@ -15,7 +16,7 @@ export function DevicesAdmin() {
   const devices = useAsync(() => api.auth.devices(true), []);
   const [q, setQ] = useState('');
   const revoke = async (d: Device) => {
-    if (!(await confirm({ title: tr('admin.devices.revokeDevicename', { deviceName: d.deviceName }), message: tr('admin.devices.usernameWillBeSigned', { userName: d.userName }), get confirmLabel() { return tr('admin.devices.revoke'); }, danger: true }))) return;
+    if (!(await confirm({ title: tr('admin.devices.revokeDevicename', { deviceName: deviceNameLabel(d.deviceName) }), message: tr('admin.devices.usernameWillBeSigned', { userName: d.userName }), get confirmLabel() { return tr('admin.devices.revoke'); }, danger: true }))) return;
     try {
       await api.auth.revokeDevice(d.id);
       devices.setData((l) => (l ?? []).filter((x) => x.id !== d.id));
@@ -35,9 +36,9 @@ export function DevicesAdmin() {
             <tbody>
               {list.map((d) => (
                 <tr key={d.id}>
-                  <td><div className="user-cell"><Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={20} /> <span>{d.deviceName} {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}</span></div></td>
+                  <td><div className="user-cell"><Icon name={d.platform === 'web' ? 'monitor' : d.platform === 'ios' || d.platform === 'android' ? 'device' : 'tv'} size={20} /> <span>{deviceNameLabel(d.deviceName)} {d.current && <Badge tone="success">{tr('settings.thisDevice')}</Badge>}</span></div></td>
                   <td>{d.userName}</td>
-                  <td className="muted">{d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''}</td>
+                  <td className="muted">{PLATFORM_LABELS[d.platform] ?? d.platform}{d.appVersion ? ` · v${d.appVersion}` : ''}</td>
                   <td className="muted">{relativeTime(d.lastSeenAt)}</td>
                   <td className="td-actions">{!d.current && <button className="btn btn-ghost btn-sm" onClick={() => revoke(d)}>{tr('admin.devices.revoke')}</button>}</td>
                 </tr>

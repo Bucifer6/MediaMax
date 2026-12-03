@@ -148,7 +148,7 @@ export function MetadataSettingsPanel() {
                 {isTmdb ? (
                   <span className="muted small">{tr('admin.metadataSettings.keyOnTheGeneral')}</span>
                 ) : (
-                  <Switch checked={cfg!.enabled} onChange={(v) => setP(p.id as BuiltinProviderId, { enabled: v })} label={<span className="sr-only">{tr('admin.subtitleSettings.enable')} {p.name}</span>} />
+                  <Switch checked={cfg!.enabled} onChange={(v) => setP(p.id as BuiltinProviderId, { enabled: v })} label={<span className="sr-only">{tr('admin.metadataSettings.enableName', { name: p.name })}</span>} />
                 )}
               </div>
               <p className="md-desc">{p.description}</p>

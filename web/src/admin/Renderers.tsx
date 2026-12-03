@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ManualRendererRequest, RendererAdminView, RendererSettings } from '@mediamax/shared';
+import type { ManualRendererRequest, RendererAdminView, RendererPlayState, RendererSettings } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
@@ -9,6 +9,10 @@ import { relativeTime } from '../utils/format';
 import { RENDERER_KIND_LABEL } from '../player/renderers';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+
+const PLAY_STATE_LABEL: Record<RendererPlayState, string> = {
+  get idle() { return tr('admin.storage.idle'); }, get buffering() { return tr('admin.overview.stateBuffering'); }, get playing() { return tr('admin.overview.statePlaying'); }, get paused() { return tr('player.paused'); }, get stopped() { return tr('admin.network.stopped'); },
+};
 
 /** Admin → Play to devices: DLNA / Sonos / Kodi renderers Vibe can send media to. */
 export function RenderersAdmin() {
@@ -116,7 +120,7 @@ export function RenderersAdmin() {
                       <strong>{r.name}</strong>
                       <small className="muted">{[RENDERER_KIND_LABEL[r.kind], r.manufacturer === RENDERER_KIND_LABEL[r.kind] ? null : r.manufacturer, r.model, r.host].filter(Boolean).join(' · ')}</small>
                     </div>
-                    {r.nowPlaying && <Badge tone="primary">{r.nowPlaying.state} · {r.nowPlaying.userName}</Badge>}
+                    {r.nowPlaying && <Badge tone="primary">{PLAY_STATE_LABEL[r.nowPlaying.state] ?? r.nowPlaying.state} · {r.nowPlaying.userName}</Badge>}
                     {!r.supportsVideo && <Badge tone="muted">{tr('admin.renderers.audioOnly')}</Badge>}
                     {r.manual ? <Badge tone="accent">{tr('admin.renderers.addedManually')}</Badge> : <Badge tone={r.online ? 'success' : 'muted'}>{r.online ? tr('admin.renderers.found') : tr('admin.renderers.notSeenRecently')}</Badge>}
                     {r.manual && v.manual.some((m) => m.id === r.id) && (

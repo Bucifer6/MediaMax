@@ -146,7 +146,7 @@ export function switchQueue(queue: Item[], index: number, items: Item[]): Item[]
 
 /** Short spoken / captioned acknowledgement for the DJ button (used when the server sends no intro). */
 export function switchAck(seg: DjSegment): string {
-  return `Switching it up. ${seg.title}${seg.reason ? `: ${seg.reason.replace(/\.$/, '')}` : ''}.`;
+  return seg.reason ? tr('web.yourDj.switchingItUpReason', { title: seg.title, reason: seg.reason.replace(/\.$/, '') }) : tr('web.yourDj.switchingItUp', { title: seg.title });
 }
 
 

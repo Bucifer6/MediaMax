@@ -31,7 +31,7 @@ test('audio labels for badges and the stats overlay', () => {
   assert.equal(audioFormat({ index: 0, codec: 'eac3', language: null, title: null, channels: 6, default: true }), 'E-AC-3', 'old scans: codec only');
   assert.equal(channelText({ channels: 6, channelLayout: null }), '5.1');
   assert.equal(audioDecisionText({ source: 'TrueHD Atmos 7.1', output: 'E-AC-3 5.1', delivery: 'transcode', codec: 'eac3', channels: 6, bitrateKbps: 640, reason: "TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD", objects: 'lost', applied: [] }),
-    "TrueHD Atmos 7.1 → E-AC-3 5.1 (device can't play TrueHD)");
+    "TrueHD Atmos 7.1 → E-AC-3 5.1 (device can’t play TrueHD)");
   assert.equal(audioDecisionText({ source: 'E-AC-3 Atmos 5.1', output: 'E-AC-3 Atmos 5.1', delivery: 'copy', codec: 'copy', channels: null, bitrateKbps: 768, reason: null, objects: 'kept', applied: [] }),
     'E-AC-3 Atmos 5.1 (passed through, objects kept)');
 });

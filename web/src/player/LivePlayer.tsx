@@ -615,8 +615,8 @@ export default function LivePlayer() {
               <button
                 className={`btn-icon ${cast.connected ? 'active' : ''}`}
                 onClick={cast.toggle}
-                aria-label={cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? 'device' }) : tr('web.livePlayer.castToADevice')}
-                title={cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? 'device' }) : tr('web.livePlayer.cast')}
+                aria-label={cast.connected ? tr('web.castMenu.stopCastingTo', { value: cast.deviceName ?? tr('web.livePlayer.yourCastDevice') }) : tr('web.livePlayer.castToADevice')}
+                title={cast.connected ? tr('web.livePlayer.castingTo', { value: cast.deviceName ?? tr('web.livePlayer.yourCastDevice') }) : tr('web.livePlayer.cast')}
               >
                 <Icon name="cast" size={22} />
               </button>

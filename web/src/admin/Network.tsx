@@ -212,7 +212,7 @@ export function NetworkAdmin() {
               </p>
               {b.error && <p className="form-error">{b.error}</p>}
               {b.certificate && (b.certificate.ok
-                ? <p className="small">{tr('admin.network.certificateFrom')} {b.certificate.issuer ?? tr('admin.network.unknownIssuer')}{tr('admin.network.validFor')} {b.certificate.daysLeft} {tr('admin.network.moreDaysCaddyRenews')}</p>
+                ? <p className="small">{tr('admin.network.certificateFromValidFor', { issuer: b.certificate.issuer ?? tr('admin.network.unknownIssuer'), count: b.certificate.daysLeft })}</p>
                 : <p className="small warn">{tr('admin.network.noValidCertificateYet')}{b.certificate.error ? `: ${b.certificate.error}` : ''}. {tr('admin.network.canTakeAMinute')}</p>)}
               {!!b.log.length && <pre className="net-log mono small">{b.log.join('\n')}</pre>}
             </div>

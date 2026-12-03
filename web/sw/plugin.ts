@@ -14,6 +14,23 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin, ResolvedConfig } from 'vite';
 // Plain JS shared with the worker (types in core.d.ts; unit-tested in web/test/sw.test.ts).
 import { precacheList } from './core.js';
+import { LOCALES } from '../src/i18n/core';
+import { en } from '../src/i18n/locales/en';
+import { es } from '../src/i18n/locales/es';
+import { fr } from '../src/i18n/locales/fr';
+import { it } from '../src/i18n/locales/it';
+import { ro } from '../src/i18n/locales/ro';
+
+/** The offline page's text in every interface language (web.offline.* from the app's catalogues), English filling gaps. */
+function offlineStrings(): Record<string, Record<string, string>> {
+  const catalogs: Record<string, Record<string, unknown>> = { en, es, fr, it, ro };
+  const keys = Object.keys(en).filter((k) => k.startsWith('web.offline.'));
+  const out: Record<string, Record<string, string>> = {};
+  for (const { code } of LOCALES) {
+    out[code] = Object.fromEntries(keys.map((k) => [k.slice('web.offline.'.length), String(catalogs[code]?.[k] ?? (en as Record<string, unknown>)[k])]));
+  }
+  return out;
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (f: string) => fs.readFileSync(path.join(here, f), 'utf8');
@@ -49,6 +66,7 @@ export function serviceWorker(): Plugin {
       hash.update(Object.keys(bundle).sort().join('\n'));
       for (const f of publicFiles.sort()) hash.update(f).update(fs.readFileSync(path.join(publicDir, f)));
       hash.update(base);
+      hash.update(JSON.stringify(offlineStrings()));
       const version = hash.digest('hex').slice(0, 12);
 
       const sw = [
@@ -58,7 +76,7 @@ export function serviceWorker(): Plugin {
         sources.core.replace(/^export /gm, ''),
         sources.worker,
       ].join('\n');
-      const withBase = (s: string) => s.replaceAll('%BASE%', base);
+      const withBase = (s: string) => s.replaceAll('%BASE%', base).replace('/*%STRINGS%*/null', JSON.stringify(offlineStrings()));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw });
       this.emitFile({ type: 'asset', fileName: 'offline.html', source: withBase(sources.page) });
       this.emitFile({ type: 'asset', fileName: 'offline.js', source: withBase(sources.script) });

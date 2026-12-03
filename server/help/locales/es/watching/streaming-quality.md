@@ -1,0 +1,41 @@
+---
+title: Calidad de streaming, Automática y consumo de datos
+summary: Cómo funciona la calidad Automática, cómo elegir una calidad fija y cómo gastar menos datos móviles.
+section: watching
+audience: everyone
+keywords: calidad, automática, auto, tasa de bits, bitrate, resolución, 4k, 1080p, 720p, datos, datos móviles, ancho de banda, original, reproducción directa, direct play, calidad reducida
+related: buffering, why-transcoding, playing-videos
+order: 2
+---
+
+## Automática (la opción predeterminada) {#auto-the-default}
+
+Con **Automática**, el reproductor mide tu conexión cuando empieza un vídeo y la sigue midiendo mientras lo ves:
+
+- Si el archivo original cabe en tu conexión, se reproduce tal cual (**Reproducción directa**), con la calidad completa.
+- Si no, el servidor lo convierte a una calidad que quepa.
+- Cuando la conexión empeora, la calidad baja rápido para que el vídeo no se pare. Aparece un mensaje que lo indica, por ejemplo *"Calidad reducida a 720p por la velocidad de conexión"*.
+- Cuando la conexión mejora, la calidad vuelve a subir paso a paso, y vuelve al archivo original cuando vuelve a caber.
+
+## Elegir una calidad fija {#choosing-a-fixed-quality}
+
+- **Para un solo vídeo**: abre el menú de calidad en el reproductor y elige un nivel, como *Original* o *1080p · 8 Mbps*.
+- **Como opción predeterminada**: **Ajustes → Reproducción → Calidad de streaming**.
+
+Elegir una calidad fija desactiva Automática. *Original* siempre envía el archivo tal cual, incluso con una conexión lenta.
+
+| Calidad | Datos por hora (aprox.) |
+|---|---|
+| 4K · 40 Mbps | 18 GB |
+| 1080p · 8 Mbps | 3,6 GB |
+| 720p · 4 Mbps | 1,8 GB |
+| 480p · 1.5 Mbps | 0,7 GB |
+| 360p · 720 kbps | 0,3 GB |
+
+## Ahorrar datos móviles {#saving-mobile-data}
+
+Elige **720p · 3 Mbps** o menos como opción predeterminada en tu teléfono, o descarga títulos con wifi para verlos más tarde (consulta [Descargas y visualización sin conexión](help:downloads)).
+
+## ¿Por qué no se ve con la calidad completa? {#why-isn-t-it-in-full-quality}
+
+Puede que tu administrador haya puesto un límite para las reproducciones fuera de la red de casa, o que tu cuenta no tenga permiso para usar la conversión. Pulsa <kbd>I</kbd> en el reproductor: la línea *Calidad* muestra el nivel actual y el ancho de banda medido.

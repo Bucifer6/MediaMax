@@ -39,6 +39,14 @@ version: 0.9.0
 - Recordings: a stream that drops mid-way is resumed and joined instead of being saved short; the same programme on two channels records to two files; channel-specific series rules find all their airings.
 - Compilation albums stay one album; podcast titles show their apostrophes.
 - **Español, Français and Italiano**: the interface is now also in Spanish, French and Italian (**Settings → Display → Language**), and Romanian can be picked as the preferred subtitle and audio language.
+- **Every screen in your language**: more than 100 places that still showed English words in Spanish, French, Italian and Romanian (playlist and collection screens, library counts, request quotas, cast and crew roles, the player's stats, device lists, CarPlay and Android Auto headers, error messages…) are now translated, and sentences are no longer stitched together from English pieces.
+- **Help in your language**: every Help Centre article is now in Spanish, French, Italian and Romanian too, and search works in your language.
+- The player's **Why** line (in *Stats for nerds*) and the admin dashboard explain transcoding in your language, and the "Server offline" page speaks it too.
+- Device names no longer mix languages: browsers sign in as e.g. "Chrome · Windows" (existing ones are renamed on update).
+- Admin pages speak your language too: the hardware detection report, each stream's details on the dashboard, import progress, download status, and these release notes.
+- **Subtitles named with a language** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") are recognised, so your preferred subtitle language turns them on (before, they were offered but never chosen automatically). Rescan the library to pick them up.
+- **Choose audio and subtitles before you press Play**: a movie or episode page has audio and subtitle pickers next to Play (web, TV and the phone app). *Automatic* shows what your preferences would pick.
+- **Start radio** from the song that's playing works in large music libraries (it failed with "No playable tracks for that seed").
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

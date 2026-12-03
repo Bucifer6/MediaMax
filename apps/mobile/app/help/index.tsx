@@ -64,7 +64,7 @@ export default function HelpScreen() {
             <Input value={q} onChangeText={setQ} placeholder={tr('web.help.searchHelp')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
             {results ? (
               <View style={{ gap: t.space.sm }}>
-                {results.length ? results.map((r) => <ArticleRow key={r.slug} a={r} snippet={r.snippet} />) : <T tone="muted">{tr('app.help.noArticlesMatch')}{q.trim()}”.</T>}
+                {results.length ? results.map((r) => <ArticleRow key={r.slug} a={r} snippet={r.snippet} />) : <T tone="muted">{tr('app.help.noArticlesMatchQuery', { query: q.trim() })}</T>}
               </View>
             ) : (
               (index.data?.sections ?? []).map((s, si) => (

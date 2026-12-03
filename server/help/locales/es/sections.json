@@ -1,0 +1,8 @@
+[
+  { "id": "getting-started", "title": "Primeros pasos", "description": "Cuentas, perfiles y las apps." },
+  { "id": "watching", "title": "Ver y escuchar", "description": "Reproducción, subtítulos, audio, música y TV en vivo." },
+  { "id": "requests", "title": "Solicitudes e incidencias", "description": "Pide títulos nuevos e informa de problemas." },
+  { "id": "tv", "title": "TV y mandos", "description": "Usar una TV y su mando a distancia." },
+  { "id": "admin", "title": "Para administradores", "description": "Configurar y mantener el servidor." },
+  { "id": "troubleshooting", "title": "Solución de problemas", "description": "Cuando algo no funciona como esperabas." }
+]

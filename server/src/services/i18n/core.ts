@@ -97,3 +97,60 @@ export const BUILTIN_ROW_TITLE_KEYS: Readonly<Record<string, string>> = {
   'Popular right now': 'home.row.trending', 'My List': 'home.row.watchlist', 'Coming soon': 'home.row.upcoming', Spotlight: 'home.row.spotlight',
   'From MDBList': 'home.row.mdblist',
 };
+
+/**
+ * The server writes transcode reasons in English (server/src/services/playback.ts, hdr.ts, audio.ts; logs and the
+ * Help Centre's reason → section map rely on that). `translateReason` shows one in the viewer's language; a reason
+ * it doesn't know is shown as it is.
+ */
+type ReasonRule = [RegExp, string, (m: RegExpMatchArray) => Vars];
+const AUDIO_WHY: ReasonRule[] = [
+  [/^transcoding requested$/i, 'player.reason.transcodingRequested', () => ({})],
+  [/^audio processing requested$/i, 'player.reason.audioProcessingRequested', () => ({})],
+  [/^device plays DTS but not DTS-HD$/i, 'player.reason.dtsNotDtsHd', () => ({})],
+  [/^device can't play (.+)$/i, 'player.reason.deviceCantPlay', (m) => ({ format: m[1] })],
+];
+const REASONS: ReasonRule[] = [
+  [/^video codec (.+) not supported$/i, 'player.reason.videoCodec', (m) => ({ codec: m[1] })],
+  [/^10-bit (.+) not supported$/i, 'player.reason.tenBit', (m) => ({ codec: m[1] })],
+  [/^resolution exceeds (\d+)p$/i, 'player.reason.resolutionHeight', (m) => ({ height: m[1] })],
+  [/^resolution exceeds (\d+)$/i, 'player.reason.resolutionWidth', (m) => ({ width: m[1] })],
+  [/^audio codec (.+) not supported$/i, 'player.reason.audioCodec', (m) => ({ codec: m[1] })],
+  [/^container (.+) not supported$/i, 'player.reason.container', (m) => ({ container: m[1] })],
+  [/^bitrate (\d+)k exceeds (\d+)k$/i, 'player.reason.bitrate', (m) => ({ source: Number(m[1]), limit: Number(m[2]) })],
+  [/^Reducing bitrate: source (.+) is above the (.+) limit$/i, 'player.reason.reducingBitrate', (m) => ({ source: m[1], limit: m[2] })],
+  [/^non-default audio track selected$/i, 'player.reason.audioTrack', () => ({})],
+  [/^transcoding not permitted$/i, 'player.reason.notPermitted', () => ({})],
+  [/^(.+) needs tone-mapping for this SDR device$/i, 'player.reason.toneMapSdr', (m) => ({ format: m[1] })],
+  [/^(.+) needs tone-mapping for this device$/i, 'player.reason.toneMap', (m) => ({ format: m[1] })],
+  [/^(.+) has no HDR10 fallback layer; tone-mapping$/i, 'player.reason.noFallback', (m) => ({ format: m[1] })],
+  [/^(.+) \(dual-layer\) remuxed to its HDR10 base layer$/i, 'player.reason.dualLayer', (m) => ({ format: m[1] })],
+  [/^Dolby Vision can't be remuxed with its Dolby Vision signalling by this FFmpeg$/i, 'player.reason.doviFfmpegNoProfile', () => ({})],
+  [/^Dolby Vision (.+) can't be remuxed with its Dolby Vision signalling by this FFmpeg$/i, 'player.reason.doviFfmpeg', (m) => ({ profile: m[1] })],
+];
+
+function matchRule(rules: ReasonRule[], text: string, t: Translate): string | null {
+  for (const [re, key, vars] of rules) {
+    const m = text.match(re);
+    if (m) return t(key, vars(m));
+  }
+  return null;
+}
+
+/** Why audio isn't passed through ("device can't play TrueHD"), in the viewer's language; unknown text unchanged. */
+export function translateAudioWhy(why: string, t: Translate): string {
+  return matchRule(AUDIO_WHY, why.trim(), t) ?? why;
+}
+
+export function translateReason(reason: string, t: Translate): string {
+  const r = reason.trim();
+  const known = matchRule(REASONS, r, t);
+  if (known) return known;
+  // Audio conversions: "TrueHD Atmos 7.1 → E-AC-3 5.1: device can't play TrueHD".
+  const audio = r.match(/^(.+) → (.+?): (.+)$/);
+  if (audio) {
+    const why = matchRule(AUDIO_WHY, audio[3], t);
+    if (why) return t('player.reason.audioConversion', { source: audio[1], output: audio[2], why });
+  }
+  return r;
+}

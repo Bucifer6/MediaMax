@@ -132,7 +132,9 @@ function subsFromCandidates(videoPath: string, candidates: string[], mediaId?: s
     if (!SUB_EXT.has(e)) continue;
     const fname = path.basename(p);
     const inSubDir = path.dirname(p) !== dir;
-    const info = parseSubtitleName(fname, inSubDir ? stripExt(fname).split('.')[0] : base) ?? (inSubDir ? parseSubtitleName(fname, '') : null);
+    // Next to the video: named after it ("Movie.en.srt"). In a Subs folder: named after the video, or read whole
+    // ("English.srt", "2_English.srt", "en.srt", a release name), without a leading track number.
+    const info = parseSubtitleName(fname, base) ?? (inSubDir ? parseSubtitleName(fname.replace(/^\d+[_. -]+/, ''), '') : null);
     if (!info) continue;
     const r = rec.get(p);
     if (r) {

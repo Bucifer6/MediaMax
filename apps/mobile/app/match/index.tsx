@@ -43,7 +43,7 @@ export default function MatchStartScreen() {
         <View style={{ gap: t.space.sm }}>
           <T variant="heading">{tr('player.join')}</T>
           <T tone="muted">{tr('app.match.typeTheCodeOn')}</T>
-          <Input value={code} onChangeText={(v) => setCode(normalizeCode(v))} placeholder="CODE" autoCapitalize="characters" autoCorrect={false} maxLength={8}
+          <Input value={code} onChangeText={(v) => setCode(normalizeCode(v))} placeholder={tr('app.match.codePlaceholder')} autoCapitalize="characters" autoCorrect={false} maxLength={8}
             style={{ fontSize: 26, letterSpacing: 6, textAlign: 'center' }} onSubmitEditing={() => code.length === 6 && run(() => d.joinMatch(code))} />
           <Button label={tr('player.join')} icon="people" disabled={code.length !== 6} loading={busy} onPress={() => run(() => d.joinMatch(code))} />
         </View>

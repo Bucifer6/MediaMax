@@ -23,6 +23,7 @@ import { confinedPath } from '../util/servablePaths.js';
 import { doviMasterForJob } from '../services/dovi.js';
 import { serveSubtitle } from './streaming.js';
 import { byteRange } from '../util/byteRange.js';
+import { userT } from '../services/translate.js';
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo',
@@ -168,7 +169,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const a = requireAdmin(req);
     const s = getSession(req.params.id);
     if (!s) throw notFound('Session not found');
-    stopSession(req.params.id, req.query.reason || 'Stopped by the server administrator');
+    stopSession(req.params.id, req.query.reason || userT(s.ctx.user)('server.playback.stoppedByAdmin'));
     logActivity('session.kill', `Stopped ${s.ctx.user.displayName}'s stream of ${s.title}`, { userId: a.user.id, userName: a.user.displayName, severity: 'warning' });
     return { ok: true };
   });

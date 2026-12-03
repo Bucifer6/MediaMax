@@ -89,7 +89,7 @@ function TunerRecordings({ source }: { source: LiveSource }) {
   const recs = useAsync(() => api.livetv.tunerRecordings(source.id), [source.id]);
   if (recs.loading && !recs.data) return <Skeleton h={160} />;
   if (recs.error) return <ErrorState message={recs.error} onRetry={recs.reload} />;
-  if (!recs.data?.length) return <p className="muted">{tr('admin.liveSources.noFinishedRecordingsOn')} {source.name}.</p>;
+  if (!recs.data?.length) return <p className="muted">{tr('admin.liveSources.noFinishedRecordingsOnName', { name: source.name })}</p>;
   return (
     <ul className="cat-admin-list tuner-recordings">
       {recs.data.map((r: TunerRecording) => (
@@ -182,10 +182,10 @@ export function LiveSourcesAdmin() {
               </div>
               <div className="source-stats">
                 <span><Icon name="tv" size={14} /> {tr('admin.liveSources.tolocalestringChannels', { toLocaleString: s.channelCount.toLocaleString() })}</span>
-                <span><Icon name="clock" size={14} /> {tr('admin.liveSources.refreshed')} {relativeTime(s.lastRefreshAt)} {tr('admin.liveSources.every')} {s.refreshIntervalHours}h</span>
+                <span><Icon name="clock" size={14} /> {tr('admin.liveSources.refreshedEveryHours', { time: relativeTime(s.lastRefreshAt), hours: s.refreshIntervalHours })}</span>
                 {s.maxConnections != null && <span><Icon name="users" size={14} /> {tr('admin.liveSources.maxMaxconnectionsStreams', { maxConnections: s.maxConnections })}</span>}
                 {isTuner(s.type) && s.deviceInfo && (
-                  <span title={s.deviceInfo.tuners.join('\n')}><Icon name="antenna" size={14} /> {[s.deviceInfo.name, s.tunerCount != null ? `${s.tunerCount} tuner${s.tunerCount === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}</span>
+                  <span title={s.deviceInfo.tuners.join('\n')}><Icon name="antenna" size={14} /> {[s.deviceInfo.name, s.tunerCount != null ? tr('admin.liveSources.tunerCount', { count: s.tunerCount }) : null].filter(Boolean).join(' · ')}</span>
                 )}
                 {s.proxyStreams && <Badge tone="muted">{tr('admin.liveSources.restreamed')}</Badge>}
               </div>
