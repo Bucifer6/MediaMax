@@ -4,7 +4,7 @@ summary: Play albums and playlists, see synced lyrics, start a radio station and
 section: watching
 audience: everyone
 keywords: music, album, artist, song, track, playlist, queue, shuffle, lyrics, radio, crossfade, gapless, replaygain, volume levelling, subsonic, symfonium, sleep timer
-related: dj-mode, podcasts-audiobooks, play-to-devices
+related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
 
@@ -18,7 +18,9 @@ Open a music library, pick an album, artist or playlist and press **Play** (or *
 
 ## Radio
 
-A radio station keeps playing songs similar to the one you started from, from your own library.
+A radio station keeps playing songs similar to the one you started from, chosen from your whole music library.
+
+To like songs, share playlists and get playlists made for you, see [Liked Songs, shared playlists and Made for you](help:made-for-you).
 
 ## Crossfade and gapless
 

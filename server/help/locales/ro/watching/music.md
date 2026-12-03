@@ -4,7 +4,7 @@ summary: Redă albume și playlisturi, vezi versuri sincronizate, pornește un p
 section: watching
 audience: everyone
 keywords: muzică, music, album, artist, piesă, cântec, track, playlist, coadă, queue, aleatoriu, shuffle, versuri, lyrics, radio, crossfade, gapless, fără pauze, replaygain, egalizarea volumului, subsonic, symfonium, sleep timer, temporizator
-related: dj-mode, podcasts-audiobooks, play-to-devices
+related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
 
@@ -18,7 +18,9 @@ Deschide o bibliotecă de muzică, alege un album, un artist sau un playlist și
 
 ## Radio {#radio}
 
-Un post de radio redă mereu piese asemănătoare cu cea de la care ai pornit, din propria ta bibliotecă.
+Un post de radio redă mereu piese asemănătoare cu cea de la care ai pornit, alese din toată biblioteca ta de muzică.
+
+Pentru aprecieri, playlisturi partajate și playlisturi făcute pentru tine, vezi [Melodii apreciate, playlisturi partajate și Făcute pentru tine](help:made-for-you).
 
 ## Crossfade și redare fără pauze {#crossfade-and-gapless}
 

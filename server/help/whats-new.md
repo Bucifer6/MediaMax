@@ -47,6 +47,12 @@ version: 0.9.0
 - **Subtitles named with a language** ("Film.English.srt", "Subs/English.srt", "Subs/2_Romanian.srt") are recognised, so your preferred subtitle language turns them on (before, they were offered but never chosen automatically). Rescan the library to pick them up.
 - **Choose audio and subtitles before you press Play**: a movie or episode page has audio and subtitle pickers next to Play (web, TV and the phone app). *Automatic* shows what your preferences would pick.
 - **Start radio** from the song that's playing works in large music libraries (it failed with "No playable tracks for that seed").
+- **Made for you**: Daily Mix 1–4 and On Repeat every day, Discover Weekly on Mondays and New on {{product}} on Fridays, made from what each person plays and likes. They are private and read-only, and show in a **Made for you** row on Home, on the music library page and in Playlists; new listeners see how much more listening unlocks each one. The row is on by default; admins can hide it in **Branding studio → Home rows**. See [Liked Songs, shared playlists and Made for you](help:made-for-you).
+- **Liked Songs**: every song has a heart (track lists, music player, Now Playing, queue), and the songs you like gather in a **Liked Songs** playlist, newest first, at the top of your playlists.
+- **Share a playlist** with everyone on the server with **Share with everyone** on its page. Playlists stay private until you do (admins can't see them either). You can now rename your playlists and reorder their songs (drag, or **Move up** / **Move down**), and anyone can **Save a copy** of a shared or made-for-you playlist. Subsonic apps see shared playlists as public.
+- **Radio from your whole library**: **Start radio**, Your DJ and mixes now pick from every song you may play, not from part of a large library.
+- **New releases** (Fridays): new albums, EPs and singles from artists you listen to that the server doesn't have yet, each with a **Request** button that shows **Requested** and then **Available**.
+- Update the phone and TV app to get the hearts, Made for you, New releases and the playlist sharing buttons; shared playlists, Liked Songs and the new radio already work with the current app.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

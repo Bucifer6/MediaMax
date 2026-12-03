@@ -4,7 +4,7 @@ summary: Écoutez albums et playlists, affichez les paroles synchronisées, lanc
 section: watching
 audience: everyone
 keywords: musique, album, artiste, chanson, morceau, piste, playlist, liste de lecture, file d’attente, aléatoire, paroles, radio, fondu enchaîné, crossfade, sans blanc, gapless, replaygain, normalisation du volume, subsonic, symfonium, minuterie de mise en veille
-related: dj-mode, podcasts-audiobooks, play-to-devices
+related: dj-mode, made-for-you, podcasts-audiobooks, play-to-devices
 order: 10
 ---
 
@@ -18,7 +18,9 @@ Ouvrez une bibliothèque musicale, choisissez un album, un artiste ou une playli
 
 ## Radio {#radio}
 
-Une radio continue de jouer des chansons proches de celle de départ, puisées dans votre propre bibliothèque.
+Une radio continue de jouer des chansons proches de celle de départ, puisées dans toute votre bibliothèque musicale.
+
+Pour aimer des titres, partager des playlists et recevoir des playlists faites pour vous, voir [Titres likés, playlists partagées et Fait pour vous](help:made-for-you).
 
 ## Fondu enchaîné et lecture sans blanc {#crossfade-and-gapless}
 

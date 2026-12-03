@@ -1,0 +1,62 @@
+---
+title: Canciones que te gustan, playlists compartidas y Hecho para ti
+summary: Marca canciones con el corazón, comparte una playlist con todos en el servidor y recibe Mix diarios, Descubrimiento semanal y Nuevos lanzamientos hechos para ti.
+section: watching
+audience: everyone
+keywords: me gusta, corazón, canciones que te gustan, favoritos, playlist, lista de reproducción, compartir, compartida, pública, privada, renombrar, reordenar, copia, hecho para ti, mix diario, descubrimiento semanal, en repetición, novedades, nuevos lanzamientos, pedir, solicitud, recomendaciones, like, liked songs, daily mix, discover weekly, spotify
+related: music, dj-mode, requesting
+order: 10
+---
+
+## Canciones que te gustan {#liked-songs}
+
+Cada canción tiene un corazón: en las listas de canciones de álbumes y playlists, en el reproductor de música, en **Reproduciendo ahora** y en la cola. Púlsalo para marcar la canción con Me gusta; vuelve a pulsarlo para quitarlo.
+
+Las canciones que te gustan van a **Canciones que te gustan**, una playlist que {{product}} mantiene por ti. La última que marcaste aparece arriba, y Canciones que te gustan sale siempre la primera en **Listas de reproducción**. No puedes editarla a mano: para cambiarla, marca o desmarca canciones con Me gusta. Solo la ves tú.
+
+Las apps de música Subsonic ven esos mismos Me gusta como canciones destacadas (con estrella).
+
+## Tus playlists y cómo compartirlas {#sharing}
+
+Las playlists nuevas son privadas: solo las ves tú, y tampoco las ven los administradores.
+
+Para compartir una, ábrela y activa **Compartir con todos**. A partir de ahí, cualquiera en este servidor la encuentra en **Listas de reproducción → Compartidas por otros** y puede reproducirla, mezclarla, descargarla o iniciar una radio desde ella, pero solo tú puedes cambiarla. Desactiva el interruptor para que vuelva a ser privada. Canciones que te gustan y las playlists hechas para ti no se pueden compartir.
+
+En tus propias playlists también puedes:
+
+- Cambiar el nombre y la descripción con **Renombrar** (en el menú de la playlist).
+- Reordenar las canciones: arrástralas por el asa o usa **Subir** y **Bajar** en el menú de cada canción (en una tele, usa el menú).
+- Hacer tu propia copia privada con **Guardar una copia**. También funciona con las playlists compartidas por otros y con las hechas para ti.
+
+La página **Listas de reproducción** tiene tres apartados: **Tus playlists**, **Hecho para ti** y **Compartidas por otros**.
+
+En una playlist compartida solo ves las canciones que puedes reproducir: el acceso a las bibliotecas, las clasificaciones por edad y las restricciones del DJ que ponga un administrador (por ejemplo, en los perfiles infantiles) se siguen aplicando.
+
+## Hecho para ti {#made-for-you}
+
+{{product}} prepara playlists solo para ti a partir de lo que escuchas y lo que te gusta. Son privadas, no se pueden editar (pulsa **Guardar una copia** para quedarte con una) y aparecen en la fila **Hecho para ti** de **Inicio**, en la página de la biblioteca de música y en **Listas de reproducción**.
+
+| Playlist | Qué contiene | Se actualiza |
+|---|---|---|
+| **Mix diario 1–4** | Hasta cuatro mixes, cada uno en torno a un grupo de artistas que escuchas, con canciones que conoces y otras que no has oído | Cada día |
+| **En repetición** | Las canciones que más has escuchado en los últimos 30 días | Cada día |
+| **Descubrimiento semanal** | 30 canciones de la biblioteca que nunca has escuchado, elegidas según tus gustos | Los lunes |
+| **Novedades en {{product}}** | Las canciones añadidas a la biblioteca esta semana, primero las que probablemente te gusten más | Los viernes |
+
+Se actualizan poco después de las 04:00 (hora del servidor) esos días, y las primeras aparecen como mucho una hora después de que empieces a escuchar música. Cada actualización cambia las canciones pero mantiene la misma playlist, así que los enlaces y las descargas siguen funcionando. Nunca incluyen canciones que las restricciones del DJ de un administrador no te permitan.
+
+Si escuchas poca música, algunas playlists todavía no se crean. En ese caso, la fila **Hecho para ti** te dice qué falta, por ejemplo *«Escucha más música para conseguir los Mix diarios»*. Más o menos: En repetición necesita 10 reproducciones de al menos 5 canciones distintas en los últimos 30 días, los Mix diarios al menos 3 artistas que hayas escuchado 3 veces cada uno, y Descubrimiento semanal 20 reproducciones en los últimos 90 días. Las reproducciones de menos de 30 segundos no cuentan. En una biblioteca pequeña puede que tampoco haya canciones suficientes para algunas.
+
+Un administrador puede ocultar la fila **Hecho para ti** en **Administración → Estudio de marca → Filas de inicio**.
+
+## Nuevos lanzamientos {#new-releases}
+
+Cuando hay algo nuevo, una tarjeta **Nuevos lanzamientos** en **Hecho para ti** abre una lista de álbumes, EP y sencillos publicados en las últimas cuatro semanas por artistas que escuchas (al menos 3 reproducciones o un Me gusta en los últimos seis meses) y que el servidor aún no tiene. La lista viene de MusicBrainz y se actualiza los viernes.
+
+Si puedes pedir música, cada lanzamiento tiene un botón **Pedir**. Después, su estado pasa a **Solicitado**, **En Lidarr** y, cuando llega el álbum, **Disponible**. Un lanzamiento que se añade a la biblioteca sin haberlo pedido sigue en la lista hasta la actualización del viernes siguiente. Consulta [Pedir películas, series, música y libros](help:requesting).
+
+## En las apps {#apps}
+
+Las playlists que otros comparten contigo, Canciones que te gustan y la radio con toda tu biblioteca ya funcionan en la app actual para móvil y TV. Actualiza la app para tener allí los corazones, la fila **Hecho para ti**, Nuevos lanzamientos y los botones para compartir, renombrar, reordenar y copiar playlists. En la app están en el menú de acciones de la playlist, y las playlists están en la pestaña **Biblioteca**.
+
+Las apps de música Subsonic ven las playlists compartidas como playlists públicas, con su propietario; las privadas solo las ve su propietario.
