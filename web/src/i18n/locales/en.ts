@@ -234,6 +234,8 @@ export const en = {
   'item.thumbsRating': 'Thumbs rating',
   'item.liked': 'Liked',
   'music.liked.title': 'Liked Songs',
+  'music.like': 'Like',
+  'music.unlike': 'Remove from Liked Songs',
   'item.likeThis': 'I like this',
   'item.notForMe': 'Not for me',
   'item.notInterested': 'Not interested',

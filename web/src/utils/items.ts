@@ -1,6 +1,6 @@
 import type { Item, ItemType, LibraryType, Person } from '@mediamax/shared';
 import type { IconName } from '../components/Icon';
-import { t as tr } from '../i18n';
+import { t as tr, rowTitle } from '../i18n';
 
 export const PLAYABLE_VIDEO: ItemType[] = ['movie', 'episode', 'video'];
 
@@ -175,4 +175,9 @@ export function itemTypeLabel(type: ItemType): string {
     case 'podcast': return tr('item.podcast');
     case 'podcastepisode': return tr('web.smartListModal.podcastEpisode');
   }
+}
+
+/** A title for display: server-made playlists ("Liked Songs") carry a translation key so they read in the viewer's language. */
+export function itemTitle(item: Pick<Item, 'title' | 'titleKey'>): string {
+  return rowTitle(item);
 }

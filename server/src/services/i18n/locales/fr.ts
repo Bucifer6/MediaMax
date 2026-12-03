@@ -221,6 +221,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'item.thumbsRating': 'Note par pouce',
   'item.liked': 'Aimé',
   'music.liked.title': 'Titres likés',
+  'music.like': 'Aimer',
+  'music.unlike': 'Retirer des Titres likés',
   'item.likeThis': 'J’aime',
   'item.notForMe': 'Pas pour moi',
   'item.notInterested': 'Pas intéressé',

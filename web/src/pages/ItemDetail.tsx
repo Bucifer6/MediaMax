@@ -14,6 +14,7 @@ import { openPlayRules } from '../components/PlayRules';
 import { advancedDjEnabled } from '../player/djAccess';
 import { usePlayWarmup } from '../player/warmup';
 import { Icon, type IconName } from '../components/Icon';
+import { LikeButton } from '../components/LikeButton';
 import { Badge, Button, Dropdown, EmptyState, ErrorState, Img, Modal, Popover, ProgressBar, QualityBadges, Skeleton, StarRating, Tabs, useConfirm, type MenuItem } from '../components/ui';
 import { Row } from '../components/Row';
 import { canWatchlist, PosterCard, WatchlistButton } from '../components/Cards';
@@ -32,7 +33,7 @@ import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue'
 import { canFixMatch } from '../components/FixMatch';
 import { canSearchSubtitles, SubtitleSearchModal } from '../components/SubtitleSearch';
 import { formatBitrate, formatBytes, formatClock, formatDate, formatDuration, languageName } from '../utils/format';
-import { episodeCode, genreLabel, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, posterFor, progressPct } from '../utils/items';
+import { episodeCode, genreLabel, itemTitle, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, posterFor, progressPct } from '../utils/items';
 import { useAmbientFrom } from '../theme/ambient';
 import { POSTER_VT, previewFromState } from '../utils/viewTransition';
 import { RecapCard } from '../components/RecapCard';
@@ -410,6 +411,7 @@ function TrackList({ parent, removable, onRemove }: { parent: Item; removable?: 
                 {showDisc && <span className="muted track-disc">{tr('web.itemDetail.disc')} {t.parentIndex}{parent.music?.discTitles?.[String(t.parentIndex)] ? ` · ${parent.music.discTitles[String(t.parentIndex)]}` : ''}</span>}
                 <span className="track-dur">{t.durationMs ? formatClock(t.durationMs) : ''}</span>
               </div>
+              {t.type === 'track' && <LikeButton item={t} size="sm" />}
               <Dropdown
                 trigger={({ onClick }) => <button className="btn-icon track-more" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" size={18} /></button>}
                 items={[
@@ -647,7 +649,7 @@ export function ItemPage() {
             <div className="tp-shade" />
           </div>
           <div className="tp-head">
-            {preview ? <h1 className="tp-title">{preview.title}</h1> : <Skeleton h={52} w="60%" />}
+            {preview ? <h1 className="tp-title">{itemTitle(preview)}</h1> : <Skeleton h={52} w="60%" />}
             <Skeleton h={18} w="40%" style={{ marginTop: 16 }} />
           </div>
           <div className="tp-lower">
@@ -753,7 +755,7 @@ export function ItemPage() {
   const square = ['album', 'artist', 'track', 'playlist', 'photo', 'audiobook', 'bookpart', 'podcast', 'podcastepisode'].includes(item.type);
   const isAdmin = !!user?.isAdmin;
   const canDownload = features.downloads && user?.allowDownloads && (isVideo(item) || isAudio(item)) && !item.media?.[0]?.remote;
-  const containerOwned = item.type === 'playlist' || (item.type === 'collection' && isAdmin);
+  const containerOwned = (item.type === 'playlist' && !item.generated) || (item.type === 'collection' && isAdmin);
   const canPlaylist = item.type !== 'playlist' && item.type !== 'collection';
   const canWatched = item.type !== 'photo' && item.type !== 'playlist' && item.type !== 'collection';
   const localTrailer = !item.trailerUrl ? extras.data?.find((e) => e.extraType === 'trailer') ?? null : null;
@@ -766,9 +768,9 @@ export function ItemPage() {
         onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id, q))),
       }))
     : [{ label: tr('item.download'), icon: 'download', onClick: () => startDownload(withToken(api.playback.downloadUrl(item.id))) }];
-  const adminItems: MenuItem[] = isAdmin
+  const adminItems: MenuItem[] = isAdmin && !item.generated
     ? [
-        { label: tr('item.editMetadata'), icon: 'edit', onClick: () => setModal('edit') },
+        ...(item.generated ? [] : [{ label: tr('item.editMetadata'), icon: 'edit' as const, onClick: () => setModal('edit') }]),
         ...(canFixMatch(item) ? [{ label: item.type === 'track' ? tr('item.identifyBySound') : tr('item.fixMatch'), icon: 'search' as const, onClick: () => setModal('match') }] : []),
         { label: tr('item.uploadArtwork'), icon: 'upload', onClick: () => setModal('art') },
         { label: tr('item.refreshMetadata'), icon: 'refresh', onClick: refresh },
@@ -863,13 +865,13 @@ export function ItemPage() {
           {item.logoUrl && item.type !== 'episode' ? (
             // The page keeps its heading when the title is shown as a logo image (screen readers, heading navigation).
             <>
-              <h1 className="sr-only" id="tp-title">{item.title}</h1>
-              <Img src={item.logoUrl} width={600} alt="" className="tp-logo" fallback={<div className="tp-title" aria-hidden="true">{item.title}</div>} />
+              <h1 className="sr-only" id="tp-title">{itemTitle(item)}</h1>
+              <Img src={item.logoUrl} width={600} alt="" className="tp-logo" fallback={<div className="tp-title" aria-hidden="true">{itemTitle(item)}</div>} />
             </>
           ) : (
-            <h1 className="tp-title" id="tp-title">{item.title}</h1>
+            <h1 className="tp-title" id="tp-title">{itemTitle(item)}</h1>
           )}
-          {item.originalTitle && item.originalTitle !== item.title && <p className="tp-orig">{item.originalTitle}</p>}
+          {item.originalTitle && item.originalTitle !== itemTitle(item) && <p className="tp-orig">{item.originalTitle}</p>}
           <div className="tp-meta">
             {metaParts.length > 0 && <span className="tp-meta-line">{metaParts}</span>}
             {item.type === 'album' && <ReleaseTypeBadges types={item.music?.releaseTypes} />}
@@ -1012,7 +1014,7 @@ export function ItemPage() {
         {(item.chapters?.length ?? 0) > 0 && <ChaptersSection item={item} />}
         {(item.type === 'audiobook' || item.type === 'bookpart') && <BookmarksSection item={item} />}
         {item.type === 'audiobook' && item.series?.name && <SeriesRow item={item} />}
-        {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart} onRemove={removeFromContainer} />}
+        {(item.type === 'album' || item.type === 'playlist') && <TrackList key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={item.type === 'playlist' && !item.smart && !item.generated} onRemove={removeFromContainer} />}
         {item.type === 'artist' && <ArtistDiscography artist={item} />}
         {item.type === 'artist' && <RelatedArtists artist={item} />}
         {item.type === 'collection' && <ChildrenGrid key={item.smart ? JSON.stringify(item.smart) : 'manual'} parent={item} removable={isAdmin && !item.smart} onRemove={removeFromContainer} />}

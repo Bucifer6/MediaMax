@@ -236,6 +236,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'item.thumbsRating': 'Vot cu degetul',
   'item.liked': 'Îmi place',
   'music.liked.title': 'Melodii apreciate',
+  'music.like': 'Apreciază',
+  'music.unlike': 'Elimină din Melodii apreciate',
   'item.likeThis': 'Îmi place',
   'item.notForMe': 'Nu e pentru mine',
   'item.notInterested': 'Nu mă interesează',

@@ -9,6 +9,7 @@ import { CastMenu } from './CastMenu';
 import { useRendererRemote } from './renderers';
 import { useToast } from '../state/toast';
 import { Icon } from '../components/Icon';
+import { LikeButton } from '../components/LikeButton';
 import { Dropdown, Img, Spinner, type MenuItem } from '../components/ui';
 import { formatClock, formatDuration } from '../utils/format';
 import { KaraokeLyrics } from '../lyrics/KaraokeLyrics';
@@ -185,6 +186,7 @@ export function MiniPlayer() {
               {m.blend && !m.casting && <span className="mini-radio" role="status" title={`${m.blend.label} · ${Math.round(m.blend.progress * 100)} %`}><Icon name="layers" size={12} /> {tr('web.miniPlayer.mixingIntoTitle', { title: m.blend.into.title })}</span>}
             </div>
           </div>
+          {t.type === 'track' && <LikeButton item={t} className="mini-like" />}
         </div>
         <div className="mini-center">
           <button className={`btn-icon ${m.shuffle ? 'active' : ''} hide-sm`} onClick={() => m.setShuffle(!m.shuffle)} aria-label={tr('item.shuffle')}>
@@ -307,6 +309,7 @@ export function MiniPlayer() {
                   </span>
                   <small className="queue-dur">{formatDuration(q.durationMs)}</small>
                 </button>
+                {q.type === 'track' && <LikeButton item={q} size="sm" />}
                 <button className="btn-icon" onClick={() => m.removeAt(i)} aria-label={tr('web.miniPlayer.removeFromQueue')}>
                   <Icon name="x" size={14} />
                 </button>

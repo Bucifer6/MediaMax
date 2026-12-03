@@ -5,7 +5,7 @@ import { useToast } from '../state/toast';
 import { Field, Img, Modal, Spinner } from './ui';
 import { Icon } from './Icon';
 import { formatClock, parseClock } from '../utils/format';
-import { CONTENT_RATINGS } from '../utils/items';
+import { CONTENT_RATINGS, itemTitle } from '../utils/items';
 import { FixMatchPanel, canFixMatch } from './FixMatch';
 import { t as tr } from '../i18n';
 
@@ -20,7 +20,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
   useEffect(() => {
     if (!open) return;
     setLists(null);
-    svc.list().then((l) => setLists(l.filter((x) => !x.smart))).catch(() => setLists([]));
+    svc.list().then((l) => setLists(l.filter((x) => !x.smart && !x.generated))).catch(() => setLists([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kind]);
 
@@ -29,7 +29,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
     setBusy(true);
     try {
       await svc.addItems(list.id, ids);
-      toast.success(tr('web.itemModals.addedToTitle', { title: list.title }));
+      toast.success(tr('web.itemModals.addedToTitle', { title: itemTitle(list) }));
       onClose();
     } catch (e) {
       toast.error(e);
@@ -70,7 +70,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
             <button key={l.id} className="pick-item" onClick={() => add(l)} disabled={busy}>
               <span className="pick-art"><Img src={l.posterUrl ?? l.thumbUrl} width={80} fallback={<Icon name={kind === 'playlist' ? 'playlist' : 'collection'} size={18} />} /></span>
               <span className="pick-text">
-                <span>{l.title}</span>
+                <span>{itemTitle(l)}</span>
                 <small>{tr('web.itemDetail.items', { count: l.childCount })}</small>
               </span>
               <Icon name="plus" size={16} />

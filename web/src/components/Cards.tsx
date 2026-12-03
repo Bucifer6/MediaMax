@@ -9,7 +9,7 @@ import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { peekHandlers } from './Peek';
 import { posterTransition } from '../utils/viewTransition';
-import { episodeCode, isSquare, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
+import { episodeCode, isSquare, itemTitle, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
 import { formatTime } from '../utils/format';
 import { t as tr } from '../i18n';
 
@@ -203,7 +203,7 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
       className={`card card-${s} ${trailerOn ? 'focus-trailer' : ''}`}
       style={width ? { width } : undefined}
       data-nav
-      title={item.title}
+      title={itemTitle(item)}
       {...withTrailerFocus(peekHandlers(item), canTrailer, () => {
         window.clearTimeout(focusTimer.current);
         focusTimer.current = window.setTimeout(() => setTrailerOn(true), 1500);
@@ -215,7 +215,7 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
       onClick={s === 'poster' ? (e) => posterTransition(e, navigate, itemLink(item), item) : undefined}
     >
       <div className="card-art">
-        <Img src={img} width={s === 'landscape' ? 400 : 260} alt={item.title} fallback={<Fallback title={item.title} icon={fallbackIcon(item)} />} />
+        <Img src={img} width={s === 'landscape' ? 400 : 260} alt={itemTitle(item)} fallback={<Fallback title={itemTitle(item)} icon={fallbackIcon(item)} />} />
         {trailerOn && <TrailerPreview itemId={item.id} active muted={!focusTrailer?.sound} onEnded={() => setTrailerOn(false)} />}
         {quickActions && (
           <div className="card-hover">
@@ -248,7 +248,7 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
         {pct > 0 && !played && <ProgressBar value={pct} className="card-progress" />}
       </div>
       <div className="card-meta">
-        <div className="card-title">{item.title}</div>
+        <div className="card-title">{itemTitle(item)}</div>
         <div className="card-sub"><span>{itemSubtitle(item)}</span></div>
       </div>
     </Link>
