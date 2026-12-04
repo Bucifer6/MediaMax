@@ -50,20 +50,22 @@ function png(out, w, h, pad = 0, stock = null) {
 const useLogo = name === 'Vibe' && fs.existsSync(stockLogo);
 let page = fs.readFileSync(path.join(here, 'shared/index.html'), 'utf8');
 if (useLogo) page = page.replace('<h1 id="brand">Vibe</h1>', '<h1 id="brand"><img class="logo" src="logo.svg" alt="Vibe" /></h1>');
-// Escape the name for where it lands: markup (HTML), the inline script's string literals (JS), config.xml (XML).
+// Escape the name for where it lands: markup (HTML), start.js's string literals (JS), config.xml (XML).
 const htmlName = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const jsName = JSON.stringify(name).slice(1, -1).replace(/'/g, "\\'").replace(/</g, '\\u003c');
-// The page has one inline <script>…</script> block (our own file): split on it by position, not with an HTML regex.
-const lower = page.toLowerCase();
-const scriptStart = lower.indexOf('<script');
-const scriptEnd = scriptStart < 0 ? -1 : lower.indexOf('</script', scriptStart);
-if (scriptStart < 0 || scriptEnd < 0 || lower.indexOf('<script', scriptStart + 1) >= 0) throw new Error('tv/shared/index.html must contain exactly one <script> block');
-page = page.slice(0, scriptStart).replaceAll('Vibe', htmlName) + page.slice(scriptStart, scriptEnd).replaceAll('Vibe', jsName) + page.slice(scriptEnd).replaceAll('Vibe', htmlName);
+// The page's CSS and JS are separate files (start.css, start.js): Samsung Tizen's default content security policy
+// blocks inline <style> and <script>. Refuse an inline block creeping back in.
+if (/<script(?![^>]*\bsrc=)[^>]*>|<style[\s>]/i.test(page)) throw new Error('tv/shared/index.html must not contain inline <script> or <style>: put them in start.js / start.css');
+page = page.replaceAll('Vibe', htmlName);
+const startJs = fs.readFileSync(path.join(here, 'shared/start.js'), 'utf8').replaceAll('Vibe', jsName);
+const startCss = fs.readFileSync(path.join(here, 'shared/start.css'), 'utf8');
 for (const target of ['tizen', 'webos', 'vidaa']) {
   const dir = path.join(dist, target);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), page);
+  fs.writeFileSync(path.join(dir, 'start.js'), startJs);
+  fs.writeFileSync(path.join(dir, 'start.css'), startCss);
   if (useLogo) fs.copyFileSync(stockLogo, path.join(dir, 'logo.svg'));
   if (target === 'tizen') {
     fs.writeFileSync(path.join(dir, 'config.xml'), fs.readFileSync(path.join(here, 'tizen/config.xml'), 'utf8').replace(/<name>[^<]*<\/name>/, `<name>${htmlName}</name>`).replace(/(<widget [^>]*?version=")[^"]*"/, `$1${version}"`));

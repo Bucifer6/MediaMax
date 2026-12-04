@@ -7,6 +7,7 @@ import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
 import { attachStream, type Attached } from './engine';
+import { isTvPlatform, platformTag } from './capabilities';
 import { SeekBar, VolumeControl } from './controls';
 import { absoluteUrl, castContentType, claimCast, useCast } from './cast';
 import { Icon } from '../components/Icon';
@@ -22,6 +23,9 @@ import { rememberChannel } from '../livetv/recent';
 import '../styles/epg.css';
 import type { TextCue } from './subtitles/types';
 import { t as tr } from '../i18n';
+
+type PlayStep = boolean | 'reencode';
+const TV_BROWSER = isTvPlatform(platformTag());
 
 export default function LivePlayer() {
   const { channelId = '' } = useParams();
@@ -162,7 +166,35 @@ export default function LivePlayer() {
     }
   };
 
-  const play = useCallback(async (forceHls = false) => {
+  // Start-up watchdog: a stream that attached but never shows a frame (a codec the TV's browser can't decode, a stalled
+  // remux) used to spin for ever with no error, as no engine reports it. After 20 s with the clock not moving, step
+  // down: MPEG-TS → HLS remux → re-encoded HLS; after that, say what was tried so the cause can be read off the screen.
+  const startTimer = useRef(0);
+  const watchStart = (v: HTMLVideoElement, gen: number, me: Attached, isHls: boolean, step: PlayStep) => {
+    window.clearTimeout(startTimer.current);
+    const from = v.currentTime;
+    startTimer.current = window.setTimeout(() => {
+      if (gen !== genRef.current || castingRef.current || (v.paused && v.readyState >= 2)) return;
+      if (v.currentTime > from + 0.5) return;
+      if (!isHls && step === false) {
+        void play(true);
+        return;
+      }
+      if (step !== 'reencode' && !catchup) {
+        void play('reencode');
+        return;
+      }
+      const st = me.stats?.();
+      const what = [me.engine, st?.videoCodec, st?.audioCodec].filter(Boolean).join(', ');
+      setError(`${tr('web.engine.couldNotPlay')} (${what})`);
+      setBuffering(false);
+    }, 20000);
+  };
+  useEffect(() => () => window.clearTimeout(startTimer.current), []);
+
+  // false: the server's choice; true: HLS remux; 'reencode': video re-encoded to progressive H.264 (any channel).
+  const play = useCallback(async (step: PlayStep = false) => {
+    const forceHls = step !== false;
     const v = videoRef.current;
     if (!v) return;
     if (castingRef.current) {
@@ -179,6 +211,9 @@ export default function LivePlayer() {
     try {
       const pi = await api.livetv.play(channelId, {
         forceHls: forceHls || undefined,
+        // TV browsers decode with the set's hardware, which can stall on broadcast video (MPEG-2, interlaced) without
+        // an error: ask for tuner channels re-encoded from the start rather than after a 20 s wait.
+        reencode: step === 'reencode' ? 'always' : TV_BROWSER ? 'broadcast' : undefined,
         catchupStart: catchup ?? undefined,
         catchupDurationMin: catchup ? catchupDur : undefined,
       });
@@ -196,6 +231,11 @@ export default function LivePlayer() {
             void play(true);
             return;
           }
+          // An HLS remux the browser can't decode (MPEG-2 from a tuner, say): one more try with the video re-encoded.
+          if (kind === 'hls' && step !== 'reencode' && !catchup) {
+            void play('reencode');
+            return;
+          }
           setError(msg);
         },
       });
@@ -205,6 +245,7 @@ export default function LivePlayer() {
         return;
       }
       attached.current = me;
+      watchStart(v, gen, me, !!pi.isHls, step);
       await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (gen !== genRef.current) return;

@@ -13,6 +13,7 @@ import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
 import { pickInDirection, type Dir } from './nav';
+import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), video[controls]';
@@ -126,12 +127,26 @@ export function detectTv(): boolean {
 }
 
 
-function visible(el: Element): el is HTMLElement {
-  if (!(el instanceof HTMLElement)) return false;
-  const r = el.getBoundingClientRect();
+type Checkable = HTMLElement & { checkVisibility?: (o?: Record<string, boolean>) => boolean };
+
+/** Shown and not see-through. The size test goes first; checkVisibility (Chromium 105+) is much cheaper than
+ *  getComputedStyle per element, which matters on TV chips with hundreds of posters on a page. */
+function shown(el: HTMLElement, r: DOMRect): boolean {
   if (r.width < 2 || r.height < 2) return false;
+  const c = el as Checkable;
+  if (typeof c.checkVisibility === 'function') {
+    // Option names changed between Chromium versions; passing both covers each.
+    if (!c.checkVisibility({ checkOpacity: true, opacityProperty: true, checkVisibilityCSS: true, visibilityProperty: true })) return false;
+    // checkVisibility only rejects opacity 0; keep the old "nearly transparent" rule for fading-out layers.
+    const op = el.style.opacity;
+    return !op || Number(op) > 0.05;
+  }
   const st = getComputedStyle(el);
   return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.05;
+}
+
+function visible(el: Element): el is HTMLElement {
+  return el instanceof HTMLElement && shown(el, el.getBoundingClientRect());
 }
 
 /** The scope focus should stay in: the top-most open dialog, otherwise the whole document. */
@@ -141,18 +156,29 @@ function scope(): ParentNode {
   return dialogs[dialogs.length - 1] ?? document;
 }
 
-function candidates(): HTMLElement[] {
-  // tabindex="-1" marks controls that are deliberately out of the focus order (hover-only card buttons, row arrows).
-  return [...scope().querySelectorAll(FOCUSABLE)].filter(visible).filter((el) => el.getAttribute('tabindex') !== '-1' && !el.closest('[aria-hidden="true"], [inert]'));
+interface Candidate { el: HTMLElement; r: DOMRect }
+
+/** Focusable, shown elements in scope, each measured once (one layout read per key press, not three). */
+function candidates(): Candidate[] {
+  const out: Candidate[] = [];
+  for (const node of scope().querySelectorAll(FOCUSABLE)) {
+    if (!(node instanceof HTMLElement)) continue;
+    // tabindex="-1" marks controls that are deliberately out of the focus order (hover-only card buttons, row arrows).
+    if (node.getAttribute('tabindex') === '-1') continue;
+    const r = node.getBoundingClientRect();
+    if (!shown(node, r) || node.closest('[aria-hidden="true"], [inert]')) continue;
+    out.push({ el: node, r });
+  }
+  return out;
 }
 
-function best(from: DOMRect, dir: Dir, els: HTMLElement[], current: Element | null): HTMLElement | null {
-  const others = els.filter((el) => el !== current);
+function best(from: DOMRect, dir: Dir, els: Candidate[], current: Element | null): HTMLElement | null {
+  const others = els.filter((c) => c.el !== current);
   // From inside the page content (<main>), the no-cone fallback stays in it (never to the sidebar / top bar);
   // from the shell it may go anywhere.
   const inMain = !!current?.closest('main');
-  const i = pickInDirection(from, dir, others.map((el) => el.getBoundingClientRect()), inMain ? others.map((el) => !!el.closest('main')) : undefined);
-  return i >= 0 ? others[i] : null;
+  const i = pickInDirection(from, dir, others.map((c) => c.r), inMain ? others.map((c) => !!c.el.closest('main')) : undefined);
+  return i >= 0 ? others[i].el : null;
 }
 
 function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -163,18 +189,17 @@ function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaE
 function move(dir: Dir): boolean {
   const els = candidates();
   if (!els.length) return false;
-  const cur = document.activeElement instanceof HTMLElement && document.activeElement !== document.body && els.includes(document.activeElement) ? document.activeElement : null;
-  if (!cur) {
+  const active = document.activeElement;
+  const curC = active instanceof HTMLElement && active !== document.body ? els.find((c) => c.el === active) : undefined;
+  if (!curC) {
     // Nothing focused yet: start in the page content (not the sidebar/top bar), at the first element on screen.
-    const onScreen = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect();
-      return r.top >= 0 && r.top < window.innerHeight;
-    };
+    const onScreen = (c: Candidate) => c.r.top >= 0 && c.r.top < window.innerHeight;
     const main = document.querySelector('main');
-    const first = els.find((el) => main?.contains(el) && onScreen(el) && el.matches('.btn-primary')) ?? els.find((el) => main?.contains(el) && onScreen(el)) ?? els.find(onScreen) ?? els[0];
-    first.focus({ preventScroll: false });
+    const first = els.find((c) => main?.contains(c.el) && onScreen(c) && c.el.matches('.btn-primary')) ?? els.find((c) => main?.contains(c.el) && onScreen(c)) ?? els.find(onScreen) ?? els[0];
+    first.el.focus({ preventScroll: false });
     return true;
   }
+  const cur = curC.el;
   // An open peek card (components/Peek.tsx) sits over its poster: Down from the poster enters it, Up leaves it.
   if (dir === 'down' && cur.dataset.peeking) {
     const action = document.querySelector<HTMLElement>('.peek button, .peek a[href]');
@@ -190,10 +215,12 @@ function move(dir: Dir): boolean {
       return true;
     }
   }
-  const next = best(cur.getBoundingClientRect(), dir, els, cur);
+  const next = best(curC.r, dir, els, cur);
   if (!next) return false;
   next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  // Instant in lite mode (always on in TV mode): a smooth scroll on a TV chip runs behind the remote, so each press
+  // seems to land late, and held keys pile up animations.
+  next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isCalm() ? 'auto' : 'smooth' });
   return true;
 }
 

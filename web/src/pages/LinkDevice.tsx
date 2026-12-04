@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/client';
 import { Icon } from '../components/Icon';
@@ -6,8 +7,12 @@ import { Spinner } from '../components/ui';
 import { t as tr } from '../i18n';
 import '../styles/screens-account.css';
 
+const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+
 export function LinkDeviceForm() {
-  const [code, setCode] = useState('');
+  // The TV's QR code opens /link?code=K7PQ: the code is filled in, one tap approves it.
+  const [params] = useSearchParams();
+  const [code, setCode] = useState(() => cleanCode(params.get('code') ?? ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -46,7 +51,7 @@ export function LinkDeviceForm() {
       <input
         className="input code-input"
         value={code}
-        onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
+        onChange={(e) => setCode(cleanCode(e.target.value))}
         placeholder="K7PQ"
         autoFocus
         autoComplete="off"

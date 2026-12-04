@@ -1393,6 +1393,12 @@ export interface LivePlayRequest {
   catchupDurationMin?: number;
   /** Force remux to HLS (useful for browsers that can't play MPEG-TS). */
   forceHls?: boolean;
+  /**
+   * Re-encode the video to progressive H.264 HLS instead of passing it through. 'broadcast': only for tuner channels
+   * (MPEG-2 and interlaced video, which TV browsers' hardware decoders can stall on without an error); 'always': any
+   * channel (the player's last try before reporting an error).
+   */
+  reencode?: 'broadcast' | 'always';
   /** Multiview tile: keep this device's other multiview sessions running (max 4 per device; each counts toward stream limits). */
   multiview?: boolean;
 }

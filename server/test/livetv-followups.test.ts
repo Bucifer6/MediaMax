@@ -112,6 +112,36 @@ test('a shared live remux whose upstream dropped is replaced for the next viewer
   stopSession(c.sessionId, 'stopped');
 });
 
+test('re-encoded live HLS: TV browsers get tuner channels re-encoded, kept apart from the remux', { skip: !has(config.ffmpeg) && 'ffmpeg not installed' }, async () => {
+  const ts = path.join(tmp, 're.ts');
+  execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '6',
+    '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    res.end(fs.readFileSync(ts));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  servers.push(srv);
+  addChannel('fu-re', 'fu.re', { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/live.ts` });
+
+  // 'broadcast' only re-encodes tuner channels: on an M3U channel it is the ordinary (copied) remux, shared with it.
+  const plain = await live.playChannel(ctx, 'fu-re', { forceHls: true }, '127.0.0.1');
+  const bcast = await live.playChannel(ctx2, 'fu-re', { reencode: 'broadcast' }, '127.0.0.1');
+  const plainJob = live.liveJobBySession.get(plain.sessionId)!;
+  assert.equal(plainJob.opts.videoCopy, true);
+  assert.equal(live.liveJobBySession.get(bcast.sessionId), plainJob, "an M3U channel isn't broadcast video: same remux");
+  assert.ok(bcast.isHls);
+
+  // 'always' re-encodes any channel, in its own shared job (capped at 1080p), never the copied one.
+  const re = await live.playChannel(device('livefu-c'), 'fu-re', { reencode: 'always', deviceProfile: { containers: ['ts'] } }, '127.0.0.1');
+  const reJob = live.liveJobBySession.get(re.sessionId)!;
+  assert.notEqual(reJob, plainJob);
+  assert.equal(reJob.opts.videoCopy, false);
+  assert.equal(reJob.opts.maxHeight, 1080);
+  assert.ok(re.isHls && /\/livetv\/hls\//.test(re.url), 'served as HLS by the server, even for a client asking for MPEG-TS');
+  for (const s of [plain, bcast, re]) stopSession(s.sessionId, 'stopped');
+});
+
 /* ------------------------------ 2. programme search ------------------------------ */
 
 const TITLES = ['Evening News', 'The News Hour', 'news at ten', 'Newsround', 'Shadow Line', 'The Shadow', 'Weather', 'Sport Today', "Bob's \"Big\" Quiz",

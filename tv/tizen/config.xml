@@ -11,6 +11,9 @@
   <!-- The wrapper navigates to the user's own server, so any origin must be allowed. -->
   <access origin="*" subdomains="true"/>
   <tizen:allow-navigation>*</tizen:allow-navigation>
+  <!-- Without this Tizen applies script-src 'self'; style-src 'self'. The start page keeps its CSS and JS in files, so
+       'self' covers it; http:/https: let the server's own web app run once the wrapper has navigated there. -->
+  <tizen:content-security-policy>default-src 'self' http: https: data: blob:; script-src 'self' http: https: blob:; style-src 'self' http: https: 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src * data:; connect-src * ws: wss: data: blob:; object-src 'none'</tizen:content-security-policy>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
   <tizen:profile name="tv-samsung"/>
 </widget>
