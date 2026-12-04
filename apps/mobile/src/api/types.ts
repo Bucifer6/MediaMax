@@ -6598,10 +6598,10 @@ export interface SourcePlay {
   subtitles: { url: string; language: string | null }[];
   /**
    * The play session this stream holds (stream limit, admin dashboard, activity), when the request opted in with
-   * `session: true`. The player keeps it alive with POST /playback/sessions/:id/progress plus `sourceToken` every ~15 s,
-   * switching to the `sessionId` each answer names (registered again when it ended while the stream plays on), and
-   * ends it with a report whose state is "stopped". An idle one is reaped like any direct-play session. Absent from
-   * older servers.
+   * `session: true`. The player keeps it alive with POST /sources/heartbeat (or POST /playback/sessions/:id/progress
+   * with `sourceToken`) every ~15 s, switching to the session id each answer names (it is registered again when it
+   * ended while the stream plays on), and ends it with a heartbeat whose state is "stopped". An idle one is reaped like
+   * any direct-play session. Absent from older servers.
    */
   sessionId?: string;
 }
