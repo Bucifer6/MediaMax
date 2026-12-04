@@ -167,9 +167,12 @@ const JOB_PHASE: Record<StemsJob['phase'], string> = {
 };
 
 /**
- * Karaoke on the phone / Android TV: plays the server's karaoke mix when the track has AI stems. When the server
- * separates (StemsStatus.engine 'server'), an administrator can prepare the track from here and follow the job;
- * otherwise preparing happens in the web app on a computer.
+ * Karaoke on phones, tablets and TVs (Android TV, Fire TV and Apple TV): plays the server's karaoke mix
+ * (GET /items/:id/karaoke.mp3?vocals=) when the track has AI stems. The mix is a plain MP3 loaded through the music
+ * provider's `setAltSource`, the same expo-audio path (URL + Authorization header) as every track, so tvOS needs no
+ * code of its own: no Web Audio, no microphone. The chips are D-pad stops under the lyrics in Now Playing. When the
+ * server separates (StemsStatus.engine 'server'), an administrator can prepare the track from here and follow the
+ * job; otherwise preparing happens in the web app on a computer.
  */
 export function KaraokeBar({ itemId }: { itemId: string | null }) {
   const t = useTheme();

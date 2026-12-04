@@ -117,7 +117,7 @@ Caveats on TV: there are no downloads, haptics or PiP. expo-secure-store is repl
   * **Up Next** countdown, either from the credits marker or in the last 25 s.
   * Progress reports every 10 s, on pause and on exit. On exit the app also stops the server session.
   * PiP and background audio; AirPlay on iOS.
-* **Music:** expo-audio queue with shuffle and repeat, lock-screen and Control Centre metadata, background playback, a mini player above the tab bar and on stack screens, and a full now-playing screen.
+* **Music:** expo-audio queue with shuffle and repeat, lock-screen and Control Centre metadata, background playback, a mini player above the tab bar and on stack screens, and a full now-playing screen. **Karaoke** (Now Playing › Lyrics, `KaraokeBar` in `src/player/Lyrics.tsx`) plays the server's vocal-reduced mix (`/items/:id/karaoke.mp3?vocals=0|15|30`) for tracks with AI stems on every platform, Apple TV included: it is an ordinary MP3 played through the same expo-audio path as any track.
 * **Live TV:**
   * Categories, favourites, and a channel list with now/next and a progress bar.
   * **EPG grid:** virtualised rows. Channel cells and the header stay pinned by native-driven transforms. Every programme is focusable on TV, and a preview panel shows the focused programme.
