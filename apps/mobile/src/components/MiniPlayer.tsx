@@ -27,7 +27,15 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
   return (
     <View style={barStyle(t, top, t.colors.border)}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: top ? t.s(4) : t.space.sm }}>
-        <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/music')} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+        <Focusable
+          containerStyle={{ flex: 1 }}
+          onPress={() => router.push('/music')}
+          focusScale={1.03}
+          // One summary for screen readers instead of art + two text lines.
+          accessibilityLabel={tr('a11y.nowPlaying', { title: [m.current.title, m.current.grandparentTitle ?? m.current.parentTitle].filter(Boolean).join(', ') })}
+          accessibilityHint={tr('a11y.opensPlayer')}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}
+        >
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-notes" />}
           </View>
@@ -50,14 +58,14 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
         </Focusable>
         {m.current.type === 'track' && !top ? <LikeButton item={m.current} /> : null}
         {m.host.speaking ? (
-          <Focusable onPress={m.host.skip} accessibilityLabel={tr('web.yourDjPanel.skipTalk')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
-            <Icon name="mic-off-outline" size={t.isTV ? t.s(24) : 20} color={t.colors.primary} />
+          <Focusable onPress={m.host.skip} accessibilityLabel={tr('web.yourDjPanel.skipTalk')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
+            <Icon name="mic-off-outline" size={t.isTV ? t.s(24) : 20} color={t.ink.primary} />
           </Focusable>
         ) : null}
-        <Focusable onPress={m.toggle} accessibilityLabel={m.playing ? tr('player.pause') : tr('common.play')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={m.toggle} accessibilityLabel={m.playing ? tr('player.pause') : tr('common.play')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
           <Icon name={m.playing ? 'pause' : 'play'} size={t.isTV ? t.s(28) : 26} />
         </Focusable>
-        <Focusable onPress={m.next} accessibilityLabel={tr('player.next')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={m.next} accessibilityLabel={tr('player.next')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
           <Icon name="play-forward" size={t.isTV ? t.s(26) : 22} />
         </Focusable>
       </View>
@@ -77,7 +85,13 @@ function DjMiniPlayer({ top = false }: { top?: boolean }) {
   return (
     <View style={barStyle(t, top, t.colors.primary)}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: top ? t.s(4) : t.space.sm }}>
-        <Focusable containerStyle={{ flex: 1 }} onPress={() => router.push('/dj' as never)} focusScale={1.03} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+        <Focusable
+          containerStyle={{ flex: 1 }}
+          onPress={() => router.push('/dj' as never)}
+          focusScale={1.03}
+          accessibilityLabel={tr('a11y.nowPlaying', { title: [it?.title ?? tr('app.dj.buildingYourMix'), dj.mixing ? tr('app.miniPlayer.djModeMixing') : null].filter(Boolean).join(', ') })}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}
+        >
           <View style={{ width: size, height: size, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surface, alignItems: 'center', justifyContent: 'center' }}>
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="disc-outline" />}
           </View>
@@ -92,10 +106,10 @@ function DjMiniPlayer({ top = false }: { top?: boolean }) {
             )}
           </View>
         </Focusable>
-        <Focusable onPress={dj.toggle} accessibilityLabel={dj.phase === 'paused' ? tr('app.miniPlayer.resumeDjMix') : tr('app.miniPlayer.pauseDjMix')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={dj.toggle} accessibilityLabel={dj.phase === 'paused' ? tr('app.miniPlayer.resumeDjMix') : tr('app.miniPlayer.pauseDjMix')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
           <Icon name={dj.phase === 'paused' ? 'play' : 'pause'} size={t.isTV ? t.s(28) : 26} />
         </Focusable>
-        <Focusable onPress={dj.stop} accessibilityLabel={tr('app.miniPlayer.stopDjMix')} ringRadius={999} style={{ padding: t.space.xs, borderRadius: 999 }}>
+        <Focusable onPress={dj.stop} accessibilityLabel={tr('app.miniPlayer.stopDjMix')} ringRadius={999} style={{ padding: t.isTV ? t.space.xs : t.space.sm, borderRadius: 999 }}>
           <Icon name="stop" size={t.isTV ? t.s(24) : 20} />
         </Focusable>
       </View>

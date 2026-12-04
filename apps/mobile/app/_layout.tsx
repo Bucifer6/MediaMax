@@ -4,23 +4,28 @@ import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Platform, View } from 'react-native';
+import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dimensions, Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CarBridge } from '@/car/CarBridge';
 import { CastProvider } from '@/cast';
 import { BrandSplash } from '@/components/BrandSplash';
 import { CrashScreen } from '@/components/CrashScreen';
+import { KeyboardProvider } from '@/components/KeyboardAware';
 import { MiniPlayer } from '@/components/MiniPlayer';
+import { SafeSides } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
+import { nextNowPlayingPresentation, nowPlayingPresentation, type NowPlayingPresentation } from '@/player/npPresentation';
 import { DjProvider } from '@/state/dj';
 import { DownloadsProvider } from '@/state/downloads';
 import { MusicProvider } from '@/state/music';
 import { RemoteProvider, useRemote } from '@/state/remote';
 import { SessionProvider, useSession } from '@/state/session';
 import { SyncPlayProvider } from '@/state/syncplay';
-import { ThemeProvider, resolveTheme, useTheme } from '@/theme';
+import { ThemeProvider, useTheme } from '@/theme';
+import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
 import { setMiniPlayerCover } from '@/utils/stackSpace';
 
@@ -35,9 +40,12 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <SessionProvider>
-        <ThemedApp />
-      </SessionProvider>
+      {/* Keyboard insets for forms and sheets (Android 15+ is edge-to-edge, so the window no longer resizes). */}
+      <KeyboardProvider>
+        <SessionProvider>
+          <ThemedApp />
+        </SessionProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }
@@ -65,7 +73,8 @@ function ThemedApp() {
   }, [api, user?.id, status]);
   // Interface language: the profile's choice, else this device's. Screens re-mount when it changes.
   const locale = syncLocale(user?.preferences?.uiLanguage);
-  const theme = useMemo(() => resolveTheme(branding, user?.preferences?.themeId), [branding, user?.preferences?.themeId]);
+  // Theme: the profile's pick, else (with "Match system", see Settings → Theme) the server's light/dark theme matching the device.
+  const theme = useResolvedTheme(branding, user?.preferences?.themeId);
   return (
     <ThemeProvider theme={theme}>
       <CastProvider>
@@ -89,8 +98,24 @@ function ThemedApp() {
   );
 }
 
+/** Now Playing's presentation for this device (see src/player/npPresentation.ts). */
+function deviceNowPlayingPresentation(): NowPlayingPresentation {
+  let hasHinge = false;
+  try {
+    hasHinge = isHingeAvailable() && getHinge() != null;
+  } catch {
+    // no native module (Expo Go, web)
+  }
+  return nowPlayingPresentation({ isTV: Platform.isTV, isPad: (Platform as { isPad?: boolean }).isPad === true, hasHinge, screen: Dimensions.get('screen') });
+}
+
 /** Screens reachable without being signed in. */
 const PUBLIC = new Set(['connect', 'login']);
+/**
+ * Screens drawn edge to edge that apply the side safe areas to their own controls (not wrapped in SafeSides). Other
+ * screens keep their content inside SafeSides and extend only their artwork under the safe areas (FullBleed, bleedScroll).
+ */
+const FULL_BLEED = new Set(['player/[id]', 'live/[id]', 'source-player', 'music', 'photo/[id]', 'settings/wrapped']);
 
 function useAuthGuard() {
   const { status, needsProfilePick } = useSession();
@@ -137,13 +162,27 @@ function Navigation() {
   const background = t.colors.background;
   const screenLayout = useCallback(
     ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
-      ready || PUBLIC.has(route.name) ? children : <View style={{ flex: 1, backgroundColor: background }} />,
+      ready || PUBLIC.has(route.name) ? (
+        // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
+        // except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
+        FULL_BLEED.has(route.name) ? children : <SafeSides>{children}</SafeSides>
+      ) : (
+        <View style={{ flex: 1, backgroundColor: background }} />
+      ),
     [ready, background],
   );
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(t.colors.background).catch(() => undefined);
   }, [t.colors.background]);
+
+  // Now Playing's presentation: from device traits, upgraded (never downgraded) only while it is not in the stack.
+  const rootNav = useRootNavigationState();
+  const nowPlayingMounted = !!rootNav?.routes?.some((r) => r.name === 'music');
+  const [npPresentation, setNpPresentation] = useState(deviceNowPlayingPresentation);
+  useEffect(() => {
+    setNpPresentation((cur) => nextNowPlayingPresentation(cur, deviceNowPlayingPresentation(), nowPlayingMounted));
+  }, [t.width, t.height, nowPlayingMounted]);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
@@ -163,7 +202,11 @@ function Navigation() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="player/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         <Stack.Screen name="live/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
-        <Stack.Screen name="music" options={{ presentation: t.isTV ? 'fullScreenModal' : 'modal', animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
+        {/* Now Playing fills the window. On iOS 'modal' is a page sheet, which on regular-width windows (iPad, the
+            iPhone Duo's inner display, unfolded Folds) is a smaller centred card; devices that can have such a
+            window get a full-screen modal (Now Playing has its own close button). Phones keep the swipe-down sheet.
+            Chosen from device traits, not the window, so it never changes while Now Playing is mounted. */}
+        <Stack.Screen name="music" options={{ presentation: npPresentation, animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
         <Stack.Screen name="photo/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="settings/wrapped" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
       </Stack>
@@ -237,7 +280,7 @@ function FloatingMiniPlayer() {
         const h = e.nativeEvent.layout.height;
         setMiniPlayerCover(h > 0 ? h + bottom : 0);
       }}
-      style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
+      style={{ position: 'absolute', left: t.isTV ? 0 : insets.left, right: t.isTV ? 0 : insets.right, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
     >
       <MiniPlayer />
     </View>

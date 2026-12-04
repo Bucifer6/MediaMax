@@ -9,9 +9,10 @@
  */
 export const NP_MIN_ART = 96;
 
-export function phoneArtSize(o: { width: number; height: number; areaH: number; controlsH: number; gap: number; panel: string; padTop?: number }): number {
+export function phoneArtSize(o: { width: number; height: number; areaH: number; controlsH: number; gap: number; panel: string; padTop?: number; padX?: number }): number {
   // Preferred size, as before: square, at most 420, a share of the screen height that leaves room for the panel.
-  const preferred = Math.min(o.width - 64, o.height * (o.panel === 'queue' ? 0.42 : 0.22), 420);
+  // padX: the total side padding (32 a side plus the left / right safe areas, e.g. the iPhone Duo's side rail).
+  const preferred = Math.min(o.width - (o.padX ?? 64), o.height * (o.panel === 'queue' ? 0.42 : 0.22), 420);
   if (!o.areaH || !o.controlsH) return Math.max(0, Math.floor(preferred));
   // The queue may shrink to nothing; other panels (lyrics, chapters…) keep a usable strip.
   const minPanel = o.panel === 'queue' ? 0 : 160;
@@ -35,3 +36,37 @@ export function wideArtSize(o: { colW: number; height: number; areaH: number; co
 
 /** Width of the wide layout's left column (artwork + controls). */
 export const wideColumnWidth = (width: number, gutter: number, gap: number) => Math.round(Math.min(420, Math.max(300, (width - gutter * 2 - gap) * 0.45)));
+
+/**
+ * Which Now Playing layout fits a container of this size (measured: the screen may be a sheet, a Split View pane or
+ * a resized window, not the whole display):
+ * - 'short'   height < 480 and wider than tall (phones in landscape, the iPhone Duo's outer display in landscape):
+ *             artwork (or the open panel) on the left, controls on the right.
+ * - 'wide'    width ≥ 600: artwork + controls column on the left, the panel on the right (tablets, unfolded foldables).
+ * - 'stacked' everything else: artwork, controls, then the panel.
+ */
+export type NpMode = 'stacked' | 'wide' | 'short';
+
+export function npMode(width: number, height: number): NpMode {
+  if (height < 480 && width > height) return 'short';
+  if (width >= 600) return 'wide';
+  return 'stacked';
+}
+
+/**
+ * Whether a panel chip shows as active. In the short layout a panel is only on screen while it is open (in place of
+ * the artwork); the remembered `panel` (e.g. lyrics chosen before rotating into it) must not light its chip then.
+ */
+export function panelChipActive(chip: string, panel: string, mode: NpMode, panelOpen: boolean): boolean {
+  return chip === panel && (mode !== 'short' || panelOpen);
+}
+
+/**
+ * Short layout: width of the left column (artwork or the open panel) and the artwork edge, for a row `rowW` wide and
+ * `rowH` high (inside the padding). The artwork fills the column height up to the column width; 0 hides it.
+ */
+export function shortLayout(rowW: number, rowH: number, gap: number): { colW: number; art: number } {
+  const colW = Math.round(Math.min(420, Math.max(160, (rowW - gap) * 0.42)));
+  const art = Math.floor(Math.min(colW, rowH));
+  return { colW, art: art < NP_MIN_ART ? 0 : art };
+}

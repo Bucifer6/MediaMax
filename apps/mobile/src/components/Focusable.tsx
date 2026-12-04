@@ -2,10 +2,14 @@
  * The building block for anything interactive. On TV it gets a spring scale
  * and a glowing primary-coloured ring when focused by the remote; on phones it
  * gives a soft press-in.
+ *
+ * Accessibility defaults (phones and tablets): anything with `onPress` is announced as a button unless a role is
+ * given, and a target smaller than 44 pt (iOS) / 48 dp (Android) gets a hitSlop that grows its touch area to that
+ * size without changing its layout (back button, mini-player and header icons, chips, "See all"…).
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { Animated, Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
-import { useTheme } from '@/theme';
+import { Animated, Pressable, type Insets, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { touchSlop, useTheme } from '@/theme';
 import { usePreferredFocus } from '@/tv/focusGate';
 
 /** The view behind a Focusable; on TV builds it also has `requestTVFocus()`. */
@@ -24,6 +28,8 @@ export interface FocusableProps extends Omit<PressableProps, 'children' | 'style
   hasTVPreferredFocus?: boolean;
   /** The underlying view (e.g. to call `requestTVFocus()`). */
   ref?: React.Ref<FocusableRef>;
+  /** Grow the touch area of a small target to the platform minimum (default true; ignored on TV). */
+  minTouch?: boolean;
 }
 
 export function Focusable({
@@ -38,6 +44,10 @@ export function Focusable({
   onPressIn,
   onPressOut,
   hasTVPreferredFocus,
+  minTouch = true,
+  onLayout,
+  hitSlop,
+  accessibilityRole,
   ...rest
 }: FocusableProps) {
   const t = useTheme();
@@ -46,6 +56,18 @@ export function Focusable({
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
   const target = focusScale ?? (t.isTV ? 1.08 : 1);
+  const [slop, setSlop] = useState<Insets | null>(null);
+  const growTouch = minTouch && !t.isTV && hitSlop == null && !!rest.onPress;
+  const measure = useCallback(
+    (e: LayoutChangeEvent) => {
+      onLayout?.(e);
+      if (!growTouch) return;
+      const { width, height } = e.nativeEvent.layout;
+      const next = touchSlop(width, height, t.minTouch);
+      setSlop((prev) => (prev?.top === next?.top && prev?.left === next?.left ? prev : next));
+    },
+    [onLayout, growTouch, t.minTouch],
+  );
 
   const animate = useCallback(
     (to: number) => {
@@ -58,6 +80,9 @@ export function Focusable({
     <Animated.View style={[containerStyle, { transform: [{ scale }] }, focused && t.isTV ? { zIndex: 10 } : null]}>
       <Pressable
         {...rest}
+        accessibilityRole={accessibilityRole ?? (rest.onPress ? 'button' : undefined)}
+        hitSlop={hitSlop ?? (growTouch ? slop ?? undefined : undefined)}
+        onLayout={growTouch || onLayout ? measure : undefined}
         hasTVPreferredFocus={preferred}
         onFocus={(e) => {
           setFocused(true);

@@ -6,6 +6,7 @@ import { preferredOptionKey } from '@/utils/sheetFocus';
 import { Focusable } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export interface SheetOption<K extends string | number = string> {
   key: K;
@@ -45,8 +46,11 @@ export function OptionSheet<K extends string | number>({
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
-        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} />
+        {/* Hidden from screen readers: the Close button and the escape gesture close the sheet. */}
+        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} accessible={false} importantForAccessibility="no" />
         <View
+          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
           style={{
             backgroundColor: t.colors.surface,
             borderTopLeftRadius: t.radius * 1.5,
@@ -61,17 +65,26 @@ export function OptionSheet<K extends string | number>({
             borderColor: t.colors.border,
           }}
         >
-          {!t.isTV ? <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: t.colors.border, marginBottom: t.space.sm }} /> : null}
-          {title ? (
-            <T variant="heading" style={{ paddingHorizontal: t.space.lg, paddingBottom: t.space.sm }}>
-              {title}
-            </T>
-          ) : null}
+          {!t.isTV ? <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: t.colors.border, marginBottom: t.space.sm }} importantForAccessibility="no" accessibilityElementsHidden /> : null}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: t.space.lg, paddingBottom: title ? t.space.sm : 0, gap: t.space.sm }}>
+            {title ? (
+              <T variant="heading" accessibilityRole="header" style={{ flex: 1 }}>
+                {title}
+              </T>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            {!t.isTV ? (
+              <Focusable onPress={onClose} accessibilityLabel={tr('player.close')} ringRadius={999} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(t.colors.text, t.dark ? 0.1 : 0.07), marginRight: -t.space.xs }}>
+                <Icon name="close" size={18} color={t.colors.textMuted} />
+              </Focusable>
+            ) : null}
+          </View>
           <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.sm }}>
             {all.map((section, si) => (
               <View key={si} style={{ marginBottom: t.space.sm }}>
                 {section.title ? (
-                  <T variant="caption" tone="muted" style={{ paddingHorizontal: t.space.md, paddingVertical: t.space.xs, textTransform: 'uppercase' }}>
+                  <T variant="caption" tone="muted" accessibilityRole="header" style={{ paddingHorizontal: t.space.md, paddingVertical: t.space.xs, textTransform: 'uppercase' }}>
                     {section.title}
                   </T>
                 ) : null}
@@ -80,6 +93,8 @@ export function OptionSheet<K extends string | number>({
                     key={String(o.key)}
                     disabled={o.disabled}
                     onPress={() => onSelect(o.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !!o.selected, disabled: !!o.disabled }}
                     hasTVPreferredFocus={o.key === firstSelected}
                     focusScale={t.isTV ? 1.03 : 1}
                     style={{

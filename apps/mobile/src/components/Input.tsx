@@ -14,7 +14,7 @@ export function Input({ label, icon, style, onFocus, onBlur, ref, ...rest }: Tex
   return (
     <View style={{ gap: t.space.xs }}>
       {label ? (
-        <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }}>
+        <T variant="caption" tone="muted" style={{ textTransform: 'uppercase' }} importantForAccessibility="no" accessibilityElementsHidden>
           {label}
         </T>
       ) : null}
@@ -26,13 +26,16 @@ export function Input({ label, icon, style, onFocus, onBlur, ref, ...rest }: Tex
           backgroundColor: t.alpha(t.colors.text, t.dark ? 0.08 : 0.05),
           borderRadius: t.radius,
           borderWidth: focused ? 2 : 1,
-          borderColor: focused ? t.colors.primary : t.colors.border,
+          // Resting outline: the 3:1 control border (WCAG 1.4.11), so the field is visible on the page.
+          borderColor: focused ? t.colors.primary : t.ink.border,
           paddingHorizontal: t.space.md,
         }}
       >
         {icon ? <Icon name={icon} color={t.colors.textMuted} size={t.isTV ? t.s(22) : 18} /> : null}
         <TextInput
           ref={ref}
+          // The visible label isn't linked to the field otherwise: screen readers would read only the placeholder.
+          accessibilityLabel={label}
           placeholderTextColor={t.colors.textMuted}
           selectionColor={t.colors.primary}
           onFocus={(e) => {

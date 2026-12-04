@@ -4,7 +4,7 @@
  * with Play, Spin again, Not this one and Marathon (random titles back to back).
  */
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Easing, PixelRatio, ScrollView, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Alert, Animated, Easing, PixelRatio, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { RouletteFilters, RouletteMood, RouletteSpinResponse } from '@/api/types';
@@ -33,7 +33,8 @@ export default function RouletteScreen() {
   const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const d = decide(api);
-  const { width } = useWindowDimensions();
+  // The width between the side safe areas (the root stack insets every screen), so the pointer and the reel line up.
+  const width = t.width;
   const [filters, setFilters] = useState<RouletteFilters>({ kind: 'movie', weighted: true });
   const [res, setRes] = useState<RouletteSpinResponse | null>(null);
   const [order, setOrder] = useState<{ id: string; path: string | null }[]>([]);

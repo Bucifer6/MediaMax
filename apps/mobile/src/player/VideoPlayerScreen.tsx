@@ -19,7 +19,8 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { VideoAirPlayButton, VideoView, isPictureInPictureSupported, useVideoPlayer, type SubtitleTrack as NativeSubtitleTrack } from 'expo-video';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Dimensions, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useHinge } from 'expo-hinge';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
 import type { Channel, Chapter, Item, Marker, PlaybackInfo, ProgressReport, RemoteSubtitle, SongIdResponse, SubtitleTrack } from '@/api/types';
@@ -37,7 +38,7 @@ import { useMusic, useVideoOwnsCast } from '@/state/music';
 import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { useBackHandler, useTVRemote } from '@/tv';
 import { on } from '@/utils/events';
 import { formatClock, formatTime, languageName, programProgress } from '@/utils/format';
@@ -54,6 +55,8 @@ import { cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudi
 import { textFilter, textFilterKey } from './profanity';
 import { ParentalGuideCard } from './ParentalGuide';
 import { PlayerGestures } from './PlayerGestures';
+import { createSeekCoalescer, seekBase, type SeekCoalescer } from './seekCoalesce';
+import { HINGE_CLEAR, bookSubtitleBox, foldLayout, rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions } from './playerLayout';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { measureBandwidth } from './bandwidth';
 import { useMarathon } from './marathon';
@@ -92,6 +95,26 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const t = useTheme();
   const api = useApi();
   const insets = useSafeAreaInsets();
+  // Half-folded foldables (expo-hinge): tabletop puts the picture above the hinge and the controls below it; book
+  // keeps the centre transport and subtitles off the hinge. `flat` (no change) on TV and every other device.
+  const hinge = useHinge();
+  const screenSize = Dimensions.get('screen');
+  const fold = foldLayout({ status: hinge?.status, isTV: t.isTV, window: { width: t.width, height: t.height }, screen: screenSize });
+  const tabletop = fold.kind === 'tabletop' ? tabletopRegions(t.height, fold.hingeY) : null;
+  // Rotation locks are ignored on iPad, the iPhone Duo's inner screen and Android sw ≥ 600 dp: no button there.
+  const lockAvailable = rotationLockAvailable({ os: Platform.OS, isTV: t.isTV, isPad: (Platform as { isPad?: boolean }).isPad === true, window: { width: t.width, height: t.height }, screen: screenSize });
+  /** Measured height of the bottom controls bar (phones), so the skip button sits above it even when it wraps. */
+  const [barHeight, setBarHeight] = useState(0);
+  // With a screen reader on, the controls stay up: they'd otherwise vanish while being read.
+  const [screenReader, setScreenReader] = useState(false);
+  const screenReaderRef = useRef(false);
+  screenReaderRef.current = screenReader;
+  useEffect(() => {
+    if (Platform.isTV) return;
+    void AccessibilityInfo.isScreenReaderEnabled().then(setScreenReader).catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', setScreenReader);
+    return () => sub.remove();
+  }, []);
   const { user, status } = useSession();
   const caps = useCapabilities();
   const music = useMusic();
@@ -146,6 +169,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const [buffered, setBuffered] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [controls, setControls] = useState(true);
+  /** Briefly true after a side tap on the tap layer: the controls let touches through so a double tap seeks. */
+  const [tapGuard, setTapGuard] = useState(false);
+  const tapGuardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (tapGuardTimer.current) clearTimeout(tapGuardTimer.current);
+  }, []);
+  const guardTaps = useCallback((ms: number) => {
+    if (tapGuardTimer.current) clearTimeout(tapGuardTimer.current);
+    setTapGuard(true);
+    tapGuardTimer.current = setTimeout(() => setTapGuard(false), ms);
+  }, []);
   const [sheet, setSheet] = useState<SheetKind>(null);
   /** "What's this song?" (POST /songid/items/:id): null = not asked, 'busy' while the server fingerprints the snippet. */
   const [song, setSong] = useState<SongIdResponse | 'busy' | null>(null);
@@ -221,6 +255,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const offsetRef = useRef(0);
   const pendingStartRef = useRef<number | null>(null);
   const posRef = useRef(0);
+  /** Reloading seeks on transcoded streams, coalesced (src/player/seekCoalesce.ts); created below with `load`. */
+  const seekReload = useRef<SeekCoalescer | null>(null);
+  /** Base for a relative seek: a pending reload's target, else the position. */
+  const seekFrom = () => seekBase(seekReload.current?.pending() ?? null, posRef.current);
+  const reloadAt = useRef<((ms: number) => void) | null>(null);
+  useEffect(() => () => seekReload.current?.cancel(), []);
   const durRef = useRef(0);
   const firstLoad = useRef(true);
   const skipped = useRef(new Set<number>());
@@ -364,6 +404,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const load = useCallback(
     async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
       lastStartRef.current = startMs;
+      // Any load supersedes a coalesced reload that has not run yet.
+      seekReload.current?.cancel();
       if (castingRef.current) return castLoadRef.current(startMs, opts);
       // Only the newest load may attach: a slower earlier one (fast zapping, a change while Auto
       // quality measures, leaving mid-request) stops its own session instead.
@@ -459,7 +501,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
     if (castingRef.current) return;
     const ms = currentTime * 1000 + offsetRef.current;
-    setPos(ms);
+    // The old stream keeps playing until a coalesced reload runs: keep showing where the user seeked to.
+    if (seekReload.current?.pending() == null) setPos(ms);
     setBuffered(bufferedPosition > 0 ? bufferedPosition * 1000 + offsetRef.current : 0);
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
@@ -718,8 +761,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const poke = useCallback(() => {
     setControls(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (screenReaderRef.current && !t.isTV) return;
     hideTimer.current = setTimeout(() => setControls(false), t.isTV ? 5000 : 4000);
   }, [t.isTV]);
+  // A screen reader was turned on: bring the controls up (they then stay).
+  useEffect(() => {
+    if (screenReader && !t.isTV) poke();
+  }, [screenReader, t.isTV, poke]);
   useEffect(() => {
     if (!playing || sheet || scrubbing || pendingSeek != null) {
       if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -765,8 +813,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const streamS = (target - offsetRef.current) / 1000;
       const streamDur = player.duration;
       if (pi && pi.method === 'transcode' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
-        void load(target, { audio: audioIndex });
+        // Outside what the server has transcoded: restart the transcode there, once the taps / presses stop.
+        reloadAt.current = (ms) => void load(ms, { audio: audioIndex });
+        if (!seekReload.current) seekReload.current = createSeekCoalescer((ms) => reloadAt.current?.(ms));
+        seekReload.current.request(target);
       } else {
+        seekReload.current?.cancel();
         player.currentTime = Math.max(0, streamS);
       }
       setPos(target);
@@ -784,7 +836,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     [canSeek, seekTo, inRoom, sync],
   );
   const seekBy = useCallback((deltaMs: number) => {
-    userSeek(posRef.current + deltaMs);
+    userSeek(seekFrom() + deltaMs);
     flash(`${deltaMs > 0 ? '+' : '−'}${Math.abs(deltaMs / 1000)}s`);
   }, [userSeek, flash]);
 
@@ -797,6 +849,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       playAny();
       if (inRoom) sync.broadcast('play', posRef.current);
     }
+    AccessibilityInfo.announceForAccessibility(isPlaying ? tx('player.paused') : tx('player.a11y.playing'));
   }, [player, inRoom, sync, playAny, pauseAny]);
 
   // ----- watch together -----
@@ -892,10 +945,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (rotationLocked) await ScreenOrientation.unlockAsync();
       else await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
       setRotationLocked((x) => !x);
+      AccessibilityInfo.announceForAccessibility(rotationLocked ? tx('player.a11y.rotationUnlocked') : tx('player.a11y.rotationLocked'));
     } catch {
       flash(tx('app.videoPlayerScreen.rotationLockIsNot'));
     }
   }, [rotationLocked, flash]);
+  // Unfolded onto a display that ignores locks (or into Split View): drop the lock instead of showing a stale state.
+  useEffect(() => {
+    if (lockAvailable || !rotationLocked) return;
+    setRotationLocked(false);
+    void ScreenOrientation.unlockAsync().catch(() => undefined);
+  }, [lockAvailable, rotationLocked]);
   useEffect(() => {
     if (sheet !== 'episodes' || !vodItem?.parentId) return;
     api.children(vodItem.parentId, { sort: 'index', order: 'asc', limit: 500 }).then((r) => setEpisodes(r.items)).catch(() => setEpisodes([]));
@@ -951,7 +1011,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // The pending value lives in a ref too: the commit (a seek, a room broadcast) must not run inside a state updater.
   const pendingSeekRef = useRef<number | null>(null);
   const dialSeek = (delta: number) => {
-    const base = pendingSeekRef.current ?? posRef.current;
+    const base = pendingSeekRef.current ?? seekFrom();
     const next = Math.max(0, Math.min(durRef.current || base, base + delta));
     pendingSeekRef.current = next;
     setPendingSeek(next);
@@ -1334,6 +1394,37 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // The receiver is the screen while casting: keep the remote-control UI up.
   const showControls = (controls || casting) && !error;
   const iconSize = t.isTV ? t.s(30) : 26;
+  /** The bottom bar's transparent fade above the scrubber (its paddingTop). */
+  const BAR_FADE = 50;
+  // Subtitles: above the controls bar (measured on phones, so a wrapped row doesn't cover them); in tabletop, at the
+  // foot of the picture above the hinge; in book pose, in the start half, clear of the hinge.
+  const subBottom = tabletop
+    ? t.height - tabletop.videoHeight + 12 + subLift
+    : (controls ? (t.isTV ? t.s(190) : Math.max(130, barHeight - BAR_FADE + 8)) : t.isTV ? t.s(60) : Math.max(36, insets.bottom + 8)) + subLift;
+  const subBox = fold.kind === 'book' ? bookSubtitleBox(t.width, fold.hingeX) : { left: '8%' as const, right: '8%' as const };
+  const seekBack = canSeek ? (
+    <Focusable onPress={() => seekBy(-10000)} style={{ padding: 10 }} accessibilityRole="button" accessibilityLabel={tx('player.back10')}>
+      <Icon name="play-back" color="#fff" size={34} />
+    </Focusable>
+  ) : isLive ? (
+    <Focusable onPress={() => zap(-1)} style={{ padding: 10 }} accessibilityRole="button" accessibilityLabel={tx('app.videoPlayerScreen.previousChannel')}>
+      <Icon name="chevron-up" color="#fff" size={34} />
+    </Focusable>
+  ) : null;
+  const playPause = (
+    <Focusable onPress={togglePlay} style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }} accessibilityRole="button" accessibilityLabel={playing ? tx('player.pause') : tx('common.play')}>
+      <Icon name={playing ? 'pause' : 'play'} color="#fff" size={42} />
+    </Focusable>
+  );
+  const seekForward = canSeek ? (
+    <Focusable onPress={() => seekBy(10000)} style={{ padding: 10 }} accessibilityRole="button" accessibilityLabel={tx('player.forward10')}>
+      <Icon name="play-forward" color="#fff" size={34} />
+    </Focusable>
+  ) : isLive ? (
+    <Focusable onPress={() => zap(1)} style={{ padding: 10 }} accessibilityRole="button" accessibilityLabel={tx('app.videoPlayerScreen.nextChannel')}>
+      <Icon name="chevron-down" color="#fff" size={34} />
+    </Focusable>
+  ) : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
@@ -1341,7 +1432,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       <VideoView
         ref={viewRef}
         player={player}
-        style={StyleSheet.absoluteFill}
+        style={tabletop ? { position: 'absolute', top: 0, left: 0, right: 0, height: tabletop.videoHeight } : StyleSheet.absoluteFill}
         contentFit={fit}
         nativeControls={false}
         allowsPictureInPicture={pipSupported}
@@ -1368,6 +1459,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <PlayerGestures
           height={t.height}
           onTap={() => (controls ? setControls(false) : poke())}
+          onSeek={canSeek ? (deltaMs) => userSeek(seekFrom() + deltaMs) : undefined}
+          onGuardTaps={guardTaps}
           getVolume={() => player.volume}
           setVolume={(v) => {
             player.volume = v;
@@ -1378,7 +1471,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       {/* Paused for a while: what this is (title, episode, synopsis). */}
       {pausedLong && !showControls && !sheet && vodItem ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: t.space.gutter, right: '30%', bottom: t.isTV ? t.s(120) : 60, gap: 4 }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: t.isTV ? t.space.gutter : Math.max(insets.left, t.space.gutter), right: '30%', bottom: t.isTV ? t.s(120) : Math.max(60, insets.bottom + 24), gap: 4 }}>
           <T variant="caption" color="rgba(255,255,255,0.7)">{tx('player.paused')}</T>
           <T variant="title" color="#fff" numberOfLines={2}>{vodItem.title}</T>
           {vodItem.type === 'episode' ? <T color="rgba(255,255,255,0.85)">{`${vodItem.grandparentTitle ?? ''} · S${vodItem.parentIndex ?? '?'} E${vodItem.index ?? '?'}`}</T> : null}
@@ -1388,7 +1481,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       {/* Subtitles */}
       {subtitleText ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: '8%', right: '8%', bottom: (controls ? (t.isTV ? t.s(190) : 130) : t.isTV ? t.s(60) : 36) + subLift, alignItems: 'center' }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: subBox.left, right: subBox.right, bottom: subBottom, alignItems: 'center' }}>
           <T
             center
             weight={subLook.weight}
@@ -1437,10 +1530,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       {prefs?.parentalGuideOverlay && vodItemId && !isLive ? <ParentalGuideCard itemId={vodItemId} positionMs={pos} /> : null}
 
       {showControls ? (
-        <View style={[StyleSheet.absoluteFill, { opacity: hdrControlsOpacity(ss, hdrOn) }]} pointerEvents="box-none">
-          <LinearGradient colors={['rgba(0,0,0,0.75)', 'transparent']} pointerEvents="box-none" style={{ paddingTop: t.isTV ? t.s(40) : insets.top + 8, paddingHorizontal: t.isTV ? t.space.gutter : Math.max(insets.left, 12), paddingBottom: 40, flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
+        <View style={[tabletop ? { position: 'absolute', left: 0, right: 0, bottom: 0, top: tabletop.controlsTop } : StyleSheet.absoluteFill, { opacity: hdrControlsOpacity(ss, hdrOn) }]} pointerEvents={tapGuard ? 'none' : 'box-none'}>
+          <LinearGradient colors={['rgba(0,0,0,0.75)', 'transparent']} pointerEvents="box-none" style={{ paddingTop: t.isTV ? t.s(40) : tabletop ? 8 : insets.top + 8, ...(t.isTV ? { paddingHorizontal: t.space.gutter } : sidePadding(insets, 12)), paddingBottom: tabletop ? 16 : 40, flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
             {!t.isTV ? (
-              <Focusable onPress={exit} style={{ padding: 6 }} accessibilityLabel={tx('web.miniPlayer.closePlayer')}>
+              <Focusable onPress={exit} style={{ padding: 6 }} accessibilityRole="button" accessibilityLabel={tx('web.miniPlayer.closePlayer')}>
                 <Icon name="chevron-down" color="#fff" size={28} />
               </Focusable>
             ) : null}
@@ -1472,49 +1565,47 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
               </View>
             ) : null}
             {canPlayOn && !t.isTV ? (
-              <Focusable onPress={() => setSheet('playon')} style={{ padding: 6 }} accessibilityLabel={tx('app.music.playOnAnotherDevice')}>
+              <Focusable onPress={() => setSheet('playon')} style={{ padding: 6 }} accessibilityRole="button" accessibilityLabel={tx('app.music.playOnAnotherDevice')}>
                 <Icon name="phone-portrait-outline" color="#fff" />
               </Focusable>
             ) : null}
             {canCast ? <CastButton tint={casting ? t.colors.primary : '#fff'} /> : null}
             {Platform.OS === 'ios' && !t.isTV && !casting ? <VideoAirPlayButton tint="#fff" activeTint={t.colors.primary} style={{ width: 34, height: 34 }} /> : null}
             {pipSupported ? (
-              <Focusable onPress={() => viewRef.current?.startPictureInPicture().catch(() => undefined)} style={{ padding: 6 }} accessibilityLabel={tx('player.pip')}>
+              <Focusable onPress={() => viewRef.current?.startPictureInPicture().catch(() => undefined)} style={{ padding: 6 }} accessibilityRole="button" accessibilityLabel={tx('player.pip')}>
                 <Icon name="albums-outline" color="#fff" />
               </Focusable>
             ) : null}
           </LinearGradient>
 
-          {/* Centre transport (phones) */}
-          {!t.isTV ? (
-            <View pointerEvents="box-none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 48 }}>
-              {canSeek ? (
-                <Focusable onPress={() => seekBy(-10000)} style={{ padding: 10 }} accessibilityLabel={tx('player.back10')}>
-                  <Icon name="play-back" color="#fff" size={34} />
-                </Focusable>
-              ) : isLive ? (
-                <Focusable onPress={() => zap(-1)} style={{ padding: 10 }} accessibilityLabel={tx('app.videoPlayerScreen.previousChannel')}>
-                  <Icon name="chevron-up" color="#fff" size={34} />
-                </Focusable>
-              ) : null}
-              <Focusable onPress={togglePlay} style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={playing ? tx('player.pause') : tx('common.play')}>
-                <Icon name={playing ? 'pause' : 'play'} color="#fff" size={42} />
-              </Focusable>
-              {canSeek ? (
-                <Focusable onPress={() => seekBy(10000)} style={{ padding: 10 }} accessibilityLabel={tx('player.forward10')}>
-                  <Icon name="play-forward" color="#fff" size={34} />
-                </Focusable>
-              ) : isLive ? (
-                <Focusable onPress={() => zap(1)} style={{ padding: 10 }} accessibilityLabel={tx('app.videoPlayerScreen.nextChannel')}>
-                  <Icon name="chevron-down" color="#fff" size={34} />
-                </Focusable>
-              ) : null}
+          {/* Centre transport (phones). Book pose: back + play end before the hinge, forward starts after it. */}
+          {!t.isTV && fold.kind === 'book' ? (
+            <View pointerEvents="box-none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+              <View pointerEvents="box-none" style={{ width: Math.max(0, fold.hingeX - HINGE_CLEAR), flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 48 }}>
+                {seekBack}
+                {playPause}
+              </View>
+              <View pointerEvents="none" style={{ width: HINGE_CLEAR * 2 }} />
+              <View pointerEvents="box-none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                {seekForward}
+              </View>
+            </View>
+          ) : !t.isTV ? (
+            <View pointerEvents="box-none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tabletop ? 32 : 48 }}>
+              {seekBack}
+              {playPause}
+              {seekForward}
             </View>
           ) : (
             <View style={{ flex: 1 }} pointerEvents="none" />
           )}
 
-          <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} pointerEvents="box-none" style={{ paddingHorizontal: t.isTV ? t.space.gutter : Math.max(insets.left, insets.right, 16), paddingBottom: t.isTV ? t.s(40) : Math.max(insets.bottom, 12), paddingTop: 50, gap: t.space.sm }}>
+          <LinearGradient
+            colors={['transparent', 'rgba(0,0,0,0.85)']}
+            pointerEvents="box-none"
+            onLayout={t.isTV ? undefined : (e) => setBarHeight(Math.round(e.nativeEvent.layout.height))}
+            style={{ ...(t.isTV ? { paddingHorizontal: t.space.gutter } : sidePadding(insets, 16)), paddingBottom: t.isTV ? t.s(40) : Math.max(insets.bottom, 12), paddingTop: BAR_FADE, gap: t.space.sm }}
+          >
             {isLive && !catchup ? (
               channel?.nowPlaying ? (
                 <View style={{ gap: 6 }}>
@@ -1549,7 +1640,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
               <View style={{ flex: 1 }} />
               {!isLive && !inRoom ? <CtrlButton icon="speedometer" a11y={rate === 1 ? tx('player.speed') : `${tx('player.speed')} ${rate}×`} label={t.isTV || t.wide ? (rate === 1 ? tx('player.speed') : `${rate}×`) : rate === 1 ? undefined : `${rate}×`} onPress={() => setSheet('speed')} size={iconSize} /> : null}
               {!casting ? <CtrlButton icon={FIT_ICON[fit]} a11y={FIT_LABEL[fit]} label={t.isTV || t.wide ? FIT_LABEL[fit] : undefined} onPress={() => { const next = FITS[(FITS.indexOf(fit) + 1) % FITS.length]; setFit(next); flash(FIT_LABEL[next]); }} size={iconSize} /> : null}
-              {!t.isTV ? <CtrlButton icon={rotationLocked ? 'lock-closed' : 'phone-landscape-outline'} a11y={rotationLocked ? tx('app.videoPlayerScreen.unlockRotation') : tx('app.videoPlayerScreen.lockRotation')} onPress={() => void toggleRotationLock()} size={iconSize} color={rotationLocked ? t.colors.primary : undefined} /> : null}
+              {!t.isTV && lockAvailable ? <CtrlButton icon={rotationLocked ? 'lock-closed' : 'phone-landscape-outline'} a11y={tx('player.a11y.rotationLock')} checked={rotationLocked} onPress={() => void toggleRotationLock()} size={iconSize} color={rotationLocked ? t.colors.primary : undefined} /> : null}
               {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" a11y={tx('item.episodes')} label={t.isTV || t.wide ? tx('item.episodes') : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
               {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" a11y={tx('item.audio')} label={t.isTV || t.wide ? tx('item.audio') : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
               {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} a11y={tx('settings.subtitles')} label={t.isTV || t.wide ? tx('settings.subtitles') : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
@@ -1590,7 +1681,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       {/* Skip intro / credits */}
       {skipShown ? (
-        <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 20), bottom: controls ? (t.isTV ? t.s(200) : 140) : t.isTV ? t.s(60) : 40 }}>
+        <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 20), bottom: t.isTV ? (controls ? t.s(200) : t.s(60)) : skipButtonBottom({ controls: showControls, barHeight, barFade: BAR_FADE, insetBottom: insets.bottom }) }}>
           <Button
             label={({ intro: tx('player.skip.intro'), recap: tx('player.skip.recap'), credits: tx('player.skip.credits'), preview: tx('player.skip.preview'), commercial: tx('player.skip.commercial') } as Record<string, string>)[activeMarker.type]}
             icon="play-skip-forward"
@@ -1691,10 +1782,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 }
 
 /** `a11y`: the screen reader label (always translated text; the visible `label` only shows on TV / wide screens). */
-function CtrlButton({ icon, a11y, label, onPress, size, color }: { icon: React.ComponentProps<typeof Icon>['name']; a11y: string; label?: string; onPress: () => void; size: number; color?: string }) {
+function CtrlButton({ icon, a11y, label, onPress, size, color, checked }: { icon: React.ComponentProps<typeof Icon>['name']; a11y: string; label?: string; onPress: () => void; size: number; color?: string; /** An on / off toggle: announced as a switch with its state. */ checked?: boolean }) {
   const t = useTheme();
   return (
-    <Focusable onPress={onPress} ringRadius={999} focusScale={t.isTV ? 1.08 : 1} accessibilityLabel={a11y} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: t.isTV ? t.s(10) : 8, paddingHorizontal: t.isTV ? t.s(16) : 10, borderRadius: 999, backgroundColor: t.isTV ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
+    <Focusable onPress={onPress} ringRadius={999} focusScale={t.isTV ? 1.08 : 1} accessibilityLabel={a11y} accessibilityRole={checked === undefined ? 'button' : 'switch'} accessibilityState={checked === undefined ? undefined : { checked }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: t.isTV ? t.s(10) : 8, paddingHorizontal: t.isTV ? t.s(16) : 10, borderRadius: 999, backgroundColor: t.isTV ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
       {({ focused }) => (
         <>
           <Icon name={icon} size={size} color={color ?? (focused ? t.colors.primary : '#fff')} />
@@ -1715,7 +1806,7 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
   const w = t.isTV ? t.s(300) : 200;
   return (
     <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 16), bottom: t.isTV ? t.s(60) : Math.max(insets.bottom, 16) + 8, width: w + t.space.md * 2, backgroundColor: 'rgba(20,20,28,0.94)', borderRadius: t.radius * 1.2, padding: t.space.md, gap: t.space.sm, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.4) }}>
-      <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
+      <T variant="caption" tone="primary" on={DARK_BACKDROP} style={{ textTransform: 'uppercase' }}>
         {tx('app.videoPlayerScreen.upNextInSeconds', { seconds })}
       </T>
       <View style={{ width: w, height: (w * 9) / 16, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#111' }}>

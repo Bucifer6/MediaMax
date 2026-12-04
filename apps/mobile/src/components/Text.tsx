@@ -1,5 +1,5 @@
 import { Text as RNText, type TextProps, type TextStyle } from 'react-native';
-import { useTheme } from '@/theme';
+import { AA_LARGE_TEXT, inkOn, lineHeightOf, textContrastMin, useTheme, type AppTheme } from '@/theme';
 
 type Variant = 'hero' | 'title' | 'heading' | 'body' | 'small' | 'caption';
 type Tone = 'default' | 'muted' | 'primary' | 'accent' | 'danger' | 'success' | 'onPrimary' | 'warning';
@@ -10,6 +10,13 @@ export interface TProps extends TextProps {
   weight?: TextStyle['fontWeight'];
   center?: boolean;
   color?: string;
+  /**
+   * What the text is drawn on, when it isn't the theme's background / cards (which the default ink is made for):
+   * - a colour or list of colours (e.g. `DARK_BACKDROP` in the players and Now Playing): the colour is adjusted, only
+   *   if needed, to read on those (4.5:1, or 3:1 for large text);
+   * - `false`: use `color` exactly as given (no brand-colour remapping).
+   */
+  on?: string | readonly string[] | false;
 }
 
 const WEIGHTS: Record<Variant, TextStyle['fontWeight']> = {
@@ -21,9 +28,35 @@ const WEIGHTS: Record<Variant, TextStyle['fontWeight']> = {
   caption: '600',
 };
 
-export function T({ variant = 'body', tone = 'default', weight, center, color, style, ...rest }: TProps) {
-  const t = useTheme();
-  const toneColor = {
+/** The text colour T draws with. */
+function resolveColor(t: AppTheme, tone: Tone, color: string | undefined, on: TProps['on'], min: number): string {
+  if (on === false) return color ?? rawTone(t, tone);
+  if (on !== undefined) return inkOn(color ?? rawTone(t, tone), typeof on === 'string' ? [on] : on, min);
+  const small = min > AA_LARGE_TEXT;
+  if (color === undefined) {
+    if (tone === 'onPrimary') return small ? t.ink.onPrimarySmall : t.colors.primaryText;
+    return {
+      default: t.colors.text,
+      muted: t.colors.textMuted,
+      // Text-safe variants (4.5:1 on background and cards): the brand fill colours can be too dark to read as text.
+      primary: t.ink.primary,
+      accent: t.ink.accent,
+      danger: t.ink.danger,
+      success: t.ink.success,
+      warning: t.ink.warning,
+    }[tone];
+  }
+  // Text explicitly drawn in the brand colour (active tab label, "mixing into" lines…) on theme surfaces uses its
+  // text-safe ink; small labels on the brand fill (badges, counters) need 4.5:1, buttons' larger bold labels 3:1.
+  if (color === t.colors.primary) return t.ink.primary;
+  if (color === t.colors.accent) return t.ink.accent;
+  if (color === t.colors.primaryText && small) return t.ink.onPrimarySmall;
+  return color;
+}
+
+/** A tone's colour as the theme defines it (for text on other backdrops, which get their own adjustment). */
+function rawTone(t: AppTheme, tone: Tone): string {
+  return {
     default: t.colors.text,
     muted: t.colors.textMuted,
     primary: t.colors.primary,
@@ -33,16 +66,21 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, s
     warning: t.colors.warning,
     onPrimary: t.colors.primaryText,
   }[tone];
+}
+
+export function T({ variant = 'body', tone = 'default', weight, center, color, on, style, ...rest }: TProps) {
+  const t = useTheme();
   const size = t.text[variant];
+  const fontWeight = weight ?? WEIGHTS[variant];
   return (
     <RNText
       {...rest}
       style={[
         {
-          color: color ?? toneColor,
+          color: resolveColor(t, tone, color, on, textContrastMin(size, fontWeight)),
           fontSize: size,
-          lineHeight: Math.round(size * (variant === 'hero' || variant === 'title' ? 1.15 : 1.4)),
-          fontWeight: weight ?? WEIGHTS[variant],
+          lineHeight: lineHeightOf(size, variant),
+          fontWeight,
           fontFamily: t.font,
           letterSpacing: variant === 'caption' ? 0.6 : variant === 'hero' ? -0.5 : 0,
           textAlign: center ? 'center' : undefined,

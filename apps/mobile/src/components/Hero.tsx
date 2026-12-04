@@ -1,11 +1,17 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
+import { bleedMargins, bleedWidth } from '@/utils/bleed';
+import { tvSpotlightOverviewLines } from '@/utils/tvLayout';
 import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
+import { Focusable } from './Focusable';
+import { Icon } from './Icon';
+import { useBleed } from './Screen';
+import { useReduceMotion, useScreenReader } from './useA11yPrefs';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
@@ -49,18 +55,29 @@ function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWid
   );
 }
 
-/** Phone/tablet hero: paged, auto-advancing carousel (or a single static slide). */
+/**
+ * Phone/tablet hero: paged, auto-advancing carousel (or a single static slide).
+ * Auto-advance (WCAG 2.2.2): never with Reduce Motion or a screen reader on; stops for good once the user swipes it, and the pause button next to the dots stops / restarts it.
+ * Its pages span the side safe areas too (the home scroll view spreads `bleedScroll`); titles and buttons stay inside them.
+ */
 export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel' | 'static' }) {
   const t = useTheme();
+  const bleed = useBleed();
   const list = style === 'static' ? items.slice(0, 1) : items.slice(0, 8);
-  const width = t.width;
-  const height = Math.round(Math.min(width * (t.wide ? 0.56 : 1.3), t.height * 0.7));
+  /** Page width: the content width plus the side safe areas the artwork extends under. */
+  const width = bleedWidth(t.width, bleed);
+  const height = Math.round(Math.min(t.width * (t.wide ? 0.56 : 1.3), t.height * 0.7));
   const ref = useRef<FlatList<Item>>(null);
   const [index, setIndex] = useState(0);
   const touching = useRef(false);
+  const reduceMotion = useReduceMotion();
+  const screenReader = useScreenReader();
+  // The user's pause button (or any interaction with the carousel) stops auto-advance.
+  const [paused, setPaused] = useState(false);
+  const autoAdvance = list.length > 1 && !paused && !reduceMotion && !screenReader;
 
   useEffect(() => {
-    if (list.length < 2) return;
+    if (!autoAdvance) return;
     const timer = setInterval(() => {
       if (touching.current) return;
       const next = (index + 1) % list.length;
@@ -68,16 +85,27 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
       setIndex(next);
     }, 7000);
     return () => clearInterval(timer);
-  }, [index, list.length]);
+  }, [index, list.length, autoAdvance]);
+
+  const goTo = (n: number) => {
+    const next = (n + list.length) % list.length;
+    ref.current?.scrollToIndex({ index: next, animated: !reduceMotion });
+    setIndex(next);
+  };
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     touching.current = false;
     setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
   };
+  const onDots = (e: AccessibilityActionEvent) => {
+    setPaused(true);
+    if (e.nativeEvent.actionName === 'increment') goTo(index + 1);
+    else if (e.nativeEvent.actionName === 'decrement') goTo(index - 1);
+  };
 
   if (!list.length) return null;
   return (
-    <View style={{ height, marginBottom: t.space.lg }}>
+    <View style={[{ height, marginBottom: t.space.lg }, bleedMargins(bleed)]}>
       <FlatList
         ref={ref}
         horizontal
@@ -85,7 +113,10 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
         data={list}
         keyExtractor={(i) => i.id}
         showsHorizontalScrollIndicator={false}
-        onScrollBeginDrag={() => (touching.current = true)}
+        onScrollBeginDrag={() => {
+          touching.current = true;
+          setPaused(true);
+        }}
         onMomentumScrollEnd={onMomentumEnd}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         renderItem={({ item }) => (
@@ -93,8 +124,8 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
             <Img path={t.wide ? item.backdropUrl ?? item.posterUrl : item.posterUrl ?? item.backdropUrl} width={width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" />
             <LinearGradient colors={['transparent', t.alpha(t.colors.overlay, 0.55), t.colors.background]} locations={[0.35, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%' }} />
             <LinearGradient colors={[t.alpha(t.colors.background, 0.7), 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120 }} />
-            <View style={{ position: 'absolute', left: t.space.gutter, right: t.space.gutter, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
-              <TitleOrLogo item={item} maxWidth={Math.min(width * 0.7, 420)} maxHeight={90} center={!t.wide} />
+            <View style={{ position: 'absolute', left: t.space.gutter + bleed.left, right: t.space.gutter + bleed.right, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
+              <TitleOrLogo item={item} maxWidth={Math.min(t.width * 0.7, 420)} maxHeight={90} center={!t.wide} />
               <MetaLine item={item} center={!t.wide} />
               {t.wide && item.overview ? (
                 <T tone="muted" numberOfLines={3} style={{ maxWidth: 560 }}>
@@ -110,11 +141,33 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
         )}
       />
       {list.length > 1 ? (
-        <View style={{ position: 'absolute', bottom: 10, alignSelf: 'center', flexDirection: 'row', gap: 6 }}>
-          {list.map((i, n) => (
-            <View key={i.id} style={{ width: n === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: n === index ? t.colors.primary : t.alpha(t.colors.text, 0.35) }} />
-          ))}
-        </View>
+        <>
+          {/* Page dots: one adjustable element for screen readers ("Slide 2 of 8", swipe up/down to change). */}
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={tr('a11y.heroSlides')}
+            accessibilityValue={{ min: 1, max: list.length, now: index + 1, text: tr('a11y.slideOf', { index: index + 1, total: list.length }) }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={onDots}
+            style={{ position: 'absolute', bottom: 10, alignSelf: 'center', flexDirection: 'row', gap: 6 }}
+          >
+            {list.map((i, n) => (
+              <View key={i.id} style={{ width: n === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: n === index ? t.colors.primary : t.alpha(t.colors.text, 0.35) }} />
+            ))}
+          </View>
+          {!reduceMotion && !screenReader ? (
+            <Focusable
+              onPress={() => setPaused((p) => !p)}
+              accessibilityLabel={paused ? tr('a11y.playSlideshow') : tr('a11y.pauseSlideshow')}
+              ringRadius={999}
+              containerStyle={{ position: 'absolute', bottom: 0, right: t.space.gutter - 6 + bleed.right }}
+              style={{ width: 28, height: 28, margin: 8, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(t.colors.background, 0.55) }}
+            >
+              <Icon name={paused ? 'play' : 'pause'} size={14} color={t.colors.text} />
+            </Focusable>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
@@ -161,7 +214,9 @@ export function TVSpotlightInfo({ item, height, children }: { item: Item | null;
           <TitleOrLogo item={shown} maxWidth={t.s(420)} maxHeight={t.s(120)} />
           <MetaLine item={shown} />
           {shown.overview ? (
-            <T tone="muted" numberOfLines={3}>
+            // As many lines (up to 3) as fit under a two-line title / logo with the 10-foot type, so nothing
+            // spills above the spotlight (utils/tvLayout).
+            <T tone="muted" numberOfLines={tvSpotlightOverviewLines(t.text, t.s, height, t.space.sm, t.space.lg)}>
               {shown.overview}
             </T>
           ) : null}

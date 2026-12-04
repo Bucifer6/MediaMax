@@ -18,6 +18,8 @@ import { useApi, useSession } from '@/state/session';
 import { prepareVideo } from '@/player/warmup';
 import { SmartDownloadButton } from './SmartDownloadButton';
 import { useTheme } from '@/theme';
+import { useBleed } from '@/components/Screen';
+import { bleedScroll } from '@/utils/bleed';
 import { formatDuration, progressFraction } from '@/utils/format';
 import { on } from '@/utils/events';
 import { openItem, playItem } from '@/utils/nav';
@@ -28,6 +30,7 @@ import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; initialSeasonId?: string; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bleed = bleedScroll(useBleed());
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const seasons = useQuery(`children:${show.id}`, (a) => a.children(show.id, { sort: 'index', order: 'asc', limit: 200 }));
@@ -159,7 +162,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={bleed.style} contentContainerStyle={[bleed.contentContainerStyle, { paddingBottom: bottomSpace }]} showsVerticalScrollIndicator={false}>
       <DetailBackdrop item={show} height={Math.round(Math.min(t.width * 0.75, t.height * 0.5))} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md, marginTop: -t.space.xxl, marginBottom: t.space.md }}>
         <TitleBlock item={show} />

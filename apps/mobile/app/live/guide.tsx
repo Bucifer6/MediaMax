@@ -24,6 +24,7 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
 import { guideChipsFitHeader } from '@/utils/guideHeader';
+import { tvGuidePreviewHeight, tvGuideRowHeight } from '@/utils/tvLayout';
 import { playChannel } from '@/utils/nav';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
@@ -58,7 +59,8 @@ export default function GuideScreen() {
   const hRef = useRef<ScrollViewLike>(null);
 
   const PX = t.isTV ? t.s(7) : 4.5; // pixels per minute
-  const ROW = t.isTV ? t.s(78) : 62;
+  // TV: tall enough for the 10-foot type (channel number + two-line name); see utils/guideLayout.
+  const ROW = t.isTV ? tvGuideRowHeight(t.text, t.s) : 62;
   const CH_W = t.isTV ? t.s(210) : 104;
   const HEAD = t.isTV ? t.s(44) : 34;
   const timelineW = WINDOW_H * 60 * PX;
@@ -270,7 +272,7 @@ type ScrollViewLike = { scrollTo: (o: { x: number; animated?: boolean }) => void
 function TVPreview({ focused }: { focused: { p: Program; c: Channel } | null }) {
   const t = useTheme();
   return (
-    <View style={{ height: t.s(110), paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm, justifyContent: 'flex-end' }}>
+    <View style={{ height: tvGuidePreviewHeight(t.text, t.s, t.space.sm), paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm, justifyContent: 'flex-end' }}>
       {focused ? (
         <>
           <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>

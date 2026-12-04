@@ -159,6 +159,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(releaseVersion ? { buildNumber: String(versionCodeOf(releaseVersion)) } : {}),
       bundleIdentifier: bundleId,
       supportsTablet: true,
+      // No `requireFullScreen`: it is deprecated on iOS 27 (resizing is the default) and Expo already writes
+      // UIRequiresFullScreen=false when it is unset, so iPad multitasking, iPhone Duo and resizable windows all work.
       infoPlist: {
         UIBackgroundModes: ['audio'],
         // Self-hosted servers are frequently plain http on the LAN.
@@ -178,7 +180,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         backgroundImage: asset('android-icon-background.png', './assets/android-icon-background.png'),
         monochromeImage: asset('android-icon-monochrome.png', './assets/android-icon-monochrome.png'),
       },
-      predictiveBackGestureEnabled: false,
+      // Predictive back (Android 14+; on by default for targetSdk 36). React Native routes Back through the
+      // OnBackPressedDispatcher, so BackHandler / useBackHandler (player, TV, Downloads) keep working with it on.
+      predictiveBackGestureEnabled: true,
       permissions: [
         'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK',
         // Android TV home screen "Play Next" row (WatchNext.kt).
@@ -224,6 +228,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ['./plugins/withTVIcon', { isTV, icon: tvIcon }],
       // Default Android ABIs without 32-bit x86 (libmpv's prebuilt .so files are ~50 MB per ABI); see the plugin.
       './plugins/withMediaMaxPlayer',
+      // Foldables: MainActivity handles screen size changes itself, so folding doesn't recreate it (density is left to a recreate).
+      './plugins/withFoldables',
       [
         '@react-native-tvos/config-tv',
         {

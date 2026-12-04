@@ -302,6 +302,10 @@ export const en = {
   'player.back': 'Back',
   'player.back10': 'Back 10 seconds',
   'player.forward10': 'Forward 10 seconds',
+  'player.a11y.playing': 'Playing',
+  'player.a11y.rotationLock': 'Rotation lock',
+  'player.a11y.rotationLocked': 'Rotation locked',
+  'player.a11y.rotationUnlocked': 'Rotation unlocked',
   'player.next': 'Next',
   'player.nextEpisode': 'Next episode',
   'player.exit': 'Exit',
@@ -6405,6 +6409,18 @@ export const en = {
   'app.dj.deckCued': 'CUED',
   'app.dj.deckEmpty': 'EMPTY',
   'app.profileedit.profileNotFound': 'This profile no longer exists',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'Now playing: {title}',
+  'a11y.opensPlayer': 'Opens the player',
+  'a11y.cancelDownload': 'Cancel download',
+  'a11y.removeDownload': 'Remove download',
+  'a11y.positionOf': '{position} of {duration}',
+  'a11y.heroSlides': 'Featured titles',
+  'a11y.slideOf': 'Slide {index} of {total}',
+  'a11y.pauseSlideshow': 'Pause slideshow',
+  'a11y.playSlideshow': 'Play slideshow',
+  'settings.matchSystem': 'Match system',
+  'settings.matchSystemDetail': 'Light or dark, following your device',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -9,6 +9,9 @@ import { Platform, useWindowDimensions } from 'react-native';
 import type { CardSize, PosterShape, Theme, ThemeColors } from '@/api/types';
 import { FALLBACK_THEME } from './defaults';
 import { isValidColor, withAlpha } from './color';
+import { windowClasses, type HeightClass, type WidthClass } from './sizeClass';
+import { deriveInk, type Ink } from './contrast';
+import { minTouchFor, PHONE_TYPE, tvPlatform, tvSafeArea, tvType, type TvSafeArea } from './tokens';
 
 export interface CardMetrics {
   posterWidth: number;
@@ -26,11 +29,20 @@ export interface AppTheme {
   colors: ThemeColors;
   dark: boolean;
   isTV: boolean;
-  /** Window size. */
+  /** Window size (width: minus side safe areas / the navigation rail inside screens; see ThemeWidthInset). */
   width: number;
   height: number;
-  /** Tablet / large phone in landscape. */
+  /** Window width ≥ 600 (medium or expanded width class): tablets, foldables' inner screens, phones in landscape. */
   wide: boolean;
+  /** Window size classes (src/theme/sizeClass.ts); TV is always treated as not compact. */
+  widthClass: WidthClass;
+  heightClass: HeightClass;
+  /** Window height < 480 (phone landscape, iPhone Duo outer display in landscape, Flip cover screen). */
+  compactHeight: boolean;
+  /** compactHeight and wider than tall: lay out side by side instead of stacking. */
+  shortLandscape: boolean;
+  /** Window width ≥ 840: tablets in landscape, unfolded foldables in landscape. */
+  expanded: boolean;
   /** Scale a TV design value (authored for a 1280pt-wide screen); identity on phones. */
   s: (n: number) => number;
   radius: number;
@@ -44,6 +56,12 @@ export interface AppTheme {
   shapeRadius: (w: number, h: number) => number;
   /** Translucent overlay colour helpers. */
   alpha: (c: string, a: number) => string;
+  /** Text-safe colours (4.5:1 on background and cards) and the 3:1 control border: see contrast.ts. */
+  ink: Ink;
+  /** TV overscan-safe margins (zero on phones, where safe-area insets apply instead). */
+  tvSafe: TvSafeArea;
+  /** Minimum touch target on this platform (44 pt iOS, 48 dp Android). */
+  minTouch: number;
 }
 
 const CARD_WIDTH: Record<'phone' | 'tv', Record<CardSize, number>> = {
@@ -92,9 +110,18 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
   for (const k of Object.keys(colors) as (keyof ThemeColors)[]) {
     if (isValidColor(theme.colors?.[k])) colors[k] = theme.colors[k];
   }
+  // Contrast guard: admin themes are taken as given, so text colours that fail on their own surfaces are adjusted
+  // (only when they fail). `primary` stays the brand fill; text in the brand colour uses `ink.primary`.
+  const ink = deriveInk(colors);
+  colors.text = ink.text;
+  colors.textMuted = ink.textMuted;
+  colors.primaryText = ink.onPrimary;
   const tvScale = isTV ? width / 1280 : 1;
   const s = (n: number) => Math.round(n * tvScale);
-  const wide = !isTV && width >= 700;
+  const tvOs = tvPlatform(Platform.OS);
+  const tvSafe = isTV ? tvSafeArea(s, tvOs) : { side: 0, top: 0, bottom: 0 };
+  const classes = windowClasses(width, height, isTV);
+  const wide = classes.wide;
   const base = isTV ? CARD_WIDTH.tv[theme.cardSize] ?? 180 : CARD_WIDTH.phone[theme.cardSize] ?? 118;
   const posterWidth = isTV ? s(base) : Math.round(base * (wide ? 1.25 : 1));
   const landscapeWidth = Math.round(posterWidth * 1.9);
@@ -116,20 +143,21 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
     isTV,
     width,
     height,
-    wide,
+    ...classes,
     s,
     radius,
     font,
     fontBold: font,
     space: isTV
-      ? { xs: s(4), sm: s(8), md: s(16), lg: s(24), xl: s(36), xxl: s(56), gutter: s(56) }
+      ? { xs: s(4), sm: s(8), md: s(16), lg: s(24), xl: s(36), xxl: s(56), gutter: tvSafe.side }
       : { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48, gutter: wide ? 28 : 16 },
-    text: isTV
-      ? { hero: s(52), title: s(34), heading: s(24), body: s(17), small: s(15), caption: s(13) }
-      : { hero: 30, title: 24, heading: 18, body: 15, small: 13, caption: 11 },
+    text: isTV ? tvType(s, tvOs) : { ...PHONE_TYPE },
     card,
     shapeRadius: (w, h) => shapeRadiusFor(theme.posterShape, radius, w, h),
     alpha: withAlpha,
+    ink,
+    tvSafe,
+    minTouch: minTouchFor(Platform.OS),
   };
 }
 
@@ -137,6 +165,17 @@ export function ThemeProvider({ theme, children }: { theme: Theme; children: Rea
   const { width, height } = useWindowDimensions();
   const font = useRemoteFont(theme);
   const value = useMemo(() => buildAppTheme(theme, width, height, font), [theme, width, height, font]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/**
+ * For content laid out inside side padding (horizontal safe areas, the tabs' navigation rail): `t.width` becomes the
+ * width actually available, so screens that size rows, grids or heroes from it don't overflow. The size classes
+ * (wide, widthClass…) stay those of the window, as Material / Apple define them.
+ */
+export function ThemeWidthInset({ inset, children }: { inset: number; children: React.ReactNode }) {
+  const parent = useTheme();
+  const value = useMemo(() => (inset > 0 ? { ...parent, width: Math.max(0, parent.width - inset) } : parent), [parent, inset]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

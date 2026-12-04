@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Visualizer } from '@/player/Visualizer';
-import { phoneArtSize, wideArtSize, wideColumnWidth } from '@/player/npLayout';
+import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
 import { CastButton } from '@/cast';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -23,7 +23,7 @@ import { SPEEDS, useMusic, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useSession } from '@/state/session';
 import { useAdvancedDj } from '@/state/dj';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openDj } from '@/utils/nav';
@@ -46,6 +46,14 @@ export default function NowPlaying() {
   const [controlsH, setControlsH] = useState(0);
   /** Wide layout: measured height of the artwork + controls column. */
   const [wideH, setWideH] = useState(0);
+  /**
+   * The screen's own measured size. Layout follows the space Now Playing really has (a sheet, an iPad / iPhone Duo
+   * Split View pane, a resized window), not the window; until the first layout, the window.
+   */
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  /** Short layout: measured height of the row under the header, and whether the panel replaces the artwork. */
+  const [shortH, setShortH] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(false);
   const remote = useRemote();
   const { status } = useSession();
   const advancedDj = useAdvancedDj();
@@ -69,12 +77,35 @@ export default function NowPlaying() {
   if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title={tr('web.phoneRemote.nothingPlaying')} action={tr('player.close')} onAction={() => router.back()} /></View>;
 
   const art = cur.posterUrl ?? cur.thumbUrl;
-  const wideColW = wideColumnWidth(t.width, t.space.gutter, t.space.xxl);
+  const boxW = box.w || t.width;
+  const boxH = box.h || t.height;
+  // Side safe areas, each on its own side: a landscape notch / Dynamic Island, an Android cutout or side nav bar, the
+  // iPhone Duo's side rail (status bar and camera) on the right.
+  const padL = t.isTV ? 0 : insets.left;
+  const padR = t.isTV ? 0 : insets.right;
+  const innerW = Math.max(0, boxW - padL - padR);
+  const mode = npMode(innerW, boxH);
+  const wideColW = wideColumnWidth(innerW, t.space.gutter, t.space.xxl);
+  const short = shortLayout(innerW - t.space.gutter * 2, shortH, t.space.xl);
   const size = t.isTV
     ? t.s(panel === 'queue' ? 420 : 300)
-    : t.wide
-      ? wideArtSize({ colW: wideColW, height: t.height, areaH: wideH, controlsH, gap: t.space.xl })
-      : phoneArtSize({ width: t.width, height: t.height, areaH, controlsH, gap: t.space.xl, panel, padTop: t.space.lg });
+    : mode === 'wide'
+      ? wideArtSize({ colW: wideColW, height: boxH, areaH: wideH, controlsH, gap: t.space.xl })
+      : mode === 'short'
+        ? short.art
+        : phoneArtSize({ width: boxW, height: boxH, areaH, controlsH, gap: t.space.xl, panel, padTop: t.space.lg, padX: 64 + padL + padR });
+  /** Panel chips: in the short layout a chip opens the panel in place of the artwork; the open one closes it. */
+  const choosePanel = (p: Panel) => {
+    if (mode === 'short') {
+      const open = !(panelOpen && panel === p);
+      setPanelOpen(open);
+      setPanel(open ? p : 'queue');
+      return;
+    }
+    setPanel(panel === p && p !== 'queue' ? 'queue' : p);
+  };
+  /** A panel chip is lit only while its panel is on screen (in the short layout: open in place of the artwork). */
+  const chipOn = (p: Panel) => panelChipActive(p, panel, mode, panelOpen);
   /** TV artwork: its own column, so it may use most of the height but must leave room for the controls and the queue. */
   const tvArt = Math.round(Math.min(t.s(420), t.height * 0.55, t.width * 0.24));
   /** TV side panel height. Lists and scroll views there get it explicitly: on Fire TV a FlatList / ScrollView measured
@@ -98,7 +129,7 @@ export default function NowPlaying() {
         {m.blend ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }} accessibilityLiveRegion="polite">
             <Icon name="infinite-outline" size={14} color={t.colors.primary} />
-            <T variant="small" weight="700" color={t.colors.primary} numberOfLines={1} style={{ flexShrink: 1 }}>
+            <T variant="small" weight="700" color={t.colors.primary} on={DARK_BACKDROP} numberOfLines={1} style={{ flexShrink: 1 }}>
               {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
             </T>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>· {m.blend.label}</T>
@@ -118,7 +149,7 @@ export default function NowPlaying() {
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_BACK_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('item.shuffle')}>
+          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('item.shuffle')} accessibilityRole="switch" accessibilityState={{ checked: m.shuffle }}>
             <Icon name="shuffle" size={t.isTV ? t.s(26) : 24} color={m.shuffle ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
           </Focusable>
         )}
@@ -137,24 +168,24 @@ export default function NowPlaying() {
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_FORWARD_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')}>
+          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')} accessibilityRole="switch" accessibilityState={{ checked: m.repeat !== 'off' }} accessibilityValue={m.repeat === 'one' ? { text: tr('web.nowPlayingScreen.repeatOne') } : undefined}>
             <View>
               <Icon name="repeat" size={t.isTV ? t.s(26) : 24} color={m.repeat !== 'off' ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
-              {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
+              {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} on={DARK_BACKDROP} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
             </View>
           </Focusable>
         )}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>
-        <PanelChip icon="list" label={tr('item.upNext')} active={panel === 'queue'} onPress={() => setPanel('queue')} />
-        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={panel === 'yourdj'} onPress={() => setPanel(panel === 'yourdj' ? 'queue' : 'yourdj')} /> : null}
-        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={panel === 'lyrics'} onPress={() => setPanel(panel === 'lyrics' ? 'queue' : 'lyrics')} /> : null}
-        {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={panel === 'visualizer'} onPress={() => setPanel(panel === 'visualizer' ? 'queue' : 'visualizer')} /> : null}
-        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={panel === 'chapters'} onPress={() => setPanel(panel === 'chapters' ? 'queue' : 'chapters')} /> : null}
+      <ChipRow>
+        <PanelChip icon="list" label={tr('item.upNext')} active={chipOn('queue')} onPress={() => choosePanel('queue')} />
+        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={chipOn('yourdj')} onPress={() => choosePanel('yourdj')} /> : null}
+        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={chipOn('lyrics')} onPress={() => choosePanel('lyrics')} /> : null}
+        {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={chipOn('visualizer')} onPress={() => choosePanel('visualizer')} /> : null}
+        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={chipOn('chapters')} onPress={() => choosePanel('chapters')} /> : null}
         {/* Long music: the ±15/30 s buttons took the shuffle / repeat places on the transport row. */}
         {m.longTrack ? <PanelChip icon="shuffle" label={tr('item.shuffle')} active={m.shuffle} onPress={() => m.setShuffle(!m.shuffle)} /> : null}
         {m.longTrack ? <PanelChip icon="repeat" label={m.repeat === 'one' ? tr('web.nowPlayingScreen.repeatOne') : tr('app.music.repeat')} active={m.repeat !== 'off'} onPress={m.cycleRepeat} /> : null}
-        {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={panel === 'bookmarks'} onPress={() => setPanel(panel === 'bookmarks' ? 'queue' : 'bookmarks')} /> : null}
+        {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('settings.automix')} active={m.automix} onPress={() => m.setAutomix(!m.automix)} /> : null}
@@ -163,7 +194,7 @@ export default function NowPlaying() {
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
         {t.isTV ? <PanelChip icon="stop-circle-outline" label={tr('settings.downloadRules.stop')} active={false} onPress={() => { m.stop(); router.back(); }} /> : null}
-      </View>
+      </ChipRow>
       {m.error ? <T tone="danger">{m.error}</T> : null}
     </View>
   );
@@ -215,11 +246,17 @@ export default function NowPlaying() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <View
+      style={{ flex: 1, backgroundColor: '#000' }}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout;
+        if (Math.round(w) !== box.w || Math.round(h) !== box.h) setBox({ w: Math.round(w), h: Math.round(h) });
+      }}
+    >
       {art ? <Img path={art} width={400} blurRadius={50} style={{ position: 'absolute', width: '100%', height: '100%', opacity: 0.7 }} /> : null}
       <LinearGradient colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
       {!t.isTV ? (
-        <View style={{ paddingTop: insets.top + 6, paddingHorizontal: t.space.sm, flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ paddingTop: insets.top + 6, paddingLeft: padL + t.space.sm, paddingRight: padR + t.space.sm, flexDirection: 'row', alignItems: 'center' }}>
           <Focusable onPress={() => router.back()} style={{ padding: 8 }} accessibilityLabel={tr('player.close')}>
             <Icon name="chevron-down" color="#fff" size={28} />
           </Focusable>
@@ -228,7 +265,7 @@ export default function NowPlaying() {
             {m.castingTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Icon name="tv-outline" size={13} color={t.colors.primary} />
-                <T variant="caption" color={t.colors.primary} numberOfLines={1}>{tr('app.player.castingToName', { name: m.castingTo })}</T>
+                <T variant="caption" color={t.colors.primary} on={DARK_BACKDROP} numberOfLines={1}>{tr('app.player.castingToName', { name: m.castingTo })}</T>
               </View>
             ) : null}
           </View>
@@ -256,16 +293,39 @@ export default function NowPlaying() {
             </View>
           </View>
           ) : null}
-          <View style={{ justifyContent: 'center' }}>{controls}</View>
+          {/* Centred when it fits; with the 10-foot type, a long title, the Your DJ card and three rows of chips can be
+              taller than a 540 dp Android TV screen, so it scrolls (to the focused control) instead of being cut off.
+              Explicit height: under flex alone Fire TV measured scroll views 2 px tall (see tvPanelH). */}
+          <ScrollView style={{ width: t.s(520), height: tvPanelH, flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} showsVerticalScrollIndicator={false}>
+            {controls}
+          </ScrollView>
           {/* Pinned to the row's edges: flex stretching and an explicit height both still left this panel 2 px tall on
               Fire TV (seen in the view hierarchy), so it is positioned absolutely, right of the controls. */}
           <View style={{ flex: 1 }} />
           <View style={{ position: 'absolute', top: t.space.gutter, bottom: t.space.gutter, right: t.space.gutter, left: t.space.gutter + (panel === 'visualizer' ? 0 : tvArt + t.space.xl) + t.s(520) + t.space.xl }}>{sidePanel ?? queue}</View>
         </View>
-      ) : t.wide ? (
-        // Wide (tablets, phones in landscape): the artwork is sized from the measured column so the transport stays on
+      ) : mode === 'short' ? (
+        // Short landscape (phones in landscape, the iPhone Duo's outer display turned sideways): artwork on the left,
+        // controls on the right (scrolling if they are taller than the screen). The panel is closed; a chip opens it
+        // in place of the artwork, and tapping that chip again closes it.
+        <View style={{ flex: 1, flexDirection: 'row', paddingTop: t.space.sm, paddingBottom: Math.max(insets.bottom, t.space.sm), paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xl }} onLayout={(e) => setShortH(Math.round(e.nativeEvent.layout.height - t.space.sm - Math.max(insets.bottom, t.space.sm)))}>
+          {panelOpen ? (
+            <View style={{ width: short.colW }}>{sidePanel ?? queue}</View>
+          ) : size > 0 ? (
+            <View style={{ width: short.colW, justifyContent: 'center', alignItems: 'center' }}>
+              <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
+                {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
+              </View>
+            </View>
+          ) : null}
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} bounces={false} showsVerticalScrollIndicator={false}>
+            {controls}
+          </ScrollView>
+        </View>
+      ) : mode === 'wide' ? (
+        // Wide (tablets, unfolded foldables): the artwork is sized from the measured column so the transport stays on
         // screen (wideArtSize), and the column scrolls if even the controls alone are taller than the screen.
-        <View style={{ flex: 1, flexDirection: 'row', padding: t.space.gutter, gap: t.space.xxl }}>
+        <View style={{ flex: 1, flexDirection: 'row', paddingVertical: t.space.gutter, paddingLeft: padL + t.space.gutter, paddingRight: padR + t.space.gutter, gap: t.space.xxl }}>
           <ScrollView
             style={{ width: wideColW, flexGrow: 0 }}
             contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: t.space.xl }}
@@ -286,7 +346,7 @@ export default function NowPlaying() {
         // transport stays visible on small screens; if even the controls alone are taller than the screen, the top part
         // scrolls (it only shrinks below its content height when it has to).
         <View style={{ flex: 1, paddingTop: t.space.lg }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
-          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 32, gap: t.space.xl }} bounces={false} showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingLeft: padL + 32, paddingRight: padR + 32, gap: t.space.xl }} bounces={false} showsVerticalScrollIndicator={false}>
             {size > 0 ? (
               <View style={{ alignSelf: 'center', width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
                 {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
@@ -294,7 +354,7 @@ export default function NowPlaying() {
             ) : null}
             <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
           </ScrollView>
-          <View style={{ flex: 1, paddingHorizontal: 32, marginTop: t.space.xl }}>{sidePanel ?? queue}</View>
+          <View style={{ flex: 1, paddingLeft: padL + 32, paddingRight: padR + 32, marginTop: t.space.xl }}>{sidePanel ?? queue}</View>
         </View>
       )}
       <OptionSheet
@@ -335,10 +395,25 @@ export default function NowPlaying() {
   );
 }
 
+/**
+ * The panel chips. Phones: one row that scrolls sideways (centred when it fits), so up to a dozen chips never push the
+ * controls taller on short screens (iPhone Duo outer display, Flip cover, landscape). TV: wrapped rows, which the
+ * remote's focus moves through.
+ */
+function ChipRow({ children }: { children: React.ReactNode }) {
+  const t = useTheme();
+  if (t.isTV) return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'center' }}>{children}</View>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: t.space.sm, paddingHorizontal: 2 }}>
+      {children}
+    </ScrollView>
+  );
+}
+
 function PanelChip({ icon, label, active, onPress }: { icon: React.ComponentProps<typeof Icon>['name']; label: string; active: boolean; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Focusable onPress={onPress} ringRadius={999} accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(14) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: active ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)' }}>
+    <Focusable onPress={onPress} ringRadius={999} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ selected: active }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(14) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: active ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)' }}>
       <Icon name={icon} size={t.isTV ? t.s(18) : 16} color={active ? t.colors.primary : '#fff'} />
       <T variant="small" weight="700" color="#fff">
         {label}

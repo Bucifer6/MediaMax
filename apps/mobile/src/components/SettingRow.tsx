@@ -10,7 +10,7 @@ export function SettingSection({ title, children }: { title?: string; children: 
   return (
     <View style={{ marginBottom: t.space.lg, gap: t.space.xs }}>
       {title ? (
-        <T variant="caption" tone="muted" style={{ textTransform: 'uppercase', paddingHorizontal: t.space.sm, marginBottom: 2 }}>
+        <T variant="caption" tone="muted" accessibilityRole="header" style={{ textTransform: 'uppercase', paddingHorizontal: t.space.sm, marginBottom: 2 }}>
           {title}
         </T>
       ) : null}
@@ -47,6 +47,10 @@ export function SettingRow({
     <Focusable
       onPress={press}
       disabled={!press}
+      // One focus stop per row: a toggle row is the switch (announced on/off), the inner Switch is hidden.
+      accessibilityRole={isToggle ? 'switch' : press ? 'button' : undefined}
+      accessibilityState={isToggle ? { checked: !!toggle, disabled: !press } : { disabled: !press }}
+      accessibilityLabel={value && !isToggle ? `${label}, ${value}` : label}
       focusScale={t.isTV ? 1.02 : 1}
       hasTVPreferredFocus={hasTVPreferredFocus}
       style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, paddingVertical: t.isTV ? t.s(14) : 13, borderBottomWidth: 0.5, borderBottomColor: t.colors.border }}
@@ -66,7 +70,10 @@ export function SettingRow({
         t.isTV ? (
           <Icon name={toggle ? 'checkmark-circle' : 'ellipse-outline'} color={toggle ? t.colors.primary : t.colors.textMuted} />
         ) : (
-          <Switch value={toggle} onValueChange={onToggle} trackColor={{ true: t.colors.primary, false: t.colors.border }} thumbColor="#fff" />
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            {/* Off track: the 3:1 control border, so an off switch is visible against the row. */}
+            <Switch value={toggle} onValueChange={onToggle} trackColor={{ true: t.colors.primary, false: t.ink.border }} ios_backgroundColor={t.ink.border} thumbColor="#fff" />
+          </View>
         )
       ) : onPress && chevron ? (
         <Icon name="chevron-forward" color={t.colors.textMuted} size={t.isTV ? t.s(20) : 18} />

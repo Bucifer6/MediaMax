@@ -18,6 +18,7 @@
       "platform": "ios",
       "autoIncrement": true,
       "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.1",
         "resourceClass": "m-medium"
       }
     },
@@ -26,6 +27,7 @@
       "platform": "ios",
       "distribution": "internal",
       "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.1",
         "simulator": true
       }
     },
@@ -59,6 +61,7 @@
         "EXPO_TV": "1"
       },
       "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.1",
         "resourceClass": "m-medium"
       }
     },
@@ -66,6 +69,7 @@
       "extends": "tvos",
       "distribution": "internal",
       "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.1",
         "simulator": true
       }
     },
