@@ -1,7 +1,9 @@
 ' Helpers for screens (components extending BaseScreen). Call screenInit(defaultFocusNode) from init().
 
 sub screenInit(defaultFocus as dynamic)
+    ' Screens are created before they're attached to the scene, so getScene() can be invalid during init().
     m.scene = m.top.getScene()
+    if m.scene = invalid then m.scene = m.global.scene
     m.defaultFocus = defaultFocus
     m.lastFocus = invalid
     m.top.observeField("focusedChild", "onScreenFocusChanged")
@@ -124,7 +126,7 @@ end function
 function showPinPad(title as string, pinLength as integer, callback as string) as object
     dlg = CreateObject("roSGNode", "StandardPinPadDialog")
     dlg.title = title
-    if pinLength > 0 then dlg.pinPad.pinLength = pinLength
+    if pinLength > 0 and dlg.hasField("pinPad") and dlg.pinPad <> invalid then dlg.pinPad.pinLength = pinLength
     dlg.buttons = ["OK", "Cancel"]
     dlg.observeField("buttonSelected", callback)
     dlg.observeField("wasClosed", "onMessageDialogDone")

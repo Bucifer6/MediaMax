@@ -26,6 +26,8 @@ sub initGlobals()
     if not isNonEmptyString(name) then name = "Roku " + di.GetModelDisplayName()
     settings = loadSettings()
     m.global.addFields({
+        ' The scene itself, for components whose init() runs before they are attached (getScene() is invalid there).
+        scene: m.top,
         serverUrl: regRead("serverUrl"),
         serverName: regRead("serverName", "Vibe"),
         token: regRead("token"),

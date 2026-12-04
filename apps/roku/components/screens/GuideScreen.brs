@@ -65,7 +65,10 @@ end sub
 function isoAt(seconds as integer) as string
     dt = CreateObject("roDateTime")
     dt.FromSeconds(seconds)
-    return dt.ToISOString()
+    ' Always UTC with a Z, so the server never reads it as its own local time.
+    s = dt.ToISOString()
+    if Right(s, 1) <> "Z" then s = Left(s, 19) + "Z"
+    return s
 end function
 
 sub loadPage()

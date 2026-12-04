@@ -66,7 +66,9 @@ sub onParams()
     m.catchupStart = getOr(p, "catchupStart", "")
     m.catchupMin = toInt(getOr(p, "catchupDurationMin", 0))
     ' Music / podcasts / books stop when a video starts.
-    audio = m.top.getScene().findNode("audioService")
+    scene = m.top.getScene()
+    if scene = invalid then scene = m.global.scene
+    audio = scene.findNode("audioService")
     if audio <> invalid and audio.active = true then audio.command = { action: "stop" }
     requestPlayback(toInt(getOr(p, "startMs", 0)), false)
 end sub

@@ -1,5 +1,7 @@
 sub init()
-    m.audio = m.top.getScene().findNode("audioService")
+    scene = m.top.getScene()
+    if scene = invalid then scene = m.global.scene
+    m.audio = scene.findNode("audioService")
     m.backdrop = m.top.findNode("backdrop")
     m.art = m.top.findNode("art")
     m.queuePos = m.top.findNode("queuePos")

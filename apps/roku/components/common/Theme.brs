@@ -105,7 +105,7 @@ end sub
 sub styleList(node as object)
     node.color = themeColor("text")
     node.focusedColor = themeColor("background")
-    node.focusBitmapBlendColor = themeColor("text")
+    if node.hasField("focusBitmapBlendColor") then node.focusBitmapBlendColor = themeColor("text")
     if node.hasField("focusFootprintBlendColor") then node.focusFootprintBlendColor = themeColor("text", "33")
 end sub
 

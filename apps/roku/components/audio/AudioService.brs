@@ -271,7 +271,9 @@ sub stopSession()
     body = { positionMs: m.lastPositionMs, state: "stopped", sessionId: m.sessionId }
     if m.index >= 0 and m.index < m.queue.Count() then body["itemId"] = m.queue[m.index].id
     if m.durationMs > 0 then body["durationMs"] = m.durationMs
-    m.top.getScene().backgroundRequest = {
+    scene = m.top.getScene()
+    if scene = invalid then scene = m.global.scene
+    scene.backgroundRequest = {
         method: "POST", path: "/playback/sessions/" + id + "/progress", body: body,
         followUp: { method: "DELETE", path: "/playback/sessions/" + id, body: {} }
     }
