@@ -11,12 +11,14 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const POLL_MS = 5000;
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export default function TraktScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const { user } = useSession();
   const [status, setStatus] = useState<TraktStatus | null>(null);
@@ -75,7 +77,13 @@ export default function TraktScreen() {
   const setScrobble = (v: boolean) =>
     run(async () => {
       setStatus((s) => (s ? { ...s, scrobble: v } : s));
-      setStatus(await api.traktSetScrobble(v));
+      try {
+        setStatus(await api.traktSetScrobble(v));
+      } catch (e) {
+        // The switch must not keep showing a setting the server refused.
+        setStatus((s) => (s ? { ...s, scrobble: !v } : s));
+        throw e;
+      }
     }, tr('common.couldNotSave'));
   const disconnect = () => run(async () => setStatus(await api.traktDisconnect()), tr('common.couldNotDisconnect'));
 
@@ -170,7 +178,7 @@ export default function TraktScreen() {
   return (
     <Screen>
       <ScreenHeader title="Trakt" subtitle={tr('settings.connectedServices')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, alignItems: t.isTV ? 'center' : undefined }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? (
             <T tone="danger" weight="600" center style={{ marginBottom: t.space.md }}>

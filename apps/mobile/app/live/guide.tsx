@@ -10,7 +10,7 @@
  */
 import { useLocalSearchParams } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, FlatList, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import type { Channel, Program } from '@/api/types';
 import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
@@ -23,6 +23,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
+import { guideChipsFitHeader } from '@/utils/guideHeader';
 import { playChannel } from '@/utils/nav';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
@@ -169,20 +170,36 @@ export default function GuideScreen() {
     [programs, windowStart, windowEnd, PX, ROW, CH_W, scrollX, onSelect, onFocusProgram, now, params.category],
   );
 
+  const chipLabels = { earlier: tr('web.lyricsEditor.earlier'), now: tr('admin.guideAdmin.now'), later: tr('web.lyricsEditor.later'), fav: tr('home.row.favorites') };
+  // Phones have no room for four chips beside the title (it vanished and Favourites ran off-screen): give them
+  // their own scrolling row under the header there, as on the Live tab.
+  const chipsInHeader =
+    t.isTV ||
+    guideChipsFitHeader({
+      width: t.width,
+      chips: [{ label: chipLabels.earlier, icon: true }, { label: chipLabels.now }, { label: chipLabels.later, icon: true }, { label: chipLabels.fav, icon: true }],
+    });
+  const chips = (
+    <>
+      <Chip label={chipLabels.earlier} icon="chevron-back" onPress={() => setWindowStart((s) => s - 3 * 3600000)} />
+      <Chip label={chipLabels.now} onPress={() => (windowStart === floorHalfHour(Date.now() - HALF_HOUR) ? scrollToNow() : setWindowStart(floorHalfHour(Date.now() - HALF_HOUR)))} />
+      <Chip label={chipLabels.later} icon="chevron-forward" onPress={() => setWindowStart((s) => s + 3 * 3600000)} />
+      <Chip label={chipLabels.fav} icon="star" selected={favOnly} onPress={() => setFavOnly((f) => !f)} />
+    </>
+  );
+
   return (
     <Screen>
       <ScreenHeader
         title={tr('web.commandPalette.tvGuide')}
         subtitle={`${formatDay(new Date(windowStart))} · ${formatTime(new Date(windowStart))} – ${formatTime(new Date(windowEnd))}`}
-        right={
-          <View style={{ flexDirection: 'row', gap: t.space.xs }}>
-            <Chip label={tr('web.lyricsEditor.earlier')} icon="chevron-back" onPress={() => setWindowStart((s) => s - 3 * 3600000)} />
-            <Chip label={tr('admin.guideAdmin.now')} onPress={() => (windowStart === floorHalfHour(Date.now() - HALF_HOUR) ? scrollToNow() : setWindowStart(floorHalfHour(Date.now() - HALF_HOUR)))} />
-            <Chip label={tr('web.lyricsEditor.later')} icon="chevron-forward" onPress={() => setWindowStart((s) => s + 3 * 3600000)} />
-            <Chip label={tr('home.row.favorites')} icon="star" selected={favOnly} onPress={() => setFavOnly((f) => !f)} />
-          </View>
-        }
+        right={chipsInHeader ? <View style={{ flexDirection: 'row', gap: t.space.xs }}>{chips}</View> : undefined}
       />
+      {chipsInHeader ? null : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
+          {chips}
+        </ScrollView>
+      )}
       {t.isTV ? <TVPreview focused={focused} /> : null}
       <View style={{ flex: 1 }} onLayout={(e: LayoutChangeEvent) => setHeight(e.nativeEvent.layout.height)}>
         {loading && !channels.length ? (
@@ -355,7 +372,7 @@ const GuideRow = memo(function GuideRow({
               {width > 70 ? (
                 <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
                   {formatTime(p.start)} – {formatTime(p.end)}
-                  {p.isNew ? '  NEW' : ''}
+                  {p.isNew ? `  ${tr('web.programModal.new')}` : ''}
                 </T>
               ) : null}
               {i === 0 && new Date(p.start).getTime() < windowStart ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: t.colors.border }} /> : null}

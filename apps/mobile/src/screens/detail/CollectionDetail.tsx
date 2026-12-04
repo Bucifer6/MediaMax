@@ -7,9 +7,11 @@ import { useTheme } from '@/theme';
 import { openItem } from '@/utils/nav';
 import { ActionBar, DetailBackdrop, Overview, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
 import { playOrOpen } from '@/components/Hero';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function CollectionDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   // Smart collections keep the order their rules define.
   const children = useQuery(`children:${item.id}`, (api) => api.children(item.id, item.smart ? { limit: 500 } : { sort: 'releaseDate', order: 'asc', limit: 500 }));
   const { togglePlayed, toggleFavorite, setRating } = useUserDataActions(item, onUserData);
@@ -29,7 +31,7 @@ export function CollectionDetail({ item, onUserData }: { item: Item; onUserData:
   return (
     <View style={{ flex: 1 }}>
       {t.isTV ? <TVDetailBackground item={item} /> : null}
-      <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl * 2 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
         {!t.isTV ? <DetailBackdrop item={item} height={Math.round(Math.min(t.width * 0.7, t.height * 0.45))} /> : null}
         {header}
         {children.loading && !list.length ? <Loading /> : null}

@@ -7,19 +7,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useSession } from '@/state/session';
 import { isNetworkError, type MediaMaxClient } from './client';
+import { cache, sharedFetch, subscribe, type Entry } from './queryCache';
+
+export { invalidate } from './queryCache';
 
 /** Waits between automatic retries after a network error (the last one repeats). */
 const NETWORK_RECOVERY_DELAYS_MS = [3000, 10000, 30000];
-
-interface Entry {
-  data: unknown;
-  at: number;
-}
-const cache = new Map<string, Entry>();
-
-export function invalidate(prefix: string) {
-  for (const k of cache.keys()) if (k.includes(prefix)) cache.delete(k);
-}
 
 export interface QueryResult<T> {
   data: T | undefined;
@@ -51,13 +44,15 @@ export function useQuery<T>(
   const refreshCtrlRef = useRef<AbortController | null>(null);
 
   const run = useCallback(
-    async (signal: AbortSignal, isRefresh: boolean) => {
+    async (signal: AbortSignal, isRefresh: boolean, shared = false) => {
       if (!fullKey || !api) return;
       const gen = ++genRef.current;
       const current = () => !signal.aborted && gen === genRef.current;
       if (isRefresh) setRefreshing(true);
       try {
-        const result = await fnRef.current(api, signal);
+        // An invalidation can wake several hooks on the same key: they share one request, which no single hook may
+        // abort (each still drops the result if it was superseded or unmounted meanwhile).
+        const result = shared ? await sharedFetch(fullKey, () => fnRef.current(api, new AbortController().signal)) : await fnRef.current(api, signal);
         if (!current()) return;
         cache.set(fullKey, { data: result, at: Date.now() });
         setDataState(result);
@@ -92,6 +87,17 @@ export function useQuery<T>(
     if (!entry || Date.now() - entry.at > stale) void run(ctrl.signal, false);
     return () => ctrl.abort();
   }, [fullKey, run, stale]);
+
+  // invalidate() after a mutation: refetch in place (quietly, keeping what is on screen) so mounted lists stay current.
+  useEffect(() => {
+    if (!fullKey || !api) return;
+    const ctrl = new AbortController();
+    const off = subscribe(fullKey, () => void run(ctrl.signal, false, true));
+    return () => {
+      off();
+      ctrl.abort();
+    };
+  }, [fullKey, api, run]);
 
   const refresh = useCallback(async () => {
     refreshCtrlRef.current?.abort();

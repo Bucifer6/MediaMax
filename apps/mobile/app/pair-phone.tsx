@@ -15,11 +15,13 @@ import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const fmtCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
 
 export default function PairPhoneScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const { server } = useSession();
   const [start, setStart] = useState<PairStartResponse | null>(null);
@@ -74,7 +76,7 @@ export default function PairPhoneScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('player.phoneRemote')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: 'center' }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: 'center' }}>
         <View style={{ flexDirection: t.isTV ? 'row' : 'column', gap: t.space.xxl, alignItems: 'center', maxWidth: t.isTV ? t.s(1100) : 560, width: '100%' }}>
           <View style={{ padding: t.space.sm, backgroundColor: '#fff', borderRadius: t.radius }}>
             {start ? <QrCode value={url} size={qr} /> : <View style={{ width: qr, height: qr, alignItems: 'center', justifyContent: 'center' }}><Icon name={error ? 'alert-circle-outline' : 'qr-code-outline'} size={48} color="#000" /></View>}

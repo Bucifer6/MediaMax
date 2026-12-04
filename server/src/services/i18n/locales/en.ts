@@ -6395,6 +6395,14 @@ export const en = {
   'app.crash.restart': 'Restart the app',
   'app.videoPlayerScreen.lockRotation': 'Lock rotation',
   'app.videoPlayerScreen.unlockRotation': 'Unlock rotation',
+  'app.podcasts.onThisServer': 'Podcasts on this server',
+  'app.musicDetail.nothingHereYet': 'Nothing here yet',
+  'app.dj.deckLive': 'LIVE',
+  'app.dj.deckPaused': 'PAUSED',
+  'app.dj.deckLoading': 'LOADING',
+  'app.dj.deckCued': 'CUED',
+  'app.dj.deckEmpty': 'EMPTY',
+  'app.profileedit.profileNotFound': 'This profile no longer exists',
 } as const;
 
 export type MessageKey = keyof typeof en;

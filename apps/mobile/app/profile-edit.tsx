@@ -14,14 +14,17 @@ import { Input } from '@/components/Input';
 import { PinPad } from '@/components/PinPad';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow } from '@/components/SettingRow';
+import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBackHandler } from '@/tv';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export default function ProfileEditScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [existing, setExisting] = useState<Profile | null>(null);
@@ -99,6 +102,16 @@ export default function ProfileEditScreen() {
 
   const tile = t.isTV ? t.s(96) : 64;
   if (loading) return <Screen><ActivityIndicator style={{ marginTop: t.space.xxl }} color={t.colors.primary} /></Screen>;
+  // Editing a profile that is gone (deleted on another device) or could not be loaded: say so, instead of quietly
+  // turning into "Add profile" and creating a new one on Save.
+  if (id && !existing) {
+    return (
+      <Screen>
+        <ScreenHeader title={tr('settings.profiles')} />
+        <ErrorState error={error ?? tr('app.profileedit.profileNotFound')} />
+      </Screen>
+    );
+  }
 
   if (pinMode === 'set') {
     return (
@@ -116,7 +129,7 @@ export default function ProfileEditScreen() {
   return (
     <Screen>
       <ScreenHeader title={existing ? tr('web.profileEditor.edit', { displayName: existing.displayName }) : tr('settings.profiles.addProfile')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, gap: t.space.lg, maxWidth: t.isTV ? t.s(1100) : undefined }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg, maxWidth: t.isTV ? t.s(1100) : undefined }}>
         <Input label={tr('settings.profiles.name')} value={name} onChangeText={setName} placeholder={tr('app.profileedit.whosThisFor')} autoFocus={!existing && !t.isTV} maxLength={40} returnKeyType="done" />
         {avatars.length ? (
           <View style={{ gap: t.space.sm }}>

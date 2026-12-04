@@ -6076,4 +6076,12 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.crash.restart': 'Riavvia l’app',
   'app.videoPlayerScreen.lockRotation': 'Blocca rotazione',
   'app.videoPlayerScreen.unlockRotation': 'Sblocca rotazione',
+  'app.podcasts.onThisServer': 'Podcast su questo server',
+  'app.musicDetail.nothingHereYet': 'Ancora niente qui',
+  'app.dj.deckLive': 'LIVE',
+  'app.dj.deckPaused': 'IN PAUSA',
+  'app.dj.deckLoading': 'CARICAMENTO',
+  'app.dj.deckCued': 'PRONTO',
+  'app.dj.deckEmpty': 'VUOTO',
+  'app.profileedit.profileNotFound': 'Questo profilo non esiste più',
 };

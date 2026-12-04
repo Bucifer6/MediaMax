@@ -97,6 +97,8 @@ export default function LiveScreen() {
       const r = await query(channels.length);
       if (gen !== reqGen.current) return;
       setChannels((prev) => [...prev, ...r.items.filter((c) => !prev.some((p) => p.id === c.id))]);
+    } catch {
+      /* the next scroll to the end tries this page again */
     } finally {
       loadingMore.current = false;
     }

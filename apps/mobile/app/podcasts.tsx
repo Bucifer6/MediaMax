@@ -18,12 +18,14 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const isUrl = (s: string) => /^https?:\/\//i.test(s.trim());
 
 export default function PodcastsScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const [subs, setSubs] = useState<PodcastSubscription[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,7 +158,7 @@ export default function PodcastsScreen() {
       <ScreenHeader title={tr('nav.podcasts')} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: t.isTV ? 'center' : undefined }}
+        contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}
         refreshControl={t.isTV ? undefined : <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await loadSubs(); setRefreshing(false); }} tintColor={t.colors.primary} />}
       >
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(900) : 720, gap: t.space.md }}>
@@ -210,7 +212,7 @@ export default function PodcastsScreen() {
           ) : null}
 
           <T variant="caption" tone="muted" style={{ textTransform: 'uppercase', marginTop: t.space.md }}>
-            {tr('app.podcasts.yourSubscriptions')}
+            {tr('app.podcasts.onThisServer')}
           </T>
           {!subs ? <ActivityIndicator color={t.colors.primary} /> : null}
           {subs && !subs.length ? <T tone="muted">{tr('app.podcasts.youreNotSubscribedTo')}</T> : null}
@@ -229,19 +231,22 @@ export default function PodcastsScreen() {
                 </View>
                 <Icon name="chevron-forward" color={t.colors.textMuted} />
               </Focusable>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }}>
-                <Button
-                  label={s.autoDownload ? tr('app.podcasts.autoDownloadOn') : tr('app.podcasts.autoDownloadOff')}
-                  icon={s.autoDownload ? 'cloud-download' : 'cloud-download-outline'}
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => void toggleAuto(s)}
-                  loading={busy === `auto:${s.id}`}
-                  accessibilityLabel={s.autoDownload ? tr('app.podcasts.autoDownloadNewEpisodesOn') : tr('app.podcasts.autoDownloadNewEpisodesOff')}
-                />
-                <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" size="sm" variant="secondary" onPress={() => void refresh(s)} loading={busy === `refresh:${s.id}`} />
-                <Button label={tr('web.podcasts.unsubscribe')} icon="trash-outline" size="sm" variant="ghost" onPress={() => setConfirm(s)} loading={busy === `del:${s.id}`} />
-              </View>
+              {/* Only whoever subscribed (or an admin) may change a feed; older servers don't send canManage. */}
+              {s.canManage !== false ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }}>
+                  <Button
+                    label={s.autoDownload ? tr('app.podcasts.autoDownloadOn') : tr('app.podcasts.autoDownloadOff')}
+                    icon={s.autoDownload ? 'cloud-download' : 'cloud-download-outline'}
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => void toggleAuto(s)}
+                    loading={busy === `auto:${s.id}`}
+                    accessibilityLabel={s.autoDownload ? tr('app.podcasts.autoDownloadNewEpisodesOn') : tr('app.podcasts.autoDownloadNewEpisodesOff')}
+                  />
+                  <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" size="sm" variant="secondary" onPress={() => void refresh(s)} loading={busy === `refresh:${s.id}`} />
+                  <Button label={tr('web.podcasts.unsubscribe')} icon="trash-outline" size="sm" variant="ghost" onPress={() => setConfirm(s)} loading={busy === `del:${s.id}`} />
+                </View>
+              ) : null}
             </View>
           ))}
         </View>

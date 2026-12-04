@@ -12,6 +12,7 @@ import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { webBrowser } from '@/utils/browser';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const POLL_MS = 3000;
 /** Give up polling after this long without a connection. */
@@ -20,6 +21,7 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 
 export default function LastfmScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const { user } = useSession();
   const [status, setStatus] = useState<LastfmStatus | null>(null);
@@ -92,7 +94,13 @@ export default function LastfmScreen() {
   const setScrobble = (v: boolean) =>
     run(async () => {
       setStatus((s) => (s ? { ...s, scrobble: v } : s));
-      setStatus(await api.lastfmSetScrobble(v));
+      try {
+        setStatus(await api.lastfmSetScrobble(v));
+      } catch (e) {
+        // The switch must not keep showing a setting the server refused.
+        setStatus((s) => (s ? { ...s, scrobble: !v } : s));
+        throw e;
+      }
     }, tr('common.couldNotSave'));
   const disconnect = () => run(async () => setStatus(await api.lastfmDisconnect()), tr('common.couldNotDisconnect'));
 
@@ -179,7 +187,7 @@ export default function LastfmScreen() {
   return (
     <Screen>
       <ScreenHeader title="Last.fm" subtitle={tr('settings.connectedServices')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, alignItems: t.isTV ? 'center' : undefined }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? (
             <T tone="danger" weight="600" center style={{ marginBottom: t.space.md }}>

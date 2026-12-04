@@ -21,6 +21,7 @@ import { useTheme } from '@/theme';
 import { openItem } from '@/utils/nav';
 import { releaseAction, releaseDay, updatedWhen } from '@/utils/madeForYou';
 import { getLocale, t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 type Release = NewReleasesResponse['releases'][number];
 
@@ -28,6 +29,7 @@ const TYPE_LABEL = { album: () => tr('web.smartListModal.album'), ep: () => 'EP'
 
 export default function NewReleasesScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const { user, features } = useSession();
   const q = useQuery(features.music ? 'music:new-releases' : null, (a) => a.newReleases());
@@ -77,7 +79,7 @@ export default function NewReleasesScreen() {
           numColumns={cols}
           keyExtractor={(r) => r.mbid}
           columnWrapperStyle={{ gap: t.card.gap }}
-          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
+          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           ListHeaderComponent={when ? <T variant="small" tone="muted" style={{ marginBottom: t.space.sm }}>{tr('music.newReleases.subtitle')}</T> : undefined}
           renderItem={({ item, index }) => (
             <ReleaseCard

@@ -22,6 +22,7 @@ import { SessionProvider, useSession } from '@/state/session';
 import { SyncPlayProvider } from '@/state/syncplay';
 import { ThemeProvider, resolveTheme, useTheme } from '@/theme';
 import { useTVMenuKeyManager } from '@/tv';
+import { setMiniPlayerCover } from '@/utils/stackSpace';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -216,9 +217,21 @@ function FloatingMiniPlayer() {
     first === 'photo' ||
     (first === 'settings' && segments[1] === 'wrapped') ||
     (first === 'live' && segments[1] === '[id]');
+  const bottom = t.isTV ? t.space.lg : insets.bottom + 4;
+  // Tell stack screens how much the bar covers (useStackBottomSpace), so their last rows can scroll clear of it.
+  useEffect(() => {
+    if (hidden) setMiniPlayerCover(0);
+  }, [hidden]);
   if (hidden) return null;
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: t.isTV ? t.space.lg : insets.bottom + 4, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}>
+    <View
+      pointerEvents="box-none"
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        setMiniPlayerCover(h > 0 ? h + bottom : 0);
+      }}
+      style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
+    >
       <MiniPlayer />
     </View>
   );
