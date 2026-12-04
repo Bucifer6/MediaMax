@@ -12,6 +12,7 @@
 import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
+import { pickInDirection, type Dir } from './nav';
 
 const KEY = 'mm.tv';
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), video[controls]';
@@ -124,7 +125,6 @@ export function detectTv(): boolean {
   return /SMART-TV|Tizen|Web0S|WebOS|NetCast|AFT[A-Z]|BRAVIA|HbbTV|CrKey|GoogleTV|Android TV/i.test(navigator.userAgent) || isVidaaUa(navigator.userAgent);
 }
 
-type Dir = 'up' | 'down' | 'left' | 'right';
 
 function visible(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
@@ -147,37 +147,12 @@ function candidates(): HTMLElement[] {
 }
 
 function best(from: DOMRect, dir: Dir, els: HTMLElement[], current: Element | null): HTMLElement | null {
-  const cx = from.left + from.width / 2;
-  const cy = from.top + from.height / 2;
-  let pick: HTMLElement | null = null;
-  let score = Infinity;
-  for (const el of els) {
-    if (el === current) continue;
-    const r = el.getBoundingClientRect();
-    const ex = r.left + r.width / 2;
-    const ey = r.top + r.height / 2;
-    const dx = ex - cx;
-    const dy = ey - cy;
-    // Must lie in the requested half-plane (with a little tolerance for overlapping edges).
-    if (dir === 'right' && r.left < from.right - 4) continue;
-    if (dir === 'left' && r.right > from.left + 4) continue;
-    if (dir === 'down' && r.top < from.bottom - 4) continue;
-    if (dir === 'up' && r.bottom > from.top + 4) continue;
-    const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
-    // Overlap on the cross axis keeps rows/columns together.
-    const overlap = dir === 'left' || dir === 'right'
-      ? Math.max(0, Math.min(from.bottom, r.bottom) - Math.max(from.top, r.top))
-      : Math.max(0, Math.min(from.right, r.right) - Math.max(from.left, r.left));
-    const cross = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
-    // Without overlap, stay within a ~30° cone so focus never jumps to the far corner of the screen.
-    if (overlap <= 0 && cross > primary * 0.6) continue;
-    const s = primary + (overlap > 0 ? 0 : cross * 2.5);
-    if (s < score) {
-      score = s;
-      pick = el;
-    }
-  }
-  return pick;
+  const others = els.filter((el) => el !== current);
+  // From inside the page content (<main>), the no-cone fallback stays in it (never to the sidebar / top bar);
+  // from the shell it may go anywhere.
+  const inMain = !!current?.closest('main');
+  const i = pickInDirection(from, dir, others.map((el) => el.getBoundingClientRect()), inMain ? others.map((el) => !!el.closest('main')) : undefined);
+  return i >= 0 ? others[i] : null;
 }
 
 function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
