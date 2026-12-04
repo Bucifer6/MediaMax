@@ -5,7 +5,10 @@
  * Several people can share a phone or tablet: a parent and a Kids profile, a family member signing in. Each sees,
  * plays, plans and deletes only their own downloads; their offline progress is only ever sent with their own token.
  * Records and queued sync entries carry `serverId` + `userId`. Records and entries written before downloads were per
- * user have no `userId`: the first user seen signed in on their server claims them (claimUnowned / claimUnownedSync).
+ * user have no `userId`: they are claimed for the account owner of the first unrestricted user or profile seen signed in
+ * on their server (claimerFor, claimUnowned / claimUnownedSync) — never by a Kids or rating-limited profile, which would
+ * otherwise see the parent's downloads and, through its plan ("gone" for what it may not see), delete them. Claimed
+ * records are marked `legacy`: a plan that says "gone" hides them instead of deleting the files (legacyGone).
  */
 import type { OfflineSyncEntry, OfflineSyncResult } from '@/api/types';
 
@@ -19,6 +22,36 @@ export interface Owned {
   serverId: string;
   /** Missing on records made before downloads were per user (claimed on first run). */
   userId?: string | null;
+}
+
+/** What claimerFor needs from the signed-in user. */
+export interface ClaimingUser {
+  id: string;
+  parentUserId?: string | null;
+  isKids?: boolean;
+  maxContentRating?: string | null;
+}
+
+/**
+ * Who may claim downloads made before they were per user: the account owner (a profile claims for its owner), and only
+ * when the signed-in user or profile is unrestricted. A Kids / rating-limited profile seen first leaves them unclaimed
+ * until an unrestricted profile of that account signs in. null = don't claim now.
+ */
+export function claimerFor(user: ClaimingUser | null | undefined, serverId: string | null | undefined): Owner | null {
+  if (!user || !serverId) return null;
+  if (user.isKids || user.maxContentRating) return null;
+  return { serverId, userId: user.parentUserId || user.id };
+}
+
+/**
+ * Plan removals for "gone" items (deleted on the server, or no longer visible to this user) of records claimed by the
+ * migration are only hidden: whose they really were is a guess, so their files are kept. Other removals go ahead.
+ */
+export function legacyGone<T extends { id: string; legacy?: boolean }>(records: T[], remove: { id: string; reason: string }[]): { remove: string[]; hide: string[] } {
+  const legacy = new Set(records.filter((r) => r.legacy).map((r) => r.id));
+  const out = { remove: [] as string[], hide: [] as string[] };
+  for (const x of remove) (x.reason === 'gone' && legacy.has(x.id) ? out.hide : out.remove).push(x.id);
+  return out;
 }
 
 /** An offline change waiting to be sent, with the server + user it belongs to (missing on old entries). */
@@ -36,10 +69,13 @@ export const recordKey = (r: Owned & { id: string }) => `${r.serverId}|${r.userI
 /** The active user's records. */
 export const ownedBy = <T extends Owned>(records: T[], owner: Owner | null | undefined): T[] => (owner ? records.filter((r) => belongsTo(r, owner)) : []);
 
-/** First run per user: records of the owner's server made before downloads were per user become theirs. null = no change. */
-export function claimUnowned<T extends Owned>(records: T[], owner: Owner): T[] | null {
+/**
+ * First run: records of the claimer's server made before downloads were per user become theirs (marked legacy).
+ * `owner` comes from claimerFor (the account owner). null = no change.
+ */
+export function claimUnowned<T extends Owned>(records: T[], owner: Owner): (T & { legacy?: boolean })[] | null {
   if (!records.some((r) => !r.userId && r.serverId === owner.serverId)) return null;
-  return records.map((r) => (!r.userId && r.serverId === owner.serverId ? { ...r, userId: owner.userId } : r));
+  return records.map((r) => (!r.userId && r.serverId === owner.serverId ? { ...r, userId: owner.userId, legacy: true } : r));
 }
 
 /**

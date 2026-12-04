@@ -75,3 +75,18 @@ test('sync queue keeps one entry per item, newest wins', () => {
   q = queueSync(q, { itemId: 'a', positionMs: 900, at: '4' });
   assert.equal(q.find((x) => x.itemId === 'a').played, undefined, 'rewatching after marking watched');
 });
+
+test('the storage limit is device-wide: other users\' downloads count but are never evicted', () => {
+  const mine = [rec('w', { watched: true, watchedAt: '2026-01-02T00:00:00Z' })];
+  // 3 GB limit, 1 GB of mine + 1 GB of another profile: a 1 GB episode fits only after evicting my watched one.
+  assert.deepEqual(evictionFor(mine, 3 * GB, GB), []);
+  assert.deepEqual(evictionFor(mine, 3 * GB, 2 * GB, new Set(), GB), ['w']);
+  assert.equal(evictionFor(mine, 2 * GB, 2 * GB, new Set(), GB), null);
+  const settings = { ...DEFAULT_SMART_SETTINGS, storageLimitGb: 3 };
+  // 1 GB of mine + 2 GB of another profile: room for one episode, after evicting my watched one (never theirs).
+  assert.deepEqual(smartActions({ records: mine, plan: plan([ep('e2'), ep('e3')]), settings, cond: wifi }).queue.map((q) => q.item.id), ['e2', 'e3'], 'per-user count alone would overfill the device');
+  const a = smartActions({ records: mine, plan: plan([ep('e2'), ep('e3')]), settings, cond: wifi, otherBytes: 2 * GB });
+  assert.deepEqual(a.queue.map((q) => q.item.id), ['e2']);
+  assert.deepEqual(a.remove, [{ id: 'w', reason: 'storage' }]);
+  assert.equal(a.waitingFor, 'storage');
+});

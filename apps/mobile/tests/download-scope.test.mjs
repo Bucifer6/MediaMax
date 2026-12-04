@@ -1,7 +1,7 @@
 // Unit tests for src/state/downloadScope.ts: downloads and the offline sync queue are per user / profile and server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { afterSync, belongsTo, claimUnowned, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire } from '../src/state/downloadScope.ts';
+import { afterSync, belongsTo, claimerFor, claimUnowned, legacyGone, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire } from '../src/state/downloadScope.ts';
 import { DEFAULT_SMART_SETTINGS, smartActions } from '../src/state/smartDownloads.ts';
 
 const parent = { serverId: 's1', userId: 'parent' };
@@ -109,4 +109,32 @@ test('a Kids profile\'s plan never deletes the parent\'s downloads', () => {
   const plan = { rules: [], want: [], have: [], remove: [{ itemId: 'movie-r', reason: 'gone' }, { itemId: 'cartoon', reason: 'gone' }], generatedAt: '' };
   const a = smartActions({ records: ownedBy(all, kids), plan, settings: DEFAULT_SMART_SETTINGS, cond: { online: true, wifi: true, charging: false } });
   assert.deepEqual(a.remove.map((x) => x.id), ['cartoon']);
+});
+
+test('upgrade on a tablet last used by a Kids profile: nothing is claimed until the account owner\'s side signs in', () => {
+  const legacy = [{ id: 'movie-r', serverId: 's1', item: { type: 'movie' } }, { id: 'cartoon', serverId: 's1', item: { type: 'movie' } }];
+  const queue = [{ itemId: 'movie-r', positionMs: 5, at: '1' }];
+  const kidsUser = { id: 'kids', parentUserId: 'parent', isKids: true, maxContentRating: 'PG' };
+  const teenUser = { id: 'teen', parentUserId: 'parent', isKids: false, maxContentRating: 'PG-13' };
+  // Kids (or any rating-limited profile) seen first: no claim at all, so it sees nothing and its plan cannot delete them.
+  assert.equal(claimerFor(kidsUser, 's1'), null);
+  assert.equal(claimerFor(teenUser, 's1'), null);
+  assert.deepEqual(ownedBy(legacy, { serverId: 's1', userId: 'kids' }), []);
+  // An unrestricted profile of the account claims them for the account owner, not for itself.
+  const spouse = claimerFor({ id: 'spouse', parentUserId: 'parent' }, 's1');
+  assert.deepEqual(spouse, { serverId: 's1', userId: 'parent' });
+  const claimed = claimUnowned(legacy, spouse);
+  assert.deepEqual(claimed.map((r) => [r.userId, r.legacy]), [['parent', true], ['parent', true]]);
+  assert.deepEqual(ownedBy(claimed, { serverId: 's1', userId: 'kids' }), [], 'still invisible to Kids');
+  assert.equal(claimUnownedSync(queue, legacy, spouse)[0].userId, 'parent');
+  // The owner themselves.
+  assert.deepEqual(claimerFor({ id: 'parent' }, 's1'), { serverId: 's1', userId: 'parent' });
+  assert.equal(claimerFor(null, 's1'), null);
+  assert.equal(claimerFor({ id: 'parent' }, null), null);
+});
+
+test('a migrated download the server calls "gone" is hidden, never deleted', () => {
+  const records = [{ id: 'old', legacy: true }, { id: 'new' }];
+  const remove = [{ id: 'old', reason: 'gone' }, { id: 'new', reason: 'gone' }, { id: 'old', reason: 'watched' }];
+  assert.deepEqual(legacyGone(records, remove), { remove: ['new', 'old'], hide: ['old'] });
 });

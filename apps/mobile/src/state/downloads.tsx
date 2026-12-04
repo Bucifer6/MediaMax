@@ -34,7 +34,7 @@ import { isAudioItem } from '@/utils/library';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
 import { on } from '@/utils/events';
-import { afterSync, belongsTo, claimUnowned, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
+import { afterSync, belongsTo, claimerFor, claimUnowned, claimUnownedSync, legacyGone, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
 import {
   DEFAULT_SMART_SETTINGS,
   canTransfer,
@@ -64,6 +64,10 @@ export interface DownloadRecord {
   /** The user (or profile) who downloaded it: only they see, play and delete it. Missing on records from before
    *  downloads were per user until the first user signed in on that server claims them (downloadScope.ts). */
   userId?: string | null;
+  /** Claimed by the upgrade migration (made before downloads were per user): never deleted as "gone", only hidden. */
+  legacy?: boolean;
+  /** Hidden: a legacy download the server says its owner can no longer see (kept on disk; shown again if it comes back). */
+  hidden?: boolean;
   item: Item;
   state: DownloadState;
   progress: number;
@@ -256,25 +260,28 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     saveTimer.current = setTimeout(() => void setJSON(KEY, list), 400);
   }, []);
 
-  // First run after downloads became per user: the user signed in on a server claims that server's old downloads and
-  // queued offline changes.
+  // First run after downloads became per user: that server's old downloads and queued offline changes go to the account
+  // owner — claimed only while an unrestricted user or profile of the account is signed in, never by a Kids or
+  // rating-limited profile (it would see the parent's downloads, and its plan would delete them as "gone").
+  const claimer = useMemo(() => claimerFor(user, server?.id), [user, server?.id]);
+  const claimerKey = claimer ? `${claimer.serverId}|${claimer.userId}` : null;
   useEffect(() => {
-    if (!supported || !ready || !owner) return;
+    if (!supported || !ready || !claimer) return;
     setRecords((prev) => {
-      const next = claimUnowned(prev, owner);
+      const next = claimUnowned(prev, claimer);
       if (!next) return prev;
       persist(next);
       return next;
     });
-  }, [supported, ready, owner, persist]);
+  }, [supported, ready, claimerKey, persist]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!supported || !ready || !syncLoaded || !owner) return;
-    const next = claimUnownedSync(syncQueue.current, recordsRef.current, owner);
+    if (!supported || !ready || !syncLoaded || !claimer) return;
+    const next = claimUnownedSync(syncQueue.current, recordsRef.current, claimer);
     if (next) {
       syncQueue.current = next;
       void setJSON(SYNC_KEY, next);
     }
-  }, [supported, ready, syncLoaded, owner]);
+  }, [supported, ready, syncLoaded, claimerKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Show rules of the active user (cached for offline use); another user or server starts from their own cache.
   useEffect(() => {
@@ -293,6 +300,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   // The token changed (profile switch, signed out, signed in again): transfers set up with the old token would fail
   // with 401 — paused ones start again from scratch, a running one goes back to the queue.
   const token = api?.token ?? null;
+  /** The token of the current render (read by pump, which may run from a timer set before a switch). */
+  const liveToken = useRef(token);
+  liveToken.current = token;
+  const pumpRef = useRef<() => Promise<void>>(async () => undefined);
   const tokenSeen = useRef<string | null>(token);
   useEffect(() => {
     if (tokenSeen.current === token) return;
@@ -365,9 +376,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   // Sequential worker: only the active user's downloads transfer (with their own token).
   const pump = useCallback(async () => {
     const own = ownerRef.current;
-    if (running.current || !api?.token || !server || !own) return;
+    // A stale pump (scheduled before a profile switch) must not start the new user's download with the old token.
+    if (running.current || !api?.token || api.token !== liveToken.current || !server || !own) return;
     // First queued download allowed to transfer now (global Wi-Fi only / pause, its rule's own conditions).
-    const nextRec = recordsRef.current.find((r) => r.state === 'queued' && belongsTo(r, own) && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
+    const nextRec = recordsRef.current.find((r) => r.state === 'queued' && !r.hidden && belongsTo(r, own) && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
     if (!nextRec) return;
     const id = nextRec.id;
     const key = recordKey(nextRec);
@@ -477,9 +489,11 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     } finally {
       requeue.current.delete(key);
       running.current = null;
-      setTimeout(() => void pump(), 50);
+      setTimeout(() => void pumpRef.current(), 50);
     }
   }, [api, server, update]);
+
+  pumpRef.current = pump;
 
   useEffect(() => {
     if (status === 'signed-in' && owner && records.some((r) => r.state === 'queued' && belongsTo(r, owner))) void pump();
@@ -661,16 +675,23 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       void setJSON(RULES_KEY(own.serverId, own.userId), plan.rules);
       for (const s of plan.have) {
         const r = recordsRef.current.find((x) => x.id === s.itemId && belongsTo(x, own));
-        const patch = r ? mergeServerState(r, s) : null;
-        if (r && patch) update(recordKey(r), patch);
+        if (!r) continue;
+        const patch: Partial<DownloadRecord> = { ...(mergeServerState(r, s) ?? {}), ...(r.hidden && !s.gone ? { hidden: false } : {}) };
+        if (Object.keys(patch).length) update(recordKey(r), patch);
       }
       const cond = await getConditions();
       setConditions(cond);
       if (!sameOwner(ownerRef.current, own)) return;
       const owned = ownedBy(recordsRef.current, own);
-      const actions = smartActions({ records: owned, plan, settings: smartRef.current, cond });
-      // Only this user's records were planned, so nothing of another user's can be removed here.
-      removeMany(keysOf(actions.remove.map((x) => x.id), owned));
+      // The storage limit is for the whole device: other users' downloads count, but only this user's are evicted.
+      const ownedKeys = new Set(owned.map(recordKey));
+      const otherBytes = recordsRef.current.reduce((n, r) => n + (r.state === 'done' && !ownedKeys.has(recordKey(r)) ? r.bytes : 0), 0);
+      const actions = smartActions({ records: owned, plan, settings: smartRef.current, cond, otherBytes });
+      // Only this user's records were planned, so nothing of another user's can be removed here. Migrated (legacy)
+      // records the server calls "gone" are hidden, not deleted.
+      const gone = legacyGone(owned, actions.remove);
+      removeMany(keysOf(gone.remove, owned));
+      for (const k of keysOf(gone.hide, owned)) update(k, { hidden: true });
       for (const q of actions.queue) await download(q.item, q.quality, q.ruleId);
       setSmartWaiting(actions.waitingFor);
     } catch {
@@ -754,7 +775,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<DownloadsValue>(() => {
     // Only the active user's downloads on the active server (none while signed out).
-    const visible = ownedBy(records, owner);
+    const visible = ownedBy(records, owner).filter((r) => !r.hidden);
     const queued = visible.filter((r) => r.state === 'queued');
     const blocked = queued.length && !queued.some((r) => canTransfer(smart, conditions, rules.find((x) => x.id === r.ruleId)).ok);
     const reason = blocked ? (canTransfer(smart, conditions, rules.find((x) => x.id === queued[0].ruleId)) as { waitingFor?: WaitingFor }).waitingFor ?? null : null;

@@ -96,9 +96,10 @@ export const usedBytes = (records: LocalDownload[]) => records.reduce((n, r) => 
  * Watched downloads to delete so `incoming` more bytes fit under `limitBytes`, oldest-watched first. Unwatched
  * downloads are never evicted; returns null when even deleting every watched download isn't enough.
  */
-export function evictionFor(records: LocalDownload[], limitBytes: number | null, incoming: number, protect: Set<string> = new Set()): string[] | null {
+export function evictionFor(records: LocalDownload[], limitBytes: number | null, incoming: number, protect: Set<string> = new Set(), baseline = 0): string[] | null {
   if (limitBytes == null) return [];
-  let used = usedBytes(records);
+  // `baseline`: space used by downloads that may not be evicted here (other users' on this device).
+  let used = usedBytes(records) + baseline;
   if (used + incoming <= limitBytes) return [];
   const watched = records
     .filter((r) => r.state === 'done' && r.watched && !protect.has(r.id))
@@ -145,7 +146,7 @@ export interface SmartActions {
 }
 
 /** Turn the server's plan into actions for this device. */
-export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; settings: SmartSettings; cond: Conditions }): SmartActions {
+export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; settings: SmartSettings; cond: Conditions; /** Bytes of other users' downloads on the device (count toward the limit, never evicted). */ otherBytes?: number }): SmartActions {
   const have = new Map(i.records.map((r) => [r.id, r]));
   const remove: SmartActions['remove'] = i.plan.remove.filter((x) => have.has(x.itemId)).map((x) => ({ id: x.itemId, reason: x.reason }));
   const removed = new Set(remove.map((x) => x.id));
@@ -166,7 +167,7 @@ export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; 
       }
       const size = estimateBytes(item, rule.quality);
       // Never evict what the rules still want.
-      const evict = evictionFor(kept, limit, size, wanted);
+      const evict = evictionFor(kept, limit, size, wanted, i.otherBytes ?? 0);
       if (evict === null) {
         waitingFor ??= 'storage';
         continue;

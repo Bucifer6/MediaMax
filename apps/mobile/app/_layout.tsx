@@ -97,8 +97,13 @@ function useAuthGuard() {
   const segments = useSegments();
   const nav = useRootNavigationState();
   const first = segments[0] as string | undefined;
+  const second = (segments as string[])[1];
+  const prevStatus = useRef(status);
 
   useEffect(() => {
+    // The last settled status (a Retry passes through 'booting').
+    const was = prevStatus.current;
+    if (status !== 'booting') prevStatus.current = status;
     if (!nav?.key || status === 'booting') return;
     const atRoot = !first || first === 'index';
     if (status === 'no-server') {
@@ -109,10 +114,12 @@ function useAuthGuard() {
       if (needsProfilePick) {
         if (first !== 'profiles' && first !== 'profile-edit') router.replace('/profiles');
       } else if (atRoot || first === 'login' || first === 'profiles') router.replace('/(tabs)');
+      // Back online after starting offline: a TV was sent to the Downloads tab, which TVs don't support (empty).
+      else if (Platform.isTV && was === 'offline' && first === '(tabs)' && second === 'downloads') router.replace('/(tabs)');
     } else if (status === 'offline') {
       if (atRoot || first === 'login') router.replace('/(tabs)/downloads');
     }
-  }, [status, first, nav?.key, needsProfilePick]);
+  }, [status, first, second, nav?.key, needsProfilePick]);
 }
 
 function Navigation() {

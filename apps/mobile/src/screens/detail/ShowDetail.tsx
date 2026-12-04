@@ -54,12 +54,15 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seasonIdsRef = useRef<string[]>([]);
   seasonIdsRef.current = seasonList.map((s) => s.id);
+  const seasonIdRef = useRef(seasonId);
+  seasonIdRef.current = seasonId;
   const scheduleRefresh = useCallback(() => {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = null;
-      // Other seasons' cached episode lists are stale too; they re-fetch when picked.
-      for (const id of seasonIdsRef.current) invalidate(`children:${id}`);
+      // Other seasons' cached episode lists are stale too; they re-fetch when picked. Not the current one: invalidating
+      // it would wake the mounted episodes query as well as the refresh below (two requests per progress event).
+      for (const id of seasonIdsRef.current) if (id !== seasonIdRef.current) invalidate(`children:${id}`);
       const r = refreshers.current;
       void r.seasons();
       void r.nextUp();
