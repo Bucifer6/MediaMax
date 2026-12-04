@@ -39,7 +39,9 @@ import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
 import { DARK_BACKDROP, useTheme } from '@/theme';
-import { useBackHandler, useTVRemote } from '@/tv';
+import { FocusGuide, useBackHandler, useTVRemote } from '@/tv';
+import { Sheet } from '@/components/Sheet';
+import { Chip } from '@/components/Chip';
 import { on } from '@/utils/events';
 import { formatClock, formatTime, languageName, programProgress } from '@/utils/format';
 import { OnlineSubtitlesSheet } from './OnlineSubtitlesSheet';
@@ -51,7 +53,8 @@ import { ChannelBanner } from './ChannelBanner';
 import { BANNER_MS, SURF_TUNE_MS, channelLabel, matchNumber, stepChannel, surfList } from './surf';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activeCues, parseVtt, type Cue } from './vtt';
-import { cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles } from './playerPrefs';
+import { applySyncMap, cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
+import { formatSubDelay, nudgeSubDelay, SUB_DELAY_STEP, subtitleLift, subtitleLook, syncMovedKind } from './subtitleStyle';
 import { textFilter, textFilterKey } from './profanity';
 import { ParentalGuideCard } from './ParentalGuide';
 import { PlayerGestures } from './PlayerGestures';
@@ -73,7 +76,10 @@ const FAV_ONLY_KEY = 'vibe.live.favOnly';
 const FAV_TOGGLE = '__favOnly';
 const LAST_CHANNEL = '__last';
 
-type SheetKind = 'audio' | 'subs' | 'online' | 'quality' | 'channels' | 'together' | 'playon' | 'sleep' | 'songid' | 'speed' | 'episodes' | null;
+type SheetKind = 'audio' | 'subs' | 'online' | 'quality' | 'channels' | 'together' | 'playon' | 'sleep' | 'songid' | 'speed' | 'episodes' | 'sync' | null;
+
+/** Subtitle delay per title for this app session (web: per browser session), so reopening a title keeps it. */
+const subDelays = new Map<string, number>();
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 /** Picture fit: the whole picture (fit), filling the screen (crop), or stretched. */
@@ -157,13 +163,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const [sub, setSub] = useState<SubChoice>({ kind: 'off' });
   const [embeddedSubs, setEmbeddedSubs] = useState<NativeSubtitleTrack[]>([]);
   const [cues, setCues] = useState<Cue[]>([]);
+  /** Subtitle delay (ms; positive = later), as the web player's Sync & delay. Server subtitles only. */
+  const [subDelayMs, setSubDelayMs] = useState(() => (target.kind === 'vod' ? subDelays.get(target.itemId) ?? 0 : 0));
+  /** AutoSync results per server subtitle track (index → time map), applied to the cue times. */
+  const [syncMaps, setSyncMaps] = useState<Record<number, SyncMap | null>>({});
+  const syncMap = sub.kind === 'server' ? syncMaps[sub.track.index] ?? null : null;
+  /** AutoSync's reference track (an embedded text track of the same file) and whether a sync is running. */
+  const [autoRefIndex, setAutoRefIndex] = useState<number | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   // The viewer's subtitle text filter (swear words, word replacements), applied once per loaded track.
   const filterKey = textFilterKey(prefs?.subtitleFilter);
   const shownCues = useMemo(() => {
     const f = textFilter(prefs?.subtitleFilter);
-    return f ? cues.map((c) => ({ ...c, text: f(c.text) })) : cues;
+    const filtered = f ? cues.map((c) => ({ ...c, text: f(c.text) })) : cues;
+    if (!syncMap) return filtered;
+    return filtered.map((c) => ({ ...c, start: applySyncMap(c.start, syncMap), end: applySyncMap(c.end, syncMap) })).sort((a, b) => a.start - b.start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cues, filterKey]);
+  }, [cues, filterKey, syncMap]);
   const [pos, setPos] = useState(0);
   const [dur, setDur] = useState(0);
   const [buffered, setBuffered] = useState(0);
@@ -1220,11 +1236,50 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         title: tx('app.videoPlayerScreen.inStream'),
         options: embeddedSubs.map((s, i) => ({ key: `e:${i}`, label: s.label || languageName(s.language), selected: sub.kind === 'embedded' && sub.track.id === s.id && sub.track.language === s.language })),
       });
-    if (onlineVod) sections.push({ title: tx('nav.more'), options: [{ key: 'online', label: tx('player.searchOnline'), description: tx('app.videoPlayerScreen.findAndDownloadSubtitles'), icon: 'cloud-download-outline' }] });
+    const more: SheetOption<string>[] = [];
+    // Sync & delay: our own overlay draws server subtitles, so they can be moved (and AutoSynced) like on the web.
+    if (sub.kind === 'server' && !casting) {
+      more.push({ key: 'sync', label: tx('player.syncDelay'), description: syncMaps[sub.track.index] ? `${formatSubDelay(subDelayMs)} · AutoSync` : formatSubDelay(subDelayMs), icon: 'timer-outline' });
+    }
+    if (onlineVod) more.push({ key: 'online', label: tx('player.searchOnline'), description: tx('app.videoPlayerScreen.findAndDownloadSubtitles'), icon: 'cloud-download-outline' });
+    if (more.length) sections.push({ title: tx('nav.more'), options: more });
     return sections;
-  }, [info, embeddedSubs, sub, onlineVod, casting, prefs]);
+  }, [info, embeddedSubs, sub, onlineVod, casting, prefs, subDelayMs, syncMaps]);
+  /** Move server subtitles earlier / later (null = reset); kept for this title for the rest of the app session. */
+  const nudgeSubtitles = (delta: number | null) => {
+    const next = nudgeSubDelay(subDelayMs, delta);
+    setSubDelayMs(next);
+    if (vodItemId) {
+      if (next) subDelays.set(vodItemId, next);
+      else subDelays.delete(vodItemId);
+    }
+  };
+  // AutoSync (web player › Sync & delay): retime the showing track against an embedded text track of the same file.
+  const autoSyncRefs = sub.kind === 'server' ? (info?.subtitles ?? []).filter((s) => s.index !== sub.track.index && !s.external && !s.isImage) : [];
+  const syncRef = autoSyncRefs.some((r) => r.index === autoRefIndex) ? autoRefIndex! : autoSyncRefs[0]?.index ?? null;
+  const runAutoSync = async () => {
+    if (sub.kind !== 'server' || syncRef == null || !vodItemId || !info?.mediaId) return;
+    const track = sub.track;
+    setAutoBusy(true);
+    try {
+      const r = await api.autoSyncSubtitles(vodItemId, { mediaId: info.mediaId, subtitleIndex: track.index, referenceIndex: syncRef });
+      if (r.score < 0.3) {
+        flash(tx('player.autoSyncNoMatch'));
+        return;
+      }
+      setSyncMaps((m) => ({ ...m, [track.index]: r.map }));
+      const kind = syncMovedKind(r.map);
+      const moved = kind === 'parts' ? tx('web.videoPlayer.syncInParts') : kind === 'rate' ? tx('web.videoPlayer.syncFrameRateFixed') : `${(r.map.offsetMs / 1000).toFixed(2)} s`;
+      flash(tx('web.videoPlayer.subtitlesSynced', { moved }));
+    } catch (e) {
+      flash(tx('player.autoSyncError', { error: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setAutoBusy(false);
+    }
+  };
   const selectSub = (key: string) => {
     if (key === 'online') return setSheet('online');
+    if (key === 'sync') return setSheet('sync');
     setSheet(null);
     const [kind, idx] = key.split(':');
     // Leaving or entering burn-in needs a new stream.
@@ -1287,25 +1342,14 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // ----- render -----
   // The user's subtitle style (Settings → Subtitles), as on the web/TV players.
   const ss = prefs?.subtitleStyle;
+  // Positive delay = later: the cue due `subDelayMs` ago shows now.
   const subtitleText = sub.kind === 'server' && !casting
-    ? activeCues(shownCues, pos).map((c) => cleanCueText(c.text, ss)).filter(Boolean).join('\n')
+    ? activeCues(shownCues, pos - subDelayMs).map((c) => cleanCueText(c.text, ss)).filter(Boolean).join('\n')
     : '';
   const hdrOn = hdrActive(info?.videoRange);
-  const boxColor = (opacity: number) => {
-    const n = parseInt((ss?.backgroundColor ?? '#000000').slice(1), 16);
-    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${(ss?.backgroundOpacity ?? opacity) / 100})`;
-  };
-  const subLook = {
-    scale: ss?.fontScale ? ss.fontScale / 100 : ({ small: 0.8, medium: 1, large: 1.25, xlarge: 1.5 } as const)[ss?.size ?? 'medium'],
-    color: hdrSubtitleColor(ss, hdrOn) ?? ss?.textColor ?? ({ white: '#fff', yellow: '#ffe94d', cyan: '#5ff2ff', green: '#6dff7a' } as const)[ss?.color ?? 'white'],
-    weight: (ss?.bold === false ? '400' : '700') as '400' | '700',
-    radius: ss?.cornerRadius ?? 4,
-    text: ss?.background === 'box' ? { backgroundColor: boxColor(62) }
-      : ss?.background === 'boxSolid' ? { backgroundColor: boxColor(100) }
-      : ss?.background === 'none' || ss?.edge === 'none' ? { backgroundColor: 'transparent' }
-      : { backgroundColor: 'transparent', textShadowColor: 'rgba(0,0,0,0.95)', textShadowRadius: ss?.edge === 'shadow' ? 3 : 6, textShadowOffset: { width: ss?.edge === 'shadow' ? 2 : 0, height: ss?.edge === 'shadow' ? 2 : 1 } },
-  };
-  const subLift = ss?.verticalOffset ? (t.isTV ? t.s(1080) : 600) * (ss.verticalOffset / 100) : ss?.position === 'raised' ? (t.isTV ? t.s(80) : 50) : 0;
+  // The same drawing rules as Settings › Subtitle appearance's preview (subtitleStyle.ts).
+  const subLook = subtitleLook(ss, Platform.OS, hdrSubtitleColor(ss, hdrOn));
+  const subLift = subtitleLift(ss, t.isTV ? t.s(1080) : 600, t.isTV ? t.s(80) : 50);
   const lastChannel = lastChannelRef.current ? channelList.find((c) => c.id === lastChannelRef.current) : undefined;
   const channelSheetOptions: SheetOption<string>[] = !isLive ? [] : [
     ...(lastChannel ? [{ key: LAST_CHANNEL, label: tx('app.videoPlayerScreen.backTo', { value: channelLabel(lastChannel) }), icon: 'return-up-back' as const }] : []),
@@ -1486,9 +1530,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <View pointerEvents="none" style={{ position: 'absolute', left: subBox.left, right: subBox.right, bottom: subBottom, alignItems: 'center' }}>
           <T
             center
+            on={false}
             weight={subLook.weight}
             color={subLook.color}
-            style={{ fontSize: (t.isTV ? t.s(30) : t.wide ? 24 : 18) * subLook.scale, lineHeight: (t.isTV ? t.s(40) : t.wide ? 32 : 25) * subLook.scale, ...subLook.text, paddingHorizontal: 8, borderRadius: subLook.radius }}
+            style={{ fontSize: (t.isTV ? t.s(30) : t.wide ? 24 : 18) * subLook.scale, lineHeight: (t.isTV ? t.s(40) : t.wide ? 32 : 25) * subLook.scale, fontFamily: subLook.fontFamily, backgroundColor: subLook.backgroundColor, textShadowColor: subLook.textShadowColor, textShadowRadius: subLook.textShadowRadius, textShadowOffset: subLook.textShadowOffset, paddingHorizontal: 8, borderRadius: subLook.borderRadius, overflow: 'hidden' }}
           >
             {subtitleText}
           </T>
@@ -1728,6 +1773,36 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
 
       <OptionSheet visible={sheet === 'audio'} title={tx('item.audio')} options={audioOptions} onSelect={selectAudio} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'subs'} title={tx('settings.subtitles')} sections={subSections} onSelect={selectSub} onClose={() => setSheet(null)} />
+      <Sheet visible={sheet === 'sync'} title={tx('player.syncDelay')} subtitle={sub.kind === 'server' ? sub.track.title ?? languageName(sub.track.language) : undefined} onClose={() => setSheet(null)}>
+        <View style={{ gap: t.space.md, paddingBottom: t.space.md }}>
+          <T weight="700">{tx('player.subDelay')}</T>
+          {/* ±0.1 s and ±1 s steps: on a remote, 0.1 s at a time is slow for a subtitle that is seconds out. */}
+          <FocusGuide style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
+            <Chip label="−1s" onPress={() => nudgeSubtitles(-10 * SUB_DELAY_STEP)} accessibilityLabel={`${tx('player.subsEarlier')} 1 s`} />
+            <Button icon="remove" variant="secondary" size="sm" onPress={() => nudgeSubtitles(-SUB_DELAY_STEP)} accessibilityLabel={tx('player.subsEarlier')} hasTVPreferredFocus />
+            <T variant="heading" style={{ minWidth: t.isTV ? t.s(110) : 76, textAlign: 'center' }} accessibilityLiveRegion="polite">{formatSubDelay(subDelayMs)}</T>
+            <Button icon="add" variant="secondary" size="sm" onPress={() => nudgeSubtitles(SUB_DELAY_STEP)} accessibilityLabel={tx('player.subsLater')} />
+            <Chip label="+1s" onPress={() => nudgeSubtitles(10 * SUB_DELAY_STEP)} accessibilityLabel={`${tx('player.subsLater')} 1 s`} />
+            <Button label={tx('common.reset')} variant="ghost" size="sm" disabled={!subDelayMs} onPress={() => nudgeSubtitles(null)} />
+          </FocusGuide>
+          <T variant="small" tone="muted">{tx('app.subtitles.delayHint')}</T>
+          {autoSyncRefs.length && sub.kind === 'server' && vodItemId && info?.mediaId ? (
+            <View style={{ gap: t.space.sm }}>
+              <T weight="700">AutoSync · <T tone="muted" weight="400">{syncMap ? tx('player.autoSyncApplied') : tx('player.autoSyncMatch')}</T></T>
+              <T variant="caption" tone="muted">{tx('player.referenceTrack')}</T>
+              <FocusGuide style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+                {autoSyncRefs.map((r) => (
+                  <Chip key={r.index} label={r.title || languageName(r.language)} selected={r.index === syncRef} onPress={() => setAutoRefIndex(r.index)} />
+                ))}
+              </FocusGuide>
+              <FocusGuide style={{ flexDirection: 'row', gap: t.space.sm }}>
+                <Button label={autoBusy ? tx('player.syncing') : tx('player.sync')} icon="sync-outline" size="sm" loading={autoBusy} disabled={autoBusy} onPress={() => void runAutoSync()} />
+                {syncMap ? <Button label={tx('player.undo')} variant="ghost" size="sm" onPress={() => sub.kind === 'server' && setSyncMaps((m) => ({ ...m, [sub.track.index]: null }))} /> : null}
+              </FocusGuide>
+            </View>
+          ) : null}
+        </View>
+      </Sheet>
       {onlineVod && vodItemId ? <OnlineSubtitlesSheet visible={sheet === 'online'} itemId={vodItemId} onClose={() => setSheet(null)} onDownloaded={onSubtitleDownloaded} /> : null}
       {canPlayOn ? (
         <PlayOnSheet
