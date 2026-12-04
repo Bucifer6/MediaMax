@@ -4,8 +4,9 @@ import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Platform, View } from 'react-native';
+import { getHinge, isAvailable as isHingeAvailable } from 'expo-hinge';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dimensions, Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CarBridge } from '@/car/CarBridge';
 import { CastProvider } from '@/cast';
@@ -16,6 +17,7 @@ import { MiniPlayer } from '@/components/MiniPlayer';
 import { SafeSides } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
+import { nextNowPlayingPresentation, nowPlayingPresentation, type NowPlayingPresentation } from '@/player/npPresentation';
 import { DjProvider } from '@/state/dj';
 import { DownloadsProvider } from '@/state/downloads';
 import { MusicProvider } from '@/state/music';
@@ -96,6 +98,17 @@ function ThemedApp() {
   );
 }
 
+/** Now Playing's presentation for this device (see src/player/npPresentation.ts). */
+function deviceNowPlayingPresentation(): NowPlayingPresentation {
+  let hasHinge = false;
+  try {
+    hasHinge = isHingeAvailable() && getHinge() != null;
+  } catch {
+    // no native module (Expo Go, web)
+  }
+  return nowPlayingPresentation({ isTV: Platform.isTV, isPad: (Platform as { isPad?: boolean }).isPad === true, hasHinge, screen: Dimensions.get('screen') });
+}
+
 /** Screens reachable without being signed in. */
 const PUBLIC = new Set(['connect', 'login']);
 /**
@@ -163,6 +176,14 @@ function Navigation() {
     SystemUI.setBackgroundColorAsync(t.colors.background).catch(() => undefined);
   }, [t.colors.background]);
 
+  // Now Playing's presentation: from device traits, upgraded (never downgraded) only while it is not in the stack.
+  const rootNav = useRootNavigationState();
+  const nowPlayingMounted = !!rootNav?.routes?.some((r) => r.name === 'music');
+  const [npPresentation, setNpPresentation] = useState(deviceNowPlayingPresentation);
+  useEffect(() => {
+    setNpPresentation((cur) => nextNowPlayingPresentation(cur, deviceNowPlayingPresentation(), nowPlayingMounted));
+  }, [t.width, t.height, nowPlayingMounted]);
+
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
@@ -182,9 +203,10 @@ function Navigation() {
         <Stack.Screen name="player/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         <Stack.Screen name="live/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         {/* Now Playing fills the window. On iOS 'modal' is a page sheet, which on regular-width windows (iPad, the
-            iPhone Duo's inner display, unfolded Folds) is a smaller centred card; there it is a full-screen modal
-            (Now Playing has its own close button). Phones keep the swipe-down sheet. */}
-        <Stack.Screen name="music" options={{ presentation: t.isTV || (t.wide && !t.compactHeight) ? 'fullScreenModal' : 'modal', animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
+            iPhone Duo's inner display, unfolded Folds) is a smaller centred card; devices that can have such a
+            window get a full-screen modal (Now Playing has its own close button). Phones keep the swipe-down sheet.
+            Chosen from device traits, not the window, so it never changes while Now Playing is mounted. */}
+        <Stack.Screen name="music" options={{ presentation: npPresentation, animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
         <Stack.Screen name="photo/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="settings/wrapped" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
       </Stack>
