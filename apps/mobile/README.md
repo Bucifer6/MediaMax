@@ -84,7 +84,7 @@ The app checks `Platform.isTV` at runtime and switches layouts. It is not a sepa
 |---|---|---|
 | Navigation | Bottom tab bar (blurred on iOS) with a mini player | Top nav bar. Focusing a tab switches to it, Apple-TV style. Logo and clock on the bar. |
 | Home | Paged hero carousel, then rows | Full-screen backdrop that cross-fades to the **focused** card, with the logo, metadata and synopsis in a big spotlight area |
-| Cards | Press-in feedback | Spring scale plus a glowing ring in the theme's primary colour (`Focusable`) |
+| Cards | Press-in feedback | The web TV focus look (`Focusable`): a 1.06 spring scale and a ring in the theme's text colour with a primary-coloured halo outside it (white on the players and Now Playing) |
 | Login | Profiles, then password | **Link code by default.** The TV shows a big code and polls `/auth/link/poll` every 3 s. Approve it from a phone (Settings › Link a TV) or a browser (`<server>/link`). |
 | Player | Tap for controls, drag the scrubber, PiP, AirPlay | D-pad: ←/→ seeks ±10 s, long-press ±30 s, select or play/pause toggles, ↑/↓ shows controls. Live TV: ↑/↓ and channel keys zap. With the seek bar focused, ←/→ dials in a target. |
 | Back | Gesture / hardware back | Android TV back and the tvOS Menu button go through `BackHandler`. The Menu key is enabled only when there is somewhere to go back to, so at the top level Menu exits to the Home screen as Apple requires. |

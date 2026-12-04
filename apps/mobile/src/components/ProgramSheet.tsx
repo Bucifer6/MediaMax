@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channel, Program } from '@/api/types';
 import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
+import { FocusRingColor } from './Focusable';
 import { formatDay, formatTime, isAiring, programProgress } from '@/utils/format';
 import { playChannel } from '@/utils/nav';
 import { Button } from './Button';
@@ -79,6 +80,8 @@ export function ProgramSheet({
 
   return (
     <Modal visible transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
+      <FocusRingColor.Provider value={null}>
       <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
         <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={onClose} focusable={false} />
         <View style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, width: t.isTV ? t.s(720) : undefined, maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}>
@@ -119,6 +122,7 @@ export function ProgramSheet({
           </ScrollView>
         </View>
       </View>
+      </FocusRingColor.Provider>
     </Modal>
   );
 }

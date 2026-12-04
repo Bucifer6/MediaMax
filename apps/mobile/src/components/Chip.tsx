@@ -1,5 +1,5 @@
 import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
-import { Focusable } from './Focusable';
+import { Focusable, TV_FOCUS_SCALE } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
 
@@ -36,7 +36,7 @@ export function Chip({
       onFocus={onFocus}
       hasTVPreferredFocus={hasTVPreferredFocus}
       ringRadius={999}
-      focusScale={t.isTV ? 1.08 : 1}
+      focusScale={t.isTV ? TV_FOCUS_SCALE : 1}
       accessibilityRole={toggle ? 'switch' : 'button'}
       accessibilityState={toggle ? { checked: !!selected } : { selected: !!selected }}
       accessibilityLabel={accessibilityLabel}

@@ -26,7 +26,7 @@ import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
 import type { Channel, Chapter, Item, Marker, PlaybackInfo, ProgressReport, RemoteSubtitle, SongIdResponse, SubtitleTrack } from '@/api/types';
 import { CastButton, castMediaInfo, isOurMedia, useCast } from '@/cast';
 import { Button } from '@/components/Button';
-import { Focusable } from '@/components/Focusable';
+import { FocusRingColor, Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { OptionSheet, type SheetOption } from '@/components/OptionSheet';
@@ -1427,6 +1427,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   ) : null;
 
   return (
+    // The video is dark whatever the theme: a white TV focus ring (sheets switch back to the theme's).
+    <FocusRingColor.Provider value="#FFFFFF">
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />
       <VideoView
@@ -1778,6 +1780,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         onClose={() => setSheet(null)}
       />
     </View>
+    </FocusRingColor.Provider>
   );
 }
 

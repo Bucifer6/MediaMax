@@ -1,16 +1,25 @@
 /**
- * The building block for anything interactive. On TV it gets a spring scale
- * and a glowing primary-coloured ring when focused by the remote; on phones it
- * gives a soft press-in.
+ * The building block for anything interactive. On TV it gets a spring scale and the web TV focus look when focused
+ * by the remote: a ring in the text colour (≥ 3:1 on every surface) with a halo in the primary colour outside it
+ * (web tokens.css --focus / --focus-halo, tv.css); on phones it gives a soft press-in.
  *
  * Accessibility defaults (phones and tablets): anything with `onPress` is announced as a button unless a role is
  * given, and a target smaller than 44 pt (iOS) / 48 dp (Android) gets a hitSlop that grows its touch area to that
  * size without changing its layout (back button, mini-player and header icons, chips, "See all"…).
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Animated, Pressable, type Insets, type LayoutChangeEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import { touchSlop, useTheme } from '@/theme';
 import { usePreferredFocus } from '@/tv/focusGate';
+
+/** Focus scale of a TV card (web tv.css: `.card:focus .card-art { transform: scale(1.06) }`). */
+export const TV_FOCUS_SCALE = 1.06;
+
+/**
+ * The TV focus ring colour for everything inside: the players and Now Playing draw on dark media whatever the theme,
+ * so they provide white instead of the theme's text colour.
+ */
+export const FocusRingColor = createContext<string | null>(null);
 
 /** The view behind a Focusable; on TV builds it also has `requestTVFocus()`. */
 export type FocusableRef = React.ComponentRef<typeof Pressable> & { requestTVFocus?: () => void };
@@ -55,7 +64,8 @@ export function Focusable({
   const scale = useRef(new Animated.Value(1)).current;
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
-  const target = focusScale ?? (t.isTV ? 1.08 : 1);
+  const ringColor = useContext(FocusRingColor) ?? t.colors.text;
+  const target = focusScale ?? (t.isTV ? TV_FOCUS_SCALE : 1);
   const [slop, setSlop] = useState<Insets | null>(null);
   const growTouch = minTouch && !t.isTV && hitSlop == null && !!rest.onPress;
   const measure = useCallback(
@@ -78,6 +88,7 @@ export function Focusable({
 
   return (
     <Animated.View style={[containerStyle, { transform: [{ scale }] }, focused && t.isTV ? { zIndex: 10 } : null]}>
+      {ring && t.isTV && focused ? <FocusHalo radius={ringRadius ?? t.radius} /> : null}
       <Pressable
         {...rest}
         accessibilityRole={accessibilityRole ?? (rest.onPress ? 'button' : undefined)}
@@ -108,10 +119,10 @@ export function Focusable({
           style,
           // The ring's border is always there (transparent until focused) so moving focus never
           // changes layout. No elevation/shadow: on Fire TV / Android TV GPUs re-rasterising a
-          // shadow on every focus move costs frames, and the border + scale already show focus.
+          // shadow on every focus move costs frames; the ring, its halo and the scale show focus.
           ring && t.isTV
             ? {
-                borderColor: focused ? t.colors.primary : 'transparent',
+                borderColor: focused ? ringColor : 'transparent',
                 borderWidth: t.s(3),
                 borderRadius: ringRadius ?? t.radius,
               }
@@ -122,5 +133,20 @@ export function Focusable({
         {typeof children === 'function' ? children({ focused, pressed }) : children}
       </Pressable>
     </Animated.View>
+  );
+}
+
+/**
+ * The primary-coloured halo just outside the focus ring (web: `0 0 0 8px color-mix(--focus-halo 55%)` around a 4 px
+ * outline). A plain border on an absolutely placed view: no shadow to re-rasterise on every focus move.
+ */
+function FocusHalo({ radius }: { radius: number }) {
+  const t = useTheme();
+  const w = t.s(4);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{ position: 'absolute', top: -w, left: -w, right: -w, bottom: -w, borderRadius: radius + w, borderWidth: w, borderColor: t.alpha(t.colors.primary, 0.55) }}
+    />
   );
 }
