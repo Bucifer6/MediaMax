@@ -43,6 +43,8 @@ internal object CarControllers {
     "com.google.android.googlequicksearchbox", // Google app: Assistant / Gemini voice requests
     "com.google.android.apps.bard", // Gemini app
     "com.google.android.wearable.app", // Wear OS companion: watch media controls
+    "com.google.android.apps.wear.companion", // Wear OS companion (Pixel Watch / newer Wear OS app)
+    "com.google.android.bluetooth", // Bluetooth AVRCP on Google builds (Pixel; mainline Bluetooth module)
     "com.android.bluetooth", // Bluetooth AVRCP (car stereos and headsets that browse)
     "com.android.systemui", // media controls, lock screen, playback resumption
   )

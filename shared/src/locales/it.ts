@@ -4783,7 +4783,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.tvremote.playing': 'In riproduzione: {title}',
   'app.tvremote.startSomethingFromBrowse': 'Avvia qualcosa da Sfoglia o con il touchpad.',
   'app.tvremote.noMatchHereThe': 'Nessun risultato qui. L\'app web può anche ascoltare con il microfono.',
-  'app.tvremote.upNext': 'PROSSIMO',
+  'app.tvremote.upNext': 'A SEGUIRE',
   'app.watchparty.watchTogetherIsOff': 'Guarda insieme è disattivato',
   'app.watchparty.yourServerHasWatch': 'Il tuo server ha disattivato Guarda insieme.',
   'app.watchparty.opening': 'Apertura…',

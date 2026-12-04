@@ -195,8 +195,9 @@ class MediaMaxCarService : MediaLibraryService() {
 
   /** JS changed the app's language: rebuild the localised buttons and the "open the app" error. */
   fun onLanguageChanged() {
-    buttonsKey = null
-    onNowPlayingChanged()
+    // Only the buttons' labels change: the now-playing state need not be pushed to the player again.
+    buttonsKey = buttonsKey(CarBridge.nowPlaying)
+    session?.setMediaButtonPreferences(buttons())
     if (!CarBridge.jsReady) session?.setPlaybackException(notReadyException())
   }
 
@@ -405,10 +406,10 @@ class MediaMaxCarService : MediaLibraryService() {
     }
 
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
-      if (isCarController(controller)) {
-        carControllers.remove("${controller.packageName}:${controller.uid}")
-        updateConnected()
-      }
+      // Always: whether it counts as a car controller may have changed since it connected, and removing a key that
+      // isn't there is harmless.
+      carControllers.remove("${controller.packageName}:${controller.uid}")
+      updateConnected()
     }
 
     override fun onGetLibraryRoot(
