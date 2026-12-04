@@ -154,6 +154,37 @@ test('play proxy: provider headers + Range; remote URLs to the LAN are refused; 
   await app.close();
 });
 
+test('home-network-only accounts: source streams refused from the internet; stream limit applies at resolve', async () => {
+  const app = await buildApp();
+  const home = getUser((await createUser({ username: 'so-home', password: 'pass1234', libraryIds: ['so-lib'], allowExternalSources: true })).id);
+  db.run('UPDATE users SET allow_remote = 0, max_streams = 1 WHERE id = ?', home.id);
+  const token = issueToken(home.id, { deviceId: 'so-h', deviceName: 't', platform: 'web' }).token;
+  const r = await src.findStreams(getUser(home.id), q, null);
+  const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
+  const internet = { remoteAddress: '203.0.113.7' };
+  const remotePlay = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${token}`, ...internet });
+  assert.equal(remotePlay.statusCode, 403);
+  assert.match(remotePlay.body, /remote_not_allowed/);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token }, ...internet })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest?token=${token}`, payload: { token: nas.token }, ...internet })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/subtitle/${nas.token}/0?token=${token}`, ...internet })).statusCode, 403);
+  // At home it plays.
+  assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${token}`, remoteAddress: '192.168.1.5' })).statusCode, 200);
+  // Stream limit: another device of the account is already playing.
+  const { registerSession, stopSession } = await import('../src/services/playback.ts');
+  const other = registerSession({
+    ctx: { user: getUser(home.id), deviceRowId: 'so-other', token: 't', device: { deviceId: 'so-other', deviceName: 'other', platform: 'web' as const } },
+    itemId: null, channelId: null, mediaId: null, method: 'directplay', job: null, title: 'x', subtitle: null, posterUrl: null, durationMs: null, remoteAddr: null,
+  });
+  try {
+    const limited = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token }, remoteAddress: '192.168.1.5' });
+    assert.equal(limited.statusCode, 429);
+  } finally {
+    stopSession(other.id, 'stopped', false);
+  }
+  await app.close();
+});
+
 test('catalogs: library links only for titles the viewer can see; only https posters', async () => {
   const rows = await src.catalogRows(allowed);
   const items = rows.find((r) => r.title === 'Top')!.items;
