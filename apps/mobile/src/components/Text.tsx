@@ -1,5 +1,6 @@
-import { Text as RNText, type TextProps, type TextStyle } from 'react-native';
+import { Text as RNText, StyleSheet, type TextProps, type TextStyle } from 'react-native';
 import { AA_LARGE_TEXT, inkOn, lineHeightOf, textContrastMin, useTheme, type AppTheme } from '@/theme';
+import { DISPLAY_WEIGHT, displayTracking, isDisplayVariant, vibeFont, type Face } from '@/theme/fontPlan';
 
 type Variant = 'hero' | 'title' | 'heading' | 'body' | 'small' | 'caption';
 type Tone = 'default' | 'muted' | 'primary' | 'accent' | 'danger' | 'success' | 'onPrimary' | 'warning';
@@ -68,10 +69,26 @@ function rawTone(t: AppTheme, tone: Tone): string {
   }[tone];
 }
 
+/**
+ * The font for a run of text: a bundled Vibe face resolves to the static file nearest the weight (and italic), a
+ * theme font or the system font keeps fontWeight / fontStyle as given.
+ */
+function faceStyle(face: Face, weight: TextStyle['fontWeight'], italic: boolean): TextStyle {
+  if (face.kind === 'vibe') return vibeFont(face.face, weight as string | number | undefined, italic);
+  return { fontFamily: face.kind === 'remote' ? face.family : undefined, fontWeight: weight };
+}
+
 export function T({ variant = 'body', tone = 'default', weight, center, color, on, style, ...rest }: TProps) {
   const t = useTheme();
   const size = t.text[variant];
-  const fontWeight = weight ?? WEIGHTS[variant];
+  const display = isDisplayVariant(variant, t.isTV);
+  const face = display ? t.fonts.display : t.fonts.body;
+  // Outfit titles are set lighter and tighter than the system bold (DESIGN.md › Typography).
+  const outfitTitle = display && face.kind === 'vibe' && face.face === 'outfit';
+  const fontWeight = weight ?? (outfitTitle ? DISPLAY_WEIGHT : WEIGHTS[variant]);
+  // A weight or italic in `style` (karaoke lines, markdown) picks the matching file too.
+  const flat = style ? (StyleSheet.flatten(style) as TextStyle) : undefined;
+  const font = faceStyle(face, flat?.fontWeight ?? fontWeight, flat?.fontStyle === 'italic');
   return (
     <RNText
       {...rest}
@@ -81,11 +98,11 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, o
           fontSize: size,
           lineHeight: lineHeightOf(size, variant),
           fontWeight,
-          fontFamily: t.font,
-          letterSpacing: variant === 'caption' ? 0.6 : variant === 'hero' ? -0.5 : 0,
+          letterSpacing: variant === 'caption' ? 0.6 : outfitTitle ? displayTracking(size) : variant === 'hero' ? -0.5 : 0,
           textAlign: center ? 'center' : undefined,
         },
         style,
+        font,
       ]}
     />
   );
