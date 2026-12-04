@@ -15,12 +15,13 @@ import { Img } from '@/components/Img';
 import { ProgressBar } from '@/components/ProgressBar';
 import { RowHeader } from '@/components/Row';
 import { SmartBadge } from '@/components/SmartBadge';
-import { BackButton } from '@/components/Screen';
+import { BackButton, useBleed } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { DOWNLOAD_QUALITIES, effectiveQuality, useDownloads } from '@/state/downloads';
 import { useRemote } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { bleedMargins, bleedWidth } from '@/utils/bleed';
 import { formatClock, progressFraction } from '@/utils/format';
 import { localTrailer, openTrailer } from '@/utils/trailer';
 import { t as tr } from '@/i18n';
@@ -97,15 +98,20 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
   );
 }
 
+/**
+ * Phone detail backdrop at the top of the page's scroll view. The artwork extends under the side safe areas (the
+ * scroll view must spread `bleedScroll(useBleed())`); the back button stays inside them.
+ */
 export function DetailBackdrop({ item, height }: { item: Item; height: number }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const bleed = useBleed();
   return (
-    <View style={{ height, width: '100%' }}>
-      <Img path={item.backdropUrl ?? item.thumbUrl ?? item.posterUrl} width={t.width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" />
+    <View style={[{ height }, bleedMargins(bleed)]}>
+      <Img path={item.backdropUrl ?? item.thumbUrl ?? item.posterUrl} width={bleedWidth(t.width, bleed)} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" />
       <LinearGradient colors={['transparent', t.alpha(t.colors.overlay, 0.5), t.colors.background]} locations={[0.3, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '80%' }} />
       {!t.isTV ? (
-        <View style={{ position: 'absolute', top: insets.top + 6, left: 8 }}>
+        <View style={{ position: 'absolute', top: insets.top + 6, left: 8 + bleed.left }}>
           <BackButton floating />
         </View>
       ) : null}

@@ -95,7 +95,7 @@ function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number |
           <View key={c.key} style={{ width: W, height: '100%' }}>
             <LinearGradient colors={c.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
             <Decor seed={i} />
-            <View style={{ flex: 1, paddingTop: (t.isTV ? t.s(70) : insets.top + 70), paddingBottom: t.isTV ? t.s(60) : insets.bottom + 40, paddingHorizontal: t.isTV ? t.s(120) : 28, justifyContent: 'center' }}>
+            <View style={{ flex: 1, paddingTop: (t.isTV ? t.s(70) : insets.top + 70), paddingBottom: t.isTV ? t.s(60) : insets.bottom + 40, paddingLeft: t.isTV ? t.s(120) : 28 + insets.left, paddingRight: t.isTV ? t.s(120) : 28 + insets.right, justifyContent: 'center' }}>
               <View style={{ width: '100%', maxWidth: t.isTV ? t.s(980) : 560, alignSelf: 'center' }}>{c.render()}</View>
             </View>
             {/* Tap the left / right edge to step through, like stories. */}
@@ -110,7 +110,7 @@ function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number |
       </ScrollView>
 
       {/* Story progress + header */}
-      <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: t.isTV ? t.s(24) : insets.top + 8, paddingHorizontal: t.isTV ? t.s(60) : 12, gap: 10 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: t.isTV ? t.s(24) : insets.top + 8, paddingLeft: t.isTV ? t.s(60) : 12 + insets.left, paddingRight: t.isTV ? t.s(60) : 12 + insets.right, gap: 10 }}>
         <View style={{ flexDirection: 'row', gap: 4 }} pointerEvents="none">
           {cards.map((c, i) => (
             <View key={c.key} style={{ flex: 1, height: t.isTV ? t.s(4) : 3, borderRadius: 2, backgroundColor: i <= index ? '#fff' : 'rgba(255,255,255,0.3)' }} />

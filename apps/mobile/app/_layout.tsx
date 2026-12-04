@@ -98,8 +98,11 @@ function ThemedApp() {
 
 /** Screens reachable without being signed in. */
 const PUBLIC = new Set(['connect', 'login']);
-/** Screens drawn edge to edge that apply the side safe areas to their own controls (not wrapped in SafeSides). */
-const FULL_BLEED = new Set(['player/[id]', 'live/[id]', 'source-player', 'music']);
+/**
+ * Screens drawn edge to edge that apply the side safe areas to their own controls (not wrapped in SafeSides). Other
+ * screens keep their content inside SafeSides and extend only their artwork under the safe areas (FullBleed, bleedScroll).
+ */
+const FULL_BLEED = new Set(['player/[id]', 'live/[id]', 'source-player', 'music', 'photo/[id]', 'settings/wrapped']);
 
 function useAuthGuard() {
   const { status, needsProfilePick } = useSession();
@@ -148,7 +151,7 @@ function Navigation() {
     ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
       ready || PUBLIC.has(route.name) ? (
         // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
-        // except the full-bleed players / Now Playing, which inset their own controls.
+        // except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
         FULL_BLEED.has(route.name) ? children : <SafeSides>{children}</SafeSides>
       ) : (
         <View style={{ flex: 1, backgroundColor: background }} />

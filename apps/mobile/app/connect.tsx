@@ -9,7 +9,7 @@ import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
 import { BrandMarkImage } from '@/components/BrandWordmark';
-import { BackButton } from '@/components/Screen';
+import { BackButton, FullBleed } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { useSession, type SavedServer } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -50,7 +50,10 @@ export default function ConnectScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
-      <LinearGradient colors={[t.alpha(t.colors.primary, 0.35), 'transparent']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: t.height * 0.55 }} />
+      {/* The glow extends under the side safe areas; the form stays inside them. */}
+      <FullBleed>
+        <LinearGradient colors={[t.alpha(t.colors.primary, 0.35), 'transparent']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: t.height * 0.55 }} />
+      </FullBleed>
       <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }}>
         {canGoBack ? (
           <View style={{ position: 'absolute', top: insets.top + 8, left: 8 }}>

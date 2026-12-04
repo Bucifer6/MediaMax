@@ -47,10 +47,10 @@ export default function PhotoViewer() {
 
   if (item.error && !item.data) {
     return (
-      <View style={{ flex: 1, backgroundColor: t.colors.background, paddingTop: insets.top }}>
+      <View style={{ flex: 1, backgroundColor: t.colors.background, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
         <ErrorState error={item.error} onRetry={item.refresh} />
         {!t.isTV ? (
-          <Focusable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 8, left: 12, padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
+          <Focusable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
             <Icon name="close" color="#fff" />
           </Focusable>
         ) : null}
@@ -77,7 +77,7 @@ export default function PhotoViewer() {
           </View>
         )}
       />
-      <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 12 + insets.left, right: 12 + insets.right, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {!t.isTV ? (
           <Focusable onPress={() => router.back()} style={{ padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
             <Icon name="close" color="#fff" />

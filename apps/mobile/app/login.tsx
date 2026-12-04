@@ -17,6 +17,7 @@ import { PinPad } from '@/components/PinPad';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { FullBleed } from '@/components/Screen';
 import { useBackHandler } from '@/tv';
 import { webBrowser } from '@/utils/browser';
 import { t as tr } from '@/i18n';
@@ -185,13 +186,16 @@ export default function LoginScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
-      {branding?.loginBackgroundUrl ? <Img path={branding.loginBackgroundUrl} width={t.width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" /> : null}
-      <LinearGradient
-        colors={[t.alpha(t.colors.overlay, 0.35), t.alpha(t.colors.background, 0.85), t.colors.background]}
-        locations={[0, 0.55, 1]}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-      />
-      {!branding?.loginBackgroundUrl ? <LinearGradient colors={[t.alpha(t.colors.primary, 0.4), 'transparent']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: t.height * 0.6 }} /> : null}
+      {/* Background artwork and gradients extend under the side safe areas; the form stays inside them. */}
+      <FullBleed>
+        {branding?.loginBackgroundUrl ? <Img path={branding.loginBackgroundUrl} width={t.width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" /> : null}
+        <LinearGradient
+          colors={[t.alpha(t.colors.overlay, 0.35), t.alpha(t.colors.background, 0.85), t.colors.background]}
+          locations={[0, 0.55, 1]}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+        />
+        {!branding?.loginBackgroundUrl ? <LinearGradient colors={[t.alpha(t.colors.primary, 0.4), 'transparent']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: t.height * 0.6 }} /> : null}
+      </FullBleed>
       <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + t.space.xl, paddingBottom: insets.bottom + t.space.xl, paddingHorizontal: t.space.md }}>
         <View style={{ alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xl, maxWidth: panelWidth }}>
           {logo ? (

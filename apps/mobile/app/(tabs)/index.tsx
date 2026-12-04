@@ -22,6 +22,8 @@ import { T } from '@/components/Text';
 import { rowTitle, t as tr } from '@/i18n';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
+import { useBleed } from '@/components/Screen';
+import { bleedScroll } from '@/utils/bleed';
 import { on } from '@/utils/events';
 import { madeForYouVisible } from '@/utils/madeForYou';
 
@@ -111,11 +113,15 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
   const hero = heroStyle !== 'none' ? rows.find((r) => r.type === 'hero') : undefined;
   const logo = branding?.logoWideUrl ?? branding?.logoUrl;
   const bodyRows = rows.filter((r) => r !== hero && r.type !== 'hero');
+  // The hero's artwork extends under the side safe areas; rows stay inside them.
+  const sides = useBleed();
+  const bleed = bleedScroll(sides);
 
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: bottom, paddingTop: hero ? 0 : insets.top + 60 }}
+        style={bleed.style}
+        contentContainerStyle={[bleed.contentContainerStyle, { paddingBottom: bottom, paddingTop: hero ? 0 : insets.top + 60 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.colors.primary} progressViewOffset={insets.top + 40} />}
         showsVerticalScrollIndicator={false}
       >
@@ -134,7 +140,7 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
         ))}
       </ScrollView>
       {/* Floating translucent header */}
-      <LinearGradient colors={[t.alpha(t.colors.background, 0.85), 'transparent']} pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 6, paddingBottom: 18, paddingHorizontal: t.space.gutter, flexDirection: 'row', alignItems: 'center' }}>
+      <LinearGradient colors={[t.alpha(t.colors.background, 0.85), 'transparent']} pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: -sides.left, right: -sides.right, paddingTop: insets.top + 6, paddingBottom: 18, paddingLeft: t.space.gutter + sides.left, paddingRight: t.space.gutter + sides.right, flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
           {logo ? <Img path={logo} width={160} contentFit="contain" style={{ width: 140, height: 34 }} /> : <BrandWordmark name={branding?.serverName} width={140} textVariant="heading" />}
         </View>

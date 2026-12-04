@@ -7,6 +7,8 @@ import { Button } from '@/components/Button';
 import { ItemRow } from '@/components/Row';
 import { RecapCard } from '@/components/RecapCard';
 import { useTheme } from '@/theme';
+import { useBleed } from '@/components/Screen';
+import { bleedScroll } from '@/utils/bleed';
 import { OptionSheet } from '@/components/OptionSheet';
 import { pickAudio, pickSubtitle } from '@/player/playerPrefs';
 import { languageName, progressFraction } from '@/utils/format';
@@ -21,6 +23,7 @@ import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bleed = bleedScroll(useBleed());
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const similar = useQuery(item.type !== 'episode' ? `similar:${item.id}` : null, (api) => api.similar(item.id, 16), { staleMs: 300000 });
   const siblings = useQuery(item.type === 'episode' && item.parentId ? `children:${item.parentId}` : null, (api) => api.children(item.parentId!, { sort: 'index', order: 'asc', limit: 200 }));
@@ -134,7 +137,7 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }} showsVerticalScrollIndicator={false}>
+    <ScrollView style={bleed.style} contentContainerStyle={[bleed.contentContainerStyle, { paddingBottom: bottomSpace }]} showsVerticalScrollIndicator={false}>
       <DetailBackdrop item={item} height={Math.round(Math.min(t.width * 0.75, t.height * 0.5))} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md, marginTop: -t.space.xxl, marginBottom: t.space.xl }}>
         <TitleBlock item={item} />

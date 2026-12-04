@@ -3,11 +3,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
+import { bleedMargins, bleedWidth } from '@/utils/bleed';
 import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
+import { useBleed } from './Screen';
 import { useReduceMotion, useScreenReader } from './useA11yPrefs';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
@@ -56,11 +58,17 @@ function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWid
  * Phone/tablet hero: paged, auto-advancing carousel (or a single static slide).
  * Auto-advance (WCAG 2.2.2): never with Reduce Motion or a screen reader on; stops for good once the user swipes it, and the pause button next to the dots stops / restarts it.
  */
+/**
+ * Phone home hero. Its pages span the side safe areas too (the home scroll view spreads `bleedScroll`), while titles
+ * and buttons stay inside them.
+ */
 export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel' | 'static' }) {
   const t = useTheme();
+  const bleed = useBleed();
   const list = style === 'static' ? items.slice(0, 1) : items.slice(0, 8);
-  const width = t.width;
-  const height = Math.round(Math.min(width * (t.wide ? 0.56 : 1.3), t.height * 0.7));
+  /** Page width: the content width plus the side safe areas the artwork extends under. */
+  const width = bleedWidth(t.width, bleed);
+  const height = Math.round(Math.min(t.width * (t.wide ? 0.56 : 1.3), t.height * 0.7));
   const ref = useRef<FlatList<Item>>(null);
   const [index, setIndex] = useState(0);
   const touching = useRef(false);
@@ -99,7 +107,7 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
 
   if (!list.length) return null;
   return (
-    <View style={{ height, marginBottom: t.space.lg }}>
+    <View style={[{ height, marginBottom: t.space.lg }, bleedMargins(bleed)]}>
       <FlatList
         ref={ref}
         horizontal
@@ -118,8 +126,8 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
             <Img path={t.wide ? item.backdropUrl ?? item.posterUrl : item.posterUrl ?? item.backdropUrl} width={width} style={{ position: 'absolute', width: '100%', height: '100%' }} priority="high" />
             <LinearGradient colors={['transparent', t.alpha(t.colors.overlay, 0.55), t.colors.background]} locations={[0.35, 0.7, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '75%' }} />
             <LinearGradient colors={[t.alpha(t.colors.background, 0.7), 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 120 }} />
-            <View style={{ position: 'absolute', left: t.space.gutter, right: t.space.gutter, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
-              <TitleOrLogo item={item} maxWidth={Math.min(width * 0.7, 420)} maxHeight={90} center={!t.wide} />
+            <View style={{ position: 'absolute', left: t.space.gutter + bleed.left, right: t.space.gutter + bleed.right, bottom: t.space.xl, alignItems: t.wide ? 'flex-start' : 'center', gap: t.space.sm }}>
+              <TitleOrLogo item={item} maxWidth={Math.min(t.width * 0.7, 420)} maxHeight={90} center={!t.wide} />
               <MetaLine item={item} center={!t.wide} />
               {t.wide && item.overview ? (
                 <T tone="muted" numberOfLines={3} style={{ maxWidth: 560 }}>
@@ -155,7 +163,7 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
               onPress={() => setPaused((p) => !p)}
               accessibilityLabel={paused ? tr('a11y.playSlideshow') : tr('a11y.pauseSlideshow')}
               ringRadius={999}
-              containerStyle={{ position: 'absolute', bottom: 0, right: t.space.gutter - 6 }}
+              containerStyle={{ position: 'absolute', bottom: 0, right: t.space.gutter - 6 + bleed.right }}
               style={{ width: 28, height: 28, margin: 8, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(t.colors.background, 0.55) }}
             >
               <Icon name={paused ? 'play' : 'pause'} size={14} color={t.colors.text} />
