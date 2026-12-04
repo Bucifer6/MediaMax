@@ -57,7 +57,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const visible = useVisibleTabs();
-  const { branding, user } = useSession();
+  const { branding, user, switchProfile } = useSession();
   const routes = state.routes.filter((r) => visible(r.name));
   const itemRefs = useRef<Record<string, FocusableRef | null>>({});
   const lastSwitch = useRef(0);
@@ -131,7 +131,23 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           <MiniPlayer top />
           <NotificationBell />
           <Clock />
-          {user?.avatarUrl ? <Img path={user.avatarUrl} width={t.s(40)} style={{ width: t.s(40), height: t.s(40), borderRadius: t.s(20) }} /> : null}
+          {/* The avatar switches profile (or opens profile management when the account has none yet). */}
+          <Focusable
+            onPress={() => void switchProfile(user?.profileCount || user?.parentUserId ? undefined : { manage: true })}
+            onFocus={() => setTabBarFocused(true)}
+            onBlur={() => setTabBarFocused(false)}
+            ringRadius={999}
+            accessibilityLabel={tr('settings.profiles.switchProfile')}
+            style={{ width: t.s(40), height: t.s(40), borderRadius: t.s(20), overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.primary }}
+          >
+            {user?.avatarUrl ? (
+              <Img path={user.avatarUrl} width={t.s(40)} style={{ width: t.s(40), height: t.s(40), borderRadius: t.s(20) }} />
+            ) : (
+              <T variant="small" weight="800" color={t.colors.primaryText}>
+                {user?.displayName?.slice(0, 1).toUpperCase() ?? '?'}
+              </T>
+            )}
+          </Focusable>
         </View>
       </View>
     );

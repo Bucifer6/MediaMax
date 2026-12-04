@@ -67,6 +67,9 @@ export default function LibrariesScreen() {
           right={
             <View style={{ flexDirection: 'row', gap: t.space.sm }}>
               {features.music && advancedDj ? <Button label="DJ" icon="disc-outline" size="sm" variant="secondary" onPress={() => openDj()} accessibilityLabel={tr('web.dj.djMode')} /> : null}
+              {/* TV: permanent entry points for My List and Calendar (on phones they live in the tab bar's More). */}
+              {t.isTV ? <Button label={tr('nav.myList')} icon="bookmark-outline" size="sm" variant="secondary" onPress={() => router.push('/my-list' as never)} /> : null}
+              {t.isTV ? <Button label={tr('nav.calendar')} icon="calendar-outline" size="sm" variant="secondary" onPress={() => router.push('/calendar' as never)} /> : null}
               <Button label={tr('nav.podcasts')} icon="mic-outline" size="sm" variant="secondary" onPress={() => router.push('/podcasts' as never)} />
             </View>
           }

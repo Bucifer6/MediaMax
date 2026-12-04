@@ -199,6 +199,14 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
     }, 300);
   }, []);
   const seeAll = useMemo(() => new Map(rows.map((r) => [r.id, seeAllFor(r)])), [rows]);
+  // Continue watching / Next up come first, as on web (DESIGN.md principle 2): the Featured (hero) row follows them.
+  const ordered = useMemo(() => {
+    if (!hero) return rows;
+    const rest = rows.filter((r) => r !== hero);
+    let at = 0;
+    while (at < rest.length && (rest[at].type === 'continue' || rest[at].type === 'nextup')) at++;
+    return [...rest.slice(0, at), hero, ...rest.slice(at)];
+  }, [rows, hero]);
 
   const spotlightHeight = Math.round(t.height * (t.theme.heroStyle === 'none' ? 0.3 : 0.42));
   return (
@@ -207,7 +215,7 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
       <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl }} showsVerticalScrollIndicator={false}>
         <TVSpotlightInfo item={t.theme.heroStyle === 'none' ? null : focused} height={spotlightHeight} />
         <DecideChips />
-        {rows.map((row, idx) =>
+        {ordered.map((row, idx) =>
           row.type === 'live-now' || row.type === 'favorite-channels' ? (
             <ChannelRow key={row.id} title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} />
           ) : row.type === 'madeforyou' ? (
