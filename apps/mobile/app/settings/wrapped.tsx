@@ -8,7 +8,8 @@ import { router } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { StatsTopEntry, UserStats } from '@/api/types';
+import type { StatsTopEntry, UserStats, WrappedStory } from '@/api/types';
+import { account } from '@/api/account';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -38,12 +39,15 @@ export default function WrappedScreen() {
   const [year, setYear] = useState<number | null>(now.getMonth() < 1 ? now.getFullYear() - 1 : now.getFullYear());
   const [picker, setPicker] = useState(false);
   const q = useQuery(`stats:me:${year ?? 'all'}`, (api) => api.myStats(year), { staleMs: 120000 });
+  // The story extras (people, binge record, personality, heatmap, top tracks); older servers don't have it.
+  const w = useQuery(`stats:wrapped:${year ?? 'all'}`, (api) => account(api).wrapped(year), { staleMs: 120000 });
+  const waiting = (q.loading && !q.data) || (w.loading && !w.data && !w.error);
 
   const years = useMemo(() => Array.from({ length: 7 }, (_, i) => now.getFullYear() - i), [now.getFullYear()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      {q.loading && !q.data ? <Loading label={tr('app.wrapped.crunchingYourNumbers')} /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : q.data ? <Stories key={year ?? 'all'} stats={q.data} year={year} onPickYear={() => setPicker(true)} /> : null}
+      {waiting ? <Loading label={tr('app.wrapped.crunchingYourNumbers')} /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : q.data ? <Stories key={year ?? 'all'} stats={q.data} story={w.data ?? null} year={year} onPickYear={() => setPicker(true)} /> : null}
       <OptionSheet
         visible={picker}
         title={tr('app.wrapped.chooseAYear')}
@@ -58,14 +62,14 @@ export default function WrappedScreen() {
   );
 }
 
-function Stories({ stats, year, onPickYear }: { stats: UserStats; year: number | null; onPickYear: () => void }) {
+function Stories({ stats, story, year, onPickYear }: { stats: UserStats; story: WrappedStory | null; year: number | null; onPickYear: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { user, branding } = useSession();
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [index, setIndex] = useState(0);
   const period = year == null ? 'all time' : String(year);
-  const cards = useMemo(() => buildCards(t, stats, period, user?.displayName ?? '', branding?.serverName ?? 'Vibe'), [t, stats, period, user?.displayName, branding?.serverName]);
+  const cards = useMemo(() => buildCards(t, stats, story, period, user?.displayName ?? '', branding?.serverName ?? 'Vibe'), [t, stats, story, period, user?.displayName, branding?.serverName]);
   const W = t.width;
 
   const go = (i: number) => {
@@ -271,11 +275,79 @@ function Bars({ values, labels, highlight }: { values: number[]; labels: string[
   );
 }
 
+/** "12 min" / "3.5 h" (web wrapped/cards.ts fmtMin). */
+const minLabel = (m: number) => (m < 60 ? `${Math.round(m)} min` : `${(m < 600 ? Math.round(m / 6) / 10 : Math.round(m / 60)).toLocaleString()} h`);
+const monthLong = (i: number) => new Intl.DateTimeFormat(getLocale(), { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, Math.max(0, i), 1)));
+function prettyDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y || 2000, (m || 1) - 1, d || 1)));
+}
+
+/** A leading entry with artwork, then up to four more ranked rows. */
+function RankList({ lead, rows }: { lead: { title: string; meta: string; image: string | null; round?: boolean }; rows: { title: string; meta: string }[] }) {
+  const t = useTheme();
+  const pw = t.isTV ? t.s(200) : t.wide ? 160 : 124;
+  return (
+    <View style={{ gap: t.space.lg }}>
+      <View style={{ flexDirection: 'row', gap: t.space.lg, alignItems: 'flex-end' }}>
+        <View style={{ width: pw, height: lead.round ? pw : pw * 1.5, borderRadius: lead.round ? pw / 2 : t.radius, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.25)', alignItems: 'center', justifyContent: 'center' }}>
+          {lead.image ? <Img path={lead.image} width={pw} style={{ width: '100%', height: '100%' }} /> : <Icon name={lead.round ? 'person-outline' : 'musical-note-outline'} size={pw / 3} color="rgba(255,255,255,0.6)" />}
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(44) : 30, lineHeight: t.isTV ? t.s(50) : 35 }} numberOfLines={3}>
+            {lead.title}
+          </T>
+          <T color="rgba(255,255,255,0.85)">{lead.meta}</T>
+        </View>
+      </View>
+      {rows.length ? (
+        <View style={{ gap: 6 }}>
+          {rows.map((o, i) => (
+            <View key={`${o.title}-${i}`} style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}>
+              <T weight="900" color="rgba(255,255,255,0.6)" style={{ width: t.isTV ? t.s(30) : 22 }}>
+                {i + 2}
+              </T>
+              <T weight="700" color="#fff" style={{ flex: 1 }} numberOfLines={1}>
+                {o.title}
+              </T>
+              <T variant="small" color="rgba(255,255,255,0.75)">
+                {o.meta}
+              </T>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Minutes per day, a row per month (web WrappedStory heatmap). */
+function Heatmap({ heat }: { heat: number[][] }) {
+  const t = useTheme();
+  const max = Math.max(1, ...heat.flat());
+  const cell = t.isTV ? t.s(14) : Math.max(5, Math.floor((Math.min(t.width, 560) - 56 - 30) / 31) - 2);
+  const letters = monthLetters();
+  return (
+    <View style={{ gap: 2, marginTop: t.space.lg }} accessible accessibilityLabel={tr('web.wrappedStory.minutesWatchedPerDay')}>
+      {heat.map((days, m) => (
+        <View key={m} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <T variant="caption" color="rgba(255,255,255,0.7)" style={{ width: 16, letterSpacing: 0 }}>
+            {letters[m]}
+          </T>
+          {days.map((v, d) => (
+            <View key={d} style={{ width: cell, height: cell, borderRadius: 2, backgroundColor: v > 0 ? `rgba(255,255,255,${0.25 + 0.75 * Math.sqrt(v / max)})` : 'rgba(255,255,255,0.08)' }} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* The deck                                                            */
 /* ------------------------------------------------------------------ */
 
-function buildCards(t: AppTheme, s: UserStats, period: string, name: string, serverName: string): CardDef[] {
+function buildCards(t: AppTheme, s: UserStats, w: WrappedStory | null, period: string, name: string, serverName: string): CardDef[] {
   const c = t.colors;
   // Theme-driven palettes, darkened enough for white text.
   const pal = (a: string, b: string): [string, string, string] => [a, b, '#0b0b12'];
@@ -356,6 +428,18 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
     ));
   }
 
+  const person = w?.topPeople[0];
+  if (person && w)
+    add('people', () => (
+      <View>
+        <Kicker icon="people-outline">{tr('web.cards.facesOfYear')}</Kicker>
+        <RankList
+          lead={{ title: person.name, image: person.imageUrl, round: true, meta: tr('web.cards.ofTheThingsYou', { value: person.kind === 'director' ? tr('web.cards.directed') : tr('web.cards.starredIn'), titles: person.titles }) }}
+          rows={w.topPeople.slice(1, 5).map((x) => ({ title: x.name, meta: tr('web.cards.titlesCount', { count: x.titles }) }))}
+        />
+      </View>
+    ));
+
   const day = s.minutesByWeekday?.length === 7 && Math.max(...s.minutesByWeekday) > 0 ? weekdayNames('long')[argmax(s.minutesByWeekday)] : null;
   const hour = s.minutesByHour?.length === 24 && Math.max(...s.minutesByHour) > 0 ? argmax(s.minutesByHour) : null;
   if (s.longestStreakDays > 0 || day)
@@ -370,12 +454,73 @@ function buildCards(t: AppTheme, s: UserStats, period: string, name: string, ser
       </View>
     ));
 
+  if (w?.binge) {
+    const b = w.binge;
+    add('binge', () => (
+      <View>
+        <Kicker icon="flash-outline">{tr('web.cards.bingeRecord')}</Kicker>
+        <Huge sub={tr('web.cards.episodesUnit', { count: b.episodes })}>{fmt(b.episodes)}</Huge>
+        <Line>
+          {tr('web.cards.ofInOneDay', { title: b.title })} {tr('web.cards.straight', { value: prettyDate(b.date), value2: minLabel(b.minutes) })}
+        </Line>
+      </View>
+    ));
+  }
+
+  if (w && w.heatmap.length === 12 && w.heatmap.some((m) => m.some((v) => v > 0))) {
+    const peak = w.minutesByMonth.indexOf(Math.max(...w.minutesByMonth));
+    add('heatmap', () => (
+      <View>
+        <Kicker icon="calendar-outline">{tr('web.cards.yearDayByDay')}</Kicker>
+        <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(48) : 32, lineHeight: t.isTV ? t.s(56) : 38 }}>
+          {tr('web.cards.wasYourBiggestMonth', { value: monthLong(peak) })}
+        </T>
+        {w.biggestDay ? <Line>{tr('web.cards.biggestDay', { value: prettyDate(w.biggestDay.date), value2: minLabel(w.biggestDay.minutes) })}</Line> : null}
+        <Heatmap heat={w.heatmap} />
+      </View>
+    ));
+  }
+
   const artist = s.topArtists[0];
   if (artist)
     add('artist', () => (
       <View>
         <Kicker icon="musical-notes-outline">{tr('app.wrapped.yourTopArtist')}</Kicker>
         <TopEntryCard entry={artist} others={s.topArtists.slice(1, 5)} unit="plays" />
+      </View>
+    ));
+
+  const track = w?.topTracks[0];
+  if (track && w)
+    add('tracks', () => (
+      <View>
+        <Kicker icon="repeat-outline">{tr('web.cards.onRepeat')}</Kicker>
+        <RankList
+          lead={{ title: track.title, image: track.posterUrl, meta: [track.subtitle, tr('web.cards.playsCount', { count: track.plays })].filter(Boolean).join(' · ') }}
+          rows={w.topTracks.slice(1, 5).map((x) => ({ title: x.title, meta: tr('web.cards.playsCount', { count: x.plays }) }))}
+        />
+      </View>
+    ));
+
+  if (w?.personality)
+    add('personality', () => (
+      <View>
+        <Kicker icon="happy-outline">{tr('web.cards.filmPersonality')}</Kicker>
+        <T weight="900" color="#fff" style={{ fontSize: t.isTV ? t.s(72) : 46, lineHeight: t.isTV ? t.s(80) : 52 }}>
+          {w.personality.title}
+        </T>
+        <Line>{w.personality.description}</Line>
+        {w.personality.traits.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: t.space.lg }}>
+            {w.personality.traits.map((x) => (
+              <View key={x} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.18)' }}>
+                <T weight="700" color="#fff">
+                  {x}
+                </T>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
     ));
 

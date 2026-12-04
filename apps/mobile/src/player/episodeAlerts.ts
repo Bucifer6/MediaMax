@@ -40,8 +40,19 @@ async function prepare(N: NotificationsModule) {
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const openUrl = (url: unknown) => {
-  if (typeof url === 'string' && /^\/item\/[\w-]+$/.test(url)) router.push(url as never);
+  // A show (episode alerts) or a channel (programme reminders, programReminders.ts).
+  if (typeof url === 'string' && /^\/(item|live)\/[\w%.:-]+$/.test(url)) router.push(url as never);
 };
+
+/** The notifications module, set up (handler, Android channel) and allowed by the user; null when it can't be. */
+export async function notificationsAllowed(): Promise<NotificationsModule | null> {
+  const N = notifications();
+  if (!N) return null;
+  await prepare(N);
+  const p = await N.requestPermissionsAsync();
+  return p.granted ? N : null;
+}
+export const NOTIFICATION_CHANNEL = CHANNEL;
 
 export const getEpisodeAlerts = () => getJSON<boolean>(KEY, false);
 

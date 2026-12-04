@@ -5734,6 +5734,16 @@ export const en = {
   'app.podcasts.couldNotUnsubscribe': 'Could not unsubscribe',
   'app.lastfm.couldNotLoad': 'Could not load Last.fm status',
   'app.lastfm.couldNotStartSignIn': 'Could not start the Last.fm sign-in',
+  // phone-parity:start (phone screens brought level with the web portal)
+  'app.security.share': 'Share',
+  'app.security.openInAuthenticator': 'Open in authenticator app',
+  'app.security.noAuthenticatorApp': 'No authenticator app on this device took the link. Enter the key below instead.',
+  'app.settings.simklValue': 'Sync what you watch',
+  'app.simkl.notSetUp': 'SIMKL isn’t set up on this server',
+  'app.simkl.adminHint': 'Create an app at simkl.com/settings/developer, then enter its client ID in the web dashboard under Server settings.',
+  'app.simkl.askAdmin': 'Ask your server admin to add a SIMKL client ID in the server settings. You can then connect here.',
+  'app.reminders.notAllowed': 'Turn on notifications for this app in your device\'s settings to get reminders.',
+  // phone-parity:end
   'app.trakt.couldNotLoad': 'Could not load Trakt status',
   'app.trakt.couldNotStartSignIn': 'Could not start the Trakt sign-in',
   'app.trakt.syncSummary': '{watched} watched, {resumed} resumed, {watchlist} added to My List, {rated} rated',

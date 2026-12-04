@@ -1,0 +1,53 @@
+/**
+ * More (phones and tablets): everything the five-tab bar has no room for, as in the web shell's More group
+ * (docs/DESIGN.md "Phones"). Hidden on TV, whose top bar and Library screen carry these entries.
+ */
+import { router } from 'expo-router';
+import { ScrollView, View } from 'react-native';
+import { Screen, ScreenHeader } from '@/components/Screen';
+import { SettingRow, SettingSection } from '@/components/SettingRow';
+import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
+import { useCapabilities, useSession } from '@/state/session';
+import { useTheme } from '@/theme';
+import { canManageRequests, canReportIssues } from '@/utils/requests';
+import { t as tr } from '@/i18n';
+
+const go = (path: string) => () => router.push(path as never);
+const tab = (path: string) => () => router.navigate(path as never);
+
+export default function MoreScreen() {
+  const t = useTheme();
+  const caps = useCapabilities();
+  const { user } = useSession();
+  const visible = useVisibleTabs();
+  const bottom = useTabBarSpace();
+  const manager = canManageRequests(user);
+  return (
+    <Screen padTop={!t.isTV}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottom, paddingHorizontal: t.space.gutter }}>
+        <ScreenHeader title={tr('nav.more')} back={false} />
+        <View style={{ width: '100%' }}>
+          <SettingSection title={tr('nav.listenDiscover')}>
+            {!visible('search') ? <SettingRow icon="search-outline" label={tr('nav.search')} onPress={tab('/(tabs)/search')} /> : null}
+            {caps.requests ? <SettingRow icon="compass-outline" label={tr('nav.discover')} onPress={tab('/(tabs)/discover')} /> : null}
+            {caps.requests ? <SettingRow icon="paper-plane-outline" label={manager ? tr('admin.branding.requests') : tr('web.requests.myRequests')} onPress={go('/requests')} /> : null}
+            {caps.requests && canReportIssues(user) ? <SettingRow icon="flag-outline" label={manager ? tr('web.requests.issues') : tr('web.issues.myIssues')} onPress={go('/issues')} /> : null}
+            <SettingRow icon="mic-outline" label={tr('nav.podcasts')} onPress={go('/podcasts')} />
+          </SettingSection>
+          <SettingSection title={tr('nav.more')}>
+            <SettingRow icon="calendar-outline" label={tr('nav.calendar')} onPress={go('/calendar')} />
+            <SettingRow icon="list-outline" label={tr('nav.playlists')} onPress={go('/browse/playlists')} />
+            <SettingRow icon="albums-outline" label={tr('nav.collections')} onPress={go('/browse/collections')} />
+            <SettingRow icon="shuffle-outline" label={tr('nav.roulette')} onPress={go('/roulette')} />
+            <SettingRow icon="heart-half-outline" label={tr('nav.movieMatch')} onPress={go('/match')} />
+          </SettingSection>
+          <SettingSection>
+            {caps.downloads ? <SettingRow icon="download-outline" label={tr('settings.downloads')} onPress={tab('/(tabs)/downloads')} /> : null}
+            <SettingRow icon="help-circle-outline" label={tr('nav.help')} onPress={go('/help')} />
+            <SettingRow icon="settings-outline" label={tr('nav.settings')} onPress={tab('/(tabs)/settings')} />
+          </SettingSection>
+        </View>
+      </ScrollView>
+    </Screen>
+  );
+}

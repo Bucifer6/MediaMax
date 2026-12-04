@@ -16,6 +16,7 @@ import { Img } from './Img';
 import { MiniPlayer } from './MiniPlayer';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+import { highlightedTab, tabVisible } from '@/utils/tabs';
 
 type BottomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -27,21 +28,14 @@ export const TAB_META: Record<string, { label: string; icon: IconName; iconActiv
   discover: { get label() { return tr('nav.discover'); }, icon: 'compass-outline', iconActive: 'compass' },
   downloads: { get label() { return tr('settings.downloads'); }, icon: 'download-outline', iconActive: 'download' },
   settings: { get label() { return tr('nav.settings'); }, icon: 'settings-outline', iconActive: 'settings' },
+  mylist: { get label() { return tr('nav.myList'); }, icon: 'bookmark-outline', iconActive: 'bookmark' },
+  more: { get label() { return tr('nav.more'); }, icon: 'grid-outline', iconActive: 'grid' },
 };
 
 export function useVisibleTabs() {
   const caps = useCapabilities();
-  return (name: string) => {
-    if (caps.offline) return name === 'downloads' || name === 'settings';
-    if (name === 'live') return caps.liveTv;
-    if (name === 'discover') return caps.requests;
-    // Keep the phone bar to five tabs: while online, Downloads lives under Settings → Downloads
-    // (it becomes a tab again in offline mode, when it's the main thing you can use).
-    if (name === 'downloads') return false;
-    // Search is reachable from Home's header; when Discover is on, drop the tab on phones to stay at five.
-    if (name === 'search' && caps.requests && !Platform.isTV) return false;
-    return name in TAB_META;
-  };
+  // Rules in src/utils/tabs.ts: five tabs at most on phones (My List and More always), TVs keep their own bar.
+  return (name: string) => name in TAB_META && tabVisible(name, caps, Platform.isTV);
 }
 
 function Clock() {
@@ -58,7 +52,10 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const visible = useVisibleTabs();
   const { branding, user, switchProfile } = useSession();
+  const caps = useCapabilities();
   const routes = state.routes.filter((r) => visible(r.name));
+  // Phones: while a screen listed in More is open (Settings, Discover, Downloads), More stays highlighted.
+  const lit = highlightedTab(state.routes[state.index]?.name, caps, t.isTV);
   const itemRefs = useRef<Record<string, FocusableRef | null>>({});
   const lastSwitch = useRef(0);
   // For a moment after a tab opens, the other tabs show no ring or zoom: focus that Android drops on them (usually
@@ -155,25 +152,26 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 
   const tab = (route: (typeof routes)[number], rail: boolean) => {
     const focused = state.routes[state.index]?.key === route.key;
+    const highlighted = focused || route.name === lit;
     const meta = TAB_META[route.name];
-    const icon = <Icon name={focused ? meta.iconActive : meta.icon} size={24} color={focused ? t.colors.primary : t.colors.textMuted} />;
+    const icon = <Icon name={highlighted ? meta.iconActive : meta.icon} size={24} color={highlighted ? t.colors.primary : t.colors.textMuted} />;
     return (
       <Focusable
         key={route.key}
         onPress={() => go(route.key, focused)}
         containerStyle={rail ? undefined : { flex: 1 }}
         accessibilityRole="tab"
-        accessibilityState={{ selected: focused }}
+        accessibilityState={{ selected: highlighted }}
         accessibilityLabel={meta.label}
         style={rail ? { alignItems: 'center', gap: 4, paddingVertical: 4, width: RAIL_WIDTH - 8 } : { alignItems: 'center', gap: 3, paddingVertical: 2 }}
       >
         {rail ? (
           // Material navigation rail: the open tab's icon sits in a pill.
-          <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 999, backgroundColor: focused ? t.alpha(t.colors.primary, 0.16) : 'transparent' }}>{icon}</View>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 999, backgroundColor: highlighted ? t.alpha(t.colors.primary, 0.16) : 'transparent' }}>{icon}</View>
         ) : (
           icon
         )}
-        <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} maxFontSizeMultiplier={DENSE_CHROME_MAX_FONT_SCALE}>
+        <T variant="caption" weight="700" color={highlighted ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} maxFontSizeMultiplier={DENSE_CHROME_MAX_FONT_SCALE}>
           {meta.label}
         </T>
       </Focusable>

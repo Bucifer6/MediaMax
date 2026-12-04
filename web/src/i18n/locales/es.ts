@@ -5492,6 +5492,16 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.podcasts.couldNotUnsubscribe': 'No se pudo cancelar la suscripción',
   'app.lastfm.couldNotLoad': 'No se pudo cargar el estado de Last.fm',
   'app.lastfm.couldNotStartSignIn': 'No se pudo iniciar el inicio de sesión de Last.fm',
+  // phone-parity:start (phone screens brought level with the web portal)
+  'app.security.share': 'Compartir',
+  'app.security.openInAuthenticator': 'Abrir en la app de autenticación',
+  'app.security.noAuthenticatorApp': 'Ninguna app de autenticación de este dispositivo abrió el enlace. Introduce la clave de abajo.',
+  'app.settings.simklValue': 'Sincroniza lo que ves',
+  'app.simkl.notSetUp': 'SIMKL no está configurado en este servidor',
+  'app.simkl.adminHint': 'Crea una app en simkl.com/settings/developer y escribe su ID de cliente en el panel web, en Ajustes del servidor.',
+  'app.simkl.askAdmin': 'Pide al administrador del servidor que añada un ID de cliente de SIMKL en los ajustes del servidor. Después podrás conectarte aquí.',
+  'app.reminders.notAllowed': 'Activa las notificaciones de esta app en los ajustes del dispositivo para recibir recordatorios.',
+  // phone-parity:end
   'app.trakt.couldNotLoad': 'No se pudo cargar el estado de Trakt',
   'app.trakt.couldNotStartSignIn': 'No se pudo iniciar el inicio de sesión de Trakt',
   'app.trakt.syncSummary': '{watched} vistos, {resumed} reanudados, {watchlist} añadidos a Mi lista, {rated} valorados',

@@ -140,6 +140,12 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
             )}
           </Fragment>
         ))}
+        <Focusable onPress={() => router.push('/settings/home' as never)} accessibilityRole="button" style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 16, marginTop: t.space.md }}>
+          <Icon name="options-outline" size={18} color={t.colors.textMuted} />
+          <T variant="small" tone="muted" weight="600">
+            {tr('home.customizeHome')}
+          </T>
+        </Focusable>
       </ScrollView>
       {/* Floating translucent header */}
       <LinearGradient colors={[t.alpha(t.colors.background, 0.85), 'transparent']} pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: -sides.left, right: -sides.right, paddingTop: insets.top + 6, paddingBottom: 18, paddingLeft: t.space.gutter + sides.left, paddingRight: t.space.gutter + sides.right, flexDirection: 'row', alignItems: 'center' }}>

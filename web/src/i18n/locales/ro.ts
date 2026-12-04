@@ -5589,6 +5589,16 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.podcasts.couldNotUnsubscribe': 'Dezabonarea a eșuat',
   'app.lastfm.couldNotLoad': 'Starea Last.fm nu a putut fi încărcată',
   'app.lastfm.couldNotStartSignIn': 'Conectarea la Last.fm nu a putut porni',
+  // phone-parity:start (phone screens brought level with the web portal)
+  'app.security.share': 'Distribuie',
+  'app.security.openInAuthenticator': 'Deschide în aplicația de autentificare',
+  'app.security.noAuthenticatorApp': 'Nicio aplicație de autentificare de pe acest dispozitiv nu a deschis linkul. Introdu în schimb cheia de mai jos.',
+  'app.settings.simklValue': 'Sincronizează ce urmărești',
+  'app.simkl.notSetUp': 'SIMKL nu este configurat pe acest server',
+  'app.simkl.adminHint': 'Creează o aplicație pe simkl.com/settings/developer, apoi introdu ID-ul de client în panoul web, la Setări server.',
+  'app.simkl.askAdmin': 'Roagă administratorul serverului să adauge un ID de client SIMKL în setările serverului. Apoi te poți conecta aici.',
+  'app.reminders.notAllowed': 'Activează notificările pentru această aplicație din setările dispozitivului ca să primești mementouri.',
+  // phone-parity:end
   'app.trakt.couldNotLoad': 'Starea Trakt nu a putut fi încărcată',
   'app.trakt.couldNotStartSignIn': 'Conectarea la Trakt nu a putut porni',
   'app.trakt.syncSummary': '{watched} vizionate, {resumed} reluate, {watchlist} adăugate în Lista mea, {rated} evaluate',

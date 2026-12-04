@@ -45,3 +45,16 @@ export function browseTypes(lib: Library): { key: string; label: string; type: I
       return [{ key: 'video', label: tr('app.search.videos'), type: 'video' }];
   }
 }
+
+/** A–Z jump letters (the server's `letter` filter: digits and symbols file under #). */
+export const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+
+/** The A–Z bar makes sense only for an ascending title sort (web pages/Library.tsx showJump). */
+export const showLetterJump = (sort: string, order: 'asc' | 'desc') => sort === 'title' && order === 'asc';
+
+/** Year filter choices: next year back to 1920, newest first. */
+export function libraryYears(now = new Date()): number[] {
+  const out: number[] = [];
+  for (let y = now.getFullYear() + 1; y >= 1920; y--) out.push(y);
+  return out;
+}

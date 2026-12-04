@@ -24,9 +24,12 @@ export function MoreSources({ item }: { item: Item }) {
   const load = async () => {
     setNote(null);
     try {
-      const r = await api.sourceStreams(item.id);
+      const r: Awaited<ReturnType<typeof api.sourceStreams>> & { autoPlayToken?: string | null } = await api.sourceStreams(item.id);
       setStreams(r.streams);
       if (!r.streams.length) setNote(tr('app.sources.noneFound'));
+      // Settings → Playback → Other sources: the server picks the stream to start straight away (or none: let me choose).
+      const auto = r.autoPlayToken ? r.streams.find((s) => s.token === r.autoPlayToken) : undefined;
+      if (auto) void play(auto);
     } catch (e) {
       setNote(e instanceof Error ? e.message : tr('app.sources.couldNotLoad'));
     }
