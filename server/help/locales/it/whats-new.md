@@ -63,6 +63,10 @@ version: 0.9.0
 - **Player video**: tocca due volte il lato sinistro o destro per saltare di 10 secondi; gli scorrimenti per luminosità e volume non interferiscono più con i gesti di sistema; il pulsante per saltare la sigla non copre più i controlli.
 - **TV**: testo più grande e margini sicuri per i televisori che tagliano i bordi dell'immagine.
 - **Android**: la tastiera non copre più i campi di accesso e abbinamento, piegare il telefono mantiene la posizione e il gesto indietro mostra l'anteprima.
+- **CarPlay e Android Auto nella tua lingua**: le schermate dell'auto (Prossimi brani, messaggi di caricamento e di errore, pulsanti di salto e di velocità) seguono ora la lingua dell'app in inglese, rumeno, spagnolo, francese e italiano.
+- **Privacy in Android Auto**: solo Android Auto, il centro multimediale dell'auto, l'Assistente Google, il Bluetooth, la schermata di blocco e gli altri controller di sistema attendibili possono sfogliare la libreria dal servizio per l'auto; le altre app possono mettere in pausa e riprodurre, ma non vedono nulla.
+- **Limite di stream per le sorgenti esterne**: uno stream da una sorgente esterna ora conta nel limite di stream dell'account finché è in riproduzione e compare in In riproduzione e in Attività.
+- **Messaggi di accesso tradotti**: gli avvisi «Troppi tentativi» e «Account bloccato» compaiono ora nella tua lingua sul web e nell'app per telefono e TV, con i minuti da attendere.
 - Ogni client è limitato a 1.200 richieste al minuto (molto sopra l'uso normale); vedi `MEDIAMAX_RATE_LIMIT`.
 - Le note di rilascio sono state spostate qui dal pop-up che compariva dopo un aggiornamento.
 - Gli anni si leggono "2026" ovunque, non "2,026".

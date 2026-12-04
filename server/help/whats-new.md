@@ -63,6 +63,10 @@ version: 0.9.0
 - **Video player**: double-tap the left or right side to skip 10 seconds; brightness and volume swipes no longer clash with the system gestures; the skip-intro button never covers the controls.
 - **TV**: larger text and safe margins for TVs that crop the picture edges.
 - **Android**: the keyboard no longer covers sign-in and pairing fields, folding a phone keeps your place, and the back gesture shows its preview.
+- **CarPlay and Android Auto in your language**: the car screens (Up Next, loading and error messages, skip and speed buttons) now follow the app's language in English, Romanian, Spanish, French and Italian.
+- **Android Auto privacy**: only Android Auto, the car's media centre, Google Assistant, Bluetooth, the lock screen and other trusted system controllers can browse your library from the car service; other apps can still pause and play but see nothing.
+- **Stream limit for external sources**: a stream from an external source now counts towards the account's stream limit for as long as it plays, and shows in Now playing and Activity.
+- **Sign-in messages translated**: "Too many attempts" and "Account locked" messages now appear in your language on the web and in the phone and TV app, with how many minutes to wait.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

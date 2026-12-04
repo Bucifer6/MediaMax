@@ -63,6 +63,10 @@ version: 0.9.0
 - **Reproductor de vídeo**: toca dos veces el lado izquierdo o derecho para saltar 10 segundos; los deslizamientos de brillo y volumen ya no chocan con los gestos del sistema; el botón de saltar la intro ya no tapa los controles.
 - **TV**: texto más grande y márgenes seguros para televisores que recortan los bordes de la imagen.
 - **Android**: el teclado ya no tapa los campos de inicio de sesión y emparejamiento, plegar el teléfono conserva tu sitio y el gesto de volver muestra su vista previa.
+- **CarPlay y Android Auto en tu idioma**: las pantallas del coche (A continuación, mensajes de carga y de error, botones de salto y de velocidad) siguen ahora el idioma de la app en inglés, rumano, español, francés e italiano.
+- **Privacidad en Android Auto**: solo Android Auto, el centro multimedia del coche, el Asistente de Google, Bluetooth, la pantalla de bloqueo y otros controladores de confianza del sistema pueden explorar tu biblioteca desde el servicio del coche; las demás apps pueden pausar y reproducir, pero no ven nada.
+- **Límite de reproducciones para fuentes externas**: una reproducción desde una fuente externa cuenta ahora en el límite de la cuenta mientras dura y aparece en Reproduciendo ahora y en Actividad.
+- **Mensajes de inicio de sesión traducidos**: los avisos «Demasiados intentos» y «Cuenta bloqueada» aparecen ahora en tu idioma en la web y en la app del teléfono y la TV, con los minutos que hay que esperar.
 - Cada cliente está limitado a 1200 solicitudes por minuto (muy por encima del uso normal); consulta `MEDIAMAX_RATE_LIMIT`.
 - Las notas de la versión se han trasladado aquí desde la ventana emergente que aparecía tras una actualización.
 - Los años se muestran como "2026" en todas partes, no "2,026".

@@ -63,6 +63,10 @@ version: 0.9.0
 - **Lecteur vidéo** : touchez deux fois le côté gauche ou droit pour avancer ou reculer de 10 secondes ; les balayages de luminosité et de volume ne gênent plus les gestes du système ; le bouton pour passer le générique ne cache plus les commandes.
 - **TV** : texte plus grand et marges de sécurité pour les téléviseurs qui rognent les bords de l’image.
 - **Android** : le clavier ne cache plus les champs de connexion et d’association, plier le téléphone conserve votre position et le geste retour affiche son aperçu.
+- **CarPlay et Android Auto dans votre langue** : les écrans de la voiture (À suivre, messages de chargement et d’erreur, boutons de saut et de vitesse) suivent désormais la langue de l’app, en anglais, roumain, espagnol, français et italien.
+- **Confidentialité dans Android Auto** : seuls Android Auto, le centre multimédia de la voiture, l’Assistant Google, le Bluetooth, l’écran de verrouillage et les autres contrôleurs système de confiance peuvent parcourir votre bibliothèque via le service voiture ; les autres apps peuvent mettre en pause et lire, sans rien voir.
+- **Limite de flux pour les sources externes** : un flux d’une source externe compte désormais dans la limite de flux du compte tant qu’il est lu, et apparaît dans En cours de lecture et Activité.
+- **Messages de connexion traduits** : les messages « Trop de tentatives » et « Compte bloqué » s’affichent désormais dans votre langue sur le web et dans l’app téléphone et TV, avec le nombre de minutes à attendre.
 - Chaque client est limité à 1 200 requêtes par minute (bien au-delà d’un usage normal) ; voir `MEDIAMAX_RATE_LIMIT`.
 - Les notes de version sont désormais ici, et non plus dans la fenêtre qui s’affichait après une mise à jour.
 - Les années s’affichent "2026" partout, et non "2,026".
