@@ -6,6 +6,7 @@ import { OptionSheet } from '@/components/OptionSheet';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
+import { Input } from '@/components/Input';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { languageName } from '@/utils/format';
@@ -41,6 +42,35 @@ const SKIP_SEGMENTS: [SkipType, () => string][] = [
   ['commercial', () => tr('app.playback.skipAdBreaksAutomatically')],
   ['preview', () => tr('app.playback.skipPreviewsAutomatically')],
   ['credits', () => tr('app.playback.skipEndCreditsAutomatically')],
+];
+
+/** Music player choices (web pages/Settings.tsx, music section). */
+const NP_VIEWS: { key: NonNullable<UserPreferences['nowPlayingView']>; label: () => string }[] = [
+  { key: 'cover', label: () => tr('settings.cover') },
+  { key: 'lyrics', label: () => tr('settings.lyrics') },
+  { key: 'visualizer', label: () => tr('settings.visualiser') },
+  { key: 'karaoke', label: () => tr('settings.karaoke') },
+];
+const VIS_STYLES: { key: NonNullable<UserPreferences['visualizerStyle']>; label: () => string }[] = [
+  { key: 'ring', label: () => tr('settings.coverRing') },
+  { key: 'bars', label: () => tr('settings.bars') },
+  { key: 'wave', label: () => tr('settings.waveform') },
+  { key: 'particles', label: () => tr('settings.starfield') },
+  { key: 'ambient', label: () => tr('settings.ambient') },
+];
+const LYRICS_OFFSETS = [-1000, -500, -300, -200, -100, 0, 100, 200, 300, 500, 1000];
+const lyricsOffsetLabel = (v: number) => `${v > 0 ? '+' : ''}${(v / 1000).toFixed(1)} s`;
+const VOCAL_LEVELS = [0, 5, 10, 15, 20, 30, 50];
+const vocalLabel = (v: number) => (v === 0 ? tr('settings.vocalsOff') : `${v} %`);
+const SCREENSAVER_MINUTES = [0, 1, 3, 5, 10, 30];
+const screensaverLabel = (v: number) => (v ? tr('settings.minutes', { n: v }) : tr('settings.off'));
+const crossfadeLabel = (n: number) => (n ? tr('settings.crossfadeSec', { n }) : tr('settings.crossfadeOff'));
+const POST_PLAY = [90, 94, 96, 98, 100];
+const postPlayLabel = (v: number) => (v === 100 ? tr('settings.never') : tr('settings.atPercent', { n: v }));
+const SOURCE_AUTO: { key: 'manual' | 'first' | 'regex'; label: () => string }[] = [
+  { key: 'manual', label: () => tr('settings.letMeChoose') },
+  { key: 'first', label: () => tr('settings.playTheBestStream') },
+  { key: 'regex', label: () => tr('settings.playTheFirstMatching') },
 ];
 
 const LANGS = ['en', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'sv', 'da', 'no', 'fi', 'pl', 'ru', 'ja', 'ko', 'zh', 'ar', 'hi', 'tr'];
@@ -88,7 +118,7 @@ const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[
   { key: 'full', get label() { return tr('settings.full'); }, get description() { return tr('app.playback.introsPlusALittle'); } },
 ];
 
-type Sheet = 'quality' | 'swearMask' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
+type Sheet = 'crossfade' | 'npView' | 'visualizer' | 'lyricsOffset' | 'vocal' | 'screensaver' | 'postPlay' | 'sourceAuto' | 'quality' | 'swearMask' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -105,7 +135,7 @@ function externalChoices(): typeof EXTERNAL_PLAYERS {
 export default function PlaybackSettings() {
   const t = useTheme();
   const bottomSpace = useStackBottomSpace(t.space.xxl);
-  const { user, updatePreferences } = useSession();
+  const { user, info, updatePreferences } = useSession();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [error, setError] = useState<string | null>(null);
   const trickMode = useTrickplayMode();
@@ -137,6 +167,10 @@ export default function PlaybackSettings() {
     }
   };
   const audio = p.audio ?? {};
+  // "Auto" adapts to the connection (the player's own Auto); a fixed cap turns it off.
+  const autoQ = p.maxBitrate == null && p.autoQuality !== false;
+  const qualityLabel = autoQ ? tr('player.auto') : (QUALITY_OPTIONS.find((q) => q.kbps === p.maxBitrate)?.label ?? `${p.maxBitrate} kbps`);
+  const sourcesAllowed = !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
   const deviceId = deviceInfoSync()?.deviceId ?? null;
   const lipSync = (deviceId && p.audioDevices?.[deviceId]?.delayMs) || 0;
   const langOptions = (sel: string | null, original = false) => [
@@ -153,13 +187,14 @@ export default function PlaybackSettings() {
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? <T tone="danger">{error}</T> : null}
           <SettingSection title={tr('app.playback.streaming')}>
-            <SettingRow icon="speedometer-outline" label={tr('app.playback.maximumQuality')} value={QUALITY_OPTIONS.find((q) => q.kbps === p.maxBitrate)?.label ?? `${p.maxBitrate} kbps`} onPress={() => setSheet('quality')} hasTVPreferredFocus />
+            <SettingRow icon="speedometer-outline" label={tr('settings.streamingQuality')} value={qualityLabel} onPress={() => setSheet('quality')} hasTVPreferredFocus />
           </SettingSection>
           <SettingSection title={tr('app.playback.watching')}>
             <SettingRow icon="play-skip-forward-outline" label={tr('settings.autoplayNextEpisode')} toggle={p.autoplayNext} onToggle={(v) => set({ autoplayNext: v })} />
             {SKIP_SEGMENTS.map(([type, label]) => (
               <SettingRow key={type} icon="flash-outline" label={label()} toggle={shouldAutoSkip(p, type)} onToggle={(v) => set({ autoSkip: { [type]: v } })} />
             ))}
+            <SettingRow icon="sparkles-outline" label={tr('settings.suggestionsNearTheEnd')} value={postPlayLabel(p.postPlayThreshold ?? 96)} onPress={() => setSheet('postPlay')} />
             <SettingRow icon="eye-off-outline" label={tr('settings.blurUnwatchedEpisodes')} toggle={!!p.blurUnwatchedEpisodes} onToggle={(v) => set({ blurUnwatchedEpisodes: v })} />
             <SettingRow icon="eye-off-outline" label={tr('app.playback.blurContinueWatchingNext')} toggle={!!p.blurNextUp} onToggle={(v) => set({ blurNextUp: v })} />
             <SettingRow icon="shield-checkmark-outline" label={tr('app.playback.parentalGuideWhenA')} toggle={!!p.parentalGuideOverlay} onToggle={(v) => set({ parentalGuideOverlay: v })} />
@@ -199,6 +234,25 @@ export default function PlaybackSettings() {
               {tr('app.playback.theServerAppliesThese')}
             </T>
           </SettingSection>
+          {sourcesAllowed ? (
+            <SettingSection title={tr('settings.otherSources')}>
+              <SettingRow icon="layers-outline" label={tr('settings.whenIPressMore')} value={SOURCE_AUTO.find((o) => o.key === (p.sourceAutoplay ?? 'manual'))?.label()} onPress={() => setSheet('sourceAuto')} />
+              {p.sourceAutoplay === 'regex' ? (
+                <View style={{ padding: t.space.md }}>
+                  <Input
+                    label={tr('settings.words')}
+                    defaultValue={p.sourceAutoplayRegex ?? ''}
+                    placeholder={tr('settings.separatedByEG')}
+                    autoCapitalize="none"
+                    onEndEditing={(e) => {
+                      const v = e.nativeEvent.text.trim() || null;
+                      if (v !== (p.sourceAutoplayRegex ?? null)) void set({ sourceAutoplayRegex: v });
+                    }}
+                  />
+                </View>
+              ) : null}
+            </SettingSection>
+          ) : null}
           <SettingSection title={tr('settings.music')}>
             <SettingRow icon="volume-medium-outline" label={tr('settings.volumeLevellingReplaygain')} value={RG_MODES.find((m) => m.key === (p.replayGain ?? 'auto'))?.label} onPress={() => setSheet('rg')} />
             <SettingRow icon="infinite-outline" label={tr('app.playback.automixBlendTracksLike')} toggle={p.automix ?? AUTOMIX_DEFAULT} onToggle={(v) => set({ automix: v })} />
@@ -206,6 +260,12 @@ export default function PlaybackSettings() {
               <SettingRow icon="git-merge-outline" label={tr('app.playback.transitionStyle')} value={MIX_STYLES.find((m) => m.key === (p.automixStyle ?? 'auto'))?.label} onPress={() => setSheet('mixStyle')} />
             ) : null}
             <SettingRow icon="disc-outline" label={tr('app.playback.advancedDjDjScreen')} toggle={!!p.advancedDj} onToggle={(v) => set({ advancedDj: v })} />
+            <SettingRow icon="swap-horizontal-outline" label={tr('settings.crossfadeSeconds')} value={crossfadeLabel(p.musicCrossfadeSec ?? 0)} onPress={() => setSheet('crossfade')} />
+            <SettingRow icon="expand-outline" label={tr('settings.fullScreenPlayerOpens')} value={NP_VIEWS.find((v) => v.key === (p.nowPlayingView ?? 'cover'))?.label()} onPress={() => setSheet('npView')} />
+            <SettingRow icon="pulse-outline" label={tr('settings.visualiserStyle')} value={VIS_STYLES.find((v) => v.key === (p.visualizerStyle ?? 'ring'))?.label()} onPress={() => setSheet('visualizer')} />
+            <SettingRow icon="text-outline" label={tr('settings.lyricsTimingAllTracks')} value={lyricsOffsetLabel(p.lyricsOffsetMs ?? 0)} onPress={() => setSheet('lyricsOffset')} />
+            <SettingRow icon="mic-outline" label={tr('settings.karaokeVocalLevel')} value={vocalLabel(p.karaokeVocalLevel ?? 15)} onPress={() => setSheet('vocal')} />
+            <SettingRow icon="tv-outline" label={tr('settings.tvMusicScreensaver')} value={screensaverLabel(p.musicScreensaverMinutes ?? 3)} onPress={() => setSheet('screensaver')} />
             <T tone="muted" style={{ marginTop: t.space.xs, marginHorizontal: t.space.sm }}>
               {tr('app.playback.automixPlaysAlbumsPlaylists')}
             </T>
@@ -260,7 +320,21 @@ export default function PlaybackSettings() {
           </SettingSection>
         </View>
       </ScrollView>
-      <OptionSheet visible={sheet === 'quality'} title={tr('app.playback.maximumQuality')} options={QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: q.kbps === p.maxBitrate }))} onSelect={(k) => set({ maxBitrate: k === 'orig' ? null : Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet
+        visible={sheet === 'quality'}
+        title={tr('settings.streamingQuality')}
+        options={[{ key: 'auto', label: tr('settings.autoAdaptsToYour'), selected: autoQ }, ...QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: !autoQ && q.kbps === p.maxBitrate }))]}
+        onSelect={(k) => set(k === 'auto' ? { maxBitrate: null, autoQuality: true } : { maxBitrate: k === 'orig' ? null : Number(k), autoQuality: false })}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet visible={sheet === 'postPlay'} title={tr('settings.suggestionsNearTheEnd')} options={POST_PLAY.map((v) => ({ key: String(v), label: postPlayLabel(v), description: v === 96 ? tr('settings.youMightAlsoLike') : undefined, selected: v === (p.postPlayThreshold ?? 96) }))} onSelect={(k) => set({ postPlayThreshold: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'sourceAuto'} title={tr('settings.whenIPressMore')} options={SOURCE_AUTO.map((o) => ({ key: o.key, label: o.label(), selected: o.key === (p.sourceAutoplay ?? 'manual') }))} onSelect={(k) => set({ sourceAutoplay: k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'crossfade'} title={tr('settings.crossfadeSeconds')} options={Array.from({ length: 13 }, (_, n) => ({ key: String(n), label: crossfadeLabel(n), selected: n === (p.musicCrossfadeSec ?? 0) }))} onSelect={(k) => set({ musicCrossfadeSec: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'npView'} title={tr('settings.fullScreenPlayerOpens')} options={NP_VIEWS.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.nowPlayingView ?? 'cover') }))} onSelect={(k) => set({ nowPlayingView: k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'visualizer'} title={tr('settings.visualiserStyle')} options={VIS_STYLES.map((v) => ({ key: v.key, label: v.label(), selected: v.key === (p.visualizerStyle ?? 'ring') }))} onSelect={(k) => set({ visualizerStyle: k })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'lyricsOffset'} title={tr('settings.lyricsTimingAllTracks')} options={LYRICS_OFFSETS.map((v) => ({ key: String(v), label: lyricsOffsetLabel(v), description: v === 100 ? tr('settings.positiveShowsLyricsEarlier') : undefined, selected: v === (p.lyricsOffsetMs ?? 0) }))} onSelect={(k) => set({ lyricsOffsetMs: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'vocal'} title={tr('settings.karaokeVocalLevel')} options={VOCAL_LEVELS.map((v) => ({ key: String(v), label: vocalLabel(v), selected: v === (p.karaokeVocalLevel ?? 15) }))} onSelect={(k) => set({ karaokeVocalLevel: Number(k) })} onClose={() => setSheet(null)} />
+      <OptionSheet visible={sheet === 'screensaver'} title={tr('settings.tvMusicScreensaver')} options={SCREENSAVER_MINUTES.map((v) => ({ key: String(v), label: screensaverLabel(v), description: v === 3 ? tr('settings.tvModeShowThe') : undefined, selected: v === (p.musicScreensaverMinutes ?? 3) }))} onSelect={(k) => set({ musicScreensaverMinutes: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'lipSync'} title={tr('settings.audio.lipSyncOnThis')} options={LIP_SYNC_OPTIONS.map((ms) => ({ key: String(ms), label: formatDelay(ms), selected: ms === lipSync }))} onSelect={(k) => deviceId && set({ audioDevices: { [deviceId]: Number(k) ? { delayMs: Number(k) } : {} } })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'trickplay'} title={tr('app.playback.scrubPreviews')} options={TRICKPLAY_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === trickMode }))} onSelect={(k) => { setSheet(null); void setTrickplayMode(k as TrickplayMode); }} onClose={() => setSheet(null)} />
       <OptionSheet
