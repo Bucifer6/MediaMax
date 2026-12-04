@@ -98,3 +98,20 @@ test('matchesQuery: every word somewhere in the fields, case-insensitive', () =>
   assert.equal(matchesQuery(['Phone', 'bob'], 'alice'), false);
   assert.equal(matchesQuery(['x'], '  '), true);
 });
+
+test('parentPath: POSIX and Windows parents, top level is empty', async () => {
+  const { parentPath } = await import('../src/admin/form.ts');
+  assert.equal(parentPath('/media/movies'), '/media');
+  assert.equal(parentPath('/media/movies/'), '/media');
+  assert.equal(parentPath('/media'), '/');
+  assert.equal(parentPath('/'), '');
+  assert.equal(parentPath(''), '');
+  assert.equal(parentPath('D:\\Media\\Films'), 'D:\\Media');
+  assert.equal(parentPath('D:\\Media'), 'D:\\');
+  assert.equal(parentPath('D:\\'), '');
+});
+
+test('compactObject drops unset values but keeps zero and filled lists', async () => {
+  const { compactObject } = await import('../src/admin/form.ts');
+  assert.deepEqual(compactObject({ a: undefined, b: null, c: false, d: NaN, e: [], f: 0, g: ['x'], h: true, i: '' }), { f: 0, g: ['x'], h: true, i: '' });
+});
