@@ -493,6 +493,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     const method = req.params.method.replace(/\.view$/, '');
     try {
       const u = await authenticate(req);
+      // download = keeping the file for offline use: the same "Allow downloads" switch as the web download.
+      if (method === 'download' && !u.allowDownloads && !u.isAdmin) throw new SubsonicError(50, 'Downloads are not enabled for your account');
       if (method === 'stream' || method === 'download') return await stream(req, reply, u);
       if (method === 'getCoverArt') return await coverArt(req, reply, u);
       const h = handlers[method];
