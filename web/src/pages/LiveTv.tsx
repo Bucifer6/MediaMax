@@ -31,8 +31,7 @@ function useChannelRows(userId: string | undefined, kind: 'tv' | 'radio') {
 
 export default function LiveTvPage() {
   const toast = useToast();
-  const { user, features } = useApp();
-  const canDvr = features.dvr && (user?.allowDvr ?? true);
+  const { user } = useApp();
   const cats = useAsync(() => api.livetv.categories(), []);
   const [category, setCategory] = useState<string>('');
   // TV and radio stations (a tuner's audio-only services) are listed apart; the Radio tab shows only when there are any.
@@ -109,7 +108,7 @@ export default function LiveTvPage() {
           <>
             <Link to="/livetv/guide" className="btn btn-primary"><Icon name="guide" size={16} /> {tr('nav.guide')}</Link>
             <Link to="/watch/multiview" className="btn"><Icon name="grid" size={16} /> {tr('web.livePlayer.multiview')}</Link>
-            {canDvr && <Link to="/dvr" className="btn btn-ghost"><Icon name="recordOutline" size={16} /> {tr('nav.recordings')}</Link>}
+            <Link to="/dvr" className="btn btn-ghost"><Icon name="recordOutline" size={16} /> {tr('nav.recordings')}</Link>
           </>
         )}
       />

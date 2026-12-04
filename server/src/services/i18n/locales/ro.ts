@@ -4118,8 +4118,6 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.liveTv.addToFavourites': 'Adaugă {name} la favorite',
   'web.login.verify': 'Verifică',
   'web.login.incorrectPin': 'PIN incorect',
-  'web.login.invalidCredentials': 'Nume de utilizator sau parolă greșită',
-  'web.login.defaultTagline': 'Media ta. Vibe-ul tău.',
   'web.login.welcomeBack': 'Bine ai revenit, {displayName}',
   'web.match.any': '· oricare',
   'web.match.under': 'Sub',

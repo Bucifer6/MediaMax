@@ -53,11 +53,8 @@
 .track-title small { color: var(--c-text-muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .track-disc { font-size: 0.78rem; }
 .track-dur { color: var(--c-text-muted); font-variant-numeric: tabular-nums; font-size: 0.88rem; }
-.track-more { opacity: 1; }
-/* Revealed on hover only where hovering exists; touch, coarse pointers and TV always show it (it holds Move up/down too). */
-@media (hover: hover) and (pointer: fine) { .track-more { opacity: 0; } }
-.track:hover .track-more, .track:focus-within .track-more, .track-more:focus, .track-more[aria-expanded='true'] { opacity: 1; }
-html.tv .track .track-more, html.tv .track .like-btn:not(.liked) { opacity: 1; }
+.track-more { opacity: 0; }
+.track:hover .track-more, .track-more:focus-visible { opacity: 1; }
 /* The whole row plays (a stretched button under the content) while artist names inside stay real links. */
 .track-main { position: relative; cursor: pointer; }
 .track-hit { position: absolute; inset: 0; z-index: 0; padding: 0; border: 0; background: none; border-radius: var(--radius-sm); cursor: pointer; }

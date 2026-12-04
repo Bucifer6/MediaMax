@@ -8,7 +8,7 @@ import { Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { LightField } from '../components/LightField';
 import { BrandLogo } from '../components/BrandLogo';
-import { brandingTagline, t as tr } from '../i18n';
+import { t as tr } from '../i18n';
 
 /** Public page for a one-time set-password link: /set-password/:token (accounts moved over from Emby, Jellyfin or Plex). Works while signed out. */
 export default function SetPasswordPage() {
@@ -49,7 +49,7 @@ export default function SetPasswordPage() {
       <div className="login-inner">
         <div className="login-brand">
           <BrandLogo height={52} wide={!branding.logoUrl || !!branding.logoWideUrl} />
-          {branding.tagline && <p className="login-tagline">{brandingTagline(branding.tagline)}</p>}
+          {branding.tagline && <p className="login-tagline">{branding.tagline}</p>}
         </div>
         {preview.loading && !p ? (
           <Spinner size={36} />

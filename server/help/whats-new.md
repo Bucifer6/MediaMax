@@ -54,6 +54,10 @@ version: 0.9.0
 - **New releases** (Fridays): new albums, EPs and singles from artists you listen to that the server doesn't have yet, each with a **Request** button that shows **Requested** and then **Available**.
 - Update the phone and TV app to get the hearts, Made for you, New releases and the playlist sharing buttons; shared playlists, Liked Songs and the new radio already work with the current app.
 - **Now Playing fits small phones**: on small iPhones the play, pause and skip buttons no longer fall off the bottom of the phone app's Now Playing screen; the artwork shrinks to make room.
+- **Downloads per person**: on a shared phone or tablet, each person and profile sees, plays and deletes only their own downloads, and their offline progress is sent under their own account. Downloads made before this update go to the account owner, never to a Kids profile.
+- **Phone and TV app fixes**: no crash when the app is opened from a link while closed; music stops when you sign out or switch profile; the TV remote no longer starts hidden music; connecting a Chromecast keeps paused music paused; Now Playing fits landscape phones and iPads; lists refresh after you change something; the mini player no longer covers buttons; the TV guide header fits small phones; long translated labels wrap; the app reconnects by itself after being offline.
+- **Web fixes**: movie and episode pages fit phone screens again when the audio and subtitle pickers show; the song menu (⋯) is visible on phones and reachable with a TV remote; the login error is translated.
+- **Recordings and Subsonic**: series rules only record channels their owner may watch and stop when the owner loses permission; Subsonic apps can no longer download when downloads are off; podcast feed controls show only to whoever may manage the feed.
 - Every client is limited to 1,200 requests a minute (far above normal use); see `MEDIAMAX_RATE_LIMIT`.
 - Release notes moved here from the pop-up that appeared after an update.
 - Years read "2026" everywhere, not "2,026".

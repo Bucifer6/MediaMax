@@ -4230,8 +4230,6 @@ export const en = {
   'web.liveTv.addToFavourites': 'Add {name} to favourites',
   'web.login.verify': 'Verify',
   'web.login.incorrectPin': 'Incorrect PIN',
-  'web.login.invalidCredentials': 'Invalid username or password',
-  'web.login.defaultTagline': 'Your media. Your vibe.',
   'web.login.welcomeBack': 'Welcome back, {displayName}',
   'web.match.any': '· any',
   'web.match.under': 'Under',

@@ -13,7 +13,7 @@ import { LightField } from '../components/LightField';
 import { isCalm } from '../theme/fx';
 import { mediaUrl } from '../api/client';
 import { safeNext } from '../utils/safeNext';
-import { brandingTagline, t as tr } from '../i18n';
+import { t as tr } from '../i18n';
 
 export function PinPad({ length = 4, onComplete, error, busy }: { length?: number; onComplete: (pin: string) => void; error?: string | null; busy?: boolean }) {
   const [pin, setPin] = useState('');
@@ -270,8 +270,6 @@ export function Login() {
       const u = username.trim();
       const pw = password;
       if (isTotpRequired(err)) setTotp({ retry: (code) => api.auth.login(u, pw, code) });
-      // Server messages stay English; the common one is shown in the interface language by its code.
-      else if (err instanceof ApiRequestError && err.code === 'invalid_credentials') setError(tr('web.login.invalidCredentials'));
       else setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -285,7 +283,7 @@ export function Login() {
       <div className="login-inner">
         <div className="login-brand">
           <BrandLogo height={52} wide={!branding.logoUrl || !!branding.logoWideUrl} />
-          {branding.tagline && <p className="login-tagline">{brandingTagline(branding.tagline)}</p>}
+          {branding.tagline && <p className="login-tagline">{branding.tagline}</p>}
         </div>
 
         {profiles === null || ssoPending ? (
