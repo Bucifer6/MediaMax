@@ -10,7 +10,7 @@ sub init()
     m.message = m.top.findNode("message")
     m.progressTimer = m.top.findNode("progressTimer")
     m.countdownTimer = m.top.findNode("countdownTimer")
-    m.top.findNode("upNextHeading").text = UCase(i18n("roku.upNext", "Up next"))
+    m.top.findNode("upNextHeading").text = UCase(i18n("item.upNext", "Up next"))
 
     m.info = invalid
     m.sessionId = ""
@@ -57,8 +57,29 @@ sub onParams()
     m.audioIndex = getOr(p, "audioIndex", invalid)
     m.subtitleIndex = toInt(getOr(p, "subtitleIndex", -1), -1)
     m.burn = getOr(p, "burnSubtitles", false) = true
+    ' A list to play in order (Play all on a playlist / collection): item ids, starting at queueIndex.
+    m.queue = getOr(p, "queue", [])
+    if type(m.queue) <> "roArray" then m.queue = []
+    m.queueIndex = toInt(getOr(p, "queueIndex", 0))
+    ' Catch-up on an archived channel: the programme's start (ISO) and length.
+    m.catchupStart = getOr(p, "catchupStart", "")
+    m.catchupMin = toInt(getOr(p, "catchupDurationMin", 0))
+    ' Music / podcasts / books stop when a video starts.
+    audio = m.top.getScene().findNode("audioService")
+    if audio <> invalid and audio.active = true then audio.command = { action: "stop" }
     requestPlayback(toInt(getOr(p, "startMs", 0)), false)
 end sub
+
+' What plays after this one: the next in the queue, else the server's next episode.
+function nextId() as string
+    if m.queue.Count() > 0
+        if m.queueIndex + 1 < m.queue.Count() then return m.queue[m.queueIndex + 1]
+        return ""
+    end if
+    n = getOr(m.info, "nextItemId", "")
+    if not isNonEmptyString(n) then return ""
+    return n
+end function
 
 function isLive() as boolean
     return m.channelId <> ""
@@ -72,6 +93,10 @@ sub requestPlayback(startMs as integer, forceTranscode as boolean)
     m.lastReported = ""
     if isLive()
         body = { forceHls: true, deviceProfile: { containers: ["mp4", "m4v", "mov", "mkv"] } }
+        if isNonEmptyString(m.catchupStart)
+            body["catchupStart"] = m.catchupStart
+            if m.catchupMin > 0 then body["catchupDurationMin"] = m.catchupMin
+        end if
         apiCall("POST", "/livetv/channels/" + urlEncode(m.channelId) + "/play", body, "onPlaybackInfo", { startMs: 0 })
         return
     end if
@@ -298,7 +323,7 @@ end sub
 sub onFinished()
     m.progressTimer.control = "stop"
     if m.durationMs > 0 then m.lastPositionMs = m.durationMs
-    if not isLive() and m.info <> invalid and isNonEmptyString(getOr(m.info, "nextItemId", invalid)) and m.global.settings.autoplayNext = true and not m.upNextDismissed
+    if not isLive() and m.info <> invalid and nextId() <> "" and (m.global.settings.autoplayNext = true or m.queue.Count() > 0) and not m.upNextDismissed
         playNext()
     else
         stopAndExit()
@@ -419,7 +444,7 @@ end sub
 ' ------------------------------------------------------------------ up next / autoplay
 
 sub updateUpNext(p as integer)
-    if not isNonEmptyString(getOr(m.info, "nextItemId", invalid)) then return
+    if nextId() = "" then return
     hasCredits = false
     for each mk in getOr(m.info, "markers", [])
         if mk.type = "credits" then hasCredits = true
@@ -436,14 +461,14 @@ sub showUpNext()
     if m.upNextShown or m.upNextDismissed then return
     m.upNextShown = true
     hideSkip()
-    m.upNextTitle.text = "Next episode"
-    apiCall("GET", "/items/" + urlEncode(m.info.nextItemId), invalid, "onNextItem")
-    if m.global.settings.autoplayNext = true
+    m.upNextTitle.text = ""
+    apiCall("GET", "/items/" + urlEncode(nextId()), invalid, "onNextItem")
+    if m.global.settings.autoplayNext = true or m.queue.Count() > 0
         m.countdown = 15
-        m.upNextCountdown.text = "Playing in 15 s   (Back to keep watching)"
+        m.upNextCountdown.text = countdownText()
         m.countdownTimer.control = "start"
     else
-        m.upNextCountdown.text = "Back to keep watching"
+        m.upNextCountdown.text = i18n("roku.backToKeepWatching", "Back to keep watching")
     end if
     m.upNext.visible = true
     focusNode(m.upNextButton)
@@ -452,7 +477,7 @@ end sub
 sub onNextItem(event as object)
     res = apiResult(event)
     if not res.ok or res.data = invalid then return
-    m.upNextTitle.text = joinNonEmpty([episodeLabel(res.data), getOr(res.data, "title", "")], " · ")
+    m.upNextTitle.text = joinNonEmpty([episodeLabel(res.data), itemTitle(res.data)], " · ")
 end sub
 
 sub hideUpNext()
@@ -469,8 +494,12 @@ sub onCountdown()
         playNext()
         return
     end if
-    m.upNextCountdown.text = "Playing in " + m.countdown.ToStr() + " s   (Back to keep watching)"
+    m.upNextCountdown.text = countdownText()
 end sub
+
+function countdownText() as string
+    return i18n("roku.playingIn", "Playing in {count} s   (Back to keep watching)", { count: m.countdown })
+end function
 
 sub onUpNextSelected()
     playNext()
@@ -478,15 +507,16 @@ end sub
 
 sub playNext()
     if m.info = invalid then return
-    nextId = getOr(m.info, "nextItemId", "")
-    if nextId = "" then return
+    upcoming = nextId()
+    if upcoming = "" then return
+    if m.queue.Count() > 0 then m.queueIndex = m.queueIndex + 1
     m.countdownTimer.control = "stop"
     m.progressTimer.control = "stop"
     m.upNext.visible = false
     hideSkip()
     m.video.control = "stop"
     stopSession()
-    m.itemId = nextId
+    m.itemId = upcoming
     m.mediaId = ""
     m.audioIndex = invalid
     ' Keep the subtitle language, matched against the next episode's tracks.

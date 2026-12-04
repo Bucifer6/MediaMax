@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Full-screen photo viewer: ← / → move through the photos, OK or ▶ starts / stops a slideshow (5 s a photo).
+  params: { photos: [{ id, title, path }], index }  (path: the photo's image URL, fetched at 1920 px)
+-->
+<component name="PhotoScreen" extends="BaseScreen">
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/I18n.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PhotoScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x000000FF" />
+    <Poster id="photo" width="1920" height="1080" loadDisplayMode="scaleToFit" />
+    <!-- Loads the next photo ahead of time. -->
+    <Poster id="preload" width="1920" height="1080" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="loadingText" width="1920" height="1080" horizAlign="center" vertAlign="center" color="0xB4B2C2FF" font="font:SmallSystemFont" />
+    <Group id="caption">
+      <Poster uri="pkg:/images/fill.9.png" translation="[64,960]" width="1792" height="80" blendColor="0x0C0C10B3" />
+      <Label id="title" translation="[96,960]" width="1400" height="80" vertAlign="center" color="0xF2F1F6FF" font="font:SmallBoldSystemFont" />
+      <Label id="position" translation="[1424,960]" width="400" height="80" vertAlign="center" horizAlign="right" color="0xB4B2C2FF" font="font:SmallSystemFont" />
+    </Group>
+    <Timer id="slideTimer" duration="5" repeat="true" />
+    <Timer id="captionTimer" duration="4" repeat="false" />
+  </children>
+</component>

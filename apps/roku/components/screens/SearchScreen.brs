@@ -5,6 +5,8 @@ sub init()
     m.debounce = m.top.findNode("debounce")
     m.query = ""
     m.generation = 0
+    m.top.findNode("heading").text = i18n("nav.search", "Search")
+    m.status.text = searchHint()
     screenInit(m.keyboard)
     m.keyboard.observeField("text", "onText")
     m.debounce.observeField("fire", "runSearch")
@@ -22,11 +24,11 @@ sub runSearch()
     m.query = q
     if Len(q) < 2
         m.results.content = CreateObject("roSGNode", "ContentNode")
-        m.status.text = "Type a title, person or channel"
+        m.status.text = searchHint()
         return
     end if
     m.generation = m.generation + 1
-    m.status.text = "Searching..."
+    m.status.text = i18n("roku.searching", "Searching...")
     apiCall("GET", "/search" + apiQuery([["q", q], ["limit", 40]]), invalid, "onResults", { generation: m.generation })
 end sub
 
@@ -38,34 +40,27 @@ sub onResults(event as object)
         return
     end if
     root = CreateObject("roSGNode", "ContentNode")
-    for each it in getOr(res.data, "items", [])
-        ' Episodes / seasons / movies / shows / videos; music and photos aren't playable here.
-        t = getOr(it, "type", "")
-        if t = "movie" or t = "show" or t = "season" or t = "episode" or t = "video"
-            root.appendChild(itemToContent(it, false))
-        end if
-    end for
+    ' Films and shows, music (artists, albums, songs), podcasts, audiobooks, photos, collections, then channels.
+    appendItems(root, getOr(res.data, "items", []), false)
     for each ch in getOr(res.data, "channels", [])
         root.appendChild(channelToContent(ch))
     end for
     m.results.content = root
     n = root.getChildCount()
     if n = 0
-        m.status.text = "No results for " + Chr(34) + m.query + Chr(34)
+        m.status.text = i18n("app.search.noResults", "No results")
     else
-        m.status.text = n.ToStr() + " results"
+        m.status.text = i18n("roku.resultCount", "{count} results", { count: n })
     end if
 end sub
 
 sub onSelected()
-    c = m.results.content.getChild(m.results.itemSelected)
-    if c = invalid then return
-    if c.itemType = "channel"
-        navigate("PlayerScreen", { channelId: c.channelId })
-    else
-        navigate("DetailScreen", { itemId: c.itemId })
-    end if
+    openFromGrid(m.results.content, m.results.itemSelected)
 end sub
+
+function searchHint() as string
+    return i18n("roku.searchHint", "Type a title, person, song or channel")
+end function
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false

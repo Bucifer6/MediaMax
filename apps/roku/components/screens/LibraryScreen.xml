@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Library browser: video libraries on the left, a paged poster grid (GET /items, 60 per page) on the right. -->
+<!--
+  Library browser: My List, Collections, Playlists and every library (films, shows, music, podcasts, audiobooks, photos)
+  on the left; a paged grid (common/Browse.brs) on the right. * changes the sort, and in music the view
+  (albums / artists / songs).
+-->
 <component name="LibraryScreen" extends="BaseScreen">
   <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
@@ -7,9 +11,10 @@
   <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Content.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Browse.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/LibraryScreen.brs" />
   <children>
-    <Label translation="[96,50]" width="400" text="Libraries" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <Label id="heading" translation="[96,50]" width="400" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
     <LabelList id="libs" translation="[96,150]" itemSize="[380,68]" numRows="12" vertFocusAnimationStyle="floatingFocus"
       color="0xF2F1F6DD" focusedColor="0x0C0C10FF" focusBitmapBlendColor="0xF2F1F6FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
 
