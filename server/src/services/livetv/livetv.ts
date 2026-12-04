@@ -960,7 +960,10 @@ async function playChannelOn(
   const radio = isRadioRow(r);
   const upstream = channelStreamUrl(r, catchup);
   const q = `?token=${encodeURIComponent(ctx.token)}`;
-  const wantsTs = !req.forceHls && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
+  // Re-encode (deinterlaced, H.264) instead of copying the video: asked for by TV browsers for tuner channels, or by a
+  // player whose copied stream would not start.
+  const reencode = req.reencode === 'always' || (req.reencode === 'broadcast' && tuners.isTunerType(src.type));
+  const wantsTs = !req.forceHls && !reencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;
   const base = {
@@ -978,7 +981,7 @@ async function playChannelOn(
   // Tuner boxes are always restreamed (device credentials, RTSP).
   if (tuners.isTunerType(src.type)) src.proxy_streams = 1;
   // 1) Provider HLS, not proxied: hand the URL straight to the client.
-  if (!src.proxy_streams && isUpstreamHls) {
+  if (!src.proxy_streams && isUpstreamHls && !reencode) {
     const s = registerSession({ ...base, method: 'live', job: null, details: det('Direct from provider') });
     return info(s, upstream, 'application/x-mpegURL', true);
   }
@@ -993,15 +996,15 @@ async function playChannelOn(
     const extra = catchup ? `&catchupStart=${encodeURIComponent(catchup.start.toISOString())}&duration=${catchup.durationMin}` : '';
     return info(s, `/api/v1/livetv/stream/${channelId}${q}&session=${s.id}${extra}`, 'video/mp2t', false);
   }
-  // 3) Remux to HLS (shared between viewers of the same live channel).
+  // 3) Remux (or re-encode) to HLS, shared between viewers of the same live channel who want the same kind.
   // Keyed by the source's own copy, so viewers who reached it through a fallback share it too.
-  const key = catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id;
+  const key = (catchup ? `${r.id}@${catchup.start.getTime()}@${ctx.deviceRowId}` : r.id) + (reencode ? '#reencode' : '');
   let shared = liveShared(key);
   if (!shared) {
     checkConnectionLimit(src, ctx, base.multiview);
     const job = new TranscodeJob(newId(), {
       input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live',
-      audioIndex: null, audioCopy: false, videoCopy: true, bitrate: 8000, maxHeight: null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
+      audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: 8000, maxHeight: reencode ? 1080 : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
     });
     job.start(0);
     const created: SharedLive = { job, refs: 0, sourceId: src.id, ready: Promise.resolve() };
@@ -1036,7 +1039,8 @@ async function playChannelOn(
   try {
     await sh.ready;
     s = registerSession({
-      ...base, method: 'live', job: null, details: det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
+      ...base, method: 'live', job: null,
+      details: reencode ? det('HLS (re-encoded)', 'Video re-encoded to progressive H.264 for this player, shared with other viewers who need it') : det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
       onStop: release,
     });
   } catch (e) {
