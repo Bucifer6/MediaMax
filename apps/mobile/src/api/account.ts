@@ -11,6 +11,7 @@ import type {
   InvitePreview,
   ListenBrainzStatus,
   ListenBrainzUpdate,
+  Profile,
   SimklPin,
   SimklStatus,
   TotpEnabled,
@@ -19,7 +20,7 @@ import type {
   User,
   WrappedStory,
 } from './types';
-import type { MediaMaxClient } from './client';
+import { API_PREFIX, ApiError, type MediaMaxClient } from './client';
 
 const enc = encodeURIComponent;
 
@@ -45,6 +46,16 @@ export const account = (api: MediaMaxClient) => ({
 
   /** The story-style Wrapped (people, binge record, personality, day-by-day heatmap, top tracks). */
   wrapped: (year: number | null) => api.get<WrappedStory>('/stats/me/wrapped', { year: year ?? 'all' }),
+
+  /** A profile's own picture (multipart field `file`; `uri` from expo-image-picker). */
+  uploadProfileAvatar: async (id: string, file: { uri: string; name: string; type: string }): Promise<Profile> => {
+    const form = new FormData();
+    form.append('file', file as unknown as Blob);
+    const res = await fetch(`${api.baseUrl}${API_PREFIX}/profiles/${enc(id)}/avatar`, { method: 'POST', headers: api.headers(false), body: form });
+    const data = (await res.json().catch(() => null)) as (Profile & { error?: string; message?: string }) | null;
+    if (!res.ok) throw new ApiError(res.status, data?.error ?? 'http', data?.message ?? `HTTP ${res.status}`);
+    return data as Profile;
+  },
 
   /** Public (no token needed): what an invite link opens. */
   invitePreview: (code: string) => api.request<InvitePreview>('GET', `/invites/${enc(code)}/preview`, { allow401: true }),
