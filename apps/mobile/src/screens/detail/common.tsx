@@ -25,6 +25,8 @@ import { bleedMargins, bleedWidth } from '@/utils/bleed';
 import { formatClock, progressFraction } from '@/utils/format';
 import { localTrailer, openTrailer } from '@/utils/trailer';
 import { t as tr } from '@/i18n';
+import { ReportIssueSheet } from '@/components/ReportIssueSheet';
+import { REPORTABLE_TYPES, canReportIssues } from '@/utils/requests';
 
 /** Played / favourite toggles and the star rating, with optimistic updates. */
 export function useUserDataActions(item: Item | undefined, onChange: (ud: UserItemData) => void) {
@@ -244,8 +246,11 @@ export function ActionBar({
   const t = useTheme();
   const caps = useCapabilities();
   const remote = useRemote();
-  const { status } = useSession();
+  const { status, user } = useSession();
   const [playOnSheet, setPlayOnSheet] = useState(false);
+  // "Report a problem" (web ReportIssue): phones, signed in, with the permission, for titles that can have one.
+  const [reportSheet, setReportSheet] = useState(false);
+  const canReport = !t.isTV && status === 'signed-in' && canReportIssues(user) && REPORTABLE_TYPES.has(item.type);
   const canPlayOn = !!playOn && remote.enabled && status === 'signed-in';
   const downloads = useDownloads();
   const single = downloads.get(item.id);
@@ -341,6 +346,7 @@ export function ActionBar({
         {playlistItems ? <Button icon="list-outline" label={t.isTV ? tr('admin.branding.playlist') : undefined} variant="secondary" size="lg" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tr('item.addToPlaylist')} caption={cap(tr('admin.branding.playlist'))} /> : null}
         {canPlayOn ? <Button icon="phone-portrait-outline" label={t.isTV ? tr('app.music.playOn') : undefined} variant="secondary" size="lg" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tr('app.music.playOnAnotherDevice')} caption={cap(tr('app.music.playOn'))} /> : null}
         {extra}
+        {canReport ? <Button icon="flag-outline" variant="secondary" size="lg" onPress={() => setReportSheet(true)} accessibilityLabel={tr('web.reportIssue.reportAProblemWith')} caption={tr('web.reportIssue.report')} /> : null}
         {canDownload ? (
           <OptionSheet
             visible={pickQuality}
@@ -371,6 +377,7 @@ export function ActionBar({
           ) : null}
         </View>
       ) : null}
+      {canReport ? <ReportIssueSheet item={item} visible={reportSheet} onClose={() => setReportSheet(false)} /> : null}
       {canPlayOn && playOn ? <PlayOnSheet visible={playOnSheet} what={playOn} onClose={() => setPlayOnSheet(false)} /> : null}
       {playlistItems ? (
         <AddToPlaylistSheet visible={playlistSheet} title={item.title} getItemIds={playlistItems === true ? () => [item.id] : playlistItems} onClose={() => setPlaylistSheet(false)} />

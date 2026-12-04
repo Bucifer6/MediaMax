@@ -19,9 +19,10 @@ import { formatDay } from '@/utils/format';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
-/** Where a notification leads in the app (null: nowhere to go, e.g. issues, which are web only). */
+/** Where a notification leads in the app (null: nowhere to go). */
 export function notificationTarget(n: Pick<AppNotification, 'kind' | 'itemId' | 'link'>): string | null {
-  if (n.link?.startsWith('/requests')) return '/requests';
+  if (n.link?.startsWith('/requests')) return n.link;
+  if (n.link?.startsWith('/issues')) return n.link;
   if (n.itemId) return `/item/${n.itemId}`;
   if (n.kind === 'new-episode') return '/calendar';
   return null;
