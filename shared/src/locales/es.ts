@@ -5524,6 +5524,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.aiSettings.tagFree': 'gratis',
 
   'server.notif.episodeNumber': 'Episodio {number}',
+  'server.notif.codeAndTitle': '{code} · {title}',
   'server.notif.newEpisode': 'Nuevo episodio de {show}',
   'server.notif.newEpisodes': { one: '{count} nuevo episodio de {show}', other: '{count} nuevos episodios de {show}' },
   'server.notif.fromEpisode': 'Desde {episode}',
@@ -5535,6 +5536,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'server.notif.requested.album': '{user} solicitó un álbum',
   'server.notif.requested.book': '{user} solicitó un libro',
   'server.notif.requested.title': '{user} solicitó un título',
+  'server.notif.plus4k': '{text} (+4K)',
+  'server.notif.withNote': '{text} — «{note}»',
   'server.notif.autoApproved.movie': 'Película aprobada automáticamente',
   'server.notif.autoApproved.show': 'Serie aprobada automáticamente',
   'server.notif.autoApproved.artist': 'Artista aprobado automáticamente',

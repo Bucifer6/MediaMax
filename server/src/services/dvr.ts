@@ -12,7 +12,8 @@ import { runComskip, edlPathFor } from './edl.js';
 import { getSettings } from './settings.js';
 import { events, bus } from './events.js';
 import { logActivity } from './activity.js';
-import { accessibleChannelRow, channelInputArgs, channelStreamUrl, trackUpstream } from './livetv/livetv.js';
+import { accessibleChannelRow, assertLive, channelInputArgs, channelStreamUrl, channelWhere, ruleChannelRows, trackUpstream } from './livetv/livetv.js';
+import { getUser } from './auth.js';
 import { effEpg } from './livetv/epg/epg.js';
 import { scanLibrary } from './scanner.js';
 import { ffprobeJson } from './probe.js';
@@ -84,21 +85,94 @@ function assertDvr(user: User) {
   if (!user.allowDvr && !user.isAdmin) throw forbidden('Recording is not enabled for your account');
 }
 
+/** May this user use the DVR right now (false instead of throwing)? */
+function dvrAllowed(user: User): boolean {
+  try {
+    assertDvr(user);
+    return !user.disabled;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * SQL (on `recordings r`) for the recordings a DVR user may see: their own, and others' on channels they may watch
+ * (a recording whose channel is gone shows no more than the library item does). Admins see every recording.
+ */
+function visibleRecordingSql(user: User): { sql: string; params: any[] } {
+  if (user.isAdmin) return { sql: '1 = 1', params: [] };
+  try {
+    assertLive(user);
+  } catch {
+    return { sql: 'r.created_by = ?', params: [user.id] };
+  }
+  const w = channelWhere(user, {});
+  return {
+    sql: `(r.created_by = ? OR NOT EXISTS (SELECT 1 FROM channels x WHERE x.id = r.channel_id)
+      OR EXISTS (SELECT 1 FROM channels c JOIN live_sources s ON s.id = c.source_id WHERE c.id = r.channel_id AND ${w.sql}))`,
+    params: [user.id, ...w.params],
+  };
+}
+
 export function listRecordings(user: User, status?: string): Recording[] {
   assertDvr(user);
-  const rows = status ? db.all('SELECT * FROM recordings WHERE status = ? ORDER BY start DESC', status) : db.all('SELECT * FROM recordings ORDER BY start DESC LIMIT 500');
+  const v = visibleRecordingSql(user);
+  const rows = status
+    ? db.all(`SELECT r.* FROM recordings r WHERE r.status = ? AND ${v.sql} ORDER BY r.start DESC`, status, ...v.params)
+    : db.all(`SELECT r.* FROM recordings r WHERE ${v.sql} ORDER BY r.start DESC LIMIT 500`, ...v.params);
   return rows.map(toRecording);
 }
 
-function emit(id: string) {
+/** Tell the clients that may see this recording (admins, and DVR users who may watch its channel; never Kids profiles). */
+function emit(id: string, override?: Partial<Recording>) {
   const r = db.get('SELECT * FROM recordings WHERE id = ?', id);
-  if (r) events.broadcast({ type: 'recording.updated', recording: toRecording(r) });
+  if (!r) return;
+  const recording = { ...toRecording(r), ...override };
+  const allowed = new Map<string, boolean>();
+  const maySee = (userId: string) => {
+    let user: User;
+    try {
+      user = getUser(userId);
+    } catch {
+      return false;
+    }
+    if (!dvrAllowed(user)) return false;
+    const v = visibleRecordingSql(user);
+    return !!db.get(`SELECT 1 FROM recordings r WHERE r.id = ? AND ${v.sql}`, id, ...v.params);
+  };
+  events.broadcast({ type: 'recording.updated', recording }, (c) => {
+    if (c.isAdmin) return true;
+    let ok = allowed.get(c.userId);
+    if (ok === undefined) allowed.set(c.userId, (ok = maySee(c.userId)));
+    return ok;
+  });
+}
+
+/**
+ * The owner of a series rule (or of a scheduled recording) as they are now, or null when they may no longer record:
+ * deleted, disabled, DVR or Live TV not allowed (any more), or a Kids profile. Checked each time rules are applied and
+ * before a recording starts, so revoking a permission takes effect without touching the rules.
+ */
+function currentRecorder(userId: string): User | null {
+  let user: User;
+  try {
+    user = getUser(userId);
+  } catch {
+    return null;
+  }
+  if (user.isKids || !dvrAllowed(user)) return null;
+  try {
+    assertLive(user);
+  } catch {
+    return null;
+  }
+  return user;
 }
 
 export function scheduleRecording(user: User, req: CreateRecordingRequest, ruleId: string | null = null, priority = 90): Recording {
-  if (ruleId === null) assertDvr(user);
-  const ch = ruleId === null ? accessibleChannelRow(user, req.channelId) : db.get('SELECT * FROM channels WHERE id = ?', req.channelId);
-  if (!ch) throw notFound('Channel not found');
+  // Rules schedule as their owner (applyRules): the same checks as a recording the owner schedules by hand.
+  assertDvr(user);
+  const ch = accessibleChannelRow(user, req.channelId);
   const custom = parseJson<Record<string, any>>(ch.custom, {});
   const s = getSettings().dvr;
   let title = req.title ?? '';
@@ -524,6 +598,24 @@ export async function tick() {
   if (due.some((r) => r.conflict)) recomputeConflicts();
   for (const r of due) {
     if (active.has(r.id)) continue;
+    // Whoever scheduled it must still be allowed to record this channel (permission revoked, account disabled,
+    // profile turned into a Kids profile, channel or category hidden since).
+    const recorder = currentRecorder(r.created_by);
+    let channelOk = false;
+    if (recorder) {
+      try {
+        accessibleChannelRow(recorder, r.channel_id);
+        channelOk = true;
+      } catch {
+        /* not watchable by them any more */
+      }
+    }
+    if (!channelOk) {
+      db.run("UPDATE recordings SET status = 'cancelled', error = 'Not recorded: the account that scheduled it may no longer record this channel' WHERE id = ?", r.id);
+      recomputeConflicts();
+      emit(r.id);
+      continue;
+    }
     const fresh = db.get('SELECT conflict FROM recordings WHERE id = ?', r.id);
     if (fresh?.conflict) {
       db.run("UPDATE recordings SET status = 'failed', error = 'Not recorded: all tuners/provider connections were busy with higher-priority recordings' WHERE id = ?", r.id);
@@ -572,19 +664,33 @@ function ruleExtras(req: Partial<CreateRecordingRuleRequest>): Row {
 
 const clampPad = (v: unknown, d: number) => Math.max(0, Math.min(120, Number.isFinite(Number(v)) ? Number(v) : d));
 
+/** Each user sees their own rules; admins see everyone's. */
 export function listRules(user: User): RecordingRule[] {
   assertDvr(user);
-  return db.all('SELECT * FROM recording_rules ORDER BY title_match').map(toRule);
+  const rows = user.isAdmin ? db.all('SELECT * FROM recording_rules ORDER BY title_match') : db.all('SELECT * FROM recording_rules WHERE created_by = ? ORDER BY title_match', user.id);
+  return rows.map(toRule);
 }
+
+/** A rule's title match: a string of 2–200 characters once trimmed (an empty one would match every programme). */
+function titleMatchOf(v: unknown): string {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (t.length < 2) throw badRequest('Title match is required (at least 2 characters)');
+  return t.slice(0, 200);
+}
+
+/** `LIKE` pattern matching `text` anywhere, with `%`, `_` and `\` taken literally (use with ESCAPE '\'). */
+const containsPattern = (text: string) => `%${text.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 export function createRule(user: User, req: CreateRecordingRuleRequest): RecordingRule {
   assertDvr(user);
-  if (!req.titleMatch?.trim() || req.titleMatch.trim().length < 2) throw badRequest('Title match is required (at least 2 characters)');
+  const titleMatch = titleMatchOf(req.titleMatch);
+  // A rule records as its owner: only channels they may watch (and only with Live TV allowed, any channel or not).
   if (req.channelId) accessibleChannelRow(user, req.channelId);
+  else assertLive(user);
   const id = newId();
   const s = getSettings().dvr;
   db.insert('recording_rules', {
-    id, title_match: req.titleMatch.trim().slice(0, 200), channel_id: req.channelId ?? null, new_only: !!req.newOnly, keep_latest: req.keepLatest ? Math.max(1, Math.min(1000, req.keepLatest)) : null,
+    id, title_match: titleMatch, channel_id: req.channelId ?? null, new_only: !!req.newOnly, keep_latest: req.keepLatest ? Math.max(1, Math.min(1000, req.keepLatest)) : null,
     padding_before: clampPad(req.paddingBeforeMin, s.paddingBeforeMin), padding_after: clampPad(req.paddingAfterMin, s.paddingAfterMin), enabled: req.enabled ?? true, created_by: user.id,
     ...ruleExtras(req),
   });
@@ -598,11 +704,12 @@ export function updateRule(user: User, id: string, req: Partial<CreateRecordingR
   if (!r) throw notFound('Rule not found');
   if (r.created_by !== user.id && !user.isAdmin) throw forbidden('You can only change your own recording rules');
   const p: Row = {};
-  if (req.titleMatch !== undefined) p.title_match = req.titleMatch;
+  if (req.titleMatch !== undefined) p.title_match = titleMatchOf(req.titleMatch);
+  // Same checks as createRule: a rule may only target a channel the user can watch, and needs Live TV.
+  assertLive(user);
   if (req.channelId !== undefined) {
-    // Same check as createRule: a rule may only target a channel the user can watch.
     if (req.channelId && req.channelId !== r.channel_id) accessibleChannelRow(user, req.channelId);
-    p.channel_id = req.channelId;
+    p.channel_id = req.channelId || null;
   }
   if (req.newOnly !== undefined) p.new_only = req.newOnly;
   if (req.keepLatest !== undefined) p.keep_latest = req.keepLatest ? Math.max(1, Math.min(1000, req.keepLatest)) : null;
@@ -630,8 +737,31 @@ export function applyRules() {
   const rules = db.all('SELECT * FROM recording_rules WHERE enabled = 1');
   const now = nowIso();
   const horizon = new Date(Date.now() + 7 * 86400000).toISOString();
+  const owners = new Map<string, User | null>();
+  let dropped = false;
   for (const rule of rules) {
-    const chans = rule.channel_id ? db.all('SELECT * FROM channels WHERE id = ?', rule.channel_id) : db.all('SELECT * FROM channels WHERE hidden = 0');
+    // The owner's permissions as they are now: a rule of an owner who may no longer record (disabled, DVR or Live TV
+    // revoked, Kids profile, deleted) schedules nothing, and only channels the owner may watch are recorded.
+    if (!owners.has(rule.created_by)) owners.set(rule.created_by, currentRecorder(rule.created_by));
+    const owner = owners.get(rule.created_by) ?? null;
+    let chans: Row[] = [];
+    if (owner) {
+      try {
+        chans = ruleChannelRows(owner, rule.channel_id ?? null);
+      } catch {
+        chans = [];
+      }
+    }
+    // Upcoming airings this rule scheduled on channels it may no longer record are dropped (not marked cancelled,
+    // so they come back if the permission is given back before they air).
+    const allowedIds = new Set(chans.map((c) => c.id));
+    for (const old of db.all("SELECT * FROM recordings WHERE rule_id = ? AND status = 'scheduled'", rule.id)) {
+      if (allowedIds.has(old.channel_id)) continue;
+      emit(old.id, { status: 'cancelled' });
+      db.run('DELETE FROM recordings WHERE id = ?', old.id);
+      dropped = true;
+    }
+    if (!owner) continue;
     const epgToChannel = new Map<string, Row>();
     for (const c of chans) {
       const e = effEpg(c);
@@ -642,8 +772,8 @@ export function applyRules() {
     // (A rule for any channel keeps the plain query: its channel list is every visible channel.)
     const keys = [...epgToChannel.keys()];
     const chanSql = rule.channel_id && keys.length <= 500 ? `AND epg_channel_id IN (${keys.map(() => '?').join(',')})` : '';
-    const progs = db.all(`SELECT * FROM programs WHERE title LIKE ? AND start > ? AND start < ? ${rule.new_only ? 'AND is_new = 1' : ''} ${chanSql} ORDER BY start LIMIT 200`,
-      `%${rule.title_match}%`, now, horizon, ...(chanSql ? keys : []));
+    const progs = db.all(`SELECT * FROM programs WHERE title LIKE ? ESCAPE '\\' AND start > ? AND start < ? ${rule.new_only ? 'AND is_new = 1' : ''} ${chanSql} ORDER BY start LIMIT 200`,
+      containsPattern(rule.title_match), now, horizon, ...(chanSql ? keys : []));
     const seenSlots = new Set<string>();
     for (const p of progs) {
       const ch = epgToChannel.get(p.epg_channel_id);
@@ -664,16 +794,13 @@ export function applyRules() {
         if (!p.episode_num && p.subtitle && db.get("SELECT 1 FROM recordings WHERE rule_id = ? AND title = ? AND status IN ('completed','scheduled','recording','cancelled')", rule.id, `${p.title} - ${p.subtitle}`)) continue;
       }
       try {
-        const owner = db.get('SELECT * FROM users WHERE id = ?', rule.created_by);
-        // A rule left behind by a deleted account must not keep recording with admin rights.
-        if (!owner) break;
-        scheduleRecording({ id: rule.created_by, displayName: owner.display_name ?? 'DVR', isAdmin: true } as User,
-          { channelId: ch.id, programId: p.id, paddingBeforeMin: rule.padding_before, paddingAfterMin: rule.padding_after }, rule.id, rule.priority ?? 50);
+        scheduleRecording(owner, { channelId: ch.id, programId: p.id, paddingBeforeMin: rule.padding_before, paddingAfterMin: rule.padding_after }, rule.id, rule.priority ?? 50);
       } catch (e) {
         log.debug(`Rule ${rule.title_match}: ${(e as Error).message}`);
       }
     }
   }
+  if (dropped) recomputeConflicts();
 }
 
 bus.on('epg.refreshed', () => applyRules());

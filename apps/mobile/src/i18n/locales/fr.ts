@@ -5475,6 +5475,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.aiSettings.tagFree': 'gratuit',
 
   'server.notif.episodeNumber': 'Épisode {number}',
+  'server.notif.codeAndTitle': '{code} · {title}',
   'server.notif.newEpisode': 'Nouvel épisode de {show}',
   'server.notif.newEpisodes': { one: '{count} nouvel épisode de {show}', other: '{count} nouveaux épisodes de {show}' },
   'server.notif.fromEpisode': 'À partir de {episode}',
@@ -5486,6 +5487,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.notif.requested.album': '{user} a demandé un album',
   'server.notif.requested.book': '{user} a demandé un livre',
   'server.notif.requested.title': '{user} a demandé un titre',
+  'server.notif.plus4k': '{text} (+4K)',
   'server.notif.withNote': '{text} — « {note} »',
   'server.notif.autoApproved.movie': 'Film approuvé automatiquement',
   'server.notif.autoApproved.show': 'Série approuvée automatiquement',
@@ -5530,6 +5532,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.wrapped.trait.night-owl': 'Oiseau de nuit',
   'server.wrapped.trait.early-bird': 'Lève-tôt',
   'server.wrapped.trait.prime-time': 'Habitué du prime time',
+  'server.wrapped.trait.binge-watcher': 'Accro aux séries',
   'server.wrapped.trait.creature-of-habit': 'Adepte des habitudes',
   'server.wrapped.trait.film-buff': 'Cinéphile',
   'server.wrapped.trait.series-loyalist': 'Fidèle des séries',
