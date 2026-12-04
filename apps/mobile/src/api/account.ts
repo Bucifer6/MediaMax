@@ -9,6 +9,7 @@ import type {
   AuthResponse,
   CreatedApiKey,
   InvitePreview,
+  PasswordLinkPreview,
   ListenBrainzStatus,
   ListenBrainzUpdate,
   Profile,
@@ -17,6 +18,7 @@ import type {
   TotpEnabled,
   TotpSetup,
   TrackingSyncResult,
+  UsePasswordLinkRequest,
   User,
   WrappedStory,
 } from './types';
@@ -61,6 +63,11 @@ export const account = (api: MediaMaxClient) => ({
   invitePreview: (code: string) => api.request<InvitePreview>('GET', `/invites/${enc(code)}/preview`, { allow401: true }),
   acceptInvite: (code: string, body: Pick<AcceptInviteRequest, 'username' | 'password' | 'displayName'>) =>
     api.request<AuthResponse>('POST', `/invites/${enc(code)}/accept`, { body: { ...api.device, ...body } satisfies AcceptInviteRequest, allow401: true }),
+
+  /** Public: a one-time set-password link (accounts moved over from Emby, Jellyfin or Plex). */
+  passwordLink: (token: string) => api.request<PasswordLinkPreview>('GET', `/auth/password-link/${enc(token)}`, { allow401: true }),
+  usePasswordLink: (token: string, password: string) =>
+    api.request<AuthResponse>('POST', `/auth/password-link/${enc(token)}`, { body: { ...api.device, password } satisfies UsePasswordLinkRequest, allow401: true }),
 });
 
 /** Groups a base32 secret in fours for easier typing. */
