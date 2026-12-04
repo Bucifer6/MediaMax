@@ -18,6 +18,8 @@ import { T } from '@/components/Text';
 import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
 import { STILL } from '@/player/marathon';
+import { seerr } from '@/api/seerr';
+import { useQuery } from '@/api/useQuery';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -50,6 +52,12 @@ export default function RouletteScreen() {
   }, []);
 
   const set = (p: Partial<RouletteFilters>) => setFilters((f) => ({ ...f, ...p }));
+  // The server's mood presets (which moods exist and the genres each one picks from); labels in the app's language.
+  const presets = useQuery('roulette:moods', (a) => seerr(a).moods(), { staleMs: 3600000 });
+  const moods = presets.data?.length
+    ? presets.data.map((m) => ({ id: m.id, genres: m.genres ?? [], label: MOODS.find((x) => x.id === m.id)?.label ?? m.label }))
+    : MOODS.map((m) => ({ ...m, genres: [] as string[] }));
+  const moodGenres = moods.find((m) => m.id === filters.mood)?.genres ?? [];
 
   const spin = async (extra: string[] = []) => {
     if (spinning) return;
@@ -115,8 +123,15 @@ export default function RouletteScreen() {
           <Chip label={tr('roulette.series')} icon="tv-outline" selected={filters.kind === 'series'} onPress={() => set({ kind: 'series' })} />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
-          {MOODS.map((m) => <Chip key={m.id} label={m.label} selected={filters.mood === m.id} onPress={() => set({ mood: filters.mood === m.id ? null : m.id })} />)}
+          {moods.map((m) => (
+            <Chip key={m.id} label={m.label} accessibilityLabel={m.genres.length ? `${m.label}: ${m.genres.join(', ')}` : m.label} selected={filters.mood === m.id} onPress={() => set({ mood: filters.mood === m.id ? null : m.id })} />
+          ))}
         </ScrollView>
+        {moodGenres.length ? (
+          <T variant="small" tone="muted" numberOfLines={2} style={{ paddingHorizontal: t.space.gutter, marginTop: -t.space.xs }}>
+            {moodGenres.join(' · ')}
+          </T>
+        ) : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
           <Chip label={tr('roulette.unwatchedOnly')} icon="eye-off-outline" selected={!!filters.unwatchedOnly} onPress={() => set({ unwatchedOnly: !filters.unwatchedOnly })} />
           <Chip label={tr('roulette.fromMyList')} icon="bookmark-outline" selected={!!filters.fromMyList} onPress={() => set({ fromMyList: !filters.fromMyList })} />
