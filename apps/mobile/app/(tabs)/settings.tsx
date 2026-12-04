@@ -157,6 +157,7 @@ export default function SettingsScreen() {
             <SettingRow icon="color-palette-outline" label={tr('settings.theme')} value={branding?.allowUserThemes ? theme?.name : tr('app.settings.setByServer', { name: theme?.name ?? tr('admin.overview.server') })} onPress={branding?.allowUserThemes ? () => router.push('/settings/theme' as never) : undefined} hasTVPreferredFocus />
             <SettingRow icon="play-circle-outline" label={tr('player.stat.playback')} value={prefs?.maxBitrate ? `${Math.round(prefs.maxBitrate / 1000)} Mbps` : tr('app.settings.originalQuality')} onPress={() => router.push('/settings/playback' as never)} />
             <SettingRow icon="language-outline" label={tr('settings.language')} value={languageValue} onPress={() => setLanguageSheet(true)} />
+            <SettingRow icon="grid-outline" label={tr('home.customizeHome')} onPress={() => router.push('/settings/home' as never)} />
           </SettingSection>
 
           <SettingSection title={tr('app.settings.forYou')}>
