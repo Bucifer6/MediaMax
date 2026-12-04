@@ -144,7 +144,8 @@ sub onPlaybackInfo(event as object)
         content.FHDPosterUrl = poster
     end if
     if isLive()
-        content.live = true
+        ' Catch-up plays an archived programme: seekable, not live.
+        content.live = not isNonEmptyString(m.catchupStart)
     else
         startMs = toInt(getOr(info, "startMs", 0))
         playStart = Int((startMs - m.streamStartMs) / 1000)

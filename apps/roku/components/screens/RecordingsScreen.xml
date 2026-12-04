@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DVR: recorded programmes (play / delete), what's scheduled or recording now (cancel) and series rules (delete).
+  GET /dvr/recordings, GET /dvr/rules.
+-->
+<component name="RecordingsScreen" extends="BaseScreen">
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/I18n.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Dvr.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/RecordingsScreen.brs" />
+  <children>
+    <Label id="heading" translation="[96,50]" width="600" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <LabelList id="sections" translation="[96,150]" itemSize="[380,64]" numRows="4" vertFocusAnimationStyle="floatingFocus"
+      font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
+    <Label id="empty" translation="[540,160]" width="1280" wrap="true" color="0xB4B2C2FF" font="font:MediumSystemFont" visible="false" />
+    <LabelList id="list" translation="[540,150]" itemSize="[1284,64]" numRows="13" vertFocusAnimationStyle="floatingFocus"
+      font="font:SmallSystemFont" focusedFont="font:SmallBoldSystemFont" />
+  </children>
+</component>
