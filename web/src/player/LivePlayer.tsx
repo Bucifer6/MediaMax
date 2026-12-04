@@ -162,6 +162,28 @@ export default function LivePlayer() {
     }
   };
 
+  // Start-up watchdog: a stream that attached but never shows a frame (a codec the TV's browser can't decode, a stalled
+  // remux) used to spin for ever with no error, as no engine reports it. After 20 s with the clock not moving, try the
+  // server's HLS remux once; after that, say what was tried so the cause can be read off the screen.
+  const startTimer = useRef(0);
+  const watchStart = (v: HTMLVideoElement, gen: number, me: Attached, isHls: boolean, forcedHls: boolean) => {
+    window.clearTimeout(startTimer.current);
+    const from = v.currentTime;
+    startTimer.current = window.setTimeout(() => {
+      if (gen !== genRef.current || castingRef.current || (v.paused && v.readyState >= 2)) return;
+      if (v.currentTime > from + 0.5) return;
+      if (!isHls && !forcedHls) {
+        void play(true);
+        return;
+      }
+      const st = me.stats?.();
+      const what = [me.engine, st?.videoCodec, st?.audioCodec].filter(Boolean).join(', ');
+      setError(`${tr('web.engine.couldNotPlay')} (${what})`);
+      setBuffering(false);
+    }, 20000);
+  };
+  useEffect(() => () => window.clearTimeout(startTimer.current), []);
+
   const play = useCallback(async (forceHls = false) => {
     const v = videoRef.current;
     if (!v) return;
@@ -205,6 +227,7 @@ export default function LivePlayer() {
         return;
       }
       attached.current = me;
+      watchStart(v, gen, me, !!pi.isHls, forceHls);
       await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (gen !== genRef.current) return;

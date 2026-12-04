@@ -12,6 +12,7 @@ import type {
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
 import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
+import type { LinkCodeResponse, LinkPollResponse } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
@@ -57,6 +58,9 @@ export const api = {
     profileLogin: (userId: string, pin?: string, totpCode?: string) =>
       request<AuthResponse>('POST', '/auth/profile-login', { body: { ...deviceInfo(), userId, pin, totpCode } satisfies PinLoginRequest, silent401: true }),
     approveLink: (code: string) => http.post<{ ok: true; deviceName: string }>('/auth/link/approve', { code }),
+    /** TV sign-in with a code: ask for one (this device's details go with it), then poll until a signed-in device approves it. */
+    linkRequest: () => request<LinkCodeResponse>('POST', '/auth/link/request', { body: deviceInfo(), silent401: true }),
+    linkPoll: (pollToken: string) => request<LinkPollResponse>('GET', `/auth/link/poll?pollToken=${enc(pollToken)}`, { silent401: true }),
     logout: () => request<Ok>('POST', '/auth/logout', { body: {}, silent401: true }),
     me: () => request<User>('GET', '/auth/me', { silent401: true }),
     updateMe: (body: UpdateMeRequest) => http.patch<User>('/auth/me', body),

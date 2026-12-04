@@ -13,6 +13,8 @@ import { LightField } from '../components/LightField';
 import { isCalm } from '../theme/fx';
 import { mediaUrl } from '../api/client';
 import { safeNext } from '../utils/safeNext';
+import { isTv } from '../components/Peek';
+import { LinkCodeSignIn } from './LoginLinkCode';
 import { brandingTagline, t as tr } from '../i18n';
 
 export function PinPad({ length = 4, onComplete, error, busy }: { length?: number; onComplete: (pin: string) => void; error?: string | null; busy?: boolean }) {
@@ -125,7 +127,7 @@ export function TotpStep({ onSubmit, onBack, initialError }: { onSubmit: (code: 
 
 const isTotpRequired = (e: unknown) => e instanceof ApiRequestError && e.status === 401 && e.code === 'totp_required';
 
-type Mode = 'profiles' | 'pin' | 'password';
+type Mode = 'profiles' | 'pin' | 'password' | 'link';
 
 /** Where the browser goes to start single sign-on. */
 function oidcStartUrl(): string {
@@ -149,6 +151,15 @@ function SsoButton({ label }: { label: string }) {
   );
 }
 
+/** Switches the sign-in screen to a link code: "Use your phone" on a TV, "Link code" elsewhere. */
+function LinkModeButton({ tv, onClick }: { tv: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn-ghost" onClick={onClick}>
+      <Icon name="link" size={16} /> {tv ? tr('app.login.useYourPhone') : tr('settings.linkDevice.linkCode')}
+    </button>
+  );
+}
+
 export function Login() {
   const { user, branding, features, login, system } = useApp();
   const navigate = useNavigate();
@@ -156,7 +167,9 @@ export function Login() {
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
   const [profiles, setProfiles] = useState<PublicProfile[] | null>(null);
-  const [mode, setMode] = useState<Mode>('password');
+  // TVs start on a link code (typing a password with a remote is slow); other screens on a password, or profiles.
+  const tvLink = isTv() && features.linkCodes;
+  const [mode, setMode] = useState<Mode>(tvLink ? 'link' : 'password');
   const [selected, setSelected] = useState<PublicProfile | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [username, setUsername] = useState('');
@@ -207,7 +220,7 @@ export function Login() {
       .profiles()
       .then((p) => {
         setProfiles(p);
-        if (p.length && !/[#&](token|error)=/.test(location.hash)) setMode((m) => (m === 'password' && error ? m : 'profiles'));
+        if (p.length && !/[#&](token|error)=/.test(location.hash)) setMode((m) => (m === 'link' || (m === 'password' && error) ? m : 'profiles'));
       })
       .catch(() => setProfiles([]));
   }, [features.profilePicker]);
@@ -291,6 +304,20 @@ export function Login() {
           <Spinner size={36} />
         ) : totp ? (
           <TotpStep onSubmit={async (code) => login(await totp.retry(code))} onBack={() => { setTotp(null); setPassword(''); }} />
+        ) : mode === 'link' && features.linkCodes ? (
+          <div className="link-signin-wrap">
+            <LinkCodeSignIn onLinked={login} />
+            <div className="row-gap profile-alt">
+              {profiles.length > 0 && (
+                <button className="btn btn-ghost" onClick={() => setMode('profiles')}>
+                  <Icon name="user" size={16} /> {tr('web.login.whosWatching')}
+                </button>
+              )}
+              <button className="btn btn-ghost" onClick={() => { setSelected(null); setUsername(''); setMode('password'); }}>
+                <Icon name="key" size={16} /> {tr('web.login.signInWithA')}
+              </button>
+            </div>
+          </div>
         ) : mode === 'profiles' ? (
           <div className="profiles fade-in">
             <h1>{tr('web.login.whosWatching')}</h1>
@@ -315,6 +342,7 @@ export function Login() {
                 <Icon name="user" size={16} /> {tr('web.login.signInWithA')}
               </button>
               {oidc && <a className="btn btn-ghost" href={oidcStartUrl()}><Icon name="key" size={16} /> {ssoLabel(oidc.buttonLabel)}</a>}
+              {features.linkCodes && <LinkModeButton tv={isTv()} onClick={() => { setError(null); setMode('link'); }} />}
             </div>
           </div>
         ) : mode === 'pin' && selected ? (
@@ -355,6 +383,7 @@ export function Login() {
                 <SsoButton label={oidc.buttonLabel} />
               </>
             )}
+            {features.linkCodes && !selected && <LinkModeButton tv={isTv()} onClick={() => { setError(null); setMode('link'); }} />}
           </form>
         )}
         {mode !== 'profiles' && !selected && branding.loginMessage && mode !== 'password' && <p className="login-message">{branding.loginMessage}</p>}

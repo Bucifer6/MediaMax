@@ -270,3 +270,18 @@ html[data-density='compact'] .snav-link { min-height: 32px; padding-block: 4px; 
 /* Settings → Display: skin picker options (a dot in the skin's logo gradient + its name). */
 .skin-opt { display: inline-flex; align-items: center; gap: 8px; }
 .skin-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px var(--line-strong); }
+
+/* Sign in with a link code (TV default): big code + QR, approved from a phone or browser at /link. */
+.link-signin-wrap { display: flex; flex-direction: column; align-items: center; gap: var(--s-4); width: 100%; }
+.vibe-auth .login-card.link-signin { width: min(620px, 100%); align-items: center; text-align: center; }
+.vibe-auth .login-card.link-signin > .muted { margin: 0; }
+.link-signin-url { color: var(--accent-ink); word-break: break-all; }
+.link-signin-code-row { display: flex; align-items: center; justify-content: center; gap: var(--s-6); flex-wrap: wrap; }
+.link-signin-code { display: flex; gap: var(--s-2); }
+.link-signin-code span {
+  min-width: 64px; padding: var(--s-3) var(--s-2); border-radius: var(--r); background: var(--surface-1); border: 2px solid var(--accent);
+  font-family: var(--font-display); font-size: 2.6rem; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums;
+}
+.link-signin .qr-code { border-radius: var(--r-sm, 8px); }
+.link-signin-wait { display: flex; align-items: center; justify-content: center; gap: var(--s-2); }
+:root.tv .link-signin-code span { min-width: 88px; font-size: 3.6rem; }
