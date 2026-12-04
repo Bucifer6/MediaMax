@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import type { HomeAssistantSettings, HomeAssistantStatus } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
-import { useQuery } from '@/api/useQuery';
+import { useQuery, invalidate } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
@@ -116,6 +116,8 @@ export default function AdminSmartHome() {
   const addHook = () =>
     run('hook', async () => {
       const r = await admin.addHaWebhook(haUrl.trim(), hookId);
+      // The hook is stored in the server settings' webhooks: refresh the Webhooks tab's copy.
+      invalidate('admin:settings');
       const res = await admin.testHaWebhook(r.webhook.url);
       if (res.ok) notify(tr('admin.smartHome.webhookAddedAndHome'));
       else showError(new Error(tr('admin.smartHome.webhookTestFailed', { error: res.error ?? `HTTP ${res.status}` })));
