@@ -27,6 +27,7 @@ import { SyncPlayProvider } from '@/state/syncplay';
 import { ThemeProvider, useTheme } from '@/theme';
 import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
+import { AmbientMode } from '@/tv/Ambient';
 import { setMiniPlayerCover } from '@/utils/stackSpace';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -212,6 +213,7 @@ function Navigation() {
       </Stack>
       <FloatingMiniPlayer />
       <RemoteNotice />
+      {t.isTV ? <AmbientMode /> : null}
       <BrandSplash />
     </View>
   );

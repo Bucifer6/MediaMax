@@ -89,7 +89,11 @@ const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[
   { key: 'full', get label() { return tr('settings.full'); }, get description() { return tr('app.playback.introsPlusALittle'); } },
 ];
 
-type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
+/** Ambient mode idle times (web: Settings › Playback › TV). */
+const AMBIENT_MINUTES = [0, 2, 5, 10, 20, 30];
+const ambientLabel = (n: number) => (n ? tr('settings.afterMinutes', { n }) : tr('settings.off'));
+
+type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | 'ambient' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -182,6 +186,15 @@ export default function PlaybackSettings() {
               </>
             ) : null}
           </SettingSection>
+          {t.isTV ? (
+            // As the web's Settings › Playback › TV: ambient slideshow (tv/Ambient) and focus trailers (tv/FocusTrailer).
+            <SettingSection title={tr('settings.tv')}>
+              <SettingRow icon="images-outline" label={tr('settings.ambientMode')} value={ambientLabel(p.ambientMinutes ?? 0)} onPress={() => setSheet('ambient')} />
+              <T variant="caption" tone="muted" style={{ paddingHorizontal: t.space.sm }}>{tr('settings.onTvsASlideshow')}</T>
+              <SettingRow icon="film-outline" label={tr('settings.playTrailersOnThe')} toggle={!!p.focusTrailers} onToggle={(v) => set({ focusTrailers: v })} />
+              {p.focusTrailers ? <SettingRow icon="volume-high-outline" label={tr('settings.withSound')} toggle={!!p.trailerSound} onToggle={(v) => set({ trailerSound: v })} /> : null}
+            </SettingSection>
+          ) : null}
           {externalPlayerSupported ? (
             <SettingSection title={tr('app.playback.externalPlayer')}>
               <SettingRow icon="open-outline" label={tr('app.playback.openVideosInAnother')} toggle={ext.enabled} onToggle={(v) => void setExternalPlayer({ ...ext, enabled: v })} />
@@ -254,6 +267,7 @@ export default function PlaybackSettings() {
           </SettingSection>
         </View>
       </ScrollView>
+      <OptionSheet visible={sheet === 'ambient'} title={tr('settings.ambientMode')} options={AMBIENT_MINUTES.map((n) => ({ key: String(n), label: ambientLabel(n), selected: n === (p.ambientMinutes ?? 0) }))} onSelect={(k) => set({ ambientMinutes: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'quality'} title={tr('app.playback.maximumQuality')} options={QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: q.kbps === p.maxBitrate }))} onSelect={(k) => set({ maxBitrate: k === 'orig' ? null : Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'lipSync'} title={tr('settings.audio.lipSyncOnThis')} options={LIP_SYNC_OPTIONS.map((ms) => ({ key: String(ms), label: formatDelay(ms), selected: ms === lipSync }))} onSelect={(k) => deviceId && set({ audioDevices: { [deviceId]: Number(k) ? { delayMs: Number(k) } : {} } })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'trickplay'} title={tr('app.playback.scrubPreviews')} options={TRICKPLAY_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === trickMode }))} onSelect={(k) => { setSheet(null); void setTrickplayMode(k as TrickplayMode); }} onClose={() => setSheet(null)} />

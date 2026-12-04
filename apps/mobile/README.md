@@ -83,7 +83,8 @@ The app checks `Platform.isTV` at runtime and switches layouts. It is not a sepa
 | | Phone / tablet | TV |
 |---|---|---|
 | Navigation | Bottom tab bar (blurred on iOS) with a mini player | Top nav bar. Focusing a tab switches to it, Apple-TV style. Logo and clock on the bar. |
-| Home | Paged hero carousel, then rows | Full-screen backdrop that cross-fades to the **focused** card, with the logo, metadata and synopsis in a big spotlight area |
+| Home | Paged hero carousel, then rows | Full-screen backdrop that cross-fades to the **focused** card, with the logo, metadata and synopsis in a big spotlight area. With **focus trailers** on (Settings › Playback › TV), a movie's or show's trailer plays over that backdrop once focus rests on it for 1.5 s (`src/tv/FocusTrailer.tsx`; a `preview` session, muted unless *With sound* is on). The web grows the focused card instead; the app keeps the cards still so rows don't reflow. |
+| Idle | Nothing | **Ambient mode** (Settings › Playback › TV, `ambientMinutes`): after the idle time a slow slideshow of library backdrops with logos and the time (`src/tv/Ambient.tsx`). Any key wakes the screen and does nothing else. Never during playback, on Live TV, in Now Playing or while music plays. |
 | Cards | Press-in feedback | The web TV focus look (`Focusable`): a 1.06 spring scale and a ring in the theme's text colour with a primary-coloured halo outside it (white on the players and Now Playing) |
 | Login | Profiles, then password | **Link code by default.** The TV shows a big code and polls `/auth/link/poll` every 3 s. Approve it from a phone (Settings › Link a TV) or a browser (`<server>/link`). |
 | Player | Tap for controls, drag the scrubber, PiP, AirPlay | D-pad: ←/→ seeks ±10 s, long-press ±30 s, select or play/pause toggles, ↑/↓ shows controls. Live TV: ↑/↓ and channel keys zap. With the seek bar focused, ←/→ dials in a target. |

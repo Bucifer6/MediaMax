@@ -23,6 +23,8 @@ import { rowTitle, t as tr } from '@/i18n';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBleed } from '@/components/Screen';
+import { useReduceMotion } from '@/components/useA11yPrefs';
+import { focusTrailersOn } from '@/tv/trailerPlan';
 import { bleedScroll } from '@/utils/bleed';
 import { on } from '@/utils/events';
 import { madeForYouVisible } from '@/utils/madeForYou';
@@ -171,6 +173,13 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
   const firstItem = hero?.items[0] ?? rows.find((r) => r.items.length)?.items[0] ?? null;
   const [focused, setFocused] = useState<Item | null>(firstItem);
   const [userMoved, setUserMoved] = useState(false);
+  const reduceMotion = useReduceMotion();
+  // Focus trailers (Settings › Playback › TV): only for titles the viewer moved to, not the idle rotation.
+  const trailerSound = !!user?.preferences.trailerSound;
+  const trailer = useMemo(
+    () => (userMoved && focusTrailersOn({ isTV: t.isTV, focusTrailers: user?.preferences.focusTrailers, reduceMotion }) ? { sound: trailerSound } : null),
+    [userMoved, t.isTV, user?.preferences.focusTrailers, reduceMotion, trailerSound],
+  );
 
   // Until the user moves focus, gently rotate the spotlight through the hero items.
   useEffect(() => {
@@ -211,7 +220,7 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
   const spotlightHeight = Math.round(t.height * (t.theme.heroStyle === 'none' ? 0.3 : 0.42));
   return (
     <View style={{ flex: 1 }}>
-      {t.theme.heroStyle !== 'none' ? <TVSpotlightBackground item={focused} /> : null}
+      {t.theme.heroStyle !== 'none' ? <TVSpotlightBackground item={focused} trailer={trailer} /> : null}
       <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl }} showsVerticalScrollIndicator={false}>
         <TVSpotlightInfo item={t.theme.heroStyle === 'none' ? null : focused} height={spotlightHeight} />
         <DecideChips />
