@@ -4,7 +4,7 @@ import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from './KeyboardAware';
 import { useTheme } from '@/theme';
-import { Focusable } from './Focusable';
+import { FocusRingColor, Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
@@ -32,6 +32,8 @@ export function Sheet({
   const body = <View style={{ paddingHorizontal: t.space.lg, gap: t.space.md, paddingBottom: t.space.sm }}>{children}</View>;
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
+      <FocusRingColor.Provider value={null}>
       {/* Lifts the sheet above the keyboard on iOS and on Android 15+ edge-to-edge (KeyboardAware); keeps it out of
           the side safe areas (landscape notch, the iPhone Duo's side rail). */}
       <KeyboardAvoidingView style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch', paddingLeft: t.isTV ? 0 : insets.left, paddingRight: t.isTV ? 0 : insets.right }}>
@@ -82,6 +84,7 @@ export function Sheet({
           {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{body}</ScrollView> : body}
         </View>
       </KeyboardAvoidingView>
+      </FocusRingColor.Provider>
     </Modal>
   );
 }

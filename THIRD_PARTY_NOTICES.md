@@ -116,3 +116,16 @@ their own licences; FFmpeg is run as a separate program (LGPL/GPL).
 - Licence: the artifact is published under **GPL-3.0**, so Android APKs that include it are distributed under the
   GPL-3.0 as a whole (Vibe's own MIT code is GPL-compatible; its source is this repository). Build without it with
   `VIBE_FFMPEG=0` (then DTS / TrueHD are transcoded by the server, as before).
+
+## Outfit and Figtree typefaces (bundled in the web app and the mobile / TV apps)
+
+- What: the Vibe type pairing: Outfit (display) and Figtree (UI and body).
+- Where: the web app self-hosts the variable fonts from `@fontsource-variable/outfit` and `@fontsource-variable/figtree`
+  (`web/src/styles/fonts.css`); the iOS, Android and TV apps bundle static weights in `apps/mobile/assets/fonts/`
+  (Figtree 400–900 and 400 / 700 italic, Outfit 500–800, taken from `@expo-google-fonts/figtree` 0.4.1 and
+  `@expo-google-fonts/outfit` 0.4.3).
+- Source: github.com/Outfitio/Outfit-Fonts (Copyright 2021 The Outfit Project Authors), github.com/erikdkennedy/figtree
+  (Copyright 2022 The Figtree Project Authors).
+- Licence: SIL Open Font License, Version 1.1. The full licence texts ship next to the font files
+  (`apps/mobile/assets/fonts/OFL-Outfit.txt`, `OFL-Figtree.txt`) and in the npm packages. The fonts are unmodified and
+  are not sold on their own.

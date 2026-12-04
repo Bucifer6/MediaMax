@@ -15,6 +15,7 @@ import { useReduceMotion, useScreenReader } from './useA11yPrefs';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
+import { FocusTrailer } from '@/tv/FocusTrailer';
 import { t as tr } from '@/i18n';
 
 export function isDirectlyPlayable(item: Item) {
@@ -178,11 +179,17 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
  * the focused title's logo, metadata and synopsis in the top-left — the
  * "10-foot" cinematic look.
  */
-export function TVSpotlightBackground({ item }: { item: Item | null }) {
+/**
+ * The TV home's spotlight backdrop. With `trailer` (Settings › Playback › TV › focus trailers) the focused title's
+ * trailer plays over the still once focus rests on it (tv/FocusTrailer).
+ */
+export function TVSpotlightBackground({ item, trailer }: { item: Item | null; trailer?: { sound: boolean } | null }) {
   const t = useTheme();
+  const box = { position: 'absolute', top: 0, right: 0, width: '78%', height: '78%' } as const;
   return (
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} pointerEvents="none">
-      {item ? <Img path={item.backdropUrl ?? item.thumbUrl ?? item.posterUrl} width={t.width} style={{ position: 'absolute', top: 0, right: 0, width: '78%', height: '78%' }} transition={350} priority="high" /> : null}
+      {item ? <Img path={item.backdropUrl ?? item.thumbUrl ?? item.posterUrl} width={t.width} style={box} transition={350} priority="high" /> : null}
+      {trailer ? <FocusTrailer item={item} sound={trailer.sound} style={box} /> : null}
       <LinearGradient
         colors={[t.colors.background, t.alpha(t.colors.background, 0.85), 'transparent']}
         locations={[0, 0.35, 0.75]}

@@ -12,6 +12,8 @@ import { isValidColor, withAlpha } from './color';
 import { windowClasses, type HeightClass, type WidthClass } from './sizeClass';
 import { deriveInk, type Ink } from './contrast';
 import { minTouchFor, PHONE_TYPE, tvPlatform, tvSafeArea, tvType, type TvSafeArea } from './tokens';
+import { fontPlan, vibeFont, type Face, type FontPlan } from './fontPlan';
+import { useVibeFonts } from './fonts';
 
 export interface CardMetrics {
   posterWidth: number;
@@ -46,9 +48,11 @@ export interface AppTheme {
   /** Scale a TV design value (authored for a 1280pt-wide screen); identity on phones. */
   s: (n: number) => number;
   radius: number;
-  /** Font family to apply, or undefined for the system font. */
+  /** Body font family (regular / bold) for plain text inputs, or undefined for the system font. T uses `fonts`. */
   font: string | undefined;
   fontBold: string | undefined;
+  /** Body and display faces (src/theme/fontPlan.ts); a 'vibe' face falls back to the system font until loaded. */
+  fonts: FontPlan;
   space: { xs: number; sm: number; md: number; lg: number; xl: number; xxl: number; gutter: number };
   text: { hero: number; title: number; heading: number; body: number; small: number; caption: number };
   card: CardMetrics;
@@ -104,7 +108,18 @@ function useRemoteFont(theme: Theme): string | undefined {
 
 const ThemeContext = createContext<AppTheme | null>(null);
 
-export function buildAppTheme(theme: Theme, width: number, height: number, font: string | undefined): AppTheme {
+/** A face usable right now: the bundled faces only once loaded. */
+function usable(face: Face, vibeReady: boolean): Face {
+  return face.kind === 'vibe' && !vibeReady ? { kind: 'system' } : face;
+}
+
+function familyOf(face: Face, weight: number): string | undefined {
+  if (face.kind === 'remote') return face.family;
+  if (face.kind === 'vibe') return vibeFont(face.face, weight).fontFamily;
+  return undefined;
+}
+
+export function buildAppTheme(theme: Theme, width: number, height: number, font: string | undefined, vibeReady = false): AppTheme {
   const isTV = Platform.isTV;
   const colors: ThemeColors = { ...FALLBACK_THEME.colors };
   for (const k of Object.keys(colors) as (keyof ThemeColors)[]) {
@@ -136,6 +151,8 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
     channelHeight: Math.round(posterWidth * 1.15),
     gap: isTV ? s(22) : 12,
   };
+  const plan = fontPlan(theme, font);
+  const fonts: FontPlan = { body: usable(plan.body, vibeReady), display: usable(plan.display, vibeReady) };
   return {
     theme,
     colors,
@@ -146,8 +163,9 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
     ...classes,
     s,
     radius,
-    font,
-    fontBold: font,
+    font: familyOf(fonts.body, 400),
+    fontBold: familyOf(fonts.body, 700),
+    fonts,
     space: isTV
       ? { xs: s(4), sm: s(8), md: s(16), lg: s(24), xl: s(36), xxl: s(56), gutter: tvSafe.side }
       : { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48, gutter: wide ? 28 : 16 },
@@ -164,7 +182,8 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
 export function ThemeProvider({ theme, children }: { theme: Theme; children: React.ReactNode }) {
   const { width, height } = useWindowDimensions();
   const font = useRemoteFont(theme);
-  const value = useMemo(() => buildAppTheme(theme, width, height, font), [theme, width, height, font]);
+  const vibeReady = useVibeFonts();
+  const value = useMemo(() => buildAppTheme(theme, width, height, font, vibeReady), [theme, width, height, font, vibeReady]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

@@ -23,6 +23,7 @@ import { externalPlayerSupported, frameRateMatchingSupported, playerEngineSuppor
 import { mpvAvailable } from '../../modules/mediamax-player';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
+import { router } from 'expo-router';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -88,7 +89,11 @@ const COMMENTARY: { key: YourDjCommentary; label: string; description: string }[
   { key: 'full', get label() { return tr('settings.full'); }, get description() { return tr('app.playback.introsPlusALittle'); } },
 ];
 
-type Sheet = 'quality' | 'swearMask' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | null;
+/** Ambient mode idle times (web: Settings › Playback › TV). */
+const AMBIENT_MINUTES = [0, 2, 5, 10, 20, 30];
+const ambientLabel = (n: number) => (n ? tr('settings.afterMinutes', { n }) : tr('settings.off'));
+
+type Sheet = 'quality' | 'subMode' | 'audioLang' | 'audioLang2' | 'subLang' | 'subLang2' | 'engine' | 'hwdec' | 'rg' | 'lipSync' | 'trickplay' | 'mixStyle' | 'hostLevel' | 'hostVoice' | 'commentary' | 'externalPlayer' | 'ambient' | null;
 
 /** External players offered: "Ask every time" plus the ones installed (all of them on builds that can't tell). */
 function externalChoices(): typeof EXTERNAL_PLAYERS {
@@ -181,6 +186,15 @@ export default function PlaybackSettings() {
               </>
             ) : null}
           </SettingSection>
+          {t.isTV ? (
+            // As the web's Settings › Playback › TV: ambient slideshow (tv/Ambient) and focus trailers (tv/FocusTrailer).
+            <SettingSection title={tr('settings.tv')}>
+              <SettingRow icon="images-outline" label={tr('settings.ambientMode')} value={ambientLabel(p.ambientMinutes ?? 0)} onPress={() => setSheet('ambient')} />
+              <T variant="caption" tone="muted" style={{ paddingHorizontal: t.space.sm }}>{tr('settings.onTvsASlideshow')}</T>
+              <SettingRow icon="film-outline" label={tr('settings.playTrailersOnThe')} toggle={!!p.focusTrailers} onToggle={(v) => set({ focusTrailers: v })} />
+              {p.focusTrailers ? <SettingRow icon="volume-high-outline" label={tr('settings.withSound')} toggle={!!p.trailerSound} onToggle={(v) => set({ trailerSound: v })} /> : null}
+            </SettingSection>
+          ) : null}
           {externalPlayerSupported ? (
             <SettingSection title={tr('app.playback.externalPlayer')}>
               <SettingRow icon="open-outline" label={tr('app.playback.openVideosInAnother')} toggle={ext.enabled} onToggle={(v) => void setExternalPlayer({ ...ext, enabled: v })} />
@@ -248,18 +262,12 @@ export default function PlaybackSettings() {
             <SettingRow icon="language-outline" label={tr('app.playback.subtitleLanguage')} value={langLabel(p.subtitleLanguage)} onPress={() => setSheet('subLang')} />
             <SettingRow icon="language-outline" label={tr('settings.secondSubtitleLanguage')} value={langLabel(p.secondarySubtitleLanguage ?? null, tr('settings.none'))} onPress={() => setSheet('subLang2')} />
             <SettingRow icon="filter-outline" label={tr('settings.onlyListSubtitlesIn')} toggle={!!p.showOnlyPreferredSubtitles} onToggle={(v) => set({ showOnlyPreferredSubtitles: v })} />
-            <SettingRow icon="ear-outline" label={tr('settings.hideHearingImpairedCues')} toggle={!!p.subtitleStyle?.stripSdh} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, stripSdh: v } })} />
-            <SettingRow icon="eye-off-outline" label={tr('settings.hideSwearWords')} toggle={!!p.subtitleFilter?.profanity} onToggle={(v) => set({ subtitleFilter: { ...(p.subtitleFilter ?? {}), profanity: v } })} />
-            {p.subtitleFilter?.profanity ? (
-              <SettingRow icon="text-outline" label={tr('settings.swearWordStyle')} value={p.subtitleFilter.mask === 'full' ? tr('settings.swearWordStars') : tr('settings.swearWordFirstLetter')} onPress={() => setSheet('swearMask')} />
-            ) : null}
-            {p.subtitleFilter?.replacements?.length ? (
-              <SettingRow icon="swap-horizontal-outline" label={tr('settings.wordReplacements')} value={tr('settings.wordReplacementsCount', { count: p.subtitleFilter.replacements.length })} chevron={false} />
-            ) : null}
-            <SettingRow icon="sunny-outline" label={tr('settings.dimSubtitlesDuringHdr')} toggle={!!p.subtitleStyle?.hdrStyleEnabled} onToggle={(v) => set({ subtitleStyle: { ...p.subtitleStyle!, hdrStyleEnabled: v } })} />
+            {/* Look, clean-up (hearing-impaired cues, swear words, word replacements) and HDR comfort: its own screen. */}
+            <SettingRow icon="text-outline" label={tr('app.subtitles.appearance')} onPress={() => router.push('/settings/subtitles' as never)} />
           </SettingSection>
         </View>
       </ScrollView>
+      <OptionSheet visible={sheet === 'ambient'} title={tr('settings.ambientMode')} options={AMBIENT_MINUTES.map((n) => ({ key: String(n), label: ambientLabel(n), selected: n === (p.ambientMinutes ?? 0) }))} onSelect={(k) => set({ ambientMinutes: Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'quality'} title={tr('app.playback.maximumQuality')} options={QUALITY_OPTIONS.map((q) => ({ key: String(q.kbps ?? 'orig'), label: q.label, selected: q.kbps === p.maxBitrate }))} onSelect={(k) => set({ maxBitrate: k === 'orig' ? null : Number(k) })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'lipSync'} title={tr('settings.audio.lipSyncOnThis')} options={LIP_SYNC_OPTIONS.map((ms) => ({ key: String(ms), label: formatDelay(ms), selected: ms === lipSync }))} onSelect={(k) => deviceId && set({ audioDevices: { [deviceId]: Number(k) ? { delayMs: Number(k) } : {} } })} onClose={() => setSheet(null)} />
       <OptionSheet visible={sheet === 'trickplay'} title={tr('app.playback.scrubPreviews')} options={TRICKPLAY_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === trickMode }))} onSelect={(k) => { setSheet(null); void setTrickplayMode(k as TrickplayMode); }} onClose={() => setSheet(null)} />
@@ -310,16 +318,6 @@ export default function PlaybackSettings() {
         title={tr('app.playback.hardwareDecodingMpv')}
         options={(['auto-safe', 'hw-copy', 'hw-direct', 'sw'] as const).map((k) => ({ key: k, label: HWDEC_LABEL[k], selected: engine.hwdec === k }))}
         onSelect={(k) => { setSheet(null); void setPlayerEngine({ ...engine, hwdec: k as typeof engine.hwdec }); }}
-        onClose={() => setSheet(null)}
-      />
-      <OptionSheet
-        visible={sheet === 'swearMask'}
-        title={tr('settings.swearWordStyle')}
-        options={[
-          { key: 'first', label: tr('settings.swearWordFirstLetter'), selected: p.subtitleFilter?.mask !== 'full' },
-          { key: 'full', label: tr('settings.swearWordStars'), selected: p.subtitleFilter?.mask === 'full' },
-        ]}
-        onSelect={(k) => set({ subtitleFilter: { ...(p.subtitleFilter ?? {}), mask: k === 'full' ? 'full' : 'first' } })}
         onClose={() => setSheet(null)}
       />
       <OptionSheet visible={sheet === 'subMode'} title={tr('settings.subtitles')} options={SUB_MODES.map((m) => ({ key: m.key, label: m.label, description: m.description, selected: m.key === p.subtitleMode }))} onSelect={(k) => set({ subtitleMode: k })} onClose={() => setSheet(null)} />

@@ -3,6 +3,8 @@
  * All shapes come from ./types (synced verbatim from shared/src/types.ts).
  */
 import type {
+  AutoSyncRequest,
+  AutoSyncResponse,
   MadeForYouResponse,
   NewReleasesResponse,
   PlaylistScope,
@@ -638,6 +640,10 @@ export class MediaMaxClient {
   }
   downloadSubtitle(itemId: string, body: { fileId: string; language: string; hearingImpaired?: boolean; forced?: boolean }) {
     return this.post<Item>(`/items/${encodeURIComponent(itemId)}/subtitles/download`, body, { timeoutMs: 45000 });
+  }
+  /** AutoSync: retime a subtitle track against another (embedded) track of the same file. */
+  autoSyncSubtitles(itemId: string, body: AutoSyncRequest) {
+    return this.post<AutoSyncResponse>(`/items/${encodeURIComponent(itemId)}/subtitles/autosync`, body, { timeoutMs: 120000 });
   }
 
   /* ---------------------- Podcasts / lyrics ------------------------ */

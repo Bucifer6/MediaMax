@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
 import { preferredOptionKey } from '@/utils/sheetFocus';
-import { Focusable } from './Focusable';
+import { FocusRingColor, Focusable } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
@@ -45,6 +45,8 @@ export function OptionSheet<K extends string | number>({
 
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
+      <FocusRingColor.Provider value={null}>
       <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
         {/* Hidden from screen readers: the Close button and the escape gesture close the sheet. */}
         <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} accessible={false} importantForAccessibility="no" />
@@ -127,6 +129,7 @@ export function OptionSheet<K extends string | number>({
           </ScrollView>
         </View>
       </View>
+      </FocusRingColor.Provider>
     </Modal>
   );
 }

@@ -27,6 +27,7 @@ import { SyncPlayProvider } from '@/state/syncplay';
 import { ThemeProvider, useTheme } from '@/theme';
 import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
+import { AmbientMode } from '@/tv/Ambient';
 import { setMiniPlayerCover } from '@/utils/stackSpace';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -202,6 +203,7 @@ function Navigation() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="player/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         <Stack.Screen name="live/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
+        <Stack.Screen name="live/multiview" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         {/* Now Playing fills the window. On iOS 'modal' is a page sheet, which on regular-width windows (iPad, the
             iPhone Duo's inner display, unfolded Folds) is a smaller centred card; devices that can have such a
             window get a full-screen modal (Now Playing has its own close button). Phones keep the swipe-down sheet.
@@ -212,6 +214,7 @@ function Navigation() {
       </Stack>
       <FloatingMiniPlayer />
       <RemoteNotice />
+      {t.isTV ? <AmbientMode /> : null}
       <BrandSplash />
     </View>
   );
