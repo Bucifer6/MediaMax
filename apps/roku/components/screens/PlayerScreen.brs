@@ -224,16 +224,24 @@ sub onProgressTimer()
     end if
 end sub
 
-' POST /playback/sessions/:id/progress. audioIndex / subtitleIndex are informational (the server ignores fields it doesn't know).
+' POST /playback/sessions/:id/progress. itemId lets the server keep the resume point after it restarts; subtitleIndex
+' (null = off) is shown on the admin dashboard. audioIndex is informational (the server ignores fields it doesn't know).
 sub report(state as string)
     if m.sessionId = "" or m.stopped then return
     m.lastReported = state
-    body = { positionMs: m.lastPositionMs, state: state, sessionId: m.sessionId, subtitleIndex: m.subtitleIndex }
+    body = { positionMs: m.lastPositionMs, state: state, sessionId: m.sessionId, subtitleIndex: reportedSubtitle() }
+    if m.itemId <> "" and not isLive() then body["itemId"] = m.itemId
     if m.durationMs > 0 then body["durationMs"] = m.durationMs
     if m.audioIndex <> invalid then body["audioIndex"] = m.audioIndex
     if isLive() then body["positionMs"] = 0
     apiCall("POST", "/playback/sessions/" + urlEncode(m.sessionId) + "/progress", body, "onProgressAck", { sessionId: m.sessionId })
 end sub
+
+' The shown subtitle stream for progress reports: its index, or null when subtitles are off.
+function reportedSubtitle() as dynamic
+    if m.subtitleIndex <> invalid and m.subtitleIndex >= 0 then return m.subtitleIndex
+    return invalid
+end function
 
 ' { ok: false } means the server no longer knows the session: an admin stopped it, or it was replaced / reaped.
 sub onProgressAck(event as object)
@@ -253,6 +261,7 @@ sub stopSession()
     if m.sessionId = "" then return
     id = urlEncode(m.sessionId)
     body = { positionMs: m.lastPositionMs, state: "stopped", sessionId: m.sessionId }
+    if m.itemId <> "" and not isLive() then body["itemId"] = m.itemId
     if isLive() then body["positionMs"] = 0
     if m.durationMs > 0 then body["durationMs"] = m.durationMs
     m.scene.backgroundRequest = {

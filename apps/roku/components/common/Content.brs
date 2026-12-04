@@ -57,6 +57,7 @@ function itemToContent(item as object, landscape as boolean) as object
     node.FHDPosterUrl = image
     node.description = getOr(item, "overview", "")
     node.addFields({
+        itemId: getOr(item, "id", ""),
         fullTitle: getOr(item, "title", ""),
         meta: joinNonEmpty(meta, "  ·  "),
         backdrop: imageUrl(getOr(item, "backdropUrl", invalid), 1280),
@@ -114,10 +115,16 @@ function channelToContent(ch as object) as object
     return node
 end function
 
-' Append items to a parent ContentNode.
+' Item types the detail screen can open and play (music, photos, playlists and the like aren't).
+function isVideoItem(item as object) as boolean
+    t = getOr(item, "type", "")
+    return t = "movie" or t = "show" or t = "season" or t = "episode" or t = "video"
+end function
+
+' Append items to a parent ContentNode, skipping the ones this channel can't open.
 sub appendItems(parent as object, items as dynamic, landscape as boolean)
     if items = invalid then return
     for each it in items
-        parent.appendChild(itemToContent(it, landscape))
+        if isVideoItem(it) then parent.appendChild(itemToContent(it, landscape))
     end for
 end sub

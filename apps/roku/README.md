@@ -32,8 +32,9 @@ its sessions and devices as **Roku**.
 * Text subtitles are side-loaded as WebVTT (`subtitleTracks`); bitmap subtitles (PGS, VobSub, DVB) are burned in by the
   server when chosen. The `*` key in the player switches subtitles (instantly for text tracks) and audio (restarts the
   stream at the current position).
-* Progress: `POST /playback/sessions/:id/progress` every 10 s, on pause / resume and when stopping (with
-  `subtitleIndex` / `audioIndex`, which current servers ignore), then `DELETE /playback/sessions/:id`. These final
+* Progress: `POST /playback/sessions/:id/progress` every 10 s, on pause / resume and when stopping (with `itemId`, so
+  the resume point survives a server restart, and `subtitleIndex`, `null` when off, for the admin dashboard), then
+  `DELETE /playback/sessions/:id`. These final
   requests run from the scene so they complete after the player screen has closed.
 * Skip Intro / Recap / Preview / Ad buttons from `markers`; intros are skipped automatically when the user's
   `skipIntros` preference is on. At the credits marker (or 25 s before the end) an **Up next** card appears and the next

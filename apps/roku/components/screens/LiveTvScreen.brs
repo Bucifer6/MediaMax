@@ -88,7 +88,7 @@ sub loadPage()
     if m.total >= 0 and m.loaded >= m.total then return
     m.loading = true
     c = m.categoryList[m.currentCategory]
-    pairs = [["limit", m.pageSize], ["offset", m.loaded], ["withEpg", true]]
+    pairs = [["limit", m.pageSize], ["offset", m.loaded], ["withEpg", true], ["kind", "tv"]]
     if c.id <> "" then pairs.Push(["categoryId", c.id])
     if c.favorite then pairs.Push(["favorite", true])
     apiCall("GET", "/livetv/channels" + apiQuery(pairs), invalid, "onChannels", { generation: m.generation, replace: false })
@@ -99,7 +99,7 @@ sub onRefresh()
     if m.loading or m.currentCategory < 0 or m.loaded = 0 then return
     m.loading = true
     c = m.categoryList[m.currentCategory]
-    pairs = [["limit", m.loaded], ["offset", 0], ["withEpg", true]]
+    pairs = [["limit", m.loaded], ["offset", 0], ["withEpg", true], ["kind", "tv"]]
     if c.id <> "" then pairs.Push(["categoryId", c.id])
     if c.favorite then pairs.Push(["favorite", true])
     apiCall("GET", "/livetv/channels" + apiQuery(pairs), invalid, "onChannels", { generation: m.generation, replace: true })
