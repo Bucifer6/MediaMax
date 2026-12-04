@@ -11,7 +11,7 @@
 import type { AccountProfile, AuthResponse, CreateProfileRequest, Profile, RequestPermissions, UpdateProfileRequest, User, UserPreferences } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId } from '../util/ids.js';
-import { badRequest, forbidden, HttpError, notFound } from '../util/errors.js';
+import { badRequest, forbidden, HttpError, notFound, retryLater } from '../util/errors.js';
 import { nowIso, parseJson, ratingLevel } from '../util/misc.js';
 import { securityEvent } from '../util/securityLog.js';
 import { imageUrl } from './images.js';
@@ -276,7 +276,7 @@ export function assertProfileManaged(actor: User, profileId: string) {
  * entered on the sign-in screen, so the two entry points don't each get their own guessing budget.
  */
 const { pending, recordFailure, clear: clearFailures } = signInLockout;
-const pinLocked = (minutes: number) => new HttpError(429, `Too many wrong PINs. Try again in ${minutes} minute(s).`, 'pin_locked');
+const pinLocked = (minutes: number, seconds: number) => retryLater(429, `Too many wrong PINs. Try again in ${minutes} minute(s).`, 'pin_locked', seconds);
 const assertNotLocked = (key: string, ip?: string) => signInLockout.assertNotLocked(key, ip, pinLocked);
 /** Tests only (clears the shared sign-in lockouts). */
 export const _resetProfileLockouts = _resetSignInLockouts;

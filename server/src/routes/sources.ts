@@ -4,8 +4,11 @@ import type { SourceQuery } from '@mediamax/shared';
 import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
-import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
-import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream } from '../services/sources.js';
+import { assertCanStartSession, assertRemoteAllowed, registerSession, touchSession } from '../services/playback.js';
+import { getItem } from '../services/items.js';
+import {
+  autoPick, bindSourceSession, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceLabel, sourceSessionId, sourceSubtitle, takeBudget, type ResolvedStream,
+} from '../services/sources.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
 const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
@@ -63,15 +66,38 @@ export default async function sourceRoutes(app: FastifyInstance) {
     return { ...res, autoPlayToken: auto?.token ?? null };
   });
 
-  /** Resolve a stream (debrid, magnet…) and get the URL the player loads. */
+  /**
+   * Resolve a stream (debrid, magnet…) and get the URL the player loads. Starts a play session, like playing a library
+   * item: it counts towards the account's stream limit and shows as "now playing" until the player stops it
+   * (DELETE /playback/sessions/:id) or stops reporting (progress heartbeats / stream requests), when it is reaped.
+   */
   app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
     const ctx = requireUser(req);
     const { user } = ctx;
-    if (typeof req.body?.token !== 'string') throw badRequest('token is required');
-    // Starting playback: the same home-network-only switch and stream limit as playing a library item.
-    assertCanStartSession(ctx, remoteAddr(req));
+    const token = req.body?.token;
+    if (typeof token !== 'string') throw badRequest('token is required');
+    const addr = remoteAddr(req);
+    // Starting playback: the same home-network-only switch and stream limit as playing a library item (checked before
+    // the resolver runs, and again when the session is registered).
+    assertCanStartSession(ctx, addr);
     // Rationed in resolveToken (every route that runs a resolver is).
-    return playFor(user, req.body.token);
+    const play = await playFor(user, token);
+    const label = sourceLabel(user, token);
+    let posterUrl: string | null = null;
+    if (label.itemId) {
+      try {
+        posterUrl = getItem(user, label.itemId, false).posterUrl ?? null;
+      } catch {
+        /* item gone or hidden: no poster */
+      }
+    }
+    // No itemId on the session: the external file's position must not overwrite the library copy's resume point.
+    const session = registerSession({
+      ctx, itemId: null, channelId: null, mediaId: null, method: 'direct', job: null,
+      title: label.title, subtitle: label.subtitle, posterUrl, durationMs: null, remoteAddr: addr,
+    });
+    bindSourceSession(user, token, session.id);
+    return { ...play, sessionId: session.id };
   });
 
   /**
@@ -85,6 +111,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const r = await resolveToken(user, req.params.token);
+    // Bytes flowing (seeks, buffering) keep the stream's play session alive, besides the player's progress reports.
+    const sid = sourceSessionId(user, req.params.token);
+    if (sid) touchSession(sid);
     const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
     const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
     if (range) headers.Range = range;

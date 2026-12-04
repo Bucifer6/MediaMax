@@ -4,7 +4,7 @@ import { noCache, remoteAddr, requireAccountOwner, requireAdmin, requireUser } f
 import * as profiles from '../services/profiles.js';
 import { getUserRow, profileSettings, setAvatar } from '../services/auth.js';
 import { avatarSvg, listAvatars } from '../services/avatars.js';
-import { HttpError, notFound } from '../util/errors.js';
+import { HttpError, notFound, retryLater } from '../util/errors.js';
 import { saveAvatar } from './auth.js';
 import { stopUserSessions } from '../services/playback.js';
 import { sweepExpired, type Failure } from '../util/lockout.js';
@@ -13,7 +13,7 @@ import { sweepExpired, type Failure } from '../util/lockout.js';
 const attempts = new Map<string, Failure>();
 function ipLimit(ip: string | null) {
   const a = attempts.get(ip ?? '?');
-  if (a && a.until > Date.now() && a.n >= 20) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.', 'rate_limited');
+  if (a && a.until > Date.now() && a.n >= 20) throw retryLater(429, 'Too many attempts. Try again in a few minutes.', 'too_many_attempts', (a.until - Date.now()) / 1000);
 }
 function ipFail(ip: string | null) {
   const k = ip ?? '?';

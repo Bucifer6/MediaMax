@@ -34,7 +34,7 @@ export function MoreSources({ item }: { item: Item }) {
   const play = async (s: SourceStream) => {
     try {
       const p = await api.resolveSource(s.token);
-      router.push({ pathname: '/source-player', params: { u: p.url, t: item.title } } as never);
+      router.push({ pathname: '/source-player', params: { u: p.url, t: item.title, ...(p.sessionId ? { sid: p.sessionId } : {}) } } as never);
     } catch (e) {
       setNote(e instanceof Error ? e.message : tr('app.sources.couldNotOpen'));
     }

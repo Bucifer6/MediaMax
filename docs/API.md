@@ -52,6 +52,11 @@ the WebSocket emits `branding.updated`.
 | GET 🔓 | `/auth/password-link/:token` | | `PasswordLinkPreview` (one-time set-password links, e.g. from an Emby, Jellyfin or Plex import) |
 | POST 🔓 | `/auth/password-link/:token` | `UsePasswordLinkRequest` | `AuthResponse` (sets the password, signs other sessions out; single use) |
 
+Sign-in errors carry a stable `error` code for clients to translate (the `message` stays English): 401 `invalid_credentials`
+(wrong username / password), 401 `pin_invalid` (wrong PIN, sign-in screen and profile switching), 429 `account_locked`
+(5 failures for the account or PIN: 15 minutes), 429 `too_many_attempts` (too many tries from one address), 429 `pin_locked`
+(profile switching). The 429s add `retryAfter` (seconds) to the body and a `Retry-After` header.
+
 ## Users 🛡️
 `GET /users` → `User[]` · `POST /users` `CreateUserRequest` → `User` · `PATCH /users/:id` `UpdateUserRequest` → `User` · `DELETE /users/:id`
 `showOnSignIn` lists an account on the public sign-in picker (`GET /auth/profiles`); off by default.
@@ -1032,7 +1037,10 @@ says whether any source plugin is installed.
   headers never leave the server. Providers have 10 s; failures are listed in `errors`.
 * `POST /sources/resolve { token }` → `SourcePlay` (`url` = `/api/v1/sources/play/<token>`, mime type, https subtitles); runs the
   resolver plugin when the stream needs one (60 s; failures are 502 with the resolver's message), 409 `no_resolver` when none
-  can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in 10 minutes.
+  can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in 10 minutes. Starts a play
+  session (`sessionId`): it counts towards the account's stream limit (429 `stream_limit`) and shows as now playing. The player
+  keeps it alive with `POST /playback/sessions/:sessionId/progress` (and the proxy's requests do too) and ends it with
+  `DELETE /playback/sessions/:sessionId`; an idle one is reaped like a direct-play session (5 min, 30 min paused).
 * `GET /sources/play/:token` (add `?token=` for `<video>`): the stream with Range support and the provider's headers. Remote URLs
   are SSRF-guarded (private / LAN addresses refused, also after redirects) unless the provider / resolver set `allowPrivateUrls`.
 * `POST /sources/speedtest { token }` → `{ bytes, seconds, mbps }` (reads ≤8 MB or 10 s; 6 per user per 10 minutes).
