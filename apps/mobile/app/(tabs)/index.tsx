@@ -23,6 +23,8 @@ import { rowTitle, t as tr } from '@/i18n';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { useBleed } from '@/components/Screen';
+import { useReduceMotion } from '@/components/useA11yPrefs';
+import { focusTrailersOn } from '@/tv/trailerPlan';
 import { bleedScroll } from '@/utils/bleed';
 import { on } from '@/utils/events';
 import { madeForYouVisible } from '@/utils/madeForYou';
@@ -138,6 +140,12 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
             )}
           </Fragment>
         ))}
+        <Focusable onPress={() => router.push('/settings/home' as never)} accessibilityRole="button" style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 16, marginTop: t.space.md }}>
+          <Icon name="options-outline" size={18} color={t.colors.textMuted} />
+          <T variant="small" tone="muted" weight="600">
+            {tr('home.customizeHome')}
+          </T>
+        </Focusable>
       </ScrollView>
       {/* Floating translucent header */}
       <LinearGradient colors={[t.alpha(t.colors.background, 0.85), 'transparent']} pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: -sides.left, right: -sides.right, paddingTop: insets.top + 6, paddingBottom: 18, paddingLeft: t.space.gutter + sides.left, paddingRight: t.space.gutter + sides.right, flexDirection: 'row', alignItems: 'center' }}>
@@ -171,6 +179,13 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
   const firstItem = hero?.items[0] ?? rows.find((r) => r.items.length)?.items[0] ?? null;
   const [focused, setFocused] = useState<Item | null>(firstItem);
   const [userMoved, setUserMoved] = useState(false);
+  const reduceMotion = useReduceMotion();
+  // Focus trailers (Settings › Playback › TV): only for titles the viewer moved to, not the idle rotation.
+  const trailerSound = !!user?.preferences.trailerSound;
+  const trailer = useMemo(
+    () => (userMoved && focusTrailersOn({ isTV: t.isTV, focusTrailers: user?.preferences.focusTrailers, reduceMotion }) ? { sound: trailerSound } : null),
+    [userMoved, t.isTV, user?.preferences.focusTrailers, reduceMotion, trailerSound],
+  );
 
   // Until the user moves focus, gently rotate the spotlight through the hero items.
   useEffect(() => {
@@ -199,15 +214,23 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
     }, 300);
   }, []);
   const seeAll = useMemo(() => new Map(rows.map((r) => [r.id, seeAllFor(r)])), [rows]);
+  // Continue watching / Next up come first, as on web (DESIGN.md principle 2): the Featured (hero) row follows them.
+  const ordered = useMemo(() => {
+    if (!hero) return rows;
+    const rest = rows.filter((r) => r !== hero);
+    let at = 0;
+    while (at < rest.length && (rest[at].type === 'continue' || rest[at].type === 'nextup')) at++;
+    return [...rest.slice(0, at), hero, ...rest.slice(at)];
+  }, [rows, hero]);
 
   const spotlightHeight = Math.round(t.height * (t.theme.heroStyle === 'none' ? 0.3 : 0.42));
   return (
     <View style={{ flex: 1 }}>
-      {t.theme.heroStyle !== 'none' ? <TVSpotlightBackground item={focused} /> : null}
+      {t.theme.heroStyle !== 'none' ? <TVSpotlightBackground item={focused} trailer={trailer} /> : null}
       <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl }} showsVerticalScrollIndicator={false}>
         <TVSpotlightInfo item={t.theme.heroStyle === 'none' ? null : focused} height={spotlightHeight} />
         <DecideChips />
-        {rows.map((row, idx) =>
+        {ordered.map((row, idx) =>
           row.type === 'live-now' || row.type === 'favorite-channels' ? (
             <ChannelRow key={row.id} title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} />
           ) : row.type === 'madeforyou' ? (

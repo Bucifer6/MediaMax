@@ -27,10 +27,12 @@ export default function DownloadsScreen() {
   const downloads = useDownloads();
   const music = useMusic();
   const bottom = useTabBarSpace();
-  // While online, Downloads is not a tab: it is opened from Settings → Downloads, so it needs a way back there
-  // (iOS had none, and Android Back went to Home).
-  const isTab = useVisibleTabs()('downloads');
-  const backToSettings = useCallback(() => router.navigate('/(tabs)/settings'), []);
+  // While online, Downloads is not a tab: it is opened from More or Settings → Downloads, so it needs a way back
+  // (iOS had none, and Android Back went to Home). Phones go back to More, TVs (no More tab) to Settings.
+  const visibleTabs = useVisibleTabs();
+  const isTab = visibleTabs('downloads');
+  const hasMore = visibleTabs('more');
+  const backToSettings = useCallback(() => router.navigate(hasMore ? '/(tabs)/more' : '/(tabs)/settings'), [hasMore]);
   useFocusEffect(
     useCallback(() => {
       if (isTab || t.isTV) return;

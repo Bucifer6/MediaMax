@@ -152,11 +152,13 @@ export default function SettingsScreen() {
             </View>
             {editing ? <Button label={tr('settings.audio.save')} size="sm" onPress={saveName} /> : <Button icon="create-outline" variant="secondary" size="sm" onPress={() => setEditing(true)} accessibilityLabel={tr('app.settings.editName')} />}
           </View>
+          {user?.isAdmin && !t.isTV ? <SettingSection><SettingRow icon="shield-checkmark-outline" label={tr('app.admin.serverAdmin')} value={tr('app.admin.serverAdminDetail')} onPress={() => router.push('/admin' as never)} /></SettingSection> : null}
 
           <SettingSection title={tr('app.settings.appearancePlayback')}>
             <SettingRow icon="color-palette-outline" label={tr('settings.theme')} value={branding?.allowUserThemes ? theme?.name : tr('app.settings.setByServer', { name: theme?.name ?? tr('admin.overview.server') })} onPress={branding?.allowUserThemes ? () => router.push('/settings/theme' as never) : undefined} hasTVPreferredFocus />
-            <SettingRow icon="play-circle-outline" label={tr('player.stat.playback')} value={prefs?.maxBitrate ? `${Math.round(prefs.maxBitrate / 1000)} Mbps` : tr('app.settings.originalQuality')} onPress={() => router.push('/settings/playback' as never)} />
+            <SettingRow icon="play-circle-outline" label={tr('player.stat.playback')} value={prefs?.maxBitrate ? `${Math.round(prefs.maxBitrate / 1000)} Mbps` : prefs?.autoQuality !== false ? tr('player.auto') : tr('app.settings.originalQuality')} onPress={() => router.push('/settings/playback' as never)} />
             <SettingRow icon="language-outline" label={tr('settings.language')} value={languageValue} onPress={() => setLanguageSheet(true)} />
+            <SettingRow icon="grid-outline" label={tr('home.customizeHome')} onPress={() => router.push('/settings/home' as never)} />
           </SettingSection>
 
           <SettingSection title={tr('app.settings.forYou')}>
@@ -169,6 +171,8 @@ export default function SettingsScreen() {
           <SettingSection title={tr('settings.connectedServices')}>
             <SettingRow icon="sync-circle-outline" label="Trakt" value={tr('app.settings.scrobbleYourWatchHistory')} onPress={() => router.push('/settings/trakt' as never)} />
             {caps.music ? <SettingRow icon="musical-notes-outline" label="Last.fm" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/lastfm' as never)} /> : null}
+            {!t.isTV ? <SettingRow icon="checkmark-done-circle-outline" label="SIMKL" value={tr('app.settings.simklValue')} onPress={() => router.push('/settings/simkl' as never)} /> : null}
+            {caps.music && !t.isTV ? <SettingRow icon="headset-outline" label="ListenBrainz" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/listenbrainz' as never)} /> : null}
           </SettingSection>
 
           {episodeAlertsSupported && api ? (
@@ -190,6 +194,7 @@ export default function SettingsScreen() {
             ) : (
               <SettingRow icon="people-outline" label={tr('settings.profiles')} value={tr('app.settings.addProfilesForEveryone')} onPress={() => void switchProfile({ manage: true })} />
             )}
+            {!t.isTV ? <SettingRow icon="shield-checkmark-outline" label={tr('settings.accountSecurity')} onPress={() => router.push('/settings/security' as never)} /> : null}
             {!lockServer ? <SettingRow icon="server-outline" label={tr('app.settings.switchServer')} value={server?.name} onPress={() => router.push('/connect')} /> : null}
             <SettingRow icon="log-out-outline" label={tr('settings.signOut')} destructive onPress={confirmSignOut} chevron={false} />
           </SettingSection>

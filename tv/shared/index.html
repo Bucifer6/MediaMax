@@ -8,9 +8,9 @@
   html, body { margin: 0; height: 100%; background: #0C0C10; color: #F2F1F6; font: 28px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { height: 100%; display: grid; place-items: center; align-content: center; gap: 28px; text-align: center; padding: 0 10vw; }
   h1 { margin: 0; font-size: 64px; letter-spacing: -0.02em; }
-  p { margin: 0; color: #9AA6CC; max-width: 34em; }
+  p { margin: 0; color: #B4B2C2; max-width: 34em; }
   .logo { display: block; height: 120px; width: auto; }
-  input { width: 900px; max-width: 80vw; font: inherit; padding: 18px 24px; border-radius: 14px; border: 3px solid #27315C; background: #121936; color: inherit; }
+  input { width: 900px; max-width: 80vw; font: inherit; padding: 18px 24px; border-radius: 14px; border: 3px solid #2A2A33; background: #15151B; color: inherit; }
   input:focus { outline: none; border-color: #F0588C; }
   button { font: inherit; font-weight: 700; padding: 16px 48px; border-radius: 14px; border: 0; background: #D23A72; color: #FFFFFF; }
   button:focus { outline: 5px solid #fff; outline-offset: 5px; }
@@ -26,7 +26,7 @@
   <input id="url" type="url" inputmode="url" placeholder="http://192.168.1.20:8484" autocomplete="off" spellcheck="false" />
   <button id="go">Connect</button>
   <div class="err" id="err"></div>
-  <p class="hint">Press Back to change the server later from this screen.</p>
+  <p class="hint">To use another server later, open Settings → TV → Switch server.</p>
 </main>
 <script>
 (function () {
@@ -69,7 +69,7 @@
     // of reconnecting in a loop.
     if (location.protocol === 'https:' && /^http:/i.test(url)) {
       try { localStorage.setItem(KEY, url); sessionStorage.setItem(TRIED, '1'); } catch (e) {}
-      window.location.assign(url + '/?tv=1');
+      window.location.assign(url + '/?tv=1&wrapper=1');
       return;
     }
     err.textContent = quiet ? '' : 'Connecting…';
@@ -78,8 +78,10 @@
     x.timeout = 8000;
     x.onload = function () {
       if (x.status === 200) {
-        try { localStorage.setItem(KEY, url); } catch (e) {}
-        window.location.replace(url + '/?tv=1');
+        // Keep this page in history (assign, not replace) and mark it, so Settings → TV → Switch server in the web app
+        // (web/src/tv/wrapperHome.ts, told by wrapper=1) can come back here to the address form.
+        try { localStorage.setItem(KEY, url); sessionStorage.setItem(TRIED, '1'); } catch (e) {}
+        window.location.assign(url + '/?tv=1&wrapper=1');
       } else err.textContent = 'That address answered, but it is not a Vibe server (HTTP ' + x.status + ').';
     };
     x.onerror = x.ontimeout = function () { err.textContent = 'Could not reach ' + url + '. Check the address and that the TV is on the same network.'; };

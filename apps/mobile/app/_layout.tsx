@@ -27,6 +27,7 @@ import { SyncPlayProvider } from '@/state/syncplay';
 import { ThemeProvider, useTheme } from '@/theme';
 import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
+import { AmbientMode } from '@/tv/Ambient';
 import { setMiniPlayerCover } from '@/utils/stackSpace';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -111,6 +112,9 @@ function deviceNowPlayingPresentation(): NowPlayingPresentation {
 
 /** Screens reachable without being signed in. */
 const PUBLIC = new Set(['connect', 'login']);
+/** Account links (invite, set-password): public too, and they open before a server is added (they bring their own). */
+const LINKS = new Set(['invite', 'set-password']);
+const isPublicRoute = (name: string) => PUBLIC.has(name) || LINKS.has(name.split('/')[0]);
 /**
  * Screens drawn edge to edge that apply the side safe areas to their own controls (not wrapped in SafeSides). Other
  * screens keep their content inside SafeSides and extend only their artwork under the safe areas (FullBleed, bleedScroll).
@@ -132,9 +136,9 @@ function useAuthGuard() {
     if (!nav?.key || status === 'booting') return;
     const atRoot = !first || first === 'index';
     if (status === 'no-server') {
-      if (first !== 'connect') router.replace('/connect');
+      if (first !== 'connect' && !(first && LINKS.has(first))) router.replace('/connect');
     } else if (status === 'signed-out') {
-      if (!first || !PUBLIC.has(first)) router.replace('/login');
+      if (!first || !isPublicRoute(first)) router.replace('/login');
     } else if (status === 'signed-in') {
       if (needsProfilePick) {
         if (first !== 'profiles' && first !== 'profile-edit') router.replace('/profiles');
@@ -162,7 +166,7 @@ function Navigation() {
   const background = t.colors.background;
   const screenLayout = useCallback(
     ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
-      ready || PUBLIC.has(route.name) ? (
+      ready || isPublicRoute(route.name) ? (
         // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
         // except the full-bleed players / Now Playing / photo viewer / Wrapped, which inset their own controls.
         FULL_BLEED.has(route.name) ? children : <SafeSides>{children}</SafeSides>
@@ -202,6 +206,7 @@ function Navigation() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="player/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         <Stack.Screen name="live/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
+        <Stack.Screen name="live/multiview" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         {/* Now Playing fills the window. On iOS 'modal' is a page sheet, which on regular-width windows (iPad, the
             iPhone Duo's inner display, unfolded Folds) is a smaller centred card; devices that can have such a
             window get a full-screen modal (Now Playing has its own close button). Phones keep the swipe-down sheet.
@@ -212,6 +217,7 @@ function Navigation() {
       </Stack>
       <FloatingMiniPlayer />
       <RemoteNotice />
+      {t.isTV ? <AmbientMode /> : null}
       <BrandSplash />
     </View>
   );
@@ -260,7 +266,7 @@ function FloatingMiniPlayer() {
     !first ||
     first === '(tabs)' ||
     first === 'index' ||
-    PUBLIC.has(first) ||
+    isPublicRoute(first) ||
     first === 'player' ||
     first === 'music' ||
     first === 'dj' ||

@@ -3,6 +3,9 @@ import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import type { Recording, RecordingRule, RecordingStatus } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
+import { RuleEditSheet } from '@/components/RuleEditSheet';
+import { dvr } from '@/api/dvr';
+import type { RuleDraft } from '@/utils/dvrRule';
 import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -51,6 +54,20 @@ export default function RecordingsScreen() {
   const [tab, setTab] = useState<'recordings' | 'rules'>('recordings');
   const [prioritizing, setPrioritizing] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<RuleDraft | null>(null);
+  const defaults = useQuery('dvr:defaults', (a) => a.dvrDefaults(), { staleMs: 300000 });
+  const pad = { before: defaults.data?.paddingBeforeMin ?? 1, after: defaults.data?.paddingAfterMin ?? 5 };
+  const newRule = () => setEditing({ newOnly: true, paddingBeforeMin: pad.before, paddingAfterMin: pad.after, enabled: true, priority: 50, skipRepeats: true });
+  const toggleRule = async (rule: RecordingRule) => {
+    rules.setData((prev) => prev?.map((x) => (x.id === rule.id ? { ...x, enabled: !rule.enabled } : x)));
+    try {
+      const u = await dvr(api).updateRule(rule.id, { enabled: !rule.enabled });
+      rules.setData((prev) => prev?.map((x) => (x.id === u.id ? u : x)));
+    } catch (e) {
+      rules.setData((prev) => prev?.map((x) => (x.id === rule.id ? rule : x)));
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   /** PATCH priority 100: always wins a tuner conflict. The server re-plans, so reload the list. */
   const makeTopPriority = async (r: Recording) => {
@@ -120,6 +137,7 @@ export default function RecordingsScreen() {
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm }}>
         <Chip label={tr('nav.recordings')} selected={tab === 'recordings'} onPress={() => setTab('recordings')} hasTVPreferredFocus />
         <Chip label={tr('web.dvr.seriesRules')} selected={tab === 'rules'} onPress={() => setTab('rules')} />
+        {tab === 'rules' ? <Chip label={tr('web.dvr.newRule')} icon="add" onPress={newRule} /> : null}
       </View>
       {tab === 'recordings' ? (
         recs.loading && !recs.data ? (
@@ -187,8 +205,10 @@ export default function RecordingsScreen() {
           ) : rules.error && !rules.data ? (
             <ErrorState error={rules.error} onRetry={rules.refresh} />
           ) : !rules.data?.length ? <EmptyState icon="repeat" title={tr('web.dvr.noSeriesRules')} message={tr('app.recordings.chooseRecordSeriesOn')} /> : null}
+          {actionError && tab === 'rules' ? <T tone="danger">{actionError}</T> : null}
           {rules.data?.map((rule) => (
-            <View key={rule.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
+            <View key={rule.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface, opacity: rule.enabled ? 1 : 0.7 }}>
+              <Focusable onPress={() => setEditing(rule)} accessibilityRole="button" accessibilityLabel={tr('web.dvr.editRuleTitlematch', { titleMatch: rule.titleMatch })} containerStyle={{ flex: 1 }} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
               <Icon name="repeat" color={t.colors.primary} />
               <View style={{ flex: 1 }}>
                 <T weight="700">“{rule.titleMatch}”</T>
@@ -201,6 +221,13 @@ export default function RecordingsScreen() {
                   {ruleFilters(rule)}
                 </T>
               </View>
+              </Focusable>
+              <Button
+                icon={rule.enabled ? 'pause-outline' : 'play-outline'}
+                variant="secondary"
+                accessibilityLabel={tr('web.dvr.ruleTitlematchEnabled', { titleMatch: rule.titleMatch })}
+                onPress={() => void toggleRule(rule)}
+              />
               <Button
                 icon="trash-outline"
                 variant="secondary"
@@ -211,6 +238,16 @@ export default function RecordingsScreen() {
           ))}
         </ScrollView>
       )}
+      <RuleEditSheet
+        rule={editing}
+        pad={pad}
+        onClose={() => setEditing(null)}
+        onSaved={(r) => {
+          setEditing(null);
+          rules.setData((prev) => (prev?.some((x) => x.id === r.id) ? prev.map((x) => (x.id === r.id ? r : x)) : [...(prev ?? []), r]));
+          void recs.refresh();
+        }}
+      />
     </Screen>
   );
 }

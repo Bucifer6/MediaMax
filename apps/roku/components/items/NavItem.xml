@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Top menu entry (one-row MarkupGrid). -->
+<!-- Top menu entry (one-row MarkupGrid): a light pill in focus, like the web app's TV navigation. -->
 <component name="NavItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="onContent" />
@@ -8,9 +8,11 @@
     <field id="focusPercent" type="float" onChange="onFocus" />
     <field id="gridHasFocus" type="boolean" onChange="onFocus" />
   </interface>
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/NavItem.brs" />
   <children>
-    <Rectangle id="bg" color="0x22D3EEFF" opacity="0" />
-    <Label id="label" horizAlign="center" vertAlign="center" color="0xFFFFFFFF" font="font:MediumSystemFont" />
+    <Poster id="bg" uri="pkg:/images/fill.9.png" opacity="0" />
+    <Label id="label" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" />
   </children>
 </component>

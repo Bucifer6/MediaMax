@@ -104,3 +104,13 @@ export function FocusGuide({ children, style }: { children: React.ReactNode; sty
   if (Guide) return <Guide autoFocus style={style}>{children}</Guide>;
   return <RN.View style={style}>{children}</RN.View>;
 }
+
+/**
+ * Keeps D-pad focus inside (overlays drawn over a screen, like the ambient slideshow): arrows can't move focus to the
+ * screen underneath. A plain View off TV.
+ */
+export function FocusTrap({ children, style }: { children: React.ReactNode; style?: ViewProps['style'] }) {
+  const Guide = isTV ? tv.TVFocusGuideView : undefined;
+  if (Guide) return <Guide autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight style={style}>{children}</Guide>;
+  return <RN.View style={style}>{children}</RN.View>;
+}

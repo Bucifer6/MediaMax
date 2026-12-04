@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Discover (requests lite): the server's Discover rows (GET /discover/sliders, more pages from /discover/list/:key),
+  search with * (GET /discover?q=). A title in the library opens it; others can be requested (POST /requests) within the
+  user's quota (GET /requests/quota).
+-->
+<component name="DiscoverScreen" extends="BaseScreen">
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/I18n.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/DiscoverScreen.brs" />
+  <children>
+    <Poster id="backdrop" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0.3" />
+    <Rectangle width="1920" height="1080" color="0x0C0C10A6" />
+    <Label id="heading" translation="[96,40]" width="800" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <Label id="hint" translation="[900,54]" width="924" horizAlign="right" color="0xB4B2C2FF" font="font:SmallSystemFont" />
+    <Group translation="[96,130]">
+      <Label id="infoTitle" width="1500" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
+      <Label id="infoMeta" translation="[0,50]" width="1500" color="0xD23A72FF" font="font:SmallBoldSystemFont" />
+      <Label id="infoText" translation="[0,90]" width="1300" wrap="true" maxLines="3" lineSpacing="4" color="0xF2F1F6DD" font="font:SmallSystemFont" />
+    </Group>
+    <Label id="empty" translation="[96,460]" width="1728" wrap="true" color="0xB4B2C2FF" font="font:MediumSystemFont" visible="false" />
+    <RowList id="rows" translation="[96,380]" itemComponentName="PosterItem" numRows="2" itemSize="[1824,456]"
+      rowItemSize="[[200,376]]" rowItemSpacing="[[28,0]]" itemSpacing="[0,40]" showRowLabel="[true]" rowLabelOffset="[[0,14]]"
+      rowLabelColor="0xF2F1F6FF" rowLabelFont="font:MediumBoldSystemFont" drawFocusFeedback="false"
+      rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+  </children>
+</component>

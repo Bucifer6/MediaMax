@@ -1,10 +1,31 @@
 ' Helpers for screens (components extending BaseScreen). Call screenInit(defaultFocusNode) from init().
 
 sub screenInit(defaultFocus as dynamic)
+    ' Screens are created before they're attached to the scene, so getScene() can be invalid during init().
     m.scene = m.top.getScene()
+    if m.scene = invalid then m.scene = m.global.scene
     m.defaultFocus = defaultFocus
     m.lastFocus = invalid
     m.top.observeField("focusedChild", "onScreenFocusChanged")
+    applyTheme(m.top)
+    styleControls(m.top)
+end sub
+
+' Lists and buttons get Vibe's focus styling (Theme.brs); call again for controls created later.
+sub styleControls(node as object)
+    t = node.subtype()
+    if t = "LabelList"
+        styleList(node)
+        return
+    else if t = "ButtonGroup" or t = "Button"
+        styleButtons(node)
+        return
+    else if t = "RowList" or t = "MarkupGrid" or t = "MarkupList"
+        return
+    end if
+    for i = 0 to node.getChildCount() - 1
+        styleControls(node.getChild(i))
+    end for
 end sub
 
 ' MainScene focuses the screen node itself; hand focus on to the last focused (or default) child.
@@ -105,11 +126,23 @@ end function
 function showPinPad(title as string, pinLength as integer, callback as string) as object
     dlg = CreateObject("roSGNode", "StandardPinPadDialog")
     dlg.title = title
-    if pinLength > 0 then dlg.pinPad.pinLength = pinLength
+    if pinLength > 0 and dlg.hasField("pinPad") and dlg.pinPad <> invalid then dlg.pinPad.pinLength = pinLength
     dlg.buttons = ["OK", "Cancel"]
     dlg.observeField("buttonSelected", callback)
     dlg.observeField("wasClosed", "onMessageDialogDone")
     m.pinDialog = dlg
     m.scene.dialog = dlg
     return dlg
+end function
+
+' 429 lockouts (pin_locked, account_locked, too_many_attempts) with the wait the server sends (retryAfter, seconds).
+function lockoutText(res as object) as string
+    secs = toInt(getOr(res.data, "retryAfter", 0))
+    mins = 15
+    if secs > 0 then mins = Int((secs + 59) / 60)
+    if mins < 1 then mins = 1
+    code = res.errorCode
+    if code = "pin_locked" then return i18n("web.login.pinLocked", "Too many wrong PINs. Try again in {count} minutes.", { count: mins })
+    if code = "too_many_attempts" then return i18n("web.login.tooManyAttempts", "Too many sign-in attempts. Try again in {count} minutes.", { count: mins })
+    return i18n("web.login.accountLocked", "Too many failed attempts. Try again in {count} minutes.", { count: mins })
 end function

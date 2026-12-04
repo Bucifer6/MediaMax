@@ -7,6 +7,15 @@ sub init()
     m.infoText = m.top.findNode("infoText")
     m.empty = m.top.findNode("empty")
     m.top.findNode("serverName").text = m.global.serverName
+    m.top.findNode("logo").uri = m.global.brandLogo
+    ' A wide (horizontal) logo from the server's branding replaces the mark and the name.
+    if isNonEmptyString(m.global.brandLogoWide)
+        wide = m.top.findNode("logoWide")
+        wide.uri = m.global.brandLogoWide
+        wide.visible = true
+        m.top.findNode("logo").visible = false
+        m.top.findNode("serverName").visible = false
+    end if
     m.top.findNode("userName").text = getOr(m.global.user, "displayName", "")
     m.homeRows = []
     m.restoreFocus = invalid
@@ -27,31 +36,47 @@ end sub
 ' Back from a detail / player screen: progress, "Continue watching" and "Next up" may have changed.
 sub onResumed()
     m.restoreFocus = m.rows.rowItemFocused
+    buildNav()
     loadHome()
 end sub
 
 sub buildNav()
-    m.navActions = ["search", "libraries"]
-    labels = ["Search", "Libraries"]
-    if getOr(m.global.features, "liveTv", false) = true
-        m.navActions.Push("livetv")
-        labels.Push("Live TV")
-    end if
+    m.navActions = []
+    labels = []
+    addNav("search", i18n("nav.search", "Search"), labels)
+    addNav("libraries", i18n("nav.libraries", "Libraries"), labels)
+    addNav("mylist", i18n("nav.myList", "My List"), labels)
+    features = m.global.features
+    if getOr(features, "liveTv", false) = true then addNav("livetv", i18n("nav.liveTv", "Live TV"), labels)
+    if getOr(features, "requests", false) = true then addNav("discover", i18n("nav.discover", "Discover"), labels)
     user = m.global.user
     if toInt(getOr(user, "profileCount", 0)) > 0 or isNonEmptyString(getOr(user, "parentUserId", invalid))
-        m.navActions.Push("profiles")
-        labels.Push("Profiles")
+        addNav("profiles", i18n("settings.profiles", "Profiles"), labels)
     end if
-    m.navActions.Push("settings")
-    labels.Push("Settings")
+    addNav("settings", i18n("nav.settings", "Settings"), labels)
+    audio = m.scene.findNode("audioService")
+    if audio <> invalid and audio.active = true then addNav("nowplaying", i18n("web.phoneRemote.nowPlaying", "Now playing"), labels)
     root = CreateObject("roSGNode", "ContentNode")
     for each l in labels
         n = root.createChild("ContentNode")
         n.title = l
     end for
-    m.nav.numColumns = labels.Count()
-    m.nav.translation = [1824 - labels.Count() * 236 + 16, 40]
+    ' Fill the space right of the logo: up to 220 px a tab.
+    n = labels.Count()
+    w = Int(1360 / n) - 12
+    if w > 220 then w = 220
+    m.nav.itemSize = [w, 64]
+    m.nav.itemSpacing = [12, 0]
+    m.nav.numColumns = n
+    m.nav.translation = [1824 - n * (w + 12) + 12, 40]
+    focused = m.nav.itemFocused
     m.nav.content = root
+    if focused > 0 and focused < n then m.nav.jumpToItem = focused
+end sub
+
+sub addNav(action as string, label as string, labels as object)
+    m.navActions.Push(action)
+    labels.Push(label)
 end sub
 
 sub loadHome()
@@ -67,7 +92,7 @@ sub onHome(event as object)
             m.scene.signedOut = true
             return
         end if
-        showEmpty("Couldn't load Home: " + res.error)
+        showEmpty(i18n("roku.homeError", "Couldn't load Home: {error}", { error: res.error }))
         return
     end if
     rows = getOr(res.data, "rows", [])
@@ -91,7 +116,7 @@ sub buildRows(rows as object)
         isChannels = rowType = "live-now" or rowType = "favorite-channels"
         landscape = rowType = "continue" or rowType = "nextup" or rowType = "recordings" or rowType = "hero" or isChannels
         rowNode = CreateObject("roSGNode", "ContentNode")
-        rowNode.title = getOr(row, "title", "")
+        rowNode.title = rowTitle(row)
         if isChannels
             for each ch in getOr(row, "channels", [])
                 rowNode.appendChild(channelToContent(ch))
@@ -113,6 +138,10 @@ sub buildRows(rows as object)
             if landscape
                 sizes.Push([400, 301])
                 heights.Push(380)
+            else if rowNode.getChild(0).square = true
+                ' Music, podcasts and audiobooks: square covers.
+                sizes.Push([220, 296])
+                heights.Push(376)
             else
                 sizes.Push([200, 376])
                 heights.Push(456)
@@ -120,7 +149,7 @@ sub buildRows(rows as object)
         end if
     end for
     if root.getChildCount() = 0
-        showEmpty("Nothing here yet. Add a library on the server, or check that your account can see one.")
+        showEmpty(i18n("roku.homeEmpty", "Nothing here yet. Add a library on the server, or check that your account can see one."))
         return
     end if
     m.empty.visible = false
@@ -163,13 +192,17 @@ sub onRowItemSelected()
     openContent(c)
 end sub
 
-sub openContent(c as object)
-    if c.itemType = "channel"
-        navigate("PlayerScreen", { channelId: c.channelId, title: c.fullTitle })
-    else
-        navigate("DetailScreen", { itemId: c.itemId })
+' Built-in rows carry a translation key (home.row.*) for their title; admin-named rows keep their own title.
+function rowTitle(row as object) as string
+    title = getOr(row, "title", "")
+    key = getOr(row, "titleKey", "")
+    if isNonEmptyString(key)
+        vars = getOr(row, "titleVars", invalid)
+        if vars <> invalid and GetInterface(vars, "ifAssociativeArray") = invalid then vars = invalid
+        title = i18n(key, title, vars)
     end if
-end sub
+    return title
+end function
 
 sub onNavSelected()
     action = m.navActions[m.nav.itemSelected]
@@ -177,8 +210,14 @@ sub onNavSelected()
         navigate("SearchScreen")
     else if action = "libraries"
         navigate("LibraryScreen")
+    else if action = "mylist"
+        navigate("BrowseScreen", { source: "watchlist" })
     else if action = "livetv"
         navigate("LiveTvScreen")
+    else if action = "discover"
+        navigate("DiscoverScreen")
+    else if action = "nowplaying"
+        navigate("NowPlayingScreen")
     else if action = "profiles"
         navigate("ProfileScreen")
     else if action = "settings"

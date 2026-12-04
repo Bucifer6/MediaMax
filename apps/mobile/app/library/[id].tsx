@@ -1,6 +1,8 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
+import { Focusable } from '@/components/Focusable';
+import { T } from '@/components/Text';
 import type { Item, ItemQuery, ItemSort } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Chip } from '@/components/Chip';
@@ -11,7 +13,7 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
-import { browseTypes } from '@/utils/library';
+import { LETTERS, browseTypes, libraryYears, showLetterJump } from '@/utils/library';
 import { openDj } from '@/utils/nav';
 import { useAdvancedDj } from '@/state/dj';
 import { useMusic } from '@/state/music';
@@ -49,7 +51,9 @@ export default function LibraryScreen() {
   const [order, setOrder] = useState<'asc' | 'desc'>(SORTS.find((s) => s.key === (params.sort ?? 'title'))?.order ?? 'asc');
   const [genre, setGenre] = useState<string | null>(params.genre ?? null);
   const [filter, setFilter] = useState<Filter>('all');
-  const [sheet, setSheet] = useState<'sort' | 'genre' | 'filter' | null>(null);
+  const [year, setYear] = useState<number | null>(null);
+  const [letter, setLetter] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<'sort' | 'genre' | 'filter' | 'year' | 'letter' | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -70,11 +74,14 @@ export default function LibraryScreen() {
             sort,
             order,
             genre: genre ?? undefined,
+            year: year ?? undefined,
+            // A–Z jump: the server filters by first letter (only with an ascending title sort).
+            letter: letter && showLetterJump(sort, order) ? letter : undefined,
             played: filter === 'played' ? true : filter === 'unplayed' ? false : undefined,
             favorite: filter === 'favorites' ? true : undefined,
           }
         : null,
-    [lib, type, sort, order, genre, filter],
+    [lib, type, sort, order, genre, filter, year, letter],
   );
 
   useEffect(() => {
@@ -120,6 +127,15 @@ export default function LibraryScreen() {
   const cols = Math.max(2, Math.floor((avail + t.card.gap) / (minCard + t.card.gap)));
   const cardW = Math.floor((avail - t.card.gap * (cols - 1)) / cols);
   const sortLabel = SORTS.find((s) => s.key === sort)?.label ?? tr('web.requests.sort');
+  const jump = showLetterJump(sort, order);
+  // Phones get a letter rail beside the grid; TVs pick a letter from a sheet (a rail of 27 tiny targets is no use with a remote).
+  const rail = jump && !t.isTV && lib.type !== 'music';
+  const clearAll = () => {
+    setGenre(null);
+    setFilter('all');
+    setYear(null);
+    setLetter(null);
+  };
 
   return (
     <Screen>
@@ -129,6 +145,8 @@ export default function LibraryScreen() {
         {tabs.length > 1 ? tabs.map((tb, i) => <Chip key={tb.key} label={tb.label} selected={i === tab} onPress={() => setTab(i)} hasTVPreferredFocus={i === 0} />) : null}
         <Chip label={`${sortLabel} ${order === 'asc' ? '↑' : '↓'}`} icon="swap-vertical" onPress={() => setSheet('sort')} hasTVPreferredFocus={tabs.length <= 1} />
         <Chip label={genre ?? tr('app.libraryItem.allGenres')} icon="pricetags-outline" selected={!!genre} onPress={() => setSheet('genre')} />
+        <Chip label={year ? String(year) : tr('web.library.year')} icon="calendar-outline" selected={!!year} onPress={() => setSheet('year')} />
+        {jump && (t.isTV || letter) ? <Chip label={letter ? tr('web.library.startsWithLetter', { letter }) : tr('web.library.jumpToLetter')} icon="text-outline" selected={!!letter} onPress={() => (t.isTV ? setSheet('letter') : setLetter(null))} accessibilityLabel={letter && !t.isTV ? tr('web.library.showEveryLetter') : undefined} /> : null}
         <Chip label={{ all: tr('app.libraryItem.allItems'), unplayed: tr('web.library.unwatched'), played: tr('item.watched'), favorites: tr('home.row.favorites') }[filter]} icon="filter" selected={filter !== 'all'} onPress={() => setSheet('filter')} />
         {lib.type === 'music' ? (
           <Chip
@@ -155,9 +173,11 @@ export default function LibraryScreen() {
       ) : error ? (
         <ErrorState error={error} onRetry={() => setNonce((n) => n + 1)} />
       ) : !items.length ? (
-        <EmptyState title={tr('app.libraryItem.nothingMatches')} message={tr('app.libraryItem.tryAnotherFilterOr')} action={tr('web.library.clearFilters')} onAction={() => { setGenre(null); setFilter('all'); }} />
+        <EmptyState title={tr('app.libraryItem.nothingMatches')} message={tr('app.libraryItem.tryAnotherFilterOr')} action={tr('web.library.clearFilters')} onAction={clearAll} />
       ) : (
+        <View style={{ flex: 1, flexDirection: 'row' }}>
         <FlatList
+          style={{ flex: 1 }}
           key={`${cols}-${variant}`}
           data={items}
           numColumns={cols}
@@ -173,6 +193,23 @@ export default function LibraryScreen() {
           removeClippedSubviews={!t.isTV}
           ListFooterComponent={items.length < total ? <ActivityIndicator style={{ margin: t.space.lg }} color={t.colors.primary} /> : undefined}
         />
+        {rail ? (
+          <View accessibilityLabel={tr('web.library.jumpToLetter')} style={{ justifyContent: 'center', paddingRight: 2, paddingBottom: bottomSpace / 2 }}>
+            <Focusable onPress={() => setLetter(null)} accessibilityRole="button" accessibilityLabel={tr('web.library.allLetters')} accessibilityState={{ selected: !letter }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
+              <T variant="caption" weight="800" tone={!letter ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
+                •
+              </T>
+            </Focusable>
+            {LETTERS.map((l) => (
+              <Focusable key={l} onPress={() => setLetter(letter === l ? null : l)} accessibilityRole="button" accessibilityLabel={tr('web.library.startsWithLetter', { letter: l })} accessibilityState={{ selected: letter === l }} style={{ paddingHorizontal: 6, paddingVertical: 1 }}>
+                <T variant="caption" weight={letter === l ? '800' : '600'} tone={letter === l ? 'primary' : 'muted'} style={{ letterSpacing: 0, textAlign: 'center' }}>
+                  {l}
+                </T>
+              </Focusable>
+            ))}
+          </View>
+        ) : null}
+        </View>
       )}
 
       <OptionSheet
@@ -195,6 +232,26 @@ export default function LibraryScreen() {
         options={[{ key: '__all', label: tr('app.libraryItem.allGenres'), selected: !genre }, ...(genres.data ?? []).map((g) => ({ key: g, label: g, selected: g === genre }))]}
         onSelect={(k) => {
           setGenre(k === '__all' ? null : k);
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'year'}
+        title={tr('web.library.year')}
+        options={[{ key: '__all', label: tr('web.playRules.everything'), selected: !year }, ...libraryYears().map((y) => ({ key: String(y), label: String(y), selected: y === year }))]}
+        onSelect={(k) => {
+          setYear(k === '__all' ? null : Number(k));
+          setSheet(null);
+        }}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'letter'}
+        title={tr('web.library.jumpToLetter')}
+        options={[{ key: '__all', label: tr('web.library.allLetters'), selected: !letter }, ...LETTERS.map((l) => ({ key: l, label: l, selected: l === letter }))]}
+        onSelect={(k) => {
+          setLetter(k === '__all' ? null : k);
           setSheet(null);
         }}
         onClose={() => setSheet(null)}

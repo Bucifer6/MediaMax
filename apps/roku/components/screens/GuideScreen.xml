@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TV guide: channels down, time across (Roku TimeGrid) from GET /livetv/guide, half an hour back to six and a half hours
+  ahead. OK on a programme: watch, start over / catch-up (archived channels), record, record the series.
+  * switches between all channels and favourites.
+-->
+<component name="GuideScreen" extends="BaseScreen">
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/I18n.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Dvr.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/GuideScreen.brs" />
+  <children>
+    <Label id="heading" translation="[96,40]" width="800" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <Label id="hint" translation="[900,54]" width="924" horizAlign="right" color="0xB4B2C2FF" font="font:SmallSystemFont" />
+    <Label id="progTitle" translation="[96,120]" width="1728" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
+    <Label id="progMeta" translation="[96,166]" width="1728" color="0xD23A72FF" font="font:SmallSystemFont" />
+    <Label id="progDesc" translation="[96,204]" width="1728" wrap="true" maxLines="2" color="0xF2F1F6DD" font="font:SmallestSystemFont" />
+    <Label id="empty" translation="[96,400]" width="1728" wrap="true" color="0xB4B2C2FF" font="font:MediumSystemFont" visible="false" />
+    <TimeGrid id="grid" translation="[96,290]" numRows="7" />
+  </children>
+</component>

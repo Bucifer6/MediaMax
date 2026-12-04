@@ -116,6 +116,7 @@ test('service worker is not registered in the TV wrapper apps', () => {
   assert.ok(isTvWrapper('Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0)', {}));
   assert.ok(isTvWrapper('Mozilla/5.0 (Web0S; Linux/SmartTV)', {}));
   assert.ok(isTvWrapper('Mozilla/5.0', { tizen: {} }));
+  assert.ok(isTvWrapper('Mozilla/5.0 (Linux; VIDAA 7.0) Chrome/108', {}));
   assert.ok(!isTvWrapper('Mozilla/5.0 (X11; Linux x86_64) Chrome/130', {}));
   assert.ok(!isTvWrapper('Mozilla/5.0 (Linux; Android 12; AFTKA) Chrome/120', {}));
 });

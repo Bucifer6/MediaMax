@@ -66,8 +66,12 @@ The derived tokens are declared on `:root` **and** on any element carrying an in
 
 ### The Vibe themes
 
-`Vibe` (id `mediamax`, dark, the default for new installs) and `Vibe Light` (id `mediamax-light`). The ids are the
-old ones, so saved settings and viewer preferences carry over. Both use the static hero.
+`Vibe Rose` (id `mediamax`, dark, the default for new installs) and `Vibe Rose Light` (id `mediamax-light`). The ids
+are the old ones, so saved settings and viewer preferences carry over. Both use the carousel hero
+(`server/src/services/themes.ts`). Two more skins follow the same pattern, `Vibe Aurora` / `Vibe Aurora Light`
+(`vibe-aurora`, `vibe-aurora-light`) and `Vibe Ember` / `Vibe Ember Light` (`vibe-ember`, `vibe-ember-light`): a theme
+`<id>` and its `<id>-light` are one look in dark and light, which Settings › Look's Dark / Light switch and the apps'
+"Match system" pair up.
 
 | Token | Dark | Light |
 | --- | --- | --- |
@@ -102,6 +106,9 @@ only. Never fill large UI areas with it.
 
 Never set body copy, labels or anything under 18 px in Outfit. Both faces are self-hosted from
 `@fontsource-variable/*` (Latin + Latin Extended, `font-display: swap`, no runtime CDN).
+The iOS, Android and TV apps bundle the same pairing as static weights (`apps/mobile/assets/fonts`: Figtree 400–900,
+Outfit 500–800; `src/theme/fontPlan.ts`): Outfit for hero and page titles (and section headings on TV, 24 on the
+1280 canvas), Figtree for everything else.
 
 | Token | Size | Face | Use |
 | --- | --- | --- | --- |
@@ -136,7 +143,9 @@ Times, durations, counts and tables use tabular figures (`.tabular`, `time`, tab
 One ring everywhere: a 2 px outline in the text colour with a 2–3 px accent halo, on `:focus-visible` only
 (`--focus-ring` gives the same ring as a box-shadow for clipped elements). Cards draw the ring inside the artwork.
 `html` has `scroll-padding` and focusable elements have `scroll-margin` for the top bar, the mini player and the tab
-bar, so sticky chrome never hides focus. TV mode uses a 4 px ring and scales the focused card.
+bar, so sticky chrome never hides focus. TV mode uses a 4 px ring and scales the focused card by 1.06. The native TV
+apps (`apps/mobile/src/components/Focusable.tsx`) draw the same look: a ring in the text colour (white over video and
+Now Playing) with a primary halo outside it, and a 1.06 scale.
 
 ## Layout
 
@@ -287,7 +296,7 @@ Dialogs are bottom sheets on phones automatically.
 
 ## TV mode and lite mode
 
-`?tv=1` (or a TV user agent) turns on `html.tv`: 20 px root size, 3 % overscan safe area, the sidebar as a rail
+`?tv=1` (or a TV user agent) turns on `html.tv`: 20 px root size, 5 % overscan safe area, the sidebar as a rail
 that widens on focus, 4 px focus rings, bigger targets; spatial navigation is unchanged (`[data-nav]`).
 `html.lite` (`theme/fx.ts`, automatic on TVs and low-end devices) removes every `backdrop-filter` and turns glass
 solid.

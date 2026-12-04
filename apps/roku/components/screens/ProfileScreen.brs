@@ -1,7 +1,9 @@
 sub init()
     m.grid = m.top.findNode("grid")
     m.error = m.top.findNode("error")
+    m.top.findNode("heading").text = i18n("web.login.whosWatching", "Who's watching?")
     m.profiles = []
+    m.avatarColors = {}
     screenInit(m.grid)
     m.grid.observeField("itemSelected", "onSelected")
     m.top.observeField("params", "onParams")
@@ -9,8 +11,26 @@ end sub
 
 sub onParams()
     setLoading(true)
+    ' Built-in avatars are SVG (Roku can't draw them): their colours fill the tile behind the initial instead.
+    apiCall("GET", "/avatars", invalid, "onAvatars")
+end sub
+
+sub onAvatars(event as object)
+    res = apiResult(event)
+    if res.ok and type(res.data) = "roArray"
+        for each a in res.data
+            c = colorFromHex(getOr(a, "color", ""))
+            if c <> "" then m.avatarColors[getOr(a, "id", "")] = c
+        end for
+    end if
     apiCall("GET", "/auth/account/profiles", invalid, "onProfiles")
 end sub
+
+function colorFromHex(hex as dynamic) as string
+    h = normalizeHex(hex)
+    if h = "" then return ""
+    return "0x" + Mid(h, 2) + "FF"
+end function
 
 sub onProfiles(event as object)
     res = apiResult(event)
@@ -27,11 +47,25 @@ sub onProfiles(event as object)
         p = m.profiles[i]
         node = root.createChild("ContentNode")
         node.title = getOr(p, "displayName", "")
-        avatar = imageUrl(getOr(p, "avatarUrl", invalid), 240)
+        color = colorFromHex(getOr(p, "color", ""))
+        avatarUrl = getOr(p, "avatarUrl", "")
+        avatar = ""
+        if isNonEmptyString(avatarUrl)
+            lower = LCase(avatarUrl)
+            if Instr(1, lower, ".svg") > 0
+                ' /api/v1/avatars/<id>.svg → that avatar's colour.
+                id = Mid(avatarUrl, lastIndexOf(avatarUrl, "/") + 1)
+                id = id.Replace(".svg", "")
+                if color = "" and m.avatarColors.DoesExist(id) then color = m.avatarColors[id]
+            else
+                avatar = imageUrl(avatarUrl, 240)
+            end if
+        end if
         node.HDPosterUrl = avatar
-        color = getOr(p, "color", "")
-        if isNonEmptyString(color) and Left(color, 1) = "#" then color = "0x" + Mid(color, 2) + "FF" else color = ""
-        node.addFields({ color: color, isKids: getOr(p, "isKids", false) = true, hasPin: getOr(p, "hasPin", false) = true })
+        lock = []
+        if getOr(p, "isKids", false) = true then lock.Push(i18n("app.profiles.kidsBadge", "Kids"))
+        if getOr(p, "hasPin", false) = true then lock.Push(i18n("web.login.pin", "PIN"))
+        node.addFields({ color: color, lockText: lock.Join(" · ") })
         if getOr(p, "current", false) = true then focusIndex = i
     end for
     m.grid.content = root
@@ -42,6 +76,17 @@ sub onProfiles(event as object)
     focusNode(m.grid)
 end sub
 
+' Last index of `needle` in `s` (1-based, 0 when absent).
+function lastIndexOf(s as string, needle as string) as integer
+    found = 0
+    i = Instr(1, s, needle)
+    while i > 0
+        found = i
+        i = Instr(i + 1, s, needle)
+    end while
+    return found
+end function
+
 sub onSelected()
     p = m.profiles[m.grid.itemSelected]
     m.selected = p
@@ -49,7 +94,7 @@ sub onSelected()
     if p.current = true
         m.scene.resetTo = { screen: "HomeScreen", params: {} }
     else if p.hasPin = true
-        showPinPad("PIN for " + p.displayName, toInt(getOr(p, "pinLength", 4), 4), "onPin")
+        showPinPad(i18n("app.login.enterPinForName", "Enter PIN for {name}", { name: p.displayName }), toInt(getOr(p, "pinLength", 4), 4), "onPin")
     else
         switchTo("")
     end if
@@ -76,9 +121,9 @@ sub onSwitched(event as object)
     if res.ok
         m.scene.signedIn = { token: res.data.token, user: res.data.user, profileChosen: true }
     else if res.errorCode = "pin_invalid"
-        m.error.text = "Wrong PIN. Try again."
-    else if res.errorCode = "pin_locked"
-        m.error.text = "Too many wrong PINs. Try again in 15 minutes."
+        m.error.text = i18n("web.login.incorrectPin", "Incorrect PIN")
+    else if res.errorCode = "pin_locked" or res.errorCode = "account_locked" or res.errorCode = "too_many_attempts"
+        m.error.text = lockoutText(res)
     else
         m.error.text = res.error
     end if

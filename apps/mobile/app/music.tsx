@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Visualizer } from '@/player/Visualizer';
 import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
 import { CastButton } from '@/cast';
-import { Focusable } from '@/components/Focusable';
+import { FocusRingColor, Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { LikeButton } from '@/components/LikeButton';
@@ -246,6 +246,8 @@ export default function NowPlaying() {
   );
 
   return (
+    // Now Playing is dark whatever the theme: a white TV focus ring (sheets switch back to the theme's).
+    <FocusRingColor.Provider value="#FFFFFF">
     <View
       style={{ flex: 1, backgroundColor: '#000' }}
       onLayout={(e) => {
@@ -392,6 +394,7 @@ export default function NowPlaying() {
         <PlayOnSheet visible={playOn} what={{ itemId: cur.id, positionMs: m.spoken ? m.positionMs : undefined, title: cur.title }} onClose={() => setPlayOn(false)} onSent={() => m.pause()} />
       ) : null}
     </View>
+    </FocusRingColor.Provider>
   );
 }
 

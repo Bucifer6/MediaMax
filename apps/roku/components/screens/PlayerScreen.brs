@@ -10,6 +10,8 @@ sub init()
     m.message = m.top.findNode("message")
     m.progressTimer = m.top.findNode("progressTimer")
     m.countdownTimer = m.top.findNode("countdownTimer")
+    m.upNextButton.text = i18n("player.playNow", "Play now")
+    m.top.findNode("upNextHeading").text = UCase(i18n("item.upNext", "Up next"))
 
     m.info = invalid
     m.sessionId = ""
@@ -56,8 +58,31 @@ sub onParams()
     m.audioIndex = getOr(p, "audioIndex", invalid)
     m.subtitleIndex = toInt(getOr(p, "subtitleIndex", -1), -1)
     m.burn = getOr(p, "burnSubtitles", false) = true
+    ' A list to play in order (Play all on a playlist / collection): item ids, starting at queueIndex.
+    m.queue = getOr(p, "queue", [])
+    if type(m.queue) <> "roArray" then m.queue = []
+    m.queueIndex = toInt(getOr(p, "queueIndex", 0))
+    ' Catch-up on an archived channel: the programme's start (ISO) and length.
+    m.catchupStart = getOr(p, "catchupStart", "")
+    m.catchupMin = toInt(getOr(p, "catchupDurationMin", 0))
+    ' Music / podcasts / books stop when a video starts.
+    scene = m.top.getScene()
+    if scene = invalid then scene = m.global.scene
+    audio = scene.findNode("audioService")
+    if audio <> invalid and audio.active = true then audio.command = { action: "stop" }
     requestPlayback(toInt(getOr(p, "startMs", 0)), false)
 end sub
+
+' What plays after this one: the next in the queue, else the server's next episode.
+function nextId() as string
+    if m.queue.Count() > 0
+        if m.queueIndex + 1 < m.queue.Count() then return m.queue[m.queueIndex + 1]
+        return ""
+    end if
+    n = getOr(m.info, "nextItemId", "")
+    if not isNonEmptyString(n) then return ""
+    return n
+end function
 
 function isLive() as boolean
     return m.channelId <> ""
@@ -66,11 +91,15 @@ end function
 ' ------------------------------------------------------------------ start
 
 sub requestPlayback(startMs as integer, forceTranscode as boolean)
-    showStatus("Loading...")
+    showStatus(i18n("roku.loading", "Loading..."))
     m.started = false
     m.lastReported = ""
     if isLive()
         body = { forceHls: true, deviceProfile: { containers: ["mp4", "m4v", "mov", "mkv"] } }
+        if isNonEmptyString(m.catchupStart)
+            body["catchupStart"] = m.catchupStart
+            if m.catchupMin > 0 then body["catchupDurationMin"] = m.catchupMin
+        end if
         apiCall("POST", "/livetv/channels/" + urlEncode(m.channelId) + "/play", body, "onPlaybackInfo", { startMs: 0 })
         return
     end if
@@ -94,7 +123,7 @@ sub onPlaybackInfo(event as object)
     res = apiResult(event)
     if m.stopped then return
     if not res.ok
-        fatal("Can't play this: " + res.error)
+        fatal(i18n("roku.cantPlayError", "Can't play this: {error}", { error: res.error }))
         return
     end if
     info = res.data
@@ -118,7 +147,8 @@ sub onPlaybackInfo(event as object)
         content.FHDPosterUrl = poster
     end if
     if isLive()
-        content.live = true
+        ' Catch-up plays an archived programme: seekable, not live.
+        content.live = not isNonEmptyString(m.catchupStart)
     else
         startMs = toInt(getOr(info, "startMs", 0))
         playStart = Int((startMs - m.streamStartMs) / 1000)
@@ -224,16 +254,24 @@ sub onProgressTimer()
     end if
 end sub
 
-' POST /playback/sessions/:id/progress. audioIndex / subtitleIndex are informational (the server ignores fields it doesn't know).
+' POST /playback/sessions/:id/progress. itemId lets the server keep the resume point after it restarts; subtitleIndex
+' (null = off) is shown on the admin dashboard. audioIndex is informational (the server ignores fields it doesn't know).
 sub report(state as string)
     if m.sessionId = "" or m.stopped then return
     m.lastReported = state
-    body = { positionMs: m.lastPositionMs, state: state, sessionId: m.sessionId, subtitleIndex: m.subtitleIndex }
+    body = { positionMs: m.lastPositionMs, state: state, sessionId: m.sessionId, subtitleIndex: reportedSubtitle() }
+    if m.itemId <> "" and not isLive() then body["itemId"] = m.itemId
     if m.durationMs > 0 then body["durationMs"] = m.durationMs
     if m.audioIndex <> invalid then body["audioIndex"] = m.audioIndex
     if isLive() then body["positionMs"] = 0
     apiCall("POST", "/playback/sessions/" + urlEncode(m.sessionId) + "/progress", body, "onProgressAck", { sessionId: m.sessionId })
 end sub
+
+' The shown subtitle stream for progress reports: its index, or null when subtitles are off.
+function reportedSubtitle() as dynamic
+    if m.subtitleIndex <> invalid and m.subtitleIndex >= 0 then return m.subtitleIndex
+    return invalid
+end function
 
 ' { ok: false } means the server no longer knows the session: an admin stopped it, or it was replaced / reaped.
 sub onProgressAck(event as object)
@@ -241,10 +279,10 @@ sub onProgressAck(event as object)
     if m.stopped or res.context = invalid or res.context.sessionId <> m.sessionId then return
     if res.ok and res.data <> invalid and res.data.ok = false
         m.sessionId = ""
-        fatal("Playback was stopped by the server.")
+        fatal(i18n("roku.stoppedByServer", "Playback was stopped by the server."))
     else if res.status = 401
         m.sessionId = ""
-        fatal("You've been signed out.")
+        fatal(i18n("roku.signedOut", "You've been signed out."))
     end if
 end sub
 
@@ -253,6 +291,7 @@ sub stopSession()
     if m.sessionId = "" then return
     id = urlEncode(m.sessionId)
     body = { positionMs: m.lastPositionMs, state: "stopped", sessionId: m.sessionId }
+    if m.itemId <> "" and not isLive() then body["itemId"] = m.itemId
     if isLive() then body["positionMs"] = 0
     if m.durationMs > 0 then body["durationMs"] = m.durationMs
     m.scene.backgroundRequest = {
@@ -288,7 +327,7 @@ end sub
 sub onFinished()
     m.progressTimer.control = "stop"
     if m.durationMs > 0 then m.lastPositionMs = m.durationMs
-    if not isLive() and m.info <> invalid and isNonEmptyString(getOr(m.info, "nextItemId", invalid)) and m.global.settings.autoplayNext = true and not m.upNextDismissed
+    if not isLive() and m.info <> invalid and nextId() <> "" and (m.global.settings.autoplayNext = true or m.queue.Count() > 0) and not m.upNextDismissed
         playNext()
     else
         stopAndExit()
@@ -303,11 +342,11 @@ sub onVideoError()
         resumeAt = m.lastPositionMs
         m.video.control = "stop"
         stopSession()
-        showToast("Switching to a compatible stream...")
+        showToast(i18n("roku.switchingStream", "Switching to a compatible stream..."))
         requestPlayback(resumeAt, not isLive())
         return
     end if
-    fatal("Playback failed: " + errorText)
+    fatal(i18n("roku.playbackFailed", "Playback failed: {error}", { error: errorText }))
 end sub
 
 sub fatal(text as string)
@@ -316,7 +355,7 @@ sub fatal(text as string)
     cleanup()
     hideStatus()
     dlg = CreateObject("roSGNode", "StandardMessageDialog")
-    dlg.title = "Playback"
+    dlg.title = i18n("group.playback", "Playback")
     dlg.message = [text]
     dlg.buttons = ["OK"]
     dlg.observeField("buttonSelected", "onFatalClosed")
@@ -366,23 +405,23 @@ sub updateMarkers(p as integer)
     if active.type = "intro" and getOr(prefs, "skipIntros", false) = true and not m.autoSkipped.DoesExist(key)
         m.autoSkipped[key] = true
         seekToMs(active.endMs)
-        showToast("Skipped intro")
+        showToast(i18n("roku.skippedIntro", "Skipped intro"))
         return
     end if
     if m.skipMarkerKey = key then return
     m.skipMarkerKey = key
     m.skipMarker = active
-    label = "Skip"
+    label = i18n("admin.serverImport.skip", "Skip")
     if active.type = "intro"
-        label = "Skip Intro"
+        label = i18n("player.skip.intro", "Skip intro")
     else if active.type = "recap"
-        label = "Skip Recap"
+        label = i18n("player.skip.recap", "Skip recap")
     else if active.type = "credits"
-        label = "Skip Credits"
+        label = i18n("player.skip.credits", "Skip credits")
     else if active.type = "preview"
-        label = "Skip Preview"
+        label = i18n("player.skip.preview", "Skip preview")
     else if active.type = "commercial"
-        label = "Skip Ad"
+        label = i18n("player.skip.commercial", "Skip ad break")
     end if
     m.skipButton.text = label
     m.skipGroup.visible = true
@@ -409,7 +448,7 @@ end sub
 ' ------------------------------------------------------------------ up next / autoplay
 
 sub updateUpNext(p as integer)
-    if not isNonEmptyString(getOr(m.info, "nextItemId", invalid)) then return
+    if nextId() = "" then return
     hasCredits = false
     for each mk in getOr(m.info, "markers", [])
         if mk.type = "credits" then hasCredits = true
@@ -426,14 +465,14 @@ sub showUpNext()
     if m.upNextShown or m.upNextDismissed then return
     m.upNextShown = true
     hideSkip()
-    m.upNextTitle.text = "Next episode"
-    apiCall("GET", "/items/" + urlEncode(m.info.nextItemId), invalid, "onNextItem")
-    if m.global.settings.autoplayNext = true
+    m.upNextTitle.text = ""
+    apiCall("GET", "/items/" + urlEncode(nextId()), invalid, "onNextItem")
+    if m.global.settings.autoplayNext = true or m.queue.Count() > 0
         m.countdown = 15
-        m.upNextCountdown.text = "Playing in 15 s   (Back to keep watching)"
+        m.upNextCountdown.text = countdownText()
         m.countdownTimer.control = "start"
     else
-        m.upNextCountdown.text = "Back to keep watching"
+        m.upNextCountdown.text = i18n("roku.backToKeepWatching", "Back to keep watching")
     end if
     m.upNext.visible = true
     focusNode(m.upNextButton)
@@ -442,7 +481,7 @@ end sub
 sub onNextItem(event as object)
     res = apiResult(event)
     if not res.ok or res.data = invalid then return
-    m.upNextTitle.text = joinNonEmpty([episodeLabel(res.data), getOr(res.data, "title", "")], " · ")
+    m.upNextTitle.text = joinNonEmpty([episodeLabel(res.data), itemTitle(res.data)], " · ")
 end sub
 
 sub hideUpNext()
@@ -459,8 +498,12 @@ sub onCountdown()
         playNext()
         return
     end if
-    m.upNextCountdown.text = "Playing in " + m.countdown.ToStr() + " s   (Back to keep watching)"
+    m.upNextCountdown.text = countdownText()
 end sub
+
+function countdownText() as string
+    return i18n("roku.playingIn", "Playing in {count} s   (Back to keep watching)", { count: m.countdown })
+end function
 
 sub onUpNextSelected()
     playNext()
@@ -468,15 +511,16 @@ end sub
 
 sub playNext()
     if m.info = invalid then return
-    nextId = getOr(m.info, "nextItemId", "")
-    if nextId = "" then return
+    upcoming = nextId()
+    if upcoming = "" then return
+    if m.queue.Count() > 0 then m.queueIndex = m.queueIndex + 1
     m.countdownTimer.control = "stop"
     m.progressTimer.control = "stop"
     m.upNext.visible = false
     hideSkip()
     m.video.control = "stop"
     stopSession()
-    m.itemId = nextId
+    m.itemId = upcoming
     m.mediaId = ""
     m.audioIndex = invalid
     ' Keep the subtitle language, matched against the next episode's tracks.
@@ -494,18 +538,18 @@ sub showTrackMenu()
     m.menuActions = []
     labels = []
     if getOr(m.info, "subtitles", []).Count() > 0 or getOr(m.info, "burnInSubtitles", []).Count() > 0
-        labels.Push("Subtitles")
+        labels.Push(i18n("settings.subtitles", "Subtitles"))
         m.menuActions.Push("subtitles")
     end if
     if getOr(m.info, "audioStreams", []).Count() > 1
-        labels.Push("Audio")
+        labels.Push(i18n("item.audio", "Audio"))
         m.menuActions.Push("audio")
     end if
     if labels.Count() = 0
-        showToast("No other audio or subtitle tracks")
+        showToast(i18n("roku.noOtherTracks", "No other audio or subtitle tracks"))
         return
     end if
-    showChoiceDialog("Playback options", labels, "onTrackMenu")
+    showChoiceDialog(i18n("group.playback", "Playback"), labels, "onTrackMenu")
 end sub
 
 sub onTrackMenu(event as object)
@@ -514,7 +558,7 @@ sub onTrackMenu(event as object)
     if i < 0 or i >= m.menuActions.Count() then return
     if m.menuActions[i] = "subtitles"
         m.subChoices = [invalid]
-        labels = ["Off"]
+        labels = [i18n("player.off", "Off")]
         for each t in getOr(m.info, "subtitles", [])
             if getOr(t, "isImage", false) <> true
                 m.subChoices.Push({ index: t.index, burn: false })
@@ -525,14 +569,14 @@ sub onTrackMenu(event as object)
             m.subChoices.Push({ index: t.index, burn: true })
             labels.Push(streamLabel(t, false) + " (burned in)")
         end for
-        showChoiceDialog("Subtitles", labels, "onSubtitleChoice")
+        showChoiceDialog(i18n("settings.subtitles", "Subtitles"), labels, "onSubtitleChoice")
     else
         m.audioChoices = getOr(m.info, "audioStreams", [])
         labels = []
         for each a in m.audioChoices
             labels.Push(streamLabel(a, true))
         end for
-        showChoiceDialog("Audio", labels, "onAudioChoice")
+        showChoiceDialog(i18n("item.audio", "Audio"), labels, "onAudioChoice")
     end if
 end sub
 

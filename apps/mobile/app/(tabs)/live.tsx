@@ -129,6 +129,7 @@ export default function LiveScreen() {
           <View style={{ flexDirection: 'row', gap: t.space.sm }}>
             <Button icon="grid-outline" label={t.isTV || t.wide ? tr('nav.guide') : undefined} variant="secondary" size="sm" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} accessibilityLabel={tr('admin.guideAdmin.tvGuide')} />
             {caps.dvr ? <Button icon="recording-outline" label={t.isTV || t.wide ? tr('nav.recordings') : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/recordings' as never)} accessibilityLabel={tr('nav.recordings')} /> : null}
+            {t.wide ? <Button icon="apps-outline" label={tr('web.livePlayer.multiview')} variant="secondary" size="sm" onPress={() => router.push('/live/multiview' as never)} /> : null}
           </View>
         )}
       />
@@ -140,9 +141,10 @@ export default function LiveScreen() {
         {categories.map((c) => (
           <Chip key={c.id} label={c.name} selected={cat === c.id} onPress={() => setCat(c.id)} />
         ))}
-        {/* TV: Guide and Recordings end the chip row (Left from them reaches the chips, not the top bar). */}
+        {/* TV: Guide, Recordings and Multiview end the chip row (Left from them reaches the chips, not the top bar). */}
         {t.isTV ? <Chip label={tr('nav.guide')} icon="grid-outline" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} /> : null}
         {t.isTV && caps.dvr ? <Chip label={tr('nav.recordings')} icon="recording-outline" onPress={() => router.push('/live/recordings' as never)} /> : null}
+        {t.isTV ? <Chip label={tr('web.livePlayer.multiview')} icon="apps-outline" onPress={() => router.push('/live/multiview' as never)} /> : null}
       </ScrollView>
       </FocusGuide>
 

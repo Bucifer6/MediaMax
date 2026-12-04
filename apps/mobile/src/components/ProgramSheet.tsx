@@ -1,12 +1,14 @@
-/** Programme details + actions (watch live, catch-up, record, record series). */
+/** Programme details + actions (watch live, catch-up, record, record series, remind me). */
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Channel, Program } from '@/api/types';
 import { useApi, useCapabilities } from '@/state/session';
 import { useTheme } from '@/theme';
+import { FocusRingColor } from './Focusable';
 import { formatDay, formatTime, isAiring, programProgress } from '@/utils/format';
 import { playChannel } from '@/utils/nav';
+import { remindersSupported, toggleReminder, useReminder } from '@/player/programReminders';
 import { Button } from './Button';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
@@ -31,6 +33,7 @@ export function ProgramSheet({
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const reminded = useReminder(program?.id);
   if (!program) return null;
 
   const now = Date.now();
@@ -72,6 +75,11 @@ export function ProgramSheet({
       await api.createRule({ titleMatch: program.title, channelId: program.channelId, newOnly: true, keepLatest: null, paddingBeforeMin: pad.paddingBeforeMin, paddingAfterMin: pad.paddingAfterMin });
     }, tr('app.programSheet.recordingEvery', { title: program.title }));
 
+  const remind = () =>
+    void toggleReminder(program, channel)
+      .then((on) => setMsg(on ? tr('web.programModal.wellRemindYouWhen', { title: program.title }) : reminded ? tr('web.programModal.reminderRemoved') : tr('app.reminders.notAllowed')))
+      .catch((e) => setMsg(e instanceof Error ? e.message : String(e)));
+
   const go = (fn: () => void) => {
     onClose();
     fn();
@@ -79,6 +87,8 @@ export function ProgramSheet({
 
   return (
     <Modal visible transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
+      <FocusRingColor.Provider value={null}>
       <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
         <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={onClose} focusable={false} />
         <View style={{ backgroundColor: t.colors.surface, borderRadius: t.radius * 1.5, borderBottomLeftRadius: t.isTV ? t.radius * 1.5 : 0, borderBottomRightRadius: t.isTV ? t.radius * 1.5 : 0, width: t.isTV ? t.s(720) : undefined, maxHeight: '85%', paddingBottom: insets.bottom + t.space.lg, borderWidth: 1, borderColor: t.colors.border, overflow: 'hidden' }}>
@@ -114,11 +124,13 @@ export function ProgramSheet({
               {caps.dvr && (future || airing) && !program.recordingId ? <Button label={tr('web.livePlayer.record')} icon="radio-button-on" variant="secondary" onPress={record} loading={busy === 'rec'} hasTVPreferredFocus={future} /> : null}
               {caps.dvr && program.recordingId ? <Button label={tr('web.dvr.cancelRecording')} icon="close-circle-outline" variant="secondary" onPress={cancel} loading={busy === 'cancel'} /> : null}
               {caps.dvr && (future || airing) ? <Button label={tr('web.programModal.recordSeries')} icon="repeat" variant="secondary" onPress={series} loading={busy === 'series'} /> : null}
+              {remindersSupported && future ? <Button label={reminded ? tr('web.programModal.reminderSet') : tr('web.programModal.remindMe')} icon={reminded ? 'notifications' : 'notifications-outline'} variant="secondary" onPress={remind} /> : null}
               <Button label={tr('player.close')} variant="ghost" onPress={onClose} hasTVPreferredFocus={past && !archiveOk} />
             </View>
           </ScrollView>
         </View>
       </View>
+      </FocusRingColor.Provider>
     </Modal>
   );
 }
