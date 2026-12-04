@@ -161,3 +161,15 @@ export function matchesQuery(fields: (string | null | undefined)[], query: strin
   const hay = fields.filter(Boolean).join(' ').toLowerCase();
   return words.every((w) => hay.includes(w));
 }
+
+/** The parent of a server path ('' = the top level: drives on Windows, / elsewhere). */
+export function parentPath(path: string): string {
+  const p = path.replace(/[\\/]+$/, '');
+  if (!p || p === '/') return '';
+  if (/^[A-Za-z]:$/.test(p)) return '';
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  if (i < 0) return '';
+  if (i === 0) return '/';
+  const up = p.slice(0, i);
+  return /^[A-Za-z]:$/.test(up) ? `${up}\\` : up;
+}

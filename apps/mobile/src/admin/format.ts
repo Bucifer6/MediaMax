@@ -1,5 +1,5 @@
 /** Admin text formatting that needs the interface language. */
-import type { Library, Platform as ClientPlatform } from '@/api/types';
+import type { DateAddedSource, Library, Platform as ClientPlatform } from '@/api/types';
 import { getLocale, t as tr } from '@/i18n';
 import { relativeParts, taskInterval } from './form';
 
@@ -69,3 +69,9 @@ export function platformLabel(p: ClientPlatform | string): string {
 
 /** Content ratings offered as a user's / invite's limit (same list as the web admin). */
 export const CONTENT_RATINGS = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA'];
+
+export const DATE_ADDED_OPTIONS = (): { value: DateAddedSource; label: string }[] => [
+  { value: 'created', label: tr('web.libraryForm.fileCreationTime') },
+  { value: 'modified', label: tr('web.libraryForm.fileModifiedTime') },
+  { value: 'scan', label: tr('web.libraryForm.scanTime') },
+];
