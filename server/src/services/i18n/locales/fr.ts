@@ -5451,6 +5451,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.simkl.notSetUp': 'SIMKL n’est pas configuré sur ce serveur',
   'app.simkl.adminHint': 'Créez une app sur simkl.com/settings/developer, puis saisissez son ID client dans le tableau de bord web, dans les Paramètres du serveur.',
   'app.simkl.askAdmin': 'Demandez à l’administrateur de votre serveur d’ajouter un ID client SIMKL dans les paramètres du serveur. Vous pourrez ensuite vous connecter ici.',
+  'app.reminders.notAllowed': 'Activez les notifications de cette app dans les réglages de l\'appareil pour recevoir des rappels.',
   // phone-parity:end
   'app.trakt.couldNotLoad': 'Impossible de charger l’état de Trakt',
   'app.trakt.couldNotStartSignIn': 'Impossible de lancer la connexion à Trakt',

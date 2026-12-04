@@ -5597,6 +5597,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.simkl.notSetUp': 'SIMKL nu este configurat pe acest server',
   'app.simkl.adminHint': 'Creează o aplicație pe simkl.com/settings/developer, apoi introdu ID-ul de client în panoul web, la Setări server.',
   'app.simkl.askAdmin': 'Roagă administratorul serverului să adauge un ID de client SIMKL în setările serverului. Apoi te poți conecta aici.',
+  'app.reminders.notAllowed': 'Activează notificările pentru această aplicație din setările dispozitivului ca să primești mementouri.',
   // phone-parity:end
   'app.trakt.couldNotLoad': 'Starea Trakt nu a putut fi încărcată',
   'app.trakt.couldNotStartSignIn': 'Conectarea la Trakt nu a putut porni',

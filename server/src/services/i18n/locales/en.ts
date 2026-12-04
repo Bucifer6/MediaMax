@@ -5742,6 +5742,7 @@ export const en = {
   'app.simkl.notSetUp': 'SIMKL isn’t set up on this server',
   'app.simkl.adminHint': 'Create an app at simkl.com/settings/developer, then enter its client ID in the web dashboard under Server settings.',
   'app.simkl.askAdmin': 'Ask your server admin to add a SIMKL client ID in the server settings. You can then connect here.',
+  'app.reminders.notAllowed': 'Turn on notifications for this app in your device\'s settings to get reminders.',
   // phone-parity:end
   'app.trakt.couldNotLoad': 'Could not load Trakt status',
   'app.trakt.couldNotStartSignIn': 'Could not start the Trakt sign-in',
