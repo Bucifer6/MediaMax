@@ -30,6 +30,7 @@ import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { openDj, openItem, playItem } from '@/utils/nav';
+import { ArtistDiscography, RelatedArtists } from './ArtistMusic';
 import { createReorderGuard, playlistPerms, reorderGuarded } from '@/utils/playlist';
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
@@ -461,13 +462,22 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
           {item.overview}
         </T>
       ) : null}
-      {albums.loading && !albums.data ? <ActivityIndicator color={t.colors.primary} style={{ marginBottom: t.space.xl }} /> : null}
-      {albums.error && !albums.data ? <ErrorState error={albums.error} onRetry={albums.refresh} /> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, paddingHorizontal: t.space.gutter, marginBottom: t.space.xl, rowGap: t.space.lg }}>
-        {list.map((al) => (
-          <MediaCard key={al.id} item={al} variant="square" width={w} onPress={openItem} />
-        ))}
-      </View>
+      {/* Discography by release type, Appears on and Missing (web ArtistMusic); the plain album grid until it loads. */}
+      <ArtistDiscography
+        artist={item}
+        fallback={
+          <>
+            {albums.loading && !albums.data ? <ActivityIndicator color={t.colors.primary} style={{ marginBottom: t.space.xl }} /> : null}
+            {albums.error && !albums.data ? <ErrorState error={albums.error} onRetry={albums.refresh} /> : null}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, paddingHorizontal: t.space.gutter, marginBottom: t.space.xl, rowGap: t.space.lg }}>
+              {list.map((al) => (
+                <MediaCard key={al.id} item={al} variant="square" width={w} onPress={openItem} />
+              ))}
+            </View>
+          </>
+        }
+      />
+      <RelatedArtists artist={item} />
       {similar.data?.length ? <ItemRow title={tx('app.musicDetail.similarArtists')} items={similar.data} variant="square" /> : null}
     </ScrollView>
   );
