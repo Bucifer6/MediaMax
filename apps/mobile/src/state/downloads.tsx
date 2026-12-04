@@ -1,7 +1,10 @@
 /**
  * Offline downloads (phones only, when the server enables downloads and the
  * user has `allowDownloads`). Files come from GET /stream/download/:itemId and
- * are stored under Documents/downloads/<serverId>/.
+ * are stored under Documents/downloads/<serverId>/<userId>/.
+ *
+ * Downloads belong to the user or profile who made them (downloadScope.ts): another profile on the same device does
+ * not see, play, plan or delete them, and offline progress is only sent with its owner's token.
  *
  * Quality: `original` is the untouched file; 1080p/720p/480p are converted by
  * the server on the fly (fragmented H.264/AAC MP4, or .m4a for audio) and have
@@ -30,12 +33,13 @@ import type { DownloadQuality, DownloadRule, Item, OfflineSyncEntry, TrickplayIn
 import { isAudioItem } from '@/utils/library';
 import { getConditions, onConditionsChange } from '@/utils/connectivity';
 import { useSession } from './session';
+import { on } from '@/utils/events';
+import { afterSync, belongsTo, claimUnowned, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire, type Owner, type QueuedSync } from './downloadScope';
 import {
   DEFAULT_SMART_SETTINGS,
   canTransfer,
   localCleanup,
   mergeServerState,
-  queueSync,
   smartActions,
   type Conditions,
   type SmartSettings,
@@ -57,6 +61,9 @@ export const qualityLabel = (q: DownloadQuality | undefined) => DOWNLOAD_QUALITI
 export interface DownloadRecord {
   id: string;
   serverId: string;
+  /** The user (or profile) who downloaded it: only they see, play and delete it. Missing on records from before
+   *  downloads were per user until the first user signed in on that server claims them (downloadScope.ts). */
+  userId?: string | null;
   item: Item;
   state: DownloadState;
   progress: number;
@@ -120,8 +127,10 @@ interface DownloadsValue {
 const KEY = 'mediamax.downloads';
 const QUALITY_KEY = 'mediamax.downloads.quality';
 const SMART_KEY = 'mediamax.downloads.smart';
+/** Offline changes waiting to be sent, of every user (entries carry their server + user; see downloadScope.ts). */
 const SYNC_KEY = 'mediamax.downloads.sync';
-const RULES_KEY = (serverId: string) => `mediamax.downloads.rules.${serverId}`;
+/** Cached show rules of one user on one server (for offline cleanup). */
+const RULES_KEY = (serverId: string, userId: string) => `mediamax.downloads.rules.${serverId}.${userId}`;
 const SMART_INTERVAL_MS = 15 * 60 * 1000;
 
 /** Containers AVPlayer can play from a local file. */
@@ -153,14 +162,18 @@ function extFor(item: Item, quality: DownloadQuality = 'original'): string {
   return 'mp4';
 }
 
-function dirFor(serverId: string): Directory {
-  const dir = new Directory(Paths.document, 'downloads', serverId);
+/** A user id as a folder name. */
+const safeSegment = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_');
+
+/** Downloads/<serverId>/<userId>/ (records made before downloads were per user live directly in the server folder). */
+function dirFor(serverId: string, userId?: string | null): Directory {
+  const dir = userId ? new Directory(Paths.document, 'downloads', serverId, safeSegment(userId)) : new Directory(Paths.document, 'downloads', serverId);
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   return dir;
 }
 
 /** Where a record's media is written while it transfers (fileUri is only set once it completes). */
-const transferFile = (r: Pick<DownloadRecord, 'id' | 'serverId' | 'item' | 'quality'>) => new File(dirFor(r.serverId), `${r.id}.${extFor(r.item, r.quality ?? 'original')}`);
+const transferFile = (r: Pick<DownloadRecord, 'id' | 'serverId' | 'userId' | 'item' | 'quality'>) => new File(dirFor(r.serverId, r.userId), `${r.id}.${extFor(r.item, r.quality ?? 'original')}`);
 
 const deleteQuietly = (f: File) => {
   try {
@@ -185,8 +198,12 @@ const deleteFiles = (r: DownloadRecord) => {
 };
 
 export function DownloadsProvider({ children }: { children: React.ReactNode }) {
-  const { api, server, status } = useSession();
+  const { api, server, status, user } = useSession();
   const supported = !Platform.isTV && Platform.OS !== 'web';
+  /** Downloads are per user / profile on a server: only the owner's are shown, played, planned, synced and deleted. */
+  const owner = useMemo(() => ownerOf(server?.id, user?.id), [server?.id, user?.id]);
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
   const [records, setRecords] = useState<DownloadRecord[]>([]);
   const [defaultQuality, setDefaultQualityState] = useState<DownloadQuality>('original');
   const [smart, setSmartState] = useState<SmartSettings>(DEFAULT_SMART_SETTINGS);
@@ -199,14 +216,20 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   smartRef.current = smart;
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
+  /** The rules in memory came from a server plan for the current owner (newer than the cached copy). */
+  const rulesFresh = useRef(false);
   const condRef = useRef(conditions);
   condRef.current = conditions;
-  const syncQueue = useRef<OfflineSyncEntry[]>([]);
+  const syncQueue = useRef<QueuedSync[]>([]);
+  /** Transfers by record key (recordKey: server + user + item). */
   const tasks = useRef(new Map<string, DownloadTask>());
   /** Transfers paused mid-way (pause all, Wi-Fi lost): resumed where they stopped. */
   const pausedTasks = useRef(new Map<string, DownloadTask>());
+  /** Transfers cancelled because the token changed (profile switch, sign-in again): back to the queue, not an error. */
+  const requeue = useRef(new Set<string>());
   const running = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [syncLoaded, setSyncLoaded] = useState(false);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const smartBusy = useRef(false);
@@ -220,16 +243,78 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     });
     getJSON<DownloadQuality>(QUALITY_KEY, 'original').then((q) => setDefaultQualityState(DOWNLOAD_QUALITIES.some((x) => x.key === q) ? q : 'original'));
     getJSON<Partial<SmartSettings>>(SMART_KEY, {}).then((s) => setSmartState({ ...DEFAULT_SMART_SETTINGS, ...s }));
-    getJSON<OfflineSyncEntry[]>(SYNC_KEY, []).then((q) => {
+    getJSON<QueuedSync[]>(SYNC_KEY, []).then((q) => {
       syncQueue.current = [...q, ...syncQueue.current];
+      setSyncLoaded(true);
     });
     void getConditions().then(setConditions);
     return onConditionsChange(() => void getConditions().then(setConditions));
   }, [supported]);
 
+  const persist = useCallback((list: DownloadRecord[]) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void setJSON(KEY, list), 400);
+  }, []);
+
+  // First run after downloads became per user: the user signed in on a server claims that server's old downloads and
+  // queued offline changes.
   useEffect(() => {
-    if (supported && server) getJSON<DownloadRule[]>(RULES_KEY(server.id), []).then((r) => rulesRef.current.length || setRules(r));
-  }, [supported, server]);
+    if (!supported || !ready || !owner) return;
+    setRecords((prev) => {
+      const next = claimUnowned(prev, owner);
+      if (!next) return prev;
+      persist(next);
+      return next;
+    });
+  }, [supported, ready, owner, persist]);
+  useEffect(() => {
+    if (!supported || !ready || !syncLoaded || !owner) return;
+    const next = claimUnownedSync(syncQueue.current, recordsRef.current, owner);
+    if (next) {
+      syncQueue.current = next;
+      void setJSON(SYNC_KEY, next);
+    }
+  }, [supported, ready, syncLoaded, owner]);
+
+  // Show rules of the active user (cached for offline use); another user or server starts from their own cache.
+  useEffect(() => {
+    rulesFresh.current = false;
+    setRules([]);
+    if (!supported || !owner) return;
+    let alive = true;
+    void getJSON<DownloadRule[]>(RULES_KEY(owner.serverId, owner.userId), []).then((r) => {
+      if (alive && !rulesFresh.current) setRules(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [supported, owner]);
+
+  // The token changed (profile switch, signed out, signed in again): transfers set up with the old token would fail
+  // with 401 — paused ones start again from scratch, a running one goes back to the queue.
+  const token = api?.token ?? null;
+  const tokenSeen = useRef<string | null>(token);
+  useEffect(() => {
+    if (tokenSeen.current === token) return;
+    tokenSeen.current = token;
+    for (const t of pausedTasks.current.values()) {
+      try {
+        t.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
+    pausedTasks.current.clear();
+    const key = running.current;
+    if (key) {
+      requeue.current.add(key);
+      try {
+        tasks.current.get(key)?.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [token]);
 
   const setDefaultQuality = useCallback((q: DownloadQuality) => {
     setDefaultQualityState(q);
@@ -255,15 +340,11 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [api]);
 
-  const persist = useCallback((list: DownloadRecord[]) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => void setJSON(KEY, list), 400);
-  }, []);
-
+  /** Patch one record (by recordKey). */
   const update = useCallback(
-    (id: string, patch: Partial<DownloadRecord> | ((r: DownloadRecord) => Partial<DownloadRecord>)) => {
+    (key: string, patch: Partial<DownloadRecord> | ((r: DownloadRecord) => Partial<DownloadRecord>)) => {
       setRecords((prev) => {
-        const next = prev.map((r) => (r.id === id ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
+        const next = prev.map((r) => (recordKey(r) === key ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r));
         persist(next);
         return next;
       });
@@ -271,29 +352,35 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     [persist],
   );
 
-  const pushSync = useCallback((e: OfflineSyncEntry) => {
-    syncQueue.current = queueSync(syncQueue.current, e);
+  /** The active user's record for an item. */
+  const mineOf = useCallback((itemId: string) => recordsRef.current.find((r) => r.id === itemId && belongsTo(r, ownerRef.current)), []);
+
+  const pushSync = useCallback((e: OfflineSyncEntry, own: Owner) => {
+    syncQueue.current = queueSync(syncQueue.current, { ...e, serverId: own.serverId, userId: own.userId });
     void setJSON(SYNC_KEY, syncQueue.current);
   }, []);
 
   const ruleOf = (r: Pick<DownloadRecord, 'ruleId'>) => (r.ruleId ? rulesRef.current.find((x) => x.id === r.ruleId) : undefined);
 
-  // Sequential worker.
+  // Sequential worker: only the active user's downloads transfer (with their own token).
   const pump = useCallback(async () => {
-    if (running.current || !api || !server) return;
+    const own = ownerRef.current;
+    if (running.current || !api?.token || !server || !own) return;
     // First queued download allowed to transfer now (global Wi-Fi only / pause, its rule's own conditions).
-    const nextRec = recordsRef.current.find((r) => r.state === 'queued' && r.serverId === server.id && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
+    const nextRec = recordsRef.current.find((r) => r.state === 'queued' && belongsTo(r, own) && canTransfer(smartRef.current, condRef.current, ruleOf(r)).ok);
     if (!nextRec) return;
     const id = nextRec.id;
-    running.current = id;
+    const key = recordKey(nextRec);
+    const current = () => recordsRef.current.find((r) => recordKey(r) === key);
+    running.current = key;
     try {
-      update(id, { state: 'downloading', error: undefined });
-      const dir = dirFor(server.id);
+      update(key, { state: 'downloading', error: undefined });
+      const dir = dirFor(nextRec.serverId, nextRec.userId);
       const quality = nextRec.quality ?? 'original';
       const converted = isConverted(nextRec);
       const dest = transferFile(nextRec);
-      let task = pausedTasks.current.get(id);
-      pausedTasks.current.delete(id);
+      let task = pausedTasks.current.get(key);
+      pausedTasks.current.delete(key);
       if (!task) {
         if (dest.exists) dest.delete();
         // Artwork for offline browsing.
@@ -312,29 +399,47 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           art(nextRec.item.posterUrl ?? nextRec.item.thumbUrl, `${id}.poster.jpg`),
           art(nextRec.item.backdropUrl ?? nextRec.item.thumbUrl, `${id}.backdrop.jpg`),
         ]);
-        update(id, { posterUri, backdropUri });
+        // Cancelled or removed while the artwork was fetched (seconds on a slow link): don't start the transfer.
+        const now = current();
+        if (!now || now.state !== 'downloading' || requeue.current.has(key)) {
+          if (!now) {
+            for (const u of [posterUri, backdropUri]) if (u) deleteQuietly(new File(u));
+          } else {
+            // Keep the artwork with the record (deleted with it); a token change puts it back in the queue.
+            update(key, requeue.current.delete(key) ? { posterUri, backdropUri, state: 'queued' } : { posterUri, backdropUri });
+          }
+          return;
+        }
+        update(key, { posterUri, backdropUri });
         let lastTick = 0;
         task = File.createDownloadTask(api.downloadUrl(id, quality), dest, {
           headers: api.headers(false),
           onProgress: ({ bytesWritten, totalBytes }) => {
-            const now = Date.now();
-            if (now - lastTick < 500) return;
-            lastTick = now;
+            const t = Date.now();
+            if (t - lastTick < 500) return;
+            lastTick = t;
             // Converted downloads are streamed without Content-Length: bytes only.
             const total = !converted && totalBytes > 0 ? totalBytes : 0;
-            update(id, { bytes: bytesWritten, total, progress: total > 0 ? bytesWritten / total : 0 });
+            update(key, { bytes: bytesWritten, total, progress: total > 0 ? bytesWritten / total : 0 });
           },
         });
       }
       const resuming = task.state === 'paused';
-      tasks.current.set(id, task);
+      tasks.current.set(key, task);
       const file = resuming ? await task.resumeAsync() : await task.downloadAsync();
-      tasks.current.delete(id);
-      if (!recordsRef.current.find((r) => r.id === id)) {
+      tasks.current.delete(key);
+      const after = current();
+      if (!after) {
         // Removed while downloading.
         if (dest.exists) dest.delete();
+      } else if (requeue.current.delete(key)) {
+        deleteQuietly(dest);
+        update(key, { state: 'queued', progress: 0, bytes: 0, total: converted ? 0 : after.total });
+      } else if (after.state !== 'downloading') {
+        // Cancelled while the transfer was finishing: keep the cancel.
+        deleteQuietly(dest);
       } else if (file) {
-        update(id, { state: 'done', progress: 1, fileUri: file.uri, bytes: file.size, total: file.size });
+        update(key, { state: 'done', progress: 1, fileUri: file.uri, bytes: file.size, total: file.size });
         // Trickplay sheets (a few MB) so seek previews work offline too. Optional: failures are ignored.
         if (nextRec.item.type === 'movie' || nextRec.item.type === 'episode' || nextRec.item.type === 'video') {
           try {
@@ -346,7 +451,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
                 if (f.exists) f.delete();
                 sheets.push((await File.downloadFileAsync(api.absolute(tp.sheets[i]), f)).uri);
               }
-              if (recordsRef.current.find((r) => r.id === id)) update(id, { trickplay: { ...tp, sheets } });
+              if (current()) update(key, { trickplay: { ...tp, sheets } });
               else for (const u of sheets) new File(u).delete();
             }
           } catch {
@@ -355,41 +460,46 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (task.state === 'paused') {
         // Paused (pause all / Wi-Fi lost): back in the queue, resumed from where it stopped.
-        pausedTasks.current.set(id, task);
-        update(id, { state: 'queued' });
+        pausedTasks.current.set(key, task);
+        update(key, { state: 'queued' });
       } else {
-        update(id, { state: 'error', error: tr('web.dvr.cancelled') });
+        update(key, { state: 'error', error: tr('web.dvr.cancelled') });
       }
     } catch (e) {
-      tasks.current.delete(id);
+      tasks.current.delete(key);
       // Cancelling makes the transfer reject; if the record was removed meanwhile, drop its partial file.
-      if (!recordsRef.current.find((r) => r.id === id)) deleteQuietly(transferFile(nextRec));
-      else update(id, { state: 'error', error: e instanceof Error ? e.message : tr('app.downloads.downloadFailed') });
+      const now = current();
+      if (!now) deleteQuietly(transferFile(nextRec));
+      else if (requeue.current.delete(key)) {
+        deleteQuietly(transferFile(nextRec));
+        update(key, { state: 'queued', progress: 0, bytes: 0, total: isConverted(now) ? 0 : now.total });
+      } else if (now.state === 'downloading') update(key, { state: 'error', error: e instanceof Error ? e.message : tr('app.downloads.downloadFailed') });
     } finally {
+      requeue.current.delete(key);
       running.current = null;
       setTimeout(() => void pump(), 50);
     }
   }, [api, server, update]);
 
   useEffect(() => {
-    if (status === 'signed-in' && records.some((r) => r.state === 'queued')) void pump();
-  }, [records, status, pump, smart, conditions]);
+    if (status === 'signed-in' && owner && records.some((r) => r.state === 'queued' && belongsTo(r, owner))) void pump();
+  }, [records, status, owner, pump, smart, conditions]);
 
   // Pause the running transfer when the user pauses everything or its conditions stop holding (Wi-Fi lost …).
   useEffect(() => {
-    const id = running.current;
-    if (!id) return;
-    const rec = recordsRef.current.find((r) => r.id === id);
-    if (rec && !canTransfer(smart, conditions, ruleOf(rec)).ok) void tasks.current.get(id)?.pauseAsync().catch(() => undefined);
+    const key = running.current;
+    if (!key) return;
+    const rec = recordsRef.current.find((r) => recordKey(r) === key);
+    if (rec && !canTransfer(smart, conditions, ruleOf(rec)).ok) void tasks.current.get(key)?.pauseAsync().catch(() => undefined);
   }, [smart, conditions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const download = useCallback(
     async (input: Item | Item[], requested?: DownloadQuality, ruleId: string | null = null) => {
-      if (!api || !server) return;
+      if (!api || !server || !owner || owner.serverId !== server.id) return;
       const list = Array.isArray(input) ? input : [input];
       const fresh: DownloadRecord[] = [];
       for (const it of list) {
-        if (recordsRef.current.some((r) => r.id === it.id && r.state !== 'error')) continue;
+        if (recordsRef.current.some((r) => r.id === it.id && belongsTo(r, owner) && r.state !== 'error')) continue;
         let full = it;
         if (!it.media) {
           try {
@@ -402,6 +512,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         fresh.push({
           id: it.id,
           serverId: server.id,
+          userId: owner.userId,
           item: full,
           state: 'queued',
           quality,
@@ -419,13 +530,14 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         });
       }
       if (!fresh.length) return;
+      const freshKeys = new Set(fresh.map(recordKey));
       setRecords((prev) => {
-        const next = [...prev.filter((r) => !fresh.some((f) => f.id === r.id)), ...fresh];
+        const next = [...prev.filter((r) => !freshKeys.has(recordKey(r))), ...fresh];
         persist(next);
         return next;
       });
     },
-    [api, server, persist, defaultQuality],
+    [api, server, owner, persist, defaultQuality],
   );
 
   const downloadShow = useCallback(
@@ -438,18 +550,20 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     [api, download],
   );
 
+  /** Delete records (by recordKey) and their files. */
   const removeMany = useCallback(
-    (ids: string[]) => {
-      if (!ids.length) return;
-      for (const id of ids) {
-        tasks.current.get(id)?.cancel();
-        tasks.current.delete(id);
-        pausedTasks.current.get(id)?.cancel();
-        pausedTasks.current.delete(id);
+    (keys: string[]) => {
+      if (!keys.length) return;
+      const set = new Set(keys);
+      for (const key of keys) {
+        tasks.current.get(key)?.cancel();
+        tasks.current.delete(key);
+        pausedTasks.current.get(key)?.cancel();
+        pausedTasks.current.delete(key);
       }
       setRecords((prev) => {
-        for (const r of prev) if (ids.includes(r.id)) deleteFiles(r);
-        const next = prev.filter((x) => !ids.includes(x.id));
+        for (const r of prev) if (set.has(recordKey(r))) deleteFiles(r);
+        const next = prev.filter((x) => !set.has(recordKey(x)));
         persist(next);
         return next;
       });
@@ -458,62 +572,105 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const cancel = useCallback(
-    (id: string) => {
-      tasks.current.get(id)?.cancel();
-      tasks.current.delete(id);
-      pausedTasks.current.get(id)?.cancel();
-      pausedTasks.current.delete(id);
-      update(id, { state: 'error', error: tr('web.dvr.cancelled') });
+    (itemId: string) => {
+      const rec = mineOf(itemId);
+      if (!rec) return;
+      const key = recordKey(rec);
+      tasks.current.get(key)?.cancel();
+      tasks.current.delete(key);
+      pausedTasks.current.get(key)?.cancel();
+      pausedTasks.current.delete(key);
+      update(key, { state: 'error', error: tr('web.dvr.cancelled') });
     },
-    [update],
+    [update, mineOf],
   );
 
-  const remove = useCallback((id: string) => removeMany([id]), [removeMany]);
+  const remove = useCallback(
+    (itemId: string) => {
+      const rec = mineOf(itemId);
+      if (rec) removeMany([recordKey(rec)]);
+    },
+    [removeMany, mineOf],
+  );
 
-  const retry = useCallback((id: string) => update(id, (r) => ({ state: 'queued', error: undefined, progress: 0, bytes: 0, total: isConverted(r) ? 0 : r.total })), [update]);
+  const retry = useCallback(
+    (itemId: string) => {
+      const rec = mineOf(itemId);
+      if (rec) update(recordKey(rec), (r) => ({ state: 'queued', error: undefined, progress: 0, bytes: 0, total: isConverted(r) ? 0 : r.total }));
+    },
+    [update, mineOf],
+  );
+
+  // A server removed from the app: its downloads (every user's), files and queued changes go too, instead of staying
+  // on disk, invisible but still counted in the storage total.
+  useEffect(() => {
+    if (!supported) return;
+    return on('serverRemoved', ({ serverId }) => {
+      removeMany(recordsRef.current.filter((r) => r.serverId === serverId).map(recordKey));
+      syncQueue.current = syncQueue.current.filter((q) => q.serverId !== serverId);
+      void setJSON(SYNC_KEY, syncQueue.current);
+      try {
+        const dir = new Directory(Paths.document, 'downloads', serverId);
+        if (dir.exists) dir.delete();
+      } catch {
+        /* ignore */
+      }
+    });
+  }, [supported, removeMany]);
 
   /* ----------------------------- sync & smart ----------------------------- */
 
-  /** Send queued offline changes; the server answers with its state for those items (newest change wins). */
+  /**
+   * Send the active user's queued offline changes with their own token; the server answers with its state for those
+   * items (newest change wins). Other users' changes stay queued until they are active again.
+   */
   const flushSync = useCallback(async () => {
-    if (!api || !server) return;
+    const own = owner;
+    if (!api?.token || !own || server?.id !== own.serverId) return;
     // Records from before the sync queue existed.
-    for (const r of recordsRef.current) if (r.pendingSync && r.serverId === server.id && !syncQueue.current.some((q) => q.itemId === r.id)) pushSync({ itemId: r.id, positionMs: r.positionMs, durationMs: r.item.durationMs ?? undefined, at: new Date().toISOString() });
-    const mine = new Set(recordsRef.current.filter((r) => r.serverId === server.id).map((r) => r.id));
-    const batch = syncQueue.current.filter((q) => mine.has(q.itemId));
+    for (const r of ownedBy(recordsRef.current, own)) if (r.pendingSync && !syncBatch(syncQueue.current, own).some((q) => q.itemId === r.id)) pushSync({ itemId: r.id, positionMs: r.positionMs, durationMs: r.item.durationMs ?? undefined, at: new Date().toISOString() }, own);
+    const batch = syncBatch(syncQueue.current, own);
     if (!batch.length) return;
-    const res = await api.offlineSync(batch);
-    const done = new Set([...res.applied, ...res.skipped]);
-    syncQueue.current = syncQueue.current.filter((q) => !done.has(q.itemId) || !batch.includes(q));
+    const res = await api.offlineSync(batch.map(toWire));
+    syncQueue.current = afterSync(syncQueue.current, batch, res);
     void setJSON(SYNC_KEY, syncQueue.current);
     for (const s of res.state) {
-      update(s.itemId, (r) => ({ pendingSync: false, ...(mergeServerState({ ...r, pendingSync: false }, s) ?? {}) }));
+      const rec = recordsRef.current.find((r) => r.id === s.itemId && belongsTo(r, own));
+      if (rec) update(recordKey(rec), (r) => ({ pendingSync: false, ...(mergeServerState({ ...r, pendingSync: false }, s) ?? {}) }));
     }
-  }, [api, server, pushSync, update]);
+  }, [api, server, owner, pushSync, update]);
 
   const refreshSmart = useCallback(async () => {
-    if (!supported || !server || smartBusy.current) return;
+    const own = owner;
+    if (!supported || !server || !own || own.serverId !== server.id || smartBusy.current) return;
     smartBusy.current = true;
+    const keysOf = (ids: string[], list: DownloadRecord[]) => list.filter((r) => ids.includes(r.id)).map(recordKey);
     try {
-      const mine = recordsRef.current.filter((r) => r.serverId === server.id);
-      if (status !== 'signed-in' || !api) {
+      const mine = ownedBy(recordsRef.current, own);
+      if (status !== 'signed-in' || !api?.token) {
         // Offline: apply the watched-cleanup rule locally with the cached rules.
-        removeMany(localCleanup(mine, rulesRef.current, Date.now()));
+        removeMany(keysOf(localCleanup(mine, rulesRef.current, Date.now()), mine));
         return;
       }
       await flushSync().catch(() => undefined);
       const plan = await api.downloadPlan(mine.map((r) => r.id));
+      // Another user or profile became active meanwhile: this plan is not theirs.
+      if (!sameOwner(ownerRef.current, own)) return;
+      rulesFresh.current = true;
       setRules(plan.rules);
-      void setJSON(RULES_KEY(server.id), plan.rules);
+      void setJSON(RULES_KEY(own.serverId, own.userId), plan.rules);
       for (const s of plan.have) {
-        const r = recordsRef.current.find((x) => x.id === s.itemId);
+        const r = recordsRef.current.find((x) => x.id === s.itemId && belongsTo(x, own));
         const patch = r ? mergeServerState(r, s) : null;
-        if (patch) update(s.itemId, patch);
+        if (r && patch) update(recordKey(r), patch);
       }
       const cond = await getConditions();
       setConditions(cond);
-      const actions = smartActions({ records: recordsRef.current.filter((r) => r.serverId === server.id), plan, settings: smartRef.current, cond });
-      removeMany(actions.remove.map((x) => x.id));
+      if (!sameOwner(ownerRef.current, own)) return;
+      const owned = ownedBy(recordsRef.current, own);
+      const actions = smartActions({ records: owned, plan, settings: smartRef.current, cond });
+      // Only this user's records were planned, so nothing of another user's can be removed here.
+      removeMany(keysOf(actions.remove.map((x) => x.id), owned));
       for (const q of actions.queue) await download(q.item, q.quality, q.ruleId);
       setSmartWaiting(actions.waitingFor);
     } catch {
@@ -521,7 +678,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     } finally {
       smartBusy.current = false;
     }
-  }, [supported, server, status, api, flushSync, removeMany, update, download]);
+  }, [supported, server, owner, status, api, flushSync, removeMany, update, download]);
 
   // Triggers: sign-in, network / charging changes, back to the foreground, every 15 minutes.
   useEffect(() => {
@@ -545,12 +702,14 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
 
   const updateLocalPosition = useCallback(
     (id: string, positionMs: number) => {
-      const r = recordsRef.current.find((x) => x.id === id);
-      const dur = r?.item.durationMs ?? 0;
+      const r = mineOf(id);
+      const own = ownerRef.current;
+      if (!r || !own) return;
+      const dur = r.item.durationMs ?? 0;
       const finished = dur > 0 && positionMs / dur >= 0.9;
       const at = new Date().toISOString();
-      update(id, (prev) => ({ positionMs, pendingSync: true, ...(finished && !prev.watched ? { watched: true, watchedAt: at } : {}) }));
-      pushSync({ itemId: id, positionMs, durationMs: dur || undefined, at });
+      update(recordKey(r), (prev) => ({ positionMs, pendingSync: true, ...(finished && !prev.watched ? { watched: true, watchedAt: at } : {}) }));
+      pushSync({ itemId: id, positionMs, durationMs: dur || undefined, at }, own);
       // Online: send it soon (progress ticks are coalesced).
       if (status === 'signed-in' && !flushTimer.current) {
         flushTimer.current = setTimeout(() => {
@@ -559,17 +718,20 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         }, finished ? 0 : 10000);
       }
     },
-    [update, pushSync, flushSync, status],
+    [update, pushSync, flushSync, status, mineOf],
   );
 
   const setWatched = useCallback(
     (id: string, watched: boolean) => {
+      const r = mineOf(id);
+      const own = ownerRef.current;
+      if (!r || !own) return;
       const at = new Date().toISOString();
-      update(id, { watched, watchedAt: watched ? at : null, pendingSync: true, ...(watched ? {} : { positionMs: 0 }) });
-      pushSync({ itemId: id, played: watched, at });
+      update(recordKey(r), { watched, watchedAt: watched ? at : null, pendingSync: true, ...(watched ? {} : { positionMs: 0 }) });
+      pushSync({ itemId: id, played: watched, at }, own);
       if (status === 'signed-in') void flushSync().catch(() => undefined);
     },
-    [update, pushSync, flushSync, status],
+    [update, pushSync, flushSync, status, mineOf],
   );
 
   const setRule = useCallback(
@@ -591,14 +753,15 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const resumeAll = useCallback(() => setSmart({ paused: false }), [setSmart]);
 
   const value = useMemo<DownloadsValue>(() => {
-    const visible = server ? records.filter((r) => r.serverId === server.id) : records;
+    // Only the active user's downloads on the active server (none while signed out).
+    const visible = ownedBy(records, owner);
     const queued = visible.filter((r) => r.state === 'queued');
     const blocked = queued.length && !queued.some((r) => canTransfer(smart, conditions, rules.find((x) => x.id === r.ruleId)).ok);
     const reason = blocked ? (canTransfer(smart, conditions, rules.find((x) => x.id === queued[0].ruleId)) as { waitingFor?: WaitingFor }).waitingFor ?? null : null;
     return {
       supported,
       records: visible,
-      get: (id) => records.find((r) => r.id === id),
+      get: (id) => visible.find((r) => r.id === id),
       download,
       downloadShow,
       cancel,
@@ -606,6 +769,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       retry,
       updateLocalPosition,
       setWatched,
+      // Space used on this device: every user's downloads.
       totalBytes: records.reduce((n, r) => n + (r.state === 'done' ? r.bytes : 0), 0),
       defaultQuality,
       setDefaultQuality,
@@ -620,7 +784,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       waitingFor: reason ?? smartWaiting,
       conditions,
     };
-  }, [supported, records, server, download, downloadShow, cancel, remove, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
+  }, [supported, records, owner, download, downloadShow, cancel, remove, retry, updateLocalPosition, setWatched, defaultQuality, setDefaultQuality, smart, setSmart, pauseAll, resumeAll, rules, setRule, refreshSmart, smartWaiting, conditions]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

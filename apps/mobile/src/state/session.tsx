@@ -346,6 +346,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await secureRemove(tokenKey(id));
       const list = serversRef.current.filter((s) => s.id !== id);
       await persistServers(list);
+      emit('serverRemoved', { serverId: id });
       if (server?.id === id) {
         setServer(null);
         setBranding(null);

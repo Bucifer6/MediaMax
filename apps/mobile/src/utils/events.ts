@@ -10,6 +10,8 @@ type AppEvents = {
   pairUpdated: { status: string };
   /** A new in-app notification arrived (or the unread count changed). */
   notification: { unread: number };
+  /** A saved server was removed from this device (its downloads go too). */
+  serverRemoved: { serverId: string };
 };
 
 type Handler<T> = (payload: T) => void;

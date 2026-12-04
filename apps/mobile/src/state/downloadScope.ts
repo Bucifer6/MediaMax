@@ -1,0 +1,91 @@
+/**
+ * Downloads belong to one user (or profile) on one server — the pure rules behind state/downloads.tsx (no React
+ * Native imports; unit-tested in tests/download-scope.test.mjs).
+ *
+ * Several people can share a phone or tablet: a parent and a Kids profile, a family member signing in. Each sees,
+ * plays, plans and deletes only their own downloads; their offline progress is only ever sent with their own token.
+ * Records and queued sync entries carry `serverId` + `userId`. Records and entries written before downloads were per
+ * user have no `userId`: the first user seen signed in on their server claims them (claimUnowned / claimUnownedSync).
+ */
+import type { OfflineSyncEntry, OfflineSyncResult } from '@/api/types';
+
+/** Who is using the downloads now: the signed-in (or offline, cached) user or profile on the active server. */
+export interface Owner {
+  serverId: string;
+  userId: string;
+}
+
+export interface Owned {
+  serverId: string;
+  /** Missing on records made before downloads were per user (claimed on first run). */
+  userId?: string | null;
+}
+
+/** An offline change waiting to be sent, with the server + user it belongs to (missing on old entries). */
+export type QueuedSync = OfflineSyncEntry & { serverId?: string; userId?: string };
+
+export const ownerOf = (serverId: string | null | undefined, userId: string | null | undefined): Owner | null => (serverId && userId ? { serverId, userId } : null);
+
+export const sameOwner = (a: Owner | null | undefined, b: Owner | null | undefined) => !!a && !!b && a.serverId === b.serverId && a.userId === b.userId;
+
+export const belongsTo = (r: Owned, owner: Owner | null | undefined): boolean => !!owner && !!r.userId && r.serverId === owner.serverId && r.userId === owner.userId;
+
+/** Identity of a record across users: the same item may be downloaded by two profiles. */
+export const recordKey = (r: Owned & { id: string }) => `${r.serverId}|${r.userId ?? ''}|${r.id}`;
+
+/** The active user's records. */
+export const ownedBy = <T extends Owned>(records: T[], owner: Owner | null | undefined): T[] => (owner ? records.filter((r) => belongsTo(r, owner)) : []);
+
+/** First run per user: records of the owner's server made before downloads were per user become theirs. null = no change. */
+export function claimUnowned<T extends Owned>(records: T[], owner: Owner): T[] | null {
+  if (!records.some((r) => !r.userId && r.serverId === owner.serverId)) return null;
+  return records.map((r) => (!r.userId && r.serverId === owner.serverId ? { ...r, userId: owner.userId } : r));
+}
+
+/**
+ * Old sync entries (no owner): an entry for an item downloaded on another server waits for that server; anything else
+ * (an item of this server, or one whose download is already gone) belongs to the user signed in now. null = no change.
+ */
+export function claimUnownedSync(queue: QueuedSync[], records: (Owned & { id: string })[], owner: Owner): QueuedSync[] | null {
+  if (!queue.some((q) => !q.userId)) return null;
+  let changed = false;
+  const next = queue.map((q) => {
+    if (q.userId) return q;
+    const recs = records.filter((r) => r.id === q.itemId);
+    const elsewhere = recs.length > 0 && !recs.some((r) => r.serverId === owner.serverId);
+    if (elsewhere) {
+      if (q.serverId) return q;
+      changed = true;
+      return { ...q, serverId: recs[0].serverId };
+    }
+    if (q.serverId && q.serverId !== owner.serverId) return q;
+    changed = true;
+    return { ...q, serverId: owner.serverId, userId: owner.userId };
+  });
+  return changed ? next : null;
+}
+
+const sameSlot = (a: QueuedSync, b: QueuedSync) => a.itemId === b.itemId && a.serverId === b.serverId && a.userId === b.userId;
+
+/** Add an offline change to the sync queue (one entry per item and user, the newest wins; watched state is kept). */
+export function queueSync(queue: QueuedSync[], e: QueuedSync): QueuedSync[] {
+  const prev = queue.find((q) => sameSlot(q, e));
+  const merged: QueuedSync = prev ? { ...prev, ...e, played: e.played ?? (e.positionMs != null && e.positionMs > 0 ? undefined : prev.played) } : e;
+  return [...queue.filter((q) => !sameSlot(q, e)), merged].slice(-500);
+}
+
+/**
+ * What to send now: every queued change of the active user — also for items whose download was deleted meanwhile
+ * (watched offline, then cleaned up), or the server would never learn they were watched. Other users' entries wait
+ * until that user is active again.
+ */
+export const syncBatch = (queue: QueuedSync[], owner: Owner | null | undefined): QueuedSync[] => (owner ? queue.filter((q) => q.serverId === owner.serverId && q.userId === owner.userId) : []);
+
+/** The entry as the server expects it (no device-side owner fields). */
+export const toWire = ({ serverId: _s, userId: _u, ...e }: QueuedSync): OfflineSyncEntry => e;
+
+/** Drop the entries the server applied or skipped; entries changed while the request was in flight stay queued. */
+export function afterSync(queue: QueuedSync[], batch: QueuedSync[], res: Pick<OfflineSyncResult, 'applied' | 'skipped'>): QueuedSync[] {
+  const done = new Set([...res.applied, ...res.skipped]);
+  return queue.filter((q) => !(batch.includes(q) && done.has(q.itemId)));
+}

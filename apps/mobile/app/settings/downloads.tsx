@@ -21,7 +21,16 @@ export default function DownloadSettings() {
   const removeRule = (id: string, title: string) =>
     Alert.alert(tr('app.downloads.stopSmartDownloads'), tr('app.downloads.episodesStay', { title }), [
       { text: tr('player.cancel'), style: 'cancel' },
-      { text: tr('settings.downloadRules.stop'), style: 'destructive', onPress: () => void d.setRule({ id: d.rules.find((r) => r.id === id)!.showId }, null) },
+      {
+        text: tr('settings.downloadRules.stop'),
+        style: 'destructive',
+        onPress: () => {
+          const rule = d.rules.find((r) => r.id === id);
+          if (!rule) return;
+          // Offline or a server error: say so instead of an unhandled rejection.
+          d.setRule({ id: rule.showId }, null).catch((e: unknown) => Alert.alert(tr('settings.downloadRules.smartDownloads'), e instanceof Error ? e.message : tr('common.couldNotSave')));
+        },
+      },
     ]);
 
   return (

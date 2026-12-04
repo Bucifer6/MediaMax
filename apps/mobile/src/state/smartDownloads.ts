@@ -7,7 +7,7 @@
  * turns that answer and the device's conditions (Wi-Fi, charging, storage limit, paused) into actions: what to queue,
  * what to delete, and what we are waiting for. When offline it applies the same watched-cleanup rule locally.
  */
-import type { DownloadedItemState, DownloadPlan, DownloadQuality, DownloadRule, Item, OfflineSyncEntry } from '@/api/types';
+import type { DownloadedItemState, DownloadPlan, DownloadQuality, DownloadRule, Item } from '@/api/types';
 import { t as tr } from '@/i18n';
 
 export interface SmartSettings {
@@ -180,9 +180,5 @@ export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; 
   return { queue, remove, waitingFor };
 }
 
-/** Add an offline change to the sync queue (one entry per item, the newest wins; watched state is kept). */
-export function queueSync(queue: OfflineSyncEntry[], e: OfflineSyncEntry): OfflineSyncEntry[] {
-  const prev = queue.find((q) => q.itemId === e.itemId);
-  const merged: OfflineSyncEntry = prev ? { ...prev, ...e, played: e.played ?? (e.positionMs != null && e.positionMs > 0 ? undefined : prev.played) } : e;
-  return [...queue.filter((q) => q.itemId !== e.itemId), merged].slice(-500);
-}
+/** Add an offline change to the sync queue (per item and user; see downloadScope.ts). */
+export { queueSync } from './downloadScope';
