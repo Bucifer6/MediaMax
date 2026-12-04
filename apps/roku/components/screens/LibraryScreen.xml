@@ -1,19 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Library browser: video libraries on the left, a paged poster grid (GET /items, 60 per page) on the right. -->
+<!--
+  Library browser: My List, Collections, Playlists and every library (films, shows, music, podcasts, audiobooks, photos)
+  on the left; a paged grid (common/Browse.brs) on the right. * changes the sort, and in music the view
+  (albums / artists / songs).
+-->
 <component name="LibraryScreen" extends="BaseScreen">
   <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Theme.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/I18n.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
   <script type="text/brightscript" uri="pkg:/components/common/Content.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Browse.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/LibraryScreen.brs" />
   <children>
-    <Label translation="[96,50]" width="400" text="Libraries" color="0xFFFFFFFF" font="font:LargeBoldSystemFont" />
+    <Label id="heading" translation="[96,50]" width="400" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
     <LabelList id="libs" translation="[96,150]" itemSize="[380,68]" numRows="12" vertFocusAnimationStyle="floatingFocus"
-      color="0xD5DAF5FF" focusedColor="0x0B0E26FF" focusBitmapBlendColor="0x22D3EEFF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
+      color="0xF2F1F6DD" focusedColor="0x0C0C10FF" focusBitmapBlendColor="0xF2F1F6FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
 
-    <Label id="libTitle" translation="[540,56]" width="900" color="0xFFFFFFFF" font="font:MediumBoldSystemFont" />
-    <Label id="sortLabel" translation="[1240,64]" width="600" horizAlign="right" color="0xA9B0D6FF" font="font:SmallSystemFont" />
-    <Label id="empty" translation="[540,200]" width="1300" wrap="true" color="0xA9B0D6FF" font="font:MediumSystemFont" visible="false" />
+    <Label id="libTitle" translation="[540,56]" width="900" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
+    <Label id="sortLabel" translation="[1240,64]" width="600" horizAlign="right" color="0xB4B2C2FF" font="font:SmallSystemFont" />
+    <Label id="empty" translation="[540,200]" width="1300" wrap="true" color="0xB4B2C2FF" font="font:MediumSystemFont" visible="false" />
     <MarkupGrid id="grid" translation="[540,140]" itemComponentName="PosterItem" itemSize="[200,376]" itemSpacing="[24,36]"
       numColumns="6" numRows="3" drawFocusFeedback="false" vertFocusAnimationStyle="fixedFocusWrap" />
   </children>

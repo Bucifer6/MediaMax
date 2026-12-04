@@ -1,5 +1,6 @@
 sub init()
     m.bg = m.top.findNode("bg")
+    m.ring = m.top.findNode("ring")
     m.logo = m.top.findNode("logo")
     m.name = m.top.findNode("name")
     m.star = m.top.findNode("star")
@@ -7,12 +8,24 @@ sub init()
     m.next = m.top.findNode("next")
     m.progressBg = m.top.findNode("progressBg")
     m.progressBar = m.top.findNode("progressBar")
+    m.bg.blendColor = themeColor("surface")
+    m.ring.blendColor = themeColor("text")
+    m.top.findNode("logoBg").blendColor = themeColor("background")
+    m.name.color = themeColor("text")
+    m.star.color = themeColor("warning")
+    m.now.color = themeColor("text")
+    m.next.color = themeColor("textMuted")
+    m.progressBg.color = themeColor("border")
+    m.progressBar.color = themeColor("primary")
 end sub
 
 sub onSize()
     w = m.top.width
     m.bg.width = w
     m.bg.height = m.top.height
+    m.ring.translation = [-6, -6]
+    m.ring.width = w + 12
+    m.ring.height = m.top.height + 12
     textW = w - 760 - 24
     if textW < 100 then textW = 100
     m.now.width = textW
@@ -26,10 +39,11 @@ sub onContent()
     if c = invalid then return
     m.name.text = c.title
     m.logo.uri = c.HDPosterUrl
-    if c.line2 <> "" then m.now.text = c.line2 else m.now.text = "No guide data"
+    m.now.text = c.line2
     m.next.text = ""
-    if c.nextLine <> invalid and c.nextLine <> "" then m.next.text = "Next: " + c.nextLine
-    m.star.visible = c.favorite = true
+    if c.nextLine <> invalid and c.nextLine <> "" then m.next.text = c.nextLine
+    m.star.text = c.favLabel
+    m.star.visible = c.favLabel <> invalid and c.favLabel <> ""
     updateProgress()
 end sub
 
@@ -44,5 +58,11 @@ sub updateProgress()
 end sub
 
 sub onFocus()
-    if m.top.itemHasFocus then m.bg.color = "0x2E3780FF" else m.bg.color = "0x1E2452FF"
+    if m.top.itemHasFocus and m.top.listHasFocus
+        m.ring.opacity = 1
+        m.bg.blendColor = themeColor("surfaceAlt")
+    else
+        m.ring.opacity = 0
+        m.bg.blendColor = themeColor("surface")
+    end if
 end sub

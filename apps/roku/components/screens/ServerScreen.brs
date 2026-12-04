@@ -3,6 +3,9 @@ sub init()
     m.status = m.top.findNode("status")
     m.error = m.top.findNode("error")
     m.servers = []
+    m.top.findNode("logo").uri = "pkg:/images/logo.png"
+    m.top.findNode("heading").text = i18n("roku.connectHeading", "Connect to your Vibe server")
+    m.top.findNode("hint").text = i18n("roku.connectHint", "Choose a server found on your network, or enter its address (for example 192.168.1.20:8484 or https://media.example.com).")
     screenInit(m.list)
     m.list.observeField("itemSelected", "onItemSelected")
     m.top.observeField("params", "onParams")
@@ -16,7 +19,7 @@ sub onParams()
 end sub
 
 sub startDiscovery()
-    m.status.text = "Searching your network..."
+    m.status.text = i18n("roku.searchingNetwork", "Searching your network...")
     m.discovery = CreateObject("roSGNode", "DiscoveryTask")
     m.discovery.observeField("done", "onDiscoveryDone")
     m.discovery.control = "RUN"
@@ -26,9 +29,9 @@ sub onDiscoveryDone()
     m.servers = m.discovery.servers
     if m.servers = invalid then m.servers = []
     if m.servers.Count() = 0
-        m.status.text = "No servers found automatically. (Discovery needs DLNA turned on in the server's settings.)"
+        m.status.text = i18n("roku.noServersFound", "No servers found automatically. (Discovery needs DLNA turned on in the server's settings.)")
     else
-        m.status.text = "Servers on your network"
+        m.status.text = i18n("roku.serversFound", "Servers on your network")
     end if
     buildList()
 end sub
@@ -42,9 +45,9 @@ sub buildList()
         row.title = label
     end for
     manual = root.createChild("ContentNode")
-    manual.title = "Enter server address..."
+    manual.title = i18n("roku.enterAddress", "Enter server address...")
     again = root.createChild("ContentNode")
-    again.title = "Search the network again"
+    again.title = i18n("roku.searchAgain", "Search the network again")
     m.list.content = root
 end sub
 
@@ -56,7 +59,7 @@ sub onItemSelected()
     else if i = n
         last = m.global.serverUrl
         if last = invalid then last = ""
-        showKeyboard("Server address", last, false, "onAddressEntered", "Host or IP with port, e.g. 192.168.1.20:8484")
+        showKeyboard(i18n("settings.security.serverAddress", "Server address"), last, false, "onAddressEntered", i18n("roku.addressHint", "Host or IP with port, e.g. 192.168.1.20:8484"))
     else
         startDiscovery()
     end if
@@ -88,16 +91,16 @@ sub onVerified(event as object)
     res = event.getData()
     setLoading(false)
     if not res.ok
-        m.error.text = "Couldn't connect to " + m.candidate + ": " + res.error
+        m.error.text = i18n("roku.connectFailed", "Couldn't connect to {server}: {error}", { server: m.candidate, error: res.error })
         return
     end if
     info = res.data
     if info = invalid or info.version = invalid
-        m.error.text = m.candidate + " doesn't look like a Vibe server."
+        m.error.text = i18n("roku.notVibe", "{server} doesn't look like a Vibe server.", { server: m.candidate })
         return
     end if
     if info.setupRequired = true
-        m.error.text = "This server isn't set up yet. Finish the setup wizard in a web browser first."
+        m.error.text = i18n("roku.notSetUp", "This server isn't set up yet. Finish the setup wizard in a web browser first.")
         return
     end if
     ' A different server invalidates the saved token.

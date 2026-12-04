@@ -121,3 +121,21 @@ function buildDeviceProfile(settings as object) as object
         player: "roku"
     }
 end function
+
+' Profile for the Audio node (music, podcasts, audiobooks): plain audio files it plays progressively; anything else
+' (Ogg, Opus, WMA, DSD …) the server transcodes to HLS.
+function buildAudioProfile(videoProfile as object) as object
+    codecs = ["aac", "mp3"]
+    for each c in getOr(videoProfile, "audioCodecs", [])
+        if c = "flac" or c = "alac" or c = "pcm_s16le" or c = "pcm_s24le" then codecs.Push(c)
+    end for
+    return {
+        maxBitrate: getOr(videoProfile, "maxBitrate", invalid),
+        videoCodecs: [],
+        audioCodecs: codecs,
+        maxAudioChannels: 2,
+        containers: ["mp3", "m4a", "mp4", "m4b", "mov", "flac"],
+        supportsHls: true,
+        player: "roku"
+    }
+end function
