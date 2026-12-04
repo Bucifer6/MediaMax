@@ -31,3 +31,10 @@ test('More stays lit while a screen it lists is open', () => {
   assert.equal(highlightedTab('settings', online, true), 'settings');
   assert.equal(highlightedTab('settings', { ...online, offline: true }, false), 'settings');
 });
+
+import { discoverTabs } from '../src/utils/discover.ts';
+test('Discover tabs follow what the server can request', () => {
+  assert.deepEqual(discoverTabs(null), ['all', 'movie', 'show', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: true, music: true, books: true }), ['all', 'movie', 'show', 'music', 'books', 'people']);
+  assert.deepEqual(discoverTabs({ tmdb: false, music: true, books: false }), ['music']);
+});

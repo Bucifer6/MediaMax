@@ -2,7 +2,8 @@
 import { memo, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { ApiError } from '@/api/client';
-import type { DiscoverResult, MediaRequest, RequestOptions, RequestStatus, RequestTvInfo } from '@/api/types';
+import type { DiscoverResult, MediaRequest, RequestOptions, RequestQuotaKind, RequestQuotaStatus, RequestStatus, RequestTvInfo } from '@/api/types';
+import { seerr } from '@/api/seerr';
 import { invalidate } from '@/api/useQuery';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -121,7 +122,7 @@ export const DiscoverCard = memo(function DiscoverCard({ result, width, onPress,
           <Img path={result.posterUrl} width={width} style={{ width: '100%', height: '100%' }} />
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.sm }}>
-            <Icon name={result.mediaType === 'show' ? 'tv-outline' : 'film-outline'} color={t.colors.textMuted} />
+            <Icon name={result.mediaType === 'show' ? 'tv-outline' : result.mediaType === 'book' ? 'book-outline' : result.mediaType === 'movie' ? 'film-outline' : 'musical-notes-outline'} color={t.colors.textMuted} />
             <T variant="small" tone="muted" center numberOfLines={3} style={{ marginTop: t.space.xs }}>
               {result.title}
             </T>
@@ -138,7 +139,7 @@ export const DiscoverCard = memo(function DiscoverCard({ result, width, onPress,
           {result.title}
         </T>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1}>
-          {[result.year, result.mediaType === 'show' ? tr('web.smartListModal.tvShow') : tr('roulette.movie')].filter(Boolean).join(' · ')}
+          {[result.year, result.subtitle ?? (result.mediaType === 'show' ? tr('web.smartListModal.tvShow') : result.mediaType === 'movie' ? tr('roulette.movie') : null)].filter(Boolean).join(' · ')}
         </T>
       </View>
     </View>
@@ -149,7 +150,22 @@ export const DiscoverCard = memo(function DiscoverCard({ result, width, onPress,
  * Request a Discover result. Shows: all seasons or chosen season numbers (TMDB
  * season counts aren't in the result, so numbers are picked from a growing grid).
  */
-export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: { result: DiscoverResult | null; onClose: () => void; onRequested: (r: DiscoverResult, req: MediaRequest) => void; onOpenRequests: () => void }) {
+export function RequestSheet({
+  result,
+  onClose,
+  onRequested,
+  onOpenRequests,
+  onChange,
+  manager,
+}: {
+  result: DiscoverResult | null;
+  onClose: () => void;
+  onRequested: (r: DiscoverResult, req: MediaRequest) => void;
+  onOpenRequests: () => void;
+  /** Discover watchlist / blacklist changes (shows the Watchlist and, for request managers, Blacklist buttons). */
+  onChange?: (r: DiscoverResult, patch: Partial<DiscoverResult>) => void;
+  manager?: boolean;
+}) {
   const t = useTheme();
   const api = useApi();
   const [allSeasons, setAllSeasons] = useState(true);
@@ -302,6 +318,114 @@ export function RequestSheet({ result, onClose, onRequested, onOpenRequests }: {
           </View>
         </View>
       )}
+      {onChange && (result.mediaType === 'movie' || result.mediaType === 'show') ? (
+        <DiscoverExtras result={result} manager={!!manager} onChange={onChange} />
+      ) : null}
     </Sheet>
+  );
+}
+
+/** Watchlist (everyone) and blacklist (request managers) for a Discover title (web DiscoverCards useCardActions). */
+function DiscoverExtras({ result, manager, onChange }: { result: DiscoverResult; manager: boolean; onChange: (r: DiscoverResult, patch: Partial<DiscoverResult>) => void }) {
+  const t = useTheme();
+  const api = useApi();
+  const [busy, setBusy] = useState<'watch' | 'black' | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const run = async (which: 'watch' | 'black', fn: () => Promise<string>) => {
+    setBusy(which);
+    setError(null);
+    setNote(null);
+    try {
+      setNote(await fn());
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const watch = () =>
+    run('watch', async () => {
+      if (result.onWatchlist) {
+        await seerr(api).removeWatchlist(result.mediaType, result.tmdbId);
+        onChange(result, { onWatchlist: false });
+        return tr('web.discoverCards.removedTitleFromYour', { title: result.title });
+      }
+      const w = await seerr(api).addWatchlist(result);
+      onChange(result, { onWatchlist: true, ...(w.requestId ? { requestId: w.requestId, requestStatus: result.requestStatus ?? 'pending' } : {}) });
+      if (w.requestId) invalidate('requests:');
+      return w.requestId ? tr('web.discoverCards.addedToYourWatchlist', { title: result.title }) : tr('web.discoverCards.addedToYourWatchlist2', { title: result.title });
+    });
+  const black = () =>
+    run('black', async () => {
+      const id = result.externalId ?? result.tmdbId;
+      if (result.blacklisted) {
+        await seerr(api).removeBlacklist(result.mediaType, id);
+        onChange(result, { blacklisted: false });
+        return tr('web.requests.titleCanBeRequested', { title: result.title });
+      }
+      await seerr(api).addBlacklist({ mediaType: result.mediaType, externalId: id, title: result.title });
+      onChange(result, { blacklisted: true });
+      return tr('web.discoverCards.blacklistedTitle', { title: result.title });
+    });
+  return (
+    <View style={{ gap: t.space.sm, borderTopWidth: 0.5, borderTopColor: t.colors.border, paddingTop: t.space.md }}>
+      <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
+        <Button
+          label={result.onWatchlist ? tr('web.discoverCards.removeFromWatchlist') : tr('web.discoverCards.addToWatchlist')}
+          icon={result.onWatchlist ? 'bookmark' : 'bookmark-outline'}
+          variant="ghost"
+          size="sm"
+          loading={busy === 'watch'}
+          onPress={() => void watch()}
+        />
+        {manager ? (
+          <Button
+            label={result.blacklisted ? tr('web.discoverCards.removeFromBlacklist') : tr('web.requests.blacklist')}
+            icon={result.blacklisted ? 'checkmark-circle-outline' : 'ban-outline'}
+            variant="ghost"
+            size="sm"
+            loading={busy === 'black'}
+            onPress={() => void black()}
+          />
+        ) : null}
+      </View>
+      {note ? (
+        <T variant="small" tone="success">
+          {note}
+        </T>
+      ) : null}
+      {error ? <ErrorBanner error={error} /> : null}
+    </View>
+  );
+}
+
+const QUOTA_LABEL: Record<RequestQuotaKind, [() => string, () => string]> = {
+  movie: [() => tr('web.requests.quotaMovies'), () => tr('web.requests.quotaMoviesUnit')],
+  show: [() => tr('web.requests.quotaTv'), () => tr('web.requests.quotaSeasonsUnit')],
+  music: [() => tr('web.requests.quotaMusic'), () => tr('web.requests.quotaRequestsUnit')],
+  book: [() => tr('web.requests.quotaBooks'), () => tr('web.requests.quotaBooksUnit')],
+};
+
+/** "Movies: 3 of 5 movies left · 7 days" pills for the kinds that have a limit (web Requests QuotaPills). */
+export function QuotaPills({ quotas }: { quotas: Partial<Record<RequestQuotaKind, RequestQuotaStatus>> | null | undefined }) {
+  const t = useTheme();
+  if (!quotas) return null;
+  const list = (Object.keys(QUOTA_LABEL) as RequestQuotaKind[]).filter((k) => quotas[k] && quotas[k]!.limit > 0 && !quotas[k]!.exempt);
+  if (!list.length) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.xs }} accessibilityLabel={tr('web.requests.yourRequestQuota')}>
+      {list.map((k) => {
+        const q = quotas[k]!;
+        const out = q.remaining === 0;
+        return (
+          <View key={k} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: out ? t.alpha(t.colors.danger, 0.14) : t.alpha(t.colors.text, t.dark ? 0.1 : 0.06) }}>
+            <T variant="small" tone={out ? 'danger' : 'default'}>
+              {QUOTA_LABEL[k][0]()}: <T variant="small" weight="800" tone={out ? 'danger' : 'default'}>{q.remaining ?? '∞'}</T> {tr('web.requests.quotaOfLeft', { limit: q.limit, unit: QUOTA_LABEL[k][1](), days: q.days })}
+            </T>
+          </View>
+        );
+      })}
+    </View>
   );
 }
