@@ -88,13 +88,15 @@ sub onProgramAction(event as object)
     if act = "live"
         navigate("PlayerScreen", { channelId: getOr(ch, "id", ""), title: getOr(ch, "name", "") })
     else if act = "catchup"
-        minutes = Int((isoToSeconds(prog.end) - isoToSeconds(prog.start) + 59) / 60)
-        navigate("PlayerScreen", { channelId: getOr(ch, "id", ""), title: getOr(prog, "title", ""), catchupStart: prog.start, catchupDurationMin: minutes })
+        ' ("end" is a BrightScript keyword: read it by name.)
+        minutes = Int((isoToSeconds(getOr(prog, "end", "")) - isoToSeconds(getOr(prog, "start", "")) + 59) / 60)
+        navigate("PlayerScreen", { channelId: getOr(ch, "id", ""), title: getOr(prog, "title", ""), catchupStart: getOr(prog, "start", ""), catchupDurationMin: minutes })
     else if act = "record"
-        body = { channelId: getOr(ch, "id", ""), programId: getOr(prog, "id", ""), title: getOr(prog, "title", ""), start: prog.start, end: prog.end }
+        body = { channelId: getOr(ch, "id", ""), programId: getOr(prog, "id", ""), title: getOr(prog, "title", ""), start: getOr(prog, "start", "") }
+        body["end"] = getOr(prog, "end", "")
         apiCall("POST", "/dvr/recordings", body, "onDvrResult", { action: "record", programId: getOr(prog, "id", "") })
     else if act = "cancel"
-        apiCall("DELETE", "/dvr/recordings/" + urlEncode(prog.recordingId), invalid, "onDvrResult", { action: "cancel", programId: getOr(prog, "id", "") })
+        apiCall("DELETE", "/dvr/recordings/" + urlEncode(getOr(prog, "recordingId", "")), invalid, "onDvrResult", { action: "cancel", programId: getOr(prog, "id", "") })
     else if act = "series"
         body = { titleMatch: getOr(prog, "title", ""), channelId: getOr(ch, "id", ""), newOnly: false }
         apiCall("POST", "/dvr/rules", body, "onDvrResult", { action: "series", programId: getOr(prog, "id", "") })
