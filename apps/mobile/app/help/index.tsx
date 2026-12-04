@@ -12,6 +12,7 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 function ArticleRow({ a, snippet, first }: { a: HelpArticleSummary; snippet?: string; first?: boolean }) {
   const t = useTheme();
@@ -31,6 +32,7 @@ function ArticleRow({ a, snippet, first }: { a: HelpArticleSummary; snippet?: st
 
 export default function HelpScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const index = useQuery('help-index', (a, signal) => a.helpIndex(signal), { staleMs: 3600000 });
   const [q, setQ] = useState('');
@@ -59,7 +61,7 @@ export default function HelpScreen() {
       ) : index.error && !index.data ? (
         <ErrorState error={index.error} onRetry={index.refresh} />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={{ width: '100%', maxWidth: maxW, gap: t.space.lg }}>
             <Input value={q} onChangeText={setQ} placeholder={tr('web.help.searchHelp')} icon="search" autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
             {results ? (

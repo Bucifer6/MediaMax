@@ -7,7 +7,7 @@
  * turns that answer and the device's conditions (Wi-Fi, charging, storage limit, paused) into actions: what to queue,
  * what to delete, and what we are waiting for. When offline it applies the same watched-cleanup rule locally.
  */
-import type { DownloadedItemState, DownloadPlan, DownloadQuality, DownloadRule, Item, OfflineSyncEntry } from '@/api/types';
+import type { DownloadedItemState, DownloadPlan, DownloadQuality, DownloadRule, Item } from '@/api/types';
 import { t as tr } from '@/i18n';
 
 export interface SmartSettings {
@@ -96,9 +96,10 @@ export const usedBytes = (records: LocalDownload[]) => records.reduce((n, r) => 
  * Watched downloads to delete so `incoming` more bytes fit under `limitBytes`, oldest-watched first. Unwatched
  * downloads are never evicted; returns null when even deleting every watched download isn't enough.
  */
-export function evictionFor(records: LocalDownload[], limitBytes: number | null, incoming: number, protect: Set<string> = new Set()): string[] | null {
+export function evictionFor(records: LocalDownload[], limitBytes: number | null, incoming: number, protect: Set<string> = new Set(), baseline = 0): string[] | null {
   if (limitBytes == null) return [];
-  let used = usedBytes(records);
+  // `baseline`: space used by downloads that may not be evicted here (other users' on this device).
+  let used = usedBytes(records) + baseline;
   if (used + incoming <= limitBytes) return [];
   const watched = records
     .filter((r) => r.state === 'done' && r.watched && !protect.has(r.id))
@@ -145,7 +146,7 @@ export interface SmartActions {
 }
 
 /** Turn the server's plan into actions for this device. */
-export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; settings: SmartSettings; cond: Conditions }): SmartActions {
+export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; settings: SmartSettings; cond: Conditions; /** Bytes of other users' downloads on the device (count toward the limit, never evicted). */ otherBytes?: number }): SmartActions {
   const have = new Map(i.records.map((r) => [r.id, r]));
   const remove: SmartActions['remove'] = i.plan.remove.filter((x) => have.has(x.itemId)).map((x) => ({ id: x.itemId, reason: x.reason }));
   const removed = new Set(remove.map((x) => x.id));
@@ -166,7 +167,7 @@ export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; 
       }
       const size = estimateBytes(item, rule.quality);
       // Never evict what the rules still want.
-      const evict = evictionFor(kept, limit, size, wanted);
+      const evict = evictionFor(kept, limit, size, wanted, i.otherBytes ?? 0);
       if (evict === null) {
         waitingFor ??= 'storage';
         continue;
@@ -180,9 +181,5 @@ export function smartActions(i: { records: LocalDownload[]; plan: DownloadPlan; 
   return { queue, remove, waitingFor };
 }
 
-/** Add an offline change to the sync queue (one entry per item, the newest wins; watched state is kept). */
-export function queueSync(queue: OfflineSyncEntry[], e: OfflineSyncEntry): OfflineSyncEntry[] {
-  const prev = queue.find((q) => q.itemId === e.itemId);
-  const merged: OfflineSyncEntry = prev ? { ...prev, ...e, played: e.played ?? (e.positionMs != null && e.positionMs > 0 ? undefined : prev.played) } : e;
-  return [...queue.filter((q) => q.itemId !== e.itemId), merged].slice(-500);
-}
+/** Add an offline change to the sync queue (per item and user; see downloadScope.ts). */
+export { queueSync } from './downloadScope';

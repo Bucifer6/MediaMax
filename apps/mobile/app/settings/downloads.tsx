@@ -9,25 +9,36 @@ import { DELETE_AFTER_OPTIONS, STORAGE_LIMIT_OPTIONS, deleteAfterLabel, storageL
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 type Sheet = 'quality' | 'storage' | 'deleteAfter' | null;
 
 /** Download settings: Wi-Fi only, storage limit, default quality, auto-delete, pause / resume, smart rules of this device. */
 export default function DownloadSettings() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xl);
   const d = useDownloads();
   const [sheet, setSheet] = useState<Sheet>(null);
   const s = d.smart;
   const removeRule = (id: string, title: string) =>
     Alert.alert(tr('app.downloads.stopSmartDownloads'), tr('app.downloads.episodesStay', { title }), [
       { text: tr('player.cancel'), style: 'cancel' },
-      { text: tr('settings.downloadRules.stop'), style: 'destructive', onPress: () => void d.setRule({ id: d.rules.find((r) => r.id === id)!.showId }, null) },
+      {
+        text: tr('settings.downloadRules.stop'),
+        style: 'destructive',
+        onPress: () => {
+          const rule = d.rules.find((r) => r.id === id);
+          if (!rule) return;
+          // Offline or a server error: say so instead of an unhandled rejection.
+          d.setRule({ id: rule.showId }, null).catch((e: unknown) => Alert.alert(tr('settings.downloadRules.smartDownloads'), e instanceof Error ? e.message : tr('common.couldNotSave')));
+        },
+      },
     ]);
 
   return (
     <Screen>
       <ScreenHeader title={tr('app.downloads.downloadSettings')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xl }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace }}>
         <SettingSection title={tr('app.downloads.transfers')}>
           <SettingRow icon={s.paused ? 'play-outline' : 'pause-outline'} label={s.paused ? tr('app.downloads.resumeAllDownloads') : tr('app.downloads.pauseAllDownloads')} onPress={s.paused ? d.resumeAll : d.pauseAll} chevron={false} />
           <SettingRow icon="wifi-outline" label={tr('app.downloads.downloadOnWiFi')} toggle={s.wifiOnly} onToggle={(v) => d.setSmart({ wifiOnly: v })} />

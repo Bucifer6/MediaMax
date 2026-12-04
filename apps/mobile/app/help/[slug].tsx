@@ -13,6 +13,7 @@ import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { helpSlugOf, parseHelpMarkdown, type Block, type Span } from '@/utils/helpMarkdown';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 function Spans({ spans, variant, weight }: { spans: Span[]; variant?: 'body' | 'heading' | 'title' | 'small'; weight?: '700' | '800' }) {
   const t = useTheme();
@@ -88,6 +89,7 @@ function BlockView({ b, first }: { b: Block; first: boolean }) {
 
 export default function HelpArticleScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { data, error, loading, refresh } = useQuery(slug ? `help:${slug}` : null, (a, signal) => a.helpArticle(slug!, signal), { staleMs: 3600000 });
   const blocks = useMemo(() => (data ? parseHelpMarkdown(data.markdown) : []), [data]);
@@ -100,7 +102,7 @@ export default function HelpArticleScreen() {
       ) : error && !data ? (
         <ErrorState error={error} onRetry={refresh} />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, alignItems: 'center' }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: 'center' }}>
           <View style={{ width: '100%', maxWidth: t.isTV ? t.s(1000) : 720, gap: t.space.sm }}>
             {blocks.map((b, i) => <BlockView key={i} b={b} first={i === 0} />)}
             {data?.related.length ? (

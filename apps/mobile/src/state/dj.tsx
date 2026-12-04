@@ -1190,6 +1190,14 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!api && activeRef.current) stopRef.current();
   }, [api]);
+  // Signed out (the client stays, without a token) or another user / profile: the previous mix stops too.
+  const djUserId = user?.id ?? null;
+  const djPrevUser = useRef(djUserId);
+  useEffect(() => {
+    const was = djPrevUser.current;
+    djPrevUser.current = djUserId;
+    if (was !== null && was !== djUserId && activeRef.current) stopRef.current();
+  }, [djUserId]);
 
   // Unmount.
   useEffect(

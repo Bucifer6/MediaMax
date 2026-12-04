@@ -240,7 +240,11 @@
   .tp-meta { font-size: var(--t-sm); }
   .tp-lower { grid-row: 3; align-items: stretch; width: 100%; max-width: none; margin: 0; padding: var(--s-4) var(--gutter) 0; gap: var(--s-4); }
   :root[data-mode='light'] .tp-lower { padding-top: var(--s-5); }
-  .tp-actions { flex-direction: column; align-items: stretch; gap: var(--s-3); }
+  /* nowrap: in a wrapping column, .tp-tracks' 100% basis is a 100% height and pushes everything after it into new columns off-screen. */
+  .tp-actions { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s-3); }
+  .tp-tracks { flex-basis: auto; flex-direction: column; align-items: stretch; }
+  .tp-track { width: 100%; min-width: 0; }
+  .tp-track .select { flex: 1 1 auto; min-width: 0; width: 100%; max-width: none; }
   .tp-lower { text-align: left; }
   .tp-lower > .recap-card, .tp-lower > .recap-ask { order: 5; max-width: none; }
   .tp .tp-lower > .recap-ask.btn-glass:not(.on-media) { color: var(--text); background: var(--surface-2); border-color: var(--line); align-self: flex-start; }

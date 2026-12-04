@@ -109,8 +109,8 @@ export default async function extraRoutes(app: FastifyInstance) {
 
   /* ------------------------------- podcasts ------------------------- */
   app.get('/podcasts', async (req) => {
-    requireUser(req);
-    return podcasts.listSubscriptions();
+    const { user } = requireUser(req);
+    return podcasts.listSubscriptions({ userId: user.id, isAdmin: user.isAdmin });
   });
   app.get<{ Querystring: { q?: string } }>('/podcasts/search', async (req) => {
     requireUser(req);
@@ -140,12 +140,12 @@ export default async function extraRoutes(app: FastifyInstance) {
   const canManage = (userId: string, isAdmin: boolean, id: string) => {
     const r = db.get('SELECT created_by FROM podcast_feeds WHERE id = ?', id);
     if (!r) throw notFound('Subscription not found');
-    if (!isAdmin && r.created_by !== userId) throw forbidden('Only the person who subscribed (or an admin) can change this podcast');
+    if (!podcasts.canManageFeed(r, { userId, isAdmin })) throw forbidden('Only the person who subscribed (or an admin) can change this podcast');
   };
   app.patch<{ Params: { id: string }; Body: { autoDownload?: boolean } }>('/podcasts/:id', async (req) => {
     const { user } = requireUser(req);
     canManage(user.id, user.isAdmin, req.params.id);
-    return podcasts.updateSubscription(req.params.id, req.body ?? {});
+    return podcasts.updateSubscription(req.params.id, req.body ?? {}, { userId: user.id, isAdmin: user.isAdmin });
   });
   app.post<{ Params: { id: string } }>('/podcasts/:id/refresh', async (req) => {
     const { user } = requireUser(req);

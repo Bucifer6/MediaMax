@@ -45,17 +45,28 @@ function Explainer({ locked }: { locked?: readonly MadeForYouLock[] }) {
   const lines = lockedLines(locked);
   if (!lines.length) return null;
   const h = t.card.squareSize;
-  return (
-    <View
-      accessible
-      accessibilityLabel={[tr('music.made.unlockTitle'), ...lines.map((k) => tr(k))].join('. ')}
-      style={{ width: Math.round(h * 1.7), minHeight: h, padding: t.space.md, gap: t.space.xs, borderRadius: t.radius, justifyContent: 'center', backgroundColor: t.colors.surfaceAlt, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.3) }}
-    >
+  const label = [tr('music.made.unlockTitle'), ...lines.map((k) => tr(k))].join('. ');
+  const style = { width: Math.round(h * 1.7), minHeight: h, padding: t.space.md, gap: t.space.xs, borderRadius: t.radius, justifyContent: 'center' as const, backgroundColor: t.colors.surfaceAlt, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.3) };
+  const body = (
+    <>
       <Icon name="musical-notes" size={t.isTV ? t.s(24) : 20} color={t.colors.primary} />
       <T variant="small" weight="700">{tr('music.made.unlockTitle')}</T>
       {lines.map((k) => (
         <T key={k} variant="caption" tone="muted">{`• ${tr(k)}`}</T>
       ))}
+    </>
+  );
+  // TV scrolls a row by following focus: a card that can't take focus could never be brought fully on screen.
+  if (t.isTV) {
+    return (
+      <Focusable focusScale={1.03} ringRadius={t.radius} accessibilityLabel={label} style={style}>
+        {body}
+      </Focusable>
+    );
+  }
+  return (
+    <View accessible accessibilityLabel={label} style={style}>
+      {body}
     </View>
   );
 }

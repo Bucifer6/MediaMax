@@ -151,7 +151,7 @@ function attachNowNext(channels: Channel[], rows: Row[]) {
   });
 }
 
-function assertLive(user: User) {
+export function assertLive(user: User) {
   if (!getBranding().features.liveTv) throw forbidden('Live TV is disabled');
   if (!user.allowLiveTv && !user.isAdmin) throw forbidden('Live TV is not enabled for your account');
 }
@@ -652,7 +652,7 @@ export function updateCategory(id: string, patch: { hidden?: boolean; sortOrder?
   return { id, sourceId: u.source_id, name: u.name, channelCount: n, hidden: !!u.hidden, sortOrder: u.sort_order };
 }
 
-function channelWhere(user: User, q: ChannelQuery & { favorite?: boolean | string; dedupe?: boolean }): { sql: string; params: any[] } {
+export function channelWhere(user: User, q: ChannelQuery & { favorite?: boolean | string; dedupe?: boolean }): { sql: string; params: any[] } {
   const where = ['s.enabled = 1'];
   const params: any[] = [];
   if (!user.isAdmin) where.push('c.hidden = 0', 'COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0');
@@ -712,6 +712,18 @@ export function accessibleChannelRow(user: User, id: string): Row {
   const r = db.get(`SELECT c.* FROM channels c JOIN live_sources s ON s.id = c.source_id WHERE c.id = ? AND ${w.sql}`, id, ...w.params);
   if (!r) throw notFound('Channel not found');
   return r;
+}
+
+/**
+ * Channels a DVR series rule may record for its owner: the rule's channel, or (a rule for any channel) every channel
+ * that is not hidden and not in a hidden category. Always limited to what the owner may watch (enabled source, Live TV
+ * allowed, hidden channels/categories only for admins); throws when the owner may not watch Live TV at all.
+ */
+export function ruleChannelRows(user: User, channelId: string | null): Row[] {
+  assertLive(user);
+  const w = channelWhere(user, {});
+  const own = channelId ? 'c.id = ?' : 'c.hidden = 0 AND COALESCE((SELECT hidden FROM channel_categories x WHERE x.id = c.category_id), 0) = 0';
+  return db.all(`SELECT c.* FROM channels c JOIN live_sources s ON s.id = c.source_id WHERE ${own} AND ${w.sql}`, ...(channelId ? [channelId] : []), ...w.params);
 }
 
 export function getChannel(user: User, id: string): Channel {

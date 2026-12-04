@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { SourceQuery } from '@mediamax/shared';
-import { requireUser } from '../http.js';
+import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
+import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
 import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream } from '../services/sources.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
@@ -64,8 +65,11 @@ export default async function sourceRoutes(app: FastifyInstance) {
 
   /** Resolve a stream (debrid, magnet…) and get the URL the player loads. */
   app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
-    const { user } = requireUser(req);
+    const ctx = requireUser(req);
+    const { user } = ctx;
     if (typeof req.body?.token !== 'string') throw badRequest('token is required');
+    // Starting playback: the same home-network-only switch and stream limit as playing a library item.
+    assertCanStartSession(ctx, remoteAddr(req));
     // Rationed in resolveToken (every route that runs a resolver is).
     return playFor(user, req.body.token);
   });
@@ -76,6 +80,8 @@ export default async function sourceRoutes(app: FastifyInstance) {
    */
   app.get<{ Params: { token: string } }>('/sources/play/:token', async (req, reply) => {
     const { user } = requireUser(req);
+    // The server's upload bandwidth: refused outside the home network when the account may only stream at home.
+    assertRemoteAllowed(user, remoteAddr(req));
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const r = await resolveToken(user, req.params.token);
@@ -108,6 +114,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   /** A stream's subtitle, fetched by the server and served as WebVTT from this origin (the player's <track>). */
   app.get<{ Params: { token: string; index: string } }>('/sources/subtitle/:token/:index', async (req, reply) => {
     const { user } = requireUser(req);
+    assertRemoteAllowed(user, remoteAddr(req));
     if (!/^\d{1,2}$/.test(req.params.index)) throw badRequest('Invalid subtitle');
     const vtt = await sourceSubtitle(user, req.params.token, Number(req.params.index));
     reply.header('Content-Type', 'text/vtt; charset=utf-8');
@@ -121,6 +128,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   app.post<{ Body: { token?: string } }>('/sources/speedtest', async (req) => {
     const { user } = requireUser(req);
     if (typeof req.body?.token !== 'string') throw badRequest('token is required');
+    assertRemoteAllowed(user, remoteAddr(req));
     takeBudget(user.id, 'speedtest');
     const r = await resolveToken(user, req.body.token);
     const limit = 8 * 1024 * 1024;

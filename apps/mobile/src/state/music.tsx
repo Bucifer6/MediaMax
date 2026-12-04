@@ -57,7 +57,7 @@ import {
 import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
-  AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside,
+  AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
   planAutomix, prepareBlend, sanitizePlan, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -218,6 +218,19 @@ interface MusicValue {
 
 const Ctx = createContext<MusicValue | null>(null);
 
+/** Video players on screen: they own the Chromecast, so connecting one does not hand the music queue over. */
+let videoCastHolds = 0;
+
+/** Called by a video player: while it is mounted, a Chromecast that connects is the video's, not the music's. */
+export function useVideoOwnsCast() {
+  useEffect(() => {
+    videoCastHolds++;
+    return () => {
+      videoCastHolds--;
+    };
+  }, []);
+}
+
 function shuffled<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -343,6 +356,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** One-shot start override from playQueue(…, { startMs }). */
   const startOverride = useRef<{ id: string; ms: number } | null>(null);
   const current = queue[index] ?? null;
+  const queueLenRef = useRef(queue.length);
+  queueLenRef.current = queue.length;
   const spoken = !!current && isSpokenAudio(current.type);
   const spokenRef = useRef(spoken);
   spokenRef.current = spoken;
@@ -386,6 +401,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   oursRef.current = ours;
   /** Load the next source paused (handing playback back from the TV). */
   const loadPaused = useRef(false);
+  /** The next load on the receiver starts playing (false: the music was paused when the Chromecast connected). */
+  const castAutoplayRef = useRef(true);
+  /** Connected while a video owned the receiver: our item was not loaded there (position kept for Play / disconnect). */
+  const castHeldRef = useRef<{ id: string; ms: number } | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   /** Karaoke mix for the current track (kept only while that track plays). */
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
@@ -1113,8 +1132,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (r === 1) glideRef.current = null;
     }
 
-    // 4. Schedule the next blend (not while a gap break holds the transition).
+    // 4. Schedule the next blend (not while a gap break holds the transition, nor with a sleep timer "end of this
+    // track": the track must end on its own instead of blending into the next one).
     if (gapRef.current) return;
+    if (sleepRef.current?.mode === 'part') {
+      if (armRef.current) {
+        clearTimeout(armRef.current);
+        armRef.current = null;
+      }
+      if (sb.itemId) releaseStandby();
+      return;
+    }
     const cur = st.queue[st.index];
     const n = st.automixLocal && st.repeat !== 'one' ? nextQueueIndex(st.queue.length, st.index, st.repeat) : -1;
     const nx = n >= 0 ? st.queue[n] : undefined;
@@ -1152,7 +1180,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return () => subs.forEach((s) => s.remove());
   }, [playerA, playerB]);
 
-  // Cast connected / disconnected: hand the current item over at the same position.
+  // Cast connected / disconnected: hand the current item over at the same position. Paused music stays paused on the
+  // receiver; while a video player is open it owns the receiver, so the song is not loaded over the video (Play loads
+  // it later: toggle() sees the receiver playing something else).
   useEffect(() => {
     if (castOn) {
       abortBlend();
@@ -1161,14 +1191,42 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (castOn === castModeRef.current) return;
     const cur = currentRef.current;
     if (cur && loadedId.current === cur.id) {
-      const pos = castModeRef.current ? castPosRef.current : Math.round(livePlayer().currentTime * 1000);
-      startOverride.current = { id: cur.id, ms: pos };
-      loadPaused.current = !castOn;
-      loadedId.current = null;
+      if (castOn) {
+        const p = livePlayer();
+        let pos = 0;
+        let wasPlaying = false;
+        try {
+          pos = Math.round(p.currentTime * 1000);
+          wasPlaying = p.playing;
+        } catch {
+          /* nothing loaded */
+        }
+        startOverride.current = { id: cur.id, ms: pos };
+        if (videoCastHolds > 0) {
+          castModeRef.current = true;
+          castHeldRef.current = { id: cur.id, ms: pos };
+          try {
+            p.pause();
+          } catch {
+            /* ignore */
+          }
+        } else {
+          castAutoplayRef.current = wasPlaying;
+          loadedId.current = null;
+        }
+      } else {
+        const held = castHeldRef.current?.id === cur.id ? castHeldRef.current.ms : null;
+        startOverride.current = { id: cur.id, ms: held ?? castPosRef.current };
+        loadPaused.current = true;
+        loadedId.current = null;
+      }
     } else if (!cur) {
       castModeRef.current = castOn;
     }
-    if (!castOn) castUrl.current = null;
+    if (!castOn) {
+      castUrl.current = null;
+      castHeldRef.current = null;
+    }
   }, [castOn, livePlayer, abortBlend, releaseStandby]);
 
   // Load the current track.
@@ -1214,6 +1272,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (castOn && client) {
         // Play on the Chromecast: ask the server for something the receiver can decode.
         loadPaused.current = false;
+        const autoplay = castAutoplayRef.current;
+        castAutoplayRef.current = true;
+        castHeldRef.current = null;
         try {
           player.pause();
         } catch {
@@ -1230,7 +1291,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           const from = info.startMs || startMs;
           const mediaInfo = castMediaInfo(api, info, { audio: true, title: current.title, subtitle: current.grandparentTitle ?? current.parentTitle, posterPath: current.posterUrl ?? current.thumbUrl });
           castUrl.current = mediaInfo.contentUrl;
-          await client.loadMedia({ mediaInfo, autoplay: true, startTime: from > 1000 ? from / 1000 : 0, playbackRate: isSpoken ? rateRef.current : 1 });
+          await client.loadMedia({ mediaInfo, autoplay, startTime: from > 1000 ? from / 1000 : 0, playbackRate: isSpoken ? rateRef.current : 1 });
         } catch (e) {
           if (alive) setError(e instanceof Error ? e.message : tx('app.music.couldNotCastThis'));
         }
@@ -1356,15 +1417,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     (dir: 1 | -1, auto = false) => {
       if (!queue.length) return;
       if (auto && repeat === 'one') {
-        if (castModeRef.current) {
-          // The receiver is idle after finishing: load the item again.
-          loadedId.current = null;
-          setReloadTick((n) => n + 1);
-          return;
-        }
-        const p = livePlayer();
-        void p.seekTo(0);
-        p.play();
+        // Load the item again (the receiver is idle after finishing; locally the track-end handler has just stopped
+        // the server session, so seeking back would replay without progress reports, or on a dead stream URL).
+        loadedId.current = null;
+        setReloadTick((n) => n + 1);
         return;
       }
       let ni = index + dir;
@@ -1395,13 +1451,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (AppState.currentState === 'active') return;
         abortGapRef.current(false);
       }
-      // Automix: the outgoing track ran out during a blend, or the next one waits on the standby player.
-      if (completeBlend() || swapAtEnd()) return;
+      // Automix: the outgoing track ran out during a blend, or the next one waits on the standby player (not with a
+      // sleep timer "end of this track": the next one must not start).
+      const endOfPart = sleepRef.current?.mode === 'part';
+      if (completeBlend() || (!endOfPart && swapAtEnd())) return;
       report('stopped');
       session.current = null;
-      if (sleepRef.current?.mode === 'part') {
-        // Sleep timer "end of part": move on, but load the next part paused.
-        loadPaused.current = true;
+      if (endOfPart) {
+        // Sleep timer "end of part": move on, but load the next part paused. At the end of the queue nothing loads, so
+        // there is nothing to hold (a flag left set would start the next Play paused).
+        const st = stRef.current;
+        if (trackEndLoadsNext(st.queue.length, st.index, st.repeat)) loadPaused.current = true;
         setSleepState(null);
       }
       advance(1, true);
@@ -1550,14 +1610,16 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       pendingIntroRef.current = null;
       setMixSession(null);
       mixSourceRef.current = null;
+      loadPaused.current = false;
       let list = tracks;
       let start = Math.max(0, wanted ? tracks.indexOf(wanted) : Math.min(startIndex, tracks.length - 1));
       if (opts.startMs != null && tracks[start]) startOverride.current = { id: tracks[start].id, ms: opts.startMs };
+      // A normal Play after a Shuffle play is in album order again (button, Automix gapless joins, ReplayGain).
+      setShuffleState(!!opts.shuffle);
       if (opts.shuffle) {
         const first = tracks[start];
         list = [first, ...shuffled(tracks.filter((t) => t.id !== first.id))];
         start = 0;
-        setShuffleState(true);
       }
       loadedId.current = null;
       setQueue(list);
@@ -1598,6 +1660,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         dispatchDj({ type: 'end' });
         pendingIntroRef.current = null;
         mixSourceRef.current = paged;
+        loadPaused.current = false;
         setShuffleState(false);
         setRepeat('off');
         setMixSession({ label: src.label });
@@ -1928,6 +1991,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       abortGapRef.current(false);
       hostRef.current?.cancel();
       mixSourceRef.current = null;
+      loadPaused.current = false;
       setShuffleState(false);
       setRepeat('off');
       setMixSession({ label: tx('home.yourDj') });
@@ -2175,6 +2239,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         }
         syncCarRemoteCommands(false);
         lockScreen.current = null;
+        loadPaused.current = false;
         setSleepState(null);
         setSleepRemaining(null);
         setMixSession(null);
@@ -2268,6 +2333,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       automixOn, automixPref, mixStyle, mixSession, playAsMix, endless, blend, abortBlend, completeBlend, releaseStandby, updatePreferences, user?.preferences.automix,
       yourDj, yourDjAvail, yourDjChecking, analysisFor, yourDjStarting, startYourDj, djSwitch, djRequest, djLove, dispatchDj, aiOn, djStatus, hostState, hostMuted, hostMode, setHostMuted, swapAtEnd],
   );
+
+  // Signed out, or another user / profile took over: the previous queue (maybe explicit, maybe a parent's) must not
+  // keep playing, nor stay on the lock screen or in the car. Its server session belongs to the old token: drop it
+  // without reporting with the new one.
+  const stopRef = useRef(value.stop);
+  stopRef.current = value.stop;
+  const userId = user?.id ?? null;
+  const prevUser = useRef(userId);
+  useEffect(() => {
+    const was = prevUser.current;
+    prevUser.current = userId;
+    if (was === null || was === userId) return;
+    if (!currentRef.current && !queueLenRef.current) return;
+    session.current = null;
+    stopRef.current();
+  }, [userId]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

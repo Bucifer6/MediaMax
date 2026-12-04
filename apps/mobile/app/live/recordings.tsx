@@ -16,6 +16,7 @@ import { on } from '@/utils/events';
 import { playItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
 import { weekdayNames } from '@/utils/format';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 
 /** Rule filters (priority, weekdays, time window, repeats) in one line. */
@@ -42,6 +43,8 @@ const GROUPS: { status: RecordingStatus; title: string }[] = [
 
 export default function RecordingsScreen() {
   const t = useTheme();
+  const bottomSpace2 = useStackBottomSpace(t.space.xxl);
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const recs = useQuery('dvr:recordings', (a) => a.recordings());
   const rules = useQuery('dvr:rules', (a) => a.rules());
@@ -97,6 +100,20 @@ export default function RecordingsScreen() {
     ]);
   };
 
+  // Like recordings, a series rule goes only after asking (it was deleted with one tap).
+  const removeRule = (rule: RecordingRule) =>
+    Alert.alert(tr('web.dvr.deleteSeriesRuleTitlematch', { titleMatch: rule.titleMatch }), undefined, [
+      { text: tr('player.cancel'), style: 'cancel' },
+      {
+        text: tr('item.delete'),
+        style: 'destructive',
+        onPress: async () => {
+          rules.setData((prev) => prev?.filter((x) => x.id !== rule.id));
+          await api.deleteRule(rule.id).catch(() => rules.refresh());
+        },
+      },
+    ]);
+
   return (
     <Screen>
       <ScreenHeader title={tr('nav.recordings')} />
@@ -112,7 +129,7 @@ export default function RecordingsScreen() {
         ) : !grouped.length ? (
           <EmptyState icon="recording-outline" title={tr('app.recordings.noRecordings')} message={tr('app.recordings.openTheTvGuide')} />
         ) : (
-          <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.space.lg }} refreshControl={t.isTV ? undefined : <RefreshControl refreshing={recs.refreshing} onRefresh={recs.refresh} tintColor={t.colors.primary} />}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg }} refreshControl={t.isTV ? undefined : <RefreshControl refreshing={recs.refreshing} onRefresh={recs.refresh} tintColor={t.colors.primary} />}>
             {actionError ? <T tone="danger">{actionError}</T> : null}
             {grouped.map((g) => (
               <View key={g.status} style={{ gap: t.space.sm }}>
@@ -164,8 +181,12 @@ export default function RecordingsScreen() {
           </ScrollView>
         )
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, gap: t.space.sm }}>
-          {!rules.data?.length ? <EmptyState icon="repeat" title={tr('web.dvr.noSeriesRules')} message={tr('app.recordings.chooseRecordSeriesOn')} /> : null}
+        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace2, gap: t.space.sm }}>
+          {rules.loading && !rules.data ? (
+            <Loading />
+          ) : rules.error && !rules.data ? (
+            <ErrorState error={rules.error} onRetry={rules.refresh} />
+          ) : !rules.data?.length ? <EmptyState icon="repeat" title={tr('web.dvr.noSeriesRules')} message={tr('app.recordings.chooseRecordSeriesOn')} /> : null}
           {rules.data?.map((rule) => (
             <View key={rule.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <Icon name="repeat" color={t.colors.primary} />
@@ -184,10 +205,7 @@ export default function RecordingsScreen() {
                 icon="trash-outline"
                 variant="secondary"
                 accessibilityLabel={tr('app.recordings.deleteRule')}
-                onPress={async () => {
-                  rules.setData((prev) => prev?.filter((x) => x.id !== rule.id));
-                  await api.deleteRule(rule.id).catch(() => rules.refresh());
-                }}
+                onPress={() => removeRule(rule)}
               />
             </View>
           ))}

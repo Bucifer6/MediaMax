@@ -22,11 +22,13 @@ import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatDate } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const STATUSES = Object.keys(REQUEST_STATUS) as RequestStatus[];
 
 export default function RequestsScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const caps = useCapabilities();
   const { user } = useSession();
@@ -108,7 +110,7 @@ export default function RequestsScreen() {
       <FlatList
         data={list}
         keyExtractor={(r) => r.id}
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.space.sm }}
+        contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.sm }}
         refreshControl={t.isTV ? undefined : <RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} tintColor={t.colors.primary} />}
         ListHeaderComponent={
           <View>

@@ -10,6 +10,7 @@ import { PodcastDetail } from '@/screens/detail/PodcastDetail';
 import { ShowDetail } from '@/screens/detail/ShowDetail';
 import { VideoDetail } from '@/screens/detail/VideoDetail';
 import { on } from '@/utils/events';
+import { t as tr } from '@/i18n';
 
 export default function ItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -37,6 +38,9 @@ export default function ItemScreen() {
       case 'show':
         return <ShowDetail show={item} onUserData={setUserData} />;
       case 'season':
+        // Without a show (or when it fails to load) say so, instead of spinning forever.
+        if (!item.parentId) return <ErrorState error={tr('item.notFound')} />;
+        if (parentShow.error && !parentShow.data) return <ErrorState error={parentShow.error} onRetry={parentShow.refresh} />;
         return parentShow.data ? <ShowDetail show={parentShow.data as Item} initialSeasonId={item.id} onUserData={(ud) => parentShow.setData((prev) => (prev ? { ...prev, userData: ud } : prev))} /> : <Loading />;
       case 'album':
       case 'audiobook':
@@ -51,7 +55,8 @@ export default function ItemScreen() {
       case 'track':
       case 'bookpart':
       case 'podcastepisode':
-        return <Loading />;
+        // The effect above replaces this screen with the parent; one without a parent has nowhere to go.
+        return item.parentId ? <Loading /> : <ErrorState error={tr('item.notFound')} />;
       default:
         return <VideoDetail item={item} onUserData={setUserData} />;
     }

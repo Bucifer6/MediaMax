@@ -1,5 +1,5 @@
 /** Add items to one of the user's playlists, or to a new one. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import type { Item } from '@/api/types';
 import { invalidate } from '@/api/useQuery';
@@ -55,21 +55,27 @@ export function AddToPlaylistSheet({
   }, [visible, api]);
 
   // Close shortly after a success so the confirmation is visible.
+  // onClose is often an inline arrow from a parent that re-renders on every playback tick: keep it in a ref so the
+  // timer is not restarted forever (the sheet would never close while music plays).
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!done) return;
-    const timer = setTimeout(onClose, 1100);
+    const timer = setTimeout(() => onCloseRef.current(), 1100);
     return () => clearTimeout(timer);
-  }, [done, onClose]);
+  }, [done]);
 
-  const run = async (key: string, fn: (ids: string[]) => Promise<string>) => {
+  const run = async (key: string, fn: (ids: string[]) => Promise<{ id: string; title: string }>) => {
     setBusy(key);
     setError(null);
     try {
       const ids = await getItemIds();
       if (!ids.length) throw new Error(tr('app.addToPlaylistSheet.nothingToAdd'));
-      const name = await fn(ids);
+      const pl = await fn(ids);
+      const name = pl.title;
       invalidate('playlists');
-      invalidate('children:');
+      // Only the playlist that changed: invalidating every `children:` key would refetch every open detail screen.
+      invalidate(`children:${pl.id}`);
       setDone(tr('common.addedTo', { name }));
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('app.addToPlaylistSheet.couldNotAddTo'));
@@ -81,7 +87,7 @@ export function AddToPlaylistSheet({
   const addTo = (pl: Item) =>
     run(pl.id, async (ids) => {
       await api.addToPlaylist(pl.id, ids);
-      return pl.title;
+      return pl;
     });
 
   const create = () => {
@@ -90,7 +96,7 @@ export function AddToPlaylistSheet({
     void run('__new', async (ids) => {
       const pl = await api.createPlaylist(name, ids);
       setNewTitle('');
-      return pl.title;
+      return pl;
     });
   };
 

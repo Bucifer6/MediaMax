@@ -32,7 +32,8 @@ function greeting(d = new Date()): string {
 }
 
 /** `hasMusic` can be passed by screens that already know (the music library screen). */
-export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: object }) {
+/** `preferFocus`: the card is the screen's main content, so the TV focuses its main button on open. */
+export function YourDjCard({ hasMusic, style, preferFocus }: { hasMusic?: boolean; style?: object; preferFocus?: boolean }) {
   const t = useTheme();
   const m = useMusic();
   const { status, features } = useSession();
@@ -78,7 +79,7 @@ export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: ob
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
         {live ? (
           <>
-            <Focusable onPress={() => router.push('/music')} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openNowPlaying')}>
+            <Focusable onPress={() => router.push('/music')} hasTVPreferredFocus={preferFocus} ringRadius={999} style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(6), paddingHorizontal: t.s(16), paddingVertical: t.s(9), borderRadius: 999, backgroundColor: t.alpha(t.colors.text, 0.1) }} accessibilityLabel={tr('app.yourDjCard.openNowPlaying')}>
               <Icon name="expand-outline" size={t.s(16)} />
               <T variant="small" weight="700">{tr('admin.plugins.open')}</T>
             </Focusable>
@@ -88,6 +89,7 @@ export function YourDjCard({ hasMusic, style }: { hasMusic?: boolean; style?: ob
           <Focusable
             onPress={playDisabled || m.yourDjStarting ? undefined : () => void start()}
             disabled={playDisabled}
+            hasTVPreferredFocus={preferFocus && !playDisabled}
             ringRadius={999}
             accessibilityLabel={m.yourDjStarting ? tr('app.yourDjCard.yourDjIsWarming') : tr('app.yourDjCard.playYourDj')}
             style={{ flexDirection: 'row', alignItems: 'center', gap: t.s(8), paddingHorizontal: t.s(20), paddingVertical: t.s(10), borderRadius: 999, backgroundColor: t.colors.primary }}

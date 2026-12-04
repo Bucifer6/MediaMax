@@ -17,6 +17,7 @@ import { useTheme } from '@/theme';
 import { emit, on } from '@/utils/events';
 import { formatDay } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /** Where a notification leads in the app (null: nowhere to go, e.g. issues, which are web only). */
 export function notificationTarget(n: Pick<AppNotification, 'kind' | 'itemId' | 'link'>): string | null {
@@ -28,6 +29,7 @@ export function notificationTarget(n: Pick<AppNotification, 'kind' | 'itemId' | 
 
 export default function NotificationsScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [unread, setUnread] = useState(0);
@@ -69,7 +71,7 @@ export default function NotificationsScreen() {
       <ScreenHeader title={tr('admin.serverSettings.notifications')} subtitle={unread ? tr('app.notifications.unread', { unread }) : undefined} />
       {unread ? (
         <View style={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.sm, flexDirection: 'row' }}>
-          <Button label={tr('web.notificationBell.markAllRead')} icon="checkmark-done" variant="secondary" size="sm" onPress={markAll} />
+          <Button label={tr('web.notificationBell.markAllRead')} icon="checkmark-done" variant="secondary" size="sm" onPress={markAll} hasTVPreferredFocus />
         </View>
       ) : null}
       {!items && !error ? (
@@ -82,7 +84,7 @@ export default function NotificationsScreen() {
         <FlatList
           data={items}
           keyExtractor={(n) => n.id}
-          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.space.xs }}
+          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.xs }}
           renderItem={({ item: n, index }) => (
             <Focusable
               onPress={() => open(n)}

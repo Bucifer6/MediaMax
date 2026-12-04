@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Item } from '@/api/types';
@@ -7,7 +7,7 @@ import { useQuery } from '@/api/useQuery';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
-import { Loading } from '@/components/States';
+import { ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
@@ -19,10 +19,19 @@ export default function PhotoViewer() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const item = useQuery(`item:${id}`, (a) => a.item(id));
-  const siblings = useQuery(item.data ? `photos:${item.data.parentId ?? item.data.libraryId}` : null, (a) =>
+  const albumKey = item.data ? `photos:${item.data.parentId ?? item.data.libraryId}` : null;
+  const siblings = useQuery(albumKey, (a) =>
     item.data!.parentId ? a.children(item.data!.parentId, { limit: 1000 }).then((r) => r.items) : a.items({ libraryId: item.data!.libraryId ?? undefined, type: 'photo', sort: 'addedAt', order: 'desc', limit: 500 }).then((r) => r.items),
   );
-  const list: Item[] = siblings.data?.filter((x) => x.type === 'photo') ?? (item.data ? [item.data] : []);
+  // Wait for the album before mounting the list: initialScrollIndex only applies on mount, so mounting with just the
+  // tapped photo and swapping in the album later showed the album's first photo under the tapped photo's title.
+  const settled = !!item.data && (siblings.data !== undefined || !!siblings.error);
+  const list: Item[] = useMemo(() => {
+    if (!item.data) return [];
+    const photos = siblings.data?.filter((x) => x.type === 'photo') ?? [];
+    // A photo outside the loaded page (a big library sorted by date) is still the one to show.
+    return photos.some((x) => x.id === id) ? photos : [item.data, ...photos];
+  }, [item.data, siblings.data, id]);
   const start = Math.max(0, list.findIndex((x) => x.id === id));
   const [index, setIndex] = useState(start);
   const ref = useRef<FlatList<Item>>(null);
@@ -36,10 +45,23 @@ export default function PhotoViewer() {
     }
   });
 
-  if (!list.length) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading /></View>;
+  if (item.error && !item.data) {
+    return (
+      <View style={{ flex: 1, backgroundColor: t.colors.background, paddingTop: insets.top }}>
+        <ErrorState error={item.error} onRetry={item.refresh} />
+        {!t.isTV ? (
+          <Focusable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 8, left: 12, padding: 8, backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 999 }} accessibilityLabel={tr('player.close')}>
+            <Icon name="close" color="#fff" />
+          </Focusable>
+        ) : null}
+      </View>
+    );
+  }
+  if (!settled || !list.length) return <View style={{ flex: 1, backgroundColor: '#000' }}><Loading /></View>;
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <FlatList
+        key={albumKey ?? id}
         ref={ref}
         data={list}
         horizontal

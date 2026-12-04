@@ -64,7 +64,8 @@ export function Button({ label, icon, onPress, variant = 'primary', size = 'md',
             <Icon name={icon} color={focused && variant !== 'primary' ? t.colors.primary : fg} size={size === 'sm' ? (t.isTV ? t.s(20) : 16) : undefined} />
           ) : null}
           {label ? (
-            <T variant={size === 'sm' ? 'small' : 'body'} weight="700" color={fg}>
+            // Shrinks (with an ellipsis) instead of pushing past the screen edge: long track / subtitle picker labels.
+            <T variant={size === 'sm' ? 'small' : 'body'} weight="700" color={fg} numberOfLines={1} style={{ flexShrink: 1 }}>
               {label}
             </T>
           ) : null}

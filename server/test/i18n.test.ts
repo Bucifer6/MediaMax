@@ -46,6 +46,14 @@ test('Spanish, French and Italian: translated, with their own plural forms', () 
   assert.equal(tIt('nav.open', { count: 2 }), '2 aperte');
 });
 
+test('server text (notifications, Wrapped, tasks…) is in every catalogue', () => {
+  const serverKeys = Object.keys(en).filter((k) => k.startsWith('server.'));
+  for (const [code, cat] of Object.entries(CATALOGS)) {
+    const missing = serverKeys.filter((k) => !(k in cat));
+    assert.deepEqual(missing, [], `${code}: server keys missing`);
+  }
+});
+
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
   const text = JSON.stringify(ro);
   assert.ok(!/[şţŞŢ]/.test(text), 'cedilla diacritics in ro.ts');

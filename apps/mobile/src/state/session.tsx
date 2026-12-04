@@ -6,6 +6,8 @@ import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { likeStore } from './likes';
 import { AppState, Alert } from 'react-native';
+import * as Network from 'expo-network';
+import { offlineRetryDelay } from './reconnect';
 import { ApiError, MediaMaxClient, probeServer } from '@/api/client';
 import { getDeviceInfo } from '@/api/device';
 import { getJSON, secureGet, secureRemove, secureSet, setJSON } from '@/api/storage';
@@ -72,6 +74,16 @@ const brandingKey = (id: string) => `mediamax.branding.${id}`;
 const userKey = (id: string) => `mediamax.user.${id}`;
 const tokenKey = (id: string) => `mediamax.token.${id}`;
 
+/** `next`, or `prev` when it is the same value (keeps object identity, so nothing re-renders). */
+function sameJSON<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
+
 const extra = (Constants.expoConfig?.extra ?? {}) as { defaultServerUrl?: string | null; lockServer?: boolean };
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
@@ -103,8 +115,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   /** Load a server: cached branding first (instant themed splash), then live data. */
   const activate = useCallback(
-    async (srv: SavedServer, dev: DeviceInfo) => {
-      setError(null);
+    async (srv: SavedServer, dev: DeviceInfo, opts: { quiet?: boolean } = {}) => {
+      // Quiet (offline reconnect attempts): keep the error text and don't swap in equal objects, or every attempt
+      // would re-render the whole app (theme, providers) and flicker the error.
+      if (!opts.quiet) setError(null);
       const [cachedBranding, cachedUser, storedToken] = await Promise.all([
         getJSON<Branding | null>(brandingKey(srv.id), null),
         getJSON<User | null>(userKey(srv.id), null),
@@ -115,7 +129,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // previous server's token (or the reverse).
       setServer(srv);
       setToken(storedToken);
-      if (cachedBranding) setBranding(cachedBranding);
+      if (cachedBranding) setBranding((prev) => sameJSON(prev, cachedBranding));
       const anon = new MediaMaxClient({ baseUrl: srv.url, token: storedToken, device: dev });
       try {
         const [sys, brand] = await Promise.all([anon.systemInfo(), anon.branding()]);
@@ -143,7 +157,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         // Server unreachable: offline mode if we were signed in before (downloads still work).
         if (storedToken && cachedUser) {
-          setUser(cachedUser);
+          setUser((prev) => sameJSON(prev, cachedUser));
           setStatus('offline');
         } else {
           setStatus('signed-out');
@@ -288,7 +302,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     });
     ws.start();
     setSocket(ws);
+    const appState = AppState.addEventListener('change', (s) => {
+      if (s === 'active') ws.reconnectNow();
+    });
     return () => {
+      appState.remove();
       unsub();
       ws.stop();
       setSocket(null);
@@ -340,6 +358,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await secureRemove(tokenKey(id));
       const list = serversRef.current.filter((s) => s.id !== id);
       await persistServers(list);
+      emit('serverRemoved', { serverId: id });
       if (server?.id === id) {
         setServer(null);
         setBranding(null);
@@ -421,6 +440,58 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await activate(server, device);
     }
   }, [server, device, activate]);
+
+  // Offline (launched without a connection, a TV powered on before its Wi-Fi was up): reconnect by itself when the
+  // network comes back, when the app returns to the foreground, and with a backoff in between. Quietly: no splash
+  // (status stays 'offline' until the server answers), so the Downloads tab keeps working meanwhile.
+  const reconnecting = useRef(false);
+  useEffect(() => {
+    if (status !== 'offline' || !server || !device) return;
+    let alive = true;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tryNow = async () => {
+      if (!alive || reconnecting.current) return;
+      reconnecting.current = true;
+      try {
+        await activate(server, device, { quiet: true });
+      } catch {
+        /* still offline */
+      } finally {
+        reconnecting.current = false;
+      }
+    };
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void tryNow().then(() => {
+          if (!alive) return;
+          attempt++;
+          schedule();
+        });
+      }, offlineRetryDelay(attempt));
+    };
+    schedule();
+    const subs: { remove(): void }[] = [];
+    try {
+      subs.push(
+        Network.addNetworkStateListener((n) => {
+          if (n.isConnected === false || n.type === Network.NetworkStateType.NONE) return;
+          attempt = 0;
+          void tryNow();
+        }),
+      );
+    } catch {
+      /* module unavailable: the backoff still retries */
+    }
+    subs.push(AppState.addEventListener('change', (s) => s === 'active' && void tryNow()));
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      subs.forEach((x) => x.remove());
+    };
+  }, [status, server, device, activate]);
 
   const features = useMemo<FeatureFlags>(() => ({ ...ALL_FEATURES, ...(branding?.features ?? info?.features ?? {}) }), [branding, info]);
 

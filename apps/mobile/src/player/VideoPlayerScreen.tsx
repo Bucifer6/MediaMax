@@ -33,7 +33,7 @@ import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { ProgressBar } from '@/components/ProgressBar';
 import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
-import { useMusic } from '@/state/music';
+import { useMusic, useVideoOwnsCast } from '@/state/music';
 import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
@@ -95,6 +95,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const { user, status } = useSession();
   const caps = useCapabilities();
   const music = useMusic();
+  // The video owns the Chromecast while it is open: connecting one must not load the paused song over the video.
+  useVideoOwnsCast();
   const downloads = useDownloads();
   // Callbacks read downloads through a ref: its value changes on every progress tick of a running
   // download, which would otherwise reset the progress and Up Next timers.
@@ -1545,20 +1547,21 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                 </>
               ) : null}
               <View style={{ flex: 1 }} />
-              {!isLive && !inRoom ? <CtrlButton icon="speedometer" label={t.isTV || t.wide ? (rate === 1 ? tx('player.speed') : `${rate}×`) : rate === 1 ? undefined : `${rate}×`} onPress={() => setSheet('speed')} size={iconSize} /> : null}
-              {!casting ? <CtrlButton icon={FIT_ICON[fit]} label={t.isTV || t.wide ? FIT_LABEL[fit] : undefined} onPress={() => { const next = FITS[(FITS.indexOf(fit) + 1) % FITS.length]; setFit(next); flash(FIT_LABEL[next]); }} size={iconSize} /> : null}
-              {!t.isTV ? <CtrlButton icon={rotationLocked ? 'lock-closed' : 'phone-landscape-outline'} onPress={() => void toggleRotationLock()} size={iconSize} color={rotationLocked ? t.colors.primary : undefined} /> : null}
-              {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" label={t.isTV || t.wide ? tx('item.episodes') : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
-              {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" label={t.isTV || t.wide ? tx('item.audio') : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
-              {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} label={t.isTV || t.wide ? tx('settings.subtitles') : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
-              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" label={t.isTV || t.wide ? (autoQuality ? tx('player.auto') : maxBitrate ? `${Math.round(maxBitrate / 1000)} Mbps` : tx('player.quality')) : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
-              {isLive && channelList.length > 1 ? <CtrlButton icon="list" label={t.isTV || t.wide ? tx('admin.overview.channels') : undefined} onPress={() => setSheet('channels')} size={iconSize} /> : null}
-              {isLive ? <CtrlButton icon="grid-outline" label={t.isTV || t.wide ? tx('nav.guide') : undefined} onPress={() => router.push('/live/guide' as never)} size={iconSize} /> : null}
-              {isLive && caps.dvr && channel?.nowPlaying && !catchup ? <CtrlButton icon="radio-button-on" label={t.isTV || t.wide ? tx('web.livePlayer.record') : undefined} onPress={recordNow} size={iconSize} color={t.colors.danger} /> : null}
-              {syncOn ? <CtrlButton icon={inRoom ? 'people' : 'people-outline'} label={t.isTV || t.wide ? (inRoom ? tx('app.videoPlayerScreen.together', { members: sync.room!.members.length }) : tx('player.together')) : undefined} onPress={() => setSheet('together')} size={iconSize} color={inRoom ? t.colors.primary : undefined} /> : null}
+              {!isLive && !inRoom ? <CtrlButton icon="speedometer" a11y={rate === 1 ? tx('player.speed') : `${tx('player.speed')} ${rate}×`} label={t.isTV || t.wide ? (rate === 1 ? tx('player.speed') : `${rate}×`) : rate === 1 ? undefined : `${rate}×`} onPress={() => setSheet('speed')} size={iconSize} /> : null}
+              {!casting ? <CtrlButton icon={FIT_ICON[fit]} a11y={FIT_LABEL[fit]} label={t.isTV || t.wide ? FIT_LABEL[fit] : undefined} onPress={() => { const next = FITS[(FITS.indexOf(fit) + 1) % FITS.length]; setFit(next); flash(FIT_LABEL[next]); }} size={iconSize} /> : null}
+              {!t.isTV ? <CtrlButton icon={rotationLocked ? 'lock-closed' : 'phone-landscape-outline'} a11y={rotationLocked ? tx('app.videoPlayerScreen.unlockRotation') : tx('app.videoPlayerScreen.lockRotation')} onPress={() => void toggleRotationLock()} size={iconSize} color={rotationLocked ? t.colors.primary : undefined} /> : null}
+              {vodItem?.type === 'episode' && vodItem.parentId ? <CtrlButton icon="albums-outline" a11y={tx('item.episodes')} label={t.isTV || t.wide ? tx('item.episodes') : undefined} onPress={() => setSheet('episodes')} size={iconSize} /> : null}
+              {audioStreams.length > 1 ? <CtrlButton icon="musical-note-outline" a11y={tx('item.audio')} label={t.isTV || t.wide ? tx('item.audio') : undefined} onPress={() => setSheet('audio')} size={iconSize} /> : null}
+              {(info?.subtitles.length ?? 0) + embeddedSubs.length > 0 || onlineVod ? <CtrlButton icon={sub.kind === 'off' ? 'chatbox-outline' : 'chatbox'} a11y={tx('settings.subtitles')} label={t.isTV || t.wide ? tx('settings.subtitles') : undefined} onPress={() => setSheet('subs')} size={iconSize} /> : null}
+              {!offlineUri && !isLive ? <CtrlButton icon="speedometer-outline" a11y={tx('player.quality')} label={t.isTV || t.wide ? (autoQuality ? tx('player.auto') : maxBitrate ? `${Math.round(maxBitrate / 1000)} Mbps` : tx('player.quality')) : undefined} onPress={() => setSheet('quality')} size={iconSize} /> : null}
+              {isLive && channelList.length > 1 ? <CtrlButton icon="list" a11y={tx('admin.overview.channels')} label={t.isTV || t.wide ? tx('admin.overview.channels') : undefined} onPress={() => setSheet('channels')} size={iconSize} /> : null}
+              {isLive ? <CtrlButton icon="grid-outline" a11y={tx('nav.guide')} label={t.isTV || t.wide ? tx('nav.guide') : undefined} onPress={() => router.push('/live/guide' as never)} size={iconSize} /> : null}
+              {isLive && caps.dvr && channel?.nowPlaying && !catchup ? <CtrlButton icon="radio-button-on" a11y={tx('web.livePlayer.record')} label={t.isTV || t.wide ? tx('web.livePlayer.record') : undefined} onPress={recordNow} size={iconSize} color={t.colors.danger} /> : null}
+              {syncOn ? <CtrlButton icon={inRoom ? 'people' : 'people-outline'} a11y={inRoom ? tx('app.videoPlayerScreen.together', { members: sync.room!.members.length }) : tx('player.together')} label={t.isTV || t.wide ? (inRoom ? tx('app.videoPlayerScreen.together', { members: sync.room!.members.length }) : tx('player.together')) : undefined} onPress={() => setSheet('together')} size={iconSize} color={inRoom ? t.colors.primary : undefined} /> : null}
               {!isLive && !offlineUri && target.kind === 'vod' ? (
                 <CtrlButton
                   icon="musical-notes-outline"
+                  a11y={tx('app.videoPlayerScreen.song')}
                   label={t.isTV || t.wide ? tx('app.videoPlayerScreen.song') : undefined}
                   onPress={() => {
                     setSong('busy');
@@ -1571,9 +1574,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
                   size={iconSize}
                 />
               ) : null}
-              {!isLive ? <CtrlButton icon={marathon.sleepOn ? 'moon' : 'moon-outline'} label={t.isTV || t.wide ? tx('app.music.sleep2') : undefined} onPress={() => setSheet('sleep')} size={iconSize} color={marathon.sleepOn ? t.colors.primary : undefined} /> : null}
-              {nextId && !isLive ? <CtrlButton icon="play-skip-forward" label={t.isTV || t.wide ? tx('player.next') : undefined} onPress={() => goNext(nextId)} size={iconSize} /> : null}
-              {canPlayOn && t.isTV ? <CtrlButton icon="phone-portrait-outline" label={tx('app.music.playOn')} onPress={() => setSheet('playon')} size={iconSize} /> : null}
+              {!isLive ? <CtrlButton icon={marathon.sleepOn ? 'moon' : 'moon-outline'} a11y={tx('app.music.sleep2')} label={t.isTV || t.wide ? tx('app.music.sleep2') : undefined} onPress={() => setSheet('sleep')} size={iconSize} color={marathon.sleepOn ? t.colors.primary : undefined} /> : null}
+              {nextId && !isLive ? <CtrlButton icon="play-skip-forward" a11y={tx('player.next')} label={t.isTV || t.wide ? tx('player.next') : undefined} onPress={() => goNext(nextId)} size={iconSize} /> : null}
+              {canPlayOn && t.isTV ? <CtrlButton icon="phone-portrait-outline" a11y={tx('app.music.playOn')} label={tx('app.music.playOn')} onPress={() => setSheet('playon')} size={iconSize} /> : null}
             </View>
           </LinearGradient>
         </View>
@@ -1687,10 +1690,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   );
 }
 
-function CtrlButton({ icon, label, onPress, size, color }: { icon: React.ComponentProps<typeof Icon>['name']; label?: string; onPress: () => void; size: number; color?: string }) {
+/** `a11y`: the screen reader label (always translated text; the visible `label` only shows on TV / wide screens). */
+function CtrlButton({ icon, a11y, label, onPress, size, color }: { icon: React.ComponentProps<typeof Icon>['name']; a11y: string; label?: string; onPress: () => void; size: number; color?: string }) {
   const t = useTheme();
   return (
-    <Focusable onPress={onPress} ringRadius={999} focusScale={t.isTV ? 1.08 : 1} accessibilityLabel={label ?? icon} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: t.isTV ? t.s(10) : 8, paddingHorizontal: t.isTV ? t.s(16) : 10, borderRadius: 999, backgroundColor: t.isTV ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
+    <Focusable onPress={onPress} ringRadius={999} focusScale={t.isTV ? 1.08 : 1} accessibilityLabel={a11y} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: t.isTV ? t.s(10) : 8, paddingHorizontal: t.isTV ? t.s(16) : 10, borderRadius: 999, backgroundColor: t.isTV ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
       {({ focused }) => (
         <>
           <Icon name={icon} size={size} color={color ?? (focused ? t.colors.primary : '#fff')} />

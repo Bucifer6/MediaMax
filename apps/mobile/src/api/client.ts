@@ -843,10 +843,14 @@ export class MediaMaxClient {
   offlineSync(entries: OfflineSyncEntry[]) {
     return this.post<OfflineSyncResult>('/downloads/sync', { entries });
   }
-  /** Download URL. Non-original qualities are converted on the fly (fragmented MP4 / .m4a, no Content-Length). */
+  /**
+   * Download URL. Non-original qualities are converted on the fly (fragmented MP4 / .m4a, no Content-Length).
+   * No `?token=`: the transfer sends the Authorization header (headers()), and a token in the URL would end up in
+   * server / proxy logs and in the iOS background URL session.
+   */
   downloadUrl(itemId: string, quality: DownloadQuality = 'original') {
     const q = quality === 'original' ? '' : `?quality=${encodeURIComponent(quality)}`;
-    return this.withAuthQuery(`${API_PREFIX}/stream/download/${encodeURIComponent(itemId)}${q}`);
+    return this.absolute(`${API_PREFIX}/stream/download/${encodeURIComponent(itemId)}${q}`);
   }
 
   /* ----------------------------- Live TV ---------------------------- */

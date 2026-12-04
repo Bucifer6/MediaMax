@@ -109,7 +109,6 @@ export function notifyNewEpisodes(itemIds: string[]): number {
     const show = db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', showId);
     if (!show) continue;
     list.sort((a, b) => (a.parent_idx ?? 0) - (b.parent_idx ?? 0) || (a.idx ?? 0) - (b.idx ?? 0));
-    const first = list[0];
     for (const uid of showFollowers(showId)) {
       let user: User;
       try {
@@ -126,7 +125,7 @@ export function notifyNewEpisodes(itemIds: string[]): number {
       const c = code(v0.parent_idx, v0.idx);
       notify(uid, visible.length === 1
         ? { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisode', { show: show.title }), body: c && v0.title ? tx('server.notif.codeAndTitle', { code: c, title: v0.title }) : c ?? v0.title ?? null }
-        : { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisodes', { count: visible.length, show: show.title }), body: tx('server.notif.fromEpisode', { episode: c ?? first.title }) });
+        : { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisodes', { count: visible.length, show: show.title }), body: c ?? v0.title ? tx('server.notif.fromEpisode', { episode: c ?? v0.title }) : null });
       sent++;
     }
   }

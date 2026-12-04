@@ -1,15 +1,16 @@
-import { Stack, router, useCanGoBack, useRootNavigationState, useSegments } from 'expo-router';
+import { Stack, router, useCanGoBack, useRootNavigationState, useSegments, type ErrorBoundaryProps } from 'expo-router';
 import { clearPlanned, watchEpisodeAlerts } from '@/player/episodeAlerts';
 import { clearWatchNext } from '@/player/watchNext';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CarBridge } from '@/car/CarBridge';
 import { CastProvider } from '@/cast';
 import { BrandSplash } from '@/components/BrandSplash';
+import { CrashScreen } from '@/components/CrashScreen';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
@@ -21,8 +22,15 @@ import { SessionProvider, useSession } from '@/state/session';
 import { SyncPlayProvider } from '@/state/syncplay';
 import { ThemeProvider, resolveTheme, useTheme } from '@/theme';
 import { useTVMenuKeyManager } from '@/tv';
+import { setMiniPlayerCover } from '@/utils/stackSpace';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** Root error boundary (expo-router wraps the root layout with it): a friendly restart screen instead of a crash. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  SplashScreen.hideAsync().catch(() => undefined);
+  return <CrashScreen {...props} />;
+}
 
 export default function RootLayout() {
   return (
@@ -89,8 +97,13 @@ function useAuthGuard() {
   const segments = useSegments();
   const nav = useRootNavigationState();
   const first = segments[0] as string | undefined;
+  const second = (segments as string[])[1];
+  const prevStatus = useRef(status);
 
   useEffect(() => {
+    // The last settled status (a Retry passes through 'booting').
+    const was = prevStatus.current;
+    if (status !== 'booting') prevStatus.current = status;
     if (!nav?.key || status === 'booting') return;
     const atRoot = !first || first === 'index';
     if (status === 'no-server') {
@@ -101,16 +114,32 @@ function useAuthGuard() {
       if (needsProfilePick) {
         if (first !== 'profiles' && first !== 'profile-edit') router.replace('/profiles');
       } else if (atRoot || first === 'login' || first === 'profiles') router.replace('/(tabs)');
+      // Back online after starting offline: a TV was sent to the Downloads tab, which TVs don't support (empty).
+      else if (Platform.isTV && was === 'offline' && first === '(tabs)' && second === 'downloads') router.replace('/(tabs)');
     } else if (status === 'offline') {
       if (atRoot || first === 'login') router.replace('/(tabs)/downloads');
     }
-  }, [status, first, nav?.key, needsProfilePick]);
+  }, [status, first, second, nav?.key, needsProfilePick]);
 }
 
 function Navigation() {
   const t = useTheme();
+  const { api, status } = useSession();
   useAuthGuard();
   useTVMenuKeyManager(useCanGoBack());
+  // Boot gate: a cold-start deep link (Android TV "Play Next" tile, a pairing QR link…) renders its screen at once,
+  // before the session has read the saved server and token, and every signed-in screen calls useApi(), which throws
+  // without a server. Screens wait (under the splash) until the first boot is over and a client exists; later
+  // reconnects (status 'booting' again) keep the screens that are already open.
+  const booted = useRef(false);
+  if (status !== 'booting') booted.current = true;
+  const ready = !!api && booted.current;
+  const background = t.colors.background;
+  const screenLayout = useCallback(
+    ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
+      ready || PUBLIC.has(route.name) ? children : <View style={{ flex: 1, backgroundColor: background }} />,
+    [ready, background],
+  );
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(t.colors.background).catch(() => undefined);
@@ -120,6 +149,7 @@ function Navigation() {
     <View style={{ flex: 1, backgroundColor: t.colors.background }}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       <Stack
+        screenLayout={screenLayout}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: t.colors.background },
@@ -194,9 +224,21 @@ function FloatingMiniPlayer() {
     first === 'photo' ||
     (first === 'settings' && segments[1] === 'wrapped') ||
     (first === 'live' && segments[1] === '[id]');
+  const bottom = t.isTV ? t.space.lg : insets.bottom + 4;
+  // Tell stack screens how much the bar covers (useStackBottomSpace), so their last rows can scroll clear of it.
+  useEffect(() => {
+    if (hidden) setMiniPlayerCover(0);
+  }, [hidden]);
   if (hidden) return null;
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: t.isTV ? t.space.lg : insets.bottom + 4, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}>
+    <View
+      pointerEvents="box-none"
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        setMiniPlayerCover(h > 0 ? h + bottom : 0);
+      }}
+      style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
+    >
       <MiniPlayer />
     </View>
   );

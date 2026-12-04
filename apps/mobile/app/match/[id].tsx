@@ -126,7 +126,7 @@ export default function MatchSessionScreen() {
               {m.avatarUrl ? <Img path={m.avatarUrl} width={40} style={{ width: 40, height: 40 }} /> : <T weight="700">{m.displayName.slice(0, 1).toUpperCase()}</T>}
             </View>
             <T variant="caption" numberOfLines={1}>{m.displayName}</T>
-            <T variant="caption" tone={m.done ? 'success' : 'muted'}>{!m.online ? 'away' : m.done ? 'done' : tr('app.matchItem.swiping')}</T>
+            <T variant="caption" tone={m.done ? 'success' : 'muted'}>{!m.online ? tr('web.match.memberAway') : m.done ? tr('web.match.memberDone') : tr('app.matchItem.swiping')}</T>
           </View>
         ))}
       </ScrollView>

@@ -310,6 +310,16 @@ export function nextQueueIndex(length: number, index: number, repeat: 'off' | 'a
   return repeat === 'all' ? 0 : -1;
 }
 
+/**
+ * Does the end of the track at `index` load something (the next track, the queue again, or the same track for Repeat
+ * One)? The sleep timer "end of this track" loads it paused only then: at the end of the queue nothing loads, and a
+ * "load paused" flag left behind made the next Play start paused.
+ */
+export function trackEndLoadsNext(length: number, index: number, repeat: 'off' | 'all' | 'one'): boolean {
+  if (length <= 0) return false;
+  return repeat === 'one' || nextQueueIndex(length, index, repeat) >= 0;
+}
+
 export type AutomixAction =
   /** Nothing to do yet. */
   | { kind: 'none' }

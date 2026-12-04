@@ -10,6 +10,7 @@ import { Img } from '@/components/Img';
 import { MediaCard } from '@/components/MediaCard';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ItemRow } from '@/components/Row';
+import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { Icon } from '@/components/Icon';
 import { useDownloads } from '@/state/downloads';
@@ -23,9 +24,11 @@ import { openItem, playItem } from '@/utils/nav';
 import { EpisodeRatingsGrid, RatingChips, TraktComments } from './Community';
 import { ActionBar, CastRow, DetailBackdrop, Overview, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; initialSeasonId?: string; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const seasons = useQuery(`children:${show.id}`, (a) => a.children(show.id, { sort: 'index', order: 'asc', limit: 200 }));
   const nextUp = useQuery(`next:${show.id}`, (a) => a.next(show.id));
@@ -51,12 +54,15 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seasonIdsRef = useRef<string[]>([]);
   seasonIdsRef.current = seasonList.map((s) => s.id);
+  const seasonIdRef = useRef(seasonId);
+  seasonIdRef.current = seasonId;
   const scheduleRefresh = useCallback(() => {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = null;
-      // Other seasons' cached episode lists are stale too; they re-fetch when picked.
-      for (const id of seasonIdsRef.current) invalidate(`children:${id}`);
+      // Other seasons' cached episode lists are stale too; they re-fetch when picked. Not the current one: invalidating
+      // it would wake the mounted episodes query as well as the refresh below (two requests per progress event).
+      for (const id of seasonIdsRef.current) if (id !== seasonIdRef.current) invalidate(`children:${id}`);
       const r = refreshers.current;
       void r.seasons();
       void r.nextUp();
@@ -119,6 +125,9 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
     />
   );
 
+  // A season whose episodes failed to load said nothing at all (an empty strip): say so, with Try again.
+  const episodesError = seasonId && episodes.error && !episodes.data ? <ErrorState error={episodes.error} onRetry={episodes.refresh} /> : null;
+
   if (t.isTV) {
     return (
       <View style={{ flex: 1 }}>
@@ -131,6 +140,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
             {actions}
           </View>
           {seasonChips}
+          {episodesError}
           <FlatList
             horizontal
             data={eps}
@@ -149,7 +159,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl * 2 }} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }} showsVerticalScrollIndicator={false}>
       <DetailBackdrop item={show} height={Math.round(Math.min(t.width * 0.75, t.height * 0.5))} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md, marginTop: -t.space.xxl, marginBottom: t.space.md }}>
         <TitleBlock item={show} />
@@ -158,6 +168,7 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
         <RatingChips item={show} />
       </View>
       {seasonChips}
+      {episodesError}
       <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md, marginBottom: t.space.xl }}>
         {eps.map((e) => (
           <EpisodeRow key={e.id} ep={e} />
