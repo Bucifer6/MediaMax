@@ -24,7 +24,7 @@ export interface PlayOnWhat {
   title?: string;
 }
 
-export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boolean; what: PlayOnWhat; onClose: () => void; /** E.g. pause the local player after handing playback over. */ onSent?: (target: RemoteTarget) => void }) {
+export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boolean; what: PlayOnWhat; onClose: () => void; /** E.g. pause the local player after handing playback over (to a Vibe device, or a TV / speaker: no target then). */ onSent?: (target?: RemoteTarget) => void }) {
   const t = useTheme();
   const remote = useRemote();
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function PlayOnSheet({ visible, what, onClose, onSent }: { visible: boole
           <T tone="muted">{tr('app.playOnSheet.openVibeOnA')}</T>
         </View>
       )}
-      {what.itemId && !what.channelId ? <RendererSection visible={visible} what={what} /> : null}
+      {what.itemId && !what.channelId ? <RendererSection visible={visible} what={what} onSent={onSent} /> : null}
       <View style={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'flex-end' }}>
         <Button label={tr('admin.guideAdmin.refresh')} icon="refresh" variant="ghost" size="sm" onPress={() => void refreshTargets()} loading={remote.loading} hasTVPreferredFocus={!remote.targets.length} />
         <Button label={tr('player.close')} variant="secondary" size="sm" onPress={onClose} />
@@ -119,7 +119,7 @@ function TargetRow({ target, first, onPick, onToggle }: { target: RemoteTarget; 
 }
 
 /** TVs, speakers and Kodi boxes on the network ("Play to"): the server streams to them directly. */
-function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat }) {
+function RendererSection({ visible, what, onSent }: { visible: boolean; what: PlayOnWhat; onSent?: () => void }) {
   const t = useTheme();
   const api = useApi();
   const [list, setList] = useState<Renderer[]>([]);
@@ -155,6 +155,8 @@ function RendererSection({ visible, what }: { visible: boolean; what: PlayOnWhat
     try {
       const state = await playOnRenderer(api, r.id, { itemId: what.itemId, startMs: what.positionMs && what.positionMs > 0 ? Math.round(what.positionMs) : undefined });
       setPlaying({ renderer: r, state });
+      // Playing there now: the phone stops playing the same thing.
+      onSent?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {

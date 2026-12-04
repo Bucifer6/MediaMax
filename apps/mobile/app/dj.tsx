@@ -10,7 +10,7 @@
  *
  * Route params (all optional): seed (item id), seedTitle, seedType.
  */
-import { useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -64,11 +64,13 @@ type SeedKind = 'anything' | 'item' | 'current' | 'favourites';
 export default function DjScreen() {
   const dj = useDj();
   const showBooth = dj.active || (dj.phase === 'ended' && dj.tracks.length > 0);
+  // Only while this screen is in front (the remote handler is global; a screen pushed on top owns the keys).
+  const focused = useIsFocused();
   useTVRemote((e) => {
     if (!dj.active) return;
     if (e.eventType === 'playPause') dj.toggle();
     if (e.eventType === 'fastForward') dj.mixNow();
-  });
+  }, focused);
   return (
     <Screen>
       <ScreenHeader title={tx('web.dj.djMode')} subtitle={showBooth ? (dj.continuous ? tx('app.dj.continuousMix') : tx('app.dj.tracks', { tracks: dj.tracks.length })) : tx('app.dj.automaticBeatMatchedMixes')} />

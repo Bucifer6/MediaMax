@@ -1,10 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Visualizer } from '@/player/Visualizer';
-import { phoneArtSize } from '@/player/npLayout';
+import { phoneArtSize, wideArtSize, wideColumnWidth } from '@/player/npLayout';
 import { CastButton } from '@/cast';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -44,6 +44,8 @@ export default function NowPlaying() {
   /** Phone stacked layout: measured heights, so the artwork shrinks and the controls never fall off a small screen. */
   const [areaH, setAreaH] = useState(0);
   const [controlsH, setControlsH] = useState(0);
+  /** Wide layout: measured height of the artwork + controls column. */
+  const [wideH, setWideH] = useState(0);
   const remote = useRemote();
   const { status } = useSession();
   const advancedDj = useAdvancedDj();
@@ -56,19 +58,23 @@ export default function NowPlaying() {
   useEffect(() => {
     if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken) || (panel === 'yourdj' && !m.yourDj)) setPanel('queue');
   }, [panel, isTrack, m.chapters.length, m.spoken, m.yourDj]);
+  // The TV remote handler is global: Now Playing stays mounted under a video or the DJ booth pushed on top of it,
+  // and must not also toggle the music there.
+  const focused = useIsFocused();
   useTVRemote((e) => {
     if (e.eventType === 'playPause') m.toggle();
     if (e.eventType === 'fastForward') (m.spoken || m.longTrack ? m.skip(SKIP_FORWARD_MS) : m.next());
     if (e.eventType === 'rewind') (m.spoken || m.longTrack ? m.skip(-SKIP_BACK_MS) : m.previous());
-  });
+  }, focused);
   if (!cur) return <View style={{ flex: 1, backgroundColor: t.colors.background }}><EmptyState icon="musical-notes-outline" title={tr('web.phoneRemote.nothingPlaying')} action={tr('player.close')} onAction={() => router.back()} /></View>;
 
   const art = cur.posterUrl ?? cur.thumbUrl;
+  const wideColW = wideColumnWidth(t.width, t.space.gutter, t.space.xxl);
   const size = t.isTV
     ? t.s(panel === 'queue' ? 420 : 300)
     : t.wide
-      ? Math.min(t.width - 64, t.height * 0.42, 420)
-      : phoneArtSize({ width: t.width, height: t.height, areaH, controlsH, gap: t.space.xl, panel });
+      ? wideArtSize({ colW: wideColW, height: t.height, areaH: wideH, controlsH, gap: t.space.xl })
+      : phoneArtSize({ width: t.width, height: t.height, areaH, controlsH, gap: t.space.xl, panel, padTop: t.space.lg });
   /** TV artwork: its own column, so it may use most of the height but must leave room for the controls and the queue. */
   const tvArt = Math.round(Math.min(t.s(420), t.height * 0.55, t.width * 0.24));
   /** TV side panel height. Lists and scroll views there get it explicitly: on Fire TV a FlatList / ScrollView measured
@@ -185,7 +191,7 @@ export default function NowPlaying() {
       <YourDjPanel />
     </ScrollView>
   );
-  const sidePanel = panel === 'visualizer' ? <Visualizer art={art} /> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
+  const sidePanel = panel === 'visualizer' ? <Visualizer art={art} /> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={t.isTV ? tvPanelH : undefined} /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
 
   const queue = (
     <FlatList
@@ -257,14 +263,23 @@ export default function NowPlaying() {
           <View style={{ position: 'absolute', top: t.space.gutter, bottom: t.space.gutter, right: t.space.gutter, left: t.space.gutter + (panel === 'visualizer' ? 0 : tvArt + t.space.xl) + t.s(520) + t.space.xl }}>{sidePanel ?? queue}</View>
         </View>
       ) : t.wide ? (
-        <View style={{ flex: 1, flexDirection: 'row', padding: t.space.gutter, gap: t.space.xxl, alignItems: 'center' }}>
-          <View style={{ gap: t.space.xl, alignItems: 'flex-start' }}>
-            <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30 }}>
-              {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
-            </View>
-            {controls}
-          </View>
-          <View style={{ flex: 1, alignSelf: 'stretch' }}>{sidePanel ?? queue}</View>
+        // Wide (tablets, phones in landscape): the artwork is sized from the measured column so the transport stays on
+        // screen (wideArtSize), and the column scrolls if even the controls alone are taller than the screen.
+        <View style={{ flex: 1, flexDirection: 'row', padding: t.space.gutter, gap: t.space.xxl }}>
+          <ScrollView
+            style={{ width: wideColW, flexGrow: 0 }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: t.space.xl }}
+            onLayout={(e) => setWideH(Math.round(e.nativeEvent.layout.height))}
+            bounces={false}
+          >
+            {size > 0 ? (
+              <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30 }}>
+                {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
+              </View>
+            ) : null}
+            <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
+          </ScrollView>
+          <View style={{ flex: 1 }}>{sidePanel ?? queue}</View>
         </View>
       ) : (
         // Phone: artwork, controls, then the panel. The artwork is sized from the measured space (phoneArtSize) so the

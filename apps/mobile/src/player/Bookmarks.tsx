@@ -26,7 +26,8 @@ function bookParts(queue: Item[], current: Item): Item[] {
   return queue.filter((q) => q.type === 'bookpart' && q.parentId === current.parentId).slice(0, 100);
 }
 
-export function BookmarksPanel() {
+/** `height`: explicit height for the TV side panel (on Fire TV a FlatList under flex alone measured itself 2 px tall). */
+export function BookmarksPanel({ height }: { height?: number } = {}) {
   const t = useTheme();
   const api = useApi();
   const m = useMusic();
@@ -100,7 +101,7 @@ export function BookmarksPanel() {
     <FlatList
       data={sorted}
       keyExtractor={(b) => b.id}
-      style={{ flex: 1 }}
+      style={height != null ? { height } : { flex: 1 }}
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={

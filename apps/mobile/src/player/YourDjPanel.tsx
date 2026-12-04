@@ -10,6 +10,7 @@ import { Chip } from '@/components/Chip';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
+import { LikeButton } from '@/components/LikeButton';
 import { PlayRulesSheet, useRulePresets } from '@/components/PlayRulesSheet';
 import { T } from '@/components/Text';
 import { rulesSummary } from '@/player/djRules';
@@ -45,13 +46,11 @@ export function DjSwitchButton({ withLabel = false, onDark = true }: { withLabel
 export function YourDjStrip() {
   const t = useTheme();
   const m = useMusic();
-  const [loved, setLoved] = useState<string | null>(null);
   const dj = m.yourDj;
   const seg = dj ? segmentOf(dj, m.current?.id) ?? dj.segments[dj.segmentId] ?? null : null;
   if (!dj || !seg) return null;
   const reason = reasonLabel(dj, m.current?.id);
   const cur = m.current;
-  const isLoved = !!cur && (loved === cur.id || !!cur.userData?.favorite);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: 'rgba(255,255,255,0.08)' }} accessibilityLabel={tr('home.yourDj')}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -66,21 +65,9 @@ export function YourDjStrip() {
           <T variant="caption" color="rgba(255,255,255,0.75)" numberOfLines={2}>{reason}</T>
         ) : null}
       </View>
-      {cur ? (
-        <Focusable
-          onPress={() => {
-            if (isLoved) return;
-            setLoved(cur.id);
-            m.djLove(cur);
-          }}
-          ringRadius={999}
-          style={{ padding: 6 }}
-          accessibilityLabel={isLoved ? tr('item.liked') : tr('web.yourDjPanel.likeThisSong')}
-          accessibilityState={{ selected: isLoved }}
-        >
-          <Icon name={isLoved ? 'heart' : 'heart-outline'} size={24} color={isLoved ? t.colors.primary : '#fff'} />
-        </Focusable>
-      ) : null}
+      {/* The shared heart (likeStore): in step with the title's heart, can unlike, and rolls back when offline. A like
+          also tells Your DJ ("more like this"). */}
+      {cur ? <LikeButton item={cur} size={24} color={t.colors.primary} mutedColor="#fff" onChange={(fav) => fav && m.djLove(cur)} /> : null}
       <DjSwitchButton />
     </View>
   );
