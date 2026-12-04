@@ -7,6 +7,7 @@ import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, Progress
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr } from '../http.js';
 import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, transcodeCount, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
+import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { accessibleChannelRow, liveJobBySession } from '../services/livetv/livetv.js';
 import { badRequest, forbidden, notFound, HttpError } from '../util/errors.js';
@@ -149,7 +150,19 @@ export default async function playbackRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { sessionId: string }; Body: ProgressReport }>('/playback/sessions/:sessionId/progress', async (req) => {
     const b = req.body ?? ({} as ProgressReport);
-    return sessionProgress(requireUser(req), req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', b.durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined);
+    const ctx = requireUser(req);
+    // A source-plugin stream's player (sourceSessions.ts): the token's session, registered again if it ended while the
+    // stream plays on; the answer names the session to use from now on. An expired token reports as before.
+    if (typeof b.sourceToken === 'string') {
+      try {
+        const state = b.state === 'paused' || b.state === 'stopped' ? b.state : 'playing';
+        const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) ? b.durationMs : undefined;
+        return sourceHeartbeat(ctx, b.sourceToken, { positionMs: Number(b.positionMs) || 0, durationMs, state, subtitleIndex: b.subtitleIndex }, remoteAddr(req));
+      } catch (e) {
+        if (!(e instanceof HttpError && e.statusCode === 404)) throw e;
+      }
+    }
+    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', b.durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined);
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {
@@ -170,6 +183,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const s = getSession(req.params.id);
     if (!s) throw notFound('Session not found');
     stopSession(req.params.id, req.query.reason || userT(s.ctx.user)('server.playback.stoppedByAdmin'));
+    // A source-plugin stream's token stops playing too (else its next byte request would start a new session).
+    revokeSourceSession(req.params.id);
     logActivity('session.kill', `Stopped ${s.ctx.user.displayName}'s stream of ${s.title}`, { userId: a.user.id, userName: a.user.displayName, severity: 'warning' });
     return { ok: true };
   });

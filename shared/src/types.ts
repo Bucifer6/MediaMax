@@ -33,9 +33,16 @@ export const HEADER_PREFIX = 'X-Kinora-';
 export const LEGACY_HEADER_PREFIX = 'X-MediaMax-';
 
 export interface ApiError {
+  /**
+   * Stable code clients map to translated text (the message stays English). Sign-in ones: `invalid_credentials`,
+   * `account_locked` (too many wrong passwords / PINs for the account), `too_many_attempts` (too many tries from this
+   * address), `pin_locked` (too many wrong PINs when switching profile), `pin_invalid`, `pin_required`.
+   */
   error: string;
   message: string;
   statusCode: number;
+  /** Seconds until a retry can succeed (also the Retry-After header): lockouts and rate limits. */
+  retryAfter?: number;
 }
 
 export interface Paged<T> {
@@ -837,6 +844,11 @@ export interface ProgressReport {
   itemId?: string;
   /** Subtitle stream the player is showing (null = off); undefined = not reported. Shown on the admin dashboard. */
   subtitleIndex?: number | null;
+  /**
+   * A source-plugin stream's token (players of /sources/play/:token): the server keeps the token's play session, or
+   * registers it again when it ended while the stream plays on, and answers its id (`sessionId`) for the next report.
+   */
+  sourceToken?: string;
 }
 
 export interface HomeRow {
@@ -6584,6 +6596,14 @@ export interface SourcePlay {
   url: string;
   mimeType: string;
   subtitles: { url: string; language: string | null }[];
+  /**
+   * The play session this stream holds (stream limit, admin dashboard, activity), when the request opted in with
+   * `session: true`. The player keeps it alive with POST /sources/heartbeat (or POST /playback/sessions/:id/progress
+   * with `sourceToken`) every ~15 s, switching to the session id each answer names (it is registered again when it
+   * ended while the stream plays on), and ends it with a heartbeat whose state is "stopped". An idle one is reaped like
+   * any direct-play session. Absent from older servers.
+   */
+  sessionId?: string;
 }
 
 export interface User {

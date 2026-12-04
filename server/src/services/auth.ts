@@ -7,7 +7,7 @@ import type {
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
-import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../util/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, retryLater, unauthorized } from '../util/errors.js';
 import { base32Decode, hotp, newTotpSecret, otpauthUrl } from '../util/totp.js';
 import { nowIso, parseJson, ratingLevel } from '../util/misc.js';
 import { getSettings, signInScreenOf } from './settings.js';
@@ -615,13 +615,15 @@ export function authenticate(token: string | undefined | null): AuthContext | nu
 const failures = new Map<string, Failure>();
 /** Attempts still being checked count as failures until they finish (the hash compare runs off-thread). */
 const pending = new Pending();
-function assertNotLocked(key: string, ip?: string, error?: (minutes: number) => Error) {
+function assertNotLocked(key: string, ip?: string, error?: (minutes: number, seconds: number) => Error) {
   const f = failures.get(key);
   const live = f && f.until > Date.now() ? f.n : 0;
   if (live + pending.count(key) >= 5) {
     securityEvent('AUTH_LOCKED', ip, { account: key });
-    const minutes = Math.ceil(((live ? f!.until : Date.now() + 15 * 60000) - Date.now()) / 60000);
-    throw error ? error(minutes) : Object.assign(unauthorized(`Too many failed attempts. Try again in ${minutes} minute(s).`), { statusCode: 429 });
+    const seconds = Math.ceil(((live ? f!.until : Date.now() + 15 * 60000) - Date.now()) / 1000);
+    const minutes = Math.ceil(seconds / 60);
+    // Code `account_locked` (+ retryAfter seconds): clients show it in the interface language.
+    throw error ? error(minutes, seconds) : retryLater(429, `Too many failed attempts. Try again in ${minutes} minute(s).`, 'account_locked', seconds);
   }
 }
 function recordFailure(key: string) {
@@ -860,7 +862,8 @@ export async function profileLogin(userId: string, pin: string | undefined, devi
         recordFailure(key);
         logActivity('user.login.failed', `Wrong PIN for ${row.display_name}`, { severity: 'warning' });
         securityEvent('AUTH_FAIL', remoteAddr, { user: row.username, reason: 'pin' });
-        throw unauthorized('Incorrect PIN');
+        // Same code as a wrong PIN when switching profile (clients translate it).
+        throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
       }
     } else if (!passwordlessAllowed(row)) {
       throw unauthorized('This profile requires a password');

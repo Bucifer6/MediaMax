@@ -3,7 +3,7 @@
  * and the simple player for a picked stream. Shown only when the server has source plugins and the admin allowed
  * this user (never on Kids profiles); everything plays through the server (/api/v1/sources/play/<token>).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -13,6 +13,7 @@ import { useToast } from '../state/toast';
 import { Icon } from './Icon';
 import { Badge, Img, Spinner } from './ui';
 import { t as tr } from '../i18n';
+import { keepSourceSession } from '../utils/sourceSession';
 import '../styles/sources.css';
 
 /** Whether this viewer gets external sources at all. */
@@ -158,6 +159,26 @@ export default function SourcePlayerPage() {
   const token = getToken();
   const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
   const src = ok ? `${url}${token ? `?token=${encodeURIComponent(token)}` : ''}` : '';
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // The stream's play session (stream limit, now playing): kept by stream token while this page is open, ended when it
+  // closes (utils/sourceSession.ts). A session id in the URL is never reused: it may be stale after a reload.
+  useEffect(() => {
+    if (!ok) return;
+    const streamToken = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+    const keeper = keepSourceSession(streamToken, {
+      send: (beat, keepalive) => api.sources.heartbeat(streamToken, beat, keepalive),
+      read: () => {
+        const v = videoRef.current;
+        return {
+          positionMs: v ? Math.round(v.currentTime * 1000) : 0,
+          durationMs: v && Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : undefined,
+          playing: !!v && !v.paused,
+        };
+      },
+      events: window,
+    });
+    return keeper.release;
+  }, [url, ok]);
   return (
     <div className="source-player">
       <div className="source-player-top">
@@ -166,7 +187,7 @@ export default function SourcePlayerPage() {
       </div>
       {ok ? (
         // eslint-disable-next-line jsx-a11y/media-has-caption
-        <video src={src} controls autoPlay playsInline>
+        <video ref={videoRef} src={src} controls autoPlay playsInline>
           {/* The server's subtitle route (same origin, WebVTT), like the stream itself. */}
           {sp.getAll('s').filter((s) => /^\/api\/v1\/sources\/subtitle\/[\w-]+\/\d+$/.test(s)).map((s, i) => (
             <track key={s} src={`${s}${token ? `?token=${encodeURIComponent(token)}` : ''}`} kind="subtitles" default={i === 0} />

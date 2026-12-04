@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Auto strings shown by the native service, also before React Native runs (so they cannot come
+  from src/i18n). Translations: values-ro, values-es, values-fr, values-it. The language follows the app's
+  own setting once JS has passed it (MediaMaxCar.setLanguage, remembered across launches), else the system
+  language. "Vibe" is the product name, written the same way as in the JS catalogues. Keys are prefixed
+  because library resources merge into the app's.
+-->
+<resources>
+  <string name="mediamax_car_seek_back">Back 15 seconds</string>
+  <string name="mediamax_car_seek_forward">Forward 30 seconds</string>
+  <string name="mediamax_car_playback_speed">Playback speed %1$s</string>
+  <string name="mediamax_car_open_app">Open Vibe</string>
+  <string name="mediamax_car_not_ready">Open Vibe on your phone to start listening</string>
+  <string name="mediamax_car_timeout">Couldn’t reach your media server</string>
+</resources>

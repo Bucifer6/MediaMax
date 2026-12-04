@@ -206,7 +206,11 @@ export const api = {
   sources: {
     streams: (q: { itemId: string } | { imdbId: string; type: 'movie' | 'episode'; title?: string; season?: number; episode?: number }, signal?: AbortSignal) =>
       http.get<SourceStreamsResponse & { autoPlayToken?: string | null }>('/sources/streams', q, signal),
-    resolve: (token: string) => http.post<SourcePlay>('/sources/resolve', { token }),
+    /** Starts the stream's play session too (`session: true`); keep it with heartbeat(). */
+    resolve: (token: string) => http.post<SourcePlay>('/sources/resolve', { token, session: true }),
+    /** The stream's play session: kept, or registered again when it ended; answers the live session id. */
+    heartbeat: (token: string, body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' }, keepalive = false) =>
+      request<{ ok: boolean; sessionId: string | null }>('POST', '/sources/heartbeat', { body: { token, ...body }, keepalive, silent401: true }),
     catalogs: () => http.get<SourceCatalogRow[]>('/sources/catalogs'),
     speedtest: (token: string) => http.post<{ bytes: number; seconds: number; mbps: number }>('/sources/speedtest', { token }),
   },

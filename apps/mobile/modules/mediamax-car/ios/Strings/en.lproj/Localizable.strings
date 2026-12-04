@@ -1,0 +1,12 @@
+/* CarPlay strings shown by native code, also before React Native runs (CarStrings.swift).
+   Translations: ro, es, fr, it .lproj next to this one. "Vibe" is the product name, written
+   the same way as in the JS catalogues (src/i18n). */
+"car.upNext" = "Up Next";
+"car.starting" = "Vibe is starting…";
+"car.loading" = "Loading…";
+"car.nothingHere" = "Nothing here yet";
+"car.nothingToPlay" = "Nothing to play yet";
+"car.search" = "Search";
+"car.somethingWentWrong" = "Something went wrong";
+"car.timeout" = "Couldn’t reach your media server";
+"car.disconnected" = "Disconnected";

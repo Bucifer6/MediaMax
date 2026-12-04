@@ -13,7 +13,64 @@ import {
   pickBestMatch,
   transportMode,
   voiceQuery,
+  syncCarLanguage,
 } from '../src/car/policy.ts';
+
+function fakeCar({ withSetLanguage = true, throws = false } = {}) {
+  const calls = [];
+  const car = {
+    invalidate: (parentId) => calls.push(['invalidate', parentId]),
+  };
+  if (withSetLanguage) {
+    car.setLanguage = (code) => {
+      calls.push(['setLanguage', code]);
+      if (throws) throw new Error('native error');
+    };
+  }
+  return { car, calls };
+}
+
+test('car language: sent on start without reloading the lists', () => {
+  const { car, calls } = fakeCar();
+  assert.equal(syncCarLanguage(car, 'ro', undefined), 'ro');
+  assert.deepEqual(calls, [['setLanguage', 'ro']]);
+});
+
+test('car language: a change is sent and reloads the JS-translated lists', () => {
+  const { car, calls } = fakeCar();
+  let sent = syncCarLanguage(car, 'en', undefined);
+  sent = syncCarLanguage(car, 'fr', sent);
+  assert.equal(sent, 'fr');
+  assert.deepEqual(calls, [
+    ['setLanguage', 'en'],
+    ['setLanguage', 'fr'],
+    ['invalidate', null],
+  ]);
+});
+
+test('car language: the same language again does nothing', () => {
+  const { car, calls } = fakeCar();
+  const sent = syncCarLanguage(car, 'it', undefined);
+  assert.equal(syncCarLanguage(car, 'it', sent), 'it');
+  assert.deepEqual(calls, [['setLanguage', 'it']]);
+});
+
+test('car language: null (system language) is passed through', () => {
+  const { car, calls } = fakeCar();
+  assert.equal(syncCarLanguage(car, null, undefined), null);
+  assert.equal(syncCarLanguage(car, null, null), null);
+  assert.deepEqual(calls, [['setLanguage', null]]);
+});
+
+test('car language: older native modules without setLanguage, or a native error, do not break the bridge', () => {
+  const old = fakeCar({ withSetLanguage: false });
+  assert.equal(syncCarLanguage(old.car, 'es', undefined), 'es');
+  assert.equal(syncCarLanguage(old.car, 'ro', 'es'), 'ro');
+  assert.deepEqual(old.calls, [['invalidate', null]], 'lists still reload so JS strings follow the language');
+
+  const failing = fakeCar({ throws: true });
+  assert.doesNotThrow(() => syncCarLanguage(failing.car, 'fr', undefined));
+});
 
 const SPEEDS = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const ORDER = ['track', 'album', 'artist', 'playlist', 'audiobook', 'bookpart', 'podcast', 'podcastepisode'];

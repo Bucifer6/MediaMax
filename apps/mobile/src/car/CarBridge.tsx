@@ -18,18 +18,27 @@ import { useEffect, useMemo, useRef } from 'react';
 import { SPEEDS, useMusic } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
 import { MediaMaxCar, type CarCommand, type CarNowPlaying, type CarPlayFromSearch, type MediaMaxCarNativeModule } from '../../modules/mediamax-car';
-import { nextSpeed, normalizeSpeed, type VoiceSearchHints } from './policy';
+import { nextSpeed, normalizeSpeed, syncCarLanguage, type VoiceSearchHints } from './policy';
 import { CarTree, type PlayRequest } from './tree';
-import { t as tr } from '@/i18n';
+import { t as tr, type LocaleCode } from '@/i18n';
 
-export function CarBridge() {
+/** `locale`: the app's interface language (`syncLocale` in app/_layout.tsx), passed to native for its own strings. */
+export function CarBridge({ locale }: { locale: LocaleCode }) {
   if (!MediaMaxCar) return null;
-  return <CarBridgeInner car={MediaMaxCar} />;
+  return <CarBridgeInner car={MediaMaxCar} locale={locale} />;
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : tr('web.subtitleSearch.somethingWentWrong'));
 
-function CarBridgeInner({ car }: { car: MediaMaxCarNativeModule }) {
+function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale: LocaleCode }) {
+  // Native strings (CarPlay "Vibe is starting…" / Up Next, Android Auto buttons and errors) follow the app's
+  // language, not only the system's; a change also reloads the JS-translated lists. Declared before `setReady`
+  // so the language is in place when the car asks for the tree.
+  const sentLanguage = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    sentLanguage.current = syncCarLanguage(car, locale, sentLanguage.current);
+  }, [car, locale]);
+
   const { api, status } = useSession();
   const caps = useCapabilities();
   const music = useMusic();

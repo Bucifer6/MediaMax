@@ -112,18 +112,38 @@ import type {
   User,
   UserItemData,
   UserStats, TrackStems, StemsStatus } from './types';
-import { getLocale, t as tr } from '../i18n';
+import { getLocale, t as tr, type MessageKey } from '../i18n';
 
 export const API_PREFIX = '/api/v1';
 
 export class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Seconds until a retry can succeed (lockouts, rate limits), when the server says. */
+  retryAfter?: number;
+  constructor(status: number, code: string, message: string, retryAfter?: number) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** Sign-in errors the interface translates by code (server messages stay English); wait in minutes, rounded up. */
+const SIGN_IN_ERRORS: Record<string, { key: MessageKey; defaultMinutes?: number }> = {
+  invalid_credentials: { key: 'web.login.invalidCredentials' },
+  pin_invalid: { key: 'web.login.incorrectPin' },
+  account_locked: { key: 'web.login.accountLocked', defaultMinutes: 15 },
+  too_many_attempts: { key: 'web.login.tooManyAttempts', defaultMinutes: 10 },
+  pin_locked: { key: 'web.login.pinLocked', defaultMinutes: 15 },
+};
+
+/** A sign-in / PIN error in the interface language by its code (with the wait), or null for other errors. */
+export function signInErrorText(e: unknown): string | null {
+  const m = e instanceof ApiError ? SIGN_IN_ERRORS[e.code] : undefined;
+  if (!m || !(e instanceof ApiError)) return null;
+  if (m.defaultMinutes == null) return tr(m.key);
+  return tr(m.key, { count: e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : m.defaultMinutes });
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -308,7 +328,8 @@ export class MediaMaxClient {
     if (!res.ok) {
       const body = (data && typeof data === 'object' ? data : {}) as Partial<ApiErrorBody>;
       if (res.status === 401 && !opts.allow401) this.onUnauthorized?.(this.token);
-      throw new ApiError(res.status, body.error ?? 'http', body.message ?? tr('web.help.requestFailed', { status: res.status }));
+      const retryAfter = typeof body.retryAfter === 'number' && body.retryAfter > 0 ? body.retryAfter : Number(res.headers.get('retry-after')) || undefined;
+      throw new ApiError(res.status, body.error ?? 'http', body.message ?? tr('web.help.requestFailed', { status: res.status }), retryAfter);
     }
     return data as T;
   }
@@ -787,8 +808,9 @@ export class MediaMaxClient {
   sourceStreams(itemId: string) {
     return this.get<SourceStreamsResponse>('/sources/streams', { itemId });
   }
+  /** Starts the stream's play session too (`session: true`; older servers start it anyway or not at all). */
   resolveSource(token: string) {
-    return this.post<SourcePlay>('/sources/resolve', { token });
+    return this.post<SourcePlay>('/sources/resolve', { token, session: true });
   }
   /** Trakt community comments (spoilers flagged). */
   comments(itemId: string, signal?: AbortSignal) {
@@ -819,8 +841,9 @@ export class MediaMaxClient {
   preparePlayback(itemId: string, body: PlaybackPrepareRequest) {
     return this.post<PlaybackPrepareResult>(`/playback/${encodeURIComponent(itemId)}/prepare`, body, { timeoutMs: 15000 });
   }
+  /** With `sourceToken`, current servers answer the session to report to from now on (`sessionId`, null: none right now). */
   sessionProgress(sessionId: string, report: ProgressReport) {
-    return this.post<{ ok: true }>(`/playback/sessions/${encodeURIComponent(sessionId)}/progress`, report);
+    return this.post<{ ok: boolean; sessionId?: string | null }>(`/playback/sessions/${encodeURIComponent(sessionId)}/progress`, report);
   }
   stopSession(sessionId: string) {
     return this.del<{ ok: true }>(`/playback/sessions/${encodeURIComponent(sessionId)}`);

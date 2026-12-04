@@ -5,7 +5,10 @@ import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
 import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
-import { autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream } from '../services/sources.js';
+import {
+  autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream,
+} from '../services/sources.js';
+import { liveSourceSession, sourceHeartbeat, startSourceSession } from '../services/sourceSessions.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
 const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
@@ -63,15 +66,40 @@ export default async function sourceRoutes(app: FastifyInstance) {
     return { ...res, autoPlayToken: auto?.token ?? null };
   });
 
-  /** Resolve a stream (debrid, magnet…) and get the URL the player loads. */
-  app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
+  /**
+   * Resolve a stream (debrid, magnet…) and get the URL the player loads. Always checks the home-network-only switch and
+   * the stream limit, like playing a library item. With `session: true` (current web and app players) it also starts a
+   * play session for the stream (services/sourceSessions.ts): it counts towards the account's stream limit and shows as
+   * now playing until the player stops it (POST /sources/heartbeat with state "stopped") or stops reporting, when it is
+   * reaped; it comes back while the stream still plays. Older players don't send it: no session (they never stop one).
+   */
+  app.post<{ Body: { token?: string; session?: boolean } }>('/sources/resolve', async (req) => {
     const ctx = requireUser(req);
     const { user } = ctx;
-    if (typeof req.body?.token !== 'string') throw badRequest('token is required');
-    // Starting playback: the same home-network-only switch and stream limit as playing a library item.
-    assertCanStartSession(ctx, remoteAddr(req));
+    const token = req.body?.token;
+    if (typeof token !== 'string') throw badRequest('token is required');
+    const addr = remoteAddr(req);
+    // Starting playback: the same home-network-only switch and stream limit as playing a library item (checked before
+    // the resolver runs, and again when the session is registered).
+    assertCanStartSession(ctx, addr);
     // Rationed in resolveToken (every route that runs a resolver is).
-    return playFor(user, req.body.token);
+    const play = await playFor(user, token);
+    if (req.body?.session !== true) return play;
+    return { ...play, sessionId: startSourceSession(ctx, token, addr) };
+  });
+
+  /**
+   * A source player's heartbeat (every ~15 s, and once when it opens or comes back): progress for the stream's play
+   * session, registered again when it ended while the stream plays on. Answers the session id to use from now on
+   * (null: none can be held right now, e.g. over the stream limit; keep sending heartbeats). `state: "stopped"` ends it.
+   */
+  app.post<{ Body: { token?: string; positionMs?: number; durationMs?: number; state?: string; subtitleIndex?: number | null } }>('/sources/heartbeat', async (req) => {
+    const ctx = requireUser(req);
+    const b = req.body ?? {};
+    if (typeof b.token !== 'string') throw badRequest('token is required');
+    const state = b.state === 'paused' || b.state === 'stopped' ? b.state : 'playing';
+    const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) ? b.durationMs : undefined;
+    return sourceHeartbeat(ctx, b.token, { positionMs: Number(b.positionMs) || 0, durationMs, state, subtitleIndex: b.subtitleIndex }, remoteAddr(req));
   });
 
   /**
@@ -79,12 +107,17 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * (no private / LAN addresses, re-checked on every redirect) unless the plugin declared home-network URLs.
    */
   app.get<{ Params: { token: string } }>('/sources/play/:token', async (req, reply) => {
-    const { user } = requireUser(req);
+    const ctx = requireUser(req);
+    const { user } = ctx;
+    const addr = remoteAddr(req);
     // The server's upload bandwidth: refused outside the home network when the account may only stream at home.
-    assertRemoteAllowed(user, remoteAddr(req));
+    assertRemoteAllowed(user, addr);
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const r = await resolveToken(user, req.params.token);
+    // Bytes flowing (seeks, buffering) keep the stream's play session alive, besides the player's heartbeats, and bring
+    // it back when it ended while the stream plays on (sourceSessions.ts: never beyond the stream limit).
+    liveSourceSession(ctx, req.params.token, addr, 'proxy');
     const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
     const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
     if (range) headers.Range = range;

@@ -38,6 +38,13 @@ class MediaMaxCarModule : Module() {
       CarBridge.invalidate(parentId)
     }
 
+    // The app's interface language ("en", "ro", "es", "fr", "it"; null = system language) for the
+    // strings the service shows itself (res/values*/strings.xml, see CarStrings).
+    Function("setLanguage") { code: String? ->
+      appContext.reactContext?.let { CarBridge.setLanguage(it, code) }
+      Unit
+    }
+
     // iOS only (MPRemoteCommandCenter); Android Auto sends transport commands to MediaMaxCarService.
     Function("syncRemoteCommands") { _: Boolean -> }
   }

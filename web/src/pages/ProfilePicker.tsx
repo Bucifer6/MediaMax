@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { AccountProfile } from '@mediamax/shared';
 import { useApp } from '../state/app';
 import { profilesApi } from '../api/profiles';
-import { ApiRequestError, errorMessage } from '../api/client';
+import { ApiRequestError, errorMessage, signInErrorMessage } from '../api/client';
 import { realtime } from '../api/ws';
 import { Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -62,6 +62,8 @@ export default function ProfilePicker() {
       navigate(next, { replace: true });
     } catch (e) {
       if (e instanceof ApiRequestError && e.code === 'pin_required') setPinFor(p);
+      // Lockouts and wrong PINs by code, in the interface language; any other 401 still reads as a wrong PIN.
+      else if (e instanceof ApiRequestError && ['pin_locked', 'account_locked', 'too_many_attempts', 'pin_invalid'].includes(e.code)) setError(signInErrorMessage(e));
       else setError(e instanceof ApiRequestError && e.status === 401 ? tr('web.login.incorrectPin') : errorMessage(e));
     } finally {
       setBusy(false);

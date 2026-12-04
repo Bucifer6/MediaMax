@@ -63,6 +63,10 @@ version: 0.9.0
 - **Player video**: atinge de două ori partea stângă sau dreaptă ca să sari 10 secunde; glisările pentru luminozitate și volum nu se mai încurcă cu gesturile sistemului; butonul de sărit introducerea nu mai acoperă comenzile.
 - **TV**: text mai mare și margini sigure pentru televizoarele care taie marginile imaginii.
 - **Android**: tastatura nu mai acoperă câmpurile de autentificare și asociere, plierea telefonului îți păstrează locul, iar gestul înapoi își arată previzualizarea.
+- **CarPlay și Android Auto în limba ta**: ecranele din mașină (Urmează, mesajele de încărcare și de eroare, butoanele de salt și de viteză) urmează acum limba aplicației, în engleză, română, spaniolă, franceză și italiană.
+- **Confidențialitate în Android Auto**: doar Android Auto, centrul media al mașinii, Asistentul Google, Bluetooth, ecranul de blocare și alte controlere de sistem de încredere pot răsfoi biblioteca prin serviciul pentru mașină; celelalte aplicații pot doar porni și opri redarea, fără să vadă nimic.
+- **Limita de fluxuri pentru surse externe**: un flux dintr-o sursă externă se numără acum în limita de fluxuri a contului cât timp rulează și apare în Se redă acum și în Activitate.
+- **Mesajele de autentificare traduse**: mesajele „Prea multe încercări” și „Cont blocat” apar acum în limba ta pe web și în aplicația de telefon și TV, cu numărul de minute de așteptat.
 - Fiecare client e limitat la 1.200 de cereri pe minut (mult peste utilizarea normală); vezi `MEDIAMAX_RATE_LIMIT`.
 - Notele de versiune s-au mutat aici din fereastra care apărea după o actualizare.
 - Anii apar "2026" peste tot, nu "2,026".

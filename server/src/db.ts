@@ -719,6 +719,9 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX play_history_user_item ON play_history(user_id, item_id);
   `,
+  /* Source-plugin streams in play history (source = 'external'): no library item, so the title is kept on the row. */ `
+  ALTER TABLE play_history ADD COLUMN title TEXT;
+  `,
 ];
 
 function migrate(db: Database) {

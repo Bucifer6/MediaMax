@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ApiError } from '@/api/client';
+import { ApiError, signInErrorText } from '@/api/client';
 import type { AuthResponse, LinkCodeResponse, PublicProfile } from '@/api/types';
 import { Button } from '@/components/Button';
 import { BrandWordmark } from '@/components/BrandWordmark';
@@ -83,7 +83,9 @@ export default function LoginScreen() {
     };
   }, [api, features.profilePicker, features.linkCodes, t.isTV]);
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 401 ? tr('app.login.incorrectDetailsTryAgain') : e.message) : tr('app.login.couldNotSignIn'));
+  // Wrong password / PIN and lockouts by code, in the interface language (server messages stay English).
+  const fail = (e: unknown) =>
+    setError(signInErrorText(e) ?? (e instanceof ApiError ? (e.status === 401 ? tr('app.login.incorrectDetailsTryAgain') : e.message) : tr('app.login.couldNotSignIn')));
 
   const enterProfile = async (p: PublicProfile, pinValue?: string) => {
     if (!api) return;
@@ -313,9 +315,7 @@ function TotpStep({ onSubmit, onBack }: { onSubmit: (code: string) => Promise<vo
           ? recovery
             ? tr('web.login.thatRecoveryCodeIs')
             : tr('web.login.thatCodeIsNot')
-          : e instanceof Error && e.message
-            ? e.message
-            : tr('app.login.couldNotSignIn'),
+          : (signInErrorText(e) ?? (e instanceof Error && e.message ? e.message : tr('app.login.couldNotSignIn'))),
       );
       setCode('');
       setTimeout(() => inputRef.current?.focus(), 0);

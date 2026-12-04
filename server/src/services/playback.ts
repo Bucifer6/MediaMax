@@ -215,6 +215,8 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   if (subtitleIndex !== undefined && s.details && s.subs) s.details = withSubtitle(s.details, s.subs, subtitleIndex == null ? null : Number(subtitleIndex));
   const prev = s.state;
   s.positionMs = Math.max(0, positionMs);
+  // Sessions started without a known length (source-plugin streams) learn it from the player.
+  if (s.durationMs == null && typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) s.durationMs = Math.round(durationMs);
   if (state !== 'stopped') s.state = state;
   if (s.preview) {
     if (state === 'stopped') stopSession(id);

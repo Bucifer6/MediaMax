@@ -114,6 +114,22 @@ interface Held {
   at: number;
   /** Set once a resolver produced the URL: its own private-URL policy then applies. */
   resolvedPrivate?: boolean;
+  /** What is playing, for the play session (dashboard, activity). */
+  label: { title: string; subtitle: string | null; itemId: string | null };
+  /** The stream's play session (sourceSessions.ts), once a client opted in at /sources/resolve. */
+  session?: SourceSessionState;
+}
+
+/** A stream token's play session: what to re-register it with when it ends while the stream still plays. */
+export interface SourceSessionState {
+  /** The live (or last) play session bound to this token. */
+  id: string | null;
+  posterUrl: string | null;
+  durationMs: number | null;
+  /** The player said it stopped: stray byte requests must not start a new session. */
+  stopped: boolean;
+  /** An administrator stopped the session: the token no longer plays (until resolved again). */
+  revoked: boolean;
 }
 const TOKEN_TTL_MS = 6 * 3600000;
 /**
@@ -125,9 +141,9 @@ const MAX_TOKENS = 20000;
 const held = new Map<string, Held>();
 const perUser = new Map<string, string[]>();
 
-function hold(userId: string, provider: string, stream: ProviderStream): string {
+function hold(userId: string, provider: string, stream: ProviderStream, label: Held['label']): string {
   const token = crypto.randomBytes(18).toString('base64url');
-  held.set(token, { userId, provider, stream, at: Date.now() });
+  held.set(token, { userId, provider, stream, at: Date.now(), label });
   const mine = perUser.get(userId) ?? [];
   mine.push(token);
   while (mine.length > MAX_TOKENS_PER_USER) held.delete(mine.shift()!);
@@ -246,7 +262,11 @@ export async function findStreams(user: User, q: SourceQuery, localItemId: strin
     }
   }));
   const streams: SourceStream[] = all.flat().map(({ p, s }) => ({
-    token: hold(user.id, p.id, s),
+    token: hold(user.id, p.id, s, {
+      title: String(q.title || s.name).slice(0, 200),
+      subtitle: [q.type === 'episode' && q.season != null && q.episode != null ? `S${q.season} · E${q.episode}` : null, p.name].filter(Boolean).join(' · ') || null,
+      itemId: localItemId,
+    }),
     provider: p.id,
     providerName: p.name,
     name: s.name,
@@ -321,6 +341,22 @@ async function runResolver(h: Held, r: Resolver, input: NonNullable<ProviderStre
   h.stream = { ...h.stream, url: out.url, headers: { ...(h.stream.headers ?? {}), ...(clean({ name: 'x', url: out.url, headers: out.headers })?.headers ?? {}) } };
   h.resolvedPrivate = !!r.allowPrivateUrls;
   return { url: out.url, headers: h.stream.headers ?? {}, allowPrivate: h.resolvedPrivate };
+}
+
+/** What a stream token plays, for its play session (title, provider, the library item it was found for). */
+export function sourceLabel(user: User, token: string): Held['label'] {
+  return take(user.id, token).label;
+}
+
+/** A stream token's play-session state (sourceSessions.ts); undefined until a client opted in. Throws for an expired token. */
+export function sourceSessionState(user: User, token: string): { get: () => SourceSessionState | undefined; set: (s: SourceSessionState) => void } {
+  const h = take(user.id, token);
+  return { get: () => h.session, set: (s) => { h.session = s; } };
+}
+
+/** The tokens bound to a play session (an administrator stopped it). */
+export function tokensForSession(sessionId: string): SourceSessionState[] {
+  return [...held.values()].map((h) => h.session).filter((x): x is SourceSessionState => !!x && x.id === sessionId);
 }
 
 /** What the player loads: the server's proxy URL for this token (resolved first, so errors show before playback). */

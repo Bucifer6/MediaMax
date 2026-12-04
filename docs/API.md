@@ -52,6 +52,11 @@ the WebSocket emits `branding.updated`.
 | GET 🔓 | `/auth/password-link/:token` | | `PasswordLinkPreview` (one-time set-password links, e.g. from an Emby, Jellyfin or Plex import) |
 | POST 🔓 | `/auth/password-link/:token` | `UsePasswordLinkRequest` | `AuthResponse` (sets the password, signs other sessions out; single use) |
 
+Sign-in errors carry a stable `error` code for clients to translate (the `message` stays English): 401 `invalid_credentials`
+(wrong username / password), 401 `pin_invalid` (wrong PIN, sign-in screen and profile switching), 429 `account_locked`
+(5 failures for the account or PIN: 15 minutes), 429 `too_many_attempts` (too many tries from one address), 429 `pin_locked`
+(profile switching). The 429s add `retryAfter` (seconds) to the body and a `Retry-After` header.
+
 ## Users 🛡️
 `GET /users` → `User[]` · `POST /users` `CreateUserRequest` → `User` · `PATCH /users/:id` `UpdateUserRequest` → `User` · `DELETE /users/:id`
 `showOnSignIn` lists an account on the public sign-in picker (`GET /auth/profiles`); off by default.
@@ -122,7 +127,7 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | POST 🔑 | `/playback/:itemId` | `PlaybackRequest` | `PlaybackInfo` |
-| POST 🔑 | `/playback/sessions/:sessionId/progress` | `ProgressReport` | `{ ok: true }` (send every ~10s and on pause/stop) |
+| POST 🔑 | `/playback/sessions/:sessionId/progress` | `ProgressReport` | `{ ok: true }` (send every ~10s and on pause/stop); with `sourceToken`, `{ ok, sessionId }` (see source plugins) |
 | DELETE 🔑 | `/playback/sessions/:sessionId` | | `{ ok: true }` (stop, kills transcode) |
 | GET 🔑 | `/stream/direct/:mediaId` | Range supported | file bytes |
 | GET 🔑 | `/stream/hls/:sessionId/master.m3u8` | | HLS playlist |
@@ -1030,9 +1035,24 @@ says whether any source plugin is installed.
   `autoPlayToken` (from the viewer's `sourceAutoplay`: `manual` / `first` / `regex` = first stream containing one of the
   `|`-separated words in `sourceAutoplayRegex`, plain text). Streams carry an opaque `token` bound to the user (6 h); URLs and
   headers never leave the server. Providers have 10 s; failures are listed in `errors`.
-* `POST /sources/resolve { token }` → `SourcePlay` (`url` = `/api/v1/sources/play/<token>`, mime type, https subtitles); runs the
-  resolver plugin when the stream needs one (60 s; failures are 502 with the resolver's message), 409 `no_resolver` when none
-  can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in 10 minutes.
+* `POST /sources/resolve { token, session? }` → `SourcePlay` (`url` = `/api/v1/sources/play/<token>`, mime type, https
+  subtitles); runs the resolver plugin when the stream needs one (60 s; failures are 502 with the resolver's message), 409
+  `no_resolver` when none can, 422 for HLS playlists (not supported through the proxy yet), 429 after 30 resolves per user in
+  10 minutes. Always checks the home-network-only switch (403 `remote_not_allowed`) and the account's stream limit (429
+  `stream_limit`). With `session: true` (players that keep a session alive, below) it also starts a play session (`sessionId`)
+  that counts towards the stream limit and shows as now playing (history rows: `source = 'external'` with the title). Without
+  it (older players, which never stop a session) no session is started: the previous behaviour.
+* `POST /sources/heartbeat { token, positionMs, durationMs?, state: playing|paused|stopped, subtitleIndex? }` →
+  `{ ok, sessionId }`, every ~15 s and when the player opens or comes back. Keeps the token's session alive, or registers a new
+  one when it ended while the stream plays on (reaped while a tab was frozen, stopped by a remounted player…), and answers
+  the id to use from now on. `sessionId: null`: none can be held right now (the account is at its stream limit: the stream that
+  is already playing keeps being served, but no second session is created; or another playback holds this device); keep
+  sending heartbeats. `state: "stopped"` ends the session; the proxy's byte requests then don't start a new one (a later
+  heartbeat that plays does). After an administrator stopped the session, the token answers 403 `session_terminated` (here and
+  on the proxy) until it is resolved again. `POST /playback/sessions/:sessionId/progress` with `sourceToken` does the same
+  (`{ ok, sessionId }`; servers that don't know `sourceToken` answer `{ ok }` for the session in the path). The proxy's
+  requests also keep the session alive and bring it back within the same rules. An idle session is reaped like a direct-play
+  session (5 min, 30 min paused).
 * `GET /sources/play/:token` (add `?token=` for `<video>`): the stream with Range support and the provider's headers. Remote URLs
   are SSRF-guarded (private / LAN addresses refused, also after redirects) unless the provider / resolver set `allowPrivateUrls`.
 * `POST /sources/speedtest { token }` → `{ bytes, seconds, mbps }` (reads ≤8 MB or 10 s; 6 per user per 10 minutes).
