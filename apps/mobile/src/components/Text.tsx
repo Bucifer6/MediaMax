@@ -86,9 +86,10 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, o
   // Outfit titles are set lighter and tighter than the system bold (DESIGN.md › Typography).
   const outfitTitle = display && face.kind === 'vibe' && face.face === 'outfit';
   const fontWeight = weight ?? (outfitTitle ? DISPLAY_WEIGHT : WEIGHTS[variant]);
-  // A weight or italic in `style` (karaoke lines, markdown) picks the matching file too.
+  // A weight or italic in `style` (karaoke lines, markdown) picks the matching file too; a fontFamily in `style`
+  // (code in help articles, the subtitle font choice) is used as given.
   const flat = style ? (StyleSheet.flatten(style) as TextStyle) : undefined;
-  const font = faceStyle(face, flat?.fontWeight ?? fontWeight, flat?.fontStyle === 'italic');
+  const font = flat?.fontFamily ? null : faceStyle(face, flat?.fontWeight ?? fontWeight, flat?.fontStyle === 'italic');
   return (
     <RNText
       {...rest}
