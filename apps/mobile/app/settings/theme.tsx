@@ -9,9 +9,11 @@ import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export default function ThemeScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const { branding, user, updatePreferences } = useSession();
   const [error, setError] = useState<string | null>(null);
   if (!branding?.allowUserThemes) return <Screen><ScreenHeader title={tr('settings.theme')} /><EmptyState icon="color-palette-outline" title={tr('app.theme.themeSetByYour')} message={tr('app.theme.yourAdministratorHasChosen')} /></Screen>;
@@ -33,7 +35,7 @@ export default function ThemeScreen() {
     <Screen>
       <ScreenHeader title={tr('settings.theme')} subtitle={tr('app.theme.changesApplyInstantly')} />
       {error ? <T tone="danger" style={{ paddingHorizontal: t.space.gutter }}>{error}</T> : null}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, rowGap: t.space.lg }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, rowGap: t.space.lg }}>
         {defaultTheme ? <ThemeCard theme={defaultTheme} label={tr('app.theme.serverDefault', { name: defaultTheme.name })} width={w} selected={current === null} onPress={() => choose(null)} preferred /> : null}
         {branding.themes.map((th) => (
           <ThemeCard key={th.id} theme={th} label={th.name} width={w} selected={current === th.id} onPress={() => choose(th.id)} />

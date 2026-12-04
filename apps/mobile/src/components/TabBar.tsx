@@ -148,7 +148,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
             style={{ alignItems: 'center', gap: 3, paddingVertical: 2 }}
           >
             <Icon name={focused ? meta.iconActive : meta.icon} size={24} color={focused ? t.colors.primary : t.colors.textMuted} />
-            <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0 }}>
+            <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {meta.label}
             </T>
           </Focusable>

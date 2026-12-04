@@ -16,6 +16,7 @@ import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { itemHref } from '@/utils/nav';
 import { getLocale, t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -37,6 +38,7 @@ const epCode = (e: CalendarEntry) => (e.seasonNumber != null && e.episodeNumber 
 
 export default function CalendarScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const [followingOnly, setFollowingOnly] = useState(false);
   const { data, error, loading, refresh } = useQuery('calendar', (api, signal) => api.calendar({}, signal), { staleMs: 300000 });
 
@@ -75,7 +77,7 @@ export default function CalendarScreen() {
           sections={sections}
           keyExtractor={(e, i) => `${e.kind}:${e.show.id}:${e.date}:${e.episodeNumber ?? ''}:${i}`}
           stickySectionHeadersEnabled={!t.isTV}
-          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2 }}
+          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace }}
           renderSectionHeader={({ section }) => (
             <T variant="heading" style={{ paddingTop: t.space.lg, paddingBottom: t.space.sm, backgroundColor: t.colors.background }}>{section.title}</T>
           )}

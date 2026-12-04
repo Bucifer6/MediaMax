@@ -24,6 +24,7 @@ import { mpvAvailable } from '../../modules/mediamax-player';
 import { MediaMaxMedia } from '../../modules/mediamax-media';
 import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const ENGINE_LABEL = { get auto() { return tr('settings.automatic'); }, exo: 'ExoPlayer', mpv: 'mpv' } as const;
 const HWDEC_LABEL = { get 'auto-safe'() { return tr('app.playback.automaticSafe'); }, get 'hw-copy'() { return tr('app.playback.hardwareCopy'); }, get 'hw-direct'() { return tr('app.playback.hardwareDirect'); }, get sw() { return tr('app.playback.software'); } } as const;
@@ -103,6 +104,7 @@ function externalChoices(): typeof EXTERNAL_PLAYERS {
 
 export default function PlaybackSettings() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const { user, updatePreferences } = useSession();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +149,7 @@ export default function PlaybackSettings() {
   return (
     <Screen>
       <ScreenHeader title={tr('player.stat.playback')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl, alignItems: t.isTV ? 'center' : undefined }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, alignItems: t.isTV ? 'center' : undefined }}>
         <View style={{ width: '100%', maxWidth: t.isTV ? t.s(820) : undefined }}>
           {error ? <T tone="danger">{error}</T> : null}
           <SettingSection title={tr('app.playback.streaming')}>

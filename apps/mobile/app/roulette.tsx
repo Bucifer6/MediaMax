@@ -19,6 +19,7 @@ import { playItem } from '@/utils/nav';
 import { useTheme } from '@/theme';
 import { STILL } from '@/player/marathon';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const MOODS: { id: RouletteMood; label: string }[] = [
   { id: 'feel-good', get label() { return tr('roulette.mood.feel-good'); } }, { id: 'edge', get label() { return tr('roulette.mood.edge'); } }, { id: 'mind-bending', get label() { return tr('roulette.mood.mind-bending'); } },
@@ -29,6 +30,7 @@ const GAP = 10;
 
 export default function RouletteScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const d = decide(api);
   const { width } = useWindowDimensions();
@@ -106,7 +108,7 @@ export default function RouletteScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('roulette.title')} />
-      <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl, gap: t.space.md }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace, gap: t.space.md }}>
         <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter }}>
           <Chip label={tr('roulette.movie')} icon="film-outline" selected={filters.kind === 'movie'} onPress={() => set({ kind: 'movie' })} hasTVPreferredFocus />
           <Chip label={tr('roulette.series')} icon="tv-outline" selected={filters.kind === 'series'} onPress={() => set({ kind: 'series' })} />

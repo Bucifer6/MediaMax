@@ -52,7 +52,9 @@ export function SettingRow({
       style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, paddingVertical: t.isTV ? t.s(14) : 13, borderBottomWidth: 0.5, borderBottomColor: t.colors.border }}
     >
       {icon ? <Icon name={icon} color={destructive ? t.colors.danger : t.colors.primary} size={t.isTV ? t.s(24) : 20} /> : null}
-      <T weight="600" tone={destructive ? 'danger' : 'default'} style={{ flex: 1 }} numberOfLines={1}>
+      {/* Up to three lines: translated labels ("Téléchargements intelligents uniquement pendant la charge") were cut
+          to one, which left several toggles impossible to tell apart. */}
+      <T weight="600" tone={destructive ? 'danger' : 'default'} style={{ flex: 1 }} numberOfLines={3}>
         {label}
       </T>
       {value ? (

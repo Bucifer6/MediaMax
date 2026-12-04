@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
@@ -38,7 +38,8 @@ export default function LinkTvScreen() {
     <Screen>
       <ScreenHeader title={tr('app.settings.linkATv')} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={{ flex: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+        {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
           <View style={{ alignItems: 'center', gap: t.space.sm }}>
             <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="tv-outline" size={40} color={t.colors.primary} />
@@ -61,13 +62,13 @@ export default function LinkTvScreen() {
           {result ? (
             <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={result.ok ? 'checkmark-circle' : 'alert-circle'} color={result.ok ? t.colors.success : t.colors.danger} />
-              <T tone={result.ok ? 'success' : 'danger'} weight="700">{result.text}</T>
+              <T tone={result.ok ? 'success' : 'danger'} weight="700" style={{ flexShrink: 1 }}>{result.text}</T>
             </View>
           ) : null}
           {result?.ok ? <Button label={tr('common.done')} variant="ghost" onPress={() => router.back()} style={{ alignSelf: 'center' }} /> : null}
           {/* QR pairing (web app in TV mode): this phone becomes a touch-pad remote and second screen. */}
           <Button label={tr('app.linktv.useThisPhoneAs')} icon="phone-portrait-outline" variant="secondary" onPress={() => router.push('/pair')} style={{ alignSelf: 'center' }} />
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
   );

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import type { PairClaimResponse, PairStatus } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -77,7 +77,8 @@ export default function PairScreen() {
     <Screen>
       <ScreenHeader title={tr('web.pair.phoneRemote')} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={{ flex: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+        {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
           <View style={{ alignItems: 'center', gap: t.space.sm }}>
             <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="tv-outline" size={40} color={t.colors.primary} />
@@ -127,11 +128,11 @@ export default function PairScreen() {
           {error ? (
             <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="alert-circle" color={t.colors.danger} />
-              <T tone="danger" weight="700">{error}</T>
+              <T tone="danger" weight="700" style={{ flexShrink: 1 }}>{error}</T>
             </View>
           ) : null}
           <Button label={tr('app.pair.openTheRemote')} variant="ghost" onPress={() => router.replace('/tv-remote')} style={{ alignSelf: 'center' }} />
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
   );

@@ -9,12 +9,14 @@ import { DELETE_AFTER_OPTIONS, STORAGE_LIMIT_OPTIONS, deleteAfterLabel, storageL
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 type Sheet = 'quality' | 'storage' | 'deleteAfter' | null;
 
 /** Download settings: Wi-Fi only, storage limit, default quality, auto-delete, pause / resume, smart rules of this device. */
 export default function DownloadSettings() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xl);
   const d = useDownloads();
   const [sheet, setSheet] = useState<Sheet>(null);
   const s = d.smart;
@@ -27,7 +29,7 @@ export default function DownloadSettings() {
   return (
     <Screen>
       <ScreenHeader title={tr('app.downloads.downloadSettings')} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xl }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace }}>
         <SettingSection title={tr('app.downloads.transfers')}>
           <SettingRow icon={s.paused ? 'play-outline' : 'pause-outline'} label={s.paused ? tr('app.downloads.resumeAllDownloads') : tr('app.downloads.pauseAllDownloads')} onPress={s.paused ? d.resumeAll : d.pauseAll} chevron={false} />
           <SettingRow icon="wifi-outline" label={tr('app.downloads.downloadOnWiFi')} toggle={s.wifiOnly} onToggle={(v) => d.setSmart({ wifiOnly: v })} />

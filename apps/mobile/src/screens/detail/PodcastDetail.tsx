@@ -15,9 +15,11 @@ import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { RatingStars, useUserDataActions } from './common';
 import { Header } from './MusicDetail';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
   const music = useMusic();
   const episodes = useQuery(`children:${item.id}:newest`, (a) => a.children(item.id, { sort: 'releaseDate', order: 'desc', limit: 500 }));
@@ -54,7 +56,7 @@ export function PodcastDetail({ item, onUserData }: { item: Item; onUserData: (u
     <FlatList
       data={list}
       keyExtractor={(x) => x.id}
-      contentContainerStyle={{ paddingBottom: t.space.xxl * 3 }}
+      contentContainerStyle={{ paddingBottom: bottomSpace }}
       ListHeaderComponent={
         <Header item={item} subtitle={[item.parentTitle, tr('common.episodes', { count: episodes.data?.total ?? item.childCount ?? 0 })].filter(Boolean).join(' · ')}>
           <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
