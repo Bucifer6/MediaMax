@@ -13,6 +13,7 @@ import { useToast } from '../state/toast';
 import { Icon } from './Icon';
 import { Badge, Img, Spinner } from './ui';
 import { t as tr } from '../i18n';
+import { keepSourceSession } from '../utils/sourceSession';
 import '../styles/sources.css';
 
 /** Whether this viewer gets external sources at all. */
@@ -60,7 +61,7 @@ export function StreamPicker({ item, query }: { item?: Item; query?: { imdbId: s
     try {
       const p = await api.sources.resolve(s.token);
       const title = item?.title ?? query?.title ?? '';
-      navigate(`/watch/source?u=${encodeURIComponent(p.url)}&t=${encodeURIComponent(title)}&m=${encodeURIComponent(p.mimeType)}${p.sessionId ? `&sid=${encodeURIComponent(p.sessionId)}` : ''}${p.subtitles.map((x) => `&s=${encodeURIComponent(x.url)}`).join('')}`);
+      navigate(`/watch/source?u=${encodeURIComponent(p.url)}&t=${encodeURIComponent(title)}&m=${encodeURIComponent(p.mimeType)}${p.subtitles.map((x) => `&s=${encodeURIComponent(x.url)}`).join('')}`);
     } catch (e) {
       toast.show(errorMessage(e));
     } finally {
@@ -158,25 +159,26 @@ export default function SourcePlayerPage() {
   const token = getToken();
   const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
   const src = ok ? `${url}${token ? `?token=${encodeURIComponent(token)}` : ''}` : '';
-  const sid = sp.get('sid');
   const videoRef = useRef<HTMLVideoElement>(null);
-  // The stream's play session (stream limit, now playing): kept alive while this page is open, ended when it closes.
+  // The stream's play session (stream limit, now playing): kept by stream token while this page is open, ended when it
+  // closes (utils/sourceSession.ts). A session id in the URL is never reused: it may be stale after a reload.
   useEffect(() => {
-    if (!sid || !ok) return;
-    const report = (keepalive = false) => {
-      const v = videoRef.current;
-      const durationMs = v && Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : undefined;
-      void api.playback.progress(sid, { positionMs: v ? Math.round(v.currentTime * 1000) : 0, durationMs, state: !v || v.paused ? 'paused' : 'playing' }, keepalive).catch(() => undefined);
-    };
-    const timer = window.setInterval(() => report(), 15000);
-    const leave = () => void api.playback.stop(sid, true).catch(() => undefined);
-    window.addEventListener('pagehide', leave);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('pagehide', leave);
-      leave();
-    };
-  }, [sid, ok]);
+    if (!ok) return;
+    const streamToken = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+    const keeper = keepSourceSession(streamToken, {
+      send: (beat, keepalive) => api.sources.heartbeat(streamToken, beat, keepalive),
+      read: () => {
+        const v = videoRef.current;
+        return {
+          positionMs: v ? Math.round(v.currentTime * 1000) : 0,
+          durationMs: v && Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : undefined,
+          playing: !!v && !v.paused,
+        };
+      },
+      events: window,
+    });
+    return keeper.release;
+  }, [url, ok]);
   return (
     <div className="source-player">
       <div className="source-player-top">

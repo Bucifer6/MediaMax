@@ -808,8 +808,9 @@ export class MediaMaxClient {
   sourceStreams(itemId: string) {
     return this.get<SourceStreamsResponse>('/sources/streams', { itemId });
   }
+  /** Starts the stream's play session too (`session: true`; older servers start it anyway or not at all). */
   resolveSource(token: string) {
-    return this.post<SourcePlay>('/sources/resolve', { token });
+    return this.post<SourcePlay>('/sources/resolve', { token, session: true });
   }
   /** Trakt community comments (spoilers flagged). */
   comments(itemId: string, signal?: AbortSignal) {
@@ -840,8 +841,9 @@ export class MediaMaxClient {
   preparePlayback(itemId: string, body: PlaybackPrepareRequest) {
     return this.post<PlaybackPrepareResult>(`/playback/${encodeURIComponent(itemId)}/prepare`, body, { timeoutMs: 15000 });
   }
+  /** With `sourceToken`, current servers answer the session to report to from now on (`sessionId`, null: none right now). */
   sessionProgress(sessionId: string, report: ProgressReport) {
-    return this.post<{ ok: true }>(`/playback/sessions/${encodeURIComponent(sessionId)}/progress`, report);
+    return this.post<{ ok: boolean; sessionId?: string | null }>(`/playback/sessions/${encodeURIComponent(sessionId)}/progress`, report);
   }
   stopSession(sessionId: string) {
     return this.del<{ ok: true }>(`/playback/sessions/${encodeURIComponent(sessionId)}`);

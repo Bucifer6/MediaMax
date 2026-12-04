@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { t as tr } from '@/i18n';
+import { keepSourceSession } from '@/utils/sourceSession';
 
 export default function SourcePlayer() {
   const api = useApi();
@@ -18,29 +19,30 @@ export default function SourcePlayer() {
   // Refs: the effect below must only end the session when the screen closes, not when these change identity.
   const live = useRef({ api, player });
   live.current = { api, player };
-  // The stream's play session (stream limit, now playing): kept alive while this screen is open, ended when it closes.
+  // The stream's play session (stream limit, now playing): kept by stream token while this screen is open (registered
+  // again by the server if it ended while the stream plays on), ended when it closes (utils/sourceSession.ts).
   useEffect(() => {
-    if (!ok || typeof sid !== 'string' || !sid) return;
-    const report = () => {
-      const { api, player } = live.current;
-      let positionMs = 0;
-      let durationMs: number | undefined;
-      let playing = true;
-      try {
-        positionMs = Math.round((player?.currentTime ?? 0) * 1000);
-        durationMs = player?.duration ? Math.round(player.duration * 1000) : undefined;
-        playing = !!player?.playing;
-      } catch {
-        /* player released */
-      }
-      api.sessionProgress(sid, { positionMs, durationMs, state: playing ? 'playing' : 'paused' }).catch(() => undefined);
-    };
-    const timer = setInterval(report, 15000);
-    return () => {
-      clearInterval(timer);
-      live.current.api.stopSession(sid).catch(() => undefined);
-    };
-  }, [ok, sid]);
+    if (!ok) return;
+    const streamToken = decodeURIComponent(u!.slice(u!.lastIndexOf('/') + 1));
+    const keeper = keepSourceSession(streamToken, typeof sid === 'string' ? sid : null, {
+      send: (id, report) => live.current.api.sessionProgress(id, report),
+      read: () => {
+        const { player } = live.current;
+        try {
+          return {
+            positionMs: Math.round((player?.currentTime ?? 0) * 1000),
+            durationMs: player?.duration ? Math.round(player.duration * 1000) : undefined,
+            playing: !!player?.playing,
+          };
+        } catch {
+          /* player released */
+          return { positionMs: 0, playing: false };
+        }
+      },
+    });
+    return keeper.release;
+    // The session id from the route only seeds it: the server names the live one from then on.
+  }, [ok, u]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
       <StatusBar hidden />

@@ -4,11 +4,11 @@ import type { SourceQuery } from '@mediamax/shared';
 import { remoteAddr, requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { safeFetch } from '../util/net.js';
-import { assertCanStartSession, assertRemoteAllowed, registerSession, touchSession } from '../services/playback.js';
-import { getItem } from '../services/items.js';
+import { assertCanStartSession, assertRemoteAllowed } from '../services/playback.js';
 import {
-  autoPick, bindSourceSession, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceLabel, sourceSessionId, sourceSubtitle, takeBudget, type ResolvedStream,
+  autoPick, catalogRows, findStreams, playFor, queryForItem, resolveToken, sourceSubtitle, takeBudget, type ResolvedStream,
 } from '../services/sources.js';
+import { liveSourceSession, sourceHeartbeat, startSourceSession } from '../services/sourceSessions.js';
 
 /** Only media types are served from the proxy (an add-on must never serve HTML or script from this origin). */
 const MEDIA_TYPE = /^(video\/[\w.+-]+|audio\/[\w.+-]+|application\/(octet-stream|x-matroska|mp4))(;.*)?$/i;
@@ -67,11 +67,13 @@ export default async function sourceRoutes(app: FastifyInstance) {
   });
 
   /**
-   * Resolve a stream (debrid, magnet…) and get the URL the player loads. Starts a play session, like playing a library
-   * item: it counts towards the account's stream limit and shows as "now playing" until the player stops it
-   * (DELETE /playback/sessions/:id) or stops reporting (progress heartbeats / stream requests), when it is reaped.
+   * Resolve a stream (debrid, magnet…) and get the URL the player loads. Always checks the home-network-only switch and
+   * the stream limit, like playing a library item. With `session: true` (current web and app players) it also starts a
+   * play session for the stream (services/sourceSessions.ts): it counts towards the account's stream limit and shows as
+   * now playing until the player stops it (POST /sources/heartbeat with state "stopped") or stops reporting, when it is
+   * reaped; it comes back while the stream still plays. Older players don't send it: no session (they never stop one).
    */
-  app.post<{ Body: { token?: string } }>('/sources/resolve', async (req) => {
+  app.post<{ Body: { token?: string; session?: boolean } }>('/sources/resolve', async (req) => {
     const ctx = requireUser(req);
     const { user } = ctx;
     const token = req.body?.token;
@@ -82,22 +84,22 @@ export default async function sourceRoutes(app: FastifyInstance) {
     assertCanStartSession(ctx, addr);
     // Rationed in resolveToken (every route that runs a resolver is).
     const play = await playFor(user, token);
-    const label = sourceLabel(user, token);
-    let posterUrl: string | null = null;
-    if (label.itemId) {
-      try {
-        posterUrl = getItem(user, label.itemId, false).posterUrl ?? null;
-      } catch {
-        /* item gone or hidden: no poster */
-      }
-    }
-    // No itemId on the session: the external file's position must not overwrite the library copy's resume point.
-    const session = registerSession({
-      ctx, itemId: null, channelId: null, mediaId: null, method: 'direct', job: null,
-      title: label.title, subtitle: label.subtitle, posterUrl, durationMs: null, remoteAddr: addr,
-    });
-    bindSourceSession(user, token, session.id);
-    return { ...play, sessionId: session.id };
+    if (req.body?.session !== true) return play;
+    return { ...play, sessionId: startSourceSession(ctx, token, addr) };
+  });
+
+  /**
+   * A source player's heartbeat (every ~15 s, and once when it opens or comes back): progress for the stream's play
+   * session, registered again when it ended while the stream plays on. Answers the session id to use from now on
+   * (null: none can be held right now, e.g. over the stream limit; keep sending heartbeats). `state: "stopped"` ends it.
+   */
+  app.post<{ Body: { token?: string; positionMs?: number; durationMs?: number; state?: string; subtitleIndex?: number | null } }>('/sources/heartbeat', async (req) => {
+    const ctx = requireUser(req);
+    const b = req.body ?? {};
+    if (typeof b.token !== 'string') throw badRequest('token is required');
+    const state = b.state === 'paused' || b.state === 'stopped' ? b.state : 'playing';
+    const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) ? b.durationMs : undefined;
+    return sourceHeartbeat(ctx, b.token, { positionMs: Number(b.positionMs) || 0, durationMs, state, subtitleIndex: b.subtitleIndex }, remoteAddr(req));
   });
 
   /**
@@ -105,15 +107,17 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * (no private / LAN addresses, re-checked on every redirect) unless the plugin declared home-network URLs.
    */
   app.get<{ Params: { token: string } }>('/sources/play/:token', async (req, reply) => {
-    const { user } = requireUser(req);
+    const ctx = requireUser(req);
+    const { user } = ctx;
+    const addr = remoteAddr(req);
     // The server's upload bandwidth: refused outside the home network when the account may only stream at home.
-    assertRemoteAllowed(user, remoteAddr(req));
+    assertRemoteAllowed(user, addr);
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const r = await resolveToken(user, req.params.token);
-    // Bytes flowing (seeks, buffering) keep the stream's play session alive, besides the player's progress reports.
-    const sid = sourceSessionId(user, req.params.token);
-    if (sid) touchSession(sid);
+    // Bytes flowing (seeks, buffering) keep the stream's play session alive, besides the player's heartbeats, and bring
+    // it back when it ended while the stream plays on (sourceSessions.ts: never beyond the stream limit).
+    liveSourceSession(ctx, req.params.token, addr, 'proxy');
     const headers: Record<string, string> = { 'User-Agent': 'Vibe', ...r.headers };
     const range = typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
     if (range) headers.Range = range;

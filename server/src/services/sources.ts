@@ -116,8 +116,20 @@ interface Held {
   resolvedPrivate?: boolean;
   /** What is playing, for the play session (dashboard, activity). */
   label: { title: string; subtitle: string | null; itemId: string | null };
-  /** The play session started for this stream (/sources/resolve); the proxy keeps it alive while bytes flow. */
-  sessionId?: string;
+  /** The stream's play session (sourceSessions.ts), once a client opted in at /sources/resolve. */
+  session?: SourceSessionState;
+}
+
+/** A stream token's play session: what to re-register it with when it ends while the stream still plays. */
+export interface SourceSessionState {
+  /** The live (or last) play session bound to this token. */
+  id: string | null;
+  posterUrl: string | null;
+  durationMs: number | null;
+  /** The player said it stopped: stray byte requests must not start a new session. */
+  stopped: boolean;
+  /** An administrator stopped the session: the token no longer plays (until resolved again). */
+  revoked: boolean;
 }
 const TOKEN_TTL_MS = 6 * 3600000;
 /**
@@ -336,13 +348,15 @@ export function sourceLabel(user: User, token: string): Held['label'] {
   return take(user.id, token).label;
 }
 
-/** Remember / look up the play session of a stream token (see Held.sessionId). */
-export function bindSourceSession(user: User, token: string, sessionId: string) {
-  take(user.id, token).sessionId = sessionId;
+/** A stream token's play-session state (sourceSessions.ts); undefined until a client opted in. Throws for an expired token. */
+export function sourceSessionState(user: User, token: string): { get: () => SourceSessionState | undefined; set: (s: SourceSessionState) => void } {
+  const h = take(user.id, token);
+  return { get: () => h.session, set: (s) => { h.session = s; } };
 }
-export function sourceSessionId(user: User, token: string): string | undefined {
-  const h = held.get(token);
-  return h && h.userId === user.id ? h.sessionId : undefined;
+
+/** The tokens bound to a play session (an administrator stopped it). */
+export function tokensForSession(sessionId: string): SourceSessionState[] {
+  return [...held.values()].map((h) => h.session).filter((x): x is SourceSessionState => !!x && x.id === sessionId);
 }
 
 /** What the player loads: the server's proxy URL for this token (resolved first, so errors show before playback). */

@@ -70,6 +70,9 @@ export function userStats(userId: string, year: number | null): UserStats {
     } else if (r.itype === 'episode' && r.grandparent_id) {
       watchedEpisodes.add(r.item_id);
       bump(shows, r.grandparent_id, { itemId: r.grandparent_id, title: r.gtitle ?? r.ititle, subtitle: null, posterUrl: imageUrl(r.gposter) }, min);
+    } else if (r.source === 'external' && !r.item_id && r.title) {
+      // A source-plugin stream: no library item, named by the title kept on the history row.
+      bump(movies, `ext:${r.title}`, { itemId: null, title: r.title, subtitle: null, posterUrl: null }, min);
     } else if (r.itype === 'track') {
       tracks++;
       if (r.grandparent_id) bump(artists, r.grandparent_id, { itemId: r.grandparent_id, title: r.gtitle ?? 'Unknown artist', subtitle: null, posterUrl: imageUrl(r.gposter ?? r.pposter) }, min);
@@ -133,6 +136,7 @@ export function serverStats(days: number): ServerStats {
     byDay.set(day, d);
     if (r.itype === 'episode' && r.grandparent_id) bump(items, r.grandparent_id, { itemId: r.grandparent_id, title: r.gtitle, subtitle: null, posterUrl: imageUrl(r.gposter) }, min);
     else if (r.item_id && r.ititle) bump(items, r.item_id, { itemId: r.item_id, title: r.ititle, subtitle: r.itype === 'track' ? r.gtitle : null, posterUrl: imageUrl(r.iposter ?? r.pposter) }, min);
+    else if (r.source === 'external' && r.title) bump(items, `ext:${r.title}`, { itemId: null, title: r.title, subtitle: null, posterUrl: null }, min);
     else if (r.channel_id) bump(items, `ch:${r.channel_id}`, { itemId: null, title: r.cname ?? 'Live TV', subtitle: 'Live TV', posterUrl: imageUrl(r.clogo) }, min);
   }
   const playsByDay: ServerStats['playsByDay'] = [];

@@ -844,6 +844,11 @@ export interface ProgressReport {
   itemId?: string;
   /** Subtitle stream the player is showing (null = off); undefined = not reported. Shown on the admin dashboard. */
   subtitleIndex?: number | null;
+  /**
+   * A source-plugin stream's token (players of /sources/play/:token): the server keeps the token's play session, or
+   * registers it again when it ended while the stream plays on, and answers its id (`sessionId`) for the next report.
+   */
+  sourceToken?: string;
 }
 
 export interface HomeRow {
@@ -6592,9 +6597,11 @@ export interface SourcePlay {
   mimeType: string;
   subtitles: { url: string; language: string | null }[];
   /**
-   * The play session this stream holds (stream limit, admin dashboard, activity). The player keeps it alive with
-   * POST /playback/sessions/:id/progress (every ~10-30 s) and ends it with DELETE /playback/sessions/:id; an idle one
-   * is reaped like any direct-play session. Absent from servers older than 0.8.
+   * The play session this stream holds (stream limit, admin dashboard, activity), when the request opted in with
+   * `session: true`. The player keeps it alive with POST /sources/heartbeat (or POST /playback/sessions/:id/progress
+   * with `sourceToken`) every ~15 s, switching to the session id each answer names (it is registered again when it
+   * ended while the stream plays on), and ends it with a heartbeat whose state is "stopped". An idle one is reaped like
+   * any direct-play session. Absent from older servers.
    */
   sessionId?: string;
 }
