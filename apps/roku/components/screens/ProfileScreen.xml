@@ -8,7 +8,7 @@
   <script type="text/brightscript" uri="pkg:/components/common/Screen.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/ProfileScreen.brs" />
   <children>
-    <Label translation="[0,180]" width="1920" horizAlign="center" text="Who's watching?" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <Label id="heading" translation="[0,180]" width="1920" horizAlign="center" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
     <Label id="error" translation="[0,260]" width="1920" horizAlign="center" color="0xFF5D6CFF" font="font:SmallSystemFont" />
     <MarkupGrid id="grid" translation="[240,360]" itemComponentName="ProfileItem" itemSize="[240,330]" itemSpacing="[60,40]"
       numColumns="5" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="fixedFocusWrap" />

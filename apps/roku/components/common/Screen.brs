@@ -132,3 +132,15 @@ function showPinPad(title as string, pinLength as integer, callback as string) a
     m.scene.dialog = dlg
     return dlg
 end function
+
+' 429 lockouts (pin_locked, account_locked, too_many_attempts) with the wait the server sends (retryAfter, seconds).
+function lockoutText(res as object) as string
+    secs = toInt(getOr(res.data, "retryAfter", 0))
+    mins = 15
+    if secs > 0 then mins = Int((secs + 59) / 60)
+    if mins < 1 then mins = 1
+    code = res.errorCode
+    if code = "pin_locked" then return i18n("web.login.pinLocked", "Too many wrong PINs. Try again in {count} minutes.", { count: mins })
+    if code = "too_many_attempts" then return i18n("web.login.tooManyAttempts", "Too many sign-in attempts. Try again in {count} minutes.", { count: mins })
+    return i18n("web.login.accountLocked", "Too many failed attempts. Try again in {count} minutes.", { count: mins })
+end function

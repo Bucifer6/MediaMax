@@ -178,6 +178,8 @@ sub onLogin(event as object)
         m.scene.signedIn = { token: res.data.token, user: res.data.user }
     else if res.errorCode = "totp_required"
         showKeyboard("Two-factor code", "", false, "onTotp", "Enter the 6-digit code from your authenticator app (or a recovery code).")
+    else if res.errorCode = "account_locked" or res.errorCode = "too_many_attempts" or res.errorCode = "pin_locked"
+        m.error.text = lockoutText(res)
     else
         m.error.text = res.error
     end if
