@@ -531,8 +531,8 @@
 .like-btn { color: var(--text-3); }
 .like-btn:hover { color: var(--text); }
 .like-btn.liked, .mini-right .btn-icon.like-btn.liked { color: var(--accent-ink, var(--err)); }
-@media (hover: hover) { .track .like-btn:not(.liked) { opacity: 0; } }
-.track:hover .like-btn, .track .like-btn:focus-visible, .track .like-btn.liked { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .track .like-btn:not(.liked) { opacity: 0; } }
+.track:hover .like-btn, .track:focus-within .like-btn, .track .like-btn:focus, .track .like-btn.liked { opacity: 1; }
 .mini-like { flex: none; }
 .np-title .np-like { display: inline-flex; vertical-align: middle; margin-left: 8px; }
 .queue-list .like-btn, .np-queue .like-btn { flex: none; }

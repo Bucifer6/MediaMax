@@ -4013,6 +4013,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.liveTv.addToFavourites': 'Ajouter {name} aux favoris',
   'web.login.verify': 'Vérifier',
   'web.login.incorrectPin': 'PIN incorrect',
+  'web.login.invalidCredentials': 'Nom d’utilisateur ou mot de passe incorrect',
+  'web.login.defaultTagline': 'Vos médias. Votre vibe.',
   'web.login.welcomeBack': 'Bon retour, {displayName}',
   'web.match.any': '· tous',
   'web.match.under': 'Moins de',
