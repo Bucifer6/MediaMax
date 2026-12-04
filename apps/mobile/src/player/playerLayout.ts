@@ -75,6 +75,16 @@ export function classifyTap(prev: TapMemory | null, tap: Tap, width: number, can
   return { action: 'toggle', zone };
 }
 
+/**
+ * After a tap in a side third the next tap may be the second of a double tap, but the first one may just have shown
+ * the controls, whose centre transport / top bar now sit under the finger. For this long (ms) the controls let
+ * touches through to the tap layer, so the double tap seeks (with its ripple) and undoes the toggle instead of
+ * pressing a button. 0 = nothing to guard (centre taps, streams that can't seek).
+ */
+export function tapGuardMs(zone: TapZone, canSeek: boolean): number {
+  return canSeek && zone !== 'centre' ? DOUBLE_TAP_MS : 0;
+}
+
 // ----- 4. system-gesture zones -----
 
 /** Extra margin beyond the safe-area inset where the notification shade / Control Centre / home indicator live. */

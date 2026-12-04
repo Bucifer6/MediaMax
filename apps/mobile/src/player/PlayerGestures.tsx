@@ -1,6 +1,8 @@
 /**
  * Phone player touch layer: a tap toggles the controls (straight away; never delayed). A quick second tap on the left
- * or right third seeks −/+10 s with a ripple (the first tap's toggle is undone), and further taps keep seeking. A
+ * or right third seeks −/+10 s with a ripple (the first tap's toggle is undone), and further taps keep seeking; for
+ * that, after a side tap the player briefly makes its controls transparent to touches (onGuardTaps), so the second tap
+ * reaches this layer instead of the centre transport the first tap just showed. A
  * vertical swipe on the left half sets the screen brightness, on the right half the player volume, with a small
  * level indicator; swipes that start in the top / bottom system-gesture zones (notification shade, Control Centre,
  * home indicator) are left to the system. Horizontal moves are left alone (the scrubber handles seeking). Brightness
@@ -13,14 +15,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Brightness from 'expo-brightness';
 import { Icon } from '@/components/Icon';
 import { T } from '@/components/Text';
-import { DOUBLE_TAP_SEEK_MS, classifyTap, inSystemGestureZone, type TapMemory } from './playerLayout';
+import { DOUBLE_TAP_SEEK_MS, classifyTap, inSystemGestureZone, tapGuardMs, type TapMemory } from './playerLayout';
 
 const SWIPE_START = 12;
 
-export function PlayerGestures({ onTap, onSeek, getVolume, setVolume, height }: {
+export function PlayerGestures({ onTap, onSeek, onGuardTaps, getVolume, setVolume, height }: {
   onTap: () => void;
   /** Double-tap seek by this many ms (negative = back). Omit when the stream can't seek (live TV). */
   onSeek?: (deltaMs: number) => void;
+  /** After a side tap: for this many ms the controls should let touches through to this layer (see tapGuardMs). */
+  onGuardTaps?: (ms: number) => void;
   getVolume: () => number;
   setVolume: (v: number) => void;
   /** Screen height before the layer has been measured: a full-height swipe moves the level from 0 to 1. */
@@ -38,8 +42,8 @@ export function PlayerGestures({ onTap, onSeek, getVolume, setVolume, height }: 
   const original = useRef<number | null>(null);
   /** The layer's own size (Split View / pop-up windows: not the window's). */
   const size = useRef({ width: 0, height: 0 });
-  const live = useRef({ onTap, onSeek, getVolume, setVolume, height, insets });
-  live.current = { onTap, onSeek, getVolume, setVolume, height, insets };
+  const live = useRef({ onTap, onSeek, onGuardTaps, getVolume, setVolume, height, insets });
+  live.current = { onTap, onSeek, onGuardTaps, getVolume, setVolume, height, insets };
 
   useEffect(() => {
     Brightness.getBrightnessAsync().then((b) => {
@@ -119,6 +123,9 @@ export function PlayerGestures({ onTap, onSeek, getVolume, setVolume, height }: 
         showRipple(zone === 'back' ? 'back' : 'forward', action === 'seek');
       }
       lastTap.current = { ...tap, zone, seeking: action !== 'toggle' };
+      // The next tap may continue the run: keep the controls from catching it for a moment.
+      const guard = tapGuardMs(zone, !!seek);
+      if (guard > 0) live.current.onGuardTaps?.(guard);
     },
     onPanResponderTerminationRequest: () => true,
     // eslint-disable-next-line react-hooks/exhaustive-deps

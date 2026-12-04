@@ -55,6 +55,7 @@ import { cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudi
 import { textFilter, textFilterKey } from './profanity';
 import { ParentalGuideCard } from './ParentalGuide';
 import { PlayerGestures } from './PlayerGestures';
+import { createSeekCoalescer, seekBase, type SeekCoalescer } from './seekCoalesce';
 import { HINGE_CLEAR, bookSubtitleBox, foldLayout, rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions } from './playerLayout';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { measureBandwidth } from './bandwidth';
@@ -168,6 +169,17 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const [buffered, setBuffered] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [controls, setControls] = useState(true);
+  /** Briefly true after a side tap on the tap layer: the controls let touches through so a double tap seeks. */
+  const [tapGuard, setTapGuard] = useState(false);
+  const tapGuardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (tapGuardTimer.current) clearTimeout(tapGuardTimer.current);
+  }, []);
+  const guardTaps = useCallback((ms: number) => {
+    if (tapGuardTimer.current) clearTimeout(tapGuardTimer.current);
+    setTapGuard(true);
+    tapGuardTimer.current = setTimeout(() => setTapGuard(false), ms);
+  }, []);
   const [sheet, setSheet] = useState<SheetKind>(null);
   /** "What's this song?" (POST /songid/items/:id): null = not asked, 'busy' while the server fingerprints the snippet. */
   const [song, setSong] = useState<SongIdResponse | 'busy' | null>(null);
@@ -243,6 +255,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const offsetRef = useRef(0);
   const pendingStartRef = useRef<number | null>(null);
   const posRef = useRef(0);
+  /** Reloading seeks on transcoded streams, coalesced (src/player/seekCoalesce.ts); created below with `load`. */
+  const seekReload = useRef<SeekCoalescer | null>(null);
+  /** Base for a relative seek: a pending reload's target, else the position. */
+  const seekFrom = () => seekBase(seekReload.current?.pending() ?? null, posRef.current);
+  const reloadAt = useRef<((ms: number) => void) | null>(null);
+  useEffect(() => () => seekReload.current?.cancel(), []);
   const durRef = useRef(0);
   const firstLoad = useRef(true);
   const skipped = useRef(new Set<number>());
@@ -386,6 +404,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const load = useCallback(
     async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
       lastStartRef.current = startMs;
+      // Any load supersedes a coalesced reload that has not run yet.
+      seekReload.current?.cancel();
       if (castingRef.current) return castLoadRef.current(startMs, opts);
       // Only the newest load may attach: a slower earlier one (fast zapping, a change while Auto
       // quality measures, leaving mid-request) stops its own session instead.
@@ -481,7 +501,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
     if (castingRef.current) return;
     const ms = currentTime * 1000 + offsetRef.current;
-    setPos(ms);
+    // The old stream keeps playing until a coalesced reload runs: keep showing where the user seeked to.
+    if (seekReload.current?.pending() == null) setPos(ms);
     setBuffered(bufferedPosition > 0 ? bufferedPosition * 1000 + offsetRef.current : 0);
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
@@ -792,8 +813,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const streamS = (target - offsetRef.current) / 1000;
       const streamDur = player.duration;
       if (pi && pi.method === 'transcode' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
-        void load(target, { audio: audioIndex });
+        // Outside what the server has transcoded: restart the transcode there, once the taps / presses stop.
+        reloadAt.current = (ms) => void load(ms, { audio: audioIndex });
+        if (!seekReload.current) seekReload.current = createSeekCoalescer((ms) => reloadAt.current?.(ms));
+        seekReload.current.request(target);
       } else {
+        seekReload.current?.cancel();
         player.currentTime = Math.max(0, streamS);
       }
       setPos(target);
@@ -811,7 +836,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     [canSeek, seekTo, inRoom, sync],
   );
   const seekBy = useCallback((deltaMs: number) => {
-    userSeek(posRef.current + deltaMs);
+    userSeek(seekFrom() + deltaMs);
     flash(`${deltaMs > 0 ? '+' : '−'}${Math.abs(deltaMs / 1000)}s`);
   }, [userSeek, flash]);
 
@@ -986,7 +1011,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   // The pending value lives in a ref too: the commit (a seek, a room broadcast) must not run inside a state updater.
   const pendingSeekRef = useRef<number | null>(null);
   const dialSeek = (delta: number) => {
-    const base = pendingSeekRef.current ?? posRef.current;
+    const base = pendingSeekRef.current ?? seekFrom();
     const next = Math.max(0, Math.min(durRef.current || base, base + delta));
     pendingSeekRef.current = next;
     setPendingSeek(next);
@@ -1434,7 +1459,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         <PlayerGestures
           height={t.height}
           onTap={() => (controls ? setControls(false) : poke())}
-          onSeek={canSeek ? (deltaMs) => userSeek(posRef.current + deltaMs) : undefined}
+          onSeek={canSeek ? (deltaMs) => userSeek(seekFrom() + deltaMs) : undefined}
+          onGuardTaps={guardTaps}
           getVolume={() => player.volume}
           setVolume={(v) => {
             player.volume = v;
@@ -1504,7 +1530,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       {prefs?.parentalGuideOverlay && vodItemId && !isLive ? <ParentalGuideCard itemId={vodItemId} positionMs={pos} /> : null}
 
       {showControls ? (
-        <View style={[tabletop ? { position: 'absolute', left: 0, right: 0, bottom: 0, top: tabletop.controlsTop } : StyleSheet.absoluteFill, { opacity: hdrControlsOpacity(ss, hdrOn) }]} pointerEvents="box-none">
+        <View style={[tabletop ? { position: 'absolute', left: 0, right: 0, bottom: 0, top: tabletop.controlsTop } : StyleSheet.absoluteFill, { opacity: hdrControlsOpacity(ss, hdrOn) }]} pointerEvents={tapGuard ? 'none' : 'box-none'}>
           <LinearGradient colors={['rgba(0,0,0,0.75)', 'transparent']} pointerEvents="box-none" style={{ paddingTop: t.isTV ? t.s(40) : tabletop ? 8 : insets.top + 8, ...(t.isTV ? { paddingHorizontal: t.space.gutter } : sidePadding(insets, 12)), paddingBottom: tabletop ? 16 : 40, flexDirection: 'row', alignItems: 'center', gap: t.space.md }}>
             {!t.isTV ? (
               <Focusable onPress={exit} style={{ padding: 6 }} accessibilityRole="button" accessibilityLabel={tx('web.miniPlayer.closePlayer')}>

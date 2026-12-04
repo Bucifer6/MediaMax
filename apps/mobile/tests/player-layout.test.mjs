@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DOUBLE_TAP_MS, HINGE_CLEAR, SKIP_FALLBACK_BOTTOM, bookSubtitleBox, classifyTap, foldLayout, inSystemGestureZone,
-  rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions, tapZone,
+  rotationLockAvailable, sidePadding, skipButtonBottom, tabletopRegions, tapGuardMs, tapZone,
 } from '../src/player/playerLayout.ts';
 
 test('side padding keeps each inset on its own side', () => {
@@ -115,4 +115,12 @@ test('book subtitles end before the hinge', () => {
   const b = bookSubtitleBox(890, 445);
   assert.ok(890 - b.right <= 445 - HINGE_CLEAR);
   assert.ok(b.left >= 0 && b.left < 890 - b.right);
+});
+
+test('after a side tap the controls let the next tap through to the tap layer (double tap over the transport)', () => {
+  // Portrait phone: the first tap on the left third shows the controls; the seek-back button now sits under the finger.
+  assert.equal(tapGuardMs('back', true), DOUBLE_TAP_MS);
+  assert.equal(tapGuardMs('forward', true), DOUBLE_TAP_MS);
+  assert.equal(tapGuardMs('centre', true), 0); // centre taps never seek: buttons respond at once
+  assert.equal(tapGuardMs('back', false), 0); // live TV: no double-tap seek, nothing to guard
 });
