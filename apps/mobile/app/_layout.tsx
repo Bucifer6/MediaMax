@@ -22,7 +22,8 @@ import { MusicProvider } from '@/state/music';
 import { RemoteProvider, useRemote } from '@/state/remote';
 import { SessionProvider, useSession } from '@/state/session';
 import { SyncPlayProvider } from '@/state/syncplay';
-import { ThemeProvider, resolveTheme, useTheme } from '@/theme';
+import { ThemeProvider, useTheme } from '@/theme';
+import { useResolvedTheme } from '@/theme/appearance';
 import { useTVMenuKeyManager } from '@/tv';
 import { setMiniPlayerCover } from '@/utils/stackSpace';
 
@@ -70,7 +71,8 @@ function ThemedApp() {
   }, [api, user?.id, status]);
   // Interface language: the profile's choice, else this device's. Screens re-mount when it changes.
   const locale = syncLocale(user?.preferences?.uiLanguage);
-  const theme = useMemo(() => resolveTheme(branding, user?.preferences?.themeId), [branding, user?.preferences?.themeId]);
+  // Theme: the profile's pick, else (with "Match system", see Settings → Theme) the server's light/dark theme matching the device.
+  const theme = useResolvedTheme(branding, user?.preferences?.themeId);
   return (
     <ThemeProvider theme={theme}>
       <CastProvider>

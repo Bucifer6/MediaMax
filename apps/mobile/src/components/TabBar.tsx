@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCapabilities, useSession } from '@/state/session';
-import { useTheme } from '@/theme';
+import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
 import { formatTime } from '@/utils/format';
 import { setTabBarFocused } from '@/tv/focusGate';
 import { getTabBarCover, setTabBarCover, subscribeTabBarCover, tabBarBottomSpace } from '@/utils/stackSpace';
@@ -76,7 +76,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   if (t.isTV) {
     const logo = branding?.logoWideUrl ?? branding?.logoUrl;
     return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.gutter, paddingTop: t.s(24), paddingBottom: t.s(8), gap: t.space.lg, backgroundColor: 'transparent' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.space.gutter, paddingTop: t.tvSafe.top, paddingBottom: t.s(8), gap: t.space.lg, backgroundColor: 'transparent' }}>
         {logo ? <Img path={logo} width={t.s(160)} contentFit="contain" style={{ width: t.s(150), height: t.s(40) }} /> : <BrandWordmark name={branding?.serverName} width={t.s(150)} textVariant="heading" />}
         <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', gap: t.s(8) }}>
           {routes.map((route) => {
@@ -153,7 +153,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         ) : (
           icon
         )}
-        <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} maxFontSizeMultiplier={DENSE_CHROME_MAX_FONT_SCALE}>
           {meta.label}
         </T>
       </Focusable>

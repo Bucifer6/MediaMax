@@ -6091,4 +6091,16 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.dj.deckCued': 'PRONTO',
   'app.dj.deckEmpty': 'VUOTO',
   'app.profileedit.profileNotFound': 'Questo profilo non esiste più',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'In riproduzione: {title}',
+  'a11y.opensPlayer': 'Apre il lettore',
+  'a11y.cancelDownload': 'Annulla download',
+  'a11y.removeDownload': 'Elimina download',
+  'a11y.positionOf': '{position} di {duration}',
+  'a11y.heroSlides': 'Titoli in evidenza',
+  'a11y.slideOf': 'Diapositiva {index} di {total}',
+  'a11y.pauseSlideshow': 'Metti in pausa la presentazione',
+  'a11y.playSlideshow': 'Riprendi la presentazione',
+  'settings.matchSystem': 'Come il sistema',
+  'settings.matchSystemDetail': 'Chiaro o scuro, in base al dispositivo',
 };

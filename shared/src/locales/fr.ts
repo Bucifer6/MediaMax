@@ -6113,4 +6113,16 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.dj.deckCued': 'PRÊT',
   'app.dj.deckEmpty': 'VIDE',
   'app.profileedit.profileNotFound': 'Ce profil n’existe plus',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'Lecture en cours : {title}',
+  'a11y.opensPlayer': 'Ouvre le lecteur',
+  'a11y.cancelDownload': 'Annuler le téléchargement',
+  'a11y.removeDownload': 'Supprimer le téléchargement',
+  'a11y.positionOf': '{position} sur {duration}',
+  'a11y.heroSlides': 'Titres à la une',
+  'a11y.slideOf': 'Diapositive {index} sur {total}',
+  'a11y.pauseSlideshow': 'Mettre le diaporama en pause',
+  'a11y.playSlideshow': 'Reprendre le diaporama',
+  'settings.matchSystem': 'Comme le système',
+  'settings.matchSystemDetail': 'Clair ou sombre, selon le réglage de votre appareil',
 };

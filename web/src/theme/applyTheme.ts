@@ -1,6 +1,7 @@
 import { BRAND_GRADIENT } from '../brand/art';
 import type { CSSProperties } from 'react';
 import type { Branding, Theme, ThemeColors } from '@mediamax/shared';
+import { accentInkOverride, guardThemeColors } from './contrast';
 import { DEFAULT_THEME, LUMEN_DISPLAY } from './defaults';
 import { t as tr } from '../i18n';
 
@@ -48,7 +49,11 @@ export function displayFont(font: string): string {
 export function themeVars(theme: Theme): Record<string, string> {
   const t = { ...DEFAULT_THEME, ...theme, colors: { ...DEFAULT_THEME.colors, ...theme.colors } };
   const vars: Record<string, string> = {};
-  for (const key of COLOR_KEYS) vars[COLOR_VARS[key]] = t.colors[key];
+  // Contrast guard: an admin theme's unreadable text / button-label colours are adjusted (only when they fail AA).
+  const colors = guardThemeColors(t.colors);
+  for (const key of COLOR_KEYS) vars[COLOR_VARS[key]] = colors[key];
+  const ink = accentInkOverride(t.colors, t.mode === 'light' ? 'light' : 'dark');
+  if (ink) vars['--accent-ink'] = ink;
   // Logo gradient for this skin (BrandMark reads these; the stock Vibe gradient when the theme has none).
   const g = theme.brandGradient && theme.brandGradient.length === 3 ? theme.brandGradient : BRAND_GRADIENT;
   vars['--brand-g1'] = g[0];

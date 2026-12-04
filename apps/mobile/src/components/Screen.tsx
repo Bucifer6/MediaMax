@@ -30,7 +30,7 @@ export function SafeSides({ children }: { children: React.ReactNode }) {
 export function Screen({ children, style, padTop = true }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; padTop?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  return <View style={[{ flex: 1, backgroundColor: t.colors.background, paddingTop: padTop ? (t.isTV ? t.s(28) : insets.top) : 0 }, style]}>{children}</View>;
+  return <View style={[{ flex: 1, backgroundColor: t.colors.background, paddingTop: padTop ? (t.isTV ? t.tvSafe.top : insets.top) : 0 }, style]}>{children}</View>;
 }
 
 export function BackButton({ onPress, floating }: { onPress?: () => void; floating?: boolean }) {
@@ -60,7 +60,7 @@ export function ScreenHeader({ title, subtitle, right, back = true, onBack }: { 
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.isTV ? t.space.gutter : t.space.sm, paddingVertical: t.space.sm, gap: t.space.sm, minHeight: 52 }}>
       {back ? <BackButton onPress={onBack} /> : <View style={{ width: t.isTV ? 0 : t.space.sm }} />}
       <View style={{ flex: 1 }}>
-        <T variant={t.isTV ? 'title' : 'heading'} numberOfLines={1}>
+        <T variant={t.isTV ? 'title' : 'heading'} numberOfLines={1} accessibilityRole="header">
           {title}
         </T>
         {subtitle ? (

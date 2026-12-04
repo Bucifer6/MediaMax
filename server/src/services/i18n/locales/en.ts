@@ -6405,6 +6405,18 @@ export const en = {
   'app.dj.deckCued': 'CUED',
   'app.dj.deckEmpty': 'EMPTY',
   'app.profileedit.profileNotFound': 'This profile no longer exists',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'Now playing: {title}',
+  'a11y.opensPlayer': 'Opens the player',
+  'a11y.cancelDownload': 'Cancel download',
+  'a11y.removeDownload': 'Remove download',
+  'a11y.positionOf': '{position} of {duration}',
+  'a11y.heroSlides': 'Featured titles',
+  'a11y.slideOf': 'Slide {index} of {total}',
+  'a11y.pauseSlideshow': 'Pause slideshow',
+  'a11y.playSlideshow': 'Play slideshow',
+  'settings.matchSystem': 'Match system',
+  'settings.matchSystemDetail': 'Light or dark, following your device',
 } as const;
 
 export type MessageKey = keyof typeof en;

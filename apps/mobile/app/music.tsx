@@ -147,7 +147,7 @@ export default function NowPlaying() {
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_BACK_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('item.shuffle')}>
+          <Focusable onPress={() => m.setShuffle(!m.shuffle)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('item.shuffle')} accessibilityRole="switch" accessibilityState={{ checked: m.shuffle }}>
             <Icon name="shuffle" size={t.isTV ? t.s(26) : 24} color={m.shuffle ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
           </Focusable>
         )}
@@ -166,7 +166,7 @@ export default function NowPlaying() {
             <T variant="caption" color="rgba(255,255,255,0.8)" center style={{ letterSpacing: 0 }}>{SKIP_FORWARD_MS / 1000}</T>
           </Focusable>
         ) : (
-          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')}>
+          <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')} accessibilityRole="switch" accessibilityState={{ checked: m.repeat !== 'off' }} accessibilityValue={m.repeat === 'one' ? { text: tr('web.nowPlayingScreen.repeatOne') } : undefined}>
             <View>
               <Icon name="repeat" size={t.isTV ? t.s(26) : 24} color={m.repeat !== 'off' ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
               {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
@@ -406,7 +406,7 @@ function ChipRow({ children }: { children: React.ReactNode }) {
 function PanelChip({ icon, label, active, onPress }: { icon: React.ComponentProps<typeof Icon>['name']; label: string; active: boolean; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Focusable onPress={onPress} ringRadius={999} accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(14) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: active ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)' }}>
+    <Focusable onPress={onPress} ringRadius={999} accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ selected: active }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: t.isTV ? t.s(14) : 12, paddingVertical: t.isTV ? t.s(8) : 6, borderRadius: 999, backgroundColor: active ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)' }}>
       <Icon name={icon} size={t.isTV ? t.s(18) : 16} color={active ? t.colors.primary : '#fff'} />
       <T variant="small" weight="700" color="#fff">
         {label}
