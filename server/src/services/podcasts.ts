@@ -87,16 +87,25 @@ function ensureLibrary(): string {
   return id;
 }
 
-function toSub(r: Row): PodcastSubscription {
+/** Who is looking at a subscription: only its subscriber or an admin may change, refresh or remove it. */
+export interface SubViewer {
+  userId: string;
+  isAdmin: boolean;
+}
+
+export const canManageFeed = (r: { created_by?: unknown }, viewer: SubViewer) => viewer.isAdmin || r.created_by === viewer.userId;
+
+function toSub(r: Row, viewer: SubViewer): PodcastSubscription {
   const item = db.get('SELECT title, poster FROM items WHERE id = ?', r.item_id);
   return {
     id: r.id, itemId: r.item_id, feedUrl: r.feed_url, title: item?.title ?? r.feed_url, imageUrl: imageUrl(item?.poster),
     episodeCount: db.get<{ n: number }>('SELECT COUNT(*) n FROM items WHERE parent_id = ?', r.item_id)!.n,
     lastRefreshAt: r.last_refresh_at ?? null, lastError: r.last_error ?? null, autoDownload: !!r.auto_download,
+    canManage: canManageFeed(r, viewer),
   };
 }
 
-export const listSubscriptions = () => db.all('SELECT * FROM podcast_feeds ORDER BY created_at').map(toSub);
+export const listSubscriptions = (viewer: SubViewer) => db.all('SELECT * FROM podcast_feeds ORDER BY created_at').map((r) => toSub(r, viewer));
 
 const extFor = (url: string, type: string | null) => {
   const e = path.extname(new URL(url).pathname).slice(1).toLowerCase();
@@ -169,14 +178,14 @@ export async function subscribe(userId: string, feedUrl: string, autoDownload = 
   });
   events.broadcast({ type: 'library.updated', libraryId: ensureLibrary() });
   if (autoDownload) void downloadNew(id, 3);
-  return toSub(db.get('SELECT * FROM podcast_feeds WHERE id = ?', id)!);
+  return toSub(db.get('SELECT * FROM podcast_feeds WHERE id = ?', id)!, { userId, isAdmin: false });
 }
 
-export function updateSubscription(id: string, patch: { autoDownload?: boolean }): PodcastSubscription {
+export function updateSubscription(id: string, patch: { autoDownload?: boolean }, viewer: SubViewer): PodcastSubscription {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', id);
   if (!r) throw notFound('Subscription not found');
   if (patch.autoDownload !== undefined) db.run('UPDATE podcast_feeds SET auto_download = ? WHERE id = ?', patch.autoDownload, id);
-  return toSub(db.get('SELECT * FROM podcast_feeds WHERE id = ?', id)!);
+  return toSub(db.get('SELECT * FROM podcast_feeds WHERE id = ?', id)!, viewer);
 }
 
 export function unsubscribe(id: string) {

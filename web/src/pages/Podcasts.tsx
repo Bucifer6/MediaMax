@@ -188,17 +188,24 @@ export default function PodcastsPage() {
                   {s.lastError && <span className="pod-sub-error" title={s.lastError}><Icon name="alert" size={13} /> {s.lastError}</span>}
                 </div>
                 <div className="pod-sub-actions">
-                  <label className="pod-auto" title={tr('web.podcasts.downloadNewEpisodesTo2')}>
-                    <input type="checkbox" className="switch" checked={s.autoDownload} onChange={() => toggleAuto(s)} aria-label={tr('web.podcasts.autoDownloadTitle', { title: s.title })} />
-                    <span>{tr('web.podcasts.autoDownload')}</span>
-                  </label>
+                  {/* Only the subscriber (or an admin) may change a feed: the server refuses everyone else. */}
+                  {s.canManage && (
+                    <label className="pod-auto" title={tr('web.podcasts.downloadNewEpisodesTo2')}>
+                      <input type="checkbox" className="switch" checked={s.autoDownload} onChange={() => toggleAuto(s)} aria-label={tr('web.podcasts.autoDownloadTitle', { title: s.title })} />
+                      <span>{tr('web.podcasts.autoDownload')}</span>
+                    </label>
+                  )}
                   <Dropdown
                     trigger={({ onClick }) => <button className="btn-icon btn-icon-sm" onClick={onClick} aria-label={tr('web.discoverCards.moreForTitle', { title: s.title })}>{busy === s.id ? <Spinner size={16} /> : <Icon name="more" size={18} />}</button>}
                     items={[
-                      { get label() { return tr('web.podcasts.refreshFeed'); }, icon: 'refresh', onClick: () => void refresh(s) },
+                      ...(s.canManage ? [{ get label() { return tr('web.podcasts.refreshFeed'); }, icon: 'refresh' as const, onClick: () => void refresh(s) }] : []),
                       { get label() { return tr('web.podcasts.copyFeedUrl'); }, icon: 'copy', onClick: () => { void navigator.clipboard?.writeText(s.feedUrl); toast.success(tr('web.podcasts.feedUrlCopied')); } },
-                      { divider: true, label: '' },
-                      { get label() { return tr('web.podcasts.unsubscribe'); }, icon: 'trash', danger: true, onClick: () => void unsubscribe(s), disabled: !user },
+                      ...(s.canManage
+                        ? [
+                            { divider: true, label: '' },
+                            { get label() { return tr('web.podcasts.unsubscribe'); }, icon: 'trash' as const, danger: true, onClick: () => void unsubscribe(s), disabled: !user },
+                          ]
+                        : []),
                     ]}
                   />
                 </div>

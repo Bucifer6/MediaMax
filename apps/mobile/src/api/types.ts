@@ -575,6 +575,8 @@ export interface PodcastSubscription {
   lastError: string | null;
   /** Download new episodes to the server automatically. */
   autoDownload: boolean;
+  /** The signed-in user may change, refresh or remove it: they subscribed to it, or they are an admin. */
+  canManage: boolean;
 }
 
 export interface SubscribePodcastRequest {
