@@ -7,7 +7,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ApiError } from '@/api/client';
+import { ApiError, signInErrorText } from '@/api/client';
 import type { AccountProfile } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -150,7 +150,8 @@ export default function ProfilesScreen() {
     } catch (e) {
       setPin('');
       if (e instanceof ApiError && e.code === 'pin_required') setPinFor(p);
-      else setError(e instanceof ApiError ? (e.status === 401 ? tr('web.login.incorrectPin') : e.message) : tr('app.profiles.couldNotSwitchProfile'));
+      // Wrong PIN and lockouts by code, in the interface language; any other 401 still reads as a wrong PIN.
+      else setError(signInErrorText(e) ?? (e instanceof ApiError ? (e.status === 401 ? tr('web.login.incorrectPin') : e.message) : tr('app.profiles.couldNotSwitchProfile')));
     } finally {
       setBusyId(null);
     }

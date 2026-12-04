@@ -4,7 +4,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import type { AuthResponse, PublicProfile } from '@mediamax/shared';
 import { useApp } from '../state/app';
 import { api } from '../api/endpoints';
-import { API_BASE, ApiRequestError, errorMessage, setToken } from '../api/client';
+import { API_BASE, ApiRequestError, errorMessage, signInErrorMessage, setToken } from '../api/client';
 import { getDeviceId, getDeviceName, PLATFORM } from '../api/device';
 import { Avatar, Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -72,7 +72,7 @@ export function TotpStep({ onSubmit, onBack, initialError }: { onSubmit: (code: 
     try {
       await onSubmit(value.trim());
     } catch (e) {
-      setError(e instanceof ApiRequestError && e.code === 'totp_invalid' ? (recovery ? tr('web.login.thatRecoveryCodeIs') : tr('web.login.thatCodeIsNot')) : errorMessage(e));
+      setError(e instanceof ApiRequestError && e.code === 'totp_invalid' ? (recovery ? tr('web.login.thatRecoveryCodeIs') : tr('web.login.thatCodeIsNot')) : signInErrorMessage(e));
       setCode('');
       window.setTimeout(() => input.current?.focus(), 0);
     } finally {
@@ -238,7 +238,7 @@ export function Login() {
       login(await api.auth.profileLogin(p.id));
     } catch (e) {
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.auth.profileLogin(p.id, undefined, code) });
-      else setError(errorMessage(e));
+      else setError(signInErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -253,7 +253,7 @@ export function Login() {
     } catch (e) {
       const id = selected.id;
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.auth.profileLogin(id, pin, code) });
-      else setError(errorMessage(e) || tr('web.login.incorrectPin'));
+      else setError(signInErrorMessage(e) || tr('web.login.incorrectPin'));
     } finally {
       setBusy(false);
     }
@@ -270,9 +270,8 @@ export function Login() {
       const u = username.trim();
       const pw = password;
       if (isTotpRequired(err)) setTotp({ retry: (code) => api.auth.login(u, pw, code) });
-      // Server messages stay English; the common one is shown in the interface language by its code.
-      else if (err instanceof ApiRequestError && err.code === 'invalid_credentials') setError(tr('web.login.invalidCredentials'));
-      else setError(errorMessage(err));
+      // Server messages stay English; the common ones (wrong password, lockouts) are shown in the interface language by code.
+      else setError(signInErrorMessage(err));
     } finally {
       setBusy(false);
     }

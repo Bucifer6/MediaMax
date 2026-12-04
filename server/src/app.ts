@@ -160,7 +160,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   app.setErrorHandler((err: any, req, reply) => {
-    if (err instanceof HttpError) return reply.status(err.statusCode).send({ error: err.code, message: err.message, statusCode: err.statusCode });
+    if (err instanceof HttpError) {
+      if (err.retryAfter) reply.header('Retry-After', String(err.retryAfter));
+      return reply.status(err.statusCode).send({ error: err.code, message: err.message, statusCode: err.statusCode, ...(err.retryAfter ? { retryAfter: err.retryAfter } : {}) });
+    }
     if (err.validation) return reply.status(400).send({ error: 'bad_request', message: err.message, statusCode: 400 });
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     if (status >= 500) log.error(`${req.method} ${req.url.replace(/([?&](token|api_key|password)=)[^&]+/gi, '$1***').replace(/(\/sources\/play\/)[^/?]+/, '$1***')} failed`, err);

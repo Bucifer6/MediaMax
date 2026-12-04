@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
-import { badRequest } from '../util/errors.js';
+import { badRequest, retryLater } from '../util/errors.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 
 export async function saveAvatar(req: FastifyRequest, userId: string): Promise<string> {
@@ -36,7 +36,11 @@ const pending = new Pending();
 function rateLimit(ip: string | null) {
   const k = ip ?? 'unknown';
   const a = attempts.get(k);
-  if ((a && a.until > Date.now() ? a.n : 0) + pending.count(k) >= 10) throw Object.assign(new Error('Too many sign-in attempts. Try again in a few minutes.'), { statusCode: 429 });
+  const live = a && a.until > Date.now() ? a.n : 0;
+  if (live + pending.count(k) >= 10) {
+    // Code `too_many_attempts` (+ retryAfter seconds): clients show it in the interface language.
+    throw retryLater(429, 'Too many sign-in attempts. Try again in a few minutes.', 'too_many_attempts', live ? (a!.until - Date.now()) / 1000 : 10 * 60);
+  }
 }
 function recordFail(ip: string | null) {
   const k = ip ?? 'unknown';

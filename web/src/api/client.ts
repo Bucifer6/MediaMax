@@ -1,6 +1,6 @@
 import type { ApiError } from '@mediamax/shared';
 import { deviceHeaders } from './device';
-import { getLocale, t as tr } from '../i18n';
+import { getLocale, t as tr, type MessageKey } from '../i18n';
 
 export const API_BASE = '/api/v1';
 const TOKEN_KEY = 'mm.token';
@@ -30,10 +30,13 @@ export function setToken(token: string | null) {
 export class ApiRequestError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Seconds until a retry can succeed (lockouts, rate limits), when the server says. */
+  retryAfter?: number;
+  constructor(status: number, code: string, message: string, retryAfter?: number) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -83,6 +86,7 @@ async function handle<T>(res: Response, silent401?: boolean): Promise<T> {
       res.status,
       err.error ?? 'http_error',
       err.message ?? (res.status === 502 || res.status === 504 ? tr('web.client.serverUnreachable') : tr('web.help.requestFailed', { status: res.status })),
+      typeof err.retryAfter === 'number' && err.retryAfter > 0 ? err.retryAfter : Number(res.headers.get('retry-after')) || undefined,
     );
   }
   if (res.status === 204) return undefined as T;
@@ -141,6 +145,23 @@ export function withToken(url: string): string {
   const token = getToken();
   if (!token || /[?&]token=/.test(url)) return url;
   return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
+}
+
+/** Sign-in errors the interface translates by code (server messages stay English); wait in minutes, rounded up. */
+const SIGN_IN_ERRORS: Record<string, { key: MessageKey; defaultMinutes?: number }> = {
+  invalid_credentials: { key: 'web.login.invalidCredentials' },
+  pin_invalid: { key: 'web.login.incorrectPin' },
+  account_locked: { key: 'web.login.accountLocked', defaultMinutes: 15 },
+  too_many_attempts: { key: 'web.login.tooManyAttempts', defaultMinutes: 10 },
+  pin_locked: { key: 'web.login.pinLocked', defaultMinutes: 15 },
+};
+
+/** A sign-in / PIN error in the interface language: known codes translated (with the wait), else the server's text. */
+export function signInErrorMessage(e: unknown): string {
+  const m = e instanceof ApiRequestError ? SIGN_IN_ERRORS[e.code] : undefined;
+  if (!m || !(e instanceof ApiRequestError)) return errorMessage(e);
+  if (m.defaultMinutes == null) return tr(m.key);
+  return tr(m.key, { count: e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : m.defaultMinutes });
 }
 
 export function errorMessage(e: unknown): string {

@@ -185,6 +185,64 @@ test('home-network-only accounts: source streams refused from the internet; stre
   await app.close();
 });
 
+test('a running source stream holds a play session: counts towards the stream limit until stopped or reaped', async () => {
+  const app = await buildApp();
+  const pb = await import('../src/services/playback.ts');
+  const acct = getUser((await createUser({ username: 'so-limit', password: 'pass1234', libraryIds: ['so-lib'], allowExternalSources: true })).id);
+  db.run('UPDATE users SET max_streams = 1 WHERE id = ?', acct.id);
+  const tv = issueToken(acct.id, { deviceId: 'so-l-tv', deviceName: 'TV', platform: 'android' }).token;
+  const phone = issueToken(acct.id, { deviceId: 'so-l-phone', deviceName: 'Phone', platform: 'ios' }).token;
+  const r = await src.findStreams(getUser(acct.id), q, 'so-m1');
+  const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
+  const home = { remoteAddress: '192.168.1.5' };
+  const resolve = (t: string) => app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${t}`, payload: { token: nas.token }, ...home });
+
+  const first = await resolve(tv);
+  assert.equal(first.statusCode, 200);
+  const sid = first.json().sessionId as string;
+  assert.ok(sid, 'the resolve answer names its play session');
+  const s = pb.getSession(sid)!;
+  assert.equal(s.title, 'The Matrix');
+  assert.equal(s.itemId, null, "an external file never moves the library copy's resume point");
+  assert.ok(pb.listSessions().some((x) => x.id === sid), 'shown as now playing');
+
+  // Another device of the account: over the limit while the source stream runs, for library playback too.
+  const blocked = await resolve(phone);
+  assert.equal(blocked.statusCode, 429);
+  assert.match(blocked.body, /stream_limit/);
+  assert.throws(() => pb.registerSession({
+    ctx: { user: getUser(acct.id), deviceRowId: 'so-l-x', token: 't', device: { deviceId: 'so-l-x', deviceName: 'x', platform: 'web' as const } },
+    itemId: null, channelId: null, mediaId: null, method: 'direct', job: null, title: 'x', subtitle: null, posterUrl: null, durationMs: null, remoteAddr: null,
+  }), /limit 1/);
+
+  // Heartbeats keep it alive; the proxy's byte requests too.
+  s.lastActivity = 0;
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${sid}/progress?token=${tv}`, payload: { positionMs: 5000, state: 'playing' } })).json().ok, true);
+  assert.ok(Date.now() - s.lastActivity < 5000);
+  s.lastActivity = 0;
+  assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${tv}`, headers: { range: 'bytes=0-9' }, ...home })).statusCode, 206);
+  assert.ok(Date.now() - s.lastActivity < 5000);
+  pb.reapSessions();
+  assert.ok(pb.getSession(sid), 'still alive');
+
+  // Stopped by the player: the slot is free.
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${sid}?token=${tv}` })).statusCode, 200);
+  assert.equal(pb.getSession(sid), undefined);
+  const second = await resolve(phone);
+  assert.equal(second.statusCode, 200);
+  const sid2 = second.json().sessionId as string;
+  assert.equal((await resolve(tv)).statusCode, 429);
+
+  // The player went away without stopping: reaped once idle, and the slot frees.
+  pb.getSession(sid2)!.lastActivity = Date.now() - 10 * 60000;
+  pb.reapSessions();
+  assert.equal(pb.getSession(sid2), undefined);
+  const third = await resolve(tv);
+  assert.equal(third.statusCode, 200);
+  pb.stopSession(third.json().sessionId, 'stopped', false);
+  await app.close();
+});
+
 test('catalogs: library links only for titles the viewer can see; only https posters', async () => {
   const rows = await src.catalogRows(allowed);
   const items = rows.find((r) => r.title === 'Top')!.items;

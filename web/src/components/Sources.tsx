@@ -3,7 +3,7 @@
  * and the simple player for a picked stream. Shown only when the server has source plugins and the admin allowed
  * this user (never on Kids profiles); everything plays through the server (/api/v1/sources/play/<token>).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -60,7 +60,7 @@ export function StreamPicker({ item, query }: { item?: Item; query?: { imdbId: s
     try {
       const p = await api.sources.resolve(s.token);
       const title = item?.title ?? query?.title ?? '';
-      navigate(`/watch/source?u=${encodeURIComponent(p.url)}&t=${encodeURIComponent(title)}&m=${encodeURIComponent(p.mimeType)}${p.subtitles.map((x) => `&s=${encodeURIComponent(x.url)}`).join('')}`);
+      navigate(`/watch/source?u=${encodeURIComponent(p.url)}&t=${encodeURIComponent(title)}&m=${encodeURIComponent(p.mimeType)}${p.sessionId ? `&sid=${encodeURIComponent(p.sessionId)}` : ''}${p.subtitles.map((x) => `&s=${encodeURIComponent(x.url)}`).join('')}`);
     } catch (e) {
       toast.show(errorMessage(e));
     } finally {
@@ -158,6 +158,25 @@ export default function SourcePlayerPage() {
   const token = getToken();
   const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
   const src = ok ? `${url}${token ? `?token=${encodeURIComponent(token)}` : ''}` : '';
+  const sid = sp.get('sid');
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // The stream's play session (stream limit, now playing): kept alive while this page is open, ended when it closes.
+  useEffect(() => {
+    if (!sid || !ok) return;
+    const report = (keepalive = false) => {
+      const v = videoRef.current;
+      const durationMs = v && Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : undefined;
+      void api.playback.progress(sid, { positionMs: v ? Math.round(v.currentTime * 1000) : 0, durationMs, state: !v || v.paused ? 'paused' : 'playing' }, keepalive).catch(() => undefined);
+    };
+    const timer = window.setInterval(() => report(), 15000);
+    const leave = () => void api.playback.stop(sid, true).catch(() => undefined);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [sid, ok]);
   return (
     <div className="source-player">
       <div className="source-player-top">
@@ -166,7 +185,7 @@ export default function SourcePlayerPage() {
       </div>
       {ok ? (
         // eslint-disable-next-line jsx-a11y/media-has-caption
-        <video src={src} controls autoPlay playsInline>
+        <video ref={videoRef} src={src} controls autoPlay playsInline>
           {/* The server's subtitle route (same origin, WebVTT), like the stream itself. */}
           {sp.getAll('s').filter((s) => /^\/api\/v1\/sources\/subtitle\/[\w-]+\/\d+$/.test(s)).map((s, i) => (
             <track key={s} src={`${s}${token ? `?token=${encodeURIComponent(token)}` : ''}`} kind="subtitles" default={i === 0} />
