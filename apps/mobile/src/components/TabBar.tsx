@@ -1,12 +1,13 @@
 import { BlurView } from 'expo-blur';
 import type { Tabs } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatTime } from '@/utils/format';
 import { setTabBarFocused } from '@/tv/focusGate';
+import { getTabBarCover, setTabBarCover, subscribeTabBarCover, tabBarBottomSpace } from '@/utils/stackSpace';
 import { Focusable, type FocusableRef } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { BrandWordmark } from './BrandWordmark';
@@ -132,51 +133,112 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
     );
   }
 
+  const tab = (route: (typeof routes)[number], rail: boolean) => {
+    const focused = state.routes[state.index]?.key === route.key;
+    const meta = TAB_META[route.name];
+    const icon = <Icon name={focused ? meta.iconActive : meta.icon} size={24} color={focused ? t.colors.primary : t.colors.textMuted} />;
+    return (
+      <Focusable
+        key={route.key}
+        onPress={() => go(route.key, focused)}
+        containerStyle={rail ? undefined : { flex: 1 }}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: focused }}
+        accessibilityLabel={meta.label}
+        style={rail ? { alignItems: 'center', gap: 4, paddingVertical: 4, width: RAIL_WIDTH - 8 } : { alignItems: 'center', gap: 3, paddingVertical: 2 }}
+      >
+        {rail ? (
+          // Material navigation rail: the open tab's icon sits in a pill.
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4, borderRadius: 999, backgroundColor: focused ? t.alpha(t.colors.primary, 0.16) : 'transparent' }}>{icon}</View>
+        ) : (
+          icon
+        )}
+        <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          {meta.label}
+        </T>
+      </Focusable>
+    );
+  };
+
+  const surface = (children: React.ReactNode, style?: ViewStyle) =>
+    Platform.OS === 'ios' ? (
+      <BlurView intensity={80} tint={t.dark ? 'dark' : 'light'} style={[{ backgroundColor: t.alpha(t.colors.background, 0.55) }, style]}>
+        {children}
+      </BlurView>
+    ) : (
+      <View style={[{ backgroundColor: t.alpha(t.colors.surface, 0.97) }, style]}>{children}</View>
+    );
+
+  if (railMode(t)) {
+    // Expanded width (tablets, unfolded foldables) or a short landscape window (phones, the iPhone Duo's outer
+    // display in landscape): a navigation rail on the left keeps the scarce height for content. Tab screens are
+    // shifted right by RAIL_WIDTH (sceneStyle in app/(tabs)/_layout.tsx); the mini player floats at the bottom of the
+    // content area. Horizontal safe areas are applied by the root stack (contentStyle), so the rail starts at the
+    // safe left edge; the top / bottom insets are kept clear here.
+    return (
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}>
+        <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: RAIL_WIDTH, borderRightWidth: 0.5, borderRightColor: t.colors.border, overflow: 'hidden' }}>
+          {surface(
+            <ScrollView
+              accessibilityRole="tablist"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8 }}
+            >
+              {routes.map((route) => tab(route, true))}
+            </ScrollView>,
+            { flex: 1 },
+          )}
+        </View>
+        <View
+          pointerEvents="box-none"
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            setTabBarCover(h > 0 ? h + insets.bottom + 8 : 0);
+          }}
+          style={{ position: 'absolute', left: RAIL_WIDTH, right: 0, bottom: insets.bottom + 8 }}
+        >
+          <MiniPlayer />
+        </View>
+      </View>
+    );
+  }
+
   const bar = (
-    <View style={{ flexDirection: 'row', paddingBottom: Math.max(insets.bottom, 8), paddingTop: 8, paddingHorizontal: t.space.sm }}>
-      {routes.map((route) => {
-        const focused = state.routes[state.index]?.key === route.key;
-        const meta = TAB_META[route.name];
-        return (
-          <Focusable
-            key={route.key}
-            onPress={() => go(route.key, focused)}
-            containerStyle={{ flex: 1 }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={meta.label}
-            style={{ alignItems: 'center', gap: 3, paddingVertical: 2 }}
-          >
-            <Icon name={focused ? meta.iconActive : meta.icon} size={24} color={focused ? t.colors.primary : t.colors.textMuted} />
-            <T variant="caption" weight="700" color={focused ? t.colors.primary : t.colors.textMuted} style={{ letterSpacing: 0, paddingHorizontal: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-              {meta.label}
-            </T>
-          </Focusable>
-        );
-      })}
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', paddingBottom: Math.max(insets.bottom, 8), paddingTop: 8, paddingHorizontal: t.space.sm }}>
+      {routes.map((route) => tab(route, false))}
     </View>
   );
 
   return (
-    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
+    <View
+      style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}
+      // Tab screens pad their content by what this covers (bar + the mini player while one shows), not a constant.
+      onLayout={(e) => setTabBarCover(e.nativeEvent.layout.height)}
+    >
       <MiniPlayer />
-      <View style={{ borderTopWidth: 0.5, borderTopColor: t.colors.border, overflow: 'hidden' }}>
-        {Platform.OS === 'ios' ? (
-          <BlurView intensity={80} tint={t.dark ? 'dark' : 'light'} style={{ backgroundColor: t.alpha(t.colors.background, 0.55) }}>
-            {bar}
-          </BlurView>
-        ) : (
-          <View style={{ backgroundColor: t.alpha(t.colors.surface, 0.97) }}>{bar}</View>
-        )}
-      </View>
+      <View style={{ borderTopWidth: 0.5, borderTopColor: t.colors.border, overflow: 'hidden' }}>{surface(bar)}</View>
     </View>
   );
 }
 
-/** Bottom padding phone screens need so content clears the floating tab bar + mini player. */
+/** Width of the side navigation rail. */
+export const RAIL_WIDTH = 84;
+
+/** Whether the tabs show as a side navigation rail (expanded width or a short landscape window) instead of a bottom bar. */
+export function railMode(t: { isTV: boolean; expanded: boolean; shortLandscape: boolean }): boolean {
+  return !t.isTV && (t.expanded || t.shortLandscape);
+}
+
+/**
+ * Bottom padding tab screens need so content clears what floats over the bottom: the tab bar plus the mini player
+ * (measured, so nothing is reserved for a hidden mini player), or on the side rail just the mini player.
+ */
 export function useTabBarSpace() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const cover = useSyncExternalStore(subscribeTabBarCover, getTabBarCover, getTabBarCover);
   if (t.isTV) return t.space.xl;
-  return 64 + Math.max(insets.bottom, 8) + 72;
+  // Before the first measurement: the bottom bar alone (about 52 + the bottom inset), or nothing on the rail.
+  const fallback = railMode(t) ? 0 : 52 + Math.max(insets.bottom, 8);
+  return tabBarBottomSpace(cover, fallback, insets.bottom);
 }

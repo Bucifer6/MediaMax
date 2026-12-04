@@ -11,7 +11,9 @@ import { CarBridge } from '@/car/CarBridge';
 import { CastProvider } from '@/cast';
 import { BrandSplash } from '@/components/BrandSplash';
 import { CrashScreen } from '@/components/CrashScreen';
+import { KeyboardProvider } from '@/components/KeyboardAware';
 import { MiniPlayer } from '@/components/MiniPlayer';
+import { SafeSides } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { syncLocale, t as tr } from '@/i18n';
 import { DjProvider } from '@/state/dj';
@@ -35,9 +37,12 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <SessionProvider>
-        <ThemedApp />
-      </SessionProvider>
+      {/* Keyboard insets for forms and sheets (Android 15+ is edge-to-edge, so the window no longer resizes). */}
+      <KeyboardProvider>
+        <SessionProvider>
+          <ThemedApp />
+        </SessionProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }
@@ -91,6 +96,8 @@ function ThemedApp() {
 
 /** Screens reachable without being signed in. */
 const PUBLIC = new Set(['connect', 'login']);
+/** Screens drawn edge to edge that apply the side safe areas to their own controls (not wrapped in SafeSides). */
+const FULL_BLEED = new Set(['player/[id]', 'live/[id]', 'source-player', 'music']);
 
 function useAuthGuard() {
   const { status, needsProfilePick } = useSession();
@@ -137,7 +144,13 @@ function Navigation() {
   const background = t.colors.background;
   const screenLayout = useCallback(
     ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
-      ready || PUBLIC.has(route.name) ? children : <View style={{ flex: 1, backgroundColor: background }} />,
+      ready || PUBLIC.has(route.name) ? (
+        // Every screen stays out of the side safe areas (landscape notch, cutouts, the iPhone Duo's side rail),
+        // except the full-bleed players / Now Playing, which inset their own controls.
+        FULL_BLEED.has(route.name) ? children : <SafeSides>{children}</SafeSides>
+      ) : (
+        <View style={{ flex: 1, backgroundColor: background }} />
+      ),
     [ready, background],
   );
 
@@ -163,7 +176,10 @@ function Navigation() {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="player/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
         <Stack.Screen name="live/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
-        <Stack.Screen name="music" options={{ presentation: t.isTV ? 'fullScreenModal' : 'modal', animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
+        {/* Now Playing fills the window. On iOS 'modal' is a page sheet, which on regular-width windows (iPad, the
+            iPhone Duo's inner display, unfolded Folds) is a smaller centred card; there it is a full-screen modal
+            (Now Playing has its own close button). Phones keep the swipe-down sheet. */}
+        <Stack.Screen name="music" options={{ presentation: t.isTV || (t.wide && !t.compactHeight) ? 'fullScreenModal' : 'modal', animation: t.isTV ? 'fade' : 'slide_from_bottom' }} />
         <Stack.Screen name="photo/[id]" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="settings/wrapped" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: t.isTV ? undefined : 'all' }} />
       </Stack>
@@ -237,7 +253,7 @@ function FloatingMiniPlayer() {
         const h = e.nativeEvent.layout.height;
         setMiniPlayerCover(h > 0 ? h + bottom : 0);
       }}
-      style={{ position: 'absolute', left: 0, right: 0, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
+      style={{ position: 'absolute', left: t.isTV ? 0 : insets.left, right: t.isTV ? 0 : insets.right, bottom, alignItems: t.isTV ? 'flex-end' : 'stretch', paddingRight: t.isTV ? t.space.gutter : 0 }}
     >
       <MiniPlayer />
     </View>

@@ -1,7 +1,53 @@
 // Phone Now Playing artwork sizing (src/player/npLayout.ts): controls must always fit under the artwork.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phoneArtSize, wideArtSize, wideColumnWidth, NP_MIN_ART } from '../src/player/npLayout.ts';
+import { npMode, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART } from '../src/player/npLayout.ts';
+
+test('layout mode follows the measured container (window sizes in pt / dp; foldables estimated)', () => {
+  // Phones portrait: stacked.
+  assert.equal(npMode(375, 667), 'stacked'); // iPhone SE
+  assert.equal(npMode(360, 640), 'stacked'); // small Android
+  assert.equal(npMode(466, 678), 'stacked'); // iPhone Duo outer
+  assert.equal(npMode(475, 751), 'stacked'); // Galaxy Z Fold8 cover
+  assert.equal(npMode(411, 960), 'stacked'); // Fold8 Ultra cover (21:9)
+  assert.equal(npMode(445, 626), 'stacked'); // iPhone Duo inner, 50/50 Split View
+  // Short landscape windows: artwork left, controls right (the stacked layout hid the art and squeezed the queue).
+  assert.equal(npMode(678, 466), 'short'); // iPhone Duo outer, landscape
+  assert.equal(npMode(667, 375), 'short'); // iPhone SE landscape
+  assert.equal(npMode(852, 393), 'short'); // iPhone 16 landscape
+  assert.equal(npMode(960, 411), 'short'); // Flip8 main, landscape
+  // Tablets and unfolded foldables: two columns.
+  assert.equal(npMode(890, 626), 'wide'); // iPhone Duo inner
+  assert.equal(npMode(626, 890), 'wide'); // iPhone Duo inner, portrait
+  assert.equal(npMode(933, 704), 'wide'); // Fold8 main
+  assert.equal(npMode(859, 954), 'wide'); // Fold8 Ultra main
+  assert.equal(npMode(1194, 834), 'wide'); // iPad landscape
+  // Flip cover (≈361×399): short but not wider than tall, so stacked.
+  assert.equal(npMode(361, 399), 'stacked');
+});
+
+test('short layout: the artwork fills the row height and leaves most of the width to the controls', () => {
+  // iPhone Duo outer, landscape: 678 wide minus gutters, about 466 - header 50 - paddings ≈ 380 high.
+  const duo = shortLayout(678 - 56, 380, 32);
+  assert.ok(duo.colW >= 160 && duo.colW <= 420);
+  assert.ok(duo.art > 0 && duo.art <= duo.colW && duo.art <= 380);
+  assert.ok(678 - 56 - duo.colW - 32 >= 300, 'controls keep at least 300 pt');
+  // iPhone SE landscape: 375 high, about 290 left under the header.
+  const se = shortLayout(667 - 32, 290, 32);
+  assert.ok(se.art >= NP_MIN_ART && se.art <= 290);
+  // Before measuring (rowH 0) or no room at all: no artwork.
+  assert.equal(shortLayout(600, 0, 32).art, 0);
+  assert.equal(shortLayout(600, 80, 32).art, 0);
+});
+
+test('stacked: side safe areas shrink the artwork when the width limits it', () => {
+  // Tall narrow window (Fold8 Ultra cover, 411×960) with a 40 pt side inset (landscape cutout / side rail).
+  const o = { width: 411, height: 960, areaH: 0, controlsH: 0, gap: 24, panel: 'queue' };
+  const plain = phoneArtSize(o);
+  const inset = phoneArtSize({ ...o, padX: 64 + 40 });
+  assert.equal(plain - inset, 40);
+  assert.ok(inset + 64 + 40 <= 411);
+});
 
 const base = { width: 390, height: 844, gap: 24, panel: 'queue' };
 

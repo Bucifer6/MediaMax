@@ -1,7 +1,8 @@
 /** Free-form modal panel: bottom sheet on phones, centred panel on TV (same look as OptionSheet). */
 import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from './KeyboardAware';
 import { useTheme } from '@/theme';
 import { T } from './Text';
 
@@ -28,7 +29,9 @@ export function Sheet({
   const body = <View style={{ paddingHorizontal: t.space.lg, gap: t.space.md, paddingBottom: t.space.sm }}>{children}</View>;
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
+      {/* Lifts the sheet above the keyboard on iOS and on Android 15+ edge-to-edge (KeyboardAware); keeps it out of
+          the side safe areas (landscape notch, the iPhone Duo's side rail). */}
+      <KeyboardAvoidingView style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch', paddingLeft: t.isTV ? 0 : insets.left, paddingRight: t.isTV ? 0 : insets.right }}>
         <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} />
         <View
           style={{

@@ -17,6 +17,9 @@ module.exports = {
         // CarPlay / Android Auto bridge (local Expo module). Expo autolinking excludes it for TV via
         // plugins/withMediaMaxCar.js; listed here too so no linker ever picks it up for a TV build.
         'mediamax-car': { platforms: { ios: null, android: null } },
+        // Keyboard handling for phone forms (src/components/KeyboardAware.tsx): its pod is iOS-only (no tvOS), and
+        // TVs type in the system's full-screen keyboard. The JS side falls back to React Native's components on TV.
+        'react-native-keyboard-controller': { platforms: { ios: null, android: null } },
       }
     : {},
 };

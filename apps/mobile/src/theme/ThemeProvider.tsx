@@ -27,7 +27,7 @@ export interface AppTheme {
   colors: ThemeColors;
   dark: boolean;
   isTV: boolean;
-  /** Window size. */
+  /** Window size (width: minus side safe areas / the navigation rail inside screens; see ThemeWidthInset). */
   width: number;
   height: number;
   /** Window width ≥ 600 (medium or expanded width class): tablets, foldables' inner screens, phones in landscape. */
@@ -148,6 +148,17 @@ export function ThemeProvider({ theme, children }: { theme: Theme; children: Rea
   const { width, height } = useWindowDimensions();
   const font = useRemoteFont(theme);
   const value = useMemo(() => buildAppTheme(theme, width, height, font), [theme, width, height, font]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/**
+ * For content laid out inside side padding (horizontal safe areas, the tabs' navigation rail): `t.width` becomes the
+ * width actually available, so screens that size rows, grids or heroes from it don't overflow. The size classes
+ * (wide, widthClass…) stay those of the window, as Material / Apple define them.
+ */
+export function ThemeWidthInset({ inset, children }: { inset: number; children: React.ReactNode }) {
+  const parent = useTheme();
+  const value = useMemo(() => (inset > 0 ? { ...parent, width: Math.max(0, parent.width - inset) } : parent), [parent, inset]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

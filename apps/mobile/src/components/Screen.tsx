@@ -2,11 +2,30 @@ import { router } from 'expo-router';
 import React from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '@/theme';
+import { ThemeWidthInset, useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+
+/**
+ * Keeps a whole screen out of the left / right safe areas: a landscape notch or Dynamic Island, an Android camera
+ * cutout or side navigation bar, the iPhone Duo's side rail (status bar, camera). Each side gets its own inset (they
+ * are rarely equal). The root stack wraps every screen in it (app/_layout.tsx screenLayout) except the full-bleed
+ * players and Now Playing, which place their controls themselves; inside, `t.width` is the width between the insets.
+ */
+export function SafeSides({ children }: { children: React.ReactNode }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const left = t.isTV ? 0 : insets.left;
+  const right = t.isTV ? 0 : insets.right;
+  // Always the same tree (also with zero insets), so rotating or folding never remounts the screen.
+  return (
+    <View style={{ flex: 1, paddingLeft: left, paddingRight: right, backgroundColor: t.colors.background }}>
+      <ThemeWidthInset inset={left + right}>{children}</ThemeWidthInset>
+    </View>
+  );
+}
 
 export function Screen({ children, style, padTop = true }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; padTop?: boolean }) {
   const t = useTheme();

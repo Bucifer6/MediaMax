@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { View } from 'react-native';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
@@ -37,39 +38,37 @@ export default function LinkTvScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('app.settings.linkATv')} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
-          <View style={{ alignItems: 'center', gap: t.space.sm }}>
-            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="tv-outline" size={40} color={t.colors.primary} />
-            </View>
-            <T variant="title" center>{tr('web.pair.enterTheCodeOn')}</T>
-            <T tone="muted" center>{tr('app.linktv.openTheAppOn')}</T>
+      {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
+      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+        <View style={{ alignItems: 'center', gap: t.space.sm }}>
+          <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="tv-outline" size={40} color={t.colors.primary} />
           </View>
-          <Input
-            value={code}
-            onChangeText={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
-            placeholder="ABCD"
-            autoCapitalize="characters"
-            autoCorrect={false}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={approve}
-            style={{ fontSize: 34, letterSpacing: 10, textAlign: 'center', fontWeight: '800' }}
-          />
-          <Button label={tr('app.linktv.linkTv')} icon="link" onPress={approve} loading={busy} disabled={code.length < 4} block size="lg" />
-          {result ? (
-            <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name={result.ok ? 'checkmark-circle' : 'alert-circle'} color={result.ok ? t.colors.success : t.colors.danger} />
-              <T tone={result.ok ? 'success' : 'danger'} weight="700" style={{ flexShrink: 1 }}>{result.text}</T>
-            </View>
-          ) : null}
-          {result?.ok ? <Button label={tr('common.done')} variant="ghost" onPress={() => router.back()} style={{ alignSelf: 'center' }} /> : null}
-          {/* QR pairing (web app in TV mode): this phone becomes a touch-pad remote and second screen. */}
-          <Button label={tr('app.linktv.useThisPhoneAs')} icon="phone-portrait-outline" variant="secondary" onPress={() => router.push('/pair')} style={{ alignSelf: 'center' }} />
-        </ScrollView>
-      </KeyboardAvoidingView>
+          <T variant="title" center>{tr('web.pair.enterTheCodeOn')}</T>
+          <T tone="muted" center>{tr('app.linktv.openTheAppOn')}</T>
+        </View>
+        <Input
+          value={code}
+          onChangeText={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
+          placeholder="ABCD"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={approve}
+          style={{ fontSize: 34, letterSpacing: 10, textAlign: 'center', fontWeight: '800' }}
+        />
+        <Button label={tr('app.linktv.linkTv')} icon="link" onPress={approve} loading={busy} disabled={code.length < 4} block size="lg" />
+        {result ? (
+          <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={result.ok ? 'checkmark-circle' : 'alert-circle'} color={result.ok ? t.colors.success : t.colors.danger} />
+            <T tone={result.ok ? 'success' : 'danger'} weight="700" style={{ flexShrink: 1 }}>{result.text}</T>
+          </View>
+        ) : null}
+        {result?.ok ? <Button label={tr('common.done')} variant="ghost" onPress={() => router.back()} style={{ alignSelf: 'center' }} /> : null}
+        {/* QR pairing (web app in TV mode): this phone becomes a touch-pad remote and second screen. */}
+        <Button label={tr('app.linktv.useThisPhoneAs')} icon="phone-portrait-outline" variant="secondary" onPress={() => router.push('/pair')} style={{ alignSelf: 'center' }} />
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

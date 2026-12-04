@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import type { PairClaimResponse, PairStatus } from '@/api/types';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -82,64 +83,62 @@ export default function PairScreen() {
   return (
     <Screen>
       <ScreenHeader title={tr('web.pair.phoneRemote')} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
-          <View style={{ alignItems: 'center', gap: t.space.sm }}>
-            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="tv-outline" size={40} color={t.colors.primary} />
-            </View>
-            {status === 'pending' && claim ? (
-              <>
-                <T variant="title" center>{tr('app.pair.waitingForName', { name: claim.ownerName })}</T>
-                <T tone="muted" center>{tr('app.pair.acceptTheRequestOnName', { name: claim.targetName })} {tr('web.pair.otherAccount')}</T>
-                <ActivityIndicator color={t.colors.primary} />
-              </>
-            ) : status === 'declined' || status === 'expired' ? (
-              <>
-                <T variant="title" center>{status === 'declined' ? tr('web.pair.requestDeclined') : tr('web.pair.requestExpired')}</T>
-                <T tone="muted" center>{tr('app.pair.showANewCode')}</T>
-              </>
-            ) : wrongServer ? (
-              <>
-                <T variant="title" center>{tr('app.pair.differentServer')}</T>
-                <T tone="muted" center>{tr('app.pair.codeIsForOtherServer', { codeServer: fromServer, appServer: server?.url })} {tr('app.pair.switchServersFirst')}</T>
-              </>
-            ) : (
-              <>
-                <T variant="title" center>{token ? tr('web.pair.pairWithThisTv') : tr('web.pair.enterTheCodeOn')}</T>
-                <T tone="muted" center>{token ? tr('app.pair.thisPhoneBecomesA') : tr('app.pair.onTheTvChoose')}</T>
-              </>
-            )}
+      {/* Scrolls on small phones: with the keyboard up the content is taller than what is left. */}
+      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, padding: t.space.gutter, gap: t.space.lg, justifyContent: 'center', maxWidth: 480, alignSelf: 'center', width: '100%' }}>
+        <View style={{ alignItems: 'center', gap: t.space.sm }}>
+          <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: t.alpha(t.colors.primary, 0.15), alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="tv-outline" size={40} color={t.colors.primary} />
           </View>
-          {!token && !claim && (
-            <Input
-              value={code}
-              onChangeText={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-              placeholder="ABC123"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={submit}
-              style={{ fontSize: 30, letterSpacing: 8, textAlign: 'center', fontWeight: '800' }}
-            />
+          {status === 'pending' && claim ? (
+            <>
+              <T variant="title" center>{tr('app.pair.waitingForName', { name: claim.ownerName })}</T>
+              <T tone="muted" center>{tr('app.pair.acceptTheRequestOnName', { name: claim.targetName })} {tr('web.pair.otherAccount')}</T>
+              <ActivityIndicator color={t.colors.primary} />
+            </>
+          ) : status === 'declined' || status === 'expired' ? (
+            <>
+              <T variant="title" center>{status === 'declined' ? tr('web.pair.requestDeclined') : tr('web.pair.requestExpired')}</T>
+              <T tone="muted" center>{tr('app.pair.showANewCode')}</T>
+            </>
+          ) : wrongServer ? (
+            <>
+              <T variant="title" center>{tr('app.pair.differentServer')}</T>
+              <T tone="muted" center>{tr('app.pair.codeIsForOtherServer', { codeServer: fromServer, appServer: server?.url })} {tr('app.pair.switchServersFirst')}</T>
+            </>
+          ) : (
+            <>
+              <T variant="title" center>{token ? tr('web.pair.pairWithThisTv') : tr('web.pair.enterTheCodeOn')}</T>
+              <T tone="muted" center>{token ? tr('app.pair.thisPhoneBecomesA') : tr('app.pair.onTheTvChoose')}</T>
+            </>
           )}
-          {!claim && !wrongServer && (
-            <Button label={tr('web.pair.pair')} icon="link" onPress={submit} loading={busy} disabled={!token && code.length !== 6} block size="lg" />
-          )}
-          {(status === 'declined' || status === 'expired') && (
-            <Button label={tr('app.pair.tryAnotherCode')} variant="secondary" onPress={() => { claimed.current = false; setClaim(null); setStatus(null); setCode(''); router.setParams({ c: '', t: '', s: '' }); }} />
-          )}
-          {error ? (
-            <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="alert-circle" color={t.colors.danger} />
-              <T tone="danger" weight="700" style={{ flexShrink: 1 }}>{error}</T>
-            </View>
-          ) : null}
-          <Button label={tr('app.pair.openTheRemote')} variant="ghost" onPress={() => router.replace('/tv-remote')} style={{ alignSelf: 'center' }} />
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </View>
+        {!token && !claim && (
+          <Input
+            value={code}
+            onChangeText={(v) => setCode(v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+            placeholder="ABC123"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={submit}
+            style={{ fontSize: 30, letterSpacing: 8, textAlign: 'center', fontWeight: '800' }}
+          />
+        )}
+        {!claim && !wrongServer && (
+          <Button label={tr('web.pair.pair')} icon="link" onPress={submit} loading={busy} disabled={!token && code.length !== 6} block size="lg" />
+        )}
+        {(status === 'declined' || status === 'expired') && (
+          <Button label={tr('app.pair.tryAnotherCode')} variant="secondary" onPress={() => { claimed.current = false; setClaim(null); setStatus(null); setCode(''); router.setParams({ c: '', t: '', s: '' }); }} />
+        )}
+        {error ? (
+          <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="alert-circle" color={t.colors.danger} />
+            <T tone="danger" weight="700" style={{ flexShrink: 1 }}>{error}</T>
+          </View>
+        ) : null}
+        <Button label={tr('app.pair.openTheRemote')} variant="ghost" onPress={() => router.replace('/tv-remote')} style={{ alignSelf: 'center' }} />
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }

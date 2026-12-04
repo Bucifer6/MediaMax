@@ -1,7 +1,8 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '@/api/client';
 import type { AuthResponse, LinkCodeResponse, PublicProfile } from '@/api/types';
@@ -191,99 +192,97 @@ export default function LoginScreen() {
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
       />
       {!branding?.loginBackgroundUrl ? <LinearGradient colors={[t.alpha(t.colors.primary, 0.4), 'transparent']} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: t.height * 0.6 }} /> : null}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + t.space.xl, paddingBottom: insets.bottom + t.space.xl, paddingHorizontal: t.space.md }} keyboardShouldPersistTaps="handled">
-          <View style={{ alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xl, maxWidth: panelWidth }}>
-            {logo ? (
-              <Img path={logo} width={t.s(320)} contentFit="contain" style={{ width: t.isTV ? t.s(360) : 240, height: t.isTV ? t.s(110) : 72 }} />
-            ) : (
-              <BrandWordmark name={serverName} width={t.isTV ? t.s(380) : 260} />
-            )}
-            {branding?.loginMessage ? (
-              <T tone="muted" center>
-                {branding.loginMessage}
-              </T>
-            ) : branding?.tagline ? (
-              <T tone="muted" center>
-                {branding.tagline}
+      <KeyboardAwareScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + t.space.xl, paddingBottom: insets.bottom + t.space.xl, paddingHorizontal: t.space.md }}>
+        <View style={{ alignItems: 'center', gap: t.space.sm, marginBottom: t.space.xl, maxWidth: panelWidth }}>
+          {logo ? (
+            <Img path={logo} width={t.s(320)} contentFit="contain" style={{ width: t.isTV ? t.s(360) : 240, height: t.isTV ? t.s(110) : 72 }} />
+          ) : (
+            <BrandWordmark name={serverName} width={t.isTV ? t.s(380) : 260} />
+          )}
+          {branding?.loginMessage ? (
+            <T tone="muted" center>
+              {branding.loginMessage}
+            </T>
+          ) : branding?.tagline ? (
+            <T tone="muted" center>
+              {branding.tagline}
+            </T>
+          ) : null}
+        </View>
+
+        {!mode ? (
+          <ActivityIndicator color={t.colors.primary} size="large" />
+        ) : totp ? (
+          <View style={{ width: panelWidth }}>
+            <TotpStep
+              onSubmit={async (code) => {
+                const auth = await totp.retry(code);
+                await completeLogin(auth);
+                router.replace('/(tabs)');
+              }}
+              onBack={cancelTotp}
+            />
+          </View>
+        ) : (
+          <View style={{ width: mode === 'profiles' ? Math.min(t.width - 32, t.isTV ? t.s(1100) : 640) : panelWidth, alignItems: 'center', gap: t.space.lg }}>
+            {mode === 'profiles' && profiles ? <ProfileGrid profiles={profiles} onPick={chooseProfile} busyId={busy ? selected?.id : undefined} /> : null}
+
+            {mode === 'pin' && selected ? (
+              <View style={{ alignItems: 'center', gap: t.space.lg }}>
+                <Avatar profile={selected} size={t.isTV ? t.s(96) : 80} />
+                <T variant="heading">{tr('app.login.enterPinForName', { name: selected.displayName })}</T>
+                <PinPad value={pin} onChange={setPin} length={selected.pinLength ?? 4} onComplete={(p) => enterProfile(selected, p)} error={!!error} />
+                {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
+              </View>
+            ) : null}
+
+            {mode === 'password' ? (
+              <View style={{ width: '100%', gap: t.space.md, padding: t.space.lg, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
+                <T variant="heading">{selected ? tr('app.login.signInAs', { displayName: selected.displayName }) : tr('app.login.signInTo', { serverName })}</T>
+                <Input label={tr('settings.security.username')} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} textContentType="username" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} icon="person-outline" />
+                <Input ref={passwordRef} label={tr('settings.password')} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" returnKeyType="go" onSubmitEditing={signIn} icon="lock-closed-outline" />
+                <Button label={tr('admin.branding.signIn')} onPress={signIn} loading={busy} block size="lg" disabled={!username || !password} />
+              </View>
+            ) : null}
+
+            {oidc && mode !== 'link' ? (
+              <View style={{ width: '100%', gap: t.space.sm }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+                  <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
+                  <T variant="small" tone="muted">{tr('app.common.or')}</T>
+                  <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
+                </View>
+                <Button label={!oidc.buttonLabel || oidc.buttonLabel === 'Sign in with SSO' ? tr('admin.serverSettings.signInWithSso') : oidc.buttonLabel} icon="shield-checkmark-outline" variant="secondary" size="lg" block onPress={() => void signInSso()} disabled={busy} />
+              </View>
+            ) : null}
+
+            {mode === 'link' ? <LinkCodePanel onLinked={async (auth) => { await completeLogin(auth); router.replace('/(tabs)'); }} /> : null}
+
+            {error ? (
+              <T tone="danger" center>
+                {error}
               </T>
             ) : null}
-          </View>
 
-          {!mode ? (
-            <ActivityIndicator color={t.colors.primary} size="large" />
-          ) : totp ? (
-            <View style={{ width: panelWidth }}>
-              <TotpStep
-                onSubmit={async (code) => {
-                  const auth = await totp.retry(code);
-                  await completeLogin(auth);
-                  router.replace('/(tabs)');
-                }}
-                onBack={cancelTotp}
-              />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm, marginTop: t.space.md }}>
+              {modes.map((m) => (
+                <Chip key={m.key} label={m.label} icon={m.icon} selected={mode === m.key || (mode === 'pin' && m.key === 'profiles')} onPress={() => { setMode(m.key); setSelected(null); setError(null); }} />
+              ))}
             </View>
-          ) : (
-            <View style={{ width: mode === 'profiles' ? Math.min(t.width - 32, t.isTV ? t.s(1100) : 640) : panelWidth, alignItems: 'center', gap: t.space.lg }}>
-              {mode === 'profiles' && profiles ? <ProfileGrid profiles={profiles} onPick={chooseProfile} busyId={busy ? selected?.id : undefined} /> : null}
-
-              {mode === 'pin' && selected ? (
-                <View style={{ alignItems: 'center', gap: t.space.lg }}>
-                  <Avatar profile={selected} size={t.isTV ? t.s(96) : 80} />
-                  <T variant="heading">{tr('app.login.enterPinForName', { name: selected.displayName })}</T>
-                  <PinPad value={pin} onChange={setPin} length={selected.pinLength ?? 4} onComplete={(p) => enterProfile(selected, p)} error={!!error} />
-                  {busy ? <ActivityIndicator color={t.colors.primary} /> : null}
-                </View>
-              ) : null}
-
-              {mode === 'password' ? (
-                <View style={{ width: '100%', gap: t.space.md, padding: t.space.lg, borderRadius: t.radius * 1.4, backgroundColor: t.alpha(t.colors.surface, 0.9), borderWidth: 1, borderColor: t.colors.border }}>
-                  <T variant="heading">{selected ? tr('app.login.signInAs', { displayName: selected.displayName }) : tr('app.login.signInTo', { serverName })}</T>
-                  <Input label={tr('settings.security.username')} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} textContentType="username" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} icon="person-outline" />
-                  <Input ref={passwordRef} label={tr('settings.password')} value={password} onChangeText={setPassword} secureTextEntry textContentType="password" returnKeyType="go" onSubmitEditing={signIn} icon="lock-closed-outline" />
-                  <Button label={tr('admin.branding.signIn')} onPress={signIn} loading={busy} block size="lg" disabled={!username || !password} />
-                </View>
-              ) : null}
-
-              {oidc && mode !== 'link' ? (
-                <View style={{ width: '100%', gap: t.space.sm }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-                    <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
-                    <T variant="small" tone="muted">{tr('app.common.or')}</T>
-                    <View style={{ flex: 1, height: 1, backgroundColor: t.colors.border }} />
-                  </View>
-                  <Button label={!oidc.buttonLabel || oidc.buttonLabel === 'Sign in with SSO' ? tr('admin.serverSettings.signInWithSso') : oidc.buttonLabel} icon="shield-checkmark-outline" variant="secondary" size="lg" block onPress={() => void signInSso()} disabled={busy} />
-                </View>
-              ) : null}
-
-              {mode === 'link' ? <LinkCodePanel onLinked={async (auth) => { await completeLogin(auth); router.replace('/(tabs)'); }} /> : null}
-
-              {error ? (
-                <T tone="danger" center>
-                  {error}
+            {!lockServer ? (
+              <Focusable onPress={() => router.push('/connect')} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, padding: t.space.sm }}>
+                <Icon name="swap-horizontal" size={t.isTV ? t.s(20) : 16} color={t.colors.textMuted} />
+                <T variant="small" tone="muted">
+                  {server?.url ?? tr('app.login.changeServer')} {tr('app.login.switchServer')}
                 </T>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: t.space.sm, marginTop: t.space.md }}>
-                {modes.map((m) => (
-                  <Chip key={m.key} label={m.label} icon={m.icon} selected={mode === m.key || (mode === 'pin' && m.key === 'profiles')} onPress={() => { setMode(m.key); setSelected(null); setError(null); }} />
-                ))}
-              </View>
-              {!lockServer ? (
-                <Focusable onPress={() => router.push('/connect')} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.xs, padding: t.space.sm }}>
-                  <Icon name="swap-horizontal" size={t.isTV ? t.s(20) : 16} color={t.colors.textMuted} />
-                  <T variant="small" tone="muted">
-                    {server?.url ?? tr('app.login.changeServer')} {tr('app.login.switchServer')}
-                  </T>
-                </Focusable>
-              ) : null}
-              {sessionError ? (
-                <Button label={tr('app.login.serverUnreachableRetry')} icon="refresh" variant="ghost" size="sm" onPress={retry} />
-              ) : null}
-            </View>
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+              </Focusable>
+            ) : null}
+            {sessionError ? (
+              <Button label={tr('app.login.serverUnreachableRetry')} icon="refresh" variant="ghost" size="sm" onPress={retry} />
+            ) : null}
+          </View>
+        )}
+      </KeyboardAwareScrollView>
     </View>
   );
 }
