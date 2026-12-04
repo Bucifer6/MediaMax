@@ -54,6 +54,14 @@ export function npMode(width: number, height: number): NpMode {
 }
 
 /**
+ * Whether a panel chip shows as active. In the short layout a panel is only on screen while it is open (in place of
+ * the artwork); the remembered `panel` (e.g. lyrics chosen before rotating into it) must not light its chip then.
+ */
+export function panelChipActive(chip: string, panel: string, mode: NpMode, panelOpen: boolean): boolean {
+  return chip === panel && (mode !== 'short' || panelOpen);
+}
+
+/**
  * Short layout: width of the left column (artwork or the open panel) and the artwork edge, for a row `rowW` wide and
  * `rowH` high (inside the padding). The artwork fills the column height up to the column width; 0 hides it.
  */

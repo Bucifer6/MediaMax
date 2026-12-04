@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Visualizer } from '@/player/Visualizer';
-import { npMode, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
+import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
 import { CastButton } from '@/cast';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -104,6 +104,8 @@ export default function NowPlaying() {
     }
     setPanel(panel === p && p !== 'queue' ? 'queue' : p);
   };
+  /** A panel chip is lit only while its panel is on screen (in the short layout: open in place of the artwork). */
+  const chipOn = (p: Panel) => panelChipActive(p, panel, mode, panelOpen);
   /** TV artwork: its own column, so it may use most of the height but must leave room for the controls and the queue. */
   const tvArt = Math.round(Math.min(t.s(420), t.height * 0.55, t.width * 0.24));
   /** TV side panel height. Lists and scroll views there get it explicitly: on Fire TV a FlatList / ScrollView measured
@@ -175,15 +177,15 @@ export default function NowPlaying() {
         )}
       </View>
       <ChipRow>
-        <PanelChip icon="list" label={tr('item.upNext')} active={panel === 'queue' && (mode !== 'short' || panelOpen)} onPress={() => choosePanel('queue')} />
-        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={panel === 'yourdj'} onPress={() => choosePanel('yourdj')} /> : null}
-        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={panel === 'lyrics'} onPress={() => choosePanel('lyrics')} /> : null}
-        {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={panel === 'visualizer'} onPress={() => choosePanel('visualizer')} /> : null}
-        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={panel === 'chapters'} onPress={() => choosePanel('chapters')} /> : null}
+        <PanelChip icon="list" label={tr('item.upNext')} active={chipOn('queue')} onPress={() => choosePanel('queue')} />
+        {m.yourDj ? <PanelChip icon="disc-outline" label={tr('home.yourDj')} active={chipOn('yourdj')} onPress={() => choosePanel('yourdj')} /> : null}
+        {isTrack ? <PanelChip icon="chatbubble-ellipses-outline" label={tr('settings.lyrics')} active={chipOn('lyrics')} onPress={() => choosePanel('lyrics')} /> : null}
+        {isTrack ? <PanelChip icon="pulse-outline" label={tr('settings.visualiser')} active={chipOn('visualizer')} onPress={() => choosePanel('visualizer')} /> : null}
+        {m.chapters.length ? <PanelChip icon="bookmarks-outline" label={tr('item.chapters')} active={chipOn('chapters')} onPress={() => choosePanel('chapters')} /> : null}
         {/* Long music: the ±15/30 s buttons took the shuffle / repeat places on the transport row. */}
         {m.longTrack ? <PanelChip icon="shuffle" label={tr('item.shuffle')} active={m.shuffle} onPress={() => m.setShuffle(!m.shuffle)} /> : null}
         {m.longTrack ? <PanelChip icon="repeat" label={m.repeat === 'one' ? tr('web.nowPlayingScreen.repeatOne') : tr('app.music.repeat')} active={m.repeat !== 'off'} onPress={m.cycleRepeat} /> : null}
-        {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={panel === 'bookmarks'} onPress={() => choosePanel('bookmarks')} /> : null}
+        {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('settings.automix')} active={m.automix} onPress={() => m.setAutomix(!m.automix)} /> : null}

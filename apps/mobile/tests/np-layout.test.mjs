@@ -1,7 +1,7 @@
 // Phone Now Playing artwork sizing (src/player/npLayout.ts): controls must always fit under the artwork.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { npMode, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART } from '../src/player/npLayout.ts';
+import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART } from '../src/player/npLayout.ts';
 
 test('layout mode follows the measured container (window sizes in pt / dp; foldables estimated)', () => {
   // Phones portrait: stacked.
@@ -100,4 +100,15 @@ test('wide layout (landscape phone, iPad): the controls fit under the artwork', 
   assert.equal(wideArtSize({ colW: 400, height: 1366, areaH: 1300, controlsH: 380, gap: 32 }), 400);
   // Before measuring: the old preferred size.
   assert.equal(wideArtSize({ colW: 400, height: 768, areaH: 0, controlsH: 0, gap: 32 }), Math.floor(Math.min(400, 768 * 0.42)));
+});
+
+test('panel chips light only while their panel is on screen (short layout: when open)', () => {
+  // Lyrics picked in portrait, then rotated into the short layout with the panel closed: no chip lit.
+  assert.equal(panelChipActive('lyrics', 'lyrics', 'short', false), false);
+  assert.equal(panelChipActive('lyrics', 'lyrics', 'short', true), true);
+  assert.equal(panelChipActive('queue', 'queue', 'short', false), false);
+  assert.equal(panelChipActive('queue', 'lyrics', 'short', true), false);
+  // Stacked / wide: the chosen panel is always shown.
+  assert.equal(panelChipActive('lyrics', 'lyrics', 'stacked', false), true);
+  assert.equal(panelChipActive('queue', 'queue', 'wide', false), true);
 });
