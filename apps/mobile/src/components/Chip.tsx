@@ -1,9 +1,33 @@
-import { useTheme } from '@/theme';
+import { DENSE_CHROME_MAX_FONT_SCALE, useTheme } from '@/theme';
 import { Focusable } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
 
-export function Chip({ label, selected, onPress, icon, hasTVPreferredFocus, onFocus }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName; hasTVPreferredFocus?: boolean; onFocus?: () => void }) {
+/**
+ * Pill-shaped choice. `selected` is announced as "selected" (filters, one-of-many); pass `toggle` for on/off chips
+ * (automix, endless…) so screen readers announce a switch that is on or off. Touch area grows to the platform
+ * minimum through Focusable; the label is capped at 1.3× font scale so a row of chips stays a row.
+ */
+export function Chip({
+  label,
+  selected,
+  onPress,
+  icon,
+  hasTVPreferredFocus,
+  onFocus,
+  toggle,
+  accessibilityLabel,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+  icon?: IconName;
+  hasTVPreferredFocus?: boolean;
+  onFocus?: () => void;
+  /** On/off chip: announced as a switch with `checked = selected`. */
+  toggle?: boolean;
+  accessibilityLabel?: string;
+}) {
   const t = useTheme();
   const fg = selected ? t.colors.primaryText : t.colors.text;
   return (
@@ -13,8 +37,9 @@ export function Chip({ label, selected, onPress, icon, hasTVPreferredFocus, onFo
       hasTVPreferredFocus={hasTVPreferredFocus}
       ringRadius={999}
       focusScale={t.isTV ? 1.08 : 1}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityRole={toggle ? 'switch' : 'button'}
+      accessibilityState={toggle ? { checked: !!selected } : { selected: !!selected }}
+      accessibilityLabel={accessibilityLabel}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -26,7 +51,7 @@ export function Chip({ label, selected, onPress, icon, hasTVPreferredFocus, onFo
       }}
     >
       {icon ? <Icon name={icon} size={t.isTV ? t.s(18) : 15} color={fg} /> : null}
-      <T variant="small" weight="700" color={fg} numberOfLines={1}>
+      <T variant="small" weight="700" color={fg} numberOfLines={1} maxFontSizeMultiplier={DENSE_CHROME_MAX_FONT_SCALE}>
         {label}
       </T>
     </Focusable>

@@ -13,15 +13,16 @@ export function RowHeader({ title, onSeeAll }: { title: string; onSeeAll?: () =>
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: t.space.gutter, marginBottom: t.space.sm }}>
-      <T variant="heading" numberOfLines={1} style={{ flex: 1 }}>
+      <T variant="heading" numberOfLines={1} style={{ flex: 1 }} accessibilityRole="header">
         {title}
       </T>
       {onSeeAll && !t.isTV ? (
-        <Focusable onPress={onSeeAll} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4, paddingLeft: 8 }}>
+        // paddingVertical 12 (cancelled by the negative margin) makes the touch target 44+ tall without moving the row.
+        <Focusable onPress={onSeeAll} accessibilityRole="link" accessibilityLabel={`${tr('row.seeAll')}, ${title}`} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, marginVertical: -8, paddingLeft: 12 }}>
           <T variant="small" tone="primary" weight="700">
             {tr('row.seeAll')}
           </T>
-          <Icon name="chevron-forward" size={16} color={t.colors.primary} />
+          <Icon name="chevron-forward" size={16} color={t.ink.primary} />
         </Focusable>
       ) : null}
     </View>

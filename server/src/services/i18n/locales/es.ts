@@ -6160,4 +6160,16 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.dj.deckCued': 'PREPARADO',
   'app.dj.deckEmpty': 'VACÍO',
   'app.profileedit.profileNotFound': 'Este perfil ya no existe',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'Reproduciendo: {title}',
+  'a11y.opensPlayer': 'Abre el reproductor',
+  'a11y.cancelDownload': 'Cancelar descarga',
+  'a11y.removeDownload': 'Eliminar descarga',
+  'a11y.positionOf': '{position} de {duration}',
+  'a11y.heroSlides': 'Títulos destacados',
+  'a11y.slideOf': 'Diapositiva {index} de {total}',
+  'a11y.pauseSlideshow': 'Pausar presentación',
+  'a11y.playSlideshow': 'Reanudar presentación',
+  'settings.matchSystem': 'Igual que el sistema',
+  'settings.matchSystemDetail': 'Claro u oscuro, según tu dispositivo',
 };

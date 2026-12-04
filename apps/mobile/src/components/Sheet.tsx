@@ -3,7 +3,10 @@ import React from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
+import { Focusable } from './Focusable';
+import { Icon } from './Icon';
 import { T } from './Text';
+import { t as tr } from '@/i18n';
 
 export function Sheet({
   visible,
@@ -29,8 +32,12 @@ export function Sheet({
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>
-        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} />
+        {/* Hidden from screen readers: the sheet's own Close button (and the escape gesture) close it instead. */}
+        <Pressable style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} focusable={false} accessible={false} importantForAccessibility="no" />
         <View
+          // VoiceOver: keep focus inside the sheet, and the two-finger "Z" scrub closes it.
+          accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
           style={{
             backgroundColor: t.colors.surface,
             borderTopLeftRadius: t.radius * 1.5,
@@ -46,17 +53,29 @@ export function Sheet({
             borderColor: t.colors.border,
           }}
         >
-          {!t.isTV ? <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: t.colors.border, marginBottom: t.space.sm }} /> : null}
-          {title ? (
-            <View style={{ paddingHorizontal: t.space.lg, paddingBottom: t.space.sm }}>
-              <T variant="heading">{title}</T>
-              {subtitle ? (
-                <T variant="small" tone="muted">
-                  {subtitle}
+          {!t.isTV ? <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: t.colors.border, marginBottom: t.space.sm }} importantForAccessibility="no" accessibilityElementsHidden /> : null}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: t.space.lg, paddingBottom: title ? t.space.sm : 0, gap: t.space.sm }}>
+            {title ? (
+              <View style={{ flex: 1 }}>
+                <T variant="heading" accessibilityRole="header">
+                  {title}
                 </T>
-              ) : null}
-            </View>
-          ) : null}
+                {subtitle ? (
+                  <T variant="small" tone="muted">
+                    {subtitle}
+                  </T>
+                ) : null}
+              </View>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            {/* A visible way out (phones; the TV remote's Back closes it). The grabber above doesn't drag. */}
+            {!t.isTV ? (
+              <Focusable onPress={onClose} accessibilityLabel={tr('player.close')} ringRadius={999} style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(t.colors.text, t.dark ? 0.1 : 0.07), marginRight: -t.space.xs }}>
+                <Icon name="close" size={18} color={t.colors.textMuted} />
+              </Focusable>
+            ) : null}
+          </View>
           {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{body}</ScrollView> : body}
         </View>
       </KeyboardAvoidingView>

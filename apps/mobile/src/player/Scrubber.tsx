@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { PanResponder, View, type LayoutChangeEvent } from 'react-native';
+import { PanResponder, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
 import type { Chapter, Marker, TrickplayInfo } from '@/api/types';
 import { Focusable } from '@/components/Focusable';
 import { T } from '@/components/Text';
 import { useTheme } from '@/theme';
 import { formatClock } from '@/utils/format';
+import { scrubStep } from './scrubA11y';
 import { chapterAt, TrickplayThumb } from './Trickplay';
 import { t as tr } from '@/i18n';
 
@@ -84,8 +85,27 @@ export function Scrubber({
     setWidth(e.nativeEvent.layout.width);
   };
 
+  // Screen readers: an adjustable control ("1:23 of 4:56"); swipe up/down (VoiceOver) or the TalkBack adjust
+  // gestures seek by 10–30 s depending on the length.
+  const a11y = {
+    accessibilityRole: 'adjustable' as const,
+    accessibilityLabel: tr('app.scrubber.seekBar'),
+    accessibilityValue: { min: 0, max: Math.round(durationMs / 1000), now: Math.round(shown / 1000), text: tr('a11y.positionOf', { position: formatClock(shown), duration: formatClock(durationMs) }) },
+    accessibilityActions: [{ name: 'increment' as const }, { name: 'decrement' as const }],
+    onAccessibilityAction: (e: AccessibilityActionEvent) => {
+      if (e.nativeEvent.actionName === 'increment') onSeek(scrubStep(positionMs, durationMs, 1));
+      else if (e.nativeEvent.actionName === 'decrement') onSeek(scrubStep(positionMs, durationMs, -1));
+    },
+  };
+
   const bar = (focused: boolean) => (
-    <View style={{ height: t.isTV ? t.s(30) : 30, justifyContent: 'center' }} onLayout={onLayout} {...(t.isTV ? {} : pan.panHandlers)}>
+    // Phones: a 44 pt touch strip (the drawn bar stays 4 pt; it used to be 30), its extra height taken back by the
+    // negative margin so the layout around it doesn't move.
+    <View
+      style={{ height: t.isTV ? t.s(30) : 44, marginVertical: t.isTV ? 0 : -7, justifyContent: 'center' }}
+      onLayout={onLayout}
+      {...(t.isTV ? {} : { ...pan.panHandlers, accessible: true, ...a11y })}
+    >
       <View style={{ height: focused ? h * 1.6 : h, borderRadius: h, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' }}>
         <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${bufFrac * 100}%`, backgroundColor: 'rgba(255,255,255,0.35)' }} />
         <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${frac * 100}%`, backgroundColor: t.colors.primary }} />
@@ -108,12 +128,12 @@ export function Scrubber({
         }}
       />
       {(dragMs != null || pendingMs != null) && trickplay ? (
-        <View pointerEvents="none" style={{ position: 'absolute', bottom: t.isTV ? t.s(34) : 30, left: Math.max(0, Math.min(width - thumbW - 4, frac * width - thumbW / 2 - 2)) }}>
+        <View pointerEvents="none" style={{ position: 'absolute', bottom: t.isTV ? t.s(34) : 37, left: Math.max(0, Math.min(width - thumbW - 4, frac * width - thumbW / 2 - 2)) }}>
           <TrickplayThumb info={trickplay} ms={shown} width={thumbW} label={formatClock(shown)} chapter={chapterAt(chapters, shown)?.title ?? null} />
         </View>
       ) : null}
       {(dragMs != null || pendingMs != null) && !trickplay ? (
-        <View pointerEvents="none" style={{ position: 'absolute', bottom: t.isTV ? t.s(34) : 30, left: Math.max(0, Math.min(width - bubbleW, frac * width - bubbleW / 2)), width: bubbleW, alignItems: 'center' }}>
+        <View pointerEvents="none" style={{ position: 'absolute', bottom: t.isTV ? t.s(34) : 37, left: Math.max(0, Math.min(width - bubbleW, frac * width - bubbleW / 2)), width: bubbleW, alignItems: 'center' }}>
           <View style={{ backgroundColor: 'rgba(0,0,0,0.8)', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 }}>
             <T variant="small" weight="700" color="#fff">
               {formatClock(shown)}
@@ -132,13 +152,14 @@ export function Scrubber({
   return (
     <View>
       {t.isTV ? (
-        <Focusable ring={false} focusScale={1} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} onPress={() => pendingMs != null && onSeek(pendingMs)} accessibilityLabel={tr('app.scrubber.seekBar')}>
+        <Focusable ring={false} focusScale={1} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} onPress={() => pendingMs != null && onSeek(pendingMs)} {...a11y}>
           {({ focused }) => bar(focused)}
         </Focusable>
       ) : (
         bar(false)
       )}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {/* The times are in the bar's value already. */}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <T variant="small" weight="600" color="#fff">
           {formatClock(shown)}
         </T>

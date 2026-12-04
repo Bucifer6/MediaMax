@@ -71,7 +71,8 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
   const stars = rating == null ? 0 : Math.round(rating / 2);
   const size = t.isTV ? t.s(30) : 26;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.isTV ? t.s(4) : 2 }} accessibilityRole="adjustable" accessibilityLabel={tr('app.common.yourRatingOf5', { stars })}>
+    // Five buttons (not an adjustable: it had no increment/decrement actions, so screen readers couldn't change it).
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.isTV ? t.s(4) : 2 }} accessibilityLabel={tr('app.common.yourRatingOf5', { stars })}>
       {[1, 2, 3, 4, 5].map((n) => (
         <Focusable
           key={n}
@@ -80,6 +81,7 @@ export function RatingStars({ rating, onRate, label = true }: { rating: number |
           focusScale={t.isTV ? 1.2 : 1}
           accessibilityRole="button"
           accessibilityLabel={n === stars ? tr('app.common.clearRating') : tr('app.common.rateStar', { count: n })}
+          accessibilityState={{ selected: n <= stars }}
           hitSlop={4}
           style={{ padding: t.isTV ? t.s(6) : 4, borderRadius: 999 }}
         >
@@ -137,7 +139,7 @@ export function TitleBlock({ item, center }: { item: Item; center?: boolean }) {
               {showTitle}
             </T>
           ) : null}
-          <T variant={t.isTV ? 'hero' : 'title'} center={center}>
+          <T variant={t.isTV ? 'hero' : 'title'} center={center} accessibilityRole="header">
             {item.title}
           </T>
         </>
@@ -313,20 +315,25 @@ export function ActionBar({
           : undefined
     : rec?.state === 'downloading' ? (rec.total ? `${Math.round(rec.progress * 100)}%` : tr('admin.updates.downloading')) : rec?.state === 'queued' ? tr('app.common.queued') : rec?.state === 'done' ? tr('admin.downloads.downloaded') : undefined;
 
+  // What pressing the download button does (its visible label shows the state: "45 %", "Downloaded"…).
+  const dlAction = rec?.state === 'done' ? tr('a11y.removeDownload') : rec?.state === 'downloading' || rec?.state === 'queued' ? tr('a11y.cancelDownload') : tr('item.download');
+  // Phones: icon-only actions get a short caption under the icon (TV buttons already show their label).
+  const cap = (text: string) => (t.isTV ? undefined : text);
+
   return (
     <View style={{ gap: t.space.md }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center' }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm, alignItems: t.isTV ? 'center' : 'flex-start' }}>
         {onPlay ? <Button label={playLabel ?? tr('common.play')} icon="play" onPress={onPlay} size="lg" hasTVPreferredFocus /> : null}
-        {onRestart ? <Button label={t.isTV ? tr('app.common.fromStart') : undefined} icon="refresh" variant="secondary" size="lg" onPress={onRestart} accessibilityLabel={tr('app.common.playFromStart')} /> : null}
-        <Button icon={item.userData.played ? 'checkmark-done-circle' : 'checkmark-circle-outline'} variant="secondary" size="lg" onPress={togglePlayed} accessibilityLabel={item.userData.played ? tr('item.markUnwatched') : tr('item.markWatched')} />
+        {onRestart ? <Button label={t.isTV ? tr('app.common.fromStart') : undefined} icon="refresh" variant="secondary" size="lg" onPress={onRestart} accessibilityLabel={tr('app.common.playFromStart')} caption={cap(tr('app.common.fromStart'))} /> : null}
+        <Button icon={item.userData.played ? 'checkmark-done-circle' : 'checkmark-circle-outline'} variant="secondary" size="lg" onPress={togglePlayed} accessibilityLabel={item.userData.played ? tr('item.markUnwatched') : tr('item.markWatched')} caption={cap(tr('item.watched'))} />
         {toggleWatchlist ? (
-          <Button icon={item.userData.inWatchlist ? 'checkmark' : 'add'} label={t.isTV ? tr('nav.myList') : undefined} variant="secondary" size="lg" onPress={toggleWatchlist} accessibilityLabel={item.userData.inWatchlist ? tr('web.cards.removeFromMyList') : tr('web.cards.addToMyList')} />
+          <Button icon={item.userData.inWatchlist ? 'checkmark' : 'add'} label={t.isTV ? tr('nav.myList') : undefined} variant="secondary" size="lg" onPress={toggleWatchlist} accessibilityLabel={item.userData.inWatchlist ? tr('web.cards.removeFromMyList') : tr('web.cards.addToMyList')} caption={cap(tr('nav.myList'))} />
         ) : null}
-        <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" size="lg" onPress={toggleFavorite} accessibilityLabel={item.userData.favorite ? tr('app.live.removeFavourite') : tr('app.live.addFavourite')} />
-        {canDownload ? <Button icon={dlIcon} label={dlLabel} variant="secondary" size="lg" onPress={onDownload} loading={busy} accessibilityLabel={tr('item.download')} /> : null}
-        {item.trailerUrl || trailer ? <Button icon="film-outline" label={t.isTV ? tr('common.trailer') : undefined} variant="secondary" size="lg" onPress={() => void openTrailer({ trailerUrl: item.trailerUrl, local: trailer, tv: t.isTV })} accessibilityLabel={tr('app.common.playTrailer')} /> : null}
-        {playlistItems ? <Button icon="list-outline" label={t.isTV ? tr('admin.branding.playlist') : undefined} variant="secondary" size="lg" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tr('item.addToPlaylist')} /> : null}
-        {canPlayOn ? <Button icon="phone-portrait-outline" label={t.isTV ? tr('app.music.playOn') : undefined} variant="secondary" size="lg" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tr('app.music.playOnAnotherDevice')} /> : null}
+        <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" size="lg" onPress={toggleFavorite} accessibilityLabel={item.userData.favorite ? tr('app.live.removeFavourite') : tr('app.live.addFavourite')} caption={cap(tr('item.favourite'))} />
+        {canDownload ? <Button icon={dlIcon} label={t.isTV ? dlLabel : undefined} variant="secondary" size="lg" onPress={onDownload} loading={busy} accessibilityLabel={dlAction} accessibilityValueText={dlLabel} caption={cap(dlLabel ?? tr('item.download'))} /> : null}
+        {item.trailerUrl || trailer ? <Button icon="film-outline" label={t.isTV ? tr('common.trailer') : undefined} variant="secondary" size="lg" onPress={() => void openTrailer({ trailerUrl: item.trailerUrl, local: trailer, tv: t.isTV })} accessibilityLabel={tr('app.common.playTrailer')} caption={cap(tr('common.trailer'))} /> : null}
+        {playlistItems ? <Button icon="list-outline" label={t.isTV ? tr('admin.branding.playlist') : undefined} variant="secondary" size="lg" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tr('item.addToPlaylist')} caption={cap(tr('admin.branding.playlist'))} /> : null}
+        {canPlayOn ? <Button icon="phone-portrait-outline" label={t.isTV ? tr('app.music.playOn') : undefined} variant="secondary" size="lg" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tr('app.music.playOnAnotherDevice')} caption={cap(tr('app.music.playOn'))} /> : null}
         {extra}
         {canDownload ? (
           <OptionSheet

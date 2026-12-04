@@ -26,11 +26,12 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, s
   const toneColor = {
     default: t.colors.text,
     muted: t.colors.textMuted,
-    primary: t.colors.primary,
-    accent: t.colors.accent,
-    danger: t.colors.danger,
-    success: t.colors.success,
-    warning: t.colors.warning,
+    // Text-safe variants (4.5:1 on background and cards): the brand fill colours can be too dark to read as text.
+    primary: t.ink.primary,
+    accent: t.ink.accent,
+    danger: t.ink.danger,
+    success: t.ink.success,
+    warning: t.ink.warning,
     onPrimary: t.colors.primaryText,
   }[tone];
   const size = t.text[variant];
@@ -39,7 +40,8 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, s
       {...rest}
       style={[
         {
-          color: color ?? toneColor,
+          // Text explicitly drawn in the brand colour (active tab label, "mixing into" lines…) uses its text-safe ink.
+          color: color === undefined ? toneColor : color === t.colors.primary ? t.ink.primary : color === t.colors.accent ? t.ink.accent : color,
           fontSize: size,
           lineHeight: Math.round(size * (variant === 'hero' || variant === 'title' ? 1.15 : 1.4)),
           fontWeight: weight ?? WEIGHTS[variant],

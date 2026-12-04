@@ -9,6 +9,8 @@ import { Platform, useWindowDimensions } from 'react-native';
 import type { CardSize, PosterShape, Theme, ThemeColors } from '@/api/types';
 import { FALLBACK_THEME } from './defaults';
 import { isValidColor, withAlpha } from './color';
+import { deriveInk, type Ink } from './contrast';
+import { minTouchFor, PHONE_TYPE, tvPlatform, tvSafeArea, tvType, type TvSafeArea } from './tokens';
 
 export interface CardMetrics {
   posterWidth: number;
@@ -44,6 +46,12 @@ export interface AppTheme {
   shapeRadius: (w: number, h: number) => number;
   /** Translucent overlay colour helpers. */
   alpha: (c: string, a: number) => string;
+  /** Text-safe colours (4.5:1 on background and cards) and the 3:1 control border: see contrast.ts. */
+  ink: Ink;
+  /** TV overscan-safe margins (zero on phones, where safe-area insets apply instead). */
+  tvSafe: TvSafeArea;
+  /** Minimum touch target on this platform (44 pt iOS, 48 dp Android). */
+  minTouch: number;
 }
 
 const CARD_WIDTH: Record<'phone' | 'tv', Record<CardSize, number>> = {
@@ -92,8 +100,16 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
   for (const k of Object.keys(colors) as (keyof ThemeColors)[]) {
     if (isValidColor(theme.colors?.[k])) colors[k] = theme.colors[k];
   }
+  // Contrast guard: admin themes are taken as given, so text colours that fail on their own surfaces are adjusted
+  // (only when they fail). `primary` stays the brand fill; text in the brand colour uses `ink.primary`.
+  const ink = deriveInk(colors);
+  colors.text = ink.text;
+  colors.textMuted = ink.textMuted;
+  colors.primaryText = ink.onPrimary;
   const tvScale = isTV ? width / 1280 : 1;
   const s = (n: number) => Math.round(n * tvScale);
+  const tvOs = tvPlatform(Platform.OS);
+  const tvSafe = isTV ? tvSafeArea(s, tvOs) : { side: 0, top: 0, bottom: 0 };
   const wide = !isTV && width >= 700;
   const base = isTV ? CARD_WIDTH.tv[theme.cardSize] ?? 180 : CARD_WIDTH.phone[theme.cardSize] ?? 118;
   const posterWidth = isTV ? s(base) : Math.round(base * (wide ? 1.25 : 1));
@@ -122,14 +138,15 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
     font,
     fontBold: font,
     space: isTV
-      ? { xs: s(4), sm: s(8), md: s(16), lg: s(24), xl: s(36), xxl: s(56), gutter: s(56) }
+      ? { xs: s(4), sm: s(8), md: s(16), lg: s(24), xl: s(36), xxl: s(56), gutter: tvSafe.side }
       : { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48, gutter: wide ? 28 : 16 },
-    text: isTV
-      ? { hero: s(52), title: s(34), heading: s(24), body: s(17), small: s(15), caption: s(13) }
-      : { hero: 30, title: 24, heading: 18, body: 15, small: 13, caption: 11 },
+    text: isTV ? tvType(s, tvOs) : { ...PHONE_TYPE },
     card,
     shapeRadius: (w, h) => shapeRadiusFor(theme.posterShape, radius, w, h),
     alpha: withAlpha,
+    ink,
+    tvSafe,
+    minTouch: minTouchFor(Platform.OS),
   };
 }
 

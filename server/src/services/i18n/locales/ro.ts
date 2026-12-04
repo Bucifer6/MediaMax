@@ -6260,4 +6260,16 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.profileedit.profileNotFound': 'Acest profil nu mai există',
   'web.djRules.upToBpm': 'Până la {bpmMax} BPM',
   'web.deviceProfile.480p15Mbps': '480p · 1,5 Mbps',
+  // Accessibility (screen readers) and appearance.
+  'a11y.nowPlaying': 'Se redă acum: {title}',
+  'a11y.opensPlayer': 'Deschide playerul',
+  'a11y.cancelDownload': 'Anulează descărcarea',
+  'a11y.removeDownload': 'Șterge descărcarea',
+  'a11y.positionOf': '{position} din {duration}',
+  'a11y.heroSlides': 'Titluri recomandate',
+  'a11y.slideOf': 'Diapozitivul {index} din {total}',
+  'a11y.pauseSlideshow': 'Întrerupe prezentarea',
+  'a11y.playSlideshow': 'Pornește prezentarea',
+  'settings.matchSystem': 'Ca sistemul',
+  'settings.matchSystemDetail': 'Luminos sau întunecat, după setarea dispozitivului',
 };

@@ -1,11 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
+import { Focusable } from './Focusable';
+import { Icon } from './Icon';
+import { useReduceMotion, useScreenReader } from './useA11yPrefs';
 import { Img } from './Img';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
@@ -49,7 +52,10 @@ function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWid
   );
 }
 
-/** Phone/tablet hero: paged, auto-advancing carousel (or a single static slide). */
+/**
+ * Phone/tablet hero: paged, auto-advancing carousel (or a single static slide).
+ * Auto-advance (WCAG 2.2.2): never with Reduce Motion or a screen reader on; stops for good once the user swipes it, and the pause button next to the dots stops / restarts it.
+ */
 export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel' | 'static' }) {
   const t = useTheme();
   const list = style === 'static' ? items.slice(0, 1) : items.slice(0, 8);
@@ -58,9 +64,14 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
   const ref = useRef<FlatList<Item>>(null);
   const [index, setIndex] = useState(0);
   const touching = useRef(false);
+  const reduceMotion = useReduceMotion();
+  const screenReader = useScreenReader();
+  // The user's pause button (or any interaction with the carousel) stops auto-advance.
+  const [paused, setPaused] = useState(false);
+  const autoAdvance = list.length > 1 && !paused && !reduceMotion && !screenReader;
 
   useEffect(() => {
-    if (list.length < 2) return;
+    if (!autoAdvance) return;
     const timer = setInterval(() => {
       if (touching.current) return;
       const next = (index + 1) % list.length;
@@ -68,11 +79,22 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
       setIndex(next);
     }, 7000);
     return () => clearInterval(timer);
-  }, [index, list.length]);
+  }, [index, list.length, autoAdvance]);
+
+  const goTo = (n: number) => {
+    const next = (n + list.length) % list.length;
+    ref.current?.scrollToIndex({ index: next, animated: !reduceMotion });
+    setIndex(next);
+  };
 
   const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     touching.current = false;
     setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
+  };
+  const onDots = (e: AccessibilityActionEvent) => {
+    setPaused(true);
+    if (e.nativeEvent.actionName === 'increment') goTo(index + 1);
+    else if (e.nativeEvent.actionName === 'decrement') goTo(index - 1);
   };
 
   if (!list.length) return null;
@@ -85,7 +107,10 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
         data={list}
         keyExtractor={(i) => i.id}
         showsHorizontalScrollIndicator={false}
-        onScrollBeginDrag={() => (touching.current = true)}
+        onScrollBeginDrag={() => {
+          touching.current = true;
+          setPaused(true);
+        }}
         onMomentumScrollEnd={onMomentumEnd}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         renderItem={({ item }) => (
@@ -110,11 +135,33 @@ export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel
         )}
       />
       {list.length > 1 ? (
-        <View style={{ position: 'absolute', bottom: 10, alignSelf: 'center', flexDirection: 'row', gap: 6 }}>
-          {list.map((i, n) => (
-            <View key={i.id} style={{ width: n === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: n === index ? t.colors.primary : t.alpha(t.colors.text, 0.35) }} />
-          ))}
-        </View>
+        <>
+          {/* Page dots: one adjustable element for screen readers ("Slide 2 of 8", swipe up/down to change). */}
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={tr('a11y.heroSlides')}
+            accessibilityValue={{ min: 1, max: list.length, now: index + 1, text: tr('a11y.slideOf', { index: index + 1, total: list.length }) }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={onDots}
+            style={{ position: 'absolute', bottom: 10, alignSelf: 'center', flexDirection: 'row', gap: 6 }}
+          >
+            {list.map((i, n) => (
+              <View key={i.id} style={{ width: n === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: n === index ? t.colors.primary : t.alpha(t.colors.text, 0.35) }} />
+            ))}
+          </View>
+          {!reduceMotion && !screenReader ? (
+            <Focusable
+              onPress={() => setPaused((p) => !p)}
+              accessibilityLabel={paused ? tr('a11y.playSlideshow') : tr('a11y.pauseSlideshow')}
+              ringRadius={999}
+              containerStyle={{ position: 'absolute', bottom: 0, right: t.space.gutter - 6 }}
+              style={{ width: 28, height: 28, margin: 8, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: t.alpha(t.colors.background, 0.55) }}
+            >
+              <Icon name={paused ? 'play' : 'pause'} size={14} color={t.colors.text} />
+            </Focusable>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
