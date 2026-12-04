@@ -1,11 +1,12 @@
 /**
  * Shared by the public account-link screens (app/invite/[code].tsx, app/set-password/[token].tsx): the frame, and
  * getting onto the server the link is for. A link carries that server as `?s=` (`kinora://invite/<code>?s=<server>`):
- * signed out, the app connects to it at once; signed in to another server, it asks first (connecting there leaves
- * the current server's session). Without `?s=` the link is for the server the app is on.
+ * unless that is the server the app is already on, the app shows the address and asks before connecting, signed in
+ * or not: a link is outside content, and connecting silently would let a crafted link put a look-alike server in
+ * front of the sign-in form. Without `?s=` the link is for the server the app is on.
  */
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Button } from '@/components/Button';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
@@ -46,7 +47,8 @@ export function LinkServerGate({ param, children }: { param: string | string[] |
   const [error, setError] = useState<string | null>(null);
   const tried = useRef(false);
   const elsewhere = !!target && !tried.current && (!server || !sameServer(server.url, target));
-  const ask = elsewhere && status === 'signed-in';
+  // Always confirm a server named by a link (see the file comment).
+  const ask = elsewhere && status !== 'booting';
 
   const connect = async () => {
     tried.current = true;
@@ -61,11 +63,6 @@ export function LinkServerGate({ param, children }: { param: string | string[] |
     }
   };
 
-  useEffect(() => {
-    // Not signed in anywhere that matters: go straight to the link's server (once).
-    if (elsewhere && !ask && status !== 'booting' && !tried.current) void connect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [elsewhere, ask, status]);
 
   if (error)
     return <EmptyState icon="cloud-offline-outline" title={tr('app.connect.couldNotConnect')} message={error} action={tr('web.discover.tryAgain')} onAction={() => void connect()} />;
