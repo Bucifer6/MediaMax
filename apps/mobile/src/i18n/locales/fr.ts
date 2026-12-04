@@ -6094,4 +6094,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.playlist.dragReorder': 'Faites glisser pour réordonner',
   'web.playlist.sharedNote': 'Tout le monde sur ce serveur peut écouter cette playlist, mais vous seul pouvez la modifier.',
   'web.playlist.nothingShared': 'Rien n’a encore été partagé avec vous',
+  'app.crash.title': 'Un problème est survenu',
+  'app.crash.body': 'Vibe a rencontré un problème et n’a pas pu afficher cet écran. Vos téléchargements et vos réglages sont en sécurité.',
+  'app.crash.tryAgain': 'Réessayer',
+  'app.crash.restart': 'Redémarrer l’application',
 };

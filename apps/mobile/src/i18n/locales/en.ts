@@ -6389,6 +6389,10 @@ export const en = {
   'web.playlist.dragReorder': 'Drag to reorder',
   'web.playlist.sharedNote': 'Anyone on this server can play this playlist, but only you can change it.',
   'web.playlist.nothingShared': 'Nothing shared with you yet',
+  'app.crash.title': 'Something went wrong',
+  'app.crash.body': 'Vibe ran into a problem and couldn’t show this screen. Your downloads and settings are safe.',
+  'app.crash.tryAgain': 'Try again',
+  'app.crash.restart': 'Restart the app',
 } as const;
 
 export type MessageKey = keyof typeof en;

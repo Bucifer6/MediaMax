@@ -6070,4 +6070,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.playlist.dragReorder': 'Trascina per riordinare',
   'web.playlist.sharedNote': 'Chiunque su questo server può riprodurre questa playlist, ma solo tu puoi modificarla.',
   'web.playlist.nothingShared': 'Nessuna condivisione per ora',
+  'app.crash.title': 'Qualcosa è andato storto',
+  'app.crash.body': 'Vibe ha riscontrato un problema e non è riuscita a mostrare questa schermata. I tuoi download e le tue impostazioni sono al sicuro.',
+  'app.crash.tryAgain': 'Riprova',
+  'app.crash.restart': 'Riavvia l’app',
 };

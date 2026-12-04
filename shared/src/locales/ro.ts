@@ -6242,4 +6242,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.playlist.dragReorder': 'Trage pentru a reordona',
   'web.playlist.sharedNote': 'Oricine de pe acest server poate reda acest playlist, dar doar tu îl poți modifica.',
   'web.playlist.nothingShared': 'Nimic partajat cu tine încă',
+  'app.crash.title': 'Ceva n-a mers bine',
+  'app.crash.body': 'Vibe a întâmpinat o problemă și nu a putut afișa acest ecran. Descărcările și setările tale sunt în siguranță.',
+  'app.crash.tryAgain': 'Încearcă din nou',
+  'app.crash.restart': 'Repornește aplicația',
 };
