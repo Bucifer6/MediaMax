@@ -6215,6 +6215,17 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Se citesc metadatele Plex: {name} ({n} din {total})',
   'admin.importText.applyingMetadata': 'Se aplică metadatele ({n} din {total})',
   'admin.importText.downloadingArtwork': 'Se descarcă imaginile ({n} din {total})',
+  // Phone app: server administration (app.admin.*).
+  'app.admin.serverAdmin': 'Administrare server',
+  'app.admin.serverAdminDetail': 'Utilizatori, biblioteci, setări',
+  'app.admin.filterSections': 'Caută o secțiune',
+  'app.admin.noSectionsMatch': 'Nicio secțiune nu se potrivește',
+  'app.admin.unsavedChanges': 'Modificări nesalvate',
+  'app.admin.allChangesSaved': 'Toate modificările sunt salvate',
+  'app.admin.discard': 'Renunță',
+  'app.admin.show': 'Arată',
+  'app.admin.hide': 'Ascunde',
+  // End of phone admin strings.
   'web.downloadStatus.queued': 'În coadă',
   'web.downloadStatus.paused': 'În pauză',
   'web.downloadStatus.downloading': 'Se descarcă',

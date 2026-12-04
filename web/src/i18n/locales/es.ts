@@ -6117,6 +6117,17 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.importText.readingPlexMetadata': 'Leyendo metadatos de Plex: {name} ({n} de {total})',
   'admin.importText.applyingMetadata': 'Aplicando metadatos ({n} de {total})',
   'admin.importText.downloadingArtwork': 'Descargando imágenes ({n} de {total})',
+  // Phone app: server administration (app.admin.*).
+  'app.admin.serverAdmin': 'Administración del servidor',
+  'app.admin.serverAdminDetail': 'Usuarios, bibliotecas, ajustes',
+  'app.admin.filterSections': 'Buscar una sección',
+  'app.admin.noSectionsMatch': 'Ninguna sección coincide',
+  'app.admin.unsavedChanges': 'Cambios sin guardar',
+  'app.admin.allChangesSaved': 'Todos los cambios guardados',
+  'app.admin.discard': 'Descartar',
+  'app.admin.show': 'Mostrar',
+  'app.admin.hide': 'Ocultar',
+  // End of phone admin strings.
   'web.downloadStatus.queued': 'En cola',
   'web.downloadStatus.paused': 'En pausa',
   'web.downloadStatus.downloading': 'Descargando',

@@ -6362,6 +6362,17 @@ export const en = {
   'admin.importText.readingPlexMetadata': 'Reading Plex metadata: {name} ({n} of {total})',
   'admin.importText.applyingMetadata': 'Applying metadata ({n} of {total})',
   'admin.importText.downloadingArtwork': 'Downloading artwork ({n} of {total})',
+  // Phone app: server administration (app.admin.*).
+  'app.admin.serverAdmin': 'Server admin',
+  'app.admin.serverAdminDetail': 'Users, libraries, settings',
+  'app.admin.filterSections': 'Find a section',
+  'app.admin.noSectionsMatch': 'No sections match',
+  'app.admin.unsavedChanges': 'Unsaved changes',
+  'app.admin.allChangesSaved': 'All changes saved',
+  'app.admin.discard': 'Discard',
+  'app.admin.show': 'Show',
+  'app.admin.hide': 'Hide',
+  // End of phone admin strings.
   'web.downloadStatus.queued': 'Queued',
   'web.downloadStatus.paused': 'Paused',
   'web.downloadStatus.downloading': 'Downloading',
