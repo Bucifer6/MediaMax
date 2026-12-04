@@ -18,6 +18,8 @@ sub init()
     m.preselectSeasonId = ""
     m.seasonGeneration = 0
     m.currentSeason = -1
+    m.extraCount = 0
+    m.top.findNode("seasonsHeading").text = i18n("web.requests.seasons", "Seasons")
 
     screenInit(m.buttons)
     m.buttons.observeField("buttonSelected", "onButton")
@@ -47,7 +49,7 @@ sub onItem(event as object)
     res = apiResult(event)
     setLoading(false)
     if not res.ok
-        m.error.text = "Couldn't load this title: " + res.error
+        m.error.text = i18n("roku.titleError", "Couldn't load this title: {error}", { error: res.error })
         return
     end if
     item = res.data
@@ -66,6 +68,7 @@ sub onItem(event as object)
     else
         if firstLoad then chooseDefaultTracks()
         renderLeaf()
+        if firstLoad and item.type = "movie" then apiCall("GET", "/items/" + urlEncode(item.id) + "/extras", invalid, "onExtras")
     end if
 end sub
 
@@ -100,6 +103,27 @@ sub chooseDefaultTracks()
     subLang = getOr(prefs, "subtitleLanguage", "")
     subs = getOr(media, "subtitleStreams", [])
     if mode = "off" or subs.Count() = 0 then return
+    if mode = "forced" or mode = "default"
+        ' Forced only: a forced track in the chosen language (else any). Default: the file's own default track, else a
+        ' forced one.
+        pick = invalid
+        for each s in subs
+            if mode = "default" and getOr(s, "default", false) = true and pick = invalid then pick = s
+        end for
+        if pick = invalid
+            langs = []
+            if isNonEmptyString(subLang) then langs.Push(subLang)
+            langs.Push(playingAudioLang(media, m.audioIndex))
+            pick = subByLang(subs, langs, true)
+        end if
+        if pick = invalid
+            for each s in subs
+                if getOr(s, "forced", false) = true and pick = invalid then pick = s
+            end for
+        end if
+        if pick <> invalid then m.subtitleIndex = pick.index
+        return
+    end if
     if mode = "always"
         for each s in subs
             if isNonEmptyString(subLang) and getOr(s, "language", "") = subLang
@@ -218,50 +242,62 @@ sub renderLeaf()
     for each p in getOr(item, "people", [])
         if people.Count() < 6 and p.kind = "actor" then people.Push(p.name)
     end for
-    if people.Count() > 0 then m.top.findNode("people").text = "Starring " + people.Join(", ") else m.top.findNode("people").text = ""
+    if people.Count() > 0
+        m.top.findNode("people").text = i18n("roku.starring", "Starring {names}", { names: people.Join(", ") })
+    else
+        m.top.findNode("people").text = ""
+    end if
 
     ud = getOr(item, "userData", {})
     resumeMs = toInt(getOr(ud, "positionMs", 0))
     labels = []
     m.actions = []
     if media = invalid
-        m.error.text = "This title has no playable media."
+        m.error.text = i18n("roku.noMedia", "This title has no playable media.")
     else
         if resumeMs > 30000
-            labels.Push("Resume from " + msToClock(resumeMs))
+            labels.Push(i18n("roku.resumeFrom", "Resume from {time}", { time: msToClock(resumeMs) }))
             m.actions.Push("resume")
-            labels.Push("Play from start")
+            labels.Push(i18n("app.common.playFromStart", "Play from start"))
             m.actions.Push("start")
         else
-            labels.Push("Play")
+            labels.Push(i18n("common.play", "Play"))
             m.actions.Push("start")
         end if
         audios = getOr(media, "audioStreams", [])
         if audios.Count() > 1
             a = findStream(audios, m.audioIndex)
-            label = "Default"
+            label = i18n("roku.default", "Default")
             if a <> invalid then label = streamLabel(a, true)
-            labels.Push("Audio: " + label)
+            labels.Push(i18n("item.audio", "Audio") + ": " + label)
             m.actions.Push("audio")
         end if
         subs = getOr(media, "subtitleStreams", [])
         if subs.Count() > 0
             s = findStream(subs, m.subtitleIndex)
-            label = "Off"
+            label = i18n("player.off", "Off")
             if s <> invalid then label = streamLabel(s, false)
-            labels.Push("Subtitles: " + label)
+            labels.Push(i18n("settings.subtitles", "Subtitles") + ": " + label)
             m.actions.Push("subtitles")
         end if
     end if
-    if getOr(ud, "played", false) = true then labels.Push("Mark as unwatched") else labels.Push("Mark as watched")
+    labels.Push(playedLabel(ud))
     m.actions.Push("played")
     if item.type <> "episode"
-        if getOr(ud, "inWatchlist", false) = true then labels.Push("Remove from My List") else labels.Push("Add to My List")
+        labels.Push(watchlistLabel(ud))
         m.actions.Push("watchlist")
     end if
     if item.type = "episode" and isNonEmptyString(getOr(item, "grandparentId", invalid))
-        labels.Push("Go to show")
+        labels.Push(i18n("app.videoDetail.goToShow", "Go to show"))
         m.actions.Push("show")
+    end if
+    if item.type = "movie" or item.type = "video"
+        if m.extraCount > 0
+            labels.Push(i18n("item.extras", "Extras"))
+            m.actions.Push("extras")
+        end if
+        labels.Push(i18n("item.moreLikeThis", "More like this"))
+        m.actions.Push("similar")
     end if
     previous = m.buttons.buttonFocused
     m.buttons.buttons = labels
@@ -287,7 +323,28 @@ sub onButton()
         toggle("watchlist", getOr(ud, "inWatchlist", false) = true)
     else if action = "show"
         navigate("DetailScreen", { itemId: m.item.grandparentId })
+    else if action = "extras"
+        navigate("BrowseScreen", { source: "extras", itemId: m.item.id, title: i18n("item.extras", "Extras") + ": " + m.item.title })
+    else if action = "similar"
+        navigate("BrowseScreen", { source: "similar", itemId: m.item.id, title: i18n("item.moreLikeThis", "More like this") })
     end if
+end sub
+
+function playedLabel(ud as object) as string
+    if getOr(ud, "played", false) = true then return i18n("web.cards.markAsUnwatched", "Mark as unwatched")
+    return i18n("web.cards.markAsWatched", "Mark as watched")
+end function
+
+function watchlistLabel(ud as object) as string
+    if getOr(ud, "inWatchlist", false) = true then return i18n("web.cards.removeFromMyList", "Remove from My List")
+    return i18n("web.cards.addToMyList", "Add to My List")
+end function
+
+' A film's extras (trailers, featurettes): the button shows when it has any.
+sub onExtras(event as object)
+    res = apiResult(event)
+    if res.ok and type(res.data) = "roArray" then m.extraCount = res.data.Count()
+    if m.extraCount > 0 and m.item <> invalid and m.leafLayout.visible then renderLeaf()
 end sub
 
 sub play(startMs as integer)
@@ -312,7 +369,7 @@ sub chooseAudio()
     for each a in m.choiceStreams
         labels.Push(streamLabel(a, true))
     end for
-    showChoiceDialog("Audio", labels, "onAudioChosen")
+    showChoiceDialog(i18n("item.audio", "Audio"), labels, "onAudioChosen")
 end sub
 
 sub onAudioChosen(event as object)
@@ -325,11 +382,11 @@ end sub
 sub chooseSubtitles()
     media = primaryMedia()
     m.choiceStreams = getOr(media, "subtitleStreams", [])
-    labels = ["Off"]
+    labels = [i18n("player.off", "Off")]
     for each s in m.choiceStreams
         labels.Push(streamLabel(s, false))
     end for
-    showChoiceDialog("Subtitles", labels, "onSubtitleChosen")
+    showChoiceDialog(i18n("settings.subtitles", "Subtitles"), labels, "onSubtitleChosen")
 end sub
 
 sub onSubtitleChosen(event as object)
@@ -382,16 +439,18 @@ sub updateShowButtons()
     m.showActions = []
     if m.nextUp <> invalid
         ud = getOr(m.nextUp, "userData", {})
-        verb = "Play"
-        if toInt(getOr(ud, "positionMs", 0)) > 30000 then verb = "Resume"
+        verb = i18n("common.play", "Play")
+        if toInt(getOr(ud, "positionMs", 0)) > 30000 then verb = i18n("common.resume", "Resume")
         labels.Push(verb + " " + joinNonEmpty([episodeLabel(m.nextUp), m.nextUp.title], " · "))
         m.showActions.Push("next")
     end if
     ud = getOr(m.item, "userData", {})
-    if getOr(ud, "played", false) = true then labels.Push("Mark show as unwatched") else labels.Push("Mark show as watched")
+    labels.Push(playedLabel(ud))
     m.showActions.Push("played")
-    if getOr(ud, "inWatchlist", false) = true then labels.Push("Remove from My List") else labels.Push("Add to My List")
+    labels.Push(watchlistLabel(ud))
     m.showActions.Push("watchlist")
+    labels.Push(i18n("item.moreLikeThis", "More like this"))
+    m.showActions.Push("similar")
     m.showButtons.buttons = labels
 end sub
 
@@ -414,6 +473,8 @@ sub onShowButton()
         toggle("played", getOr(ud, "played", false) = true)
     else if action = "watchlist"
         toggle("watchlist", getOr(ud, "inWatchlist", false) = true)
+    else if action = "similar"
+        navigate("BrowseScreen", { source: "similar", itemId: m.item.id, title: i18n("item.moreLikeThis", "More like this") })
     end if
 end sub
 
@@ -474,7 +535,7 @@ sub onEpisodes(event as object)
         idx = getOr(e, "index", invalid)
         if idx <> invalid then node.title = toInt(idx).ToStr() + ". " + e.title else node.title = e.title
         meta = [msToRuntime(getOr(e, "durationMs", 0))]
-        if node.played then meta.Push("Watched")
+        if node.played then meta.Push(i18n("item.watched", "Watched"))
         node.meta = joinNonEmpty(meta, "  ·  ")
         root.appendChild(node)
         if m.nextUp <> invalid and m.nextUp.id = e.id then focusIndex = i

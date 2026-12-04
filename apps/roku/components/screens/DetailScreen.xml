@@ -33,7 +33,7 @@
       <Label id="showMeta" translation="[96,140]" width="1728" color="0xB4B2C2FF" font="font:SmallBoldSystemFont" />
       <Label id="showOverview" translation="[96,186]" width="1500" wrap="true" maxLines="3" lineSpacing="4" color="0xF2F1F6DD" font="font:SmallSystemFont" />
       <ButtonGroup id="showButtons" translation="[96,320]" minWidth="680" />
-      <Label translation="[96,500]" width="380" text="Seasons" color="0xB4B2C2FF" font="font:SmallBoldSystemFont" />
+      <Label id="seasonsHeading" translation="[96,500]" width="380" color="0xB4B2C2FF" font="font:SmallBoldSystemFont" />
       <LabelList id="seasons" translation="[96,550]" itemSize="[380,64]" numRows="7" vertFocusAnimationStyle="floatingFocus"
         color="0xF2F1F6DD" focusedColor="0x0C0C10FF" focusBitmapBlendColor="0xF2F1F6FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
       <Label id="episodesTitle" translation="[520,500]" width="1300" color="0xB4B2C2FF" font="font:SmallBoldSystemFont" />

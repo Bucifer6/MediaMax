@@ -10,6 +10,7 @@ sub init()
     m.message = m.top.findNode("message")
     m.progressTimer = m.top.findNode("progressTimer")
     m.countdownTimer = m.top.findNode("countdownTimer")
+    m.upNextButton.text = i18n("player.playNow", "Play now")
     m.top.findNode("upNextHeading").text = UCase(i18n("item.upNext", "Up next"))
 
     m.info = invalid
@@ -88,7 +89,7 @@ end function
 ' ------------------------------------------------------------------ start
 
 sub requestPlayback(startMs as integer, forceTranscode as boolean)
-    showStatus("Loading...")
+    showStatus(i18n("roku.loading", "Loading..."))
     m.started = false
     m.lastReported = ""
     if isLive()
@@ -120,7 +121,7 @@ sub onPlaybackInfo(event as object)
     res = apiResult(event)
     if m.stopped then return
     if not res.ok
-        fatal("Can't play this: " + res.error)
+        fatal(i18n("roku.cantPlayError", "Can't play this: {error}", { error: res.error }))
         return
     end if
     info = res.data
@@ -276,10 +277,10 @@ sub onProgressAck(event as object)
     if m.stopped or res.context = invalid or res.context.sessionId <> m.sessionId then return
     if res.ok and res.data <> invalid and res.data.ok = false
         m.sessionId = ""
-        fatal("Playback was stopped by the server.")
+        fatal(i18n("roku.stoppedByServer", "Playback was stopped by the server."))
     else if res.status = 401
         m.sessionId = ""
-        fatal("You've been signed out.")
+        fatal(i18n("roku.signedOut", "You've been signed out."))
     end if
 end sub
 
@@ -339,11 +340,11 @@ sub onVideoError()
         resumeAt = m.lastPositionMs
         m.video.control = "stop"
         stopSession()
-        showToast("Switching to a compatible stream...")
+        showToast(i18n("roku.switchingStream", "Switching to a compatible stream..."))
         requestPlayback(resumeAt, not isLive())
         return
     end if
-    fatal("Playback failed: " + errorText)
+    fatal(i18n("roku.playbackFailed", "Playback failed: {error}", { error: errorText }))
 end sub
 
 sub fatal(text as string)
@@ -352,7 +353,7 @@ sub fatal(text as string)
     cleanup()
     hideStatus()
     dlg = CreateObject("roSGNode", "StandardMessageDialog")
-    dlg.title = "Playback"
+    dlg.title = i18n("group.playback", "Playback")
     dlg.message = [text]
     dlg.buttons = ["OK"]
     dlg.observeField("buttonSelected", "onFatalClosed")
@@ -402,23 +403,23 @@ sub updateMarkers(p as integer)
     if active.type = "intro" and getOr(prefs, "skipIntros", false) = true and not m.autoSkipped.DoesExist(key)
         m.autoSkipped[key] = true
         seekToMs(active.endMs)
-        showToast("Skipped intro")
+        showToast(i18n("roku.skippedIntro", "Skipped intro"))
         return
     end if
     if m.skipMarkerKey = key then return
     m.skipMarkerKey = key
     m.skipMarker = active
-    label = "Skip"
+    label = i18n("admin.serverImport.skip", "Skip")
     if active.type = "intro"
-        label = "Skip Intro"
+        label = i18n("player.skip.intro", "Skip intro")
     else if active.type = "recap"
-        label = "Skip Recap"
+        label = i18n("player.skip.recap", "Skip recap")
     else if active.type = "credits"
-        label = "Skip Credits"
+        label = i18n("player.skip.credits", "Skip credits")
     else if active.type = "preview"
-        label = "Skip Preview"
+        label = i18n("player.skip.preview", "Skip preview")
     else if active.type = "commercial"
-        label = "Skip Ad"
+        label = i18n("player.skip.commercial", "Skip ad break")
     end if
     m.skipButton.text = label
     m.skipGroup.visible = true
@@ -535,18 +536,18 @@ sub showTrackMenu()
     m.menuActions = []
     labels = []
     if getOr(m.info, "subtitles", []).Count() > 0 or getOr(m.info, "burnInSubtitles", []).Count() > 0
-        labels.Push("Subtitles")
+        labels.Push(i18n("settings.subtitles", "Subtitles"))
         m.menuActions.Push("subtitles")
     end if
     if getOr(m.info, "audioStreams", []).Count() > 1
-        labels.Push("Audio")
+        labels.Push(i18n("item.audio", "Audio"))
         m.menuActions.Push("audio")
     end if
     if labels.Count() = 0
-        showToast("No other audio or subtitle tracks")
+        showToast(i18n("roku.noOtherTracks", "No other audio or subtitle tracks"))
         return
     end if
-    showChoiceDialog("Playback options", labels, "onTrackMenu")
+    showChoiceDialog(i18n("group.playback", "Playback"), labels, "onTrackMenu")
 end sub
 
 sub onTrackMenu(event as object)
@@ -555,7 +556,7 @@ sub onTrackMenu(event as object)
     if i < 0 or i >= m.menuActions.Count() then return
     if m.menuActions[i] = "subtitles"
         m.subChoices = [invalid]
-        labels = ["Off"]
+        labels = [i18n("player.off", "Off")]
         for each t in getOr(m.info, "subtitles", [])
             if getOr(t, "isImage", false) <> true
                 m.subChoices.Push({ index: t.index, burn: false })
@@ -566,14 +567,14 @@ sub onTrackMenu(event as object)
             m.subChoices.Push({ index: t.index, burn: true })
             labels.Push(streamLabel(t, false) + " (burned in)")
         end for
-        showChoiceDialog("Subtitles", labels, "onSubtitleChoice")
+        showChoiceDialog(i18n("settings.subtitles", "Subtitles"), labels, "onSubtitleChoice")
     else
         m.audioChoices = getOr(m.info, "audioStreams", [])
         labels = []
         for each a in m.audioChoices
             labels.Push(streamLabel(a, true))
         end for
-        showChoiceDialog("Audio", labels, "onAudioChoice")
+        showChoiceDialog(i18n("item.audio", "Audio"), labels, "onAudioChoice")
     end if
 end sub
 

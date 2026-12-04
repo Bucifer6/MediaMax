@@ -13,19 +13,19 @@
   <script type="text/brightscript" uri="pkg:/components/screens/SignInScreen.brs" />
   <children>
     <Poster id="logo" translation="[160,100]" width="120" height="120" loadDisplayMode="scaleToFit" />
-    <Label id="heading" translation="[310,110]" width="1400" text="Sign in" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
+    <Label id="heading" translation="[310,110]" width="1400" color="0xF2F1F6FF" font="font:LargeBoldSystemFont" />
     <Label id="server" translation="[310,170]" width="1400" color="0xB4B2C2FF" font="font:SmallSystemFont" />
 
     <Group id="linkPanel" translation="[160,280]">
       <Poster uri="pkg:/images/fill.9.png" width="760" height="560" blendColor="0x15151BFF" />
-      <Label translation="[40,36]" width="680" text="Link this Roku" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
+      <Label id="linkTitle" translation="[40,36]" width="680" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
       <Label id="linkHint" translation="[40,90]" width="680" wrap="true" maxLines="4" color="0xB4B2C2FF" font="font:SmallSystemFont" />
       <Label id="code" translation="[40,250]" width="680" horizAlign="center" color="0xD23A72FF" font="font:LargeBoldSystemFont" />
       <Label id="linkStatus" translation="[40,440]" width="680" horizAlign="center" wrap="true" maxLines="2" color="0xB4B2C2FF" font="font:SmallSystemFont" />
     </Group>
 
     <Label id="error" translation="[1000,280]" width="760" wrap="true" maxLines="3" color="0xFF5D6CFF" font="font:SmallSystemFont" />
-    <Label id="otherTitle" translation="[1000,390]" width="760" text="Other ways to sign in" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
+    <Label id="otherTitle" translation="[1000,390]" width="760" color="0xF2F1F6FF" font="font:MediumBoldSystemFont" />
     <LabelList id="options" translation="[1000,450]" itemSize="[760,72]" numRows="6" vertFocusAnimationStyle="floatingFocus"
       color="0xF2F1F6FF" focusedColor="0x0C0C10FF" focusBitmapBlendColor="0xF2F1F6FF" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" />
 

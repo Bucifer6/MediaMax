@@ -8,6 +8,9 @@ sub init()
     m.pollTimer = m.top.findNode("pollTimer")
     m.top.findNode("server").text = m.global.serverName + "  ·  " + m.global.serverUrl
     m.top.findNode("logo").uri = m.global.brandLogo
+    m.top.findNode("heading").text = i18n("admin.branding.signIn", "Sign in")
+    m.top.findNode("linkTitle").text = i18n("roku.linkThisRoku", "Link this Roku")
+    m.top.findNode("otherTitle").text = i18n("roku.otherWays", "Other ways to sign in")
     m.publicProfiles = []
     m.pollToken = ""
     m.polling = false
@@ -29,10 +32,10 @@ sub onParams()
     if p <> invalid and isNonEmptyString(p.error) then m.error.text = p.error
     features = m.global.features
     if getOr(features, "linkCodes", true) = true
-        m.linkHint.text = "On your phone or computer, sign in to Vibe, open " + m.global.serverUrl + "/link (or choose Link a device in the menu) and enter this code:"
+        m.linkHint.text = i18n("roku.linkHint", "On your phone or computer, sign in to Vibe, open {url} (or choose Link a device in the menu) and enter this code:", { url: m.global.serverUrl + "/link" })
         requestCode()
     else
-        m.linkHint.text = "Device linking is turned off on this server. Sign in with your username and password instead."
+        m.linkHint.text = i18n("roku.linkOff", "Device linking is turned off on this server. Sign in with your username and password instead.")
         m.code.text = ""
     end if
     if getOr(features, "profilePicker", false) = true
@@ -56,7 +59,7 @@ end function
 ' ------------------------------------------------------------------ link code
 
 sub requestCode()
-    m.linkStatus.text = "Getting a code..."
+    m.linkStatus.text = i18n("roku.gettingCode", "Getting a code...")
     apiCall("POST", "/auth/link/request", deviceBody(), "onCode")
 end sub
 
@@ -69,7 +72,7 @@ sub onCode(event as object)
     end if
     m.code.text = spacedCode(res.data.code)
     m.pollToken = res.data.pollToken
-    m.linkStatus.text = "Waiting for you to enter the code..."
+    m.linkStatus.text = i18n("roku.waitingForCode", "Waiting for you to enter the code...")
     m.pollTimer.control = "start"
 end sub
 
@@ -95,7 +98,7 @@ sub onPoll(event as object)
     status = getOr(res.data, "status", "pending")
     if status = "linked"
         m.pollTimer.control = "stop"
-        m.linkStatus.text = "Linked!"
+        m.linkStatus.text = i18n("roku.linked", "Linked!")
         m.scene.signedIn = { token: res.data.token, user: res.data.user }
     else if status = "expired"
         m.pollTimer.control = "stop"
@@ -109,13 +112,13 @@ end sub
 sub buildOptions()
     root = CreateObject("roSGNode", "ContentNode")
     o = root.createChild("ContentNode")
-    o.title = "Username and password"
+    o.title = i18n("roku.usernamePassword", "Username and password")
     for each p in m.publicProfiles
         row = root.createChild("ContentNode")
-        row.title = "Sign in as " + p.displayName
+        row.title = i18n("roku.signInAs", "Sign in as {name}", { name: p.displayName })
     end for
     c = root.createChild("ContentNode")
-    c.title = "Change server"
+    c.title = i18n("app.login.changeServer", "Change server")
     m.options.content = root
 end sub
 
@@ -132,7 +135,7 @@ sub onOptionSelected()
     n = m.publicProfiles.Count()
     if i = 0
         m.pendingProfile = invalid
-        showKeyboard("Username", m.username, false, "onUsername")
+        showKeyboard(i18n("settings.security.username", "Username"), m.username, false, "onUsername")
     else if i <= n
         startProfileLogin(m.publicProfiles[i - 1])
     else
@@ -147,7 +150,7 @@ sub onUsername(event as object)
     closeDialog()
     if button <> 0 or text.Trim() = "" then return
     m.username = text.Trim()
-    showKeyboard("Password for " + m.username, "", true, "onPassword")
+    showKeyboard(i18n("roku.passwordFor", "Password for {name}", { name: m.username }), "", true, "onPassword")
 end sub
 
 sub onPassword(event as object)
@@ -177,7 +180,7 @@ sub onLogin(event as object)
         m.pollTimer.control = "stop"
         m.scene.signedIn = { token: res.data.token, user: res.data.user }
     else if res.errorCode = "totp_required"
-        showKeyboard("Two-factor code", "", false, "onTotp", "Enter the 6-digit code from your authenticator app (or a recovery code).")
+        showKeyboard(i18n("roku.twoFactor", "Two-factor code"), "", false, "onTotp", i18n("roku.twoFactorHint", "Enter the 6-digit code from your authenticator app (or a recovery code)."))
     else if res.errorCode = "account_locked" or res.errorCode = "too_many_attempts" or res.errorCode = "pin_locked"
         m.error.text = lockoutText(res)
     else
@@ -202,7 +205,7 @@ sub startProfileLogin(p as object)
     if p.requiresPassword = true
         m.pendingProfile = invalid
         m.username = p.username
-        showKeyboard("Password for " + p.displayName, "", true, "onPassword")
+        showKeyboard(i18n("roku.passwordFor", "Password for {name}", { name: p.displayName }), "", true, "onPassword")
         return
     end if
     m.pendingProfile = p
