@@ -17,6 +17,7 @@ import type {
   TotpSetup,
   TrackingSyncResult,
   User,
+  WrappedStory,
 } from './types';
 import type { MediaMaxClient } from './client';
 
@@ -41,6 +42,9 @@ export const account = (api: MediaMaxClient) => ({
   listenbrainzSave: (body: ListenBrainzUpdate) => api.put<ListenBrainzStatus>('/listenbrainz', body),
   listenbrainzDisconnect: () => api.del<ListenBrainzStatus>('/listenbrainz'),
   listenbrainzFlush: () => api.post<ListenBrainzStatus>('/listenbrainz/flush'),
+
+  /** The story-style Wrapped (people, binge record, personality, day-by-day heatmap, top tracks). */
+  wrapped: (year: number | null) => api.get<WrappedStory>('/stats/me/wrapped', { year: year ?? 'all' }),
 
   /** Public (no token needed): what an invite link opens. */
   invitePreview: (code: string) => api.request<InvitePreview>('GET', `/invites/${enc(code)}/preview`, { allow401: true }),
