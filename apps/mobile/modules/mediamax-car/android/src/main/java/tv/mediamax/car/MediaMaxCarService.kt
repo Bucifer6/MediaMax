@@ -41,6 +41,9 @@ import com.google.common.util.concurrent.SettableFuture
  * * Voice: Assistant "play …" requests reach [handlePlayRequest] with a search query and, when the
  *   Assistant understood more, MediaStore extras (focus = artist/album/song/playlist, artist, album),
  *   which are passed to JS as search hints.
+ * * Access: only trusted and known media controllers ([CarControllers]) may browse or search the
+ *   library; any other app gets an empty root (and still basic transport control).
+ * * Strings: localised in `res/values*` ([CarStrings]), in the app's language when JS has set one.
  * * Notifications: expo-audio's own service already shows the phone's media notification and holds
  *   the foreground state, so this service never posts one ([onUpdateNotification] is a no-op). It is
  *   only bound by Android Auto and stops when Android Auto unbinds.
@@ -50,6 +53,8 @@ class MediaMaxCarService : MediaLibraryService() {
   companion object {
     private const val SESSION_ID = "MediaMaxCarSession"
     private const val ROOT_ID = "root"
+    /** Root for controllers that may not browse ([CarControllers]): no children. */
+    private const val EMPTY_ROOT_ID = "@empty@"
     private const val ACTION_SEEK_BACK = "tv.mediamax.car.SEEK_BACK"
     private const val ACTION_SEEK_FORWARD = "tv.mediamax.car.SEEK_FORWARD"
     private const val ACTION_SPEED = "tv.mediamax.car.SPEED"
@@ -90,48 +95,48 @@ class MediaMaxCarService : MediaLibraryService() {
   /** What the current media button preferences were built for (rebuilt only when it changes). */
   private var buttonsKey: String? = null
 
-  private val seekBackButton: CommandButton by lazy {
+  // Buttons are rebuilt whenever they change (buttonsKey), so their labels follow the language.
+  private fun seekBackButton(): CommandButton =
     CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
-      .setDisplayName("Back 15 seconds")
+      .setDisplayName(text(R.string.mediamax_car_seek_back))
       .setSessionCommand(SEEK_BACK_COMMAND)
       .setSlots(CommandButton.SLOT_BACK)
       .build()
-  }
 
-  private val seekForwardButton: CommandButton by lazy {
+  private fun seekForwardButton(): CommandButton =
     CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
-      .setDisplayName("Forward 30 seconds")
+      .setDisplayName(text(R.string.mediamax_car_seek_forward))
       .setSessionCommand(SEEK_FORWARD_COMMAND)
       .setSlots(CommandButton.SLOT_FORWARD)
       .build()
-  }
 
   // Long music: the same commands, but previous/next track keep SLOT_BACK / SLOT_FORWARD. Media3 UIs
   // use the secondary slots; legacy controllers (Android Auto) get them as custom actions (overflow),
   // shown next to the previous/next buttons.
-  private val longSeekBackButton: CommandButton by lazy {
+  private fun longSeekBackButton(): CommandButton =
     CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
-      .setDisplayName("Back 15 seconds")
+      .setDisplayName(text(R.string.mediamax_car_seek_back))
       .setSessionCommand(SEEK_BACK_COMMAND)
       .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
       .build()
-  }
 
-  private val longSeekForwardButton: CommandButton by lazy {
+  private fun longSeekForwardButton(): CommandButton =
     CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
-      .setDisplayName("Forward 30 seconds")
+      .setDisplayName(text(R.string.mediamax_car_seek_forward))
       .setSessionCommand(SEEK_FORWARD_COMMAND)
       .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
       .build()
-  }
 
   /** Spoken audio: shows the current speed; tapping asks JS for the next of the app's speeds. */
   private fun speedButton(rate: Double): CommandButton =
     CommandButton.Builder(speedIcon(rate))
-      .setDisplayName("Playback speed ${speedLabel(rate)}")
+      .setDisplayName(text(R.string.mediamax_car_playback_speed, speedLabel(rate)))
       .setSessionCommand(SPEED_COMMAND)
       .setSlots(CommandButton.SLOT_OVERFLOW)
       .build()
+
+  /** A localised string from this module's resources (app language from JS, else the system's). */
+  private fun text(id: Int, vararg args: Any): String = CarStrings.get(this, id, *args)
 
   override fun onCreate() {
     super.onCreate()
@@ -188,6 +193,13 @@ class MediaMaxCarService : MediaLibraryService() {
     }
   }
 
+  /** JS changed the app's language: rebuild the localised buttons and the "open the app" error. */
+  fun onLanguageChanged() {
+    buttonsKey = null
+    onNowPlayingChanged()
+    if (!CarBridge.jsReady) session?.setPlaybackException(notReadyException())
+  }
+
   fun invalidate(parentId: String?) {
     val current = session ?: return
     if (parentId == null || parentId == ROOT_ID) searchResults.clear()
@@ -207,8 +219,8 @@ class MediaMaxCarService : MediaLibraryService() {
   private fun buttons(): List<CommandButton> {
     val state = CarBridge.nowPlaying ?: return emptyList()
     return when {
-      state.spoken -> listOf(seekBackButton, seekForwardButton, speedButton(state.rate))
-      state.longTrack -> listOf(longSeekBackButton, longSeekForwardButton)
+      state.spoken -> listOf(seekBackButton(), seekForwardButton(), speedButton(state.rate))
+      state.longTrack -> listOf(longSeekBackButton(), longSeekForwardButton())
       else -> emptyList()
     }
   }
@@ -222,16 +234,30 @@ class MediaMaxCarService : MediaLibraryService() {
   private fun notReadyException(): PlaybackException {
     val extras = Bundle()
     launchIntent()?.let {
-      extras.putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, "Open Vibe")
+      extras.putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, text(R.string.mediamax_car_open_app))
       extras.putParcelable(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it)
     }
-    return PlaybackException(CarBridge.NOT_READY_MESSAGE, null, PlaybackException.ERROR_CODE_SETUP_REQUIRED, extras)
+    return PlaybackException(text(R.string.mediamax_car_not_ready), null, PlaybackException.ERROR_CODE_SETUP_REQUIRED, extras)
   }
 
-  private fun notReadyError() = SessionError(SessionError.ERROR_SESSION_SETUP_REQUIRED, CarBridge.NOT_READY_MESSAGE)
+  private fun notReadyError() = SessionError(SessionError.ERROR_SESSION_SETUP_REQUIRED, text(R.string.mediamax_car_not_ready))
+
+  /** A failed request to JS: JS's own (translated) message, else "not running" or "timed out". */
+  private fun requestError(error: String?): SessionError =
+    when {
+      error != null -> SessionError(SessionError.ERROR_UNKNOWN, error)
+      !CarBridge.jsReady -> notReadyError()
+      else -> SessionError(SessionError.ERROR_UNKNOWN, text(R.string.mediamax_car_timeout))
+    }
+
+  /** May browse the library (see [CarControllers]); others get an empty root. */
+  private fun canBrowse(controller: MediaSession.ControllerInfo): Boolean = CarControllers.isAllowed(this, controller)
 
   private fun isCarController(controller: MediaSession.ControllerInfo): Boolean =
-    controller.packageName != packageName && controller.packageName != "com.android.systemui"
+    controller.packageName != packageName && controller.packageName != "com.android.systemui" && canBrowse(controller)
+
+  private fun <T> permissionDenied(): ListenableFuture<LibraryResult<T>> =
+    Futures.immediateFuture(LibraryResult.ofError<T>(SessionError.ERROR_PERMISSION_DENIED))
 
   private fun updateConnected() {
     val connected = carControllers.isNotEmpty()
@@ -394,6 +420,12 @@ class MediaMaxCarService : MediaLibraryService() {
       if (params?.isRecent == true) {
         return Futures.immediateFuture(LibraryResult.ofError<MediaItem>(SessionError.ERROR_NOT_SUPPORTED))
       }
+      if (!canBrowse(browser)) {
+        // An empty root rather than an error: the controller stays connected (play/pause still
+        // works, like UAMP's empty root for unknown callers) but sees nothing of the library.
+        CarControllers.logRefused(browser)
+        return Futures.immediateFuture(LibraryResult.ofItem(folder(EMPTY_ROOT_ID, ""), params))
+      }
       val extras = Bundle().apply {
         putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
         putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
@@ -406,6 +438,9 @@ class MediaMaxCarService : MediaLibraryService() {
       browser: MediaSession.ControllerInfo,
       mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
+      if (!canBrowse(browser)) {
+        return if (mediaId == EMPTY_ROOT_ID) Futures.immediateFuture(LibraryResult.ofItem(folder(EMPTY_ROOT_ID, ""), null)) else permissionDenied()
+      }
       // Unknown ids (e.g. after a process restart) are reported as folders so subscriptions succeed;
       // their children are fetched from JS anyway.
       val item = if (mediaId == ROOT_ID) rootItem() else items[mediaId] ?: folder(mediaId, mediaId)
@@ -420,13 +455,16 @@ class MediaMaxCarService : MediaLibraryService() {
       pageSize: Int,
       params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+      if (!canBrowse(browser) || parentId == EMPTY_ROOT_ID) {
+        return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+      }
       if (!CarBridge.jsReady) {
         return Futures.immediateFuture(LibraryResult.ofError<ImmutableList<MediaItem>>(notReadyError()))
       }
       val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
       CarBridge.request("onGetChildren", mapOf("parentId" to parentId)) { nodes, error ->
         if (nodes == null) {
-          future.set(LibraryResult.ofError(SessionError(SessionError.ERROR_UNKNOWN, error ?: CarBridge.TIMEOUT_MESSAGE)))
+          future.set(LibraryResult.ofError(requestError(error)))
         } else {
           future.set(LibraryResult.ofItemList(slicePage(toItems(nodes), page, pageSize), params))
         }
@@ -440,6 +478,7 @@ class MediaMaxCarService : MediaLibraryService() {
       query: String,
       params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> {
+      if (!canBrowse(browser)) return permissionDenied()
       if (!CarBridge.jsReady) {
         return Futures.immediateFuture(LibraryResult.ofError<Void>(notReadyError()))
       }
@@ -457,6 +496,7 @@ class MediaMaxCarService : MediaLibraryService() {
       pageSize: Int,
       params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+      if (!canBrowse(browser)) return permissionDenied()
       searchResults[query]?.let {
         return Futures.immediateFuture(LibraryResult.ofItemList(slicePage(it, page, pageSize), params))
       }
@@ -466,7 +506,7 @@ class MediaMaxCarService : MediaLibraryService() {
       val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
       searchNodes(query) { results, error ->
         if (results == null) {
-          future.set(LibraryResult.ofError(SessionError(SessionError.ERROR_UNKNOWN, error ?: CarBridge.TIMEOUT_MESSAGE)))
+          future.set(LibraryResult.ofError(requestError(error)))
         } else {
           future.set(LibraryResult.ofItemList(slicePage(results, page, pageSize), params))
         }

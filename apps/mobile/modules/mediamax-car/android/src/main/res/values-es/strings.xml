@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="mediamax_car_seek_back">Retroceder 15 segundos</string>
+  <string name="mediamax_car_seek_forward">Avanzar 30 segundos</string>
+  <string name="mediamax_car_playback_speed">Velocidad de reproducción %1$s</string>
+  <string name="mediamax_car_open_app">Abrir Vibe</string>
+  <string name="mediamax_car_not_ready">Abre Vibe en tu teléfono para empezar a escuchar</string>
+  <string name="mediamax_car_timeout">No se puede contactar con tu servidor multimedia</string>
+</resources>

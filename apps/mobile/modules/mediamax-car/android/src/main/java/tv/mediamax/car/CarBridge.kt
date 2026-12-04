@@ -1,5 +1,6 @@
 package tv.mediamax.car
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
@@ -11,8 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger
  * is bound to it). Either can exist without the other.
  */
 internal object CarBridge {
-  const val NOT_READY_MESSAGE = "Open Vibe on your phone to start listening"
-  const val TIMEOUT_MESSAGE = "Couldn't reach your media server"
   private const val TIMEOUT_MS = 20_000L
 
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -51,18 +50,19 @@ internal object CarBridge {
 
   /**
    * Asks JS for a list of nodes (main thread). [callback] runs on the main thread with the nodes, or
-   * with null and an error message.
+   * with null and JS's (already translated) error message. The error is null when JS is not running or
+   * did not answer in time: the service then shows its own localised text ([CarStrings]).
    */
   fun request(event: String, payload: Map<String, Any?>, callback: (List<CarNodeRecord>?, String?) -> Unit) {
     val target = module
     if (target == null || !jsReady) {
-      callback(null, NOT_READY_MESSAGE)
+      callback(null, null)
       return
     }
     val requestId = "aa" + sequence.incrementAndGet()
     pending[requestId] = callback
     target.sendEvent(event, payload + ("requestId" to requestId))
-    mainHandler.postDelayed({ pending.remove(requestId)?.invoke(null, TIMEOUT_MESSAGE) }, TIMEOUT_MS)
+    mainHandler.postDelayed({ pending.remove(requestId)?.invoke(null, null) }, TIMEOUT_MS)
   }
 
   fun resolve(requestId: String, nodes: List<CarNodeRecord>?, error: String?) {
@@ -77,6 +77,13 @@ internal object CarBridge {
   fun updateNowPlaying(state: NowPlayingRecord?) {
     nowPlaying = state
     mainHandler.post { service?.onNowPlayingChanged() }
+  }
+
+  /** The app's interface language from JS (src/i18n), or null for the system language. */
+  fun setLanguage(context: Context, code: String?) {
+    if (CarStrings.setLanguage(context, code)) {
+      mainHandler.post { service?.onLanguageChanged() }
+    }
   }
 
   fun invalidate(parentId: String?) {

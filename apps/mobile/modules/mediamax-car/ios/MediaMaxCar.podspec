@@ -27,4 +27,9 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = "**/*.{h,m,mm,swift}"
+  # CarPlay strings shown by native code (also before React Native runs): en, ro, es, fr, it.
+  # Looked up from this bundle, not the main bundle (CarStrings.swift).
+  s.resource_bundles = {
+    'MediaMaxCarStrings' => ['Strings/*.lproj']
+  }
 end

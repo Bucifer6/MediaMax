@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="mediamax_car_seek_back">Înapoi 15 secunde</string>
+  <string name="mediamax_car_seek_forward">Înainte 30 de secunde</string>
+  <string name="mediamax_car_playback_speed">Viteză de redare %1$s</string>
+  <string name="mediamax_car_open_app">Deschide Vibe</string>
+  <string name="mediamax_car_not_ready">Deschide Vibe pe telefon ca să începi să asculți</string>
+  <string name="mediamax_car_timeout">Serverul media nu poate fi accesat</string>
+</resources>

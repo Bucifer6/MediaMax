@@ -101,6 +101,12 @@ export declare class MediaMaxCarNativeModule extends NativeModule<CarEvents> {
   /** Reload a list in the car; `null` reloads the whole tree (e.g. after sign-in or a server switch). */
   invalidate(parentId: string | null): void;
   /**
+   * The app's interface language (`'en' | 'ro' | 'es' | 'fr' | 'it'`, null = system language) for the
+   * strings the native side shows itself, also before JS runs next time (remembered natively).
+   * Optional: missing in native builds made before it existed (use `syncCarLanguage` in src/car/policy.ts).
+   */
+  setLanguage?(code: string | null): void;
+  /**
    * iOS: (re)installs next/previous-track remote commands after expo-audio re-registered its own.
    * `trackSkip` = music (track skip) rather than spoken audio (±15/30 s). No-op on Android.
    * Long music keeps track skip here; its ±15/30 s buttons come from `CarNowPlaying.longTrack`.

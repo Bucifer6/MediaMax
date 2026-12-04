@@ -83,7 +83,7 @@ function ThemedApp() {
             {/* DJ mode: two-deck automatic mixes (phone / TV; CarPlay and Android Auto stay on MusicProvider) */}
             <DjProvider>
               {/* CarPlay / Android Auto (renders nothing; absent in Expo Go and TV builds) */}
-              <CarBridge />
+              <CarBridge locale={locale} />
               {/* Remote control ("Play on…"): reports player state, applies commands from your other devices */}
               <RemoteProvider>
                 <SyncPlayProvider>

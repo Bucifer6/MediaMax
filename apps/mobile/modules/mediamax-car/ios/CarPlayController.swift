@@ -47,7 +47,7 @@ final class CarPlayController: NSObject {
       template.add(self)
       observingNowPlaying = true
     }
-    template.upNextTitle = "Up Next"
+    template.upNextTitle = CarText.upNext
     template.isAlbumArtistButtonEnabled = false
     nowPlayingButtons = nil
     applyNowPlaying()
@@ -55,7 +55,7 @@ final class CarPlayController: NSObject {
     if jsReady {
       loadRoot()
     } else {
-      showMessage("Vibe is starting…")
+      showMessage(CarText.starting)
     }
     CarEventEmitter.shared.emit("onConnectionChange", ["connected": true, "platform": "carplay"])
   }
@@ -65,7 +65,7 @@ final class CarPlayController: NSObject {
     CarEventEmitter.shared.setConnected(false)
     let callbacks = Array(pending.values)
     pending.removeAll()
-    callbacks.forEach { $0(.failure(CarError(message: "Disconnected"))) }
+    callbacks.forEach { $0(.failure(CarError(message: CarText.disconnected))) }
     CarEventEmitter.shared.emit("onConnectionChange", ["connected": false, "platform": "carplay"])
   }
 
@@ -82,7 +82,17 @@ final class CarPlayController: NSObject {
     if ready {
       loadRoot()
     } else {
-      showMessage("Vibe is starting…")
+      showMessage(CarText.starting)
+    }
+  }
+
+  /// JS changed the app's language (`CarStrings`). Lists JS sends are reloaded by JS (`invalidate`);
+  /// this refreshes what native code shows by itself.
+  func languageChanged() {
+    guard interfaceController != nil else { return }
+    CPNowPlayingTemplate.shared.upNextTitle = CarText.upNext
+    if !jsReady {
+      showMessage(CarText.starting)
     }
   }
 
@@ -90,7 +100,7 @@ final class CarPlayController: NSObject {
     if let nodes {
       finish(requestId, .success(nodes))
     } else {
-      finish(requestId, .failure(CarError(message: error ?? "Something went wrong")))
+      finish(requestId, .failure(CarError(message: error ?? CarText.somethingWentWrong)))
     }
   }
 
@@ -144,7 +154,7 @@ final class CarPlayController: NSObject {
         guard !tabs.isEmpty else {
           // Not signed in, no audio libraries…: show the message rows JS sent.
           let list = CPListTemplate(title: "Vibe", sections: self.sections(for: nodes, parentId: "root"))
-          list.emptyViewTitleVariants = ["Nothing to play yet"]
+          list.emptyViewTitleVariants = [CarText.nothingToPlay]
           controller.setRootTemplate(list, animated: false, completion: nil)
           return
         }
@@ -153,7 +163,7 @@ final class CarPlayController: NSObject {
           let list = CPListTemplate(title: tab.title, sections: [])
           list.tabTitle = tab.title
           list.tabImage = UIImage(systemName: tab.icon ?? "square.grid.2x2")
-          list.emptyViewTitleVariants = ["Loading…"]
+          list.emptyViewTitleVariants = [CarText.loading]
           list.userInfo = ["parentId": tab.id]
           templates.append(list)
           self.reload(list, parentId: tab.id)
@@ -173,7 +183,7 @@ final class CarPlayController: NSObject {
   private func apply(_ result: Result<[CarNode], CarError>, to list: CPListTemplate, parentId: String) {
     switch result {
     case .success(let nodes):
-      list.emptyViewTitleVariants = ["Nothing here yet"]
+      list.emptyViewTitleVariants = [CarText.nothingHere]
       list.updateSections(sections(for: nodes, parentId: parentId))
     case .failure(let error):
       list.emptyViewTitleVariants = [error.message]
@@ -239,7 +249,7 @@ final class CarPlayController: NSObject {
 
   private func searchItem() -> CPListItem {
     let item = CPListItem(
-      text: "Search",
+      text: CarText.search,
       detailText: nil,
       image: UIImage(systemName: "magnifyingglass"),
       accessoryImage: nil,
@@ -348,7 +358,7 @@ final class CarPlayController: NSObject {
     completion: @escaping (Result<[CarNode], CarError>) -> Void
   ) {
     guard jsReady else {
-      completion(.failure(CarError(message: "Vibe is starting…")))
+      completion(.failure(CarError(message: CarText.starting)))
       return
     }
     sequence += 1
@@ -359,7 +369,7 @@ final class CarPlayController: NSObject {
     CarEventEmitter.shared.emit(event, body)
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: Self.requestTimeoutNs)
-      self?.finish(requestId, .failure(CarError(message: "Couldn't reach your media server")))
+      self?.finish(requestId, .failure(CarError(message: CarText.timeout)))
     }
   }
 
@@ -397,7 +407,7 @@ extension CarPlayController: CPNowPlayingTemplateObserver {
     // Only a list template may be pushed on top of Now Playing.
     request("onGetChildren", ["parentId": Self.queueId]) { [weak self] result in
       guard let self, let controller = self.interfaceController else { return }
-      let list = CPListTemplate(title: "Up Next", sections: [])
+      let list = CPListTemplate(title: CarText.upNext, sections: [])
       list.userInfo = ["parentId": Self.queueId]
       self.apply(result, to: list, parentId: Self.queueId)
       controller.pushTemplate(list, animated: true, completion: nil)

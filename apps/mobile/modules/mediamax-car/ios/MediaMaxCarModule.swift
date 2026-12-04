@@ -38,6 +38,14 @@ public class MediaMaxCarModule: Module {
       onMain { CarPlayController.shared.invalidate(parentId) }
     }
 
+    // The app's interface language ("en", "ro", "es", "fr", "it"; nil = the user's languages) for the
+    // strings CarPlay shows natively (CarStrings.swift).
+    Function("setLanguage") { (code: String?) in
+      if CarStrings.shared.setLanguage(code) {
+        onMain { CarPlayController.shared.languageChanged() }
+      }
+    }
+
     Function("syncRemoteCommands") { (trackSkip: Bool) in
       CarRemoteCommands.shared.sync(trackSkip: trackSkip)
     }

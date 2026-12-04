@@ -157,3 +157,29 @@ export function pickBestMatch<T extends Pick<Item, 'type' | 'title' | 'parentTit
   });
   return best;
 }
+
+/** The part of the native car module that `syncCarLanguage` uses (`setLanguage` is missing in native builds made before it existed). */
+export interface CarLanguageTarget {
+  setLanguage?: (code: string | null) => void;
+  invalidate(parentId: string | null): void;
+}
+
+/**
+ * Passes the app's interface language (src/i18n) to the native car module, which uses it for the strings it
+ * shows itself ("Vibe is starting…", Up Next, Android Auto's button labels and errors) instead of the system
+ * language. Call on start (`previous` undefined) and whenever the language changes. On a change, the car's lists
+ * (tab titles, rows and messages, translated by JS) are reloaded too. Returns the language now applied, to pass as
+ * `previous` next time.
+ */
+export function syncCarLanguage(car: CarLanguageTarget, code: string | null, previous: string | null | undefined): string | null {
+  if (previous !== undefined && code === previous) return previous;
+  if (typeof car.setLanguage === 'function') {
+    try {
+      car.setLanguage(code);
+    } catch {
+      // older native module: keeps the system language
+    }
+  }
+  if (previous !== undefined) car.invalidate(null);
+  return code;
+}
