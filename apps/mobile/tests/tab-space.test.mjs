@@ -29,11 +29,14 @@ test('the cover store only notifies on real changes', () => {
   assert.equal(n, 2);
 });
 
-test('MainActivity handles fold / unfold itself (configChanges incl. density)', () => {
+test('MainActivity handles fold / unfold itself (configChanges, but not density)', () => {
   const { mergeConfigChanges, REQUIRED } = require('../plugins/withFoldables.js');
   const expo = 'keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|smallestScreenSize';
   const merged = mergeConfigChanges(expo).split('|');
-  for (const r of ['screenSize', 'smallestScreenSize', 'screenLayout', 'orientation', 'density']) assert.ok(merged.includes(r), r);
+  for (const r of ['screenSize', 'smallestScreenSize', 'screenLayout', 'orientation']) assert.ok(merged.includes(r), r);
+  // RN does not refresh DisplayMetrics on a density change: the activity must be recreated for it.
+  assert.ok(!merged.includes('density'));
+  assert.ok(!mergeConfigChanges('orientation|density|screenSize').split('|').includes('density'));
   assert.equal(new Set(merged).size, merged.length, 'no duplicates');
   assert.ok(merged.join('|').startsWith(expo), 'keeps the template order');
   assert.deepEqual(mergeConfigChanges(undefined).split('|').sort(), [...REQUIRED].sort());

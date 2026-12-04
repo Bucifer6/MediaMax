@@ -159,9 +159,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(releaseVersion ? { buildNumber: String(versionCodeOf(releaseVersion)) } : {}),
       bundleIdentifier: bundleId,
       supportsTablet: true,
-      // Never opt out of resizing: iPad multitasking, iPhone Duo (folded / unfolded / Split View) and iOS 27 resizable
-      // windows all need the app to fill whatever window it gets (UIRequiresFullScreen stays false).
-      requireFullScreen: false,
+      // No `requireFullScreen`: it is deprecated on iOS 27 (resizing is the default) and Expo already writes
+      // UIRequiresFullScreen=false when it is unset, so iPad multitasking, iPhone Duo and resizable windows all work.
       infoPlist: {
         UIBackgroundModes: ['audio'],
         // Self-hosted servers are frequently plain http on the LAN.
@@ -229,7 +228,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ['./plugins/withTVIcon', { isTV, icon: tvIcon }],
       // Default Android ABIs without 32-bit x86 (libmpv's prebuilt .so files are ~50 MB per ABI); see the plugin.
       './plugins/withMediaMaxPlayer',
-      // Foldables: MainActivity handles screen size / density changes itself, so folding doesn't recreate it.
+      // Foldables: MainActivity handles screen size changes itself, so folding doesn't recreate it (density is left to a recreate).
       './plugins/withFoldables',
       [
         '@react-native-tvos/config-tv',
