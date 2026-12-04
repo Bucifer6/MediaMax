@@ -661,7 +661,8 @@ export async function login(username: string, password: string, device: Partial<
       recordFailure(key);
       logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: String(username ?? ''), reason: 'password' });
-      throw unauthorized('Invalid username or password');
+      // Own code so clients can say it in the user's language (the message stays English, like every server error).
+      throw new HttpError(401, 'Invalid username or password', 'invalid_credentials');
     }
     await checkSecondFactor(row, totpCode, key, remoteAddr);
     return row;

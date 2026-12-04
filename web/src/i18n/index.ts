@@ -44,6 +44,13 @@ export function rowTitle(row: { title: string; titleKey?: string; titleVars?: Re
   return row.titleKey && row.titleKey in en ? t(row.titleKey as MessageKey, row.titleVars) : row.title;
 }
 
+/** The shipped default taglines (server branding default, web fallback): shown in the interface language. */
+const DEFAULT_TAGLINES = new Set(['Your media. Your vibe.', 'Your media. Everywhere.']);
+/** The login-screen tagline: the built-in default in the interface language, an admin's own as typed. */
+export function brandingTagline(tagline: string): string {
+  return DEFAULT_TAGLINES.has(tagline.trim()) ? t('web.login.defaultTagline') : tagline;
+}
+
 /** A Home row title as configured: a built-in one ("Next Up") in the interface language, an admin's own as typed. */
 export function configuredRowTitle(title: string): string {
   const key = BUILTIN_ROW_TITLE_KEYS[title];

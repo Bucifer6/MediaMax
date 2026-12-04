@@ -8,7 +8,7 @@ import { Spinner } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { BrandLogo } from '../components/BrandLogo';
 import { LightField } from '../components/LightField';
-import { t as tr } from '../i18n';
+import { brandingTagline, t as tr } from '../i18n';
 
 /** Public sign-up page for an invite link: /invite/:code. Works while signed out. */
 export default function InvitePage() {
@@ -52,7 +52,7 @@ export default function InvitePage() {
       <div className="login-inner">
         <div className="login-brand">
           <BrandLogo height={52} wide={!branding.logoUrl || !!branding.logoWideUrl} />
-          {branding.tagline && <p className="login-tagline">{branding.tagline}</p>}
+          {branding.tagline && <p className="login-tagline">{brandingTagline(branding.tagline)}</p>}
         </div>
         {preview.loading && !p ? (
           <Spinner size={36} />

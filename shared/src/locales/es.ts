@@ -4059,6 +4059,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.liveTv.addToFavourites': 'Añadir {name} a favoritos',
   'web.login.verify': 'Verificar',
   'web.login.incorrectPin': 'PIN incorrecto',
+  'web.login.invalidCredentials': 'Nombre de usuario o contraseña incorrectos',
+  'web.login.defaultTagline': 'Tu contenido. Tu vibe.',
   'web.login.welcomeBack': 'Hola de nuevo, {displayName}',
   'web.match.any': '· cualquiera',
   'web.match.under': 'Menos de',
