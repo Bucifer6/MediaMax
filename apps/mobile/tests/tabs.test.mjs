@@ -38,3 +38,31 @@ test('Discover tabs follow what the server can request', () => {
   assert.deepEqual(discoverTabs({ tmdb: true, music: true, books: true }), ['all', 'movie', 'show', 'music', 'books', 'people']);
   assert.deepEqual(discoverTabs({ tmdb: false, music: true, books: false }), ['music']);
 });
+
+import { requestActions, toggleSeason, seasonsBody, canRemoveFromArr } from '../src/utils/requests.ts';
+test('request actions follow the viewer (manager, requester, others)', () => {
+  const r = (status, by = 'u1', itemId = null) => ({ status, mediaType: 'movie', requestedBy: { id: by }, itemId });
+  const mine = requestActions(r('pending'), { id: 'u1', manager: false });
+  assert.equal(mine.withdraw, true);
+  assert.equal(mine.remove, true);
+  assert.equal(mine.quickApprove, false);
+  assert.equal(requestActions(r('approved'), { id: 'u1', manager: false }).remove, false);
+  assert.equal(requestActions(r('pending', 'u2'), { id: 'u1', manager: false }).remove, false);
+  const m = requestActions(r('failed', 'u2'), { id: 'u1', manager: true });
+  assert.equal(m.retry, true);
+  assert.equal(m.review, true);
+  assert.equal(m.decline, true);
+  assert.equal(m.withdraw, false);
+  assert.equal(requestActions(r('available', 'u2', 'i1'), { id: 'u1', manager: false }).open, true);
+});
+test('review sheet seasons', () => {
+  assert.deepEqual(toggleSeason(null, [1, 2, 3], 2, false), [1, 3]);
+  assert.deepEqual(toggleSeason([3], [1, 2, 3], 1, true), [1, 3]);
+  assert.deepEqual(toggleSeason([1], [1, 2], 1, true), [1]);
+  assert.deepEqual(seasonsBody({ mediaType: 'show', seasonMode: 'specific' }, null), { seasonMode: 'all' });
+  assert.deepEqual(seasonsBody({ mediaType: 'show', seasonMode: 'latest' }, null), { seasonMode: 'latest' });
+  assert.deepEqual(seasonsBody({ mediaType: 'show', seasonMode: 'all' }, [2]), { seasonMode: 'specific', seasons: [2] });
+  assert.deepEqual(seasonsBody({ mediaType: 'movie', seasonMode: 'all' }, null), {});
+  assert.equal(canRemoveFromArr([{ mediaType: 'movie', status: 'pending', requestedBy: { id: 'x' } }]), false);
+  assert.equal(canRemoveFromArr([{ mediaType: 'show', status: 'available', requestedBy: { id: 'x' } }]), true);
+});

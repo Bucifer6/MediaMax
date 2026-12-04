@@ -21,7 +21,11 @@ import { useStackBottomSpace } from '@/components/StackSpace';
 
 /** Where a notification leads in the app (null: nowhere to go). */
 export function notificationTarget(n: Pick<AppNotification, 'kind' | 'itemId' | 'link'>): string | null {
-  if (n.link?.startsWith('/requests')) return n.link;
+  if (n.link?.startsWith('/requests')) {
+    // "/requests?id=…" (the web's modal) is its own page in the app.
+    const id = /[?&]id=([^&#]+)/.exec(n.link)?.[1];
+    return id ? `/requests/${id}` : '/requests';
+  }
   if (n.link?.startsWith('/issues')) return n.link;
   if (n.itemId) return `/item/${n.itemId}`;
   if (n.kind === 'new-episode') return '/calendar';

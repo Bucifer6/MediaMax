@@ -49,3 +49,40 @@ export function quotaSummary(q: { limit: number; days: number; used: number; rem
   if (!q || q.exempt || !q.limit || q.remaining == null) return null;
   return { remaining: Math.max(0, q.remaining), limit: q.limit, days: q.days };
 }
+
+type ReqLike = { status: RequestStatus; mediaType: string; requestedBy: { id: string } };
+
+/** What a viewer may do with one request (web pages/Requests.tsx RequestRow). */
+export function requestActions(r: ReqLike & { itemId: string | null }, viewer: { id?: string | null; manager: boolean }) {
+  const mine = !!viewer.id && r.requestedBy.id === viewer.id;
+  const m = viewer.manager;
+  return {
+    open: r.status === 'available' && !!r.itemId,
+    /** Approve as requested (pending). */
+    quickApprove: m && r.status === 'pending',
+    /** Review / edit sheet: seasons, 4K, instance, quality, root folder, tags. */
+    review: m && (r.status === 'pending' || r.status === 'failed' || r.status === 'declined'),
+    retry: m && r.status === 'failed',
+    decline: m && (r.status === 'pending' || r.status === 'failed' || r.status === 'approved'),
+    remove: m || (mine && r.status === 'pending'),
+    /** The requester taking back their own pending request (no manager rights). */
+    withdraw: !m && mine && r.status === 'pending',
+  };
+}
+
+/** Deleting may also remove the title from Radarr / Sonarr (managers, movies and shows already sent). */
+export const canRemoveFromArr = (list: ReqLike[]) =>
+  list.some((r) => (r.mediaType === 'movie' || r.mediaType === 'show') && ['approved', 'processing', 'available', 'failed'].includes(r.status));
+
+/** Ticking one season in the review sheet: null = all seasons. */
+export function toggleSeason(cur: number[] | null, all: number[], n: number, on: boolean): number[] {
+  const base = cur ?? all;
+  return (on ? [...new Set([...base, n])] : base.filter((x) => x !== n)).sort((a, b) => a - b);
+}
+
+/** Season part of the approve / edit body (web ApproveModal). */
+export function seasonsBody(req: { mediaType: string; seasonMode: 'all' | 'first' | 'latest' | 'specific' }, seasons: number[] | null) {
+  if (req.mediaType !== 'show') return {};
+  if (seasons) return { seasonMode: 'specific' as const, seasons };
+  return { seasonMode: req.seasonMode === 'specific' ? ('all' as const) : req.seasonMode };
+}

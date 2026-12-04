@@ -22,6 +22,7 @@ import type {
   RequestMediaType,
   RequestQuotaKind,
   RequestQuotaStatus,
+  RequestTvInfo,
   RouletteMoodPreset,
 } from './types';
 import type { MediaMaxClient } from './client';
@@ -41,6 +42,8 @@ export const seerr = (api: MediaMaxClient) => ({
   remove: (id: string, removeFromArr = false) => api.del<{ ok: true; removedFrom: string[] }>(`/requests/${enc(id)}`, removeFromArr ? { removeFromArr: true } : undefined),
   activity: (id: string) => api.get<RequestActivity[]>(`/requests/${enc(id)}/activity`),
   comment: (id: string, body: string) => api.post<RequestActivity>(`/requests/${enc(id)}/comments`, { body }),
+  /** Seasons of a show with what the library and other requests already cover. */
+  tv: (tmdbId: string) => api.get<RequestTvInfo>(`/requests/tv/${enc(tmdbId)}`),
   arrChoices: (id: string) => api.get<RequestArrChoices>(`/requests/${enc(id)}/arr-options`),
 
   blacklist: () => api.get<BlacklistEntry[]>('/requests/blacklist'),
