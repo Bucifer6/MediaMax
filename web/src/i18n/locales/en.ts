@@ -6389,6 +6389,14 @@ export const en = {
   'web.playlist.dragReorder': 'Drag to reorder',
   'web.playlist.sharedNote': 'Anyone on this server can play this playlist, but only you can change it.',
   'web.playlist.nothingShared': 'Nothing shared with you yet',
+  'app.podcasts.onThisServer': 'Podcasts on this server',
+  'app.musicDetail.nothingHereYet': 'Nothing here yet',
+  'app.dj.deckLive': 'LIVE',
+  'app.dj.deckPaused': 'PAUSED',
+  'app.dj.deckLoading': 'LOADING',
+  'app.dj.deckCued': 'CUED',
+  'app.dj.deckEmpty': 'EMPTY',
+  'app.profileedit.profileNotFound': 'This profile no longer exists',
 } as const;
 
 export type MessageKey = keyof typeof en;

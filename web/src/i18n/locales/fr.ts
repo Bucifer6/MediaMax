@@ -6094,4 +6094,12 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.playlist.dragReorder': 'Faites glisser pour réordonner',
   'web.playlist.sharedNote': 'Tout le monde sur ce serveur peut écouter cette playlist, mais vous seul pouvez la modifier.',
   'web.playlist.nothingShared': 'Rien n’a encore été partagé avec vous',
+  'app.podcasts.onThisServer': 'Podcasts sur ce serveur',
+  'app.musicDetail.nothingHereYet': 'Rien ici pour l’instant',
+  'app.dj.deckLive': 'EN DIRECT',
+  'app.dj.deckPaused': 'EN PAUSE',
+  'app.dj.deckLoading': 'CHARGEMENT',
+  'app.dj.deckCued': 'PRÊT',
+  'app.dj.deckEmpty': 'VIDE',
+  'app.profileedit.profileNotFound': 'Ce profil n’existe plus',
 };

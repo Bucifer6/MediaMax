@@ -6070,4 +6070,12 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.playlist.dragReorder': 'Trascina per riordinare',
   'web.playlist.sharedNote': 'Chiunque su questo server può riprodurre questa playlist, ma solo tu puoi modificarla.',
   'web.playlist.nothingShared': 'Nessuna condivisione per ora',
+  'app.podcasts.onThisServer': 'Podcast su questo server',
+  'app.musicDetail.nothingHereYet': 'Ancora niente qui',
+  'app.dj.deckLive': 'LIVE',
+  'app.dj.deckPaused': 'IN PAUSA',
+  'app.dj.deckLoading': 'CARICAMENTO',
+  'app.dj.deckCued': 'PRONTO',
+  'app.dj.deckEmpty': 'VUOTO',
+  'app.profileedit.profileNotFound': 'Questo profilo non esiste più',
 };
