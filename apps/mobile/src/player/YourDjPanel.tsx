@@ -17,7 +17,7 @@ import { rulesSummary } from '@/player/djRules';
 import { reasonLabel, segmentKindLabel, segmentOf, yourDjCommentary } from '@/player/yourDj';
 import { useMusic } from '@/state/music';
 import { useSession } from '@/state/session';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 
 /** The prominent DJ button: one tap switches to a different segment. */
@@ -56,7 +56,7 @@ export function YourDjStrip() {
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <Icon name="disc" size={12} color={t.colors.primary} />
-          <T variant="caption" weight="800" color={t.colors.primary} style={{ textTransform: 'uppercase' }} numberOfLines={1}>{tr('web.yourDjPanel.yourDj')} {segmentKindLabel(seg.kind)}</T>
+          <T variant="caption" weight="800" color={t.colors.primary} on={DARK_BACKDROP} style={{ textTransform: 'uppercase' }} numberOfLines={1}>{tr('web.yourDjPanel.yourDj')} {segmentKindLabel(seg.kind)}</T>
         </View>
         <T weight="800" color="#fff" numberOfLines={1}>{seg.title}</T>
         {m.host.caption ? (
@@ -225,7 +225,7 @@ export function HostCaption({ variant }: { variant: 'np' | 'inline' | 'mini' }) 
       {variant === 'np' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <VoiceBars live={h.speaking} color={t.colors.primary} />
-          <T variant="caption" weight="800" color={t.colors.primary} style={{ textTransform: 'uppercase' }}>{who}</T>
+          <T variant="caption" weight="800" color={t.colors.primary} on={DARK_BACKDROP} style={{ textTransform: 'uppercase' }}>{who}</T>
         </View>
       ) : null}
       <T variant={variant === 'np' ? 'small' : 'caption'} color={fg} numberOfLines={variant === 'np' ? 4 : 3}>{h.caption}</T>

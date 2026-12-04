@@ -83,7 +83,7 @@ export function Button({ label, icon, onPress, variant = 'primary', size = 'md',
           ) : null}
           {label ? (
             // Shrinks (with an ellipsis) instead of pushing past the screen edge: long track / subtitle picker labels.
-            <T variant={size === 'sm' ? 'small' : 'body'} weight="700" color={fg} numberOfLines={1} style={{ flexShrink: 1 }}>
+            <T variant={size === 'sm' ? 'small' : 'body'} weight="700" color={fg} on={false} numberOfLines={1} style={{ flexShrink: 1 }}>
               {label}
             </T>
           ) : null}

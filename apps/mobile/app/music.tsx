@@ -23,7 +23,7 @@ import { SPEEDS, useMusic, type SleepOption } from '@/state/music';
 import { useRemote } from '@/state/remote';
 import { useSession } from '@/state/session';
 import { useAdvancedDj } from '@/state/dj';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openDj } from '@/utils/nav';
@@ -127,7 +127,7 @@ export default function NowPlaying() {
         {m.blend ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }} accessibilityLiveRegion="polite">
             <Icon name="infinite-outline" size={14} color={t.colors.primary} />
-            <T variant="small" weight="700" color={t.colors.primary} numberOfLines={1} style={{ flexShrink: 1 }}>
+            <T variant="small" weight="700" color={t.colors.primary} on={DARK_BACKDROP} numberOfLines={1} style={{ flexShrink: 1 }}>
               {tr('app.music.mixingIntoTitle', { title: m.blend.into.title })}
             </T>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>· {m.blend.label}</T>
@@ -169,7 +169,7 @@ export default function NowPlaying() {
           <Focusable onPress={m.cycleRepeat} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.repeat')} accessibilityRole="switch" accessibilityState={{ checked: m.repeat !== 'off' }} accessibilityValue={m.repeat === 'one' ? { text: tr('web.nowPlayingScreen.repeatOne') } : undefined}>
             <View>
               <Icon name="repeat" size={t.isTV ? t.s(26) : 24} color={m.repeat !== 'off' ? t.colors.primary : 'rgba(255,255,255,0.7)'} />
-              {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
+              {m.repeat === 'one' ? <T variant="caption" color={t.colors.primary} on={DARK_BACKDROP} style={{ position: 'absolute', right: -6, top: -6 }}>1</T> : null}
             </View>
           </Focusable>
         )}
@@ -263,7 +263,7 @@ export default function NowPlaying() {
             {m.castingTo ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Icon name="tv-outline" size={13} color={t.colors.primary} />
-                <T variant="caption" color={t.colors.primary} numberOfLines={1}>{tr('app.player.castingToName', { name: m.castingTo })}</T>
+                <T variant="caption" color={t.colors.primary} on={DARK_BACKDROP} numberOfLines={1}>{tr('app.player.castingToName', { name: m.castingTo })}</T>
               </View>
             ) : null}
           </View>

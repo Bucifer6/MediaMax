@@ -38,7 +38,7 @@ import { useMusic, useVideoOwnsCast } from '@/state/music';
 import { useRemote, type RemoteCommand } from '@/state/remote';
 import { useApi, useCapabilities, useSession } from '@/state/session';
 import { useSyncPlay } from '@/state/syncplay';
-import { useTheme } from '@/theme';
+import { DARK_BACKDROP, useTheme } from '@/theme';
 import { useBackHandler, useTVRemote } from '@/tv';
 import { on } from '@/utils/events';
 import { formatClock, formatTime, languageName, programProgress } from '@/utils/format';
@@ -1806,7 +1806,7 @@ function UpNextCard({ item, seconds, onPlay, onCancel }: { item: Item | null; se
   const w = t.isTV ? t.s(300) : 200;
   return (
     <View style={{ position: 'absolute', right: t.isTV ? t.space.gutter : Math.max(insets.right, 16), bottom: t.isTV ? t.s(60) : Math.max(insets.bottom, 16) + 8, width: w + t.space.md * 2, backgroundColor: 'rgba(20,20,28,0.94)', borderRadius: t.radius * 1.2, padding: t.space.md, gap: t.space.sm, borderWidth: 1, borderColor: t.alpha(t.colors.primary, 0.4) }}>
-      <T variant="caption" tone="primary" style={{ textTransform: 'uppercase' }}>
+      <T variant="caption" tone="primary" on={DARK_BACKDROP} style={{ textTransform: 'uppercase' }}>
         {tx('app.videoPlayerScreen.upNextInSeconds', { seconds })}
       </T>
       <View style={{ width: w, height: (w * 9) / 16, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#111' }}>
