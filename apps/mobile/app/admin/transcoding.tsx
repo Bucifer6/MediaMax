@@ -1,0 +1,163 @@
+import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
+import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
+import { useAdminApi } from '@/api/admin';
+import { useQuery } from '@/api/useQuery';
+import { SettingSection } from '@/components/SettingRow';
+import { codecOrderValue } from '@/admin/playback';
+import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields } from '@/admin/TranscodeParts';
+import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
+import { useSettingsForm } from '@/admin/useSettingsForm';
+import { useTheme } from '@/theme';
+import { t as tr } from '@/i18n';
+
+type Transcoding = ServerSettings['transcoding'];
+
+const HW = (): Choice<HwAccel>[] => [
+  { value: 'none', label: tr('admin.serverSettings.noneCpu') },
+  { value: 'vaapi', label: tr('admin.serverSettings.vaApiIntelAmd') },
+  { value: 'qsv', label: tr('admin.serverSettings.intelQuickSyncLinux') },
+  { value: 'nvenc', label: tr('admin.serverSettings.nvidiaNvencLinuxWindows') },
+  { value: 'amf', label: tr('admin.serverSettings.amdAmfWindows') },
+  { value: 'videotoolbox', label: tr('admin.serverSettings.appleVideotoolbox') },
+  { value: 'v4l2m2m', label: tr('admin.serverSettings.v4l2M2mRaspberryPi') },
+  { value: 'rkmpp', label: tr('admin.serverSettings.rockchipMppRk3588Ffmpeg') },
+];
+const CODEC_ORDERS = (): Choice<string>[] => [
+  { value: 'hevc,h264', label: tr('admin.serverSettings.hevcThenH264') },
+  { value: 'av1,hevc,h264', label: tr('admin.serverSettings.av1ThenHevcThen') },
+  { value: 'hevc,av1,h264', label: tr('admin.serverSettings.hevcThenAv1Then') },
+  { value: 'h264', label: tr('admin.serverSettings.h264Only') },
+];
+const PRESETS: Transcoding['preset'][] = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'];
+const STREAMING_DEFAULTS: StreamingSettings = { adaptive: true, renditionIdleSeconds: 20, remoteMaxBitrate: null, bandwidthTestMaxBytes: 20 * 1024 * 1024 };
+
+/**
+ * Admin → Transcoding (the web's Server settings → Transcoding tab): Basic (one method) or Advanced (ordered entries),
+ * hardware detection, codecs and limits, HDR tone mapping, adaptive streaming and paired remote workers.
+ */
+export default function AdminTranscoding() {
+  const t = useTheme();
+  const admin = useAdminApi();
+  const f = useSettingsForm();
+  const [report, setReport] = useState<HwDetectReport | null>(null);
+  const [workers, setWorkers] = useState<TranscodeWorkerInfo[] | null>(null);
+  const users = useQuery('admin:users', () => admin.users());
+  const libs = useQuery('admin:libraries', () => admin.libraries());
+  const loadWorkers = useCallback(() => {
+    admin
+      .workers()
+      .then(setWorkers)
+      .catch(() => setWorkers((w) => w ?? []));
+  }, [admin]);
+  useEffect(() => {
+    admin
+      .hwDetectReport()
+      .then((r) => setReport((cur) => cur ?? r.report))
+      .catch(() => undefined);
+    loadWorkers();
+    const id = setInterval(loadWorkers, 5000);
+    return () => clearInterval(id);
+  }, [admin, loadWorkers]);
+
+  const s = f.draft;
+  const tc = s?.transcoding;
+  const st: StreamingSettings = { ...STREAMING_DEFAULTS, ...(s?.streaming ?? {}) };
+  const setT = (p: Partial<Transcoding>) => f.setDraft((d) => (d ? { ...d, transcoding: { ...d.transcoding, ...p } } : d));
+  const setSt = (p: Partial<StreamingSettings>) => f.setDraft((d) => (d ? { ...d, streaming: { ...STREAMING_DEFAULTS, ...(d.streaming ?? {}), ...p } } : d));
+
+  return (
+    <AdminPage
+      title={tr('player.method.transcode')}
+      loading={!s && !f.q.error}
+      error={!s ? f.q.error : null}
+      onRetry={() => void f.refresh()}
+      refreshing={f.q.refreshing}
+      onRefresh={() => {
+        void f.refresh();
+        loadWorkers();
+      }}
+      footer={<SaveBar dirty={f.dirty} saving={f.saving} onSave={() => void f.save()} onDiscard={f.discard} />}
+    >
+      {s && tc ? (
+        <View style={{ gap: t.space.xs }}>
+          <SettingSection>
+            <SwitchField label={tr('admin.serverSettings.enableTranscoding')} hint={tr('admin.serverSettings.whenOffClientsMust')} value={tc.enabled} onChange={(enabled) => setT({ enabled })} />
+            <SelectField<'basic' | 'advanced'>
+              label={tr('admin.targets.mode')}
+              hint={tc.mode === 'advanced' ? tr('admin.targets.modeAdvancedHint') : tr('admin.targets.modeBasicHint')}
+              value={tc.mode ?? 'basic'}
+              options={[
+                { value: 'basic', label: tr('admin.targets.modeBasic') },
+                { value: 'advanced', label: tr('admin.targets.modeAdvanced') },
+              ]}
+              onChange={(mode) => setT({ mode })}
+            />
+          </SettingSection>
+
+          {tc.mode === 'advanced' ? (
+            <TargetsEditor value={tc} report={report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
+          ) : (
+            <SettingSection title={tr('admin.serverSettings.hardwareAcceleration')}>
+              <SelectField label={tr('admin.serverSettings.hardwareAcceleration')} value={tc.hwAccel} options={HW()} onChange={(hwAccel) => setT({ hwAccel })} />
+              {tc.hwAccel === 'vaapi' || tc.hwAccel === 'qsv' ? (
+                <TextField label={tr('admin.serverSettings.renderDeviceLinux')} mono placeholder="/dev/dri/renderD128" value={tc.vaapiDevice} onChange={(vaapiDevice) => setT({ vaapiDevice })} />
+              ) : null}
+              {tc.hwAccel === 'nvenc' || tc.hwAccel === 'amf' || tc.hwAccel === 'qsv' ? (
+                <NumberField label={tr('admin.serverSettings.gpuIndex')} hint={tr('admin.serverSettings.nvidiaAndQsvAmf')} rules={{ min: 0, max: 15, integer: true }} value={tc.gpuIndex ?? 0} onChange={(v) => setT({ gpuIndex: v ?? 0 })} />
+              ) : null}
+              {tc.hwAccel === 'qsv' ? (
+                <SelectField<'d3d11' | 'dxva2'>
+                  label={tr('admin.serverSettings.quickSyncOnWindows')}
+                  hint={tr('admin.serverSettings.d3d11ForMostGpus')}
+                  value={tc.qsvApi ?? 'd3d11'}
+                  options={[
+                    { value: 'd3d11', label: tr('admin.serverSettings.d3d11Default') },
+                    { value: 'dxva2', label: tr('admin.serverSettings.dxva2OlderIntel') },
+                  ]}
+                  onChange={(qsvApi) => setT({ qsvApi })}
+                />
+              ) : null}
+            </SettingSection>
+          )}
+
+          <HardwareDetectPanel value={tc} report={report} onReport={setReport} onUse={setT} />
+
+          <SettingSection title={tr('admin.serverSettings.preferredOutputCodecs')}>
+            <SelectField
+              label={tr('admin.serverSettings.preferredOutputCodecs')}
+              hint={tr('admin.serverSettings.hevcAv1AreOnly')}
+              value={codecOrderValue(tc.preferredCodecs)}
+              options={CODEC_ORDERS()}
+              onChange={(v) => setT({ preferredCodecs: v.split(',') as TranscodeVideoCodec[] })}
+            />
+            <SwitchField label={tr('admin.serverSettings.allowHevcEncoding')} hint={tr('admin.serverSettings.usesFmp4HlsSegments')} value={tc.allowHevcEncoding ?? true} onChange={(allowHevcEncoding) => setT({ allowHevcEncoding })} />
+            <SwitchField label={tr('admin.serverSettings.allowAv1Encoding')} hint={tr('admin.serverSettings.needsAnAv1Hardware')} value={tc.allowAv1Encoding ?? false} onChange={(allowAv1Encoding) => setT({ allowAv1Encoding })} />
+            <NumberField label={tr('admin.serverSettings.maxConcurrentTranscodes')} rules={{ min: 1, integer: true }} value={tc.maxConcurrent} onChange={(v) => setT({ maxConcurrent: v ?? 1 })} />
+            <NumberField label={tr('admin.serverSettings.defaultBitrateKbps')} rules={{ min: 500, integer: true }} value={tc.defaultBitrate} onChange={(v) => setT({ defaultBitrate: v ?? 500 })} />
+            <SelectField label={tr('admin.serverSettings.encoderPreset')} value={tc.preset} options={PRESETS.map((p) => ({ value: p, label: p }))} onChange={(preset) => setT({ preset })} />
+            <NumberField label={tr('admin.serverSettings.threads')} hint={tr('admin.serverSettings.0Automatic')} rules={{ min: 0, integer: true }} value={tc.threads} onChange={(v) => setT({ threads: v ?? 0 })} />
+            <NumberField label={tr('admin.serverSettings.hlsSegmentLengthS')} rules={{ min: 1, max: 10, integer: true }} value={tc.segmentSeconds} onChange={(v) => setT({ segmentSeconds: v ?? 4 })} />
+          </SettingSection>
+
+          <ToneMapFields value={tc} onChange={setT} />
+
+          <SettingSection title={tr('admin.serverSettings.adaptiveStreaming')}>
+            <SwitchField label={tr('admin.serverSettings.offerQualityLevelsRenditions')} hint={tr('admin.serverSettings.playersOnAutoQuality')} value={st.adaptive} onChange={(adaptive) => setSt({ adaptive })} />
+            <NumberField
+              label={tr('admin.serverSettings.remoteBitrateLimitKbps')}
+              hint={tr('admin.serverSettings.forClientsOutsideYour')}
+              placeholder={tr('admin.serverSettings.noLimit')}
+              rules={{ min: 0, integer: true, nullable: true }}
+              value={st.remoteMaxBitrate ?? null}
+              onChange={(remoteMaxBitrate) => setSt({ remoteMaxBitrate })}
+            />
+            <NumberField label={tr('admin.serverSettings.stopIdleQualityLevels')} rules={{ min: 5, max: 300, integer: true }} value={st.renditionIdleSeconds} onChange={(v) => setSt({ renditionIdleSeconds: v ?? 20 })} />
+          </SettingSection>
+
+          <RemoteWorkersPanel workers={workers} reload={loadWorkers} />
+        </View>
+      ) : null}
+    </AdminPage>
+  );
+}

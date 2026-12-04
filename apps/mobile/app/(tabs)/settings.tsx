@@ -152,6 +152,7 @@ export default function SettingsScreen() {
             </View>
             {editing ? <Button label={tr('settings.audio.save')} size="sm" onPress={saveName} /> : <Button icon="create-outline" variant="secondary" size="sm" onPress={() => setEditing(true)} accessibilityLabel={tr('app.settings.editName')} />}
           </View>
+          {user?.isAdmin && !t.isTV ? <SettingSection><SettingRow icon="shield-checkmark-outline" label={tr('app.admin.serverAdmin')} value={tr('app.admin.serverAdminDetail')} onPress={() => router.push('/admin' as never)} /></SettingSection> : null}
 
           <SettingSection title={tr('app.settings.appearancePlayback')}>
             <SettingRow icon="color-palette-outline" label={tr('settings.theme')} value={branding?.allowUserThemes ? theme?.name : tr('app.settings.setByServer', { name: theme?.name ?? tr('admin.overview.server') })} onPress={branding?.allowUserThemes ? () => router.push('/settings/theme' as never) : undefined} hasTVPreferredFocus />
