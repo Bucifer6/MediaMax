@@ -5,6 +5,11 @@ sub init()
     m.avatar = m.top.findNode("avatar")
     m.name = m.top.findNode("name")
     m.lock = m.top.findNode("lock")
+    m.ring.blendColor = themeColor("text")
+    m.tile.blendColor = themeColor("accent")
+    m.initial.color = "0xFFFFFFFF"
+    m.name.color = themeColor("text")
+    m.lock.color = themeColor("textMuted")
 end sub
 
 sub onContent()
@@ -12,15 +17,11 @@ sub onContent()
     if c = invalid then return
     m.name.text = c.title
     m.initial.text = UCase(Left(c.title, 1))
+    ' Built-in avatars are SVG, which Roku Posters can't draw: those show the coloured initial (ProfileScreen passes the
+    ' avatar's own colour), uploaded pictures show as they are.
     m.avatar.uri = c.HDPosterUrl
-    if c.color <> invalid and c.color <> "" then m.tile.color = c.color
-    lockText = ""
-    if c.isKids = true then lockText = "Kids"
-    if c.hasPin = true
-        if lockText <> "" then lockText = lockText + " · "
-        lockText = lockText + "PIN"
-    end if
-    m.lock.text = lockText
+    if c.color <> invalid and c.color <> "" then m.tile.blendColor = c.color
+    m.lock.text = c.lockText
 end sub
 
 sub onFocus()

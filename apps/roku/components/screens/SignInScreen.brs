@@ -7,6 +7,7 @@ sub init()
     m.error = m.top.findNode("error")
     m.pollTimer = m.top.findNode("pollTimer")
     m.top.findNode("server").text = m.global.serverName + "  ·  " + m.global.serverUrl
+    m.top.findNode("logo").uri = m.global.brandLogo
     m.publicProfiles = []
     m.pollToken = ""
     m.polling = false

@@ -10,6 +10,7 @@ sub init()
     m.message = m.top.findNode("message")
     m.progressTimer = m.top.findNode("progressTimer")
     m.countdownTimer = m.top.findNode("countdownTimer")
+    m.top.findNode("upNextHeading").text = UCase(i18n("roku.upNext", "Up next"))
 
     m.info = invalid
     m.sessionId = ""

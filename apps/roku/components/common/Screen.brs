@@ -5,6 +5,25 @@ sub screenInit(defaultFocus as dynamic)
     m.defaultFocus = defaultFocus
     m.lastFocus = invalid
     m.top.observeField("focusedChild", "onScreenFocusChanged")
+    applyTheme(m.top)
+    styleControls(m.top)
+end sub
+
+' Lists and buttons get Vibe's focus styling (Theme.brs); call again for controls created later.
+sub styleControls(node as object)
+    t = node.subtype()
+    if t = "LabelList"
+        styleList(node)
+        return
+    else if t = "ButtonGroup" or t = "Button"
+        styleButtons(node)
+        return
+    else if t = "RowList" or t = "MarkupGrid" or t = "MarkupList"
+        return
+    end if
+    for i = 0 to node.getChildCount() - 1
+        styleControls(node.getChild(i))
+    end for
 end sub
 
 ' MainScene focuses the screen node itself; hand focus on to the last focused (or default) child.

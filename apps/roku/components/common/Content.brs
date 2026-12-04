@@ -59,6 +59,7 @@ function itemToContent(item as object, landscape as boolean) as object
     node.addFields({
         itemId: getOr(item, "id", ""),
         fullTitle: getOr(item, "title", ""),
+        playedLabel: i18n("roku.watched", "Watched"),
         meta: joinNonEmpty(meta, "  ·  "),
         backdrop: imageUrl(getOr(item, "backdropUrl", invalid), 1280),
         itemType: itemType,
@@ -80,7 +81,7 @@ function channelToContent(ch as object) as object
     if num <> invalid then label = toInt(num).ToStr() + "  " + name
     now = getOr(ch, "nowPlaying", invalid)
     nxt = getOr(ch, "next", invalid)
-    nowText = ""
+    nowText = i18n("roku.noGuideData", "No guide data")
     progress = 0.0
     if now <> invalid
         nowText = getOr(now, "title", "")
@@ -91,12 +92,14 @@ function channelToContent(ch as object) as object
         if progress > 1 then progress = 1.0
     end if
     nextText = ""
-    if nxt <> invalid then nextText = isoToLocalTime(getOr(nxt, "start", "")) + "  " + getOr(nxt, "title", "")
+    if nxt <> invalid then nextText = i18n("roku.nextProgram", "Next: {time}  {title}", { time: isoToLocalTime(getOr(nxt, "start", "")), title: getOr(nxt, "title", "") })
     logo = imageUrl(getOr(ch, "logoUrl", invalid), 240)
     node.title = label
     node.HDPosterUrl = logo
     node.FHDPosterUrl = logo
     node.description = nowText
+    favLabel = ""
+    if getOr(ch, "favorite", false) = true then favLabel = UCase(i18n("roku.favourite", "Favourite"))
     node.addFields({
         fullTitle: name,
         meta: nextText,
@@ -110,6 +113,7 @@ function channelToContent(ch as object) as object
         played: false,
         landscape: true,
         badge: "",
+        favLabel: favLabel,
         favorite: getOr(ch, "favorite", false) = true
     })
     return node

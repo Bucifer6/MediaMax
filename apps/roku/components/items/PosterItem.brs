@@ -1,6 +1,6 @@
-' Card layout: artwork fills the top (height - 76 px), two text lines underneath.
+' Card layout: artwork fills the top (height - 76 px), two text lines underneath. Colours come from the theme.
 sub init()
-    m.frame = m.top.findNode("frame")
+    m.ring = m.top.findNode("ring")
     m.placeholder = m.top.findNode("placeholder")
     m.placeholderText = m.top.findNode("placeholderText")
     m.poster = m.top.findNode("poster")
@@ -12,6 +12,14 @@ sub init()
     m.title = m.top.findNode("title")
     m.line2 = m.top.findNode("line2")
     m.textHeight = 76
+    m.ring.blendColor = themeColor("text")
+    m.placeholder.blendColor = themeColor("surfaceAlt")
+    m.placeholderText.color = themeColor("textMuted")
+    m.progressBg.color = "0x00000099"
+    m.progressBar.color = themeColor("primary")
+    m.badgeText.color = themeColor("primaryText")
+    m.title.color = themeColor("text")
+    m.line2.color = themeColor("textMuted")
 end sub
 
 sub onSize()
@@ -20,9 +28,9 @@ sub onSize()
     if w <= 0 or h <= 0 then return
     artH = h - m.textHeight
     if artH < 40 then artH = h
-    m.frame.translation = [-4, -4]
-    m.frame.width = w + 8
-    m.frame.height = artH + 8
+    m.ring.translation = [-8, -8]
+    m.ring.width = w + 16
+    m.ring.height = artH + 16
     m.placeholder.width = w
     m.placeholder.height = artH
     m.placeholderText.width = w - 20
@@ -37,9 +45,9 @@ sub onSize()
     m.progressBar.translation = [0, artH - 8]
     m.badge.translation = [w - m.badgeBg.width - 8, 8]
     m.title.width = w
-    m.title.translation = [0, artH + 10]
+    m.title.translation = [0, artH + 12]
     m.line2.width = w
-    m.line2.translation = [0, artH + 44]
+    m.line2.translation = [0, artH + 46]
     updateProgress()
 end sub
 
@@ -52,20 +60,21 @@ sub onContent()
     if c.itemType = "channel" then m.poster.loadDisplayMode = "scaleToFit" else m.poster.loadDisplayMode = "scaleToZoom"
     m.poster.uri = c.HDPosterUrl
     if c.badge <> invalid and c.badge <> ""
-        setBadge(c.badge, "0xA855F7FF", 48)
+        setBadge(c.badge, themeColor("primary"), 48)
     else if c.played = true
-        setBadge("Watched", "0x16A34AFF", 110)
+        setBadge(c.playedLabel, themeColor("success"), 120)
     else
         m.badge.visible = false
     end if
     updateProgress()
 end sub
 
-sub setBadge(text as string, color as string, width as integer)
+sub setBadge(text as dynamic, color as string, width as integer)
+    if not isNonEmptyString(text) then text = ""
     m.badgeText.text = text
     m.badgeText.width = width
     m.badgeBg.width = width
-    m.badgeBg.color = color
+    m.badgeBg.blendColor = color
     m.badge.translation = [m.top.width - width - 8, 8]
     m.badge.visible = true
 end sub
@@ -81,7 +90,6 @@ sub updateProgress()
 end sub
 
 sub onFocus()
-    ' Focus ring: fade the frame in with the RowList / grid focus animation.
-    m.frame.opacity = m.top.focusPercent
-    if m.top.itemHasFocus then m.frame.color = "0x22D3EEFF" else m.frame.color = "0x2A3166FF"
+    ' The ring fades in with the RowList / grid focus animation.
+    m.ring.opacity = m.top.focusPercent
 end sub

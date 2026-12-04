@@ -3,6 +3,7 @@ sub init()
     m.status = m.top.findNode("status")
     m.error = m.top.findNode("error")
     m.servers = []
+    m.top.findNode("logo").uri = "pkg:/images/logo.png"
     screenInit(m.list)
     m.list.observeField("itemSelected", "onItemSelected")
     m.top.observeField("params", "onParams")

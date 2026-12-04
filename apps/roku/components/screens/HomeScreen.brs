@@ -7,6 +7,15 @@ sub init()
     m.infoText = m.top.findNode("infoText")
     m.empty = m.top.findNode("empty")
     m.top.findNode("serverName").text = m.global.serverName
+    m.top.findNode("logo").uri = m.global.brandLogo
+    ' A wide (horizontal) logo from the server's branding replaces the mark and the name.
+    if isNonEmptyString(m.global.brandLogoWide)
+        wide = m.top.findNode("logoWide")
+        wide.uri = m.global.brandLogoWide
+        wide.visible = true
+        m.top.findNode("logo").visible = false
+        m.top.findNode("serverName").visible = false
+    end if
     m.top.findNode("userName").text = getOr(m.global.user, "displayName", "")
     m.homeRows = []
     m.restoreFocus = invalid
