@@ -2,6 +2,7 @@
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme';
+import { preferredOptionKey } from '@/utils/sheetFocus';
 import { Focusable } from './Focusable';
 import { Icon, type IconName } from './Icon';
 import { T } from './Text';
@@ -39,7 +40,7 @@ export function OptionSheet<K extends string | number>({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const all: SheetSection<K>[] = sections ?? [{ options: options ?? [] }];
-  const firstSelected = all.flatMap((s) => s.options).find((o) => o.selected)?.key ?? all[0]?.options[0]?.key;
+  const firstSelected = preferredOptionKey(all.flatMap((s) => s.options));
 
   return (
     <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>

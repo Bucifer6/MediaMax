@@ -18,6 +18,7 @@ import { useMusic } from '@/state/music';
 import { YourDjCard } from '@/components/YourDjCard';
 import { MadeForYouSection } from '@/components/MadeForYou';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 const SORTS: { key: ItemSort; label: string; order: 'asc' | 'desc' }[] = [
   { key: 'title', get label() { return tr('admin.branding.title'); }, order: 'asc' },
@@ -34,6 +35,7 @@ type Filter = 'all' | 'unplayed' | 'played' | 'favorites';
 
 export default function LibraryScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const advancedDj = useAdvancedDj();
   const music = useMusic();
@@ -109,6 +111,7 @@ export default function LibraryScreen() {
   }, [api, query, loading, items.length, total]);
 
   if (libs.loading && !libs.data) return <Loading />;
+  if (libs.error && !libs.data) return <ErrorState error={libs.error} onRetry={libs.refresh} />;
   if (!lib) return <ErrorState error={tr('web.library.libraryNotFound')} />;
 
   const variant = type ? cardVariantFor({ type } as Item) : 'poster';
@@ -160,7 +163,7 @@ export default function LibraryScreen() {
           numColumns={cols}
           keyExtractor={(i) => i.id}
           columnWrapperStyle={{ gap: t.card.gap }}
-          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.xxl * 2, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
+          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.isTV ? t.space.lg : t.space.md, paddingTop: t.space.sm }}
           renderItem={({ item }) => <MediaCard item={item} width={cardW} />}
           ListHeaderComponent={lib.type === 'music' ? <><YourDjCard hasMusic style={{ marginHorizontal: 0 }} /><MadeForYouSection inset={false} /></> : undefined}
           onEndReached={loadMore}

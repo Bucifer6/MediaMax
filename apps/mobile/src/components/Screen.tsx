@@ -35,11 +35,11 @@ export function BackButton({ onPress, floating }: { onPress?: () => void; floati
   );
 }
 
-export function ScreenHeader({ title, subtitle, right, back = true }: { title: string; subtitle?: string; right?: React.ReactNode; back?: boolean }) {
+export function ScreenHeader({ title, subtitle, right, back = true, onBack }: { title: string; subtitle?: string; right?: React.ReactNode; back?: boolean; onBack?: () => void }) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.isTV ? t.space.gutter : t.space.sm, paddingVertical: t.space.sm, gap: t.space.sm, minHeight: 52 }}>
-      {back ? <BackButton /> : <View style={{ width: t.isTV ? 0 : t.space.sm }} />}
+      {back ? <BackButton onPress={onBack} /> : <View style={{ width: t.isTV ? 0 : t.space.sm }} />}
       <View style={{ flex: 1 }}>
         <T variant={t.isTV ? 'title' : 'heading'} numberOfLines={1}>
           {title}

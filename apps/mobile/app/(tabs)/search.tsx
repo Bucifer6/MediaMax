@@ -8,7 +8,7 @@ import { Focusable } from '@/components/Focusable';
 import { Input } from '@/components/Input';
 import { ProgramSheet } from '@/components/ProgramSheet';
 import { Screen } from '@/components/Screen';
-import { EmptyState } from '@/components/States';
+import { EmptyState, ErrorState } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { useMusic } from '@/state/music';
@@ -41,6 +41,8 @@ export default function SearchScreen() {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<Error | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
   // A recent search was picked on TV: its button goes away as the results arrive, and Android would move focus to
   // the top bar (Home), so the first result takes it.
@@ -66,7 +68,10 @@ export default function SearchScreen() {
   useEffect(() => {
     const term = q.trim();
     if (term.length < 2 || asking) {
+      // A request still in flight is aborted below, and an aborted request never clears the spinner itself.
       setResults(null);
+      setLoading(false);
+      setSearchError(null);
       return;
     }
     const ctrl = new AbortController();
@@ -76,11 +81,17 @@ export default function SearchScreen() {
         .search(term, 60, ctrl.signal)
         .then((r) => {
           setResults(r);
+          setSearchError(null);
           const next = [term, ...recent.filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, 8);
           setRecent(next);
           void setJSON(RECENT_KEY, next);
         })
-        .catch(() => undefined)
+        .catch((e) => {
+          if (ctrl.signal.aborted) return;
+          // Don't leave the previous term's results on screen as if they matched this one.
+          setResults(null);
+          setSearchError(e instanceof Error ? e : new Error(String(e)));
+        })
         .finally(() => !ctrl.signal.aborted && setLoading(false));
     }, 350);
     return () => {
@@ -88,7 +99,7 @@ export default function SearchScreen() {
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, api, asking]);
+  }, [q, api, asking, retryNonce]);
 
   const groups = useMemo(() => {
     if (!results) return [];
@@ -142,6 +153,7 @@ export default function SearchScreen() {
           </View>
         ) : null}
         {!q && !recent.length ? <EmptyState icon="search" title={tr('web.search.findAnything')} message={tr('app.search.searchAcrossEveryLibrary')} /> : null}
+        {searchError && !loading && q.trim().length >= 2 ? <ErrorState error={searchError} onRetry={() => setRetryNonce((n) => n + 1)} /> : null}
         {empty ? <EmptyState icon="sad-outline" title={tr('app.search.noResults')} message={tr('app.search.nothingMatched', { value: q.trim() })} /> : null}
         {groups.map((g, gi) => (
           <ItemRowWithPress key={g.title} title={g.title} items={g.items} variant={g.variant} onTrack={g.types.includes('track') ? onTrack : undefined} firstPreferred={focusResults && gi === 0} />
@@ -194,17 +206,17 @@ export default function SearchScreen() {
 /** ItemRow where tracks start music playback instead of opening a page. */
 function ItemRowWithPress({ title, items, variant, onTrack, firstPreferred }: { title: string; items: Item[]; variant?: 'poster' | 'landscape' | 'square'; onTrack?: (i: Item) => void; firstPreferred?: boolean }) {
   if (!onTrack) return <ItemRow title={title} items={items} variant={variant} firstPreferred={firstPreferred} />;
-  return <TrackRow title={title} items={items} onTrack={onTrack} />;
+  return <TrackRow title={title} items={items} onTrack={onTrack} firstPreferred={firstPreferred} />;
 }
 
-function TrackRow({ title, items, onTrack }: { title: string; items: Item[]; onTrack: (i: Item) => void }) {
+function TrackRow({ title, items, onTrack, firstPreferred }: { title: string; items: Item[]; onTrack: (i: Item) => void; firstPreferred?: boolean }) {
   const t = useTheme();
   return (
     <View style={{ marginBottom: t.space.lg }}>
       <RowHeader title={title} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: 2 }}>
-        {items.slice(0, 12).map((i) => (
-          <Focusable key={i.id} onPress={() => onTrack(i)} focusScale={t.isTV ? 1.02 : 1} style={{ paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius }}>
+        {items.slice(0, 12).map((i, idx) => (
+          <Focusable key={i.id} onPress={() => onTrack(i)} hasTVPreferredFocus={firstPreferred && idx === 0} focusScale={t.isTV ? 1.02 : 1} style={{ paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius }}>
             <T weight="600" numberOfLines={1}>
               {i.title}
             </T>

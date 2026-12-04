@@ -1,5 +1,6 @@
-import { router } from 'expo-router';
-import { Alert, FlatList, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+import { Alert, BackHandler, FlatList, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -7,7 +8,7 @@ import { Img } from '@/components/Img';
 import { ProgressBar } from '@/components/ProgressBar';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState } from '@/components/States';
-import { useTabBarSpace } from '@/components/TabBar';
+import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { qualityLabel, useDownloads, type DownloadRecord } from '@/state/downloads';
 import { waitingLabel } from '@/state/smartDownloads';
@@ -26,6 +27,20 @@ export default function DownloadsScreen() {
   const downloads = useDownloads();
   const music = useMusic();
   const bottom = useTabBarSpace();
+  // While online, Downloads is not a tab: it is opened from Settings → Downloads, so it needs a way back there
+  // (iOS had none, and Android Back went to Home).
+  const isTab = useVisibleTabs()('downloads');
+  const backToSettings = useCallback(() => router.navigate('/(tabs)/settings'), []);
+  useFocusEffect(
+    useCallback(() => {
+      if (isTab || t.isTV) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        backToSettings();
+        return true;
+      });
+      return () => sub.remove();
+    }, [isTab, t.isTV, backToSettings]),
+  );
   const list = [...downloads.records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const open = (r: DownloadRecord) => {
@@ -49,7 +64,8 @@ export default function DownloadsScreen() {
     <Screen>
       <ScreenHeader
         title={tr('settings.downloads')}
-        back={false}
+        back={!isTab}
+        onBack={backToSettings}
         subtitle={downloads.totalBytes ? tr('app.downloads.onThisDevice', { value: formatBytes(downloads.totalBytes), value2: downloads.smart.storageLimitGb ? ` ${tr('common.ofTotal', { total: `${downloads.smart.storageLimitGb} GB` })}` : '' }) : undefined}
         right={
           downloads.supported ? (

@@ -9,6 +9,7 @@ import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 import { deviceNameLabel, formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 /** The platform as people know it (generic ones translated, product names as they are). */
 const platformLabel = (p: string) =>
@@ -18,6 +19,7 @@ const ICONS = { ios: 'phone-portrait-outline', android: 'phone-portrait-outline'
 
 export default function DevicesScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   const api = useApi();
   const q = useQuery('devices', (a) => a.devices(), { staleMs: 0 });
   const revoke = (id: string, name: string) => {
@@ -28,19 +30,21 @@ export default function DevicesScreen() {
     if (t.isTV) return void go();
     Alert.alert(tr('app.devices.signOutDevice'), name, [{ text: tr('player.cancel'), style: 'cancel' }, { text: tr('settings.signOut'), style: 'destructive', onPress: go }]);
   };
+  // TV focus starts on the first device that has a button (this device has none).
+  const firstOther = q.data?.find((d) => !d.current)?.id;
   return (
     <Screen>
       <ScreenHeader title={tr('settings.signedInDevices')} />
       {q.loading && !q.data ? <Loading /> : q.error && !q.data ? <ErrorState error={q.error} onRetry={q.refresh} /> : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: t.space.sm, paddingBottom: t.space.xxl }}>
-          {q.data?.map((d, i) => (
+        <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: t.space.sm, paddingBottom: bottomSpace }}>
+          {q.data?.map((d) => (
             <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.md, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
               <Icon name={ICONS[d.platform] ?? 'hardware-chip-outline'} color={t.colors.primary} />
               <View style={{ flex: 1 }}>
                 <T weight="700">{deviceNameLabel(d.deviceName)}{d.current ? ` ${tr('app.devices.thisDevice')}` : ''}</T>
                 <T variant="small" tone="muted">{platformLabel(d.platform)} · {d.appVersion ?? ''} · {tr('app.devices.lastSeenWhen', { when: `${formatDay(d.lastSeenAt)} ${formatTime(d.lastSeenAt)}` })}</T>
               </View>
-              {!d.current ? <Button icon="log-out-outline" variant="secondary" size="sm" onPress={() => revoke(d.id, deviceNameLabel(d.deviceName))} accessibilityLabel={tr('settings.signOutDevice')} hasTVPreferredFocus={i === 0} /> : null}
+              {!d.current ? <Button icon="log-out-outline" variant="secondary" size="sm" onPress={() => revoke(d.id, deviceNameLabel(d.deviceName))} accessibilityLabel={tr('settings.signOutDevice')} hasTVPreferredFocus={d.id === firstOther} /> : null}
             </View>
           ))}
         </ScrollView>

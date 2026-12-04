@@ -7,14 +7,16 @@ import { Screen, ScreenHeader } from '@/components/Screen';
 import { YourDjCard } from '@/components/YourDjCard';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export default function YourDjScreen() {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl);
   return (
     <Screen>
       <ScreenHeader title={tr('home.yourDj')} subtitle={tr('app.yourdj.aSetPickedFrom')} />
-      <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl }}>
-        <YourDjCard />
+      <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
+        <YourDjCard preferFocus />
       </ScrollView>
     </Screen>
   );

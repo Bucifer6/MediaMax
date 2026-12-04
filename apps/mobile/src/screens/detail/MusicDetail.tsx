@@ -20,6 +20,7 @@ import { BackButton } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { SmartBadge } from '@/components/SmartBadge';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
+import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
 import { useMusic } from '@/state/music';
@@ -33,6 +34,7 @@ import { createReorderGuard, playlistPerms, reorderGuarded } from '@/utils/playl
 import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
+import { useStackBottomSpace } from '@/components/StackSpace';
 
 export function Header({ item, subtitle, children }: { item: Item; subtitle: string; children?: React.ReactNode }) {
   const t = useTheme();
@@ -107,6 +109,7 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
 /** Album and playlist: header + track list. */
 export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUserData: (ud: UserItemData) => void; /** Replace the item (e.g. after editing a smart playlist). */ onItem?: (item: Item) => void }) {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const music = useMusic();
   const caps = useCapabilities();
   const downloads = useDownloads();
@@ -244,7 +247,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
     <FlatList
       data={tracks}
       keyExtractor={(x) => x.id}
-      contentContainerStyle={{ paddingBottom: t.space.xxl * 3 }}
+      contentContainerStyle={{ paddingBottom: bottomSpace }}
       ListHeaderComponent={
         <Header item={item} subtitle={subtitle}>
           <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
@@ -253,7 +256,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             ) : (
               <Button label={tx('common.play')} icon="play" onPress={() => playAt(0)} disabled={!tracks.length} hasTVPreferredFocus />
             )}
-            {audio.length > 1 && !isBook ? <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAt(Math.floor(Math.random() * tracks.length), true)} /> : null}
+            {audio.length > 1 && !isBook ? <Button label={tx('item.shuffle')} icon="shuffle" variant="secondary" onPress={() => playAt(tracks.indexOf(audio[Math.floor(Math.random() * audio.length)]), true)} /> : null}
             {caps.music && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('item.mix')} icon="infinite-outline" variant="secondary" loading={mixing} onPress={() => void mixAll()} accessibilityLabel={tx('app.musicDetail.playAsAContinuous')} /> : null}
             {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
             {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
@@ -331,7 +334,17 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
           />
         </Header>
       }
-      ListEmptyComponent={children.loading ? <ActivityIndicator color={t.colors.primary} /> : undefined}
+      ListEmptyComponent={
+        children.loading ? (
+          <ActivityIndicator color={t.colors.primary} />
+        ) : children.error && !children.data ? (
+          <ErrorState error={children.error} onRetry={children.refresh} />
+        ) : (
+          <T tone="muted" style={{ textAlign: 'center', padding: t.space.lg }}>
+            {tx('app.musicDetail.nothingHereYet')}
+          </T>
+        )
+      }
       renderItem={({ item: tr, index }) => (
         <View style={{ paddingHorizontal: t.space.gutter - t.space.sm, flexDirection: 'row', alignItems: 'center', gap: t.space.xs }}>
           <TrackRow track={tr} index={index} onPress={() => playAt(index)} showArt={isPlaylist} playingId={music.current?.id} />
@@ -400,6 +413,7 @@ function RenamePlaylistSheet({ visible, item, onClose, onSaved }: { visible: boo
 
 export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud: UserItemData) => void }) {
   const t = useTheme();
+  const bottomSpace = useStackBottomSpace(t.space.xxl * 3);
   const api = useApi();
   const music = useMusic();
   const albums = useQuery(`children:${item.id}`, (a) => a.children(item.id, { sort: 'year', order: 'desc', limit: 200 }));
@@ -431,7 +445,7 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
   const cols = t.isTV ? 6 : t.wide ? 4 : 2;
   const w = Math.floor((t.width - t.space.gutter * 2 - t.card.gap * (cols - 1)) / cols);
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: t.space.xxl * 3 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: bottomSpace }}>
       <Header item={item} subtitle={tx('app.musicDetail.albums', { list: list.length })}>
         <View style={{ flexDirection: 'row', gap: t.space.sm, marginTop: t.space.sm, flexWrap: 'wrap', justifyContent: t.isTV ? 'flex-start' : 'center' }}>
           <Button label={tx('common.play')} icon="play" onPress={() => playAll(false)} disabled={!list.length} hasTVPreferredFocus />
@@ -447,6 +461,8 @@ export function ArtistDetail({ item, onUserData }: { item: Item; onUserData: (ud
           {item.overview}
         </T>
       ) : null}
+      {albums.loading && !albums.data ? <ActivityIndicator color={t.colors.primary} style={{ marginBottom: t.space.xl }} /> : null}
+      {albums.error && !albums.data ? <ErrorState error={albums.error} onRetry={albums.refresh} /> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, paddingHorizontal: t.space.gutter, marginBottom: t.space.xl, rowGap: t.space.lg }}>
         {list.map((al) => (
           <MediaCard key={al.id} item={al} variant="square" width={w} onPress={openItem} />

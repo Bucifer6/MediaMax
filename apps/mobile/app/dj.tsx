@@ -588,7 +588,7 @@ function DeckCard({ deck }: { deck: DeckView }) {
         <T variant="caption" tone="muted">
           {tx('app.dj.deck', { id: deck.id })}
         </T>
-        <Badge label={live ? (deck.playing ? 'LIVE' : 'PAUSED') : deck.loading ? 'LOADING' : tr ? 'CUED' : 'EMPTY'} tone={live ? 'primary' : 'muted'} />
+        <Badge label={live ? (deck.playing ? tx('app.dj.deckLive') : tx('app.dj.deckPaused')) : deck.loading ? tx('app.dj.deckLoading') : tr ? tx('app.dj.deckCued') : tx('app.dj.deckEmpty')} tone={live ? 'primary' : 'muted'} />
       </View>
       <View style={{ flexDirection: 'row', gap: t.space.md, alignItems: 'center' }}>
         <View style={{ width: art, height: art, borderRadius: t.radius / 1.5, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
