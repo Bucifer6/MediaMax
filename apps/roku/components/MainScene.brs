@@ -131,6 +131,8 @@ sub onSignedIn()
 end sub
 
 sub clearToken()
+    audio = m.top.findNode("audioService")
+    if audio <> invalid then audio.command = { action: "stop" }
     m.global.token = ""
     m.global.user = {}
     regDelete("token")

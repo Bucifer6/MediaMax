@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Audio playback for music, podcasts and audiobooks: a queue played through the Audio node, so it keeps playing while
+  you browse (it lives in MainScene). Same session protocol as video: POST /playback/:itemId with an audio device
+  profile, progress every 10 s and on pause / stop, DELETE /playback/sessions/:id when a track ends or is replaced.
+  Podcast episodes and audiobook parts resume where you left off. NowPlayingScreen shows it and sends commands:
+    audio.command = { action: "load", queue: [{ id, title, subtitle, art, type, startMs }], index: 0 }
+    audio.command = { action: "toggle" | "pause" | "resume" | "next" | "previous" | "stop" | "shuffle" }
+    audio.command = { action: "seek", ms: 90000 }  ·  { action: "skip", ms: -15000 }  ·  { action: "jump", index: 3 }
+-->
+<component name="AudioService" extends="Group">
+  <interface>
+    <field id="command" type="assocarray" alwaysNotify="true" onChange="onCommand" />
+    <field id="queue" type="array" />
+    <field id="queueIndex" type="integer" value="-1" />
+    <!-- The playing queue entry (plus `itemType`, `album`, `itemIdChanged` bumps when it changes). -->
+    <field id="current" type="assocarray" />
+    <!-- none | loading | playing | paused | buffering | stopped | error -->
+    <field id="state" type="string" value="none" />
+    <field id="positionMs" type="integer" />
+    <field id="durationMs" type="integer" />
+    <field id="active" type="boolean" />
+    <!-- Chapters of the playing audiobook part: [{ title, startMs, endMs }] -->
+    <field id="chapters" type="array" />
+    <field id="error" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common/Utils.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/Api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/common/DeviceProfile.brs" />
+  <script type="text/brightscript" uri="pkg:/components/audio/AudioService.brs" />
+  <children>
+    <Audio id="audio" />
+    <Timer id="progressTimer" duration="10" repeat="true" />
+  </children>
+</component>

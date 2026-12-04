@@ -36,6 +36,8 @@
   <children>
     <Rectangle id="background" width="1920" height="1080" color="0x0C0C10FF" />
     <Group id="screens" />
+    <!-- Music / podcasts / audiobooks keep playing while you browse. -->
+    <AudioService id="audioService" />
 
     <Group id="toastGroup" visible="false" translation="[560,930]">
       <Poster id="toastBg" uri="pkg:/images/fill.9.png" width="800" height="90" blendColor="0x1D1D25F2" />

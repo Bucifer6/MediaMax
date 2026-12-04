@@ -57,7 +57,13 @@ sub onContent()
     m.title.text = c.title
     m.line2.text = c.line2
     m.placeholderText.text = c.title
-    if c.itemType = "channel" then m.poster.loadDisplayMode = "scaleToFit" else m.poster.loadDisplayMode = "scaleToZoom"
+    ' Channel logos and square covers in a tall (poster) cell are fitted, not cropped.
+    tallCell = m.top.height - m.textHeight > m.top.width * 1.1
+    if c.itemType = "channel" or (c.square = true and tallCell)
+        m.poster.loadDisplayMode = "scaleToFit"
+    else
+        m.poster.loadDisplayMode = "scaleToZoom"
+    end if
     m.poster.uri = c.HDPosterUrl
     if c.badge <> invalid and c.badge <> ""
         setBadge(c.badge, themeColor("primary"), 48)
