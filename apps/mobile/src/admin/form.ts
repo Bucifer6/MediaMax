@@ -173,3 +173,13 @@ export function parentPath(path: string): string {
   const up = p.slice(0, i);
   return /^[A-Za-z]:$/.test(up) ? `${up}\\` : up;
 }
+
+/** Drop unset values (undefined, null, false, NaN, empty lists): DJ rules are stored as only the limits that apply. */
+export function compactObject<T extends object>(r: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v === undefined || v === null || v === false || (typeof v === 'number' && !Number.isFinite(v)) || (Array.isArray(v) && !v.length)) continue;
+    out[k] = v;
+  }
+  return out as T;
+}
