@@ -18,6 +18,7 @@ import './styles/karaoke.css';
 import './styles/ai.css';
 import './styles/lumen.css';
 import { detectTv, installTvMode } from './tv/spatial';
+import { captureWrapperHome } from './tv/wrapperHome';
 import { installFx } from './theme/fx';
 import { initCapabilities } from './player/capabilities';
 import { initAudioCaps } from './player/audioCaps';
@@ -25,6 +26,7 @@ import { installPrefetch } from './utils/prefetch';
 import { registerServiceWorker } from './sw/register';
 
 if (detectTv()) installTvMode();
+captureWrapperHome();
 // Lite visual effects on TVs and low-end devices (after TV detection; see theme/fx.ts).
 installFx();
 // Start HDR / codec capability detection early (async MediaCapabilities); the player awaits it briefly.

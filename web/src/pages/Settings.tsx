@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { switchTvWrapperServer, wrapperStepsBack } from '../tv/wrapperHome';
 import { DeviceCapabilitiesCard } from '../components/DeviceCapabilities';
 import { AudioSettingsCard } from '../components/AudioSettings';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
@@ -443,6 +444,11 @@ function Playback() {
         <Switch checked={!!prefs.focusTrailers} onChange={(v) => save({ focusTrailers: v })} label={tr('settings.playTrailersOnThe')} hint={tr('settings.afterAMomentOn')} />
         {prefs.focusTrailers && <Switch checked={!!prefs.trailerSound} onChange={(v) => save({ trailerSound: v })} label={tr('settings.withSound')} />}
       </div>
+      {wrapperStepsBack() != null && (
+        <div className="form-row">
+          <button type="button" className="btn" onClick={() => switchTvWrapperServer()}>{tr('app.settings.switchServer')}</button>
+        </div>
+      )}
       <h3>{tr('settings.spoilers')}</h3>
       <div className="switch-group">
         <Switch checked={!!prefs.blurUnwatchedEpisodes} onChange={(v) => save({ blurUnwatchedEpisodes: v })} label={tr('settings.blurUnwatchedEpisodes')} hint={tr('settings.episodeStillsAndDescriptions')} />

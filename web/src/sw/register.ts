@@ -4,12 +4,14 @@ import type { Branding, Theme } from '@mediamax/shared';
  * The service worker (web/sw/, built by web/sw/plugin.ts) only exists to show a branded "server offline" page on a
  * reload or fresh open while the server is unreachable, and to serve the hashed app files from cache.
  *
- * Registered in production builds in browsers and installed web apps. Not in the Samsung/LG wrapper apps: their own
+ * Registered in production builds in browsers and installed web apps. Not in the Samsung/LG/Hisense wrapper apps: their own
  * start page already handles an unreachable server at launch, and service workers in the older TV web runtimes are
  * an unnecessary risk there (an existing registration is removed).
  */
 export function isTvWrapper(ua = navigator.userAgent, w: object = window): boolean {
-  return 'tizen' in w || 'webOS' in w || 'PalmSystem' in w || /Tizen|Web0S|WebOS|NetCast/i.test(ua);
+  // VIDAA (Hisense) as in player/capabilities.ts isVidaaUa, inlined to keep this module light.
+  const vidaa = /VIDAA/i.test(ua) || (/Hisense/i.test(ua) && !/Mobile|Android/i.test(ua));
+  return 'tizen' in w || 'webOS' in w || 'PalmSystem' in w || /Tizen|Web0S|WebOS|NetCast/i.test(ua) || vidaa;
 }
 
 export function registerServiceWorker() {

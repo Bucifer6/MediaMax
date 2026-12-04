@@ -3,7 +3,10 @@
  * Assemble the Samsung Tizen, LG webOS and Hisense VIDAA wrapper apps into tv/dist/{tizen,webos,vidaa}.
  * All are small "enter your server address" pages that then load the Vibe web app in TV mode (?tv=1).
  *
- *   node tv/build.mjs [--icon path/to/square.png] [--name "Brand"] [--url https://tv.example.com/vibe/]
+ *   node tv/build.mjs [--icon path/to/square.png] [--name "Brand"] [--url https://tv.example.com/vibe/] [--version x.y.z]
+ *
+ * The apps take the server's version (root package.json) unless --version is given; a pre-release suffix is dropped
+ * because the TV stores want three numbers.
  *
  * --url is where you will host tv/dist/vidaa (VIDAA apps are hosted web apps); it makes the URLs in
  * tv/dist/vidaa/vidaa-app.json absolute, ready for the VIDAA submission form or a developer-mode install.
@@ -29,6 +32,10 @@ const customIcon = opt('--icon', null);
 const icon = customIcon ? path.resolve(customIcon) : null;
 const name = opt('--name', 'Vibe');
 const hostedUrl = opt('--url', null);
+const rawVersion = String(opt('--version', JSON.parse(fs.readFileSync(path.join(here, '../package.json'), 'utf8')).version)).replace(/^v/i, '');
+const semver = /^(\d+)\.(\d+)\.(\d+)/.exec(rawVersion);
+if (!semver) throw new Error(`Not a version: ${rawVersion}`);
+const version = `${semver[1]}.${semver[2]}.${semver[3]}`;
 const stockArt = path.join(here, 'shared/brand');
 const stockLogo = path.join(here, '../branding/vibe/wordmark-dark.svg');
 const dist = path.join(here, 'dist');
@@ -59,7 +66,7 @@ for (const target of ['tizen', 'webos', 'vidaa']) {
   fs.writeFileSync(path.join(dir, 'index.html'), page);
   if (useLogo) fs.copyFileSync(stockLogo, path.join(dir, 'logo.svg'));
   if (target === 'tizen') {
-    fs.writeFileSync(path.join(dir, 'config.xml'), fs.readFileSync(path.join(here, 'tizen/config.xml'), 'utf8').replace(/<name>[^<]*<\/name>/, `<name>${htmlName}</name>`));
+    fs.writeFileSync(path.join(dir, 'config.xml'), fs.readFileSync(path.join(here, 'tizen/config.xml'), 'utf8').replace(/<name>[^<]*<\/name>/, `<name>${htmlName}</name>`).replace(/(<widget [^>]*?version=")[^"]*"/, `$1${version}"`));
     png(path.join(dir, 'icon.png'), 512, 512, 0.15, 'icon-512.png');
   } else if (target === 'vidaa') {
     // No vendor package: the folder itself is the app (host it over HTTPS). vidaa-app.json carries the launcher /
@@ -67,6 +74,7 @@ for (const target of ['tizen', 'webos', 'vidaa']) {
     const info = JSON.parse(fs.readFileSync(path.join(here, 'vidaa/app.json'), 'utf8'));
     delete info._comment;
     info.AppName = info.Title = name;
+    info.Version = version;
     info.Description = info.Description.replace('Vibe', name);
     if (hostedUrl) {
       const base = new URL(hostedUrl.endsWith('/') ? hostedUrl : `${hostedUrl}/`);
@@ -79,6 +87,7 @@ for (const target of ['tizen', 'webos', 'vidaa']) {
   } else {
     const info = JSON.parse(fs.readFileSync(path.join(here, 'webos/appinfo.json'), 'utf8'));
     info.title = name;
+    info.version = version;
     fs.writeFileSync(path.join(dir, 'appinfo.json'), JSON.stringify(info, null, 2));
     png(path.join(dir, 'icon.png'), 80, 80, 0.1, 'icon-80.png');
     png(path.join(dir, 'largeIcon.png'), 130, 130, 0.1, 'icon-130.png');

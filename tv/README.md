@@ -40,7 +40,7 @@ Without options the wrappers use the stock Vibe artwork in `tv/shared/brand/` (a
    ```bash
    ares-package tv/dist/webos
    ares-setup-device            # add the TV
-   ares-install -d <tv> uk.burdujeni82.kinora_0.1.0_all.ipk
+   ares-install -d <tv> uk.burdujeni82.kinora_<version>_all.ipk   # the version is the server's (tv/build.mjs)
    ```
 3. Releases attach a ready `vibe-webos-<version>.ipk` and a Homebrew Channel manifest (`vibe-webos.manifest.json`, made by
    `tv/webosbrew-manifest.mjs`) for TVs with the Homebrew Channel.
