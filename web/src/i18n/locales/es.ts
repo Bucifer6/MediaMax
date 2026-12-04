@@ -6145,4 +6145,6 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.crash.body': 'Vibe ha tenido un problema y no ha podido mostrar esta pantalla. Tus descargas y ajustes están a salvo.',
   'app.crash.tryAgain': 'Reintentar',
   'app.crash.restart': 'Reiniciar la app',
+  'app.videoPlayerScreen.lockRotation': 'Bloquear rotación',
+  'app.videoPlayerScreen.unlockRotation': 'Desbloquear rotación',
 };

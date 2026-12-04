@@ -6393,6 +6393,8 @@ export const en = {
   'app.crash.body': 'Vibe ran into a problem and couldn’t show this screen. Your downloads and settings are safe.',
   'app.crash.tryAgain': 'Try again',
   'app.crash.restart': 'Restart the app',
+  'app.videoPlayerScreen.lockRotation': 'Lock rotation',
+  'app.videoPlayerScreen.unlockRotation': 'Unlock rotation',
 } as const;
 
 export type MessageKey = keyof typeof en;

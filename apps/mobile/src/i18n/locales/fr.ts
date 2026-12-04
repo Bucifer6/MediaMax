@@ -6098,4 +6098,6 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.crash.body': 'Vibe a rencontré un problème et n’a pas pu afficher cet écran. Vos téléchargements et vos réglages sont en sécurité.',
   'app.crash.tryAgain': 'Réessayer',
   'app.crash.restart': 'Redémarrer l’application',
+  'app.videoPlayerScreen.lockRotation': 'Verrouiller la rotation',
+  'app.videoPlayerScreen.unlockRotation': 'Déverrouiller la rotation',
 };

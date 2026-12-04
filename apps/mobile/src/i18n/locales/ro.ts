@@ -6246,4 +6246,6 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.crash.body': 'Vibe a întâmpinat o problemă și nu a putut afișa acest ecran. Descărcările și setările tale sunt în siguranță.',
   'app.crash.tryAgain': 'Încearcă din nou',
   'app.crash.restart': 'Repornește aplicația',
+  'app.videoPlayerScreen.lockRotation': 'Blochează rotirea',
+  'app.videoPlayerScreen.unlockRotation': 'Deblochează rotirea',
 };

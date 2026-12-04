@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   automixAction, automixApplies, automixLabel, BlendRunner, camelotMatch, fixedFade, foldTempo, fxGains, glideRate, isGaplessJoin, matchRates,
-  nextBarMs, nextQueueIndex, pausedFromOutside, phaseNudge, pickFx, planAutomix, prepareBlend, sanitizePlan, transitionPoints,
+  nextBarMs, nextQueueIndex, pausedFromOutside, phaseNudge, trackEndLoadsNext, pickFx, planAutomix, prepareBlend, sanitizePlan, transitionPoints,
   AUTOMIX_ARM_MS, AUTOMIX_LATE_FADE_MS, AUTOMIX_PRELOAD_LEAD_MS,
 } from '../src/player/automix.ts';
 
@@ -298,4 +298,12 @@ test('tempo glide and outside-pause detection', () => {
   assert.equal(pausedFromOutside({ ...base, buffering: true }), false, 'buffering is not a pause');
   assert.equal(pausedFromOutside({ ...base, posMs: 239800 }), false, 'it reached its end: complete, not cut');
   assert.equal(pausedFromOutside({ ...base, playing: true }), false);
+});
+
+test('sleep timer "end of this track": the next track loads (paused) only when something loads at all', () => {
+  assert.equal(trackEndLoadsNext(3, 0, 'off'), true);
+  assert.equal(trackEndLoadsNext(3, 2, 'off'), false, 'end of the queue: nothing loads, so no "load paused" flag is left behind');
+  assert.equal(trackEndLoadsNext(3, 2, 'all'), true);
+  assert.equal(trackEndLoadsNext(1, 0, 'one'), true, 'Repeat One reloads the track (paused), so the timer really stops it');
+  assert.equal(trackEndLoadsNext(0, 0, 'all'), false);
 });
