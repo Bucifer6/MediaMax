@@ -1,7 +1,8 @@
 # Vibe for Roku
 
 A native Roku channel (BrightScript + SceneGraph) for Vibe. Roku can't run the web app, so this channel talks to
-the REST API (`/api/v1`, see [docs/API.md](../../docs/API.md)) directly and plays media in the Roku `Video` node.
+the REST API (`/api/v1`, see [docs/API.md](../../docs/API.md)) directly and plays media in the Roku `Video` and `Audio`
+nodes.
 
 It sends `X-Kinora-Platform: roku` and `X-Kinora-Device-Id` (the Roku's channel client id), so the server lists
 its sessions and devices as **Roku**.
@@ -10,15 +11,23 @@ its sessions and devices as **Roku**.
 
 | Area | What it does |
 |---|---|
+| Look | Vibe Rose by default (one palette in [`components/common/Theme.brs`](components/common/Theme.brs)); at start-up `GET /branding` replaces it with the server's theme (the user's own theme when `allowUserThemes`) and its PNG / JPEG logos (`logoUrl`, `logoWideUrl`; SVG / WebP fall back to the stock mark). Focus is Vibe's TV styling: a light ring around cards, light fills on lists and buttons, the primary colour for accents. |
+| Language | The user's interface language (`preferences.uiLanguage`, else the Roku's, else English). `build.mjs` copies the keys the channel uses from `shared/src/locales/*.ts` into `locales/<code>.json`; every string has an English fallback. Home row titles use `titleKey` / `titleVars`. |
 | Server | Finds servers on the LAN with SSDP (needs **Settings → DLNA** on the server: Vibe only answers M-SEARCH while its DLNA server runs), or takes a typed address (`192.168.1.20` → `http://192.168.1.20:8484`; `https://` URLs work too). Each candidate is checked with `GET /system/info`. |
-| Sign-in | **Link code** (default): shows a 4-character code and `<server>/link`, polls `/auth/link/poll` every 3 s, gets a new code when it expires. Fallbacks: username + password on the on-screen keyboard (with the two-factor prompt when the account has TOTP), and the server's public profile picker (`features.profilePicker`) with a PIN pad. |
-| Profiles | "Who's watching?" at launch and after sign-in when the account has profiles (`/auth/account/profiles`, `/auth/profiles/:id/switch`, PIN pad). |
-| Home | The server's home rows (`GET /home`): posters, landscape cards for Continue watching / Next up / recordings with progress bars, live-channel rows, a header with the focused title's backdrop and overview. Refreshes when you come back from playback. |
-| Libraries | Movies, shows, home videos and IPTV VOD libraries; poster grid paged 60 at a time; `*` cycles A–Z / recently added / release date / rating. |
-| Detail | Movies, episodes, videos: resume / play from start, audio and subtitle track choice, watched and My List toggles. Shows: next-up button, seasons, episode list with progress. |
-| Search | As you type (`GET /search`), titles and live channels. |
-| Live TV | Categories, favourites, channel list with now / next (refreshed every minute), `*` toggles a favourite, plays through `/livetv/channels/:id/play` (HLS). |
-| Settings | Max streaming quality, default subtitles (off / forced only / always), autoplay next episode, switch profile, change server, sign out. Shows what the device decodes. |
+| Sign-in | **Link code** (default): shows a 4-character code and `<server>/link`, polls `/auth/link/poll` every 3 s, gets a new code when it expires. Fallbacks: username + password on the on-screen keyboard (with the two-factor prompt when the account has TOTP), and the server's public profile picker (`features.profilePicker`) with a PIN pad. Lockouts show the wait from `retryAfter`. |
+| Profiles | "Who's watching?" at launch and after sign-in when the account has profiles (`/auth/account/profiles`, `/auth/profiles/:id/switch`, PIN pad). Tiles use the avatar colour (built-in avatars are SVG, which Roku can't show). |
+| Home | The server's home rows (`GET /home`): posters, square covers for music / podcast / audiobook rows, landscape cards for Continue watching / Next up / recordings with progress bars, live-channel rows, a header with the focused title's backdrop and overview. Tabs: Search, Libraries, My List, Live TV, Discover, Profiles, Settings, and Now playing while audio plays. |
+| Libraries | My List (`/watchlist`), Collections (`/collections`), Playlists (`/playlists`) and every library: films, shows, home videos, IPTV VOD, music (albums / artists / songs), podcasts, audiobooks, photos. Paged grid; `*` for sort (and the music view). |
+| Collections, playlists | Their members (`/items/:id/children`) in a grid with Play all / Shuffle (songs through the audio player, videos one after another). |
+| Detail | Movies, episodes, videos: resume / play from start, audio and subtitle track choice, watched and My List toggles, Extras (`/items/:id/extras`) and More like this (`/items/:id/similar`). Shows: next-up button, seasons, episode list with progress, More like this. |
+| Music | Album, artist, podcast and audiobook pages (tracks, albums, episodes, parts) with Play / Shuffle / Resume (`/items/:id/next`). Playback runs in the scene (`AudioService`), so it continues while you browse: a queue with next / previous / jump / shuffle, Now playing with cover, progress, the queue, an audiobook's chapters, and lyrics (`GET /items/:id/lyrics`, synced LRC lines highlighted, with the track's and the user's lyrics offset). Podcasts and audiobooks resume and skip back 15 s / forward 30 s. |
+| Photos | Library grid, full-screen viewer (`/images/:id?w=1920`) with ← / → and a 5-second slideshow (OK / ▶). |
+| Search | As you type (`GET /search`): every item type and live channels. |
+| Live TV | Categories, favourites, channel list with now / next (refreshed every minute), plays through `/livetv/channels/:id/play` (HLS). `*` on a channel: favourite, start over, record, record series. |
+| Guide | `GET /livetv/guide` in a Roku `TimeGrid` (half an hour back to 6.5 hours ahead, paged by channel, `*` for favourites). OK on a programme: watch, catch-up / start over on channels with `hasArchive` (`catchupStart` / `catchupDurationMin`), record / cancel, record series. |
+| Recordings | With `features.dvr` and the account's `allowDvr`: recorded (play, delete), scheduled / recording (cancel) and series rules (delete) — `/dvr/recordings`, `/dvr/rules`. |
+| Discover | The server's Discover rows (`/discover/sliders`, more pages from `/discover/list/:key`) and search (`/discover?q=`), films and series. Titles in the library open their page; others can be requested (`POST /requests`, all seasons) within the quota from `/requests/quota`. |
+| Settings | Streaming quality, subtitles (none / smart / default / only forced / always), autoplay next episode, interface language, theme (when the server allows it) — saved on the Roku and in the account (`PATCH /auth/me { preferences }`, read back at sign-in) — switch profile, change server, sign out. Shows what the device decodes. |
 
 ### Playback
 
@@ -36,6 +45,11 @@ its sessions and devices as **Roku**.
   the resume point survives a server restart, and `subtitleIndex`, `null` when off, for the admin dashboard), then
   `DELETE /playback/sessions/:id`. These final
   requests run from the scene so they complete after the player screen has closed.
+* **Audio** (music, podcasts, audiobooks) uses the same session protocol with an audio device profile (AAC / MP3,
+  FLAC / ALAC / LPCM when the Roku decodes them; MP3 / M4A / M4B / FLAC containers, the rest as HLS), a final progress
+  report and `DELETE` when a track ends or is replaced, one `forceTranscode` retry, then the next track. Starting a video
+  stops the audio.
+* Play all on a playlist or collection of videos plays them in order (Up next between them).
 * Skip Intro / Recap / Preview / Ad buttons from `markers`; intros are skipped automatically when the user's
   `skipIntros` preference is on. At the credits marker (or 25 s before the end) an **Up next** card appears and the next
   episode (`nextItemId`) starts after 15 s when autoplay is on.
@@ -45,14 +59,14 @@ its sessions and devices as **Roku**.
 
 ### Not supported (compared with the web app)
 
-* **Remote control / server messages**: Roku has no WebSocket client, and Vibe has no polling endpoint for
-  `remote.command` / `session.message`, so "Play on…" can't target a Roku and server messages aren't shown. A stream
-  stopped by an admin is still noticed through the next progress report (within 10 s).
-* Music, photos, audiobooks, podcasts, DVR management, requests (Discover), SyncPlay, karaoke and lyrics.
-* The full EPG grid (`/livetv/guide`): Live TV shows now / next per channel instead. No catch-up.
-* Trickplay thumbnails on the seek bar, the server's theme / branding colours (the channel uses the stock Vibe look),
-  single sign-on (OIDC needs a browser: use a link code instead).
-* Settings are per device (Roku registry); they aren't synced to the account's preferences.
+* **Remote control / server messages**: Roku has no WebSocket client, and Vibe delivers `remote.command` /
+  `session.message` only over WebSockets, so "Play on…" can't target a Roku and server messages aren't shown. A stream
+  stopped by an admin is still noticed through the next progress report (within 10 s). A polling route would need a
+  per-session message queue on the server and changes to how remote targets are listed; it isn't part of this channel.
+* SyncPlay (watch together), karaoke, DJ, downloads, music requests (artists / albums / books in Discover), creating or
+  editing playlists and collections, podcast subscriptions, managing requests.
+* Trickplay thumbnails on the seek bar, SVG / WebP logos and avatars (Roku Posters show PNG / JPEG only), single sign-on
+  (OIDC needs a browser: use a link code instead).
 * H.264 profile / level limits aren't in the device profile (the server's profile format has no field for them). Older
   Rokus that can't decode, e.g., H.264 level 5.1 fall back to the automatic transcode retry.
 
@@ -71,11 +85,14 @@ node build.mjs         # → apps/roku/dist/Vibe.zip
 node build.mjs --images  # re-render images/ from tv/shared/brand with ffmpeg, then zip
 ```
 
-`build.mjs` zips `manifest`, `source/`, `components/` and `images/` with the server's ZIP writer
+`build.mjs` writes the interface catalogues (`locales/<code>.json`, only the keys the BrightScript uses, from
+`shared/src/locales/*.ts`; `--locales-only` does just that) and zips `manifest`, `source/`, `components/`, `images/` and
+`locales/` with the server's ZIP writer
 (`server/src/util/zip.ts`, loaded with Node's type stripping on Node ≥ 22.18; older Node versions use the `zip` CLI).
 
 Images: focus icons 336×210 (FHD) and 290×218 (HD), splash 1920×1080 and 1280×720, all rendered from the stock artwork
-in `tv/shared/brand/`. Replace them (same names and sizes) for a white-label channel and change `title` in `manifest`.
+in `tv/shared/brand/`. The UI's 9-patch fills, focus ring and spinner (`images/*.9.png`, `spinner.png`) are drawn by
+`build.mjs` itself (`node build.mjs --ui-images`). Replace them (same names and sizes) for a white-label channel and change `title` in `manifest`.
 
 ## Sideload
 
@@ -127,12 +144,17 @@ apps/roku/
   components/
     MainScene.*             globals, screen stack, startup / sign-in flow, toast, spinner, background requests
     common/                 Utils (registry, URLs, time), Api (task-based requests), Screen (focus, dialogs),
-                            Content (API → ContentNode), DeviceProfile (roDeviceInfo → DeviceProfile)
+                            Content (API → ContentNode, where a card leads), Browse (paged grid sources),
+                            Dvr (programme actions), Theme (palette, branding), I18n (strings),
+                            DeviceProfile (roDeviceInfo → video and audio profiles)
+    audio/AudioService.*    the audio player (queue, sessions, progress) that lives in MainScene
     tasks/ApiTask.*         one HTTP request per task (roUrlTransfer, X-Kinora-* headers, bearer token)
     tasks/DiscoveryTask.*   SSDP M-SEARCH over roDatagramSocket
-    screens/                Server, SignIn, Profile, Home, Library, Detail, Search, LiveTv, Settings, Player
+    screens/                Server, SignIn, Profile, Home, Library, Browse, Detail, AudioDetail, NowPlaying, Photo,
+                            Search, LiveTv, Guide, Recordings, Discover, Settings, Player
     items/                  PosterItem, EpisodeItem, ChannelItem, ProfileItem, NavItem (list / grid cells)
-  images/                   generated from tv/shared/brand
+  images/                   generated from tv/shared/brand (icons, splash) and by build.mjs (UI 9-patches)
+  locales/                  generated by build.mjs (not committed)
   build.mjs                 zip + sideload
   bsconfig.json             BrighterScript config used by `npm run lint`
 ```
@@ -143,4 +165,6 @@ apps/roku/
 words, missing functions and wrong script references, but not runtime behaviour. The server side of the integration
 (platform `roku`, link-code sign-in with Roku headers, `decide()` against Roku device profiles) is covered by
 `server/test/roku.test.ts`. Everything that needs a device (layout, focus, playback, SSDP, dialogs) must be tried on a
-Roku.
+Roku — in particular the newer parts: theming of server colours, the TimeGrid guide (its colour fields differ between
+Roku OS versions and are set only when present), audio playback and lyrics sync, the photo viewer, Discover requests
+and the language switch.
