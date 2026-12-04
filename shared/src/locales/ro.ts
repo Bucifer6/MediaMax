@@ -6045,6 +6045,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.theme.heroCarousel': 'banner carusel',
   'app.theme.heroStatic': 'banner static',
   'app.theme.heroNone': 'fără banner',
+  'app.multiview.hintTv': 'Focalizează o fereastră pentru sunetul ei · Selecteaz-o ca să schimbi canalul, s-o vezi pe tot ecranul sau s-o elimini',
+  'app.multiview.hintTouch': 'Atinge o fereastră pentru sunetul ei, atinge-o din nou pentru mai multe opțiuni',
   'app.subtitles.appearance': 'Aspectul subtitrărilor',
   'app.subtitles.note': 'Se aplică în toate playerele Vibe ale acestui profil. În timpul vizionării, Sincronizare și întârziere din meniul de subtitrări le mută mai devreme sau mai târziu.',
   'app.subtitles.delayHint': 'Valorile pozitive fac subtitrările să apară mai târziu. Se păstrează pentru acest titlu până închizi aplicația.',

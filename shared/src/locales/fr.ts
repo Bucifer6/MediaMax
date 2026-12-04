@@ -5900,6 +5900,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.theme.heroCarousel': 'bannière en carrousel',
   'app.theme.heroStatic': 'bannière fixe',
   'app.theme.heroNone': 'sans bannière',
+  'app.multiview.hintTv': 'Placez le focus sur une vignette pour entendre son son · Sélectionnez-la pour changer de chaîne, la regarder en plein écran ou la retirer',
+  'app.multiview.hintTouch': 'Touchez une vignette pour entendre son son, touchez-la à nouveau pour plus d\'options',
   'app.subtitles.appearance': 'Apparence des sous-titres',
   'app.subtitles.note': 'Utilisé par tous les lecteurs Vibe de ce profil. Pendant la lecture, Synchro et décalage dans le menu des sous-titres les avance ou les retarde.',
   'app.subtitles.delayHint': 'Une valeur positive fait apparaître les sous-titres plus tard. Conservé pour ce titre jusqu’à la fermeture de l’app.',
