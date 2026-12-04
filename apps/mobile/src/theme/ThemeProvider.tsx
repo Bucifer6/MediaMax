@@ -9,6 +9,7 @@ import { Platform, useWindowDimensions } from 'react-native';
 import type { CardSize, PosterShape, Theme, ThemeColors } from '@/api/types';
 import { FALLBACK_THEME } from './defaults';
 import { isValidColor, withAlpha } from './color';
+import { windowClasses, type HeightClass, type WidthClass } from './sizeClass';
 
 export interface CardMetrics {
   posterWidth: number;
@@ -29,8 +30,17 @@ export interface AppTheme {
   /** Window size. */
   width: number;
   height: number;
-  /** Tablet / large phone in landscape. */
+  /** Window width ≥ 600 (medium or expanded width class): tablets, foldables' inner screens, phones in landscape. */
   wide: boolean;
+  /** Window size classes (src/theme/sizeClass.ts); TV is always treated as not compact. */
+  widthClass: WidthClass;
+  heightClass: HeightClass;
+  /** Window height < 480 (phone landscape, iPhone Duo outer display in landscape, Flip cover screen). */
+  compactHeight: boolean;
+  /** compactHeight and wider than tall: lay out side by side instead of stacking. */
+  shortLandscape: boolean;
+  /** Window width ≥ 840: tablets in landscape, unfolded foldables in landscape. */
+  expanded: boolean;
   /** Scale a TV design value (authored for a 1280pt-wide screen); identity on phones. */
   s: (n: number) => number;
   radius: number;
@@ -94,7 +104,8 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
   }
   const tvScale = isTV ? width / 1280 : 1;
   const s = (n: number) => Math.round(n * tvScale);
-  const wide = !isTV && width >= 700;
+  const classes = windowClasses(width, height, isTV);
+  const wide = classes.wide;
   const base = isTV ? CARD_WIDTH.tv[theme.cardSize] ?? 180 : CARD_WIDTH.phone[theme.cardSize] ?? 118;
   const posterWidth = isTV ? s(base) : Math.round(base * (wide ? 1.25 : 1));
   const landscapeWidth = Math.round(posterWidth * 1.9);
@@ -116,7 +127,7 @@ export function buildAppTheme(theme: Theme, width: number, height: number, font:
     isTV,
     width,
     height,
-    wide,
+    ...classes,
     s,
     radius,
     font,
