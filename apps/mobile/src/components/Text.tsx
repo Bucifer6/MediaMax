@@ -1,5 +1,5 @@
 import { Text as RNText, type TextProps, type TextStyle } from 'react-native';
-import { AA_LARGE_TEXT, inkOn, textContrastMin, useTheme, type AppTheme } from '@/theme';
+import { AA_LARGE_TEXT, inkOn, lineHeightOf, textContrastMin, useTheme, type AppTheme } from '@/theme';
 
 type Variant = 'hero' | 'title' | 'heading' | 'body' | 'small' | 'caption';
 type Tone = 'default' | 'muted' | 'primary' | 'accent' | 'danger' | 'success' | 'onPrimary' | 'warning';
@@ -79,7 +79,7 @@ export function T({ variant = 'body', tone = 'default', weight, center, color, o
         {
           color: resolveColor(t, tone, color, on, textContrastMin(size, fontWeight)),
           fontSize: size,
-          lineHeight: Math.round(size * (variant === 'hero' || variant === 'title' ? 1.15 : 1.4)),
+          lineHeight: lineHeightOf(size, variant),
           fontWeight,
           fontFamily: t.font,
           letterSpacing: variant === 'caption' ? 0.6 : variant === 'hero' ? -0.5 : 0,

@@ -111,11 +111,15 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
                 ring={!(settling && !focused)}
                 ringRadius={999}
                 focusScale={settling && !focused ? 1 : 1.06}
+                // A long translation, or the mini player in the right cluster, shrinks a tab instead of overflowing.
+                containerStyle={{ flexShrink: 1, minWidth: 0 }}
                 style={{ paddingHorizontal: t.s(20), paddingVertical: t.s(10), borderRadius: 999, backgroundColor: focused ? t.alpha(t.colors.text, 0.14) : 'transparent', flexDirection: 'row', alignItems: 'center', gap: t.s(8) }}
               >
                 {route.name === 'search' ? <Icon name="search" size={t.s(22)} color={focused ? t.colors.text : t.colors.textMuted} /> : null}
                 {route.name !== 'search' ? (
-                  <T variant="body" weight={focused ? '800' : '600'} tone={focused ? 'default' : 'muted'}>
+                  // `small` (15 dp Android TV / 27 pt tvOS): body grew with the 10-foot minimums and the one-line
+                  // bar (logo, six tabs, mini player, bell, clock, avatar) ran out of width at 960 dp.
+                  <T variant="small" weight={focused ? '800' : '700'} tone={focused ? 'default' : 'muted'} numberOfLines={1} style={{ flexShrink: 1 }}>
                     {meta.label}
                   </T>
                 ) : null}

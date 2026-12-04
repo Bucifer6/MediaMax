@@ -293,7 +293,12 @@ export default function NowPlaying() {
             </View>
           </View>
           ) : null}
-          <View style={{ justifyContent: 'center' }}>{controls}</View>
+          {/* Centred when it fits; with the 10-foot type, a long title, the Your DJ card and three rows of chips can be
+              taller than a 540 dp Android TV screen, so it scrolls (to the focused control) instead of being cut off.
+              Explicit height: under flex alone Fire TV measured scroll views 2 px tall (see tvPanelH). */}
+          <ScrollView style={{ width: t.s(520), height: tvPanelH, flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} showsVerticalScrollIndicator={false}>
+            {controls}
+          </ScrollView>
           {/* Pinned to the row's edges: flex stretching and an explicit height both still left this panel 2 px tall on
               Fire TV (seen in the view hierarchy), so it is positioned absolutely, right of the controls. */}
           <View style={{ flex: 1 }} />

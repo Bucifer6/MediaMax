@@ -30,6 +30,11 @@ export interface TvSafeArea {
   bottom: number;
 }
 
+/** Line height T gives a variant at `size` (titles set tighter). Fixed-height layouts budget with this. */
+export function lineHeightOf(size: number, variant: keyof TypeScale): number {
+  return Math.round(size * (variant === 'hero' || variant === 'title' ? 1.15 : 1.4));
+}
+
 /** Phones and tablets: iOS Body is 17 pt and M3 bodyLarge 16 sp; 15/11 read small, so body 16 and caption 12. */
 export const PHONE_TYPE: TypeScale = { hero: 30, title: 24, heading: 18, body: 16, small: 13, caption: 12 };
 

@@ -4,6 +4,7 @@ import { Animated, FlatList, View, type AccessibilityActionEvent, type NativeScr
 import type { Item } from '@/api/types';
 import { useTheme } from '@/theme';
 import { bleedMargins, bleedWidth } from '@/utils/bleed';
+import { tvSpotlightOverviewLines } from '@/utils/tvLayout';
 import { formatDuration, itemSubtitle, progressFraction } from '@/utils/format';
 import { openItem, playItem } from '@/utils/nav';
 import { Button } from './Button';
@@ -57,10 +58,7 @@ function TitleOrLogo({ item, maxWidth, maxHeight, center }: { item: Item; maxWid
 /**
  * Phone/tablet hero: paged, auto-advancing carousel (or a single static slide).
  * Auto-advance (WCAG 2.2.2): never with Reduce Motion or a screen reader on; stops for good once the user swipes it, and the pause button next to the dots stops / restarts it.
- */
-/**
- * Phone home hero. Its pages span the side safe areas too (the home scroll view spreads `bleedScroll`), while titles
- * and buttons stay inside them.
+ * Its pages span the side safe areas too (the home scroll view spreads `bleedScroll`); titles and buttons stay inside them.
  */
 export function HeroCarousel({ items, style }: { items: Item[]; style: 'carousel' | 'static' }) {
   const t = useTheme();
@@ -216,7 +214,9 @@ export function TVSpotlightInfo({ item, height, children }: { item: Item | null;
           <TitleOrLogo item={shown} maxWidth={t.s(420)} maxHeight={t.s(120)} />
           <MetaLine item={shown} />
           {shown.overview ? (
-            <T tone="muted" numberOfLines={3}>
+            // As many lines (up to 3) as fit under a two-line title / logo with the 10-foot type, so nothing
+            // spills above the spotlight (utils/tvLayout).
+            <T tone="muted" numberOfLines={tvSpotlightOverviewLines(t.text, t.s, height, t.space.sm, t.space.lg)}>
               {shown.overview}
             </T>
           ) : null}
