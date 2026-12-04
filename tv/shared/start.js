@@ -18,51 +18,77 @@
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
   for (var i = 0; i < KEYS.length; i++) { try { tizen.tvinputdevice.registerKey(KEYS[i]); } catch (e) {} }
 
-  function normalise(v) {
+  // A home-network address: an IP, localhost, a one-word name or a .local/.lan/.home name. Only these get Vibe's
+  // default port when none is typed; a domain name is usually behind a reverse proxy on the standard ports.
+  function isLocal(host) {
+    host = host.toLowerCase();
+    return /^\[.*\]$/.test(host) || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf('.') < 0 ||
+      /\.(local|lan|home|internal|home\.arpa)$/.test(host);
+  }
+  function clean(u) { return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '')); }
+  // The addresses to try, in order, for what was typed:
+  //   http(s)://… as typed (plain http to a home-network address with no port gets :8484);
+  //   no scheme, home-network address → http with :8484 unless a port was typed;
+  //   no scheme, domain name → https first, then http on :8484, then plain http;
+  //   no scheme, a port typed → http, then https (https first for :443).
+  function candidates(v) {
     v = (v || '').trim().replace(/\/+$/, '');
     if (!v) return null;
-    if (!/^https?:\/\//i.test(v)) v = 'http://' + v;
-    try {
-      var u = new URL(v);
-      // Plain http with no port typed: assume Vibe's default port (an explicit :80 parses to port '' too).
-      if (u.protocol === 'http:' && !u.port && !/^https?:\/\/(\[[^\]]*\]|[^\/?#]*):\d+/i.test(v)) u.port = '8484';
-      return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
-    } catch (e) { return null; }
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && !/^https?:\/\//i.test(v)) return null;
+    var schemed = /^https?:\/\//i.test(v);
+    var u;
+    try { u = new URL(schemed ? v : 'http://' + v); } catch (e) { return null; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    // URL drops a default port (:80 / :443), so read whether one was typed from the text itself.
+    var typedPort = /^(https?:\/\/)?(\[[^\]]*\]|[^\/?#\[:]*):\d+/i.test(v);
+    var local = isLocal(u.hostname);
+    function variant(protocol, port) { var w = new URL(u.href); w.protocol = protocol; if (port !== undefined) w.port = port; return clean(w); }
+    if (schemed) return [u.protocol === 'http:' && !typedPort && local ? variant('http:', '8484') : clean(u)];
+    if (typedPort) return u.port === '443' ? [variant('https:', ''), clean(u)] : [clean(u), variant('https:')];
+    if (local) return [variant('http:', '8484')];
+    return [variant('https:', ''), variant('http:', '8484'), variant('http:', '')];
   }
-  function connect(url, quiet) {
-    // Only an http(s) address, rebuilt from its parts: a saved or typed value is never used as a URL as it is.
-    try {
-      var u = new URL(url);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('not http');
-      url = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, ''));
-    } catch (e) { err.textContent = quiet ? '' : 'Type your server address first.'; return; }
-    // Hosted over HTTPS (the VIDAA store app) and the server is plain http: the browser blocks the check request as
-    // mixed content, so go straight there. Remember the attempt: coming Back to this page then shows the form instead
-    // of reconnecting in a loop.
-    if (location.protocol === 'https:' && /^http:/i.test(url)) {
+  function connect(urls, quiet) {
+    // Only http(s) addresses, rebuilt from their parts: a saved or typed value is never used as a URL as it is.
+    var list = [];
+    for (var i = 0; i < urls.length; i++) {
+      try { var u = new URL(urls[i]); if (u.protocol === 'http:' || u.protocol === 'https:') list.push(clean(u)); } catch (e) {}
+    }
+    if (!list.length) { err.textContent = quiet ? '' : 'Type your server address first.'; return; }
+    function open(url) {
+      // Keep this page in history (assign, not replace) and mark it, so Settings → TV → Switch server in the web app
+      // (web/src/tv/wrapperHome.ts, told by wrapper=1) can come back here to the address form. The mark also makes
+      // coming Back here show the form instead of reconnecting in a loop.
       try { localStorage.setItem(KEY, url); sessionStorage.setItem(TRIED, '1'); } catch (e) {}
       window.location.assign(url + '/?tv=1&wrapper=1');
-      return;
     }
-    err.textContent = quiet ? '' : 'Connecting…';
-    var x = new XMLHttpRequest();
-    x.open('GET', url + '/api/v1/system/info');
-    x.timeout = 8000;
-    x.onload = function () {
-      if (x.status === 200) {
-        // Keep this page in history (assign, not replace) and mark it, so Settings → TV → Switch server in the web app
-        // (web/src/tv/wrapperHome.ts, told by wrapper=1) can come back here to the address form.
-        try { localStorage.setItem(KEY, url); sessionStorage.setItem(TRIED, '1'); } catch (e) {}
-        window.location.assign(url + '/?tv=1&wrapper=1');
-      } else err.textContent = 'That address answered, but it is not a Vibe server (HTTP ' + x.status + ').';
-    };
-    x.onerror = x.ontimeout = function () { err.textContent = 'Could not reach ' + url + '. Check the address and that the TV is on the same network.'; };
-    x.send();
+    var notVibe = '';
+    function next(n) {
+      if (n >= list.length) {
+        err.textContent = notVibe || ('Could not reach ' + list.join(' or ') + '. Check the address and that the TV is on the same network.');
+        return;
+      }
+      var url = list[n];
+      // Hosted over HTTPS (the VIDAA store app) and the server is plain http: the browser blocks the check request as
+      // mixed content, so go straight there.
+      if (location.protocol === 'https:' && /^http:/i.test(url)) { open(url); return; }
+      err.textContent = quiet ? '' : 'Connecting to ' + url + '…';
+      var x = new XMLHttpRequest();
+      x.open('GET', url + '/api/v1/system/info');
+      x.timeout = 8000;
+      x.onload = function () {
+        if (x.status === 200) open(url);
+        else { notVibe = notVibe || (url + ' answered, but it is not a Vibe server (HTTP ' + x.status + ').'); next(n + 1); }
+      };
+      x.onerror = x.ontimeout = function () { next(n + 1); };
+      x.send();
+    }
+    next(0);
   }
   go.onclick = function () {
-    var url = normalise(input.value);
-    if (!url) { err.textContent = 'Type your server address first.'; input.focus(); return; }
-    connect(url);
+    var urls = candidates(input.value);
+    if (!urls) { err.textContent = 'Type your server address first.'; input.focus(); return; }
+    connect(urls);
   };
   input.addEventListener('keydown', function (e) {
     // Tizen: OK (13) on the field must reach it, because that is what opens the on-screen keyboard; the keyboard's
@@ -89,7 +115,7 @@
   var saved = null, tried = false;
   try { saved = localStorage.getItem(KEY); tried = !!sessionStorage.getItem(TRIED); sessionStorage.removeItem(TRIED); } catch (e) {}
   // ?change=1 (or a failed saved address) shows the form instead of reconnecting.
-  if (saved && !tried && !/[?&]change=1/.test(location.search)) { input.value = saved; connect(saved, true); }
+  if (saved && !tried && !/[?&]change=1/.test(location.search)) { input.value = saved; connect([saved], true); }
   else if (saved) input.value = saved;
   input.focus();
 })();
