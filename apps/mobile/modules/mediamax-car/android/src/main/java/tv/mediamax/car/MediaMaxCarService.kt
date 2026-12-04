@@ -257,7 +257,7 @@ class MediaMaxCarService : MediaLibraryService() {
   private fun isCarController(controller: MediaSession.ControllerInfo): Boolean =
     controller.packageName != packageName && controller.packageName != "com.android.systemui" && canBrowse(controller)
 
-  private fun <T> permissionDenied(): ListenableFuture<LibraryResult<T>> =
+  private fun <T : Any> permissionDenied(): ListenableFuture<LibraryResult<T>> =
     Futures.immediateFuture(LibraryResult.ofError<T>(SessionError.ERROR_PERMISSION_DENIED))
 
   private fun updateConnected() {
