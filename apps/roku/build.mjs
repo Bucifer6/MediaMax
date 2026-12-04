@@ -177,7 +177,7 @@ export async function renderUiImages() {
 
 const localesDir = path.join(here, 'locales');
 /** Keys the server sends as HomeRow.titleKey / Item.titleKey (looked up at runtime, so not found by the scan below). */
-const RUNTIME_KEY_PREFIXES = ['home.row.', 'music.made.', 'music.liked.'];
+const RUNTIME_KEY_PREFIXES = ['home.row.', 'music.made.', 'music.liked.', 'status.request.'];
 
 /**
  * Interface strings for the channel: every key the BrightScript code uses (`i18n("key", …)`) plus the server's row /
