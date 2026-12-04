@@ -38,6 +38,7 @@ export class RealtimeSocket {
     }
     this.ws.onopen = () => {
       this.retry = 0;
+      if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = setInterval(() => this.send({ type: 'ping' }), 25000);
       this.openListeners.forEach((l) => l());
     };
@@ -49,7 +50,10 @@ export class RealtimeSocket {
         /* ignore malformed frames */
       }
     };
+    const sock = this.ws;
     this.ws.onclose = (e) => {
+      // A socket replaced by reconnectNow() closing late: the new one owns the reconnect.
+      if (this.ws !== sock) return;
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = null;
       if (e?.code === WS_UNAUTHORIZED && this.opts.onUnauthorized) {
@@ -66,6 +70,7 @@ export class RealtimeSocket {
 
   private scheduleReconnect() {
     if (this.closed) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     const delay = Math.min(30000, 1000 * 2 ** this.retry++);
     this.reconnectTimer = setTimeout(() => this.open(), delay);
   }
@@ -75,6 +80,20 @@ export class RealtimeSocket {
     if (this.closed || !this.paused) return;
     this.paused = false;
     this.scheduleReconnect();
+  }
+
+  /**
+   * Back in the foreground: after a long background the backoff may be up to 30 s, during which remote commands,
+   * pairing requests and session.terminated would be missed. Reconnect at once if the socket is down.
+   */
+  reconnectNow() {
+    if (this.closed || this.paused) return;
+    const state = this.ws?.readyState;
+    if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.retry = 0;
+    this.open();
   }
 
   send(evt: ClientEvent) {

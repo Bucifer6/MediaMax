@@ -31,7 +31,13 @@ export default function PairScreen() {
   const [status, setStatus] = useState<PairStatus | null>(null);
   const claimed = useRef(false);
 
-  const done = (deviceId: string) => router.replace({ pathname: '/tv-remote', params: { device: deviceId } });
+  /** The socket event and the poll can both see 'paired' before the effect is cleaned up: navigate once. */
+  const navigated = useRef(false);
+  const done = (deviceId: string) => {
+    if (navigated.current) return;
+    navigated.current = true;
+    router.replace({ pathname: '/tv-remote', params: { device: deviceId } });
+  };
 
   const submit = async () => {
     if (claimed.current) return;

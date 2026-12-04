@@ -6,6 +6,8 @@ import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { likeStore } from './likes';
 import { AppState, Alert } from 'react-native';
+import * as Network from 'expo-network';
+import { offlineRetryDelay } from './reconnect';
 import { ApiError, MediaMaxClient, probeServer } from '@/api/client';
 import { getDeviceInfo } from '@/api/device';
 import { getJSON, secureGet, secureRemove, secureSet, setJSON } from '@/api/storage';
@@ -288,7 +290,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     });
     ws.start();
     setSocket(ws);
+    const appState = AppState.addEventListener('change', (s) => {
+      if (s === 'active') ws.reconnectNow();
+    });
     return () => {
+      appState.remove();
       unsub();
       ws.stop();
       setSocket(null);
@@ -421,6 +427,58 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await activate(server, device);
     }
   }, [server, device, activate]);
+
+  // Offline (launched without a connection, a TV powered on before its Wi-Fi was up): reconnect by itself when the
+  // network comes back, when the app returns to the foreground, and with a backoff in between. Quietly: no splash
+  // (status stays 'offline' until the server answers), so the Downloads tab keeps working meanwhile.
+  const reconnecting = useRef(false);
+  useEffect(() => {
+    if (status !== 'offline' || !server || !device) return;
+    let alive = true;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tryNow = async () => {
+      if (!alive || reconnecting.current) return;
+      reconnecting.current = true;
+      try {
+        await activate(server, device);
+      } catch {
+        /* still offline */
+      } finally {
+        reconnecting.current = false;
+      }
+    };
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void tryNow().then(() => {
+          if (!alive) return;
+          attempt++;
+          schedule();
+        });
+      }, offlineRetryDelay(attempt));
+    };
+    schedule();
+    const subs: { remove(): void }[] = [];
+    try {
+      subs.push(
+        Network.addNetworkStateListener((n) => {
+          if (n.isConnected === false || n.type === Network.NetworkStateType.NONE) return;
+          attempt = 0;
+          void tryNow();
+        }),
+      );
+    } catch {
+      /* module unavailable: the backoff still retries */
+    }
+    subs.push(AppState.addEventListener('change', (s) => s === 'active' && void tryNow()));
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      subs.forEach((x) => x.remove());
+    };
+  }, [status, server, device, activate]);
 
   const features = useMemo<FeatureFlags>(() => ({ ...ALL_FEATURES, ...(branding?.features ?? info?.features ?? {}) }), [branding, info]);
 
