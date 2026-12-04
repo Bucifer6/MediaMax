@@ -1,15 +1,18 @@
+import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useColorScheme, View } from 'react-native';
 import type { Theme } from '@/api/types';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
+import { Chip } from '@/components/Chip';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { setMatchSystem, useMatchSystem } from '@/theme/appearance';
-import { canMatchSystem } from '@/theme/systemTheme';
+import { appearanceMode, appearancePair, canMatchSystem, skinsOf, skinThemeId, themeFamily, type AppearanceMode } from '@/theme/systemTheme';
+import { FocusGuide } from '@/tv';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -19,16 +22,14 @@ export default function ThemeScreen() {
   const { branding, user, updatePreferences } = useSession();
   const [error, setError] = useState<string | null>(null);
   const matchSystem = useMatchSystem();
+  const scheme = useColorScheme();
   if (!branding?.allowUserThemes) return <Screen><ScreenHeader title={tr('settings.theme')} /><EmptyState icon="color-palette-outline" title={tr('app.theme.themeSetByYour')} message={tr('app.theme.yourAdministratorHasChosen')} /></Screen>;
   const current = user?.preferences.themeId ?? null;
   const cols = t.isTV ? 4 : t.wide ? 3 : 2;
   const w = Math.floor((t.width - t.space.gutter * 2 - t.card.gap * (cols - 1)) / cols);
 
-  // `system`: no theme of its own, follow the device's light/dark setting; `null`: the server default as it is.
-  const choose = async (id: string | null | 'system') => {
+  const save = async (themeId: string | null) => {
     setError(null);
-    if (id === 'system' || id === null) setMatchSystem(id === 'system');
-    const themeId = id === 'system' ? null : id;
     if (themeId === current) return;
     try {
       await updatePreferences({ themeId });
@@ -37,24 +38,89 @@ export default function ThemeScreen() {
     }
   };
 
-  const defaultTheme = branding.themes.find((x) => x.id === branding.defaultThemeId);
+  // Look, as on the web (Settings › Look): Match system (this device) / Server default / Dark / Light within the
+  // current colour scheme, and the skin (Vibe Rose, Aurora, Ember…). Every theme is in the grid below.
   const showSystem = canMatchSystem(branding);
-  const lightTheme = branding.themes.find((x) => x.mode === 'light');
-  const darkTheme = branding.themes.find((x) => x.mode !== 'light');
+  const pair = appearancePair(branding, current);
+  const mode = appearanceMode(branding, current, matchSystem);
+  const canPick = !!pair.dark && !!pair.light;
+  const chooseMode = (m: AppearanceMode) => {
+    if (m === 'system' || m === 'default') {
+      setMatchSystem(m === 'system');
+      void save(null);
+    } else if (m === 'dark' || m === 'light') void save(pair[m]);
+  };
+  const skins = skinsOf(branding.themes);
+  const skin = skins.find((x) => x.id === themeFamily(current ?? branding.defaultThemeId ?? ''))?.id ?? null;
+  const scheme2 = scheme === 'light' || scheme === 'dark' ? scheme : null;
+  const custom = mode === 'custom' ? branding.themes.find((x) => x.id === current) : undefined;
+  const modes: { key: AppearanceMode; label: string }[] = [
+    ...(showSystem ? [{ key: 'system' as const, label: tr('settings.matchSystem') }] : []),
+    { key: 'default', label: tr('settings.serverDefault') },
+    ...(canPick ? [{ key: 'dark' as const, label: tr('settings.dark') }, { key: 'light' as const, label: tr('settings.light') }] : []),
+  ];
+  const defaultTheme = branding.themes.find((x) => x.id === branding.defaultThemeId);
   return (
     <Screen>
       <ScreenHeader title={tr('settings.theme')} subtitle={tr('app.theme.changesApplyInstantly')} />
       {error ? <T tone="danger" style={{ paddingHorizontal: t.space.gutter }}>{error}</T> : null}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, rowGap: t.space.lg }}>
-        {showSystem && lightTheme && darkTheme ? (
-          <ThemeCard theme={darkTheme} split={lightTheme} label={tr('settings.matchSystem')} detail={tr('settings.matchSystemDetail')} width={w} selected={current === null && matchSystem} onPress={() => choose('system')} preferred />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottomSpace, gap: t.space.lg }}>
+        <View style={{ gap: t.space.sm }}>
+          <T variant="heading" accessibilityRole="header">{tr('settings.look')}</T>
+          <T variant="small" tone="muted">
+            {custom ? `${tr('settings.usingCustomTheme', { name: custom.name })} ` : ''}
+            {mode === 'system' ? tr('settings.matchSystemDetail') : mode === 'default' && defaultTheme ? tr('app.theme.serverDefault', { name: defaultTheme.name }) : canPick ? `${tr('settings.darkOrLightMoreIn')} ${tr('settings.themes')}.` : ''}
+          </T>
+          <FocusGuide style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+            {modes.map((m, i) => (
+              <Chip key={m.key} label={m.label} selected={mode === m.key} onPress={() => chooseMode(m.key)} hasTVPreferredFocus={mode === m.key || (mode === 'custom' && i === 0)} />
+            ))}
+          </FocusGuide>
+        </View>
+        {skins.length > 1 ? (
+          <View style={{ gap: t.space.sm }}>
+            <T variant="heading" accessibilityRole="header">{tr('settings.skin')}</T>
+            <T variant="small" tone="muted">{tr('settings.theAccentColourAnd')}</T>
+            <FocusGuide style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
+              {skins.map((x) => (
+                <SkinChip key={x.id} theme={x} selected={skin === x.id} onPress={() => {
+                  if (mode === 'system') setMatchSystem(false);
+                  void save(skinThemeId(branding, x.id, mode, scheme2));
+                }} />
+              ))}
+            </FocusGuide>
+          </View>
         ) : null}
-        {defaultTheme ? <ThemeCard theme={defaultTheme} label={tr('app.theme.serverDefault', { name: defaultTheme.name })} width={w} selected={current === null && !(showSystem && matchSystem)} onPress={() => choose(null)} preferred={!showSystem} /> : null}
-        {branding.themes.map((th) => (
-          <ThemeCard key={th.id} theme={th} label={th.name} width={w} selected={current === th.id} onPress={() => choose(th.id)} />
-        ))}
+        <View style={{ gap: t.space.sm }}>
+          <T variant="heading" accessibilityRole="header">{tr('settings.themes')}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.card.gap, rowGap: t.space.lg }}>
+            {branding.themes.map((th) => (
+              <ThemeCard key={th.id} theme={th} label={th.name} width={w} selected={current === th.id} onPress={() => void save(th.id)} />
+            ))}
+          </View>
+        </View>
       </ScrollView>
     </Screen>
+  );
+}
+
+/** A skin: its logo gradient as a dot, and its name without the "Vibe" prefix (as on the web). */
+function SkinChip({ theme, selected, onPress }: { theme: Theme; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
+  const g = theme.brandGradient ?? [theme.colors.primary, theme.colors.primary, theme.colors.accent];
+  const dot = t.isTV ? t.s(16) : 14;
+  return (
+    <Focusable
+      onPress={onPress}
+      ringRadius={999}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={theme.name}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingVertical: t.isTV ? t.s(8) : 7, paddingHorizontal: t.isTV ? t.s(18) : 14, borderRadius: 999, backgroundColor: selected ? t.colors.primary : t.alpha(t.colors.text, t.dark ? 0.1 : 0.07) }}
+    >
+      <LinearGradient colors={[g[0], g[1], g[2]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: dot, height: dot, borderRadius: dot / 2, borderWidth: 1, borderColor: t.ink.border }} />
+      <T variant="small" weight="700" color={selected ? t.colors.primaryText : t.colors.text} numberOfLines={1}>{theme.name.replace(/^Vibe\s+/, '')}</T>
+    </Focusable>
   );
 }
 
