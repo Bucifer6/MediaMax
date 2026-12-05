@@ -51,6 +51,7 @@ const now = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
 db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('fu-src', 'FU', 'm3u', 'http://127.0.0.1:9/x.m3u', 1, 1, ?)", iso(now));
 db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('fu-off', 'Off', 'm3u', 'http://127.0.0.1:9/y.m3u', 0, 1, ?)", iso(now));
+db.run("INSERT INTO live_sources (id, name, type, url, enabled, proxy_streams, created_at) VALUES ('fu-hdhr', 'HDHomeRun', 'hdhomerun', 'http://127.0.0.1:9', 1, 1, ?)", iso(now));
 db.run("INSERT INTO channel_categories (id, source_id, remote_id, kind, name, hidden) VALUES ('fu-hidden', 'fu-src', 'h', 'live', 'Hidden', 1)");
 const addChannel = (id: string, epgId: string, extra: { source?: string; hidden?: number; category?: string; url?: string } = {}) =>
   db.run('INSERT INTO channels (id, source_id, remote_id, name, stream_url, epg_channel_id, hidden, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -139,7 +140,17 @@ test('re-encoded live HLS: TV browsers get tuner channels re-encoded, kept apart
   assert.equal(reJob.opts.videoCopy, false);
   assert.equal(reJob.opts.maxHeight, 1080);
   assert.ok(re.isHls && /\/livetv\/hls\//.test(re.url), 'served as HLS by the server, even for a client asking for MPEG-TS');
-  for (const s of [plain, bcast, re]) stopSession(s.sessionId, 'stopped');
+
+  // An HDHomeRun is broadcast video: 'broadcast' re-encodes its channels (it is not one of the tuner backends).
+  assert.equal(live.isBroadcastSource('hdhomerun'), true);
+  assert.equal(live.isBroadcastSource('tvheadend'), true);
+  assert.equal(live.isBroadcastSource('m3u'), false);
+  addChannel('fu-hd', 'fu.hd', { source: 'fu-hdhr', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/hd.ts` });
+  const hd = await live.playChannel(device('livefu-d'), 'fu-hd', { reencode: 'broadcast' }, '127.0.0.1');
+  const hdJob = live.liveJobBySession.get(hd.sessionId)!;
+  assert.equal(hdJob.opts.videoCopy, false, 'HDHomeRun channels are re-encoded for TV browsers');
+  assert.equal(hdJob.opts.maxHeight, 1080);
+  for (const s of [plain, bcast, re, hd]) stopSession(s.sessionId, 'stopped');
 });
 
 /* ------------------------------ 2. programme search ------------------------------ */

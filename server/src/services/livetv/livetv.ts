@@ -98,6 +98,9 @@ export function hdhrAllBusy(status: unknown): boolean {
   return list.length > 0 && list.every((t) => !!(t.VctNumber || t.ChannelNumber || t.TargetIP || t.Frequency));
 }
 
+/** Sources that carry over-the-air or satellite broadcast video (MPEG-2, interlaced H.264): HDHomeRun and the tuner backends. */
+export const isBroadcastSource = (type: string | null | undefined): boolean => type === 'hdhomerun' || tuners.isTunerType(type);
+
 async function sourceBusy(src: Row): Promise<boolean> {
   if (src.max_connections && activeUpstreams(src.id) >= src.max_connections) return true;
   if (src.type !== 'hdhomerun') return false;
@@ -962,7 +965,7 @@ async function playChannelOn(
   const q = `?token=${encodeURIComponent(ctx.token)}`;
   // Re-encode (deinterlaced, H.264) instead of copying the video: asked for by TV browsers for tuner channels, or by a
   // player whose copied stream would not start.
-  const reencode = req.reencode === 'always' || (req.reencode === 'broadcast' && tuners.isTunerType(src.type));
+  const reencode = req.reencode === 'always' || (req.reencode === 'broadcast' && isBroadcastSource(src.type));
   const wantsTs = !req.forceHls && !reencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;
