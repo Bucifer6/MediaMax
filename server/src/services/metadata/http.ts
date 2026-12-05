@@ -30,6 +30,7 @@ const DEFAULT_BASE: Record<string, string> = {
   introdb: 'https://api.introdb.app',
   aniskip: 'https://api.aniskip.com/v2',
   mdblist: 'https://api.mdblist.com',
+  deezer: 'https://api.deezer.com',
 };
 
 /** Env overrides, e.g. MEDIAMAX_TVDB_API_BASE (used by tests and for self-hosted mirrors). */
@@ -51,6 +52,7 @@ const ENV: Record<string, string> = {
   introdb: 'MEDIAMAX_INTRODB_API_BASE',
   aniskip: 'MEDIAMAX_ANISKIP_API_BASE',
   mdblist: 'MEDIAMAX_MDBLIST_API_BASE',
+  deezer: 'MEDIAMAX_DEEZER_API_BASE',
 };
 
 /** Minimum gap between two requests to the same service (client-side rate limit). */
@@ -67,6 +69,7 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   coverart: 250,
   listenbrainzLabs: 500,
   acoustid: 334, // AcoustID: max 3 requests/second
+  deezer: 110, // Deezer: 50 requests per 5 seconds
 };
 
 /** Hard daily caps of free tiers (counted per server process). */

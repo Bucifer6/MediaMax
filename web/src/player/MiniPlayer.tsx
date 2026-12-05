@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { Chapter, Item, Renderer } from '@mediamax/shared';
 import { useMusic, type SleepTimer } from './music';
+import { isStation } from './station';
 import { PlayerBookmarks } from '../components/Bookmarks';
 import { useNow } from '../hooks';
 import { SeekBar, VolumeControl } from './controls';
@@ -10,6 +11,7 @@ import { useRendererRemote } from './renderers';
 import { useToast } from '../state/toast';
 import { Icon } from '../components/Icon';
 import { LikeButton } from '../components/LikeButton';
+import { ExplicitBadge } from '../components/ExplicitBadge';
 import { Dropdown, Img, Spinner, type MenuItem } from '../components/ui';
 import { formatClock, formatDuration } from '../utils/format';
 import { KaraokeLyrics } from '../lyrics/KaraokeLyrics';
@@ -171,14 +173,14 @@ export function MiniPlayer() {
     <>
       <HostCaption variant="mini" />
       <div className="miniplayer" role="region" aria-label={tr('web.miniPlayer.musicPlayer')}>
-        <SeekBar className="mini-seek" positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
+        {!isStation(t) && <SeekBar className="mini-seek" positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />}
         <div className="mini-left">
           <button className="mini-art" onClick={() => np.show()} aria-label={tr('web.miniPlayer.openTheFullScreen')} title={tr('web.miniPlayer.fullScreenPlayer')}>
-            <Img src={art} width={96} fallback={<Icon name={t.type === 'bookpart' ? 'book' : t.type === 'podcastepisode' ? 'podcast' : 'music'} />} />
+            <Img src={art} width={96} fallback={<Icon name={t.type === 'bookpart' ? 'book' : t.type === 'podcastepisode' ? 'podcast' : t.type === 'station' ? 'antenna' : 'music'} />} />
             <span className="mini-art-expand"><Icon name="fullscreen" size={18} /></span>
           </button>
           <div className="mini-text">
-            <div className="mini-title"><Link to={t.parentId ? `/item/${t.parentId}` : `/item/${t.id}`}>{t.title}</Link></div>
+            <div className="mini-title"><Link to={t.parentId ? `/item/${t.parentId}` : `/item/${t.id}`}>{t.title}</Link><ExplicitBadge item={t} /></div>
             <div className="mini-sub">
               {m.casting ? <span className="mini-casting"><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</span> : artist}
               {m.radio && !m.casting && <span className="mini-radio" title={m.radio.label}><Icon name="antenna" size={12} /> {m.radio.label}</span>}
@@ -211,9 +213,13 @@ export function MiniPlayer() {
           </button>
         </div>
         <div className="mini-right">
-          <span className="mini-time hide-sm">
-            {formatClock(m.positionMs)} / {formatClock(m.durationMs)}
-          </span>
+          {isStation(t) ? (
+            <span className="live-pill hide-sm"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>
+          ) : (
+            <span className="mini-time hide-sm">
+              {formatClock(m.positionMs)} / {formatClock(m.durationMs)}
+            </span>
+          )}
           <span className="hide-sm">
             <VolumeControl volume={m.volume} muted={m.muted} onVolume={m.setVolume} onMute={m.setMuted} />
           </span>
@@ -277,7 +283,7 @@ export function MiniPlayer() {
             <span className="queue-art"><Img src={art} width={96} fallback={<Icon name="music" size={18} />} /></span>
             <span className="queue-text">
               <small className="now-playing-kicker">{tr('web.phoneRemote.nowPlaying')}</small>
-              <span>{t.title}</span>
+              <span>{t.title}<ExplicitBadge item={t} /></span>
               <small>{artist}</small>
             </span>
             {t.type === 'track' && (
@@ -304,7 +310,7 @@ export function MiniPlayer() {
                     {i === m.index && m.playing && <span className="eq"><i /><i /><i /></span>}
                   </span>
                   <span className="queue-text">
-                    <span>{q.title}</span>
+                    <span>{q.title}<ExplicitBadge item={q} /></span>
                     <small>{q.grandparentTitle ?? q.parentTitle}</small>
                   </span>
                   <small className="queue-dur">{formatDuration(q.durationMs)}</small>

@@ -25,6 +25,7 @@ import { doviMasterForJob } from '../services/dovi.js';
 import { serveSubtitle } from './streaming.js';
 import { byteRange } from '../util/byteRange.js';
 import { userT } from '../services/translate.js';
+import { meterResponse, segmentRequested, segmentSending } from '../services/throughput.js';
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo',
@@ -221,7 +222,10 @@ export default async function playbackRoutes(app: FastifyInstance) {
     assertCanSee(user, m.item_id);
     if (req.query.session) {
       const s = getSession(req.query.session);
-      if (s?.ctx.user.id === user.id && s.mediaId === m.id) touchSession(s.id);
+      if (s?.ctx.user.id === user.id && s.mediaId === m.id) {
+        touchSession(s.id);
+        if (req.method === 'GET') meterResponse(s.id, reply.raw);
+      }
     }
     const mime = MIME[(m.container ?? path.extname(m.path ?? '').slice(1)).toLowerCase()] ?? 'application/octet-stream';
     if (m.path) {
@@ -230,6 +234,18 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const ua = db.get<{ user_agent: string | null }>('SELECT s.user_agent FROM live_sources s JOIN libraries l ON l.source_id = s.id JOIN items i ON i.library_id = l.id WHERE i.id = ?', m.item_id)?.user_agent;
     return proxyRemote(req, reply, m.remote_url, ua || USER_AGENT, mime, isUntrustedMedia(m.item_id));
   });
+
+  /** Send a segment file, noting when it starts going out and its size (Admin → Overview's rate and connection speed). */
+  const metered = (sessionId: string, file: string) => {
+    let bytes = 0;
+    try {
+      bytes = fs.statSync(file).size;
+    } catch {
+      /* createReadStream reports it */
+    }
+    segmentSending(sessionId, bytes);
+    return fs.createReadStream(file);
+  };
 
   const hlsHandler = async (req: FastifyRequest<{ Params: { sessionId: string; file: string } }>, reply: FastifyReply) => {
     const a = requireUser(req);
@@ -242,6 +258,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
     if (s.channelId) accessibleChannelRow(a.user, s.channelId);
     touchSession(s.id);
     const file = req.params.file;
+    // The next segment asked for: the previous one has downloaded (its connection-speed sample).
+    if (/(^|_)seg\d+\.(ts|m4s)$/.test(file)) segmentRequested(s.id);
     const q = `?token=${encodeURIComponent(a.token)}`;
     // Adaptive transcode: master playlist of renditions + per-rendition playlists/segments (abr.ts).
     if (s.abr) {
@@ -257,7 +275,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
         return r.body;
       }
       reply.type(r.type).header('Cache-Control', 'private, max-age=600');
-      return fs.createReadStream(r.path);
+      return metered(s.id, r.path);
     }
     const job = s.job ?? liveJobBySession.get(s.id);
     if (!job) throw notFound('No stream for this session');
@@ -288,7 +306,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
     if (file === 'init.mp4' && job.segmentType === 'fmp4') {
       const initPath = await job.initSegment();
       reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
-      return fs.createReadStream(initPath);
+      return metered(s.id, initPath);
     }
     const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
     if (!m || m[2] !== job.segmentExt) throw notFound();
@@ -305,7 +323,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       if (!fs.existsSync(segPath)) throw notFound('Segment not available');
     }
     reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
-    return fs.createReadStream(segPath);
+    return metered(s.id, segPath);
   };
   app.get<{ Params: { sessionId: string; file: string } }>('/stream/hls/:sessionId/:file', hlsHandler);
   app.get<{ Params: { sessionId: string; file: string } }>('/livetv/hls/:sessionId/:file', hlsHandler);

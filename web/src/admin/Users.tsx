@@ -504,7 +504,7 @@ function DefaultsModal({ open, initial, onClose, onSaved }: { open: boolean; ini
   );
 }
 
-const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true };
+const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
 
 /** Server-wide account profile settings (stored as ServerSettings.profiles). */
 function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -546,6 +546,7 @@ function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () =>
             </select>
           </Field>
           <Switch checked={s.kidsHideUnrated} onChange={(v) => set({ kidsHideUnrated: v })} label={tr('admin.users.newKidsProfilesHide')} />
+          <Switch checked={s.kidsHideExplicit !== false} onChange={(v) => set({ kidsHideExplicit: v })} label={tr('profiles.kidsSkipExplicit')} />
           <Switch checked={s.kidsLiveTv} onChange={(v) => set({ kidsLiveTv: v })} label={tr('admin.users.kidsProfilesCanWatch')} hint={tr('admin.users.channelsHaveNoAge')} />
         </div>
       )}

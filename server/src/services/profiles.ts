@@ -51,6 +51,7 @@ export function toProfile(r: Row, owner?: Row): Profile {
     language: prefs.audioLanguage ?? null,
     maxContentRating: r.max_rating ?? null,
     hideUnrated: !!r.hide_unrated,
+    hideExplicit: !!r.hide_explicit,
     libraryIds: parseJson<string[] | null>(r.library_ids, null),
     allowLiveTv: !!r.allow_live_tv,
     allowDownloads: !!r.allow_downloads,
@@ -134,6 +135,7 @@ function profilePatch(owner: Row, cur: Row | null, req: UpdateProfileRequest, ac
     patch.max_rating = r;
   }
   if (req.hideUnrated !== undefined) patch.hide_unrated = !!req.hideUnrated;
+  if (req.hideExplicit !== undefined) patch.hide_explicit = !!req.hideExplicit;
   if (req.libraryIds !== undefined) {
     if (req.libraryIds === null) patch.library_ids = null;
     else {
@@ -209,6 +211,7 @@ export async function createProfile(actor: User, ownerId: string, req: CreatePro
     request_perms: kids ? JSON.stringify(NO_REQUEST_PERMISSIONS) : null,
     max_rating: kids ? settings.kidsDefaultRating || 'PG' : null,
     hide_unrated: kids && settings.kidsHideUnrated,
+    hide_explicit: kids && settings.kidsHideExplicit !== false,
     preferences: '{}',
     created_at: nowIso(),
   });
@@ -244,6 +247,7 @@ export async function updateProfile(actor: User, profileId: string, req: UpdateP
     if (req.maxContentRating === undefined && !row.max_rating) patch.max_rating = s.kidsDefaultRating || 'PG';
     if (req.requestPermissions === undefined) patch.request_perms = JSON.stringify(NO_REQUEST_PERMISSIONS);
     if (req.hideUnrated === undefined) patch.hide_unrated = s.kidsHideUnrated;
+    if (req.hideExplicit === undefined) patch.hide_explicit = s.kidsHideExplicit !== false;
     patch.allow_dvr = false;
   }
   if (req.isKids === false && row.profile_kids) patch.allow_dvr = true;

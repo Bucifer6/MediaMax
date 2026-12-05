@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+// Deezer is a keyless provider that is on by default: never reach the real service from tests (connection refused).
+process.env.MEDIAMAX_DEEZER_API_BASE ??= 'http://127.0.0.1:9';
 if (!process.env.KINORA_DATA && !process.env.MEDIAMAX_DATA) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kinora-test-${process.pid}-`));
   process.env.MEDIAMAX_DATA = dir;

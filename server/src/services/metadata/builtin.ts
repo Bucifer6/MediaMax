@@ -2,19 +2,20 @@ import type {
   ArtworkTarget, BuiltinProviderId, EpisodeOrder, ItemRatings, ItemType, MatchCandidate, MatchSearchResponse, MetadataProviderConfig,
   MetadataProviderId, MetadataProviderInfo, MetadataSettingsResponse, MetadataTestResult, Person,
 } from '@mediamax/shared';
-import { db, type Row } from '../../db.js';
+import { db, syncExplicit, type Row } from '../../db.js';
 import { nowIso, parseJson, sortTitle } from '../../util/misc.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage } from '../images.js';
 import { SECRET_MASK } from '../settings.js';
 import { getMetadataSettings, providerConfig, publicMetadataSettings } from './config.js';
-import { cacheStats } from './http.js';
+import { cacheStats, norm } from './http.js';
 import * as tmdb from './tmdb.js';
-import type { BuiltinProvider, ProviderItem, ProviderResult } from './providers/types.js';
+import type { BuiltinProvider, ProviderItem, ProviderResult, TrackAdvisory } from './providers/types.js';
 import { tvdb } from './providers/tvdb.js';
 import { fanart } from './providers/fanart.js';
 import { audiodb } from './providers/audiodb.js';
+import { deezer } from './providers/deezer.js';
 import { audnexus } from './providers/audnexus.js';
 import { googlebooks, openlibrary } from './providers/books.js';
 import { lrclib } from './providers/lrclib.js';
@@ -23,7 +24,7 @@ import { musicbrainz } from './providers/musicbrainz.js';
 
 const log = logger('metadata');
 
-export const PROVIDERS: BuiltinProvider[] = [tvdb, fanart, audiodb, audnexus, openlibrary, googlebooks, lrclib, omdb, musicbrainz];
+export const PROVIDERS: BuiltinProvider[] = [tvdb, fanart, audiodb, audnexus, openlibrary, googlebooks, lrclib, omdb, musicbrainz, deezer];
 export const providerById = (id: string): BuiltinProvider | undefined => PROVIDERS.find((p) => p.id === id);
 
 export const isReady = (p: BuiltinProvider, cfg: MetadataProviderConfig = providerConfig(p.id)) => cfg.enabled && (p.key !== 'required' || !!cfg.apiKey);
@@ -155,6 +156,13 @@ function applyResult(row: Row, p: BuiltinProvider, res: ProviderResult, st: Appl
       metaChanged = true;
     }
   }
+  if (res.meta?.deezer) {
+    const merged = { ...(meta.deezer ?? {}), ...Object.fromEntries(Object.entries(res.meta.deezer).filter(([, v]) => v != null)) };
+    if (JSON.stringify(merged) !== JSON.stringify(meta.deezer ?? {})) {
+      meta.deezer = merged;
+      metaChanged = true;
+    }
+  }
   if (res.meta?.artistInfo) {
     const cur = meta.artistInfo ?? {};
     for (const [k, v] of Object.entries(res.meta.artistInfo)) {
@@ -200,6 +208,31 @@ function applyResult(row: Row, p: BuiltinProvider, res: ProviderResult, st: Appl
     }
   }
   if (row.type === 'show' && res.episodes?.length) applyEpisodes(row, res, st);
+  if (row.type === 'album' && res.tracks?.length) applyTrackAdvisories(row.id, res.tracks);
+}
+
+/**
+ * Explicit-lyrics advisories of an album's tracks (provider_meta.advisory; a track's own tags still win, see
+ * items.ts musicInfo). Matched by title, else by position when the album has as many tracks as the release.
+ */
+export function applyTrackAdvisories(albumId: string, list: TrackAdvisory[]) {
+  const tracks = db.all<{ id: string; title: string; provider_meta: string | null }>(
+    "SELECT id, title, provider_meta FROM items WHERE parent_id = ? AND type = 'track' ORDER BY COALESCE(parent_idx, 1), idx, sort_title", albumId,
+  );
+  const byTitle = new Map<string, TrackAdvisory>();
+  for (const t of list) if (t.title && !byTitle.has(norm(t.title))) byTitle.set(norm(t.title), t);
+  const samePositions = tracks.length === list.length;
+  tracks.forEach((tr, i) => {
+    const hit = byTitle.get(norm(tr.title)) ?? (samePositions ? list[i] : undefined);
+    if (!hit) return;
+    const meta = parseJson<Record<string, unknown>>(tr.provider_meta, {});
+    const next = hit.advisory ?? undefined;
+    if (meta.advisory === next) return;
+    if (next) meta.advisory = next;
+    else delete meta.advisory;
+    db.update('items', tr.id, { provider_meta: JSON.stringify(meta) });
+    syncExplicit(tr.id);
+  });
 }
 
 function applyEpisodes(show: Row, res: ProviderResult, st: ApplyState) {

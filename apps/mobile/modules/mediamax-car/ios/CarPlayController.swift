@@ -230,6 +230,9 @@ final class CarPlayController: NSObject {
       item.playbackProgress = CGFloat(min(progress, 1))
     }
     item.isPlaying = node.playing
+    if #available(iOS 14.0, *) {
+      item.isExplicitContent = node.explicit
+    }
     loadImage(node.artworkUrl) { [weak item] image in
       item?.setImage(image)
     }

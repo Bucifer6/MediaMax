@@ -179,3 +179,34 @@ export function sideRoom(from: Rect, dir: Dir, view: View): number {
   const cx = from.left + from.width / 2;
   return Math.max(0, dir === 'right' ? view.right - cx : cx - view.left) * 0.6;
 }
+
+/** An arrow press that waited longer than this in the browser's queue (the page was busy) is stale. */
+export const STALE_KEY_MS = 350;
+
+/** Did this key press wait in the queue (the page was busy)? `eventTs` is KeyboardEvent.timeStamp: high-resolution
+ *  (performance.now() clock) on current browsers, epoch milliseconds on old TV browsers. */
+export function isStaleKey(eventTs: number, perfNow: number, epochNow: number): boolean {
+  if (!Number.isFinite(eventTs) || eventTs <= 0) return false;
+  const age = eventTs > 1e12 ? epochNow - eventTs : perfNow - eventTs;
+  return age > STALE_KEY_MS;
+}
+
+/**
+ * Arrow presses made while the page was stalled: when the main thread is busy (a page of posters loading, a big image
+ * decoding) the TV keeps queueing the remote's presses and the browser then delivers them all at once, so focus jumps
+ * several titles past where the viewer was looking. The gate lets the first queued press of such a burst through (the
+ * viewer did press) and drops the rest; a press handled on time ends the burst.
+ */
+export function createKeyGate() {
+  let inBurst = false;
+  return (eventTs: number, perfNow: number, epochNow: number): boolean => {
+    if (!isStaleKey(eventTs, perfNow, epochNow)) {
+      inBurst = false;
+      return true;
+    }
+    if (inBurst) return false;
+    inBurst = true;
+    return true;
+  };
+}
+

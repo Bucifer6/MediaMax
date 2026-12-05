@@ -12,6 +12,7 @@ import { toInt } from '../util/misc.js';
 import { db } from '../db.js';
 import * as requests from '../services/requests.js';
 import * as discoverPlus from '../services/discoverPlus.js';
+import { trailerOf } from '../services/metadata/tmdb.js';
 import * as issues from '../services/issues.js';
 import { allQuotaStatus } from '../services/requestPerms.js';
 import { getUser, getUserRow, requestPermsPatch } from '../services/auth.js';
@@ -40,6 +41,13 @@ export default async function requestRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { q?: string } }>('/discover/people', async (req) => {
     requireUser(req);
     return discoverPlus.searchPeople(String(req.query.q ?? '').slice(0, 200));
+  });
+  // Trailer of a Discover title (not in the library yet): a YouTube link from TMDB, or null.
+  app.get<{ Params: { type: string; tmdbId: string } }>('/discover/trailer/:type/:tmdbId', async (req) => {
+    requireUser(req);
+    const { type, tmdbId } = req.params;
+    if ((type !== 'movie' && type !== 'show') || !/^\d{1,10}$/.test(tmdbId)) throw badRequest('Unknown title');
+    return { url: await trailerOf(type, tmdbId) };
   });
   app.get('/discover/watchlist', async (req) => discoverPlus.watchlist(requireUser(req).user));
   app.post<{ Body: { mediaType: 'movie' | 'show'; tmdbId: string } }>('/discover/watchlist', async (req) => discoverPlus.addToWatchlist(requireUser(req).user, req.body));

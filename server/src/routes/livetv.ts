@@ -74,6 +74,9 @@ export default async function liveRoutes(app: FastifyInstance) {
     const q = req.query;
     return live.listChannels(requireUser(req).user, { ...q, limit: toInt(q.limit, 200, 1, 2000), offset: toInt(q.offset, 0, 0), favorite: q.favorite as any, withEpg: q.withEpg === undefined ? true : String(q.withEpg) !== 'false', guideStatus: String(q.guideStatus) === 'true' });
   });
+  // Each profile's own channel order (empty list = the server's order).
+  app.get('/livetv/channel-order', async (req) => live.channelOrder(requireUser(req).user));
+  app.put<{ Body: { channelIds?: unknown } }>('/livetv/channel-order', async (req) => live.setChannelOrder(requireUser(req).user, req.body?.channelIds ?? []));
   app.get<{ Params: { id: string } }>('/livetv/channels/:id', async (req) => live.getChannel(requireUser(req).user, req.params.id));
   app.patch<{ Params: { id: string }; Body: { number?: number; name?: string; hidden?: boolean; epgChannelId?: string; logoUrl?: string; radio?: boolean | null } }>('/livetv/channels/:id', async (req) => {
     const a = requireAdmin(req);

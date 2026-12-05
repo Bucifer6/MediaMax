@@ -191,6 +191,31 @@ export async function movieDetails(id: string): Promise<RemoteMeta | null> {
   };
 }
 
+/** Discover trailer lookups (titles that aren't in the library), kept for a day. */
+const trailerCache = new Map<string, { at: number; url: string | null }>();
+const TRAILER_TTL_MS = 24 * 3600_000;
+
+/**
+ * The YouTube trailer of a TMDB movie or show: an official trailer in the metadata language first, then English, then
+ * any trailer, teaser or other YouTube video. Null when TMDB is off, the title is unknown or it has no video.
+ */
+export async function trailerOf(kind: 'movie' | 'show', id: string): Promise<string | null> {
+  if (!/^\d+$/.test(id)) return null;
+  const key = `${kind}:${id}`;
+  const hit = trailerCache.get(key);
+  if (hit && Date.now() - hit.at < TRAILER_TTL_MS) return hit.url;
+  const lang = (getSettings().metadataLanguage || 'en').slice(0, 2);
+  const v = await call<any>(`/${kind === 'movie' ? 'movie' : 'tv'}/${id}/videos`, { include_video_language: `${lang},en,null` });
+  if (!v) return null; // TMDB off or failing: don't remember the miss
+  const yt: any[] = (v.results ?? []).filter((x: any) => x.site === 'YouTube' && typeof x.key === 'string' && /^[\w-]{6,20}$/.test(x.key));
+  const score = (x: any) => (x.type === 'Trailer' ? 0 : x.type === 'Teaser' ? 2 : 4) + (x.official ? 0 : 1) + (x.iso_639_1 === lang ? 0 : x.iso_639_1 === 'en' ? 10 : 20);
+  const best = yt.sort((a, b) => score(a) - score(b))[0];
+  const url = best ? `https://www.youtube.com/watch?v=${best.key}` : null;
+  if (trailerCache.size > 2000) trailerCache.clear();
+  trailerCache.set(key, { at: Date.now(), url });
+  return url;
+}
+
 export async function searchTv(title: string, year?: number | null): Promise<string | null> {
   let r = await call<any>('/search/tv', { query: title, first_air_date_year: year ?? undefined });
   if (!r?.results?.length && year) r = await call<any>('/search/tv', { query: title });

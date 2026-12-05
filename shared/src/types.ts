@@ -400,6 +400,8 @@ export interface UserPreferences {
   automix?: boolean;
   /** Automix transition feel, the DJ's choices: auto (default), smooth, energetic, minimal. */
   automixStyle?: DjTransitionPreference;
+  /** Music equaliser (web and TV music player). Unset = off. */
+  musicEq?: MusicEq;
   /** Show the advanced DJ: the DJ page, the AI DJ prompt and voice host, and the DJ entry points. Default off. */
   advancedDj?: boolean;
   /**
@@ -633,7 +635,12 @@ export type ItemType =
   /** Podcast show (container of episodes). */
   | 'podcast'
   /** Podcast episode (child of `podcast`, streamed from the feed's enclosure URL). */
-  | 'podcastepisode';
+  | 'podcastepisode'
+  /**
+   * Client-side only, never returned by the server: a Live TV radio station (`Channel.radio`) queued in the music
+   * player, id `livech:<channelId>`. Played with POST /livetv/channels/:id/play (audio-only HLS).
+   */
+  | 'station';
 
 export interface Person {
   name: string;
@@ -851,6 +858,16 @@ export interface ProgressReport {
   sourceToken?: string;
 }
 
+/**
+ * Music equaliser: 10 bands (31 Hz … 16 kHz, octaves apart), each −12…+12 dB in 0.5 dB steps. `preset` names the
+ * starting point (`flat`, `bass`, `vocal` …, or `custom` once a band was moved).
+ */
+export interface MusicEq {
+  enabled: boolean;
+  preset: string;
+  gains: number[];
+}
+
 export interface HomeRow {
   id: string;
   type: HomeRowType;
@@ -1020,6 +1037,11 @@ export interface ActiveSession {
   } | null;
   /** Emby-style breakdown of the stream for the admin dashboard (client, stream, video, audio, subtitles). */
   details?: SessionDetails | null;
+  /**
+   * Measured from the HLS segments sent to this session: what it pulled over the last 30 s, and how fast its segments
+   * went out (its connection speed). Null values: not measured yet, or a direct-play stream (not metered).
+   */
+  throughput?: { rateKbps: number | null; connectionKbps: number | null } | null;
 }
 
 /** What happens to one part of a stream on its way to the client. */
@@ -2120,6 +2142,34 @@ export interface DashboardStats {
   uptimeSeconds: number;
 }
 
+/** Streaming bandwidth going out of the server right now (kbps), split by home network and remote. */
+export interface BandwidthNow {
+  totalKbps: number;
+  localKbps: number;
+  remoteKbps: number;
+  /** Streams counted (paused ones send nothing and are left out). */
+  streams: number;
+  /** Streams whose bitrate is not known (not in the totals). */
+  unknown: number;
+}
+
+/** One minute of the bandwidth history: average kbps over that minute. */
+export interface BandwidthSample {
+  /** Start of the minute, epoch ms. */
+  t: number;
+  local: number;
+  remote: number;
+}
+
+/** Admin → Overview bandwidth: the current rate, the remote cap and the last 24 hours. */
+export interface BandwidthReport {
+  now: BandwidthNow;
+  /** Admin → Streaming "Remote quality limit" (kbps), null = none. */
+  remoteMaxKbps: number | null;
+  /** Oldest first, one sample per minute, at most 24 hours (since the server started). */
+  history: BandwidthSample[];
+}
+
 export interface DirectoryEntry {
   name: string;
   path: string;
@@ -2558,7 +2608,7 @@ export interface Lyrics {
 /* Built-in metadata providers                                          */
 /* ------------------------------------------------------------------ */
 
-export type MetadataProviderId = 'tmdb' | 'tvdb' | 'fanart' | 'audiodb' | 'audnexus' | 'openlibrary' | 'googlebooks' | 'lrclib' | 'omdb' | 'musicbrainz';
+export type MetadataProviderId = 'tmdb' | 'tvdb' | 'fanart' | 'audiodb' | 'audnexus' | 'openlibrary' | 'googlebooks' | 'lrclib' | 'omdb' | 'musicbrainz' | 'deezer';
 /** Providers configured under Server settings → Metadata (TMDB keeps its key on the General tab). */
 export type BuiltinProviderId = Exclude<MetadataProviderId, 'tmdb'>;
 /** Episode ordering used to match a show's episodes (TheTVDB season types). */
@@ -4422,6 +4472,8 @@ export interface User {
   avatarId?: string | null;
   /** Hide titles without a content rating from this user (in addition to the server-wide setting). */
   hideUnrated?: boolean;
+  /** Hide (and so never play) music marked explicit: tracks, and albums with no clean track. On by default for kids profiles. */
+  hideExplicit?: boolean;
   /** Account owners: number of extra profiles on the account (0 = no "Who's watching?" picker). */
   profileCount?: number;
 }
@@ -4460,6 +4512,8 @@ export interface Profile {
   /** Own rating limit; the effective limit is the stricter of this and the owner's. */
   maxContentRating: string | null;
   hideUnrated: boolean;
+  /** Skip explicit music: explicit tracks are hidden everywhere (albums, playlists, mixes, radio) and never play. */
+  hideExplicit: boolean;
   /** Own library subset (null = all of the owner's libraries). */
   libraryIds: string[] | null;
   allowLiveTv: boolean;
@@ -4484,6 +4538,7 @@ export interface CreateProfileRequest {
   language?: string | null;
   maxContentRating?: string | null;
   hideUnrated?: boolean;
+  hideExplicit?: boolean;
   libraryIds?: string[] | null;
   allowLiveTv?: boolean;
   allowDownloads?: boolean;
@@ -4522,6 +4577,8 @@ export interface ProfileSettings {
   kidsDefaultRating: string;
   /** New kids profiles hide unrated titles. Default true. */
   kidsHideUnrated: boolean;
+  /** New kids profiles skip explicit music. Default true (absent = true). */
+  kidsHideExplicit?: boolean;
 }
 export interface ServerSettings {
   profiles?: ProfileSettings;
@@ -4728,6 +4785,11 @@ export interface MusicInfo {
   credits?: ArtistCredit[];
   /** Track identified by sound (AcoustID). */
   identified?: boolean;
+  /**
+   * Parental advisory of a track or album: `explicit` (the "E" badge) or `clean` (an edited version). From the file's
+   * tags (iTunes advisory, EXPLICIT) or, when they don't say, Deezer. Missing = no advisory.
+   */
+  advisory?: 'explicit' | 'clean' | null;
 }
 
 export interface MissingRelease {

@@ -196,7 +196,7 @@ function songOf(t: Item): Obj {
     userRating: t.userData.rating ? Math.round(t.userData.rating / 2) : undefined, created: t.addedAt,
     // OpenSubsonic extras
     genres: t.genres.map((g) => ({ name: g })), displayArtist: display, displayAlbumArtist: t.grandparentTitle ?? undefined,
-    musicBrainzId: t.externalIds.musicbrainzRecording ?? '', artists,
+    musicBrainzId: t.externalIds.musicbrainzRecording ?? '', artists, explicitStatus: t.music?.advisory ?? '',
     albumArtists: t.grandparentId ? [{ id: t.grandparentId, name: t.grandparentTitle ?? '' }] : [],
     replayGain: t.replayGain ? { trackGain: t.replayGain.trackGainDb ?? undefined, albumGain: t.replayGain.albumGainDb ?? undefined, trackPeak: t.replayGain.trackPeak ?? undefined, albumPeak: t.replayGain.albumPeak ?? undefined } : undefined,
   };
@@ -210,6 +210,7 @@ function albumOf(a: Item): Obj {
     originalReleaseDate: itemDate(mu.originalDate, mu.originalYear),
     recordLabels: mu.label ? [{ name: mu.label }] : [],
     isCompilation: !!mu.compilation,
+    explicitStatus: mu.advisory ?? '',
     discTitles,
     artists: a.parentId ? [{ id: a.parentId, name: a.parentTitle ?? '' }] : [],
     id: a.id, name: a.title, title: a.title, album: a.title, artist: a.parentTitle ?? undefined, artistId: a.parentId ?? undefined, coverArt: a.id,

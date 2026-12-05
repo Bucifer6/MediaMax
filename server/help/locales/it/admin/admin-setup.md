@@ -29,4 +29,4 @@ La prima volta che apri un nuovo server, la procedura guidata di configurazione 
 
 ## Il pannello di amministrazione {#the-admin-dashboard}
 
-**Amministrazione → Panoramica** mostra chi sta guardando in questo momento (con il metodo di riproduzione e il motivo di un'eventuale transcodifica), i conteggi delle librerie, lo spazio su disco e l'attività recente. Trovi tutto anche in **Amministrazione → Attività e log**.
+**Amministrazione → Panoramica** mostra chi sta guardando in questo momento (con il metodo di riproduzione e il motivo di un'eventuale transcodifica), i conteggi delle librerie, lo spazio su disco e l'attività recente. Ogni stream mostra la banda che usa e la velocità di connessione dello spettatore, misurata da quanto velocemente scarica il suo video, con un avviso quando la connessione è appena più veloce dello stream; seleziona un titolo per aprirlo. **Banda** mostra cosa sta trasmettendo ora il server, diviso tra rete di casa e spettatori remoti, con un grafico delle ultime 24 ore (o una tabella: **Mostra come tabella**). Trovi tutto anche in **Amministrazione → Attività e log**.

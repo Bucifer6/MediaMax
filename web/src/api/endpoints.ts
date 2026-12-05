@@ -1,7 +1,7 @@
 import type {
   ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
-  CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
+  CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
   GuideResponse, HomeResponse, Item, LastfmAuthStart, LastfmStatus, Lyrics, PodcastSearchResult, PodcastSubscription, SubscribePodcastRequest, ItemQuery, ItemSort, Library, LivePlayRequest, LiveSource, LoginRequest,
   Paged, PinLoginRequest, DownloadRule, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest, Program, ProgressReport, PublicProfile, Recording,
   RecordingRule, RecordingStatus, RemoteSubtitle, ScheduledTask, SearchResponse, ServerSettings, ServerStats, SetupRequest, SystemInfo,
@@ -35,6 +35,7 @@ export const api = {
     info: () => http.get<SystemInfo>('/system/info'),
     setup: (body: SetupRequest) => http.post<AuthResponse>('/setup', body),
     stats: () => http.get<DashboardStats>('/system/stats'),
+    bandwidth: () => http.get<BandwidthReport>('/system/bandwidth'),
     browse: (path?: string) => http.get<DirectoryEntry[]>('/system/browse', { path }),
     logs: (lines = 500) => http.get<{ lines: string[] }>('/system/logs', { lines }),
   },
@@ -124,7 +125,8 @@ export const api = {
       upload<Item>(`/items/${enc(id)}/images/${kind}`, file),
     remove: (id: string) => http.del<Ok>(`/items/${enc(id)}`),
     genres: (libraryId?: string) => http.get<string[]>('/genres', { libraryId }),
-    home: () => http.get<HomeResponse>('/home'),
+    /** `tv`: the lean TV Home (fewer rows and cards). */
+    home: (view?: 'tv') => http.get<HomeResponse>(view ? `/home?view=${view}` : '/home'),
     search: (q: string, limit = 24, signal?: AbortSignal) => http.get<SearchResponse>('/search', { q, limit }, signal),
     lyrics: (id: string, signal?: AbortSignal) => http.get<Lyrics>(`/items/${enc(id)}/lyrics`, undefined, signal),
     trickplay: (id: string, mediaId?: string, signal?: AbortSignal) => http.get<TrickplayInfo>(`/items/${enc(id)}/trickplay`, { mediaId }, signal),
@@ -337,6 +339,9 @@ export const api = {
     guide: (q: { start?: string; end?: string; categoryId?: string; favorite?: boolean; offset?: number; limit?: number; kind?: 'tv' | 'radio' }, signal?: AbortSignal) =>
       http.get<GuideResponse>('/livetv/guide', q, signal),
     play: (id: string, body: LivePlayRequest = {}) => http.post<PlaybackInfo>(`/livetv/channels/${enc(id)}/play`, body),
+    /** This profile's own channel order (ids first to last; empty = the server's order). */
+    channelOrder: () => http.get<{ channelIds: string[] }>('/livetv/channel-order'),
+    setChannelOrder: (channelIds: string[]) => http.put<{ channelIds: string[] }>('/livetv/channel-order', { channelIds }),
   },
 
   dvr: {

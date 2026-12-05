@@ -43,6 +43,13 @@ const tmdbMock = await mockServer((method, p) => {
   m = p.match(/^\/3\/tv\/(\d+)$/);
   if (m) return () => ({ id: Number(m![1]), name: `Show ${m![1]}`, first_air_date: '2021-01-01', vote_average: 7, seasons: SHOW_SEASONS, external_ids: { tvdb_id: 1234 }, credits: {}, images: {}, content_ratings: { results: [] } });
   if (/^\/3\/tv\/\d+\/external_ids$/.test(p)) return () => ({ tvdb_id: 1234 });
+  if (p === '/3/movie/901/videos') return () => ({ results: [
+    { site: 'Vimeo', type: 'Trailer', key: 'vimeo1', iso_639_1: 'en', official: true },
+    { site: 'YouTube', type: 'Teaser', key: 'teaser12345', iso_639_1: 'en', official: true },
+    { site: 'YouTube', type: 'Trailer', key: 'trailer1234', iso_639_1: 'en', official: true },
+    { site: 'YouTube', type: 'Trailer', key: 'bad key!', iso_639_1: 'en', official: true },
+  ] });
+  if (p === '/3/tv/902/videos') return () => ({ results: [] });
   if (/^\/3\/(trending|movie|tv)\//.test(p)) return () => ({ page: 1, total_pages: 1, results: [{ id: 501, media_type: 'movie', title: 'Trending Movie', release_date: '2024-01-01' }, { id: 666, media_type: 'movie', title: 'Banned Movie', release_date: '2024-01-01' }] });
   return undefined;
 });
@@ -433,4 +440,17 @@ test('bulk user permissions and watchlist auto-request', async () => {
   assert.equal(wb.requestId, null);
   assert.match(wb.autoRequestError, /permission/);
   assert.equal((await call(viewer, 'GET', '/discover/watchlist')).json().length, 1);
+});
+
+test('Discover trailers: best YouTube trailer from TMDB, null when there is none', async () => {
+  const { trailerOf } = await import('../src/services/metadata/tmdb.ts');
+  assert.equal(await trailerOf('movie', '901'), 'https://www.youtube.com/watch?v=trailer1234');
+  assert.equal(await trailerOf('show', '902'), null);
+  assert.equal(await trailerOf('movie', '../x'), null);
+  const u = auth.getUser((await auth.createUser({ username: 'trailer-viewer', password: 'pass1234' })).id)!;
+  const ok = await call(u, 'GET', '/discover/trailer/movie/901');
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.json(), { url: 'https://www.youtube.com/watch?v=trailer1234' });
+  assert.equal((await call(u, 'GET', '/discover/trailer/album/901')).statusCode, 400);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/v1/discover/trailer/movie/901' })).statusCode, 401);
 });

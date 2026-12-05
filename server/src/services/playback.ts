@@ -32,6 +32,7 @@ import { sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from 
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
 import { mediaDetails, withJob, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
+import { forgetThroughput, throughputOf } from './throughput.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
 
 const log = logger('playback');
@@ -99,6 +100,7 @@ function toActive(s: PlaySession): ActiveSession {
     positionMs: s.positionMs, durationMs: s.durationMs, startedAt: new Date(s.startedAt).toISOString(), remoteAddress: s.remoteAddr,
     transcodeInfo: s.job?.info && s.method !== 'direct' ? s.job.info : null,
     details: s.details ? withJob(s.details, s.method !== 'direct' && s.method !== 'live' ? s.job?.info : null, s.audioOutKbps ?? null) : null,
+    throughput: throughputOf(s.id),
   };
 }
 
@@ -186,6 +188,7 @@ export function stopSession(id: string, reason = 'stopped', notify = true) {
   const s = sessions.get(id);
   if (!s) return;
   sessions.delete(id);
+  forgetThroughput(id);
   s.job?.stop();
   s.abr?.stop();
   s.onStop?.();

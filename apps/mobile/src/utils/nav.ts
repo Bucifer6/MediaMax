@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import type { Channel, Item } from '@/api/types';
+import { playStation } from '@/player/station';
 
 export function itemHref(item: Pick<Item, 'id' | 'type'>): string {
   if (item.type === 'photo') return `/photo/${item.id}`;
@@ -24,7 +25,9 @@ export function playItem(id: string, opts: { startMs?: number; restart?: boolean
   router.push(`/player/${id}${qs ? `?${qs}` : ''}` as never);
 }
 
-export function playChannel(ch: Pick<Channel, 'id'>, opts: { catchupStart?: string; durationMin?: number; categoryId?: string | null } = {}) {
+export function playChannel(ch: Pick<Channel, 'id'> | Channel, opts: { catchupStart?: string; durationMin?: number; categoryId?: string | null } = {}) {
+  // Radio stations (live, not catch-up) play in the music player: mini player, lock screen, CarPlay / Android Auto.
+  if ('radio' in ch && ch.radio && !opts.catchupStart && playStation(ch)) return;
   const q = new URLSearchParams();
   if (opts.catchupStart) q.set('catchupStart', opts.catchupStart);
   if (opts.durationMin) q.set('duration', String(opts.durationMin));

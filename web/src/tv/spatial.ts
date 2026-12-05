@@ -12,7 +12,7 @@
 import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
-import { pickScored, settled, sideRoom, type Dir, type View } from './nav';
+import { createKeyGate, pickScored, settled, sideRoom, type Dir, type View } from './nav';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
@@ -333,7 +333,10 @@ function isCandidate(el: HTMLElement, r: DOMRect, root: ParentNode): boolean {
 }
 
 function pick(from: DOMRect, dir: Dir, g: Gathered, current: HTMLElement) {
-  const others = g.list.filter((c) => c.el !== current);
+  // A peek card covers its poster's neighbours: from outside it, its buttons are not candidates (only Down from its
+  // poster enters it, in move()), so Left/Right go to the next poster instead of into the peek.
+  const inPeek = !!current.closest('.peek');
+  const others = g.list.filter((c) => c.el !== current && (inPeek || !c.el.closest('.peek')));
   // From inside the page content (<main>), the no-cone fallback stays in it (never to the sidebar / top bar);
   // from the shell it may go anywhere.
   const region = current.closest('main') ? (i: number) => inMain(others[i]) : undefined;
@@ -561,6 +564,7 @@ export function installTvMode() {
   }
 
   const backToExit = createBackToExit();
+  const arrowGate = createKeyGate();
   window.addEventListener('keydown', (e) => {
     const target = e.target as Element | null;
     // Asked only where it matters: two document-wide queries per key press are costly on long pages.
@@ -617,6 +621,11 @@ export function installTvMode() {
     // Elements that use the arrows themselves (e.g. the music visualiser stage: left/right switch styles).
     if (target instanceof HTMLElement && target.dataset.ownArrows !== undefined && (dir === 'left' || dir === 'right' || (dir === 'up' && target.dataset.ownArrows === 'all'))) return;
     if ((!target || target === document.body || target.tagName === 'VIDEO') && inPlayer()) return;
+    // Pressed while the page was busy: one queued press moves, the rest of the burst is dropped (tv/nav.ts).
+    if (!arrowGate(e.timeStamp, performance.now(), Date.now())) {
+      e.preventDefault();
+      return;
+    }
     if (move(dir)) e.preventDefault();
   }, true);
 

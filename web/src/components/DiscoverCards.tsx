@@ -10,6 +10,7 @@ import { Badge, Dropdown, Field, Img, Modal, Skeleton, Spinner } from './ui';
 import { Icon, type IconName } from './Icon';
 import { notifyRequestsChanged, parseSeasons } from '../utils/requests';
 import { t as tr } from '../i18n';
+import { DiscoverTrailer, hasDiscoverTrailer } from './DiscoverTrailer';
 import '../styles/requests.css';
 
 export const TYPE_LABEL: Record<RequestMediaType, string> = { get movie() { return tr('roulette.movie'); }, show: 'TV', get artist() { return tr('item.artist'); }, get album() { return tr('web.smartListModal.album'); }, get book() { return tr('web.itemDetail.book'); } };
@@ -44,6 +45,8 @@ export interface CardActions {
 }
 
 export function DiscoverCard({ r, opts, actions }: { r: DiscoverResult; opts: RequestOptions | null; actions: CardActions }) {
+  const [trailer, setTrailer] = useState(false);
+  const withTrailer = hasDiscoverTrailer(r);
   const status = r.requestStatus && r.requestStatus !== 'declined' ? r.requestStatus : null;
   const square = r.mediaType === 'artist' || r.mediaType === 'album';
   const allowed = canRequestType(opts, r.mediaType) && !r.blacklisted;
@@ -77,14 +80,22 @@ export function DiscoverCard({ r, opts, actions }: { r: DiscoverResult; opts: Re
             {art}
           </button>
         )}
-        {menu.length > 0 && (
+        {(menu.length > 0 || withTrailer) && (
           <div className="disc-card-tools">
-            <Dropdown
-              trigger={({ onClick }) => <button className={`btn-icon ${r.onWatchlist ? 'on' : ''}`} onClick={onClick} aria-label={tr('web.discoverCards.moreForTitle', { title: r.title })}><Icon name={r.onWatchlist ? 'heartFill' : 'more'} size={16} /></button>}
-              items={menu}
-            />
+            {withTrailer && (
+              <button className="btn-icon" onClick={() => setTrailer(true)} aria-label={tr('web.discoverCards.watchTrailer', { title: r.title })} title={tr('common.trailer')}>
+                <Icon name="video" size={16} />
+              </button>
+            )}
+            {menu.length > 0 && (
+              <Dropdown
+                trigger={({ onClick }) => <button className={`btn-icon ${r.onWatchlist ? 'on' : ''}`} onClick={onClick} aria-label={tr('web.discoverCards.moreForTitle', { title: r.title })}><Icon name={r.onWatchlist ? 'heartFill' : 'more'} size={16} /></button>}
+                items={menu}
+              />
+            )}
           </div>
         )}
+        {trailer && <DiscoverTrailer target={r} onClose={() => setTrailer(false)} />}
       </div>
       <div className="card-meta">
         <div className="card-title" title={r.title}>{r.title}</div>
@@ -158,6 +169,7 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [trailer, setTrailer] = useState(false);
   const isShow = target?.mediaType === 'show';
   const tv = useAsync<RequestTvInfo | null>(() => (target && isShow ? seerrApi.tv(target.tmdbId).catch(() => null) : Promise.resolve(null)), [target?.tmdbId, isShow]);
   const quota = useAsync(() => (target ? seerrApi.quota().catch(() => opts?.quotas ?? null) : Promise.resolve(null)), [target]);
@@ -169,6 +181,7 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
     setAlso4k(false);
     setNote('');
     setError(null);
+    setTrailer(false);
   }, [target]);
   // Partially available show: preselect the missing seasons.
   const free = (tv.data?.seasons ?? []).filter((s) => s.status === 'missing' || s.status === 'partial').map((s) => s.seasonNumber);
@@ -224,6 +237,11 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
       title={tr(`web.discoverCards.requestType.${type}`)}
       footer={
         <>
+          {hasDiscoverTrailer(target) && (
+            <button className="btn btn-ghost" style={{ marginRight: 'auto' }} onClick={() => setTrailer(true)} aria-label={tr('web.discoverCards.watchTrailer', { title: target.title })}>
+              <Icon name="video" size={16} /> {tr('common.trailer')}
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
           <button className="btn btn-primary" onClick={() => void submit()} disabled={busy || seasonsInvalid || overQuota || nothingLeft}>
             {busy ? <Spinner size={16} /> : <Icon name="plus" size={16} />} {level === 'auto' ? tr('web.yourDjPanel.request') : tr('web.discoverCards.requestNeedsApproval')}
@@ -318,6 +336,7 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
           )}
         </div>
       </div>
+      {trailer && <DiscoverTrailer target={target} onClose={() => setTrailer(false)} />}
     </Modal>
   );
 }

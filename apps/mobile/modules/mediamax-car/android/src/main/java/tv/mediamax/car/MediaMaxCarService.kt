@@ -299,6 +299,7 @@ class MediaMaxCarService : MediaLibraryService() {
         extras.putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, progress)
       }
     }
+    if (node.explicit) extras.putLong(CarExplicit.KEY, CarExplicit.PRESENT)
     val metadata = MediaMetadata.Builder()
       .setTitle(node.title)
       .setSubtitle(node.subtitle)
@@ -318,6 +319,7 @@ class MediaMaxCarService : MediaLibraryService() {
       "album" -> MediaMetadata.MEDIA_TYPE_ALBUM
       "artist" -> MediaMetadata.MEDIA_TYPE_ARTIST
       "playlist" -> MediaMetadata.MEDIA_TYPE_PLAYLIST
+      "station" -> MediaMetadata.MEDIA_TYPE_RADIO_STATION
       "audiobook" -> MediaMetadata.MEDIA_TYPE_AUDIO_BOOK
       "chapter" -> MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER
       "podcast" -> MediaMetadata.MEDIA_TYPE_PODCAST

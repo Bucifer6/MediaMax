@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Chapter, DjMixRequest, DjOrderRequest, DjOrderSource, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@mediamax/shared';
+import type { Chapter, DjMixRequest, DjOrderRequest, DjOrderSource, DjTransition, DjTransitionPreference, Item, MusicEq, PlaybackInfo, TrackAnalysis, UserPreferences } from '@mediamax/shared';
+import { eqPlan, normalizeEq } from './eq';
 import { api } from '../api/endpoints';
 import { errorMessage, withToken } from '../api/client';
 import { attachStream } from './engine';
@@ -21,6 +22,8 @@ import { appendTracks, sessionHistory, switchAck, switchQueue, yourDjReducer, ty
 import { djRulesPrefs, radioHostPrefs, yourDjCommentary, type DjBreak, type DjSession } from './djTypes';
 import { PlayRulesHost } from '../components/PlayRules';
 import { t as tx } from '../i18n';
+import { explicitTitle } from '../utils/explicit';
+import { isStation, stationChannelId } from './station';
 
 type Repeat = 'off' | 'all' | 'one';
 
@@ -123,6 +126,10 @@ interface MusicApi {
   automix: boolean;
   /** Turn Automix on/off (saved as the listener's preference; off also ends a "Play as mix" session). */
   setAutomix: (on: boolean) => void;
+  /** The listener's equaliser (saved preference, with unsaved edits applied straight away). */
+  eq: MusicEq;
+  /** Change the equaliser: heard at once, saved to the profile shortly after the last change. */
+  setEq: (eq: MusicEq) => void;
   /** Automix transition feel (saved preference). */
   mixStyle: DjTransitionPreference;
   setMixStyle: (s: DjTransitionPreference) => void;
@@ -253,6 +260,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const mixStyle: DjTransitionPreference = user?.preferences.automixStyle ?? 'auto';
   const [mixSession, setMixSession] = useState<{ label: string } | null>(null);
   const automixOn = !!mixSession || automixPref;
+  /* Equaliser: the saved preference, or the edit being made (saved after a pause). */
+  const [eqDraft, setEqDraft] = useState<MusicEq | null>(null);
+  const eq = useMemo(() => normalizeEq(eqDraft ?? user?.preferences.musicEq), [eqDraft, user?.preferences.musicEq]);
+  const eqOn = !!eqPlan(eq);
   const [endless, setEndless] = useState(true);
   const [blend, setBlend] = useState<BlendState | null>(null);
   /* Your DJ */
@@ -269,8 +280,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   /** Who talks between tracks: Your DJ (commentary Full), the Radio Host (any other music), or nobody. */
   const hostMode: 'radio' | 'yourdj' | null = yourDj ? (commentary === 'full' ? 'yourdj' : null) : hostPrefs.enabled ? 'radio' : null;
   const current = index >= 0 ? queue[index] ?? null : null;
-  const stateRef = useRef({ queue, index, repeat, durationMs, positionMs, chapters, volume, muted, sleep, shuffle, crossfadeSec, rgMode, radio, automixOn, mixStyle, endless, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, mixSession });
-  stateRef.current = { queue, index, repeat, durationMs, positionMs, chapters, volume, muted, sleep, shuffle, crossfadeSec, rgMode, radio, automixOn, mixStyle, endless, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, mixSession };
+  const stateRef = useRef({ queue, index, repeat, durationMs, positionMs, chapters, volume, muted, sleep, shuffle, crossfadeSec, rgMode, radio, automixOn, eqOn, mixStyle, endless, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, mixSession });
+  stateRef.current = { queue, index, repeat, durationMs, positionMs, chapters, volume, muted, sleep, shuffle, crossfadeSec, rgMode, radio, automixOn, eqOn, mixStyle, endless, hostMode, hostVoice: hostPrefs.voice ?? null, commentary, activePresetId, mixSession };
   const playingRef = useRef(playing);
   playingRef.current = playing;
   /** Karaoke: the live deck plays this URL instead of the track's stream. */
@@ -279,8 +290,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
   /** Music decks whose playback rate an Automix blend or tempo glide controls right now. */
   const rateHoldRef = useRef(new Set<0 | 1>());
-  /** Route audio through Web Audio (gain ramps, ReplayGain boost) — except on iOS unless crossfade is on. */
-  const wantGraph = () => !SUSPENDS_WEB_AUDIO_IN_BACKGROUND || stateRef.current.crossfadeSec > 0;
+  /** Route audio through Web Audio (gain ramps, ReplayGain boost, EQ) — except on iOS unless crossfade or the EQ is on. */
+  const wantGraph = () => !SUSPENDS_WEB_AUDIO_IN_BACKGROUND || stateRef.current.crossfadeSec > 0 || stateRef.current.eqOn;
   /** The live deck's element (null during SSR). */
   const liveEl = () => out?.active.el ?? null;
 
@@ -368,7 +379,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const castTrackRef = useRef<(item: Item, startMs: number) => Promise<void>>(async () => {});
   castTrackRef.current = async (item: Item, startMs: number) => {
     endCastSession();
-    const pi = await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: castDeviceProfile(null, true) });
+    const pi = isStation(item)
+      ? await api.livetv.play(stationChannelId(item), { forceHls: true })
+      : await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: castDeviceProfile(null, true) });
     if (!castingRef.current) {
       api.playback.stop(pi.sessionId).catch(() => {});
       return;
@@ -524,7 +537,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const token = ++d.token;
     d.itemId = item.id;
     d.queueIndex = queueIndex;
-    const pi = await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: profileWithBitrate(null) });
+    // A radio station (Live TV) is live audio-only HLS; everything else is a library stream.
+    const live = isStation(item);
+    const pi = live
+      ? await api.livetv.play(stationChannelId(item), { forceHls: true })
+      : await api.playback.start(item.id, { startMs: startMs || undefined, deviceProfile: profileWithBitrate(null) });
     if (token !== d.token || castingRef.current) {
       api.playback.stop(pi.sessionId).catch(() => {});
       return false;
@@ -533,7 +550,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     d.offsetMs = pi.streamStartMs ?? 0;
     d.pendingSeek = startMs > 0 ? startMs : null;
     d.info = pi;
-    d.attached = await attachStream(d.el, pi, { onFatal: (_k, msg) => (token === d.token ? onFatal(msg) : undefined) });
+    d.attached = await attachStream(d.el, pi, { live, onFatal: (_k, msg) => (token === d.token ? onFatal(msg) : undefined) });
     if (token !== d.token) return false;
     d.ready = true;
     return true;
@@ -543,7 +560,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     if (!('mediaSession' in navigator)) return;
     const art = pi?.posterUrl || item.posterUrl;
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: pi?.title || item.title,
+      title: pi?.title || explicitTitle(item.title, item),
       artist: pi?.subtitle ?? item.grandparentTitle ?? item.parentTitle ?? '',
       album: item.parentTitle ?? '',
       artwork: art ? [{ src: art, sizes: '512x512' }] : [],
@@ -661,7 +678,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const seekRef = useRef<(ms: number) => void>(() => {});
   seekRef.current = (ms: number) => {
     const cur = stateRef.current.queue[stateRef.current.index];
-    if (!out || !cur) return;
+    if (!out || !cur || isStation(cur)) return;
     if (castingRef.current) {
       castRef.current.seek(Math.max(0, (ms - castOffsetRef.current) / 1000));
       setPosition(ms);
@@ -1213,7 +1230,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         checkTransition();
       };
       const onDur = () => {
-        if (!live() || !isFinite(a.duration)) return;
+        if (!live() || !isFinite(a.duration) || isStation(stateRef.current.queue[stateRef.current.index])) return;
         // Keep the item's full duration when the stream starts part-way through.
         setDuration((dur) => Math.max(d.offsetMs + a.duration * 1000, d.offsetMs ? dur : 0));
       };
@@ -1862,6 +1879,29 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     });
   }, [user, setUser, toast]);
 
+  // Equaliser: the output follows the current curve; edits are heard at once and saved 600 ms after the last one.
+  useEffect(() => {
+    out?.setEq(eqPlan(eq));
+  }, [out, eq]);
+  const savePrefRef = useRef(savePref);
+  savePrefRef.current = savePref;
+  const eqSaveTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (eqSaveTimer.current) window.clearTimeout(eqSaveTimer.current);
+  }, []);
+  const setEq = useCallback((next: MusicEq) => {
+    const n = normalizeEq(next);
+    setEqDraft(n);
+    // A gesture: build the Web Audio graph now so the change is heard straight away.
+    if (eqPlan(n)) out?.prime(true);
+    if (eqSaveTimer.current) window.clearTimeout(eqSaveTimer.current);
+    eqSaveTimer.current = window.setTimeout(() => {
+      eqSaveTimer.current = null;
+      savePrefRef.current({ musicEq: n });
+      setEqDraft(null);
+    }, 600);
+  }, [out]);
+
   // Handy for debugging and automated tests (like window.mediamaxDj): window.vibeAutomixDebug.plan()
   useEffect(() => {
     (window as unknown as { vibeAutomixDebug?: unknown }).vibeAutomixDebug = {
@@ -1998,6 +2038,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         }
         if (on !== automixPref || user?.preferences.automix === undefined) savePref({ automix: on });
       },
+      eq,
+      setEq,
       mixStyle,
       setMixStyle: (st) => savePref({ automixStyle: st }),
       mix: mixSession,
@@ -2032,7 +2074,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [queue, index, current, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters, next, prev, goto, togglePlayback, pausePlayback, cast, casting, sleep, setSleep, radio, startRadio, cancelHandover, outputApi, altSource, rate,
-      automixOn, automixPref, mixStyle, mixSession, playAsMix, endless, blend, savePref, completeBlend, user?.preferences.automix,
+      automixOn, automixPref, eq, setEq, mixStyle, mixSession, playAsMix, endless, blend, savePref, completeBlend, user?.preferences.automix,
       yourDj, yourDjStarting, startYourDj, djSwitch, djRequest, djLove, hostState, hostMuted, hostMode, host, abortGap, dispatchDj],
   );
 

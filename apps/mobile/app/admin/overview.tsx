@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
-import type { ActiveSession } from '@/api/types';
+import { Pressable, View } from 'react-native';
+import type { ActiveSession, BandwidthReport } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
@@ -53,13 +53,37 @@ function Tile({ icon, label, value, sub, tone, onPress }: { icon: IconName; labe
   );
 }
 
+/** What a stream uses now: measured from the segments it pulls, else estimated from its bitrate. */
+function sessionRate(s: ActiveSession): number | null {
+  if (s.state === 'paused') return null;
+  return s.throughput?.rateKbps ?? s.details?.stream.outputBitrate ?? (s.method !== 'direct' ? s.transcodeInfo?.bitrate : null) ?? s.details?.stream.bitrate ?? null;
+}
+
+/** "0 kbps" rather than a dash: nothing streaming is a real value here. */
+const rate = (kbps: number) => (kbps > 0 ? formatBitrate(kbps) : '0 kbps');
+
+function bandwidthSub(bw: BandwidthReport): string {
+  const n = bw.now;
+  return n.totalKbps ? tr('admin.overview.bandwidthSplit', { local: rate(n.localKbps), remote: rate(n.remoteKbps) }) : tr('admin.overview.bandwidthIdle');
+}
+
 function SessionCard({ s, onCommand, onKill, onMessage }: { s: ActiveSession; onCommand: (s: ActiveSession, a: 'pause' | 'play') => void; onKill: (s: ActiveSession) => void; onMessage: (s: ActiveSession) => void }) {
   const t = useTheme();
   const d = s.details;
   const ti = s.transcodeInfo;
+  // The title page for films, episodes and music; a live channel opens in the player.
+  const openTo = s.itemId ? `/item/${s.itemId}` : s.channelId ? `/live/${s.channelId}` : null;
+  const used = sessionRate(s);
+  const conn = s.throughput?.connectionKbps ?? null;
   return (
     <Card>
-      <View style={{ flexDirection: 'row', gap: t.space.md }}>
+      <Pressable
+        disabled={!openTo}
+        onPress={() => openTo && router.push(openTo as never)}
+        accessibilityRole={openTo ? 'link' : undefined}
+        accessibilityLabel={openTo ? tr('admin.overview.openItem', { title: s.title }) : undefined}
+        style={({ pressed }) => ({ flexDirection: 'row', gap: t.space.md, opacity: pressed ? 0.7 : 1 })}
+      >
         <View style={{ width: 54, height: 80, borderRadius: 6, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
           {s.posterUrl ? <Img path={s.posterUrl} width={120} style={{ width: '100%', height: '100%' }} /> : <Icon name={s.channelId ? 'tv-outline' : 'film-outline'} color={t.colors.textMuted} />}
         </View>
@@ -81,13 +105,22 @@ function SessionCard({ s, onCommand, onKill, onMessage }: { s: ActiveSession; on
             {ti ? <Badge label={`${ti.videoCodec}/${ti.audioCodec} · ${formatBitrate(ti.bitrate)} · ${ti.hwAccel === 'none' ? 'CPU' : ti.hwAccel.toUpperCase()}`} /> : null}
           </Badges>
         </View>
-      </View>
+      </Pressable>
       {s.durationMs ? <ProgressBar value={s.positionMs / s.durationMs} /> : null}
       <T variant="small" tone="muted">
         <Icon name="person-outline" size={12} color={t.colors.textMuted} /> {s.userName} · {deviceNameLabel(s.deviceName)} · {platformLabel(s.platform)}
         {s.remoteAddress ? ` · ${s.remoteAddress}` : ''}
         {d ? ` · ${d.client.local ? tr('admin.overview.lan') : tr('web.phoneRemote.remote')}` : ''}
       </T>
+      <T variant="caption" tone="muted" style={{ fontWeight: '400' }}>
+        {tr('admin.overview.network')}: {[
+          used != null ? tr('admin.overview.usingRate', { value: formatBitrate(used) }) : null,
+          conn != null ? tr('admin.overview.connectionSpeed', { value: formatBitrate(conn) }) : tr('admin.overview.connectionMeasuring'),
+        ].filter(Boolean).join(' · ')}
+      </T>
+      {conn != null && used != null && conn < used * 1.5 ? (
+        <T variant="caption" style={{ color: t.colors.warning }}>{tr('admin.overview.connectionTight')}</T>
+      ) : null}
       {d ? (
         <View style={{ gap: 2 }}>
           <T variant="caption" tone="muted" style={{ fontWeight: '400' }}>
@@ -170,12 +203,21 @@ export default function AdminOverview() {
   const activity = useQuery('admin:activity:8', () => admin.activity(8, 0), { staleMs: 0 });
   const updates = useQuery('admin:updates', () => admin.updates(), { staleMs: 60000 });
   const sessionsQ = useQuery('admin:sessions', () => admin.sessions(), { staleMs: 0 });
+  const bandwidth = useQuery('admin:bandwidth', () => admin.bandwidth(), { staleMs: 0 });
   const [messageTo, setMessageTo] = useState<ActiveSession | null>(null);
   const sessions = sessionsQ.data;
 
   useEffect(() => {
     const id = setInterval(() => void stats.refresh(), 60000);
-    return () => clearInterval(id);
+    // The rate and the cards' measured speeds change without a session event.
+    const bw = setInterval(() => {
+      void bandwidth.refresh();
+      void sessionsQ.refresh();
+    }, 15000);
+    return () => {
+      clearInterval(id);
+      clearInterval(bw);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(
@@ -189,7 +231,7 @@ export default function AdminOverview() {
     [socket],
   );
 
-  const refresh = () => Promise.all([stats.refresh(), tasks.refresh(), activity.refresh(), sessionsQ.refresh(), updates.refresh()]).then(() => undefined);
+  const refresh = () => Promise.all([stats.refresh(), tasks.refresh(), activity.refresh(), sessionsQ.refresh(), updates.refresh(), bandwidth.refresh()]).then(() => undefined);
 
   const command = async (s: ActiveSession, action: 'pause' | 'play') => {
     try {
@@ -245,6 +287,7 @@ export default function AdminOverview() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
             <Tile icon="server-outline" label={tr('admin.overview.server')} value={tr('admin.overview.running')} sub={formatUptime(st.uptimeSeconds)} tone="success" onPress={() => router.push('/admin/activity' as never)} />
             <Tile icon="play-outline" label={tr('admin.overview.streams')} value={String(streams)} sub={streams ? tr('admin.overview.transcoding', { transcodes }) : tr('admin.overview.nobodyIsWatching')} tone={transcodes > 0 ? 'warning' : 'success'} onPress={() => router.push('/admin/transcoding' as never)} />
+            <Tile icon="pulse-outline" label={tr('admin.overview.bandwidth')} value={bandwidth.data ? rate(bandwidth.data.now.totalKbps) : '…'} sub={bandwidth.data ? bandwidthSub(bandwidth.data) : undefined} onPress={() => router.push('/admin/transcoding' as never)} />
             <Tile icon="disc-outline" label={tr('admin.overview.freeDisk')} value={formatBytes(st.diskFreeBytes) || '—'} sub={lowDisk ? tr('admin.overview.runningLow') : tr('admin.overview.spaceForRecordingsAnd')} tone={st.diskFreeBytes == null ? undefined : lowDisk ? 'warning' : 'success'} onPress={() => router.push('/admin/storage' as never)} />
             <Tile
               icon="time-outline"

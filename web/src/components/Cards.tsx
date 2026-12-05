@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { CalendarEntry, Channel, Item } from '@mediamax/shared';
 import { Icon } from './Icon';
 import { Badge, Img, ProgressBar, qualityTags } from './ui';
-import { usePlayItem } from '../player/music';
+import { usePlayItem, useMusic } from '../player/music';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { peekHandlers } from './Peek';
@@ -12,6 +12,7 @@ import { posterTransition } from '../utils/viewTransition';
 import { episodeCode, isSquare, itemTitle, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
 import { formatTime } from '../utils/format';
 import { t as tr } from '../i18n';
+import { stationItem } from '../player/station';
 
 /** Kinds of item that can go on My List. */
 export const canWatchlist = (item: Pick<Item, 'type' | 'parentId'>) =>
@@ -366,8 +367,16 @@ export function programProgress(start: string, end: string, now = Date.now()): n
 
 export const ChannelCard = memo(function ChannelCard({ channel }: { channel: Channel }) {
   const now = channel.nowPlaying;
+  const music = useMusic();
   return (
-    <Link to={`/watch/live/${encodeURIComponent(channel.id)}`} className="card card-channel" data-nav title={channel.name}>
+    <Link
+      to={`/watch/live/${encodeURIComponent(channel.id)}`}
+      className="card card-channel"
+      data-nav
+      title={channel.name}
+      // Radio stations play in the music player (mini player, lock screen), like music.
+      onClick={channel.radio ? (e) => { e.preventDefault(); music.playQueue([stationItem(channel)]); } : undefined}
+    >
       <div className="card-art channel-art">
         {now?.iconUrl && <Img src={now.iconUrl} width={400} className="channel-program-art" />}
         <div className="channel-logo">

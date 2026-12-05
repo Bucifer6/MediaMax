@@ -228,7 +228,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.get<{ Querystring: { libraryId?: string } }>('/genres', async (req) => genres(requireUser(req).user, req.query.libraryId));
 
-  app.get('/home', async (req) => ({ rows: buildHome(requireUser(req).user) }));
+  // ?view=tv: the lean TV Home (fewer rows and cards; services/items.ts buildHome). Anything else: the full Home.
+  app.get<{ Querystring: { view?: string } }>('/home', async (req) => ({ rows: buildHome(requireUser(req).user, req.query.view === 'tv' ? 'tv' : 'full') }));
 
   app.get<{ Querystring: { q?: string; limit?: string } }>('/search', async (req): Promise<SearchResponse> => {
     const { user } = requireUser(req);

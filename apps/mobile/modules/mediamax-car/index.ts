@@ -32,9 +32,11 @@ export interface CarNode {
   playing?: boolean;
   /** Hint for Android Auto's MediaMetadata.mediaType. */
   mediaType?: CarMediaType | null;
+  /** Explicit lyrics: the "E" badge (CarPlay `isExplicitContent`, Android Auto `android.media.IS_EXPLICIT`). */
+  explicit?: boolean;
 }
 
-export type CarMediaType = 'folder' | 'track' | 'album' | 'artist' | 'playlist' | 'audiobook' | 'chapter' | 'podcast' | 'episode';
+export type CarMediaType = 'folder' | 'track' | 'album' | 'artist' | 'playlist' | 'audiobook' | 'chapter' | 'podcast' | 'episode' | 'station';
 
 /** Mirror of the phone player for the car. */
 export interface CarNowPlaying {
@@ -60,6 +62,8 @@ export interface CarNowPlaying {
   hasPrevious: boolean;
   queueLength: number;
   error: string | null;
+  /** Explicit lyrics (Android Auto badge; the title also ends in "🅴" for screens that can't draw one). */
+  explicit?: boolean;
 }
 
 /**

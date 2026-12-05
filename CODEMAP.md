@@ -60,6 +60,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   details from tools (ffmpeg, HTTP), GitHub release notes, Help Centre articles, plugin task names. Not translated: Roku.
   Language names come from Intl.DisplayNames, not the catalogue. Files that use `t` as a variable import the translator as `tr`.
 
+### Home (`server/src/services/items.ts buildHome`, `web/src/pages/Home.tsx`, `apps/mobile/app/(tabs)/index.tsx`)
+- Does: builds the admin's Home rows (branding `homeRows`), then the profile's Customize Home layout (`applyHomeLayout`).
+- TV view: `GET /home?view=tv` (asked only by TVs: web TV mode `isTvMode()`, the app's `t.isTV`) keeps the row types in
+  `TV_ROW_ORDER` (hero, continue, nextup, recent, library-recent for video libraries, live-now, favorite-channels,
+  recommended, because), in that order, at most 6 hero / 15 cards a row. Web TV Home has no tools bar, Customize or
+  Your DJ, and the Hero runs as a `slideshow` (advances in lite mode, pauses off-screen, only 2–3 backdrops mounted).
+- Watch out: a new row type is left off TVs until it is added to `TV_ROW_ORDER`. Test: `server/test/home-layout.test.ts`.
+
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
@@ -142,6 +150,19 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (mounted in `components/Layout.tsx`); focus trailers: `components/Cards.tsx` PosterCard `focusTrailer`. Spoiler blur: `components/Cards.tsx`, `pages/Home.tsx`, `pages/ItemDetail.tsx`
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
+
+### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
+- EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
+- Normal / DJ mix switch: `NowPlayingScreen.tsx` (web), `app/music.tsx` (app); the mix itself is `djEngine.ts` / `state/dj.tsx`.
+- Explicit badge: `utils/explicit.ts` + `components/ExplicitBadge.tsx` (web and app). Advisory comes from tags
+  (`server/src/services/music/tags.ts parseAdvisory`, MP4 `rtng`) and Deezer (`metadata/providers/deezer.ts`,
+  `builtin.ts applyTrackAdvisories`); `MUSIC_TAG_VERSION` in `scanner.ts` re-reads tags once. CarPlay/Android Auto get
+  `explicit` on nodes and now-playing (`modules/mediamax-car`).
+- Radio stations in the music player: `player/station.ts` (web and app) turns a radio `Channel` into a `station` queue item
+  (id `livech:<id>`) played via `POST /livetv/channels/:id/play {forceHls:true}`; no seeking, a LIVE pill instead.
+  Car: `src/car/tree.ts` `music:radio` / `tab:radio`, `CarMediaType 'station'`.
+- Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
+  `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 
 ### Mobile/TV app (`apps/mobile/`)
 - Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay; speed / fit / rotation lock / episodes sheet / pause

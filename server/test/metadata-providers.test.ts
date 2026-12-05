@@ -26,6 +26,23 @@ const { SECRET_MASK } = await import('../src/services/settings.ts');
 
 /* --------------------------------- fixtures -------------------------------- */
 
+// Deezer public API (no key): album by UPC with its tracks, artist search; errors are HTTP 200 + { error }.
+const DEEZER_ALBUM = {
+  id: 302127, title: 'Good Kid, M.A.A.D City', upc: '00602537192267', cover_xl: 'https://cdn-images.dzcdn.net/images/cover/3a1f/1000x1000-000000-80-0-0.jpg',
+  md5_image: '3a1f', genres: { data: [{ id: 116, name: 'Rap/Hip Hop' }] }, label: 'Aftermath', release_date: '2012-10-22', record_type: 'album',
+  explicit_lyrics: true, explicit_content_lyrics: 1,
+  tracks: { data: [
+    { id: 1, title: 'Sherane a.k.a Master Splinter’s Daughter', title_short: 'Sherane a.k.a Master Splinter’s Daughter', explicit_lyrics: true, explicit_content_lyrics: 1 },
+    { id: 2, title: 'Bitch, Don’t Kill My Vibe', title_short: 'Bitch, Don’t Kill My Vibe', explicit_lyrics: true, explicit_content_lyrics: 1 },
+    { id: 3, title: 'Real (Edited)', title_short: 'Real', explicit_lyrics: false, explicit_content_lyrics: 3 },
+    { id: 4, title: 'Interlude', title_short: 'Interlude', explicit_lyrics: false, explicit_content_lyrics: 0 },
+  ] },
+};
+const DEEZER_ARTIST_SEARCH = { data: [
+  { id: 9, name: 'Kendrick Lamar', picture_xl: 'https://cdn-images.dzcdn.net/images/artist/8b5e/1000x1000-000000-80-0-0.jpg', md5_image: '8b5e', nb_fan: 9000000 },
+  { id: 10, name: 'Kendrick Lamar', picture_xl: 'https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg', md5_image: '', nb_fan: 12 },
+], total: 2 };
+
 const TVDB_SERIES = {
   status: 'success',
   data: {
@@ -221,6 +238,10 @@ function route(req: http.IncomingMessage, body: string): { status: number; json?
     if (f === 'searchalbum.php') return { status: 200, json: q.get('a') === 'Parachutes' ? AUDIODB_ALBUM : { album: null } };
     if (f === 'album-mb.php') return { status: 200, json: q.get('i') === RG_PARACHUTES ? AUDIODB_ALBUM : { album: null } };
   }
+  /* Deezer */
+  if (p === '/deezer/album/upc:00602537192267' || p === '/deezer/album/302127') return { status: 200, json: DEEZER_ALBUM };
+  if (p === '/deezer/search/artist') return { status: 200, json: /kendrick/i.test(q.get('q') ?? '') ? DEEZER_ARTIST_SEARCH : { data: [], total: 0 } };
+  if (p.startsWith('/deezer/')) return { status: 200, json: { error: { type: 'DataException', message: 'no data', code: 800 } } };
   /* Audnexus */
   if (p === '/audnexus/books/B08G9PRS1K') return { status: 200, json: AUDNEXUS_BOOK };
   if (p === '/audnexus/books/B08G9PRS1K/chapters') return { status: 200, json: AUDNEXUS_CHAPTERS };
@@ -268,7 +289,7 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const bases: Record<string, string> = {
     tvdb: '/tvdb/v4', fanart: '/fanart/v3', audiodb: '/audiodb/api/v1/json', audnexus: '/audnexus', openlibrary: '/ol', openlibraryCovers: '/olc',
-    googlebooks: '/gb/books/v1', lrclib: '/lrclib/api', omdb: '/omdb', musicbrainz: '/mb/ws/2', coverart: '/caa',
+    googlebooks: '/gb/books/v1', lrclib: '/lrclib/api', omdb: '/omdb', musicbrainz: '/mb/ws/2', coverart: '/caa', deezer: '/deezer',
   };
   // No client-side delay in tests, except MusicBrainz whose 1 request/second limit is under test.
   for (const [id, p] of Object.entries(bases)) setProviderHttpOptions(id, { base: base + p, ...(id === 'musicbrainz' ? {} : { minIntervalMs: 0 }) });
@@ -308,9 +329,9 @@ test('settings: keys are write-only, the mask keeps the stored key, order is nor
   assert.equal(s.providers.tvdb.apiKey, 'tvdb-key', 'mask round-trip keeps the key');
   assert.equal(s.providers.fanart.apiKey, 'fan-key');
   assert.deepEqual(s.order.slice(0, 2), ['omdb', 'tmdb']);
-  assert.equal(new Set(s.order).size, 10, 'all providers stay in the order list');
+  assert.equal(new Set(s.order).size, 11, 'all providers stay in the order list');
   // Restore the default order for the rest of the tests.
-  updateMetadataSettings({ order: ['tmdb', 'tvdb', 'musicbrainz', 'audnexus', 'omdb', 'fanart', 'audiodb', 'googlebooks', 'openlibrary', 'lrclib'] });
+  updateMetadataSettings({ order: ['tmdb', 'tvdb', 'musicbrainz', 'audnexus', 'omdb', 'fanart', 'audiodb', 'deezer', 'googlebooks', 'openlibrary', 'lrclib'] });
   const st = builtin.metadataAdminState();
   assert.equal(st.settings.providers.omdb.apiKey, SECRET_MASK);
   assert.ok(st.providers.find((p) => p.id === 'tmdb'));
@@ -404,6 +425,35 @@ test('TheAudioDB: artist biography, genre, mood, style, formed year and country;
   assert.equal(b.year, 2000);
   assert.ok(b.metadata_fetched_at, 'provider-filled music is protected from the next scan');
   assert.ok(hitsFor('/audiodb/api/v1/json/2/searchalbum.php?s=Coldplay&a=Parachutes').length >= 1);
+});
+
+test('Deezer: album by barcode with genres, label, cover and explicit flags for the album and each track; artist photo', async () => {
+  const artist = item({ id: 'art-kdot', library_id: 'lib-mus', type: 'artist', title: 'Kendrick Lamar' });
+  const album = item({
+    id: 'alb-gkmc', library_id: 'lib-mus', type: 'album', title: 'good kid, m.A.A.d city', parent_id: artist,
+    extra: JSON.stringify({ music: { barcode: '00602537192267' } }),
+  });
+  const tracks = ['Sherane a.k.a Master Splinter’s Daughter', 'Bitch, Don’t Kill My Vibe', 'Real', 'Interlude'].map((title, i) =>
+    item({ id: `trk-gkmc-${i}`, library_id: 'lib-mus', type: 'track', title, parent_id: album, grandparent_id: artist, idx: i + 1, parent_idx: 1 }),
+  );
+  // A track whose own tags say clean keeps that (tags win over Deezer).
+  db.run('UPDATE items SET extra = ? WHERE id = ?', JSON.stringify({ advisory: 'clean' }), tracks[1]);
+  await builtin.applyBuiltinProviders(artist, { only: ['deezer'] });
+  await builtin.applyBuiltinProviders(album, { only: ['deezer'] });
+  const a = row(artist);
+  assert.equal(imgSource(a.poster), DEEZER_ARTIST_SEARCH.data[0].picture_xl, 'the best-known artist of that name, never the placeholder');
+  assert.equal(JSON.parse(a.external_ids).deezerArtist, '9');
+  const b = row(album);
+  assert.equal(JSON.parse(b.external_ids).deezerAlbum, '302127');
+  assert.deepEqual(JSON.parse(b.genres), ['Rap/Hip Hop']);
+  assert.equal(b.release_date, '2012-10-22');
+  assert.equal(imgSource(b.poster), DEEZER_ALBUM.cover_xl);
+  const albumItem = rowToItem(db.get('SELECT * FROM items WHERE id = ?', album)!);
+  assert.equal(albumItem.music?.advisory, 'explicit');
+  assert.equal(albumItem.music?.label, 'Aftermath');
+  const adv = tracks.map((id) => rowToItem(db.get('SELECT * FROM items WHERE id = ?', id)!).music?.advisory ?? null);
+  assert.deepEqual(adv, ['explicit', 'clean', 'clean', null], 'explicit, own tag wins, edited = clean, not explicit = no badge');
+  assert.ok(hitsFor('/deezer/album/upc:00602537192267').length >= 1, 'looked up by the barcode from the tags');
 });
 
 test('Audnexus: ASIN from the folder name, chapters, series, narrators; Fix match by ASIN', async () => {

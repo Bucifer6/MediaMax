@@ -10,11 +10,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { DjTransitionPreference, Item, NowPlayingView, VisualizerStyle } from '@mediamax/shared';
 import { useMusic } from './music';
+import { isStation } from './station';
 import { useKaraoke } from './karaoke';
 import { SeekBar, VolumeControl } from './controls';
 import { ChapterList, SleepTimerButton, radioMenuItems } from './MiniPlayer';
 import { Icon, type IconName } from '../components/Icon';
 import { LikeButton } from '../components/LikeButton';
+import { ExplicitBadge } from '../components/ExplicitBadge';
 import { Dropdown, Img, Popover, Spinner, type MenuItem } from '../components/ui';
 import { PlayerBookmarks } from '../components/Bookmarks';
 import { useToast } from '../state/toast';
@@ -31,6 +33,7 @@ import { isTvMode, KaraokeControls, useNowPlaying, VIEWS } from './NowPlaying';
 import { useApp } from '../state/app';
 import { advancedDjEnabled } from './djAccess';
 import { DjButton, YourDjPanel, YourDjStrip, useReasonLabel } from './YourDjPanel';
+import { EqPanel } from './EqPanel';
 import { HostCaption } from './HostCaptions';
 import { openPlayRules, useDjPrefsSave, useRulePresets } from '../components/PlayRules';
 import { radioHostPrefs, type HostChattiness } from './djTypes';
@@ -107,7 +110,7 @@ function NpQueue() {
                 {i === m.index && m.playing && <span className="eq"><i /><i /><i /></span>}
               </span>
               <span className="np-q-text">
-                <span>{q.title}</span>
+                <span>{q.title}<ExplicitBadge item={q} /></span>
                 <small>{q.grandparentTitle ?? q.parentTitle}</small>
               </span>
               <small className="np-q-dur">{q.type === 'track' ? formatClock(q.durationMs ?? 0) : formatDuration(q.durationMs)}</small>
@@ -406,14 +409,18 @@ export default function NowPlaying() {
 
       <footer className="np-foot">
         {!np.screensaver && !djStripShown && <HostCaption variant="np" />}
-        <div className="np-seek-row">
-          <span className="np-time">{formatClock(m.positionMs)}</span>
-          <SeekBar className="np-seek" positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} chapters={spoken && m.chapters.length ? m.chapters : null} />
-          <span className="np-time">-{formatClock(Math.max(0, m.durationMs - m.positionMs))}</span>
-        </div>
+        {isStation(t) ? (
+          <div className="np-seek-row np-live-row"><span className="live-pill"><span className="live-dot" /> {tr('web.livePlayer.live')}</span></div>
+        ) : (
+          <div className="np-seek-row">
+            <span className="np-time">{formatClock(m.positionMs)}</span>
+            <SeekBar className="np-seek" positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} chapters={spoken && m.chapters.length ? m.chapters : null} />
+            <span className="np-time">-{formatClock(Math.max(0, m.durationMs - m.positionMs))}</span>
+          </div>
+        )}
         <div className="np-bar">
           <div className="np-meta">
-            <div className="np-title" title={t.title}>{t.title}{t.type === 'track' && <LikeButton item={t} className="np-like" />}</div>
+            <div className="np-title" title={t.title}>{t.title}<ExplicitBadge item={t} className="explicit-badge-lg" />{t.type === 'track' && <LikeButton item={t} className="np-like" />}</div>
             <div className="np-artist">
               {m.casting ? <><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</> : artist}
               {m.radio && !m.casting && <span className="np-radio"><Icon name="antenna" size={12} /> {m.radio.label}</span>}
@@ -422,6 +429,7 @@ export default function NowPlaying() {
           </div>
           {!np.screensaver && (
             <>
+              <div className="np-center">
               <div className="np-controls">
                 {spoken ? (
                   <button className="btn-icon np-skip" onClick={() => m.seek(Math.max(0, m.positionMs - 15000))} aria-label={tr('web.nowPlayingScreen.back15Seconds')} title={tr('web.nowPlayingScreen.back15S')}><SkipIcon seconds={15} back /></button>
@@ -442,6 +450,8 @@ export default function NowPlaying() {
                   </button>
                 )}
               </div>
+              {!spoken && t.type === 'track' && <PlaybackModeToggle />}
+              </div>
               <div className="np-tools">
                 {spoken && (
                   <Dropdown
@@ -457,6 +467,17 @@ export default function NowPlaying() {
                 {!spoken && t.type === 'track' && m.yourDj && !djStripShown && <DjButton />}
                 {!spoken && t.type === 'track' && <AutomixMenu />}
                 <SleepTimerButton />
+                {!spoken && t.type === 'track' && (
+                  <Popover
+                    className="np-eq-pop"
+                    label={tr('eq.title')}
+                    trigger={({ onClick, open }) => (
+                      <button className={`btn-icon ${m.eq.enabled ? 'active' : ''}`} onClick={onClick} aria-expanded={open} aria-label={tr('eq.title')} title={tr('eq.title')}><Icon name="equalizer" size={20} /></button>
+                    )}
+                  >
+                    <EqPanel compact />
+                  </Popover>
+                )}
                 {t.type === 'track' && view !== 'karaoke' && (
                   <Popover
                     className="np-karaoke-pop"
@@ -516,6 +537,24 @@ const HOST_LEVELS: { value: HostChattiness; label: string }[] = [
 ];
 
 /** Automix on/off, Endless, the transition style, the Radio Host and the play rules: the whole lite DJ. */
+/**
+ * Normal / DJ mix: the plain choice behind Automix (the `automix` preference). DJ mix blends songs like a DJ set; the
+ * Automix menu next to the volume keeps the transition style, Endless, the radio host and play rules.
+ */
+function PlaybackModeToggle() {
+  const m = useMusic();
+  return (
+    <div className="segmented np-mode" role="radiogroup" aria-label={tr('music.mode.label')}>
+      <button type="button" role="radio" aria-checked={!m.automix} title={tr('music.mode.normalHint')} onClick={() => m.automix && m.setAutomix(false)}>
+        {tr('music.mode.normal')}
+      </button>
+      <button type="button" role="radio" aria-checked={m.automix} title={tr('music.mode.djMixHint')} onClick={() => !m.automix && m.setAutomix(true)}>
+        <Icon name="layers" size={14} /> {tr('music.mode.djMix')}
+      </button>
+    </div>
+  );
+}
+
 function AutomixMenu() {
   const m = useMusic();
   const { user } = useApp();

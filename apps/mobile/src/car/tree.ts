@@ -17,13 +17,15 @@
  *              play:<context>:<index>:<itemId> (a track within a list held in `contexts`)
  */
 import type { MediaMaxClient } from '@/api/client';
-import type { Item, Library } from '@/api/types';
+import type { Channel, Item, Library } from '@/api/types';
 import type { SessionStatus } from '@/state/session';
 import { formatDate, formatDuration, progressFraction } from '@/utils/format';
 import { isAudioItem } from '@/utils/library';
 import type { CarNode } from '../../modules/mediamax-car';
 import { pickBestMatch, voiceQuery, type VoiceSearchHints } from './policy';
 import { t as tr, itemTitle } from '@/i18n';
+import { isExplicit } from '@/utils/explicit';
+import { STATION_PREFIX, stationItem } from '@/player/station';
 
 const ART = 300;
 
@@ -42,6 +44,7 @@ const LIMIT = {
   search: 30,
   queue: 50,
   contexts: 40,
+  stations: 100,
 } as const;
 
 /** What the tree needs from the phone app. */
@@ -50,6 +53,8 @@ export interface CarTreeEnv {
   status: SessionStatus;
   /** Server `features.music`. */
   musicEnabled: boolean;
+  /** Live TV is on and this profile may watch it (radio stations come from Live TV). */
+  liveTvEnabled?: boolean;
   player: () => { currentId: string | null; queue: Item[]; index: number };
 }
 
@@ -67,6 +72,8 @@ export class CarTree {
   private contexts = new Map<string, Item[]>();
   private seq = 0;
   private libraries: Promise<Library[]> | null = null;
+  private hasRadio: Promise<boolean> | null = null;
+  private stationCache = new Map<string, Channel>();
 
   constructor(private env: CarTreeEnv) {}
 
@@ -84,7 +91,11 @@ export class CarTree {
           { id: 'music:liked', title: tr('music.liked.title'), browsable: true, playable: false, mediaType: 'playlist' },
           { id: 'music:playlists', title: tr('nav.playlists'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:artists', title: tr('web.playRules.artists'), browsable: true, playable: false, mediaType: 'folder' },
+          ...((await this.sections()).radio ? [{ id: 'music:radio', title: tr('web.sourceForm.radio'), browsable: true, playable: false, mediaType: 'folder' } as CarNode] : []),
         ];
+      case 'music:radio':
+      case 'tab:radio':
+        return this.stations(api);
       case 'tab:books':
         return this.books(api);
       case 'tab:podcasts':
@@ -125,7 +136,7 @@ export class CarTree {
           const tracks = await api.items({ ancestorId: id, type: 'track', sort: 'title', order: 'asc', limit: LIMIT.tracks });
           return this.trackNodes(tracks.items);
         }
-        return albums.map((a) => ({ id: `album:${a.id}`, title: a.title, subtitle: a.year ? String(a.year) : null, artworkUrl: this.art(a), browsable: true, playable: false, mediaType: 'album' }));
+        return albums.map((a) => ({ id: `album:${a.id}`, title: a.title, subtitle: a.year ? String(a.year) : null, artworkUrl: this.art(a), browsable: true, playable: false, mediaType: 'album', explicit: isExplicit(a) }));
       }
       case 'album': {
         const res = await api.children(id, { sort: 'index', order: 'asc', limit: LIMIT.tracks });
@@ -154,6 +165,8 @@ export class CarTree {
     if (has.music) tabs.push({ id: 'tab:music', title: tr('settings.music'), icon: 'music.note', browsable: true, playable: false, mediaType: 'folder' });
     if (has.books) tabs.push({ id: 'tab:books', title: tr('web.search.audiobooks'), icon: 'book.fill', browsable: true, playable: false, mediaType: 'folder' });
     if (has.podcasts) tabs.push({ id: 'tab:podcasts', title: tr('nav.podcasts'), icon: 'mic.fill', browsable: true, playable: false, mediaType: 'folder' });
+    // Radio stations sit in the Music tab; without a music library they get a tab of their own.
+    if (has.radio && !has.music) tabs.push({ id: 'tab:radio', title: tr('web.sourceForm.radio'), icon: 'antenna.radiowaves.left.and.right', browsable: true, playable: false, mediaType: 'folder' });
     if (!tabs.length) return [message('empty', tr('app.car.nothingToListen'), tr('app.car.noAudioLibraries'))];
     return tabs;
   }
@@ -166,12 +179,39 @@ export class CarTree {
         throw e;
       });
     }
-    const libs = await this.libraries;
+    if (!this.hasRadio) {
+      const api = this.requireApi();
+      this.hasRadio = this.env.liveTvEnabled
+        ? api.channels({ kind: 'radio', limit: 1, withEpg: false }).then((r) => r.total > 0, () => {
+            this.hasRadio = null;
+            return false;
+          })
+        : Promise.resolve(false);
+    }
+    const [libs, radio] = await Promise.all([this.libraries, this.hasRadio]);
     return {
       music: this.env.musicEnabled && libs.some((l) => l.type === 'music'),
       books: libs.some((l) => l.type === 'audiobooks'),
       podcasts: libs.some((l) => l.type === 'podcasts'),
+      radio,
     };
+  }
+
+  /** Live TV radio stations, in the profile's own channel order (Arrange channels), with what is on air now. */
+  private async stations(api: MediaMaxClient): Promise<CarNode[]> {
+    const res = await api.channels({ kind: 'radio', limit: LIMIT.stations, withEpg: true });
+    for (const c of res.items) this.stationCache.set(c.id, c);
+    if (!res.items.length) return [message('radio-empty', tr('web.sourceForm.radio'))];
+    return res.items.map((c) => ({
+      id: `station:${c.id}`,
+      title: c.name,
+      subtitle: c.nowPlaying?.title ?? c.categoryName ?? null,
+      artworkUrl: c.logoUrl ? api.image(c.logoUrl, ART) : null,
+      browsable: false,
+      playable: true,
+      playing: this.env.player().currentId === `${STATION_PREFIX}${c.id}`,
+      mediaType: 'station',
+    }));
   }
 
   private async home(api: MediaMaxClient): Promise<CarNode[]> {
@@ -252,6 +292,7 @@ export class CarTree {
       playable: true,
       playing: i === 0,
       mediaType: t.type === 'track' ? 'track' : t.type === 'bookpart' ? 'chapter' : 'episode',
+      explicit: isExplicit(t),
     }));
   }
 
@@ -272,7 +313,7 @@ export class CarTree {
           nodes.push({ ...this.trackNode(ctx, tracks, tracks.indexOf(it)), group: GROUP.songs });
           break;
         case 'album':
-          nodes.push({ id: `album:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.albums, mediaType: 'album' });
+          nodes.push({ id: `album:${it.id}`, title: it.title, subtitle: it.parentTitle ?? null, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.albums, mediaType: 'album', explicit: isExplicit(it) });
           break;
         case 'artist':
           nodes.push({ id: `artist:${it.id}`, title: it.title, artworkUrl: this.art(it), browsable: true, playable: false, group: GROUP.artists, mediaType: 'artist' });
@@ -315,6 +356,10 @@ export class CarTree {
         return this.resumeBook(api, rest);
       case 'episode':
         return { kind: 'queue', items: [await api.item(rest)], index: 0 };
+      case 'station': {
+        const c = this.stationCache.get(rest) ?? (await api.channel(rest));
+        return { kind: 'queue', items: [stationItem(c)], index: 0 };
+      }
       case 'play': {
         // play:<context>:<index>:<itemId>
         const [ctx, indexAndId] = split(rest);
@@ -412,6 +457,7 @@ export class CarTree {
       playable: true,
       playing: t.id === this.env.player().currentId,
       mediaType: t.type === 'track' ? 'track' : t.type === 'bookpart' ? 'chapter' : 'episode',
+      explicit: isExplicit(t),
     };
   }
 

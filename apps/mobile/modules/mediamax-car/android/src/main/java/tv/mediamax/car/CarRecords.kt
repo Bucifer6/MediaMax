@@ -17,6 +17,8 @@ class CarNodeRecord : Record {
   @Field val progress: Double? = null
   @Field val playing: Boolean = false
   @Field val mediaType: String? = null
+  /** Explicit lyrics: Android Auto's "E" badge. */
+  @Field val explicit: Boolean = false
 }
 
 /** Mirror of the phone player (`CarNowPlaying` in JS). */
@@ -38,4 +40,15 @@ class NowPlayingRecord : Record {
   @Field val hasPrevious: Boolean = false
   @Field val queueLength: Int = 0
   @Field val error: String? = null
+  @Field val explicit: Boolean = false
+}
+
+/**
+ * Android Auto's explicit-content badge: the `android.media.IS_EXPLICIT` metadata extra set to 1
+ * (`androidx.media.utils.MediaConstants.METADATA_KEY_IS_EXPLICIT` / `METADATA_VALUE_ATTRIBUTE_PRESENT`,
+ * spelled out so this module needs no extra dependency).
+ */
+object CarExplicit {
+  const val KEY = "android.media.IS_EXPLICIT"
+  const val PRESENT = 1L
 }

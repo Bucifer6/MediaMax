@@ -13,6 +13,9 @@ import { ProgramModal } from '../components/ProgramModal';
 import { formatTime } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
 import { recentChannelIds } from '../livetv/recent';
+import { ArrangeChannels } from '../components/ArrangeChannels';
+import { useMusic } from '../player/music';
+import { stationItem } from '../player/station';
 import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
@@ -49,6 +52,8 @@ export default function LiveTvPage() {
   const req = useRef(0);
   const now = useNow(30000);
   const rows = useChannelRows(user?.id, kind);
+  const music = useMusic();
+  const [arranging, setArranging] = useState(false);
 
   const load = useCallback(
     async (offset: number) => {
@@ -110,9 +115,12 @@ export default function LiveTvPage() {
             <Link to="/livetv/guide" className="btn btn-primary"><Icon name="guide" size={16} /> {tr('nav.guide')}</Link>
             <Link to="/watch/multiview" className="btn"><Icon name="grid" size={16} /> {tr('web.livePlayer.multiview')}</Link>
             {canDvr && <Link to="/dvr" className="btn btn-ghost"><Icon name="recordOutline" size={16} /> {tr('nav.recordings')}</Link>}
+            <button type="button" className="btn btn-ghost" onClick={() => setArranging(true)}><Icon name="sort" size={16} /> {tr('liveTv.arrange.button')}</button>
           </>
         )}
       />
+
+      <ArrangeChannels open={arranging} onClose={() => setArranging(false)} onSaved={() => { void load(0); rows.favs.reload(); }} />
 
       {(radioCount.data ?? 0) > 0 && (
         <div className="segmented lt-kind" role="tablist" aria-label={tr('web.liveTv.tvOrRadio')}>
@@ -164,7 +172,14 @@ export default function LiveTvPage() {
               const np = c.nowPlaying;
               return (
                 <li key={c.id} className="channel-row">
-                  <Link to={`/watch/live/${c.id}`} className="channel-row-main" data-nav aria-label={tr('web.liveTv.watch', { name: c.name, value: np ? `: ${np.title}` : '' })}>
+                  <Link
+                    to={`/watch/live/${c.id}`}
+                    className="channel-row-main"
+                    data-nav
+                    aria-label={c.radio ? tr('liveTv.listen', { name: c.name }) : tr('web.liveTv.watch', { name: c.name, value: np ? `: ${np.title}` : '' })}
+                    // Radio stations play in the music player (mini player, lock screen), like music.
+                    onClick={c.radio ? (e) => { e.preventDefault(); music.playQueue([stationItem(c)]); } : undefined}
+                  >
                     <span className="ch-num">{c.number ?? ''}</span>
                     <span className="ch-logo"><Img src={c.logoUrl} width={120} alt="" fallback={<span className="ch-logo-text">{c.name.slice(0, 3)}</span>} /></span>
                     <span className="ch-info">

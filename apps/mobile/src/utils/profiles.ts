@@ -34,17 +34,20 @@ export interface ProfileDraft {
   isKids: boolean;
   kidsTheme: boolean;
   hideUnrated: boolean;
+  /** Skip explicit music (optional: drafts without it are left alone). */
+  hideExplicit?: boolean;
   maxContentRating: string | null;
   requestPermissions: RequestPermissions | null;
 }
 
-/** Turning "kids profile" on also turns on the kids theme, hides unrated titles, sets a rating limit and blocks requests. */
+/** Turning "kids profile" on also turns on the kids theme, hides unrated titles and explicit music, sets a rating limit and blocks requests. */
 export function withKids<D extends ProfileDraft>(d: D, on: boolean, kidsDefaultRating = 'PG'): D {
   return {
     ...d,
     isKids: on,
     kidsTheme: on,
     hideUnrated: on ? true : d.hideUnrated,
+    ...(d.hideExplicit !== undefined ? { hideExplicit: on ? true : d.hideExplicit } : {}),
     maxContentRating: on && !d.maxContentRating ? kidsDefaultRating : d.maxContentRating,
     requestPermissions: on ? { ...LOCKED_REQUEST_PERMISSIONS, reportIssues: false } : d.requestPermissions,
   };

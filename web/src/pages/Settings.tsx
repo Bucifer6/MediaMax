@@ -28,6 +28,7 @@ import { SectionNav, type SectionNavGroup } from '../components/SectionNav';
 import ProfilesSettings from './ProfilesSettings';
 import { HelpLink } from '../components/HelpLink';
 import { ListenBrainzCard } from '../components/ListenBrainz';
+import { EqPanel } from '../player/EqPanel';
 import { RadioHostSettings, YourDjSettings } from './RadioHostSettings';
 import { deviceLocale, formatLocale, LOCALES, t as tr, type MessageKey } from '../i18n';
 
@@ -624,6 +625,8 @@ function MusicSettings() {
           </select>
         </Field>
       </div>
+      <h3>{tr('eq.title')}</h3>
+      <EqPanel />
       <Switch
         checked={advancedDjEnabled(user)}
         onChange={(v) => void save({ advancedDj: v })}

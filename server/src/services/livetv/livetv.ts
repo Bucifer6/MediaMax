@@ -682,7 +682,12 @@ export function listChannels(user: User, q: ChannelQuery & { favorite?: boolean 
   const offset = toInt(q.offset, 0, 0);
   const w = channelWhere(user, { ...q, dedupe: true });
   const total = db.get<{ n: number }>(`SELECT COUNT(*) n FROM channels c JOIN live_sources s ON s.id = c.source_id WHERE ${w.sql}`, ...w.params)!.n;
-  const rows = db.all(`${CHANNEL_SELECT} WHERE ${w.sql} ORDER BY COALESCE(json_extract(c.custom,'$.number'), c.number), c.sort_order LIMIT ? OFFSET ?`, user.id, ...w.params, limit, offset);
+  // The profile's own order first (setChannelOrder), then the server's channel numbers.
+  const rows = db.all(
+    `${CHANNEL_SELECT} WHERE ${w.sql} ORDER BY COALESCE((SELECT o.position FROM user_channel_order o WHERE o.user_id = ? AND o.channel_id = c.id), ${UNORDERED}),
+       COALESCE(json_extract(c.custom,'$.number'), c.number), c.sort_order LIMIT ? OFFSET ?`,
+    user.id, ...w.params, user.id, limit, offset,
+  );
   const items = rows.map(toChannel);
   if (failoverMode() && !q.sourceId) attachBackups(items, rows);
   if (String(q.withEpg) !== 'false') attachNowNext(items, rows);
@@ -754,6 +759,37 @@ export function updateChannel(id: string, patch: { number?: number; name?: strin
   }
   db.run('UPDATE channels SET custom = ?, hidden = ? WHERE id = ?', JSON.stringify(custom), patch.hidden ?? r.hidden, id);
   if (patch.epgChannelId !== undefined) epg.resolveMatches([id]);
+}
+
+/** Position given to channels the profile hasn't arranged: after every arranged one. */
+const UNORDERED = 1_000_000_000;
+const MAX_ORDERED = 5000;
+
+/** The profile's own channel order (ids, first to last); empty = the server's order. */
+export function channelOrder(user: User): { channelIds: string[] } {
+  assertLive(user);
+  return { channelIds: db.all<{ channel_id: string }>('SELECT channel_id FROM user_channel_order WHERE user_id = ? ORDER BY position', user.id).map((r) => r.channel_id) };
+}
+
+/**
+ * Arrange channels for this profile only: `channelIds` first, in that order; channels left out follow in the server's
+ * order. An empty list goes back to the server's order. Unknown ids and repeats are skipped.
+ */
+export function setChannelOrder(user: User, channelIds: unknown): { channelIds: string[] } {
+  assertLive(user);
+  if (!Array.isArray(channelIds)) throw badRequest('channelIds must be a list');
+  const ids = [...new Set(channelIds.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200))].slice(0, MAX_ORDERED);
+  const known = new Set<string>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    for (const r of db.all<{ id: string }>(`SELECT id FROM channels WHERE id IN (${part.map(() => '?').join(',')})`, ...part)) known.add(r.id);
+  }
+  const keep = ids.filter((id) => known.has(id));
+  db.tx(() => {
+    db.run('DELETE FROM user_channel_order WHERE user_id = ?', user.id);
+    keep.forEach((id, i) => db.run('INSERT INTO user_channel_order (user_id, channel_id, position) VALUES (?, ?, ?)', user.id, id, i));
+  });
+  return { channelIds: keep };
 }
 
 export function setChannelFavorite(user: User, id: string, fav: boolean) {

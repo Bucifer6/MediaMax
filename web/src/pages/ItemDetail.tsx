@@ -27,7 +27,7 @@ import { StreamPicker } from '../components/Sources';
 import { MediaRangeBadge, rangeDetails } from '../components/HdrBadge';
 import { AudioBadges, audioFormat, channelText } from '../components/AudioBadge';
 import { ArrItemActions } from '../components/ArrItemActions';
-import { AlbumFacts, ArtistCredits, MusicBrainzLinks, ReleaseTypeBadges } from '../components/MusicBits';
+import { AlbumFacts, ArtistCredits, ExplicitBadge, MusicBrainzLinks, ReleaseTypeBadges } from '../components/MusicBits';
 import { ArtistDiscography, RelatedArtists } from '../components/ArtistMusic';
 import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue';
 import { canFixMatch } from '../components/FixMatch';
@@ -418,7 +418,7 @@ function TrackList({ parent, removable, onRemove, reorderable, onReorder }: { pa
                   <span className="track-art"><Img src={t.posterUrl ?? t.thumbUrl} width={64} fallback={<Icon name="music" size={14} />} /></span>
                 )}
                 <span className="track-title">
-                  <span>{t.title}</span>
+                  <span>{t.title}<ExplicitBadge item={t} /></span>
                   {parent.type === 'audiobook' ? (progressPct(t) > 0 && !t.userData.played ? <small>{tr('item.listened', { pct: Math.round(progressPct(t)) })}</small> : t.userData.played ? <small>{tr('item.finished')}</small> : null) : showTrackArtist(t, parent) && (
                     <small className="track-credits">
                       <ArtistCredits credits={t.music?.credits} fallback={t.music?.displayArtist ?? t.grandparentTitle} />
@@ -931,6 +931,7 @@ export function ItemPage() {
           <div className="tp-meta">
             {metaParts.length > 0 && <span className="tp-meta-line">{metaParts}</span>}
             {item.type === 'album' && <ReleaseTypeBadges types={item.music?.releaseTypes} />}
+            {item.type === 'album' && <ExplicitBadge item={item} className="explicit-badge-lg" />}
             {item.smart && <Badge tone="accent"><Icon name="wand" size={12} /> {tr('item.smart')}</Badge>}
             {sharedByOther && item.ownerName && <span className="tp-owner"><Avatar name={item.ownerName} size={20} /> {tr('web.playlist.byOwner', { name: item.ownerName })}</span>}
             <QualityBadges media={item.media} className="tp-quality" />

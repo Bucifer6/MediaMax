@@ -34,6 +34,17 @@ export interface MbTags {
   albumArtistNames: string[];
   compilation: boolean;
   discSubtitle: string | null;
+  /** Parental advisory: iTunes ITUNESADVISORY / MP4 rtng (1 or 4 explicit, 2 clean), EXPLICIT tags. */
+  advisory: 'explicit' | 'clean' | null;
+}
+
+/** "1", "4", "explicit", "true", "yes" → explicit; "2", "clean", "edited" → clean; anything else (0, none, false) → null. */
+export function parseAdvisory(v: string | null | undefined): 'explicit' | 'clean' | null {
+  const x = String(v ?? '').split(/[;\u0000]/)[0].trim().toLowerCase();
+  if (!x) return null;
+  if (x === '1' || x === '4' || x === 'e' || x === 'explicit' || x === 'true' || x === 'yes') return 'explicit';
+  if (x === '2' || x === 'clean' || x === 'edited' || x === 'c') return 'clean';
+  return null;
 }
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -120,6 +131,7 @@ export function parseMbTags(tags: Record<string, string | undefined | null>): Mb
     albumArtistNames: splitNames(first(n, 'albumartists'), albumArtists.length),
     compilation: comp === '1' || /^true$/i.test(comp ?? '') || types.includes('compilation'),
     discSubtitle: first(n, 'discsubtitle', 'setsubtitle', 'tsst'),
+    advisory: parseAdvisory(first(n, 'itunesadvisory', 'contentadvisory', 'explicit', 'advisory')),
   };
 }
 
@@ -198,9 +210,15 @@ export async function tagsWithId3(file: string, tags: Record<string, string>): P
 }
 
 /** The MusicBrainz-related subset of a file's tags, kept in the item's extra JSON so unchanged files needn't be re-probed. */
-export function mbTagSubset(tags: Record<string, string>): Record<string, string> {
-  const keep = /^(musicbrainz|acoustidid|releasetype|releasestatus|originaldate|originalyear|originalreleasedate|barcode|upc|catalognumber|label|publisher|organization|artists|albumartists|compilation|discsubtitle|setsubtitle|ufid|tdor|tory|tsst|httpmusicbrainzorg)/;
+export function mbTagSubset(tags: Record<string, string>, file = ''): Record<string, string> {
+  const keep = /^(musicbrainz|acoustidid|releasetype|releasestatus|originaldate|originalyear|originalreleasedate|barcode|upc|catalognumber|label|publisher|organization|artists|albumartists|compilation|discsubtitle|setsubtitle|ufid|tdor|tory|tsst|httpmusicbrainzorg|itunesadvisory|contentadvisory|explicit$|advisory$)/;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(tags)) if (keep.test(normKey(k)) && v) out[k] = String(v).slice(0, 2000);
+  // MP4 (M4A/ALAC from iTunes and the stores): the rtng atom, which ffprobe calls "rating". Only there: in Vorbis
+  // comments and ID3 a RATING tag is a star rating.
+  if (/\.(m4a|m4b|mp4|m4p|alac)$/i.test(file) && !Object.keys(out).some((k) => normKey(k) === 'itunesadvisory')) {
+    const r = Object.entries(tags).find(([k]) => k.toLowerCase() === 'rating')?.[1];
+    if (r && /^[0-9]$/.test(String(r).trim())) out.ITUNESADVISORY = String(r).trim();
+  }
   return out;
 }

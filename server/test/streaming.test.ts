@@ -391,6 +391,9 @@ test('adaptive transcode end to end: master playlist, lazily encoded renditions,
   assert.ok(Math.abs(pts(seg0.rawPayload) - pts(segHi.rawPayload)) < 0.05, `${pts(seg0.rawPayload)} vs ${pts(segHi.rawPayload)}`);
   const sizes = [seg0.rawPayload.length, segHi.rawPayload.length];
   assert.ok(sizes[1] > sizes[0], `higher rendition is bigger: ${sizes}`);
+  // The segments sent are metered for Admin → Overview (what the session pulls).
+  const live = (await app.inject({ method: 'GET', url: '/api/v1/sessions', headers: auth(atok) })).json().find((x: { id: string }) => x.id === sid);
+  assert.ok(live.throughput.rateKbps > 0, JSON.stringify(live.throughput));
   await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${sid}`, headers: auth(atok) });
 });
 

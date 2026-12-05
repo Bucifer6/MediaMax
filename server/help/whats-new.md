@@ -23,6 +23,17 @@ version: 0.9.0
 
 **Since 0.9.0**
 
+- **A lighter Home on TVs**: Samsung, LG, Hisense and Android TV get a shorter Home (the featured slideshow, Continue Watching, Next Up, what's new, Live TV and recommendations, with fewer titles per row), so it opens faster and the remote moves smoothly. The featured slideshow now moves on by itself on TVs too. Phones, tablets and computers keep the full Home.
+- **Smoother remote navigation on Samsung, LG and Hisense TVs**: the quick-view card now waits 2.5 seconds before it opens, opening and closing it no longer stalls the TV, and Left/Right with it open go to the next title instead of into the card. Moving through a big library stays quick however many posters have loaded, and presses made while the TV was busy no longer pile up and jump several titles at once.
+- **Streaming bandwidth on the Overview**: **Admin → Overview** shows what the server is streaming now (home network and remote), with a 24-hour chart, and each stream in **Now playing** shows the bandwidth it uses and the viewer's connection speed. Select a stream's title to open it.
+- **Trailers in Discover**: films and shows in Discover have a **Trailer** button, so you can watch the trailer before you request them.
+- **Normal or DJ mix**: the music player has a visible switch between normal playback and the DJ mix (crossfades and beat-matched transitions), on the Now Playing screen.
+- **Equaliser** for music in the web app and on TVs (**Now Playing → EQ**), with presets and your own settings, kept per device.
+- **Arrange your channels**: each profile can put Live TV channels in its own order (**Live TV → Arrange**); the channel list, the guide and Home's Live TV rows follow it on every device.
+- **Explicit tags for music**: songs and albums marked explicit show an **E** badge in the app, the mini player, the lock screen, CarPlay and Android Auto. Vibe reads it from the files' tags and from Deezer.
+- **Deezer for music artwork and details**: free and without a key, it adds artist photos, large album covers, genres, labels and release dates. It is on by default (**Admin → Metadata**); the first scan after updating reads music tags again.
+- **Radio in the mini player**: radio stations from an HDHomeRun or an M3U playlist play in the music mini player like a song, and are listed in CarPlay and Android Auto (**Music → Radio**). Phones and tablets need the app update for CarPlay and Android Auto.
+- **Kids profiles skip explicit music**: songs marked explicit are hidden from kids profiles and never play, in albums, playlists, mixes and radio. Any profile can turn **Skip explicit music** on or off in its profile settings, and admins choose the default for new kids profiles (**Admin → Users → Profile settings**).
 - Remote workers only run the commands a transcode needs: their command check was tightened twice (update the workers too, not just the server), and libplacebo tone-mapping now works on them.
 - A worker that reconnects after a network blip no longer leaves its films stuck; they carry on on the next entry.
 - With several GPUs, a fallback from one entry to another keeps playing on every device (HEVC is never sent in a format the player can't read), and HEVC on a remote worker's GPU is offered to devices that can play it.

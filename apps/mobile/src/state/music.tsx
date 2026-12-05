@@ -44,6 +44,7 @@ import { getJSON, setJSON } from '@/api/storage';
 import { lockScreenOptions, transportMode, type LockScreenOptions } from '@/car/policy';
 import { syncCarRemoteCommands } from '@/car/remote';
 import { castMediaInfo, isOurMedia, useCast } from '@/cast';
+import type { MediaMaxClient } from '@/api/client';
 import type { Chapter, DjBreak, DjOrderRequest, DjOrderSource, DjSession, DjStatus, DjTransition, DjTransitionPreference, Item, PlaybackInfo, TrackAnalysis, UserPreferences } from '@/api/types';
 import { activePresetIdOf } from '@/player/djRules';
 import {
@@ -64,6 +65,13 @@ import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { useDownloads } from './downloads';
 import { useSession } from './session';
 import { t as tx } from '@/i18n';
+import { explicitTitle } from '@/utils/explicit';
+import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
+
+/** A library stream, or a radio station's live stream (Live TV, audio-only HLS). */
+function startStream(api: MediaMaxClient, item: Item, body: Parameters<MediaMaxClient['playback']>[1]): Promise<PlaybackInfo> {
+  return isStation(item) ? api.playChannel(stationChannelId(item), { forceHls: true }) : api.playback(item.id, body);
+}
 
 /** Waits before asking /dj/status again after a failure (the last one repeats). */
 const DJ_STATUS_RETRY_MS = [3000, 10000, 30000, 60000];
@@ -727,7 +735,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (!a) return;
     const isSpoken = isSpokenAudio(item.type);
     const artwork = a.image(item.posterUrl ?? item.thumbUrl, 600) ?? undefined;
-    const meta = { title: item.title, artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
+    const meta = { title: explicitTitle(item.title, item), artist: item.grandparentTitle ?? item.parentTitle ?? undefined, albumTitle: item.parentTitle ?? undefined, artworkUrl: artwork };
     // Same ±15/30 s as the now-playing screen (also used by CarPlay / Android Auto). Long music
     // tracks add them on Android; see lockScreenOptions for why iOS keeps next/previous only.
     const options = lockScreenOptions(transportMode(isSpoken, item.durationMs || null), Platform.OS, queueLength);
@@ -792,7 +800,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         else {
           try {
             // Full timeline (no startMs): positions stay the track's own, the player seeks to the mix-in point.
-            const info = await a.playback(item.id, { deviceProfile: audioDeviceProfile() });
+            const info = await startStream(a, item, { deviceProfile: audioDeviceProfile() });
             if (token !== sb.token) {
               a.stopSession(info.sessionId).catch(() => undefined);
               return;
@@ -1281,7 +1289,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           /* nothing loaded yet */
         }
         try {
-          const info = await api.playback(current.id, { deviceProfile: castDeviceProfile('audio'), startMs: startMs > 0 ? Math.round(startMs) : undefined });
+          const info = await startStream(api, current, { deviceProfile: castDeviceProfile('audio'), startMs: startMs > 0 ? Math.round(startMs) : undefined });
           await applySavedSpeed();
           if (!alive) {
             api.stopSession(info.sessionId).catch(() => undefined);
@@ -1309,7 +1317,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         uri = local.fileUri;
       } else {
         try {
-          const info = await api.playback(current.id, { deviceProfile: audioDeviceProfile(), startMs: startMs > 0 ? Math.round(startMs) : undefined });
+          const info = await startStream(api, current, { deviceProfile: audioDeviceProfile(), startMs: startMs > 0 ? Math.round(startMs) : undefined });
           if (!alive) {
             api.stopSession(info.sessionId).catch(() => undefined);
             return;
@@ -1630,6 +1638,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     },
     [abortBlend, dispatchDj],
   );
+
+  // Live TV radio stations (utils/nav playChannel) play here, like music.
+  useEffect(() => {
+    setStationPlayer((c) => playQueue([stationItem(c)]));
+    return () => setStationPlayer(null);
+  }, [playQueue]);
 
   /* ---------------- Mix ---------------- */
   /** Smart-ordered source still being paged in (a whole library streams in batches). */

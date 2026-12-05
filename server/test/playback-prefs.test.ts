@@ -383,3 +383,13 @@ test("routes: items the viewer can't see are refused; marker saving is admin-onl
   assert.equal((await call('GET', '/items/pp-e2/parental-guide')).statusCode, 200);
   await app.close();
 });
+
+test('music equaliser preference: 10 bands clamped to ±12 dB, junk and null remove it', async () => {
+  const u = await createUser({ username: 'eq-prefs', password: 'pass1234' });
+  await updateMe(u.id, { preferences: { musicEq: { enabled: true, preset: 'bass', gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] } } });
+  assert.deepEqual(getUser(u.id)!.preferences.musicEq, { enabled: true, preset: 'bass', gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] });
+  await updateMe(u.id, { preferences: { musicEq: { enabled: 'yes', preset: '<b>', gains: [99, -99, 1.3] } as never } });
+  assert.deepEqual(getUser(u.id)!.preferences.musicEq, { enabled: false, preset: 'custom', gains: [12, -12, 1.5, 0, 0, 0, 0, 0, 0, 0] });
+  await updateMe(u.id, { preferences: { musicEq: null as never } });
+  assert.equal(getUser(u.id)!.preferences.musicEq, undefined);
+});

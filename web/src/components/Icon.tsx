@@ -284,6 +284,8 @@ const ICONS = {
     </>
   ),
   sort: <>{P('M3 6h18M6 12h12M10 18h4')}</>,
+  /** Equaliser: three sliders. */
+  equalizer: <>{P('M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6')}</>,
   filter: <>{P('M22 3H2l8 9.46V19l4 2v-8.54z')}</>,
   layers: <>{P('m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5')}</>,
   rows: (

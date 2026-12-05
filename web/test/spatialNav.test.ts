@@ -1,7 +1,7 @@
 // TV-mode spatial navigation geometry (web/src/tv/nav.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickInDirection, type Rect } from '../src/tv/nav.ts';
+import { createKeyGate, isStaleKey, pickInDirection, STALE_KEY_MS, type Rect } from '../src/tv/nav.ts';
 
 const R = (left: number, top: number, width: number, height: number): Rect => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -284,4 +284,27 @@ test('settled() proves a Left/Right dead end once the band reaches past sideRoom
   assert.equal(settled(from, 'right', dead, 300, 900, view), true, 'the band reaches 200 px past the centre line both ways');
   // Left from the same card has the whole screen to its left: the band must reach much further.
   assert.equal(settled(from, 'left', pickScored(from, 'left', [], { view }), 300, 900, view), false);
+});
+
+test('presses queued while the page was busy are stale; fresh ones and unknown times are not', () => {
+  // High-resolution timestamps (same clock as performance.now()).
+  assert.equal(isStaleKey(10_000, 10_050, 0), false, 'handled 50 ms after the press');
+  assert.equal(isStaleKey(10_000, 10_000 + STALE_KEY_MS + 1, 0), true, 'waited out a stall');
+  // Old TV browsers: epoch milliseconds.
+  const now = 1_765_000_000_000;
+  assert.equal(isStaleKey(now - 100, 5, now), false);
+  assert.equal(isStaleKey(now - 2000, 5, now), true);
+  // No usable timestamp: never dropped.
+  assert.equal(isStaleKey(0, 99_999, now), false);
+  assert.equal(isStaleKey(Number.NaN, 99_999, now), false);
+});
+
+test('key gate: of the presses queued during a stall, only the first moves; an on-time press ends the burst', () => {
+  const gate = createKeyGate();
+  const late = (ts: number) => gate(ts, ts + 900, 0);
+  const onTime = (ts: number) => gate(ts, ts + 20, 0);
+  assert.equal(onTime(1000), true);
+  assert.deepEqual([late(2000), late(2150), late(2300)], [true, false, false], 'three presses during a freeze: one move');
+  assert.equal(onTime(4000), true, 'the page is responsive again');
+  assert.equal(late(5000), true, 'a new stall lets its first press through again');
 });

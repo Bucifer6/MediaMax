@@ -8,7 +8,7 @@ import { DEFAULT_QUOTAS, DEFAULT_REQUEST_PERMISSIONS, PermissionsEditor, QuotaFi
 import { AdminPage, Note, notify, NumberField, SaveBar, SelectField, showError, SwitchField } from '@/admin/ui';
 import { t as tr } from '@/i18n';
 
-const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true };
+const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
 export const KIDS_RATINGS = (): { value: string; label: string }[] => [
   { value: 'TV-Y', label: tr('web.profiles.tvYAllChildren') },
   { value: 'TV-Y7', label: tr('web.profiles.tvY77') },
@@ -89,6 +89,7 @@ export default function AdminUserDefaults() {
             <NumberField label={tr('admin.users.profilesPerAccount')} hint={tr('admin.users.includingTheOwnersOwn')} value={d.profiles.maxPerAccount} rules={{ min: 1, max: 20 }} onChange={(v) => setP({ maxPerAccount: v ?? 6 })} />
             <SelectField label={tr('admin.users.defaultRatingLimitFor')} value={d.profiles.kidsDefaultRating} options={KIDS_RATINGS()} onChange={(v) => setP({ kidsDefaultRating: v })} />
             <SwitchField label={tr('admin.users.newKidsProfilesHide')} value={d.profiles.kidsHideUnrated} onChange={(v) => setP({ kidsHideUnrated: v })} />
+            <SwitchField label={tr('profiles.kidsSkipExplicit')} value={d.profiles.kidsHideExplicit !== false} onChange={(v) => setP({ kidsHideExplicit: v })} />
             <SwitchField label={tr('admin.users.kidsProfilesCanWatch')} hint={tr('admin.users.channelsHaveNoAge')} value={d.profiles.kidsLiveTv} onChange={(v) => setP({ kidsLiveTv: v })} />
           </SettingSection>
         </>

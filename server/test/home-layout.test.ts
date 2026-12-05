@@ -56,3 +56,31 @@ test('buildHome applies each profile\'s own layout', async () => {
   await updateMe(a.id, { preferences: { homeLayout: { hidden: [], order: [] } } });
   assert.deepEqual(ids(buildHome(getUser(a.id))), before);
 });
+
+test('the TV view keeps the lean rows in TV order, video libraries only, with fewer cards', async () => {
+  const now = new Date().toISOString();
+  db.insert('libraries', { id: 'tvh-movies', name: 'TV Films', type: 'movies', paths: '[]', created_at: now });
+  db.insert('libraries', { id: 'tvh-music', name: 'TV Music', type: 'music', paths: '[]', created_at: now });
+  for (let i = 1; i <= 20; i++) db.insert('items', { id: `tvh${i}`, library_id: 'tvh-movies', type: 'movie', title: `TVH ${i}`, sort_title: `tvh ${i}`, added_at: now, updated_at: now });
+  db.insert('items', { id: 'tvh-album', library_id: 'tvh-music', type: 'album', title: 'TVH Album', sort_title: 'tvh album', added_at: now, updated_at: now });
+  updateBranding({
+    homeRows: [
+      { id: 'spot', type: 'spotlight', enabled: true, title: 'Spotlight' },
+      { id: 'lib-recent', type: 'library-recent', enabled: true, limit: 40 },
+      { id: 'top10', type: 'top10', enabled: true },
+      { id: 'recent', type: 'recent', enabled: true, limit: 40 },
+      { id: 'favorites', type: 'favorites', enabled: true },
+    ],
+  });
+  const u = await createUser({ username: 'tvh-a', password: 'pass1234' });
+  const full = ids(buildHome(getUser(u.id)));
+  assert.ok(full.includes('spot') && full.includes('lib-recent:tvh-music'));
+  const tv = buildHome(getUser(u.id), 'tv');
+  // Spotlight / Top 10 / Favourites are dropped, music has no row, What's new comes before the per-library rows.
+  assert.deepEqual(ids(tv).filter((id) => id.startsWith('recent') || id.startsWith('lib-recent:tvh')), ['recent', 'lib-recent:tvh-movies']);
+  assert.ok(!ids(tv).some((id) => id === 'spot' || id === 'top10' || id === 'favorites' || id === 'lib-recent:tvh-music'));
+  assert.ok(tv.every((r) => r.items.length <= 15));
+  // The profile's own layout still applies.
+  await updateMe(u.id, { preferences: { homeLayout: { hidden: ['recent'], order: [] } } });
+  assert.ok(!ids(buildHome(getUser(u.id), 'tv')).includes('recent'));
+});
