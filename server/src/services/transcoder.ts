@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, liveKeyframeArgs, LIVE_SHORT_SEGMENTS, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -458,8 +458,9 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
         bitrate: videoBitrate, preset: s.preset, threads: s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
         lowPower: encoderLowPower(hw, codec, ctx.device ? ctx.device.method ?? null : undefined), profile: ctx.device?.encoderProfile,
       }), ...rateArgs(videoBitrate));
-      // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25).
-      args.push(...keyframeArgs(seg, fps));
+      // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25);
+      // live starts with one-second segments so a channel starts sooner.
+      args.push(...(o.mode === 'live' ? liveKeyframeArgs(seg) : keyframeArgs(seg, fps)));
     }
   }
   let audioCodec = 'copy';
@@ -486,10 +487,13 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   if (segmentType === 'fmp4' && o.mode !== 'live') args.push('-hls_segment_options', 'movflags=+frag_discont');
 
   args.push('-f', 'hls', '-hls_time', String(seg));
+  // A live encode cuts its first segments after one second (keyframes from liveKeyframeArgs): the channel is ready to
+  // play about one segment sooner. Copied video can only be cut at the source's own keyframes, so it keeps the default.
+  if (o.mode === 'live' && encodeVideo && pipeline) args.push('-hls_init_time', '1');
   if (segmentType === 'fmp4') args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4');
   else args.push('-hls_segment_type', 'mpegts');
   args.push('-start_number', String(startNumber), '-hls_segment_filename', path.join(outDir, segmentType === 'fmp4' ? 'seg%d.m4s' : 'seg%d.ts'));
-  if (o.mode === 'live') args.push('-hls_list_size', '8', '-hls_flags', 'delete_segments+independent_segments+omit_endlist');
+  if (o.mode === 'live') args.push('-hls_list_size', String(LIVE_SHORT_SEGMENTS), '-hls_flags', 'delete_segments+independent_segments+omit_endlist');
   else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
   args.push(path.join(outDir, 'ff.m3u8'));
   if (!pipeline) hw = 'none';
