@@ -8,6 +8,8 @@
  *  - Library grid (20k movies): scrolls through ~1,200 cards (infinite loading), frame rate and long tasks.
  *  - TV guide: scrolls down through channels (paged loading), frame rate and long tasks.
  *  - Navigation: Home → title detail (click a poster) → player UI mounted (click Play).
+ *  - TV mode (?tv=1): time per D-pad press (arrow keydown, start to end of dispatch) on Home and on the library grid
+ *    with ~3,000 cards loaded (spatial navigation, web/src/tv/spatial.ts).
  * Writes scripts/perf/results/web-<label>.json.
  */
 import fs from 'node:fs';
@@ -25,8 +27,8 @@ const label = arg('label', 'run');
 const serverRepo = path.resolve(arg('repo', repo));
 const cpu = Number(arg('cpu', '4'));
 const runs = Number(arg('runs', '3'));
-/** Comma list of sections to run: home,library,guide (default all). */
-const sections = arg('only', 'home,library,guide').split(',');
+/** Comma list of sections to run: home,library,guide,tv (default all). */
+const sections = arg('only', 'home,library,guide,tv').split(',');
 const cacheRoot = arg('cache', path.join(os.tmpdir(), 'mediamax-perf'));
 const pristine = path.join(cacheRoot, `seed-${arg('scale', '1')}`);
 if (!fs.existsSync(path.join(pristine, 'perf-manifest.json'))) {
@@ -58,8 +60,13 @@ async function newPage() {
     } catch { /* ignore */ }
     window.__lt = [];
     window.__seen = {};
+    // Arrow key dispatch time (the first keydown listener to the last); TV mode moves focus in between.
+    window.__keyMs = [];
+    let k0 = 0;
+    window.addEventListener('keydown', () => { k0 = performance.now(); }, true);
+    window.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) window.__keyMs.push(performance.now() - k0); });
     try {
-      const sels = ['.splash', '.home .skeleton', '.home-rows a.card[href^="/item/"]', '.grid a.card[href^="/item/"]', '.guide-row .guide-prog', '.detail-actions button', '.player .player-video-host'];
+      const sels = ['.splash', '.home .skeleton', '.home-rows a.card[href^="/item/"]', '.grid a.card[href^="/item/"]', '.guide-row .guide-prog', '.tp-actions button', '.player .player-video-host'];
       new MutationObserver(() => {
         for (const sel of sels) if (!(sel in window.__seen) && document.querySelector(sel)) window.__seen[sel] = Math.round(performance.now());
       }).observe(document, { childList: true, subtree: true });
@@ -117,7 +124,20 @@ async function scrollFps(page, { steps, dy, pauseMs = 16, beforeStep }) {
   return { fps: Math.round((frames / ms) * 10000) / 10, ms, longTasks: await longTasks(page) };
 }
 
-const out = { label, date: new Date().toISOString(), cpuThrottle: cpu, runs, home: [], library: [], guide: [], nav: [] };
+/** Press `keys` one by one (a remote's pace); returns the dispatch time of each. */
+async function pressKeys(page, keys) {
+  await page.evaluate(() => { window.__keyMs = []; });
+  for (const k of keys) {
+    await page.keyboard.press(k);
+    await page.waitForTimeout(60);
+  }
+  return page.evaluate(() => window.__keyMs);
+}
+const TV_KEYS = ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
+const p90 = (a) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.9)] : null);
+const r1 = (n) => (n == null ? null : Math.round(n * 10) / 10);
+
+const out = { label, date: new Date().toISOString(), cpuThrottle: cpu, runs, home: [], library: [], guide: [], nav: [], tv: [] };
 try {
   for (let r = 0; r < runs; r++) {
     /* ------------------------------ Home ------------------------------ */
@@ -149,15 +169,15 @@ try {
       // A poster row (cards in Continue Watching / Next Up start playback instead of opening the title).
       await page.locator('.home-rows .row:not(.row-wide):not(.row-channels) .card[href^="/item/"]').first().click();
       try {
-        await page.waitForSelector('.detail-actions button', { timeout: 60000, state: 'attached' });
+        await page.waitForSelector('.tp-actions button', { timeout: 60000, state: 'attached' });
       } catch (e) {
         await page.screenshot({ path: path.join(os.tmpdir(), 'mm-web-perf-fail.png') });
         throw e;
       }
-      const itemMs = r0((await page.evaluate(() => window.__seen['.detail-actions button'])) - t0);
+      const itemMs = r0((await page.evaluate(() => window.__seen['.tp-actions button'])) - t0);
       await page.waitForTimeout(1500); // idle time a viewer spends reading the page (prefetch may happen here)
       const t1 = await page.evaluate(() => performance.now());
-      await page.locator('.detail-actions [data-nav]').first().click();
+      await page.locator('.tp-actions [data-play]').first().click();
       await page.waitForSelector('.player .player-video-host', { timeout: 60000, state: 'attached' });
       const playerMs = r0((await page.evaluate(() => window.__seen['.player .player-video-host'])) - t1);
       out.nav.push({ homeToItemMs: itemMs, itemToPlayerUiMs: playerMs });
@@ -196,6 +216,33 @@ try {
       console.log(`guide     first ${firstMs}ms  ${rows} rows  loading-scroll ${load.fps}fps lt ${load.longTasks.count}/${load.longTasks.totalMs}ms   sweep ${sweep.fps}fps lt ${sweep.longTasks.totalMs}ms   horizontal ${horiz.fps}fps`);
       await ctx.close();
     }
+
+    /* ---------------------------- TV D-pad ---------------------------- */
+    if (sections.includes('tv')) {
+      const { ctx, page } = await newPage();
+      await page.goto(`${server.base}/?tv=1`);
+      await page.waitForSelector('.home-rows a.card[href^="/item/"]', { timeout: 60000 });
+      await page.waitForLoadState('networkidle').catch(() => {});
+      await page.keyboard.press('ArrowDown'); // first press focuses the page
+      const home = await pressKeys(page, TV_KEYS);
+      await page.goto(`${server.base}/library/${manifest.libraries.movies}?tv=1`);
+      await page.waitForSelector('.grid .card', { timeout: 60000 });
+      await page.mouse.move(800, 600);
+      for (let i = 0; i < 160; i++) {
+        await page.mouse.wheel(0, 900);
+        await page.waitForTimeout(40);
+      }
+      await page.waitForLoadState('networkidle').catch(() => {});
+      const cards = await page.locator('.grid .card').count();
+      await page.evaluate(() => {
+        const all = [...document.querySelectorAll('.grid .card')];
+        (all.find((el) => el.getBoundingClientRect().top > 300) ?? all[all.length - 1])?.focus();
+      });
+      const lib = await pressKeys(page, TV_KEYS);
+      out.tv.push({ homePressMs: r1(med(home)), homePressP90Ms: r1(p90(home)), libraryCards: cards, libraryPressMs: r1(med(lib)), libraryPressP90Ms: r1(p90(lib)) });
+      console.log(`tv        D-pad press: Home ${r1(med(home))}ms (p90 ${r1(p90(home))})   library (${cards} cards) ${r1(med(lib))}ms (p90 ${r1(p90(lib))})`);
+      await ctx.close();
+    }
   }
 } finally {
   await browser.close();
@@ -223,6 +270,10 @@ out.summary = {
   guideLoadLongTaskMs: med(out.guide.map((g) => g.loadingScroll.longTasks.totalMs)),
   guideSweepFps: med(out.guide.map((g) => g.sweep.fps)),
   guideHorizontalFps: med(out.guide.map((g) => g.horizontal.fps)),
+  tvHomePressMs: med(out.tv.map((t) => t.homePressMs)),
+  tvLibraryCards: med(out.tv.map((t) => t.libraryCards)),
+  tvLibraryPressMs: med(out.tv.map((t) => t.libraryPressMs)),
+  tvLibraryPressP90Ms: med(out.tv.map((t) => t.libraryPressP90Ms)),
 };
 console.log(out.summary);
 const dir = path.join(repo, 'scripts/perf/results');

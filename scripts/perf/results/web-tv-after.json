@@ -1,0 +1,50 @@
+{
+ "label": "tv-after",
+ "date": "2026-12-05T08:48:16.869Z",
+ "cpuThrottle": 4,
+ "runs": 2,
+ "home": [],
+ "library": [],
+ "guide": [],
+ "nav": [],
+ "tv": [
+  {
+   "homePressMs": 13.1,
+   "homePressP90Ms": 32.3,
+   "libraryCards": 2880,
+   "libraryPressMs": 40.8,
+   "libraryPressP90Ms": 54.9
+  },
+  {
+   "homePressMs": 8.9,
+   "homePressP90Ms": 15,
+   "libraryCards": 2940,
+   "libraryPressMs": 47.3,
+   "libraryPressP90Ms": 68.9
+  }
+ ],
+ "summary": {
+  "homeFcpMs": null,
+  "homeRowsMs": null,
+  "homeJsKB": null,
+  "homeCssKB": null,
+  "homeLongTaskMs": null,
+  "homeToItemMs": null,
+  "itemToPlayerUiMs": null,
+  "libraryCards": null,
+  "libraryLoadFps": null,
+  "libraryLoadLongTaskMs": null,
+  "librarySweepFps": null,
+  "librarySweepLongTaskMs": null,
+  "guideFirstRowsMs": null,
+  "guideRows": null,
+  "guideLoadFps": null,
+  "guideLoadLongTaskMs": null,
+  "guideSweepFps": null,
+  "guideHorizontalFps": null,
+  "tvHomePressMs": 13.1,
+  "tvLibraryCards": 2940,
+  "tvLibraryPressMs": 47.3,
+  "tvLibraryPressP90Ms": 68.9
+ }
+}

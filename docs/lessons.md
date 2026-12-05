@@ -26,4 +26,23 @@
 - Why: the phase 6 APK / IPA / IPK jobs were built and checksummed but would never have been attached (review, 2026-11-28).
 - Areas: .github/workflows | Added 2026-11-28 | Last confirmed 2026-11-28
 
+### L6: Never use a commit as a temporary save without checking git can commit
+- Do: compare against main in a separate worktree (`git worktree add`), not by committing then checking out older files.
+- Why: the WIP commit failed (no git user set on this PC) and the follow-up checkout/reset wiped the edits and moved the branch back (2026-12-05).
+- Areas: git | Added 2026-12-05 | Last confirmed 2026-12-05
+
+### L7: A GPU filter test that exits 0 hasn't proved the picture is right
+- Do: for overlay / tone-mapping changes, grab a frame and check pixels against the CPU filter's result.
+- Why: two overlay checks "passed" with an invisible subtitle because the test image itself was wrong (2026-12-05).
+- Areas: server/src/services/hwaccel.ts, hwdetect.ts | Added 2026-12-05 | Last confirmed 2026-12-05
+
+### L8: Review a long build's recipe before starting the build
+- Do: run the fresh review on a build change (ffmpeg fork, release workflow) before kicking off a multi-hour build.
+- Why: the no-fdk ffmpeg builds were started first; the review then asked for a version mark and one more fdk path, so the run was cancelled and restarted (2026-12-05).
+- Areas: scripts/ffmpeg.json, Bucifer6/jellyfin-ffmpeg | Added 2026-12-05 | Last confirmed 2026-12-05
+
+### L9: Dry-run a release job's checks on real files before the run that depends on them
+- Do: run the check / publish steps locally on files with the real names (or keep the publish job re-runnable on stored builds).
+- Why: the fdk check matched its own unpack folder ("…nofdk1…") after 2.5 h of builds; the retry then hit GitHub's rule that the Actions token can't tag a commit with different workflow files, so the release was published by hand (2026-12-05).
+- Areas: Bucifer6/jellyfin-ffmpeg, .github/workflows | Added 2026-12-05 | Last confirmed 2026-12-05
 ## Retired

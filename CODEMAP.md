@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-01 (branch transcoding/phase-5-subtitle-ocr)
+Updated: 2026-12-05 (branch ffmpeg-no-fdk)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -77,6 +77,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
 - Uses: detect report methods (`deviceKey` from hwdetect `deviceKeyOf`), `maxEncoderSessions` for GPU session limits.
 - Watch out: everything but `jobLoad` is pure (test/gpu-select.test.ts). TranscodeJob registers in `jobLoad` while its ffmpeg runs and removes itself on exit/stop; a job only moves to an entry that produces the same codec once segments were served.
+
+### ffmpeg pipelines and hardware detection (`server/src/services/hwaccel.ts`, `hwdetect.ts`)
+- Does: hwaccel.ts builds every video ffmpeg command (device args, full GPU / hybrid / software filter chains, encoders, GPU subtitle overlay); hwdetect.ts runs real 2 s test transcodes with those same builders and writes the detect report that steers playback.
+- Watch out: QSV's `hwmap=derive_device=qsv` makes a second QSV device; overlay_qsv refuses frames from two devices, so QSV maps into `qs` with plain `hwmap`: always over DXVA2, over D3D11 / VA-API only with a GPU overlay. Only Intel HD 630 over DXVA2 is checked on real hardware; other paths are pinned by unit tests only. An ffmpeg exit code of 0 does not prove an overlay drew anything: check pixels.
 
 ### Remote transcoding workers (`server/src/services/workers/`, `server/src/worker/`, `routes/workers.ts`)
 - Does: pairing keys, worker connections and RemoteProcess (registry.ts); command rewrite to HTTP input/PUT output and the worker's command check (protocol.ts); the `vibe worker` program (worker/main.ts, worker/mode.ts picks its own data folder before config loads). See docs/REMOTE_TRANSCODING.md.
@@ -192,12 +196,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ## Change -> retest
 | If you change... | Also check... | Tests to run |
 |---|---|---|
+| `server/src/services/hwaccel.ts` | Admin → Transcoding → Re-run detection on a real GPU; remote worker command check (filter allow-list in `workers/protocol.ts`) | `server/test/hwaccel.test.ts`, `gpu-burn-in.test.ts`, `remote-workers.test.ts`, `gpu-select.test.ts` |
 | `shared/src/playerPrefs.ts` | run sync-types; web + mobile players' track choice and skip | `server/test/playback-prefs.test.ts`, web + mobile test suites |
 | `UserPreferences` / `SubtitleStyle` fields | `auth.ts mergePrefs` / `normalizeSubtitleStyle` / `normalizeTextFilter`, web Settings, mobile settings | `playback-prefs.test.ts`, `home-layout.test.ts`, `subtitle-filter.test.ts` |
 | `shared/src/profanity.ts` | run sync-types; web `prepare.ts` / `SubtitleOverlay.tsx`, mobile `VideoPlayerScreen.tsx` | `subtitle-filter.test.ts`, `web/test/subtitle-prepare.test.ts` |
 | `services/subocr/*`, `subtitleTrackList` | the ffmpeg command on a real file (test needs `tesseract`), burn-in list in PlaybackInfo | `server/test/subtitle-ocr.test.ts` |
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
+| `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |

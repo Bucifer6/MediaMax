@@ -1,6 +1,14 @@
 {
-  "repo": "BtbN/FFmpeg-Builds",
-  "branch": "8.1",
-  "tag": "latest",
-  "sha256": {}
+  "repo": "Bucifer6/jellyfin-ffmpeg",
+  "tag": "v8.1.3-2-nofdk1",
+  "commit": "8e0778464646840c004e3afca0523975b43b9fed",
+  "sha256": {
+    "windows-x64": "49a6bb0d45e69bff866f90ce5a2ef31f8ebcc0bafa28b3173018b57969710365",
+    "linux-x64": "6a6c8493317abbd1e67880a0ac2d71e39fd95c4175103c8669043b03e7413da3",
+    "linux-arm64": "66780cf2e5871e70ee0dd0fcc83c22f904a639bed3003dad6a247727b4a44d86"
+  },
+  "debian": {
+    "amd64": "9d19fff93e8ae447ac25c017fad523673fe0a5579af5694ff743ac356967cdc8",
+    "arm64": "690170f30226dd3b9323028bfed7dd53ced2ea3766a6cf43a6c94c5a81169f87"
+  }
 }

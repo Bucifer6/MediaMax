@@ -82,9 +82,10 @@ export function peekHandlers(item: Item) {
       if (e.currentTarget === e.target && (isTv() || e.currentTarget.matches(':focus-visible'))) intent(item, e.currentTarget, 'focus');
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
-      // Into the peek card itself (from the focused element up, not a search of the whole page on every move).
-      const to = e.relatedTarget as Element | null;
-      if (to && typeof to.closest === 'function' && to.closest('.peek')) return;
+      // Focus moving into the peek card keeps it open (there is only ever one .peek; closest() rather than a
+      // document-wide query, which costs tens of ms per D-pad press on a TV with a long library grid).
+      const to = e.relatedTarget;
+      if (to instanceof Element && to.closest('.peek')) return;
       leave(e.currentTarget, 60);
     },
   };

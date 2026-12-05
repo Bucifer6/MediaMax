@@ -288,8 +288,11 @@ export interface VideoPipeline {
   overlay?: { sub: string[]; filter: string };
 }
 
-/** Arguments before -i: device creation and (optionally) hardware decoding. */
-export function hwInputArgs(t: HwTarget, mode: 'full' | 'hybrid', decode: boolean): string[] {
+/**
+ * Arguments before -i: device creation and (optionally) hardware decoding. `qsvShared`: QSV full pipeline whose
+ * filters map into the QSV device itself (see buildVideoPipeline), so the filter device is `qs`, not the decoder's.
+ */
+export function hwInputArgs(t: HwTarget, mode: 'full' | 'hybrid', decode: boolean, qsvShared = false): string[] {
   const win = t.platform === 'win32';
   const idx = String(t.gpuIndex ?? 0);
   const full = mode === 'full';
@@ -307,11 +310,11 @@ export function hwInputArgs(t: HwTarget, mode: 'full' | 'hybrid', decode: boolea
         return a;
       }
       if (win) {
-        const a = ['-init_hw_device', `d3d11va=dx11:${idx}`, '-init_hw_device', 'qsv=qs@dx11', '-filter_hw_device', full ? 'dx11' : 'qs'];
+        const a = ['-init_hw_device', `d3d11va=dx11:${idx}`, '-init_hw_device', 'qsv=qs@dx11', '-filter_hw_device', full && !qsvShared ? 'dx11' : 'qs'];
         if (decode) a.push('-hwaccel', 'd3d11va', '-hwaccel_device', 'dx11', ...(full ? ['-hwaccel_output_format', 'd3d11'] : []));
         return a;
       }
-      const a = ['-init_hw_device', `vaapi=va:${t.vaapiDevice}`, '-init_hw_device', 'qsv=qs@va', '-filter_hw_device', full ? 'va' : 'qs'];
+      const a = ['-init_hw_device', `vaapi=va:${t.vaapiDevice}`, '-init_hw_device', 'qsv=qs@va', '-filter_hw_device', full && !qsvShared ? 'va' : 'qs'];
       if (decode) a.push('-hwaccel', 'vaapi', '-hwaccel_device', 'va', ...(full ? ['-hwaccel_output_format', 'vaapi'] : []));
       return a;
     }
@@ -366,7 +369,8 @@ export function overlayFrameSize(srcW: number | null | undefined, srcH: number |
 export function gpuOverlaySubFilters(hw: HwAccel, w: number, h: number): string[] | null {
   switch (hw) {
     case 'vaapi': return [`scale=${w}:${h}`, 'format=bgra', 'hwupload'];
-    case 'qsv': return [`scale=${w}:${h}`, 'format=bgra', 'hwupload=derive_device=qsv:extra_hw_frames=64'];
+    // Uploaded into the filter device, which is the QSV device the video is mapped into (overlay_qsv needs one device).
+    case 'qsv': return [`scale=${w}:${h}`, 'format=bgra', 'hwupload=extra_hw_frames=64'];
     // overlay_cuda blends an alpha overlay only as yuva420p onto yuv420p (vf_overlay_cuda formats_match).
     case 'nvenc': return [`scale=${w}:${h}`, 'format=yuva420p', 'hwupload'];
     default: return null;
@@ -436,24 +440,29 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   if (full) {
     const filters: string[] = [];
     const win = t.platform === 'win32';
-    // Pass decoded surfaces through; frames the GPU could not decode are uploaded instead of failing.
+    const ov = p.gpuOverlay ? gpuOverlaySubFilters(hw, p.gpuOverlay.w, p.gpuOverlay.h) : null;
+    // QSV: map decoded surfaces into the `qs` device itself (plain hwmap) instead of deriving a new QSV device, which
+    // overlay_qsv rejects ("Inputs with different underlying QSV devices are forbidden": the subtitles are uploaded to
+    // `qs`). Always over DXVA2; over D3D11 / VA-API only for a GPU overlay, which then has no upload step for frames
+    // the GPU could not decode: such a file fails to start and the job retries with CPU burn-in (gpuOverlayOverride).
+    const qsvShared = hw === 'qsv' && (qsvDxva2(t) || !!ov);
+    // Pass decoded surfaces through; frames the GPU could not decode are uploaded instead of failing (not for qsvShared;
+    // over DXVA2 an upload step fails on the old runtime anyway).
     if (hw === 'vaapi') filters.push('format=nv12|p010le|vaapi', 'hwupload');
     else if (hw === 'nvenc') filters.push('format=nv12|p010le|cuda', 'hwupload');
-    // DXVA2 surfaces map straight to QSV (an upload step there fails on the old runtime).
-    else if (hw === 'qsv' && !qsvDxva2(t)) filters.push(`format=nv12|p010le|${win ? 'd3d11' : 'vaapi'}`, 'hwupload');
+    else if (hw === 'qsv' && !qsvShared) filters.push(`format=nv12|p010le|${win ? 'd3d11' : 'vaapi'}`, 'hwupload');
     if (gpuDeint && hw === 'vaapi') filters.push('deinterlace_vaapi=rate=field');
     if (gpuDeint && hw === 'nvenc') filters.push('yadif_cuda=mode=send_field:parity=auto:deint=interlaced');
     // QSV on Linux can tone-map on the VA-API side before mapping to QSV.
     if (hw === 'qsv' && p.toneMap && p.toneMap !== 'qsv') filters.push(...hwToneMap('vaapi', p.toneMap, f, false, algo));
-    if (hw === 'qsv') filters.push('hwmap=derive_device=qsv', 'format=qsv');
+    if (hw === 'qsv') filters.push(qsvShared ? 'hwmap' : 'hwmap=derive_device=qsv', 'format=qsv');
     // QSV deinterlaces in vpp_qsv: merged into the tone-mapping vpp_qsv when there is one.
     if (gpuDeint && hw === 'qsv' && p.toneMap !== 'qsv') filters.push('vpp_qsv=deinterlace=2');
     if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv', algo));
-    const ov = p.gpuOverlay ? gpuOverlaySubFilters(hw, p.gpuOverlay.w, p.gpuOverlay.h) : null;
     filters.push(hwScale(hw, needScale ? h : null, ov ? 'yuv420p' : 'nv12'));
     // vpp_qsv=deinterlace=2 keeps the frame rate (FFmpeg 5.1's vpp_qsv has no rate=field); VA-API and CUDA output field rate.
     return {
-      mode: 'full', inputArgs: hwInputArgs(t, 'full', true), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv',
+      mode: 'full', inputArgs: hwInputArgs(t, 'full', true, qsvShared), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv',
       ...(ov ? { overlay: { sub: ov, filter: gpuOverlayFilter(hw, p.gpuOverlay!.text) } } : {}),
     };
   }
