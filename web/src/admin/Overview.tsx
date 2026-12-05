@@ -1,7 +1,7 @@
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { ActiveSession, SessionDetails, StreamAction } from '@mediamax/shared';
+import type { ActiveSession, BandwidthReport, SessionDetails, StreamAction } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { useAsync, useServerEvent } from '../hooks';
@@ -12,6 +12,7 @@ import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
 import { reasonLabel } from '../utils/helpLinks';
 import { sessionText } from '../utils/serverText';
+import { BandwidthChart, rate } from './Bandwidth';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
   const body = (
@@ -52,6 +53,14 @@ function Stat({ icon, label, value, to }: { icon: IconName; label: string; value
   return to ? <Link to={to} className="stat">{body}</Link> : <div className="stat">{body}</div>;
 }
 
+/** Outgoing streaming rate now, split home network / remote (details in the chart below). */
+function BandwidthTile({ bw }: { bw: BandwidthReport | undefined }) {
+  if (!bw) return <Health icon="activity" label={tr('admin.overview.bandwidth')} value="…" />;
+  const n = bw.now;
+  const sub = n.totalKbps ? tr('admin.overview.bandwidthSplit', { local: rate(n.localKbps), remote: rate(n.remoteKbps) }) : tr('admin.overview.bandwidthIdle');
+  return <Health icon="activity" label={tr('admin.overview.bandwidth')} value={rate(n.totalKbps)} sub={sub} to="/admin/settings?tab=transcoding" />;
+}
+
 const ACTION_LABEL: Record<StreamAction, string> = {
   get direct() { return tr('admin.overview.directPlay'); }, get copy() { return tr('admin.overview.directStream'); }, get transcode() { return tr('admin.stats.transcode'); }, get 'burn-in'() { return tr('admin.overview.burnIn'); }, get external() { return tr('admin.overview.externalFile'); }, get embedded() { return tr('admin.overview.extractedFromFile'); }, get live() { return tr('nav.live'); },
 };
@@ -74,6 +83,27 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
       <span className="session-row-label">{label}</span>
       <div className="session-row-body">{children}</div>
     </div>
+  );
+}
+
+/** What a stream uses now: measured from the segments it pulls, else estimated from its bitrate. */
+function sessionRate(s: ActiveSession): number | null {
+  if (s.state === 'paused') return null;
+  return s.throughput?.rateKbps ?? s.details?.stream.outputBitrate ?? (s.method !== 'direct' ? s.transcodeInfo?.bitrate : null) ?? s.details?.stream.bitrate ?? null;
+}
+
+/** Bandwidth this stream uses and the viewer's connection speed (measured from how fast its segments go out). */
+function NetworkRow({ s }: { s: ActiveSession }) {
+  const used = sessionRate(s);
+  const conn = s.throughput?.connectionKbps ?? null;
+  const tight = conn != null && used != null && conn < used * 1.5;
+  return (
+    <DetailRow label={tr('admin.overview.network')}>
+      {used != null && <div>{tr('admin.overview.usingRate', { value: formatBitrate(used) })}</div>}
+      {conn != null ? <Outcome>{tr('admin.overview.connectionSpeed', { value: formatBitrate(conn) })}</Outcome>
+        : <div className="muted">{s.method === 'direct' ? tr('admin.overview.connectionDirect') : tr('admin.overview.connectionMeasuring')}</div>}
+      {tight && <div className="session-reason">{tr('admin.overview.connectionTight')}</div>}
+    </DetailRow>
   );
 }
 
@@ -100,6 +130,7 @@ function SessionDetailsView({ s, d }: { s: ActiveSession; d: SessionDetails }) {
           <Outcome>{sessionText(st.delivery)}{st.outputBitrate ? ` (${formatBitrate(st.outputBitrate)})` : ''}</Outcome>
           {st.reasons.map((r) => <div key={r} className="session-reason">{sessionText(reasonLabel(r))}</div>)}
         </DetailRow>
+        <NetworkRow s={s} />
         {d.video && (
           <DetailRow label={tr('item.video')}>
             <div>{d.video.label}{d.video.range ? ` ${d.video.range}` : ''}{d.video.frameRate ? <span className="muted"> · {tr('admin.hardwareDetect.fps', { value: Math.round(d.video.frameRate * 100) / 100 })}</span> : null}</div>
@@ -128,12 +159,18 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
   s: ActiveSession; onKill: (s: ActiveSession) => void; onCommand: (s: ActiveSession, action: 'pause' | 'play') => void; onMessage: (s: ActiveSession) => void;
 }) {
   const pct = s.durationMs ? (s.positionMs / s.durationMs) * 100 : 0;
+  // The title page for films, episodes and music; a live channel opens in the player.
+  const openTo = s.itemId ? `/item/${encodeURIComponent(s.itemId)}` : s.channelId ? `/watch/live/${encodeURIComponent(s.channelId)}` : null;
   return (
     <div className="session-card">
       <div className="session-head">
-        <div className={`session-art${s.channelId ? ' is-logo' : ''}`}><Img src={s.posterUrl} width={160} fallback={<Icon name={s.channelId ? 'tv' : 'film'} size={24} />} /></div>
+        {(() => {
+          const art = <Img src={s.posterUrl} width={160} fallback={<Icon name={s.channelId ? 'tv' : 'film'} size={24} />} />;
+          const cls = `session-art${s.channelId ? ' is-logo' : ''}`;
+          return openTo ? <Link to={openTo} className={cls} tabIndex={-1} aria-hidden="true">{art}</Link> : <div className={cls}>{art}</div>;
+        })()}
         <div className="session-body">
-          <div className="session-title">{s.title}</div>
+          <div className="session-title">{openTo ? <Link to={openTo} title={tr('admin.overview.openItem', { title: s.title })}>{s.title}</Link> : s.title}</div>
           {s.subtitle && <div className="muted session-sub">{s.subtitle}</div>}
           {s.durationMs ? (
             <small className="muted session-time">{formatClock(s.positionMs)} / {formatClock(s.durationMs)}</small>
@@ -158,6 +195,7 @@ function SessionCard({ s, onKill, onCommand, onMessage }: {
           {s.remoteAddress && <span><Icon name="globe" size={13} /> {s.remoteAddress}</span>}
         </div>
       )}
+      {!s.details && <div className="session-rows"><NetworkRow s={s} /></div>}
       <div className="session-user"><Icon name="user" size={14} /> {s.userName}</div>
       <div className="session-controls">
         {s.state === 'paused'
@@ -210,15 +248,30 @@ export function Overview() {
   const [sessions, setSessions] = useState<ActiveSession[] | null>(null);
   const activity = useAsync(() => api.admin.activity(8, 0), []);
   const tasks = useAsync(() => api.admin.tasks(), []);
+  const bandwidth = useAsync(() => api.system.bandwidth(), []);
+  const bwTimer = useRef(0);
 
   useEffect(() => {
     api.playback.sessions().then(setSessions).catch(() => setSessions([]));
     const t = window.setInterval(() => stats.reload(), 60000);
-    return () => window.clearInterval(t);
+    // Every 15 s: the rate chart, and the cards' measured speeds (those change without a session event).
+    const b = window.setInterval(() => {
+      bandwidth.reload();
+      api.playback.sessions().then(setSessions).catch(() => {});
+    }, 15000);
+    return () => {
+      window.clearInterval(t);
+      window.clearInterval(b);
+      window.clearTimeout(bwTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useServerEvent((ev) => {
-    if (ev.type === 'sessions.updated') setSessions(ev.sessions);
+    if (ev.type !== 'sessions.updated') return;
+    setSessions(ev.sessions);
+    // A stream started, stopped or paused: refresh the rate soon (progress updates arrive often; one fetch is enough).
+    window.clearTimeout(bwTimer.current);
+    bwTimer.current = window.setTimeout(() => bandwidth.reload(), 1500);
   });
 
   const [messageTo, setMessageTo] = useState<ActiveSession | null>(null);
@@ -248,7 +301,7 @@ export function Overview() {
       <UpdateBanner />
       <h2 className="sr-only">{tr('admin.overview.serverHealth')}</h2>
       <div className="health-grid">
-        {!st ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} h={112} />) : (() => {
+        {!st ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} h={112} />) : (() => {
           const streams = sessions?.length ?? st.activeSessions;
           const transcodes = sessions ? sessions.filter((x) => x.method === 'transcode').length : st.transcodes;
           const failed = (tasks.data ?? []).filter((t) => t.lastResult === 'error');
@@ -258,12 +311,20 @@ export function Overview() {
             <>
               <Health icon="server" label={tr('admin.overview.server')} value={tr('admin.overview.running')} sub={tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) })} tone="ok" to="/admin/activity" />
               <Health icon="play" label={tr('admin.overview.streams')} value={streams} sub={streams ? tr('admin.overview.transcoding', { transcodes }) : tr('admin.overview.nobodyIsWatching')} tone={transcodes > 0 ? 'warn' : 'ok'} to="/admin/settings?tab=transcoding" />
+              <BandwidthTile bw={bandwidth.data} />
               <Health icon="database" label={tr('admin.overview.freeDisk')} value={formatBytes(st.diskFreeBytes)} sub={lowDisk ? tr('admin.overview.runningLow') : tr('admin.overview.spaceForRecordingsAnd')} tone={st.diskFreeBytes == null ? undefined : lowDisk ? 'warn' : 'ok'} to="/admin/storage" />
               <Health icon="clock" label={tr('admin.overview.scheduledTasks')} value={tasks.data ? (failed.length ? tr('admin.overview.tasksFailed', { count: failed.length }) : running.length ? tr('admin.overview.tasksRunning', { count: running.length }) : tr('admin.overview.allGood')) : '…'} sub={failed[0]?.name ?? (running[0] ? running[0].name : tasks.data ? tr('admin.overview.taskCount', { count: tasks.data.length }) : undefined)} tone={!tasks.data ? undefined : failed.length ? 'err' : 'ok'} to="/admin/tasks" />
             </>
           );
         })()}
       </div>
+
+      {bandwidth.data && (
+        <section className="admin-section">
+          <h2 className="section-title">{tr('admin.overview.streamingBandwidth')}</h2>
+          <BandwidthChart report={bandwidth.data} />
+        </section>
+      )}
 
       <section className="admin-section">
         <h2 className="section-title">{tr('roulette.library')}</h2>

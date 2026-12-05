@@ -29,4 +29,4 @@ The first time you open a new server, the setup wizard asks for:
 
 ## The admin dashboard
 
-**Admin → Overview** shows who is watching now (with the playback method and why something transcodes), library counts, disk space and recent activity. Everything is also in **Admin → Activity & logs**.
+**Admin → Overview** shows who is watching now (with the playback method and why something transcodes), library counts, disk space and recent activity. Each stream shows the bandwidth it uses and the viewer's connection speed, measured from how fast its video goes out (not measured for direct play), with a warning when the connection is barely faster than the stream; select a title to open it. **Bandwidth** shows what the server is streaming now, split between the home network and remote viewers, with a chart of the last 24 hours (or a table: **Show as table**). Everything is also in **Admin → Activity & logs**.

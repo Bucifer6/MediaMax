@@ -1037,6 +1037,11 @@ export interface ActiveSession {
   } | null;
   /** Emby-style breakdown of the stream for the admin dashboard (client, stream, video, audio, subtitles). */
   details?: SessionDetails | null;
+  /**
+   * Measured from the HLS segments sent to this session: what it pulled over the last 30 s, and how fast its segments
+   * went out (its connection speed). Null values: not measured yet, or a direct-play stream (not metered).
+   */
+  throughput?: { rateKbps: number | null; connectionKbps: number | null } | null;
 }
 
 /** What happens to one part of a stream on its way to the client. */
@@ -2135,6 +2140,34 @@ export interface DashboardStats {
   diskFreeBytes: number | null;
   version: string;
   uptimeSeconds: number;
+}
+
+/** Streaming bandwidth going out of the server right now (kbps), split by home network and remote. */
+export interface BandwidthNow {
+  totalKbps: number;
+  localKbps: number;
+  remoteKbps: number;
+  /** Streams counted (paused ones send nothing and are left out). */
+  streams: number;
+  /** Streams whose bitrate is not known (not in the totals). */
+  unknown: number;
+}
+
+/** One minute of the bandwidth history: average kbps over that minute. */
+export interface BandwidthSample {
+  /** Start of the minute, epoch ms. */
+  t: number;
+  local: number;
+  remote: number;
+}
+
+/** Admin → Overview bandwidth: the current rate, the remote cap and the last 24 hours. */
+export interface BandwidthReport {
+  now: BandwidthNow;
+  /** Admin → Streaming "Remote quality limit" (kbps), null = none. */
+  remoteMaxKbps: number | null;
+  /** Oldest first, one sample per minute, at most 24 hours (since the server started). */
+  history: BandwidthSample[];
 }
 
 export interface DirectoryEntry {

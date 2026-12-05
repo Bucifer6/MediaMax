@@ -1,7 +1,7 @@
 import type {
   ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
-  CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
+  CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
   GuideResponse, HomeResponse, Item, LastfmAuthStart, LastfmStatus, Lyrics, PodcastSearchResult, PodcastSubscription, SubscribePodcastRequest, ItemQuery, ItemSort, Library, LivePlayRequest, LiveSource, LoginRequest,
   Paged, PinLoginRequest, DownloadRule, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest, Program, ProgressReport, PublicProfile, Recording,
   RecordingRule, RecordingStatus, RemoteSubtitle, ScheduledTask, SearchResponse, ServerSettings, ServerStats, SetupRequest, SystemInfo,
@@ -35,6 +35,7 @@ export const api = {
     info: () => http.get<SystemInfo>('/system/info'),
     setup: (body: SetupRequest) => http.post<AuthResponse>('/setup', body),
     stats: () => http.get<DashboardStats>('/system/stats'),
+    bandwidth: () => http.get<BandwidthReport>('/system/bandwidth'),
     browse: (path?: string) => http.get<DirectoryEntry[]>('/system/browse', { path }),
     logs: (lines = 500) => http.get<{ lines: string[] }>('/system/logs', { lines }),
   },

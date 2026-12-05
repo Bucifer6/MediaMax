@@ -26,6 +26,7 @@ import { initHardwareDetection } from './services/hwdetect.js';
 import { initUpdates } from './services/updates.js';
 import { warmFeatureMap } from './services/music/featureMap.js';
 import { startWatchdog } from './util/watchdog.js';
+import { startBandwidthSampler, stopBandwidthSampler } from './services/bandwidth.js';
 
 const log = logger('main');
 
@@ -49,6 +50,7 @@ async function main() {
   log.info(`Data directory: ${config.dataDir}`);
   log.info(`Help Centre: ${helpArticleCount()} articles from ${config.helpDir}`);
   if (process.env.MEDIAMAX_NO_SCHEDULER !== '1') startScheduler();
+  startBandwidthSampler(); // Admin → Overview's 24-hour bandwidth chart
   void warmFeatureMap(); // whole-library features for radio and recommendations, built in the background
   syncDlna();
   startRemoteAccess();
@@ -65,6 +67,7 @@ async function main() {
     // Don't hang on a stuck integration or a long-lived connection.
     setTimeout(() => process.exit(0), 10000).unref();
     stopScheduler();
+    stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
     stopAllSessions();
     stopActiveRecordings();

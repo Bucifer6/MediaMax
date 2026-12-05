@@ -25,6 +25,7 @@ import { doviMasterForJob } from '../services/dovi.js';
 import { serveSubtitle } from './streaming.js';
 import { byteRange } from '../util/byteRange.js';
 import { userT } from '../services/translate.js';
+import { recordSent } from '../services/throughput.js';
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo',
@@ -231,6 +232,19 @@ export default async function playbackRoutes(app: FastifyInstance) {
     return proxyRemote(req, reply, m.remote_url, ua || USER_AGENT, mime, isUntrustedMedia(m.item_id));
   });
 
+  /** Send a segment file and record its size and send time for the session's throughput (Admin → Overview). */
+  const metered = (sessionId: string, reply: FastifyReply, file: string) => {
+    let bytes = 0;
+    try {
+      bytes = fs.statSync(file).size;
+    } catch {
+      /* createReadStream reports it */
+    }
+    const t0 = Date.now();
+    reply.raw.once('finish', () => recordSent(sessionId, bytes, Date.now() - t0));
+    return fs.createReadStream(file);
+  };
+
   const hlsHandler = async (req: FastifyRequest<{ Params: { sessionId: string; file: string } }>, reply: FastifyReply) => {
     const a = requireUser(req);
     const s = getSession(req.params.sessionId);
@@ -257,7 +271,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
         return r.body;
       }
       reply.type(r.type).header('Cache-Control', 'private, max-age=600');
-      return fs.createReadStream(r.path);
+      return metered(s.id, reply, r.path);
     }
     const job = s.job ?? liveJobBySession.get(s.id);
     if (!job) throw notFound('No stream for this session');
@@ -288,7 +302,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
     if (file === 'init.mp4' && job.segmentType === 'fmp4') {
       const initPath = await job.initSegment();
       reply.type('video/mp4').header('Cache-Control', 'private, max-age=600');
-      return fs.createReadStream(initPath);
+      return metered(s.id, reply, initPath);
     }
     const m = file.match(/^seg(\d+)\.(ts|m4s)$/);
     if (!m || m[2] !== job.segmentExt) throw notFound();
@@ -305,7 +319,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       if (!fs.existsSync(segPath)) throw notFound('Segment not available');
     }
     reply.type(job.segmentType === 'fmp4' ? 'video/mp4' : 'video/mp2t').header('Cache-Control', 'private, max-age=600');
-    return fs.createReadStream(segPath);
+    return metered(s.id, reply, segPath);
   };
   app.get<{ Params: { sessionId: string; file: string } }>('/stream/hls/:sessionId/:file', hlsHandler);
   app.get<{ Params: { sessionId: string; file: string } }>('/livetv/hls/:sessionId/:file', hlsHandler);

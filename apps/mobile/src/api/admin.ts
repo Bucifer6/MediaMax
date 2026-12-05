@@ -16,6 +16,7 @@ import type {
   CreateLibraryRequest,
   CreateProfileRequest,
   CreateUserRequest,
+  BandwidthReport,
   DashboardStats,
   Device,
   DirectoryEntry,
@@ -68,6 +69,7 @@ export function adminApi(api: MediaMaxClient) {
     ...liveTvAdminApi(api),
     /* ----- Overview ----- */
     stats: () => api.get<DashboardStats>('/system/stats'),
+    bandwidth: () => api.get<BandwidthReport>('/system/bandwidth'),
     sessions: () => api.get<ActiveSession[]>('/sessions'),
     killSession: (id: string, reason?: string) => api.del<Ok>(`/sessions/${enc(id)}`, { reason }),
     sessionCommand: (id: string, body: { action: 'pause' | 'play' | 'togglePause' | 'message'; text?: string; header?: string }) =>

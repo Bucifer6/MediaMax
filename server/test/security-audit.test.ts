@@ -107,7 +107,7 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
 });
 
 test('route table: admin areas refuse a signed-in non-admin', async () => {
-  const ADMIN_PREFIXES = ['/api/v1/admin/', '/api/v1/users', '/api/v1/settings', '/api/v1/system/logs', '/api/v1/system/browse', '/api/v1/system/stats',
+  const ADMIN_PREFIXES = ['/api/v1/admin/', '/api/v1/users', '/api/v1/settings', '/api/v1/system/logs', '/api/v1/system/browse', '/api/v1/system/stats', '/api/v1/system/bandwidth',
     '/api/v1/activity', '/api/v1/tasks', '/api/v1/sessions', '/api/v1/metrics', '/api/v1/invites', '/api/v1/livetv/sources', '/api/v1/livetv/epg-sources',
     '/api/v1/integrations/', '/api/v1/storage', '/api/v1/notify/', '/api/v1/stats/server', '/api/v1/arr/queue', '/api/v1/arr/health', '/api/v1/branding/looks'];
   const wrong: string[] = [];

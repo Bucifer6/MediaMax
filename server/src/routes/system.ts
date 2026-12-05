@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { hasSourcePlugins } from '../services/sources.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
+import type { BandwidthReport, DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
@@ -10,6 +10,7 @@ import { getSettings, updateSettings, serverId, publicSettings } from '../servic
 import { getBranding, updateBranding } from '../services/branding.js';
 import { createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
 import { listSessions, transcodeCount } from '../services/playback.js';
+import { bandwidthReport } from '../services/bandwidth.js';
 import { listTasks, runTask } from '../services/tasks.js';
 import { reqT } from '../services/translate.js';
 import { listActivity, logActivity } from '../services/activity.js';
@@ -52,6 +53,11 @@ export default async function systemRoutes(app: FastifyInstance) {
     }
     logActivity('setup', `Server set up by ${user.displayName}`);
     return issueToken(user.id, deviceFromRequest(req, req.body as any), remoteAddr(req) ?? undefined);
+  });
+
+  app.get('/system/bandwidth', async (req): Promise<BandwidthReport> => {
+    requireAdmin(req);
+    return bandwidthReport();
   });
 
   app.get('/system/stats', async (req): Promise<DashboardStats> => {
