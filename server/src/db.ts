@@ -134,6 +134,13 @@ export const DEVICE_NAME_MIGRATION = ['devices', 'download_rules'].map((t) => [
 /* Likes get a date (Liked Songs sorts by it): existing likes take their last play, else the time of this migration. */
 export const LIKES_BACKFILL = `UPDATE user_data SET favorited_at = COALESCE(last_played_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE favorite = 1 AND favorited_at IS NULL;`;
 
+/**
+ * A track's explicit flag from its advisory: its own tags (extra.advisory) win, else the provider's (provider_meta.advisory,
+ * Deezer). Same rule as items.ts musicInfo. Malformed JSON counts as no advisory.
+ */
+export const EXPLICIT_SQL = `(COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.advisory') END,
+  CASE WHEN json_valid(provider_meta) THEN json_extract(provider_meta, '$.advisory') END) IS 'explicit')`;
+
 const MIGRATIONS: string[] = [
   /* 1: initial schema */ `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -730,6 +737,12 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, channel_id)
   );
   `,
+  /* Skip explicit music (per profile): users.hide_explicit, and items.explicit kept by scanner.ts / builtin.ts (syncExplicit). */ `
+  ALTER TABLE users ADD COLUMN hide_explicit INTEGER NOT NULL DEFAULT 0;
+  UPDATE users SET hide_explicit = 1 WHERE profile_kids = 1;
+  ALTER TABLE items ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0;
+  UPDATE items SET explicit = ${EXPLICIT_SQL} WHERE type = 'track';
+  `,
 ];
 
 function migrate(db: Database) {
@@ -808,3 +821,8 @@ db.exec(`
     BEGIN UPDATE mm_items_version SET v = v + 1; END;
 `);
 export const itemsVersion = (): number => db.get<{ v: number }>('SELECT v FROM temp.mm_items_version')?.v ?? 0;
+
+/** Recompute items.explicit of tracks from their advisory (EXPLICIT_SQL), after their tags or provider data change. */
+export function syncExplicit(...ids: string[]): void {
+  for (const id of ids) db.run(`UPDATE items SET explicit = ${EXPLICIT_SQL} WHERE id = ? AND type = 'track' AND explicit IS NOT ${EXPLICIT_SQL}`, id);
+}

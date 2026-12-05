@@ -38,7 +38,7 @@ Selectează mai mulți utilizatori ca să folosești **Editare în masă** și f
 Proprietarii conturilor își adaugă singuri profilurile (**Setări → Profiluri**). În **Administrare → Utilizatori**, profilurile sunt afișate sub proprietarul lor. **Setări profil** stabilește:
 
 - **Profiluri per cont** (implicit 6) și dacă profilurile sunt permise deloc;
-- **Limită de vârstă implicită pentru profilurile copiilor** și dacă profilurile noi pentru copii ascund titlurile neclasificate;
+- **Limită de vârstă implicită pentru profilurile copiilor** dacă profilurile noi pentru copii ascund titlurile neclasificate și dacă **omit muzica explicită** (pornit implicit: melodiile marcate explicit sunt ascunse și nu se redau niciodată; fiecare profil are propriul comutator **Omite muzica explicită**);
 - **Profilurile pentru copii pot viziona TV live** (canalele nu au clasificări de vârstă, așa că setarea e dezactivată implicit).
 
 Un profil nu primește niciodată mai mult decât proprietarul său: câștigă limita de vârstă mai strictă, iar accesul la biblioteci este un subset al celui al proprietarului.

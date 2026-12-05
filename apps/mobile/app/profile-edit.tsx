@@ -59,6 +59,7 @@ export default function ProfileEditScreen() {
   const [language, setLanguage] = useState('');
   const [maxRating, setMaxRating] = useState<string | null>(null);
   const [hideUnrated, setHideUnrated] = useState(false);
+  const [hideExplicit, setHideExplicit] = useState(false);
   const [kidsTheme, setKidsTheme] = useState(false);
   const [allowLiveTv, setAllowLiveTv] = useState(true);
   const [allowDownloads, setAllowDownloads] = useState(true);
@@ -91,6 +92,7 @@ export default function ProfileEditScreen() {
           setLanguage(p.language ?? '');
           setMaxRating(p.maxContentRating);
           setHideUnrated(p.hideUnrated);
+          setHideExplicit(p.hideExplicit ?? false);
           setKidsTheme(p.themeId === 'kids');
           setAllowLiveTv(p.allowLiveTv);
           setAllowDownloads(p.allowDownloads);
@@ -124,6 +126,7 @@ export default function ProfileEditScreen() {
         isKids: kids,
         kidsTheme,
         hideUnrated,
+        hideExplicit,
         allowLiveTv,
         allowDownloads,
         language: language || null,
@@ -160,10 +163,11 @@ export default function ProfileEditScreen() {
   };
 
   const onKids = (on: boolean) => {
-    const next = withKids({ isKids: kids, kidsTheme, hideUnrated, maxContentRating: maxRating, requestPermissions: perms }, on);
+    const next = withKids({ isKids: kids, kidsTheme, hideUnrated, hideExplicit, maxContentRating: maxRating, requestPermissions: perms }, on);
     setKids(next.isKids);
     setKidsTheme(next.kidsTheme);
     setHideUnrated(next.hideUnrated);
+    setHideExplicit(next.hideExplicit ?? hideExplicit);
     setMaxRating(next.maxContentRating);
     setPerms(next.requestPermissions);
   };
@@ -277,6 +281,7 @@ export default function ProfileEditScreen() {
           <SettingRow icon="language-outline" label={tr('web.profileEditor.audioSubtitleLanguage')} value={PROFILE_LANGUAGES.find(([v]) => v === language)?.[1] ?? tr('settings.serverDefault')} onPress={() => setSheet('language')} />
           <SettingRow icon="shield-half-outline" label={tr('web.profileEditor.maturityRatingLimit')} value={RATING_CHOICES.find((r) => r.value === maxRating)?.label() ?? tr('admin.serverSettings.noLimit')} onPress={() => setSheet('rating')} />
           {maxRating ? <SettingRow icon="eye-off-outline" label={tr('web.profileEditor.hideUnratedTitles')} toggle={hideUnrated} onToggle={setHideUnrated} /> : null}
+          <SettingRow icon="musical-notes-outline" label={tr('profiles.skipExplicit')} toggle={hideExplicit} onToggle={setHideExplicit} />
           <SettingRow icon="tv-outline" label={tr('nav.liveTv')} toggle={allowLiveTv} onToggle={setAllowLiveTv} />
           <SettingRow icon="download-outline" label={tr('settings.downloads')} toggle={allowDownloads} onToggle={setAllowDownloads} />
         </SettingSection>

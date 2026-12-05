@@ -31,6 +31,7 @@ version: 0.9.0
 - **Explicit tags for music**: songs and albums marked explicit show an **E** badge in the app, the mini player, the lock screen, CarPlay and Android Auto. Vibe reads it from the files' tags and from Deezer.
 - **Deezer for music artwork and details**: free and without a key, it adds artist photos, large album covers, genres, labels and release dates. It is on by default (**Admin → Metadata**); the first scan after updating reads music tags again.
 - **Radio in the mini player**: radio stations from an HDHomeRun or an M3U playlist play in the music mini player like a song, and are listed in CarPlay and Android Auto (**Music → Radio**). Phones and tablets need the app update for CarPlay and Android Auto.
+- **Kids profiles skip explicit music**: songs marked explicit are hidden from kids profiles and never play, in albums, playlists, mixes and radio. Any profile can turn **Skip explicit music** on or off in its profile settings, and admins choose the default for new kids profiles (**Admin → Users → Profile settings**).
 - Remote workers only run the commands a transcode needs: their command check was tightened twice (update the workers too, not just the server), and libplacebo tone-mapping now works on them.
 - A worker that reconnects after a network blip no longer leaves its films stuck; they carry on on the next entry.
 - With several GPUs, a fallback from one entry to another keeps playing on every device (HEVC is never sent in a format the player can't read), and HEVC on a remote worker's GPU is offered to devices that can play it.

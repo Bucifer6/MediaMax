@@ -59,6 +59,13 @@ export function accessClause(user: User, alias = 'i', opts: { libraryId?: string
     parts.push(`mm_rating_ok(${eff}, ?, ${unratedOk}) = 1`);
     params.push(max);
   }
+  // Skip explicit music: explicit tracks, and albums with tracks but no clean one (an album with one explicit song
+  // stays, showing its other songs). Everything that plays music goes through this clause, so they never play.
+  if (user.hideExplicit) {
+    parts.push(`NOT (${alias}.type = 'track' AND ${alias}.explicit = 1)`);
+    parts.push(`NOT (${alias}.type = 'album' AND EXISTS (SELECT 1 FROM items xt WHERE xt.parent_id = ${alias}.id AND xt.type = 'track')
+      AND NOT EXISTS (SELECT 1 FROM items xt WHERE xt.parent_id = ${alias}.id AND xt.type = 'track' AND xt.explicit = 0))`);
+  }
   return { sql: parts.length ? parts.join(' AND ') : '1', params };
 }
 

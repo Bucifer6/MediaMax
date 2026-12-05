@@ -29,7 +29,7 @@ export function useBuiltinAvatars(): BuiltinAvatar[] {
   return list;
 }
 
-type Draft = Required<Pick<CreateProfileRequest, 'displayName' | 'isKids' | 'hideUnrated' | 'allowLiveTv' | 'allowDownloads'>> & {
+type Draft = Required<Pick<CreateProfileRequest, 'displayName' | 'isKids' | 'hideUnrated' | 'hideExplicit' | 'allowLiveTv' | 'allowDownloads'>> & {
   avatarId: string | null; color: string | null; language: string; maxContentRating: string | null; libraryIds: string[] | null;
   kidsTheme: boolean; requestPermissions: RequestPermissions | null; requestQuotas: RequestQuotas | null;
 };
@@ -40,6 +40,7 @@ const fromProfile = (p?: Profile): Draft => ({
   color: p?.color ?? null,
   isKids: p?.isKids ?? false,
   hideUnrated: p?.hideUnrated ?? false,
+  hideExplicit: p?.hideExplicit ?? false,
   allowLiveTv: p?.allowLiveTv ?? true,
   allowDownloads: p?.allowDownloads ?? true,
   language: p?.language ?? '',
@@ -87,7 +88,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
     set('libraryIds', next.length === libraries.length ? null : next);
   };
   const setKids = (v: boolean) => setD((x) => ({
-    ...x, isKids: v, kidsTheme: v, hideUnrated: v ? true : x.hideUnrated,
+    ...x, isKids: v, kidsTheme: v, hideUnrated: v ? true : x.hideUnrated, hideExplicit: v ? true : x.hideExplicit,
     maxContentRating: v && !x.maxContentRating ? kidsDefaultRating : x.maxContentRating,
     requestPermissions: v ? { ...DEFAULT_REQUEST_PERMISSIONS, movie: 'none', show: 'none', music: 'none', book: 'none', reportIssues: false } : x.requestPermissions,
   }));
@@ -99,7 +100,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
     setBusy(true);
     try {
       const body: CreateProfileRequest = {
-        displayName: d.displayName.trim(), color: d.color, isKids: d.isKids, hideUnrated: d.hideUnrated, allowLiveTv: d.allowLiveTv,
+        displayName: d.displayName.trim(), color: d.color, isKids: d.isKids, hideUnrated: d.hideUnrated, hideExplicit: d.hideExplicit, allowLiveTv: d.allowLiveTv,
         allowDownloads: d.allowDownloads, language: d.language || null, maxContentRating: d.maxContentRating, libraryIds: d.libraryIds,
         kidsTheme: d.kidsTheme, requestPermissions: d.requestPermissions,
         ...(file ? {} : { avatarId: d.avatarId }),
@@ -205,6 +206,7 @@ export function ProfileEditor({ open, profile, ownerId, libraries, admin, kidsDe
           </Field>
           <div className="field pe-switches">
             <Switch checked={d.hideUnrated} onChange={(v) => set('hideUnrated', v)} label={tr('web.profileEditor.hideUnratedTitles')} disabled={!d.maxContentRating} />
+            <Switch checked={d.hideExplicit} onChange={(v) => set('hideExplicit', v)} label={tr('profiles.skipExplicit')} hint={tr('profiles.skipExplicitHint')} />
             {d.isKids && <Switch checked={d.kidsTheme} onChange={(v) => set('kidsTheme', v)} label={tr('web.profileEditor.kidsTheme')} />}
             <Switch checked={d.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} label={tr('nav.liveTv')} hint={d.isKids ? tr('web.profileEditor.onlyIfTheServer') : undefined} />
             <Switch checked={d.allowDownloads} onChange={(v) => set('allowDownloads', v)} label={tr('settings.downloads')} />

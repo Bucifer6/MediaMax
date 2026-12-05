@@ -16,6 +16,8 @@ test('kids profile turns on its safeguards', () => {
   assert.equal(off.isKids, false);
   assert.equal(off.kidsTheme, false);
   assert.equal(off.maxContentRating, 'PG');
+  assert.equal(withKids({ ...d, hideExplicit: false }, true).hideExplicit, true, 'kids profiles skip explicit music');
+  assert.equal(withKids({ ...d, hideExplicit: false }, false).hideExplicit, false);
 });
 
 test('library access collapses to null when every library is on', () => {

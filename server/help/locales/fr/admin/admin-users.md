@@ -38,7 +38,7 @@ Sélectionnez plusieurs utilisateurs pour une **Modification groupée**, et util
 Les titulaires de compte ajoutent eux-mêmes leurs profils (**Paramètres → Profils**). Dans **Administration → Utilisateurs**, les profils sont affichés sous leur propriétaire. **Paramètres des profils** permet de régler :
 
 - **Profils par compte** (6 par défaut) et si les profils sont autorisés ;
-- **Limite de classification par défaut des profils Enfants** et si les nouveaux profils enfants masquent les titres non classés ;
+- **Limite de classification par défaut des profils Enfants** si les nouveaux profils enfants masquent les titres non classés, et s’ils **ignorent la musique explicite** (activé par défaut : les titres marqués explicites sont masqués et jamais lus ; chaque profil a son propre interrupteur **Ignorer la musique explicite**) ;
 - **Les profils Enfants peuvent regarder la TV en direct** (les chaînes n’ont pas de classification par âge, c’est donc désactivé par défaut).
 
 Un profil n’obtient jamais plus que son propriétaire : la limite de classification la plus stricte l’emporte et l’accès aux bibliothèques est un sous-ensemble de celui du propriétaire.

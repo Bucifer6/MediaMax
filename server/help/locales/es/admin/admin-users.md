@@ -38,7 +38,7 @@ Selecciona varios usuarios para editarlos con **Edición masiva**, y usa **Permi
 Los titulares de las cuentas añaden los perfiles ellos mismos (**Ajustes → Perfiles**). En **Administración → Usuarios**, los perfiles aparecen bajo su titular. **Ajustes del perfil** configura:
 
 - **Perfiles por cuenta** (6 por defecto) y si se permiten perfiles o no;
-- **Límite de clasificación predeterminado para perfiles infantiles** y si los nuevos perfiles infantiles ocultan los títulos sin clasificar;
+- **Límite de clasificación predeterminado para perfiles infantiles** si los nuevos perfiles infantiles ocultan los títulos sin clasificar y si **omiten la música explícita** (activado por defecto: las canciones marcadas como explícitas se ocultan y nunca suenan; cada perfil tiene su propio interruptor **Omitir música explícita**);
 - **Los perfiles infantiles pueden ver TV en vivo** (los canales no tienen clasificación por edades, así que está desactivado por defecto).
 
 Un perfil nunca obtiene más que su titular: gana el límite de clasificación más estricto y el acceso a bibliotecas es un subconjunto del del titular.

@@ -38,7 +38,7 @@ Seleziona più utenti per usare **Modifica in blocco** e usa **Permessi predefin
 I titolari degli account aggiungono i profili da soli (**Impostazioni → Profili**). In **Amministrazione → Utenti**, i profili sono mostrati sotto il loro titolare. **Impostazioni del profilo** imposta:
 
 - **Profili per account** (predefinito 6) e se i profili sono consentiti;
-- **Limite di classificazione predefinito per i profili Bambini** e se i nuovi profili Bambini nascondono i titoli senza classificazione;
+- **Limite di classificazione predefinito per i profili Bambini** se i nuovi profili Bambini nascondono i titoli senza classificazione e se **saltano la musica esplicita** (attivo di default: i brani segnati come espliciti sono nascosti e non vengono mai riprodotti; ogni profilo ha il proprio interruttore **Salta la musica esplicita**);
 - **I profili Bambini possono guardare la TV in diretta** (i canali non hanno classificazioni per età, quindi è disattivato per impostazione predefinita).
 
 Un profilo non ottiene mai più del suo titolare: vince il limite di classificazione più restrittivo e l'accesso alle librerie è un sottoinsieme di quello del titolare.

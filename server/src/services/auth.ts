@@ -280,6 +280,7 @@ export function toUser(r: Row): User {
     profileColor: r.profile_color ?? null,
     avatarId: r.avatar ? null : r.avatar_builtin ?? null,
     hideUnrated: !!r.hide_unrated,
+    hideExplicit: !!r.hide_explicit,
   };
   if (!r.avatar && isBuiltinAvatar(r.avatar_builtin)) u.avatarUrl = builtinAvatarUrl(r.avatar_builtin);
   if (r.parent_user_id) {
@@ -326,7 +327,7 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   u.ownerName = owner.display_name;
 }
 
-export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true };
+export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
 export function profileSettings(): ProfileSettings {
   const s = { ...DEFAULT_PROFILE_SETTINGS, ...(getSettings().profiles ?? {}) };
   s.maxPerAccount = Math.max(1, Math.min(20, Math.round(Number(s.maxPerAccount) || DEFAULT_PROFILE_SETTINGS.maxPerAccount)));

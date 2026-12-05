@@ -4439,6 +4439,8 @@ export interface User {
   avatarId?: string | null;
   /** Hide titles without a content rating from this user (in addition to the server-wide setting). */
   hideUnrated?: boolean;
+  /** Hide (and so never play) music marked explicit: tracks, and albums with no clean track. On by default for kids profiles. */
+  hideExplicit?: boolean;
   /** Account owners: number of extra profiles on the account (0 = no "Who's watching?" picker). */
   profileCount?: number;
 }
@@ -4477,6 +4479,8 @@ export interface Profile {
   /** Own rating limit; the effective limit is the stricter of this and the owner's. */
   maxContentRating: string | null;
   hideUnrated: boolean;
+  /** Skip explicit music: explicit tracks are hidden everywhere (albums, playlists, mixes, radio) and never play. */
+  hideExplicit: boolean;
   /** Own library subset (null = all of the owner's libraries). */
   libraryIds: string[] | null;
   allowLiveTv: boolean;
@@ -4501,6 +4505,7 @@ export interface CreateProfileRequest {
   language?: string | null;
   maxContentRating?: string | null;
   hideUnrated?: boolean;
+  hideExplicit?: boolean;
   libraryIds?: string[] | null;
   allowLiveTv?: boolean;
   allowDownloads?: boolean;
@@ -4539,6 +4544,8 @@ export interface ProfileSettings {
   kidsDefaultRating: string;
   /** New kids profiles hide unrated titles. Default true. */
   kidsHideUnrated: boolean;
+  /** New kids profiles skip explicit music. Default true (absent = true). */
+  kidsHideExplicit?: boolean;
 }
 export interface ServerSettings {
   profiles?: ProfileSettings;

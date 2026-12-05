@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { lowPriority } from '../util/lowPriority.js';
 import type { DateAddedSource, ExtraType, Library, LibraryType, SubtitleStream } from '@mediamax/shared';
-import { db, type Row } from '../db.js';
+import { db, syncExplicit, type Row } from '../db.js';
 import { config } from '../config.js';
 import { stableId } from '../util/ids.js';
 import { nowIso, parseJson, pool, sortTitle } from '../util/misc.js';
@@ -614,6 +614,7 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
       ...(genre.length ? { genres: JSON.stringify(genre) } : {}),
       extra: JSON.stringify({ tags: { artist: tags.artist ?? null, album: tags.album ?? null, title: tags.title ?? null, track: tags.track ?? null, disc: tags.disc ?? null, date: tags.date ?? null, genre: tags.genre ?? null, album_artist: tags.album_artist ?? null, ...gainTags(tags) }, replayGain: parseReplayGain(tags), ...(Object.keys(mbRaw).length ? { mbTags: mbRaw } : {}), ...(mb.advisory ? { advisory: mb.advisory } : {}), tagv: MUSIC_TAG_VERSION }),
     });
+    syncExplicit(trackId);
     if (mb.recording || mb.releaseTrack || mb.work || mb.acoustid) setTagIds(trackId, { musicbrainzRecording: mb.recording, musicbrainzReleaseTrack: mb.releaseTrack, musicbrainzWork: mb.work, acoustid: mb.acoustid }, null);
     const res = await upsertMedia(trackId, f, ctx.force, pr);
     if (m0 && m0.item_id !== trackId) {

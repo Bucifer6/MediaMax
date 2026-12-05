@@ -2,7 +2,7 @@ import type {
   ArtworkTarget, BuiltinProviderId, EpisodeOrder, ItemRatings, ItemType, MatchCandidate, MatchSearchResponse, MetadataProviderConfig,
   MetadataProviderId, MetadataProviderInfo, MetadataSettingsResponse, MetadataTestResult, Person,
 } from '@mediamax/shared';
-import { db, type Row } from '../../db.js';
+import { db, syncExplicit, type Row } from '../../db.js';
 import { nowIso, parseJson, sortTitle } from '../../util/misc.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { logger } from '../../util/log.js';
@@ -231,6 +231,7 @@ export function applyTrackAdvisories(albumId: string, list: TrackAdvisory[]) {
     if (next) meta.advisory = next;
     else delete meta.advisory;
     db.update('items', tr.id, { provider_meta: JSON.stringify(meta) });
+    syncExplicit(tr.id);
   });
 }
 

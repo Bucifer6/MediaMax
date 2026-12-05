@@ -38,7 +38,7 @@ Select several users to **Bulk edit** them, and use **Default permissions** for 
 Account owners add profiles themselves (**Settings → Profiles**). In **Admin → Users**, profiles are shown under their owner. **Profile settings** sets:
 
 - **Profiles per account** (default 6) and whether profiles are allowed at all;
-- **Default rating limit for kids profiles** and whether new kids profiles hide unrated titles;
+- **Default rating limit for kids profiles** whether new kids profiles hide unrated titles, and whether they **skip explicit music** (on by default: songs marked explicit are hidden and never play; each profile has its own **Skip explicit music** switch);
 - **Kids profiles can watch Live TV** (channels have no age ratings, so it's off by default).
 
 A profile never gets more than its owner: the stricter rating limit wins and library access is the owner's subset.
