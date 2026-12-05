@@ -54,16 +54,30 @@ test('fallback stays in the page region (Down from a header button → page card
   const cards = [R(290, 420, 220, 220), R(530, 420, 220, 220)];
   const rects = [...sidebar, ...cards];
   assert.equal(pickInDirection(newPlaylist, 'down', rects), 0, 'without regions: the nearest row');
-  assert.equal(pickInDirection(newPlaylist, 'down', rects, [false, false, true, true]), 3, 'with regions: the nearest card in <main>');
-  assert.equal(pickInDirection(newPlaylist, 'down', sidebar, [false, false]), -1, 'nothing below in the region: stay put');
+  assert.equal(pickInDirection(newPlaylist, 'down', rects, { sameRegion: [false, false, true, true] }), 3, 'with regions: the nearest card in <main>');
+  assert.equal(pickInDirection(newPlaylist, 'down', sidebar, { sameRegion: [false, false] }), -1, 'nothing below in the region: stay put');
+});
+
+test('left/right leave the row only for something on screen', () => {
+  const view = { left: 0, right: 1920 };
+  // A short row ending at x=1100, and below it a row scrolled so that its next card is past the right edge.
+  const last = R(900, 200, 200, 300);
+  const hidden = R(1960, 560, 200, 300);
+  assert.equal(pickInDirection(last, 'right', [hidden]), 0, 'without view: the hidden card in the next row');
+  assert.equal(pickInDirection(last, 'right', [hidden], { view }), -1, 'with view: stay put');
+  // The same card on screen is still a diagonal target, and a hidden card in the row itself still is one.
+  assert.equal(pickInDirection(last, 'right', [R(1500, 520, 200, 300)], { view }), 0, 'on-screen diagonal');
+  assert.equal(pickInDirection(R(1700, 200, 200, 300), 'right', [R(1920, 200, 200, 300)], { view }), 0, 'next card of the same row, off screen');
+  assert.equal(pickInDirection(R(20, 200, 200, 300), 'left', [R(-300, 560, 200, 300)], { view }), -1, 'left: off screen in another row');
+  assert.equal(pickInDirection(R(20, 200, 200, 300), 'left', [R(-300, 220, 200, 300)], { view }), 0, 'left: off screen in the same row');
 });
 
 /* ------------------ band search (TV mode on long pages): same pick as a full search ------------------ */
 
-import { pickScored, settled, type Dir } from '../src/tv/nav.ts';
+import { pickScored, settled, sideRoom, type Dir, type Span } from '../src/tv/nav.ts';
 
 /** pickInDirection as it was before lazy filtering and band search: the reference the faster paths must match. */
-function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[]): number {
+function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[], view?: Span): number {
   const cx = from.left + from.width / 2;
   const cy = from.top + from.height / 2;
   const horiz = dir === 'left' || dir === 'right';
@@ -88,6 +102,8 @@ function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[]):
       else if (Math.abs(edge - fb.edge) <= 8 && cross < fb.cross) Object.assign(fb, { i, edge: Math.min(edge, fb.edge), cross });
     }
     if (overlap <= 0 && cross > primary * 0.6) return;
+    // The Left/Right rule added with `view`: off the row, only for a candidate centred on screen.
+    if (view && horiz && overlap <= 0 && (r.left + r.width / 2 < view.left || r.left + r.width / 2 > view.right)) return;
     const s = primary + (overlap > 0 ? 0 : cross * 2.5);
     if (s < score) {
       score = s;
@@ -122,6 +138,13 @@ function layout(rand: () => number): Rect[] {
   return rects;
 }
 
+/** No view (the rule off) or a screen of a typical width, sometimes scrolled sideways. */
+function randomView(rand: () => number): Span | undefined {
+  if (rand() < 0.3) return undefined;
+  const left = rand() < 0.7 ? 0 : Math.floor(rand() * 800);
+  return { left, right: left + [1280, 1920, 2560][Math.floor(rand() * 3)] };
+}
+
 test('lazy accept picks what filtering first would (and only asks about would-be picks)', () => {
   const rand = rng(1);
   for (let t = 0; t < 3000; t++) {
@@ -131,10 +154,13 @@ test('lazy accept picks what filtering first would (and only asks about would-be
     const keep = rects.map(() => rand() < 0.75);
     const region = rects.map(() => rand() < 0.6);
     const kept = rects.map((_, i) => i).filter((i) => keep[i] && rects[i] !== from);
-    const expect = reference(from, dir, kept.map((i) => rects[i]), kept.map((i) => region[i]));
+    const view = randomView(rand);
+    const expect = reference(from, dir, kept.map((i) => rects[i]), kept.map((i) => region[i]), view);
     const others = rects.map((_, i) => i).filter((i) => rects[i] !== from);
     let asked = 0;
-    const got = pickScored(from, dir, others.map((i) => rects[i]), (j) => region[others[j]], (j) => (asked++, keep[others[j]])).i;
+    const got = pickScored(from, dir, others.map((i) => rects[i]), {
+      sameRegion: (j) => region[others[j]], accept: (j) => (asked++, keep[others[j]]), view,
+    }).i;
     assert.equal(got >= 0 ? others[got] : -1, expect >= 0 ? kept[expect] : -1, `case ${t}`);
     assert.ok(asked <= others.length);
   }
@@ -143,6 +169,7 @@ test('lazy accept picks what filtering first would (and only asks about would-be
 test('a band pick that settled() accepts is the full-page pick', () => {
   const rand = rng(2);
   let settledCount = 0;
+  let deadEnds = 0;
   for (let t = 0; t < 6000; t++) {
     const rects = layout(rand);
     const fromIdx = Math.floor(rand() * rects.length);
@@ -151,18 +178,21 @@ test('a band pick that settled() accepts is the full-page pick', () => {
     const region = rects.map(() => rand() < 0.7);
     const useRegion = rand() < 0.5;
     const others = rects.map((_, i) => i).filter((i) => i !== fromIdx);
-    const expect = reference(from, dir, others.map((i) => rects[i]), useRegion ? others.map((i) => region[i]) : undefined);
+    const view = randomView(rand);
+    const expect = reference(from, dir, others.map((i) => rects[i]), useRegion ? others.map((i) => region[i]) : undefined, view);
     // Leave out everything wholly above `above` or below `below`, as near() does with list items.
     const reach = [100, 300, 700, 1500][Math.floor(rand() * 4)];
     const above = rand() < 0.15 ? -Infinity : from.top - 5 - Math.floor(rand() * (dir === 'down' ? 40 : reach));
     const below = rand() < 0.15 ? Infinity : from.bottom + 5 + Math.floor(rand() * (dir === 'up' ? 40 : reach));
     const kept = others.filter((i) => !(rects[i].bottom <= above || rects[i].top >= below));
-    const p = pickScored(from, dir, kept.map((i) => rects[i]), useRegion ? kept.map((i) => region[i]) : undefined);
-    if (!settled(from, dir, p, above, below)) continue;
+    const p = pickScored(from, dir, kept.map((i) => rects[i]), { sameRegion: useRegion ? kept.map((i) => region[i]) : undefined, view });
+    if (!settled(from, dir, p, above, below, view)) continue;
     settledCount++;
+    if ((dir === 'left' || dir === 'right') && p.i < 0) deadEnds++;
     assert.equal(p.i >= 0 ? kept[p.i] : -1, expect >= 0 ? others[expect] : -1, `case ${t} (${dir})`);
   }
   assert.ok(settledCount > 1500, `settled ${settledCount} times`);
+  assert.ok(deadEnds > 50, `settled ${deadEnds} Left/Right dead ends`);
 });
 
 test('settled() refuses when left-out candidates could overlap the focused row', () => {
@@ -173,4 +203,16 @@ test('settled() refuses when left-out candidates could overlap the focused row',
   assert.equal(settled(from, 'right', p, 520, 1500), false, 'a left-out candidate may reach into the row');
   assert.equal(settled(from, 'down', pickScored(from, 'down', []), -Infinity, 1500), false, 'dead end, but something below was left out');
   assert.equal(settled(from, 'down', pickScored(from, 'down', []), 300, Infinity), true, 'dead end, nothing left out below');
+});
+
+test('settled() proves a Left/Right dead end once the band reaches past sideRoom()', () => {
+  const view = { left: 0, right: 1920 };
+  const from = R(1500, 500, 200, 200); // centre x 1600: 320 px to the right edge, so off-row targets lie within 192 px
+  const dead = pickScored(from, 'right', [], { view });
+  assert.equal(sideRoom(from, 'right', view), 192);
+  assert.equal(settled(from, 'right', dead, 420, 900, view), false, 'a card 180 px above the centre line could be on screen');
+  assert.equal(settled(from, 'right', dead, 420, 900), false, 'without view: never');
+  assert.equal(settled(from, 'right', dead, 300, 900, view), true, 'the band reaches 200 px past the centre line both ways');
+  // Left from the same card has the whole screen to its left: the band must reach much further.
+  assert.equal(settled(from, 'left', pickScored(from, 'left', [], { view }), 300, 900, view), false);
 });

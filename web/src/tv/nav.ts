@@ -11,25 +11,38 @@ const SAME_LINE = 8;
 /** A pick: the index (or -1), its score (cone picks only) and whether it came from the Up/Down fallback. */
 export interface Pick { i: number; score: number; fallback: boolean }
 
+/** A horizontal span: the screen's, for `view`. */
+export interface Span { left: number; right: number }
+
+export interface PickOptions {
+  /** Per rect: in the same page region as `from` (e.g. both in <main>); limits the Up/Down fallback. */
+  sameRegion?: boolean[] | ((i: number) => boolean);
+  /** Filters candidates lazily: the result is the same as filtering `rects` first, but it is only asked about a rect
+   *  that would otherwise change the pick (TV mode checks visibility this way, a few elements per press). */
+  accept?: (i: number) => boolean;
+  /** The screen's horizontal span: Left/Right only leave the row for a candidate whose centre lies within it. */
+  view?: Span;
+}
+
 /**
  * Index of the rect to focus when moving `dir` from `from`, or -1.
  * 1. Prefer candidates that overlap on the cross axis (same row/column), else those within a ~30° cone.
+ *    With `view`, Left/Right only leave the row (no overlap) for a candidate whose centre is on screen horizontally:
+ *    a card scrolled out of sight in another row's scroller is not a target (it used to be: Right from the end of a
+ *    short row went to a hidden card in the row below). Moves within the row reach hidden cards as before.
  * 2. Up/Down only: if the cone is empty (e.g. a short row of cards far to the left of a button at the right edge), fall
  *    back to the nearest candidate in that half-plane: the closest row first, then the one nearest horizontally.
  *    Left/Right keep the dead end (a fallback there would jump from a row's last card to the top bar).
- *    With `sameRegion` (per rect: in the same page region as `from`, e.g. both in <main>), the fallback only
- *    picks from that region, so Down from a page header button reaches the page's cards rather than the sidebar, and
- *    Down from the last row stays put instead of jumping to the sidebar's bottom link.
- * `accept` (optional) filters candidates lazily: the result is the same as filtering `rects` first, but it is only
- * asked about a rect that would otherwise change the pick (TV mode checks visibility this way, a few elements per
- * press instead of every one).
+ *    With `sameRegion`, the fallback only picks from that region, so Down from a page header button reaches the
+ *    page's cards rather than the sidebar, and Down from the last row stays put instead of jumping to the sidebar's
+ *    bottom link.
  */
-export function pickInDirection(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[] | ((i: number) => boolean), accept?: (i: number) => boolean): number {
-  return pickScored(from, dir, rects, sameRegion, accept).i;
+export function pickInDirection(from: Rect, dir: Dir, rects: Rect[], opts: PickOptions = {}): number {
+  return pickScored(from, dir, rects, opts).i;
 }
 
 /** pickInDirection with the winning score, for settled(). */
-export function pickScored(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[] | ((i: number) => boolean), accept?: (i: number) => boolean): Pick {
+export function pickScored(from: Rect, dir: Dir, rects: Rect[], { sameRegion, accept, view }: PickOptions = {}): Pick {
   const cx = from.left + from.width / 2;
   const cy = from.top + from.height / 2;
   const horiz = dir === 'left' || dir === 'right';
@@ -59,6 +72,8 @@ export function pickScored(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boo
     const cross = horiz ? Math.abs(dy) : Math.abs(dx);
     // Without overlap, stay within a ~30° cone so focus never jumps to the far corner of the screen.
     if (overlap <= 0 && cross > primary * 0.6) continue;
+    // Leaving the row sideways: only for something on screen.
+    if (horiz && view && overlap <= 0 && (cx + dx < view.left || cx + dx > view.right)) continue;
     const s = primary + (overlap > 0 ? 0 : cross * 2.5);
     if (s < score && ok(i)) {
       score = s;
@@ -97,14 +112,28 @@ const MIN_SCORE_PER_CROSS = 4;
  * - Up/Down: a left-out candidate ahead is at least its distance away, so a cone pick with a smaller score stands; an
  *   empty cone (fallback or dead end) only stands when nothing was left out ahead;
  * - Left/Right: a left-out candidate is at least its vertical distance off the row, which costs it ≥ 4× that distance
- *   in score (see MIN_SCORE_PER_CROSS); a dead end only stands when nothing was left out at all.
+ *   in score (see MIN_SCORE_PER_CROSS). With `view` (the same as the pick's) it also has to be on screen, so it is at
+ *   most the distance to the screen edge away sideways, and the cone keeps it within 0.6× that of the row: anything
+ *   further off the row can't be a target at all, which settles dead ends too (sideRoom()).
  */
-export function settled(from: Rect, dir: Dir, pick: Pick, above: number, below: number): boolean {
+export function settled(from: Rect, dir: Dir, pick: Pick, above: number, below: number, view?: Span): boolean {
   if (above === -Infinity && below === Infinity) return true;
   if (!(above < from.top - 4) || !(below > from.bottom + 4)) return false;
   const cy = from.top + from.height / 2;
   const cone = pick.i >= 0 && !pick.fallback;
   if (dir === 'down') return cone ? pick.score < below - cy : below === Infinity;
   if (dir === 'up') return cone ? pick.score < cy - above : above === -Infinity;
-  return cone && pick.score < Math.min(cy - above, below - cy) * MIN_SCORE_PER_CROSS;
+  const off = Math.min(cy - above, below - cy);
+  if (view && off > sideRoom(from, dir, view)) return true;
+  return cone && pick.score < off * MIN_SCORE_PER_CROSS;
+}
+
+/**
+ * Left/Right with `view`: how far off the row (centre to centre, vertically) a candidate that leaves the row can be.
+ * It must be on screen, so at most the distance from `from`'s centre to the screen edge ahead away, and within the
+ * cone (cross ≤ 0.6 × primary). A band reaching this far past the row settles any Left/Right press.
+ */
+export function sideRoom(from: Rect, dir: Dir, view: Span): number {
+  const cx = from.left + from.width / 2;
+  return Math.max(0, dir === 'right' ? view.right - cx : cx - view.left) * 0.6;
 }

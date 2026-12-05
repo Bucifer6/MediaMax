@@ -230,13 +230,21 @@ into view.
   focusable element in the page and measure and visibility-check each one (13,000 on a library grid of 3,000 cards,
   about 200 ms per press on a TV). It now searches a band of half a screen ahead of the focused element: lists with
   many children (the grid, the Home rows, the guide) are binary-searched by position, so far-away cards are never
-  touched, and `settled()` proves from the band's edges that nothing left out could have won; otherwise (a dead end,
-  or a target further away) it searches a wider band, then the whole page. Visibility is checked only for elements
+  touched, and `settled()` proves from the band's edges that nothing left out could have won; otherwise (an Up/Down
+  dead end, or a target further away) it searches a wider band, then the whole page. Visibility is checked only for elements
   that would become the pick. Open dialogs are tracked with a `MutationObserver` instead of a document-wide query per
   press, and the "is a player open?" and peek-card checks no longer query the whole document on every key. The target
   is the same element as before: the old algorithm was run inside each press of a Playwright random walk (Home, grid,
   A–Z and list views, guide, a dialog) and matched on all of about 870 presses, and `web/test/spatialNav.test.ts`
   checks the pick and the band proof against the old code on thousands of random layouts.
+- **Left/Right only leave the row for something on screen** (`nav.ts`, a behaviour change): Right from the last card
+  of a short row, or from a row's scroll button, used to jump to a card scrolled out of sight in another row's scroller
+  (or, in the guide, to a date chip off the right edge at the top of the page): 26 of about 900 random presses on Home
+  and the guide. Now focus stays put there; moving along the row (which scrolls it to its next card) and diagonal
+  moves to cards on screen are unchanged. A Left/Right target off the row is then always within a known distance of
+  it, so a dead end (the last column of the grid) is proven from the band too instead of searching the whole page:
+  139 → 6 ms per press on the 3,000-card grid, and the grid's slowest presses (p90) 151 → 19 ms. Every other press
+  went to the same element as before in the same random walk (about 900 presses).
 - **Card focus and hover without layout** (`styles/components.css`): `.card-art` now has a transform at rest
   (`translateY(0)`), so the TV focus scale and the desktop hover lift only change its value. Going from no transform
   to one needed layout, and a CSS grid lays out every card again: one 45–55 ms layout (4× CPU, ~3,300 cards) after
@@ -255,9 +263,9 @@ into view.
   the page), so scrolling gets slower as thousands load. True windowing with spatial-navigation support (render a
   window of rows, keep the focused one, map D-pad moves onto the data) is the next step. `content-visibility` was
   tried on grid cards and measured slower.
-- **D-pad dead ends on long pages**: Left/Right with nothing to that side (the last column of the grid) can't be
-  proven from the band, because cards scrolled sideways in a row can sit anywhere to the right, so it still searches
-  the whole page (about 110 ms on the 3,000-card grid, half of what it was). The press doesn't move focus.
+- **D-pad dead ends on long pages**: Down from the last row and Up from the first (with nothing in that direction in
+  the page region) can still search the whole page, as nothing bounds how far away the next candidate could be. The
+  press doesn't move focus.
 - **Guide payload**: a 500-channel page is 1.6 MB of JSON because every programme carries its description. Loading
   descriptions on demand (the programme dialog) would cut it by about two thirds.
 - **Genre filter and "unwatched" counts** (20–25 ms): they test JSON genres or the viewer's data for every title. A
