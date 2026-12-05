@@ -123,7 +123,7 @@ media playlist and first segment) have arrived.
 | TV guide: long tasks during that scroll | 248.6 s | **31.9 s** |
 | TV guide: horizontal scroll | 52.8 fps | **77.9 fps** |
 | TV mode: D-pad press on Home | 17 ms | **13 ms** |
-| TV mode: D-pad press on the library grid (2,940 cards) | 260 ms | **47 ms** |
+| TV mode: D-pad press on the library grid (about 2,900 cards) | 260 ms | **19 ms** |
 
 "Home → title page" is unchanged within noise: the title page is now a separate chunk, loaded when a poster is hovered
 or focused or when the browser is idle after Home, which hides the extra request in normal use but not in a test that
@@ -237,6 +237,14 @@ into view.
   is the same element as before: the old algorithm was run inside each press of a Playwright random walk (Home, grid,
   A–Z and list views, guide, a dialog) and matched on all of about 870 presses, and `web/test/spatialNav.test.ts`
   checks the pick and the band proof against the old code on thousands of random layouts.
+- **Card focus and hover without layout** (`styles/components.css`): `.card-art` now has a transform at rest
+  (`translateY(0)`), so the TV focus scale and the desktop hover lift only change its value. Going from no transform
+  to one needed layout, and a CSS grid lays out every card again: one 45–55 ms layout (4× CPU, ~3,300 cards) after
+  every D-pad press, now none (press on a ~2,900-card grid 67 → 19 ms). The pointer lifting cards as it passes over
+  them did the same while scrolling: scrolling back up through the grid went from 9.1 to 10.9 fps (long tasks
+  33.0 → 23.9 s). `.card-art` was already a stacking context (`isolation: isolate`) and positioned, so nothing paints
+  differently: TV focus and peek on Home, TV focus on the grid, and desktop hover and keyboard focus were
+  pixel-identical before and after.
 
 ## What's left
 
@@ -247,10 +255,6 @@ into view.
   the page), so scrolling gets slower as thousands load. True windowing with spatial-navigation support (render a
   window of rows, keep the focused one, map D-pad moves onto the data) is the next step. `content-visibility` was
   tried on grid cards and measured slower.
-- **Focusing a card re-lays out the whole grid**: with ~3,000 cards most of what is left of a D-pad press (about
-  50 ms of 4×-throttled layout) is `focus()` itself. The TV focus style gives `.card-art` a `transform` it doesn't
-  have at rest, which needs layout, and a CSS grid re-lays out all of its items. A resting transform on `.card-art`
-  (e.g. `scale(1)`) removed the layout in a quick test; it changes stacking for every card, so it needs a visual check.
 - **D-pad dead ends on long pages**: Left/Right with nothing to that side (the last column of the grid) can't be
   proven from the band, because cards scrolled sideways in a row can sit anywhere to the right, so it still searches
   the whole page (about 110 ms on the 3,000-card grid, half of what it was). The press doesn't move focus.
