@@ -58,7 +58,8 @@ const title = () => {
 };
 const sortTitle = (t) => t.toLowerCase().replace(/^(the|a|an)\s+/, '');
 
-const dbFile = path.join(dataDir, 'mediamax.db');
+// The server's database file (server/src/config.ts DB_FILE); installs from before the rename still have mediamax.db.
+const dbFile = ['vibe.db', 'mediamax.db'].map((f) => path.join(dataDir, f)).find((f) => fs.existsSync(f)) ?? path.join(dataDir, 'vibe.db');
 if (!fs.existsSync(dbFile)) throw new Error(`No database at ${dbFile}: boot the server on this folder first`);
 const db = new DatabaseSync(dbFile);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;');

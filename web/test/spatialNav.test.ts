@@ -57,3 +57,120 @@ test('fallback stays in the page region (Down from a header button → page card
   assert.equal(pickInDirection(newPlaylist, 'down', rects, [false, false, true, true]), 3, 'with regions: the nearest card in <main>');
   assert.equal(pickInDirection(newPlaylist, 'down', sidebar, [false, false]), -1, 'nothing below in the region: stay put');
 });
+
+/* ------------------ band search (TV mode on long pages): same pick as a full search ------------------ */
+
+import { pickScored, settled, type Dir } from '../src/tv/nav.ts';
+
+/** pickInDirection as it was before lazy filtering and band search: the reference the faster paths must match. */
+function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[]): number {
+  const cx = from.left + from.width / 2;
+  const cy = from.top + from.height / 2;
+  const horiz = dir === 'left' || dir === 'right';
+  let pick = -1;
+  let score = Infinity;
+  const fb = { i: -1, edge: Infinity, cross: Infinity };
+  rects.forEach((r, i) => {
+    if (dir === 'right' && r.left < from.right - 4) return;
+    if (dir === 'left' && r.right > from.left + 4) return;
+    if (dir === 'down' && r.top < from.bottom - 4) return;
+    if (dir === 'up' && r.bottom > from.top + 4) return;
+    const dx = r.left + r.width / 2 - cx;
+    const dy = r.top + r.height / 2 - cy;
+    const primary = horiz ? Math.abs(dx) : Math.abs(dy);
+    const overlap = horiz
+      ? Math.max(0, Math.min(from.bottom, r.bottom) - Math.max(from.top, r.top))
+      : Math.max(0, Math.min(from.right, r.right) - Math.max(from.left, r.left));
+    const cross = horiz ? Math.abs(dy) : Math.abs(dx);
+    const edge = dir === 'down' ? r.top - from.bottom : dir === 'up' ? from.top - r.bottom : dir === 'right' ? r.left - from.right : from.left - r.right;
+    if (!sameRegion || sameRegion[i]) {
+      if (edge < fb.edge - 8) Object.assign(fb, { i, edge, cross });
+      else if (Math.abs(edge - fb.edge) <= 8 && cross < fb.cross) Object.assign(fb, { i, edge: Math.min(edge, fb.edge), cross });
+    }
+    if (overlap <= 0 && cross > primary * 0.6) return;
+    const s = primary + (overlap > 0 ? 0 : cross * 2.5);
+    if (s < score) {
+      score = s;
+      pick = i;
+    }
+  });
+  return pick >= 0 || horiz ? pick : fb.i;
+}
+
+/** Small deterministic PRNG so failures reproduce. */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9) >>> 0) / 2 ** 32);
+}
+const DIRS: Dir[] = ['up', 'down', 'left', 'right'];
+
+/** A page-like layout: a sidebar, rows of cards (some running off to the right), a few loose buttons; coarse
+ *  coordinates so ties and same-line cases are common. */
+function layout(rand: () => number): Rect[] {
+  const rects: Rect[] = [];
+  for (let i = 0; i < 6; i++) if (rand() < 0.7) rects.push(R(10, 100 + i * 50, 180, 40));
+  let y = 80;
+  const rows = 4 + Math.floor(rand() * 30);
+  for (let row = 0; row < rows; row++) {
+    const h = [40, 200, 300][Math.floor(rand() * 3)];
+    const w = [120, 200, 260][Math.floor(rand() * 3)];
+    const n = 1 + Math.floor(rand() * 12);
+    const x0 = 220 + Math.floor(rand() * 4) * 100;
+    for (let c = 0; c < n; c++) if (rand() < 0.9) rects.push(R(x0 + c * (w + 20), y + (rand() < 0.1 ? 10 : 0), w, h));
+    y += h + [8, 30, 120, 600][Math.floor(rand() * 4)];
+  }
+  return rects;
+}
+
+test('lazy accept picks what filtering first would (and only asks about would-be picks)', () => {
+  const rand = rng(1);
+  for (let t = 0; t < 3000; t++) {
+    const rects = layout(rand);
+    const from = rects[Math.floor(rand() * rects.length)];
+    const dir = DIRS[t % 4];
+    const keep = rects.map(() => rand() < 0.75);
+    const region = rects.map(() => rand() < 0.6);
+    const kept = rects.map((_, i) => i).filter((i) => keep[i] && rects[i] !== from);
+    const expect = reference(from, dir, kept.map((i) => rects[i]), kept.map((i) => region[i]));
+    const others = rects.map((_, i) => i).filter((i) => rects[i] !== from);
+    let asked = 0;
+    const got = pickScored(from, dir, others.map((i) => rects[i]), (j) => region[others[j]], (j) => (asked++, keep[others[j]])).i;
+    assert.equal(got >= 0 ? others[got] : -1, expect >= 0 ? kept[expect] : -1, `case ${t}`);
+    assert.ok(asked <= others.length);
+  }
+});
+
+test('a band pick that settled() accepts is the full-page pick', () => {
+  const rand = rng(2);
+  let settledCount = 0;
+  for (let t = 0; t < 6000; t++) {
+    const rects = layout(rand);
+    const fromIdx = Math.floor(rand() * rects.length);
+    const from = rects[fromIdx];
+    const dir = DIRS[t % 4];
+    const region = rects.map(() => rand() < 0.7);
+    const useRegion = rand() < 0.5;
+    const others = rects.map((_, i) => i).filter((i) => i !== fromIdx);
+    const expect = reference(from, dir, others.map((i) => rects[i]), useRegion ? others.map((i) => region[i]) : undefined);
+    // Leave out everything wholly above `above` or below `below`, as near() does with list items.
+    const reach = [100, 300, 700, 1500][Math.floor(rand() * 4)];
+    const above = rand() < 0.15 ? -Infinity : from.top - 5 - Math.floor(rand() * (dir === 'down' ? 40 : reach));
+    const below = rand() < 0.15 ? Infinity : from.bottom + 5 + Math.floor(rand() * (dir === 'up' ? 40 : reach));
+    const kept = others.filter((i) => !(rects[i].bottom <= above || rects[i].top >= below));
+    const p = pickScored(from, dir, kept.map((i) => rects[i]), useRegion ? kept.map((i) => region[i]) : undefined);
+    if (!settled(from, dir, p, above, below)) continue;
+    settledCount++;
+    assert.equal(p.i >= 0 ? kept[p.i] : -1, expect >= 0 ? others[expect] : -1, `case ${t} (${dir})`);
+  }
+  assert.ok(settledCount > 1500, `settled ${settledCount} times`);
+});
+
+test('settled() refuses when left-out candidates could overlap the focused row', () => {
+  const from = R(500, 500, 200, 200);
+  const p = pickScored(from, 'right', [R(720, 500, 200, 200)]);
+  assert.equal(settled(from, 'right', p, -Infinity, Infinity), true, 'nothing left out');
+  assert.equal(settled(from, 'right', p, 400, 1500), true, 'left-out candidates far off the row');
+  assert.equal(settled(from, 'right', p, 520, 1500), false, 'a left-out candidate may reach into the row');
+  assert.equal(settled(from, 'down', pickScored(from, 'down', []), -Infinity, 1500), false, 'dead end, but something below was left out');
+  assert.equal(settled(from, 'down', pickScored(from, 'down', []), 300, Infinity), true, 'dead end, nothing left out below');
+});
