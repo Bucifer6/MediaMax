@@ -4419,7 +4419,6 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.overview.usingRate': 'Usa {value}',
   'admin.overview.connectionSpeed': 'Connessione ≈ {value}',
   'admin.overview.connectionMeasuring': 'Velocità di connessione: misurazione…',
-  'admin.overview.connectionDirect': 'Riproduzione diretta: la velocità di connessione non viene misurata',
   'admin.overview.connectionTight': 'Vicina al bitrate dello stream: potrebbe esserci buffering',
   'admin.overview.openItem': 'Apri {title}',
   'admin.overview.tasksRunning': '{count} in esecuzione',

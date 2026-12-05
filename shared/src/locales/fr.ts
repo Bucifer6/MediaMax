@@ -4444,7 +4444,6 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.overview.usingRate': 'Utilise {value}',
   'admin.overview.connectionSpeed': 'Connexion ≈ {value}',
   'admin.overview.connectionMeasuring': 'Vitesse de connexion : mesure en cours…',
-  'admin.overview.connectionDirect': 'Lecture directe : la vitesse de connexion n’est pas mesurée',
   'admin.overview.connectionTight': 'Proche du débit du flux : ce spectateur risque de subir des coupures',
   'admin.overview.openItem': 'Ouvrir {title}',
   'admin.overview.tasksRunning': '{count} en cours',

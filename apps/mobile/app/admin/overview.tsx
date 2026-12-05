@@ -115,7 +115,7 @@ function SessionCard({ s, onCommand, onKill, onMessage }: { s: ActiveSession; on
       <T variant="caption" tone="muted" style={{ fontWeight: '400' }}>
         {tr('admin.overview.network')}: {[
           used != null ? tr('admin.overview.usingRate', { value: formatBitrate(used) }) : null,
-          conn != null ? tr('admin.overview.connectionSpeed', { value: formatBitrate(conn) }) : s.method === 'direct' ? tr('admin.overview.connectionDirect') : tr('admin.overview.connectionMeasuring'),
+          conn != null ? tr('admin.overview.connectionSpeed', { value: formatBitrate(conn) }) : tr('admin.overview.connectionMeasuring'),
         ].filter(Boolean).join(' · ')}
       </T>
       {conn != null && used != null && conn < used * 1.5 ? (

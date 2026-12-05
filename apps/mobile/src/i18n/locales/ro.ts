@@ -4591,7 +4591,6 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.overview.usingRate': 'Folosește {value}',
   'admin.overview.connectionSpeed': 'Conexiune ≈ {value}',
   'admin.overview.connectionMeasuring': 'Viteza conexiunii: se măsoară…',
-  'admin.overview.connectionDirect': 'Redare directă: viteza conexiunii nu se măsoară',
   'admin.overview.connectionTight': 'Aproape de bitrate-ul streamului: pot apărea întreruperi',
   'admin.overview.openItem': 'Deschide {title}',
   'admin.overview.tasksRunning': '{count} rulează',

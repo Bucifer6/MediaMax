@@ -101,7 +101,7 @@ function NetworkRow({ s }: { s: ActiveSession }) {
     <DetailRow label={tr('admin.overview.network')}>
       {used != null && <div>{tr('admin.overview.usingRate', { value: formatBitrate(used) })}</div>}
       {conn != null ? <Outcome>{tr('admin.overview.connectionSpeed', { value: formatBitrate(conn) })}</Outcome>
-        : <div className="muted">{s.method === 'direct' ? tr('admin.overview.connectionDirect') : tr('admin.overview.connectionMeasuring')}</div>}
+        : <div className="muted">{tr('admin.overview.connectionMeasuring')}</div>}
       {tight && <div className="session-reason">{tr('admin.overview.connectionTight')}</div>}
     </DetailRow>
   );

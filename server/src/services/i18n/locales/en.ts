@@ -4734,7 +4734,6 @@ export const en = {
   'admin.overview.usingRate': 'Using {value}',
   'admin.overview.connectionSpeed': 'Connection ≈ {value}',
   'admin.overview.connectionMeasuring': 'Connection speed: measuring…',
-  'admin.overview.connectionDirect': 'Direct play: the connection speed isn’t measured',
   'admin.overview.connectionTight': 'Close to the stream’s bitrate: this viewer may buffer',
   'admin.overview.openItem': 'Open {title}',
   'admin.overview.tasksRunning': '{count} running',
