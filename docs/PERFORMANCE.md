@@ -14,7 +14,7 @@ All the tools live in `scripts/perf/` and use the built server (`npm run build` 
 |---|---|
 | `npm run perf` (`node scripts/perf/run.mjs`) | Seeds a synthetic large library straight into SQLite (once; it is cached in your temp folder), boots the server with `VIBE_PERF=1` and times the hot API endpoints: a sequential pass (latency and SQL statements per request), then 1, 10 and 50 concurrent clients spread over the 80 seeded users. Writes `scripts/perf/results/<label>.json`. |
 | `node scripts/perf/compare.mjs before.json after.json --level=10` | Markdown before/after table of two runs. |
-| `node scripts/perf/web.mjs` | Playwright and Chromium against the seeded server, CPU throttled 4×: Home first paint and time to the first rows, bytes downloaded, library grid and TV guide scroll frame rate and long tasks, Home → title → player. |
+| `node scripts/perf/web.mjs` | Playwright and Chromium against the seeded server, CPU throttled 4×: Home first paint and time to the first rows, bytes downloaded, library grid and TV guide scroll frame rate and long tasks, Home → title → player, and in TV mode the time per D-pad press on Home and on a library grid of about 3,000 cards. |
 | `node scripts/perf/playback.mjs` | Generates short test files with ffmpeg and measures `POST /playback` → first media bytes for direct play, remux and transcode. |
 | `node scripts/perf/trace.mjs /home` | Every SQLite statement one request runs, with timings (cold, then warm). |
 
@@ -122,6 +122,8 @@ media playlist and first segment) have arrived.
 | TV guide: frame rate while scrolling and loading channels | 1.1 fps | **6.7 fps** |
 | TV guide: long tasks during that scroll | 248.6 s | **31.9 s** |
 | TV guide: horizontal scroll | 52.8 fps | **77.9 fps** |
+| TV mode: D-pad press on Home | 17 ms | **13 ms** |
+| TV mode: D-pad press on the library grid (about 2,900 cards) | 260 ms | **19 ms** |
 
 "Home → title page" is unchanged within noise: the title page is now a separate chunk, loaded when a poster is hovered
 or focused or when the browser is idle after Home, which hides the extra request in normal use but not in a test that
@@ -224,6 +226,26 @@ TV D-pad navigation was checked with Playwright in TV mode (`?tv=1`) on Home, th
 focus path is identical to the old build, focused cards render unclipped, and the focused element is always scrolled
 into view.
 
+- **TV D-pad navigation on long pages** (`web/src/tv/spatial.ts`, `nav.ts`): each arrow press used to query every
+  focusable element in the page and measure and visibility-check each one (13,000 on a library grid of 3,000 cards,
+  about 200 ms per press on a TV). It now searches a band of half a screen ahead of the focused element: lists with
+  many children (the grid, the Home rows, the guide) are binary-searched by position, so far-away cards are never
+  touched, and `settled()` proves from the band's edges that nothing left out could have won; otherwise (a dead end,
+  or a target further away) it searches a wider band, then the whole page. Visibility is checked only for elements
+  that would become the pick. Open dialogs are tracked with a `MutationObserver` instead of a document-wide query per
+  press, and the "is a player open?" and peek-card checks no longer query the whole document on every key. The target
+  is the same element as before: the old algorithm was run inside each press of a Playwright random walk (Home, grid,
+  A–Z and list views, guide, a dialog) and matched on all of about 870 presses, and `web/test/spatialNav.test.ts`
+  checks the pick and the band proof against the old code on thousands of random layouts.
+- **Card focus and hover without layout** (`styles/components.css`): `.card-art` now has a transform at rest
+  (`translateY(0)`), so the TV focus scale and the desktop hover lift only change its value. Going from no transform
+  to one needed layout, and a CSS grid lays out every card again: one 45–55 ms layout (4× CPU, ~3,300 cards) after
+  every D-pad press, now none (press on a ~2,900-card grid 67 → 19 ms). The pointer lifting cards as it passes over
+  them did the same while scrolling: scrolling back up through the grid went from 9.1 to 10.9 fps (long tasks
+  33.0 → 23.9 s). `.card-art` was already a stacking context (`isolation: isolate`) and positioned, so nothing paints
+  differently: TV focus and peek on Home, TV focus on the grid, and desktop hover and keyboard focus were
+  pixel-identical before and after.
+
 ## What's left
 
 - **Search** (100–130 ms): `LIKE '%term%'` on titles, cast and 200,000 programme titles cannot use an index. An FTS5
@@ -233,6 +255,9 @@ into view.
   the page), so scrolling gets slower as thousands load. True windowing with spatial-navigation support (render a
   window of rows, keep the focused one, map D-pad moves onto the data) is the next step. `content-visibility` was
   tried on grid cards and measured slower.
+- **D-pad dead ends on long pages**: Left/Right with nothing to that side (the last column of the grid) can't be
+  proven from the band, because cards scrolled sideways in a row can sit anywhere to the right, so it still searches
+  the whole page (about 110 ms on the 3,000-card grid, half of what it was). The press doesn't move focus.
 - **Guide payload**: a 500-channel page is 1.6 MB of JSON because every programme carries its description. Loading
   descriptions on demand (the programme dialog) would cut it by about two thirds.
 - **Genre filter and "unwatched" counts** (20–25 ms): they test JSON genres or the viewer's data for every title. A

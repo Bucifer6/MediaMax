@@ -1,0 +1,93 @@
+{
+ "label": "art-before",
+ "date": "2026-12-05T09:14:13.520Z",
+ "cpuThrottle": 4,
+ "runs": 2,
+ "home": [],
+ "library": [
+  {
+   "cards": 2580,
+   "loadingScroll": {
+    "fps": 7.2,
+    "ms": 60357,
+    "longTasks": {
+     "count": 250,
+     "totalMs": 46136,
+     "maxMs": 2350
+    }
+   },
+   "sweep": {
+    "fps": 9.1,
+    "ms": 33151,
+    "longTasks": {
+     "count": 191,
+     "totalMs": 29657,
+     "maxMs": 367
+    }
+   }
+  },
+  {
+   "cards": 2820,
+   "loadingScroll": {
+    "fps": 6,
+    "ms": 70230,
+    "longTasks": {
+     "count": 277,
+     "totalMs": 54305,
+     "maxMs": 2552
+    }
+   },
+   "sweep": {
+    "fps": 8.6,
+    "ms": 36452,
+    "longTasks": {
+     "count": 211,
+     "totalMs": 32997,
+     "maxMs": 430
+    }
+   }
+  }
+ ],
+ "guide": [],
+ "nav": [],
+ "tv": [
+  {
+   "homePressMs": 11.4,
+   "homePressP90Ms": 20,
+   "libraryCards": 2766,
+   "libraryPressMs": 30,
+   "libraryPressP90Ms": 52.2
+  },
+  {
+   "homePressMs": 10.9,
+   "homePressP90Ms": 19.6,
+   "libraryCards": 2826,
+   "libraryPressMs": 66.5,
+   "libraryPressP90Ms": 82.1
+  }
+ ],
+ "summary": {
+  "homeFcpMs": null,
+  "homeRowsMs": null,
+  "homeJsKB": null,
+  "homeCssKB": null,
+  "homeLongTaskMs": null,
+  "homeToItemMs": null,
+  "itemToPlayerUiMs": null,
+  "libraryCards": 2820,
+  "libraryLoadFps": 7.2,
+  "libraryLoadLongTaskMs": 54305,
+  "librarySweepFps": 9.1,
+  "librarySweepLongTaskMs": 32997,
+  "guideFirstRowsMs": null,
+  "guideRows": null,
+  "guideLoadFps": null,
+  "guideLoadLongTaskMs": null,
+  "guideSweepFps": null,
+  "guideHorizontalFps": null,
+  "tvHomePressMs": 11.4,
+  "tvLibraryCards": 2826,
+  "tvLibraryPressMs": 66.5,
+  "tvLibraryPressP90Ms": 82.1
+ }
+}
