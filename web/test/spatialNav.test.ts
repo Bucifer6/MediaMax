@@ -1,7 +1,7 @@
 // TV-mode spatial navigation geometry (web/src/tv/nav.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickInDirection, type Rect } from '../src/tv/nav.ts';
+import { createKeyGate, gridNeighbor, isStaleKey, pickInDirection, STALE_KEY_MS, type Rect } from '../src/tv/nav.ts';
 
 const R = (left: number, top: number, width: number, height: number): Rect => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -56,4 +56,53 @@ test('fallback stays in the page region (Down from a header button → page card
   assert.equal(pickInDirection(newPlaylist, 'down', rects), 0, 'without regions: the nearest row');
   assert.equal(pickInDirection(newPlaylist, 'down', rects, [false, false, true, true]), 3, 'with regions: the nearest card in <main>');
   assert.equal(pickInDirection(newPlaylist, 'down', sidebar, [false, false]), -1, 'nothing below in the region: stay put');
+});
+
+test('presses queued while the page was busy are stale; fresh ones and unknown times are not', () => {
+  // High-resolution timestamps (same clock as performance.now()).
+  assert.equal(isStaleKey(10_000, 10_050, 0), false, 'handled 50 ms after the press');
+  assert.equal(isStaleKey(10_000, 10_000 + STALE_KEY_MS + 1, 0), true, 'waited out a stall');
+  // Old TV browsers: epoch milliseconds.
+  const now = 1_765_000_000_000;
+  assert.equal(isStaleKey(now - 100, 5, now), false);
+  assert.equal(isStaleKey(now - 2000, 5, now), true);
+  // No usable timestamp: never dropped.
+  assert.equal(isStaleKey(0, 99_999, now), false);
+  assert.equal(isStaleKey(Number.NaN, 99_999, now), false);
+});
+
+test('key gate: of the presses queued during a stall, only the first moves; an on-time press ends the burst', () => {
+  const gate = createKeyGate();
+  const late = (ts: number) => gate(ts, ts + 900, 0);
+  const onTime = (ts: number) => gate(ts, ts + 20, 0);
+  assert.equal(onTime(1000), true);
+  assert.deepEqual([late(2000), late(2150), late(2300)], [true, false, false], 'three presses during a freeze: one move');
+  assert.equal(onTime(4000), true, 'the page is responsive again');
+  assert.equal(late(5000), true, 'a new stall lets its first press through again');
+});
+
+test('grid fast path: neighbours from the grid order, null when unsure', () => {
+  // 10 items, 4 per row: rows 0-3, 4-7, 8-9.
+  const rects = Array.from({ length: 10 }, (_, j) => R((j % 4) * 120, Math.floor(j / 4) * 200, 100, 180));
+  const at = (j: number) => rects[j] ?? null;
+  const n = (i: number, dir: Parameters<typeof gridNeighbor>[3]) => gridNeighbor(i, rects.length, at, dir);
+  assert.equal(n(1, 'right'), 2);
+  assert.equal(n(1, 'left'), 0);
+  assert.equal(n(3, 'right'), null, 'row end: the full search decides (e.g. the letter rail)');
+  assert.equal(n(4, 'left'), null, 'row start');
+  assert.equal(n(1, 'down'), 5);
+  assert.equal(n(5, 'up'), 1);
+  assert.equal(n(2, 'up'), null, 'top row: the full search decides (filters, header)');
+  assert.equal(n(5, 'down'), 9, 'down into the shorter last row, same column');
+  assert.equal(n(7, 'down'), 9, 'past the end of the last row: its last item');
+  assert.equal(n(9, 'down'), null, 'last row: the full search decides');
+  // Agrees with the full geometric search wherever it answers.
+  for (let i = 0; i < rects.length; i++) for (const d of ['up', 'down', 'left', 'right'] as const) {
+    const fast = n(i, d);
+    if (fast == null || (d === 'down' && i === 7)) continue;
+    assert.equal(fast, pickInDirection(rects[i], d, rects), `item ${i} ${d}`);
+  }
+  // Something not focusable in the way: unsure.
+  assert.equal(gridNeighbor(1, 10, (j) => (j === 2 ? null : at(j)), 'right'), null);
+  assert.equal(gridNeighbor(0, 3, at, 'down'), null, 'a single row');
 });

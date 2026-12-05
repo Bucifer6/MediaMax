@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../state/app';
-import { fitToTheme, hex, mix, parseColor, tintFrom, useAmbientState, type Palette, type Rgb, type ThemeTone } from '../theme/ambient';
+import { fitToTheme, hex, mix, parseColor, useAmbientState, type Palette, type ThemeTone } from '../theme/ambient';
 
 type Slot = { id: number; style: CSSProperties } | null;
 
 /**
  * The page's light field: soft drifting glows behind the glass surfaces, coloured by the featured artwork
  * (theme/ambient.ts) and cross-faded when it changes. With no artwork it glows in the theme's own primary/accent.
- * Also publishes --art-tint / --art-tint-text (a readable button colour from the artwork) on <html>.
+ * Its colours live on the two layers only: a custom property set on <html> would restyle the whole page each time the
+ * light changes (hundreds of ms on a TV, e.g. as a peek card opens), so nothing is published there.
  */
 export function AmbientLight() {
   const { theme } = useApp();
@@ -53,16 +54,6 @@ export function AmbientLight() {
         return copy;
       });
       setActive(next);
-    }
-    // Artwork-tinted button colour for the detail page / hero (falls back to the theme primary in CSS).
-    const root = document.documentElement.style;
-    const tint = palette && theme.id !== 'contrast' ? tintFrom(palette) : null;
-    if (tint) {
-      root.setProperty('--art-tint', hex(tint.bg));
-      root.setProperty('--art-tint-text', hex(tint.fg as Rgb));
-    } else {
-      root.removeProperty('--art-tint');
-      root.removeProperty('--art-tint-text');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tone, themePalette]);

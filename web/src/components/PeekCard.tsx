@@ -44,8 +44,11 @@ export default function PeekCard({ peek }: { peek: NonNullable<Peek> }) {
     };
   }, [el]);
 
-  // The focused title lights the page while its peek is open; the previous light comes back afterwards.
+  // The focused title lights the page while its peek is open; the previous light comes back afterwards. Not on TVs:
+  // sampling the artwork and cross-fading the full-screen light (and back on close) stalls a TV chip right as the
+  // remote moves on, and the presses made meanwhile then land all at once.
   useEffect(() => {
+    if (isTv()) return;
     const prev = getAmbient();
     let mine: Palette | null = null;
     let alive = true;

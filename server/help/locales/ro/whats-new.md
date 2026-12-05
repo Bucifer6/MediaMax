@@ -24,6 +24,7 @@ version: 0.9.0
 **De la 0.9.0**
 
 - **Un ecran principal mai ușor pe televizoare**: Samsung, LG, Hisense și Android TV afișează un ecran principal mai scurt (prezentarea cu titluri recomandate, Continuă vizionarea, Urmează, noutățile, TV live și recomandările, cu mai puține titluri pe rând), așa că se deschide mai repede, iar telecomanda se mișcă fluid. Prezentarea cu titluri recomandate trece acum singură mai departe și pe televizoare. Telefoanele, tabletele și calculatoarele păstrează ecranul principal complet.
+- **Navigare mai fluidă cu telecomanda pe televizoarele Samsung, LG și Hisense**: cardul de previzualizare așteaptă acum 2,5 secunde înainte să se deschidă, deschiderea și închiderea lui nu mai blochează televizorul, iar cu el deschis Stânga/Dreapta merg la titlul următor în loc să intre în card. Navigarea printr-o bibliotecă mare rămâne rapidă oricâte postere s-au încărcat, iar apăsările făcute cât televizorul era ocupat nu se mai adună ca să sară peste mai multe titluri deodată.
 - **Trailere în Descoperă**: filmele și serialele din Descoperă au un buton **Trailer**, ca să-l vezi înainte să le ceri.
 - **Normal sau mix DJ**: playerul de muzică are un comutator vizibil între redarea normală și mixul DJ (tranziții line, pe ritm), în ecranul Se redă acum.
 - **Egalizator** pentru muzică în aplicația web și pe televizoare (**Se redă acum → EQ**), cu presetări și setările tale, păstrate pe fiecare dispozitiv.

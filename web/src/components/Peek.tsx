@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import type { Item } from '@mediamax/shared';
 
 // The expanded card itself is fetched on the first peek (keeps it out of the main bundle).
-const PeekCard = lazy(() => import('./PeekCard'));
+let peekCardModule: Promise<typeof import('./PeekCard')> | null = null;
+const loadPeekCard = () => (peekCardModule ??= import('./PeekCard'));
+const PeekCard = lazy(loadPeekCard);
 
 /**
  * "Peek" cards: dwell on a poster (mouse hover, or D-pad focus on a TV) and an expanded card grows out of it with
@@ -15,6 +17,8 @@ const PeekCard = lazy(() => import('./PeekCard'));
 const PEEK_TYPES = new Set(['movie', 'show', 'episode', 'video', 'season']);
 const DWELL_MOUSE = 650;
 const DWELL_FOCUS = 1100;
+/** TV remotes: long enough that moving through a grid never opens one; it shows when you stop on a title. */
+const DWELL_TV = 2500;
 
 export type Peek = { item: Item; el: HTMLElement; via: 'mouse' | 'focus' } | null;
 let state: Peek = null;
@@ -45,9 +49,11 @@ function intent(item: Item, el: HTMLElement, via: 'mouse' | 'focus') {
   window.clearTimeout(timer);
   window.clearTimeout(closeTimer);
   if (state && state.el !== el) emit(null);
+  // Fetch the card's code while the dwell runs, so opening it is only a render (not a download + parse on a TV).
+  void loadPeekCard();
   timer = window.setTimeout(() => {
     if (el.isConnected) emit({ item, el, via });
-  }, via === 'mouse' ? DWELL_MOUSE : DWELL_FOCUS);
+  }, via === 'mouse' ? DWELL_MOUSE : isTv() ? DWELL_TV : DWELL_FOCUS);
 }
 
 /** Keep the peek open (the pointer moved from the card onto it). */
@@ -76,8 +82,9 @@ export function peekHandlers(item: Item) {
       if (e.currentTarget === e.target && (isTv() || e.currentTarget.matches(':focus-visible'))) intent(item, e.currentTarget, 'focus');
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
-      const to = e.relatedTarget as Node | null;
-      if (to && document.querySelector('.peek')?.contains(to)) return;
+      // Into the peek card itself (from the focused element up, not a search of the whole page on every move).
+      const to = e.relatedTarget as Element | null;
+      if (to && typeof to.closest === 'function' && to.closest('.peek')) return;
       leave(e.currentTarget, 60);
     },
   };

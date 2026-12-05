@@ -24,6 +24,7 @@ version: 0.9.0
 **Since 0.9.0**
 
 - **A lighter Home on TVs**: Samsung, LG, Hisense and Android TV get a shorter Home (the featured slideshow, Continue Watching, Next Up, what's new, Live TV and recommendations, with fewer titles per row), so it opens faster and the remote moves smoothly. The featured slideshow now moves on by itself on TVs too. Phones, tablets and computers keep the full Home.
+- **Smoother remote navigation on Samsung, LG and Hisense TVs**: the quick-view card now waits 2.5 seconds before it opens, opening and closing it no longer stalls the TV, and Left/Right with it open go to the next title instead of into the card. Moving through a big library stays quick however many posters have loaded, and presses made while the TV was busy no longer pile up and jump several titles at once.
 - **Trailers in Discover**: films and shows in Discover have a **Trailer** button, so you can watch the trailer before you request them.
 - **Normal or DJ mix**: the music player has a visible switch between normal playback and the DJ mix (crossfades and beat-matched transitions), on the Now Playing screen.
 - **Equaliser** for music in the web app and on TVs (**Now Playing → EQ**), with presets and your own settings, kept per device.

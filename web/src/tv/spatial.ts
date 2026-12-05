@@ -12,7 +12,7 @@
 import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
-import { pickInDirection, type Dir } from './nav';
+import { createKeyGate, gridNeighbor, pickInDirection, type Dir } from './nav';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
@@ -186,7 +186,38 @@ function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaE
   return el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes(el.type);
 }
 
+/**
+ * Grid fast path (tv/nav.ts gridNeighbor): from a card that is a direct item of a `.grid`, find the neighbour from the
+ * grid's own order and a few measurements, instead of measuring every focusable element on the page. A library with
+ * 1,500 posters loaded made each press measure ~1,500 cards (and match ~6,000 elements); this keeps a press
+ * constant-time. null = not in a grid, or not sure: run the full search.
+ */
+function gridMove(cur: HTMLElement, dir: Dir): HTMLElement | null {
+  const grid = cur.parentElement;
+  if (!grid?.classList.contains('grid')) return null;
+  // Down from a peeking card enters the peek, and an open dialog keeps focus: both need the full rules.
+  if ((cur.dataset.peeking && dir === 'down') || document.querySelector('[role="dialog"]:not([aria-modal="false"]), [aria-modal="true"], dialog[open]')) return null;
+  const items = grid.children;
+  const i = Array.prototype.indexOf.call(items, cur) as number;
+  if (i < 0) return null;
+  const rectAt = (j: number) => {
+    const el = items[j];
+    if (!(el instanceof HTMLElement) || !el.matches(FOCUSABLE) || el.getAttribute('tabindex') === '-1') return null;
+    const r = el.getBoundingClientRect();
+    return shown(el, r) ? r : null;
+  };
+  const j = gridNeighbor(i, items.length, rectAt, dir);
+  return j == null ? null : (items[j] as HTMLElement);
+}
+
 function move(dir: Dir): boolean {
+  const active0 = document.activeElement;
+  const fast = active0 instanceof HTMLElement && active0 !== document.body ? gridMove(active0, dir) : null;
+  if (fast) {
+    fast.focus({ preventScroll: true });
+    fast.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isCalm() ? 'auto' : 'smooth' });
+    return true;
+  }
   const els = candidates();
   if (!els.length) return false;
   const active = document.activeElement;
@@ -215,7 +246,10 @@ function move(dir: Dir): boolean {
       return true;
     }
   }
-  const next = best(curC.r, dir, els, cur);
+  // A peek card covers its poster's neighbours: from outside it, its buttons are not candidates (only Down from its
+  // poster, above, enters it), so Left/Right go to the next poster instead of into the peek.
+  const inPeek = !!cur.closest('.peek');
+  const next = best(curC.r, dir, inPeek ? els : els.filter((c) => !c.el.closest('.peek')), cur);
   if (!next) return false;
   next.focus({ preventScroll: true });
   // Instant in lite mode (always on in TV mode): a smooth scroll on a TV chip runs behind the remote, so each press
@@ -359,9 +393,12 @@ export function installTvMode() {
   }
 
   const backToExit = createBackToExit();
+  const arrowGate = createKeyGate();
+  // Live list: checking it costs nothing, where querySelector('video') walked the whole page on every press.
+  const videos = document.getElementsByTagName('video');
   window.addEventListener('keydown', (e) => {
     const target = e.target as Element | null;
-    const inPlayer = !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell');
+    const inPlayer = videos.length > 0 && !!document.querySelector('.player, .live-player, .mv-shell');
     notifyActivity();
 
     // The ambient slideshow is showing: the key only wakes the screen.
@@ -413,6 +450,11 @@ export function installTvMode() {
     // Elements that use the arrows themselves (e.g. the music visualiser stage: left/right switch styles).
     if (target instanceof HTMLElement && target.dataset.ownArrows !== undefined && (dir === 'left' || dir === 'right' || (dir === 'up' && target.dataset.ownArrows === 'all'))) return;
     if (inPlayer && (!target || target === document.body || target.tagName === 'VIDEO')) return;
+    // Pressed while the page was busy: one queued press moves, the rest of the burst is dropped (tv/nav.ts).
+    if (!arrowGate(e.timeStamp, performance.now(), Date.now())) {
+      e.preventDefault();
+      return;
+    }
     if (move(dir)) e.preventDefault();
   }, true);
 

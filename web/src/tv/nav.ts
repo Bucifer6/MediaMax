@@ -55,3 +55,73 @@ export function pickInDirection(from: Rect, dir: Dir, rects: Rect[], sameRegion?
   });
   return pick >= 0 || horiz ? pick : fb.i;
 }
+
+/** An arrow press that waited longer than this in the browser's queue (the page was busy) is stale. */
+export const STALE_KEY_MS = 350;
+
+/** Did this key press wait in the queue (the page was busy)? `eventTs` is KeyboardEvent.timeStamp: high-resolution
+ *  (performance.now() clock) on current browsers, epoch milliseconds on old TV browsers. */
+export function isStaleKey(eventTs: number, perfNow: number, epochNow: number): boolean {
+  if (!Number.isFinite(eventTs) || eventTs <= 0) return false;
+  const age = eventTs > 1e12 ? epochNow - eventTs : perfNow - eventTs;
+  return age > STALE_KEY_MS;
+}
+
+/**
+ * Arrow presses made while the page was stalled: when the main thread is busy (a page of posters loading, a big image
+ * decoding) the TV keeps queueing the remote's presses and the browser then delivers them all at once, so focus jumps
+ * several titles past where the viewer was looking. The gate lets the first queued press of such a burst through (the
+ * viewer did press) and drops the rest; a press handled on time ends the burst.
+ */
+export function createKeyGate() {
+  let inBurst = false;
+  return (eventTs: number, perfNow: number, epochNow: number): boolean => {
+    if (!isStaleKey(eventTs, perfNow, epochNow)) {
+      inBurst = false;
+      return true;
+    }
+    if (inBurst) return false;
+    inBurst = true;
+    return true;
+  };
+}
+
+/**
+ * Fast path for big poster grids: the neighbour of grid item `i` without measuring the whole page. Items of a CSS grid
+ * sit in reading order, so Left/Right is the previous/next item on the same row and Up/Down is one row's worth of
+ * items away (the last, shorter row: Down lands on its last item). `rectAt(j)` measures item j, or null when it is not
+ * a focusable, shown item. Returns null whenever the answer isn't certain (row edges, mixed content, the grid's last
+ * row): the caller then runs the full search, which also finds things beside the grid (letter rail, buttons).
+ */
+export function gridNeighbor(i: number, count: number, rectAt: (j: number) => Rect | null, dir: Dir): number | null {
+  const cur = rectAt(i);
+  if (!cur) return null;
+  const sameRow = (a: Rect, b: Rect) => Math.abs(a.top - b.top) < SAME_LINE;
+  if (dir === 'left' || dir === 'right') {
+    const j = dir === 'right' ? i + 1 : i - 1;
+    if (j < 0 || j >= count) return null;
+    const r = rectAt(j);
+    return r && sameRow(r, cur) ? j : null;
+  }
+  // Items per row, from the first row.
+  const first = rectAt(0);
+  if (!first) return null;
+  let cols = 1;
+  while (cols < Math.min(count, 64)) {
+    const r = rectAt(cols);
+    if (!r || !sameRow(r, first)) break;
+    cols++;
+  }
+  if (cols === count) return null; // a single row: nothing above or below inside the grid
+  let j = dir === 'down' ? i + cols : i - cols;
+  if (j < 0) return null;
+  if (j >= count) {
+    // Down into the last, shorter row (from the column past its end): its last item, if that row is below this one.
+    const last = rectAt(count - 1);
+    if (dir !== 'down' || !last || last.top <= cur.top + SAME_LINE) return null;
+    return count - 1;
+  }
+  const r = rectAt(j);
+  if (!r || Math.abs(r.left - cur.left) >= SAME_LINE || sameRow(r, cur)) return null;
+  return j;
+}
