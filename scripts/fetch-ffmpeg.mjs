@@ -4,21 +4,24 @@
  *
  *   node scripts/fetch-ffmpeg.mjs --target linux-x64 --out build/ffmpeg-linux-x64
  *
- * Source: jellyfin-ffmpeg (https://github.com/jellyfin/jellyfin-ffmpeg), FFmpeg with Jellyfin's media-server patches —
- * the same FFmpeg the Docker image installs. Over the generic builds it adds tonemap_cuda, BT.2390 in tonemap_opencl,
- * and Quick Sync fixes: on a 7th-gen Intel iGPU it runs QSV over D3D11, where the stock 8.1 build fails (2026-12-05,
- * docs/decisions.md). Its "portable" assets are static builds for win64, linux64 and linuxarm64.
+ * Source: Vibe's build of jellyfin-ffmpeg (https://github.com/Bucifer6/jellyfin-ffmpeg, see its VIBE.md): Jellyfin's
+ * FFmpeg with its media-server patches, built without libfdk-aac, whose licence is GPL-incompatible (Vibe encodes AAC
+ * with FFmpeg's own encoder). The Docker image installs the Debian package from the same release. Over the generic
+ * builds it adds tonemap_cuda, BT.2390 in tonemap_opencl, and Quick Sync fixes: on a 7th-gen Intel iGPU it runs QSV
+ * over D3D11, where the stock 8.1 build fails (2026-12-05, docs/decisions.md). Its "portable" assets are static builds
+ * for win64, linux64 and linuxarm64.
  *
  * Pinning (scripts/ffmpeg.json):
  *   repo     GitHub repository of the builds.
- *   tag      Release tag, e.g. "v8.1.3-2" (assets are named jellyfin-ffmpeg_<tag without v>_portable_<platform>-gpl).
+ *   tag      Release tag, e.g. "v8.1.3-2-nofdk1" (assets are named jellyfin-ffmpeg_<tag without v>_portable_<platform>-gpl).
  *   commit   The commit the tag points to (`gh api repos/<repo>/git/ref/tags/<tag>`): the tag must still point there,
  *            and the source notice names it, since a release tag can be moved.
  *   sha256   { "<target>": "<hex>" }: the download must match exactly. Update all three when bumping the tag
- *            (`gh api repos/jellyfin/jellyfin-ffmpeg/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`).
+ *            (`gh api repos/<repo>/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`).
+ *   debian   { "amd64": "<hex>", "arm64": "<hex>" }: the release's Debian bookworm packages, which the Dockerfile
+ *            installs (its FFMPEG_REPO, FFMPEG_TAG and FFMPEG_DEB_SHA256_* build arguments).
  * The download is also checked against the SHA-256 digest GitHub publishes for the asset, when there is one.
- * The Dockerfile installs the same version from Jellyfin's apt repository (jellyfin-ffmpeg<major>=<version>-bookworm);
- * the pinned run fails when the two differ, so they are bumped together.
+ * The pinned run fails when the Dockerfile's build arguments differ from this file, so the two are bumped together.
  * Environment override: FFMPEG_TAG (a different tag is unpinned: only GitHub's digest is checked, with a warning).
  * GITHUB_TOKEN avoids API rate limits.
  *
@@ -79,13 +82,18 @@ async function tagCommit(repo, tag) {
   return obj.sha;
 }
 
-/** The Dockerfile must install the same jellyfin-ffmpeg version (jellyfin-ffmpeg<major>=<version>-<distro>). */
+/** The Dockerfile must install the Debian package from the same release, with the pinned checksums. */
 function checkDockerfile(pin) {
-  const version = pin.tag.slice(1);
   const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
-  const m = docker.match(/jellyfin-ffmpeg(\d+)=([\w.~+-]+?)-[a-z]+\b/);
-  if (!m || m[1] !== version.split('.')[0] || m[2] !== version) {
-    throw new Error(`Dockerfile installs ${m ? `jellyfin-ffmpeg${m[1]}=${m[2]}` : 'no pinned jellyfin-ffmpeg'}, scripts/ffmpeg.json pins ${pin.tag}: bump both together`);
+  const want = {
+    FFMPEG_REPO: pin.repo,
+    FFMPEG_TAG: pin.tag,
+    FFMPEG_DEB_SHA256_AMD64: pin.debian?.amd64,
+    FFMPEG_DEB_SHA256_ARM64: pin.debian?.arm64,
+  };
+  for (const [name, value] of Object.entries(want)) {
+    const got = new RegExp(`^ARG ${name}=(\\S+)\\r?$`, 'm').exec(docker)?.[1];
+    if (!value || got !== value) throw new Error(`Dockerfile has ${name}=${got ?? '(none)'}, scripts/ffmpeg.json pins ${value ?? '(none)'}: bump both together`);
   }
 }
 
@@ -151,7 +159,8 @@ async function main() {
     const nl = ext ? '\r\n' : '\n';
     fs.writeFileSync(path.join(out, 'FFMPEG-SOURCE.txt'), [
       'The ffmpeg and ffprobe programs in this folder are builds of jellyfin-ffmpeg, FFmpeg (https://ffmpeg.org) with',
-      'patches by the Jellyfin project, licensed under the GNU GPL version 3 (see FFMPEG-LICENSE.txt).',
+      'patches by the Jellyfin project, built for Vibe without libfdk-aac (see VIBE.md in the source), licensed under',
+      'the GNU GPL version 3 (see FFMPEG-LICENSE.txt).',
       'Vibe runs them as separate programs.',
       '',
       `Build:     ${name}`,

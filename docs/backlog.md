@@ -37,4 +37,5 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — The detect step's overlay test only checks ffmpeg's exit code, not that the subtitle appears in the picture.
 - Low — 6 server tests fail on Windows only (Windows paths in remote-workers / buildArgs tests), also on main.
 - Low — `remote-workers.test.ts` worker-check sweep builds no GPU-overlay or DXVA2 commands; add a case with `method.overlay.works` and `qsvApi: 'dxva2'`.
-- Low — The Docker image with `jellyfin-ffmpeg8=8.1.3-2-bookworm` was not built locally (no Docker here); the package and its `/usr/lib/jellyfin-ffmpeg` path were checked; CI's release build is the first real build.
+- Low — The Docker image with Vibe's no-fdk-aac `jellyfin-ffmpeg8` package was not built locally (no Docker here); the PR's Docker build check is the first real build.
+- Low — Vibe's ffmpeg fork (Bucifer6/jellyfin-ffmpeg) has to be rebased by hand onto each new Jellyfin tag; nothing tells us when Jellyfin releases one.

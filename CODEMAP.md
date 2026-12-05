@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-05 (branch transcode-gpu-compat)
+Updated: 2026-12-05 (branch ffmpeg-no-fdk)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -182,7 +182,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `services/subocr/*`, `subtitleTrackList` | the ffmpeg command on a real file (test needs `tesseract`), burn-in list in PlaybackInfo | `server/test/subtitle-ocr.test.ts` |
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
-| `scripts/ffmpeg.json` (bundled ffmpeg) | bump the Dockerfile's `jellyfin-ffmpeg8=` version to the same tag (package name follows the major version; fetch-ffmpeg refuses a mismatch), and `commit` + all three `sha256`; run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
+| `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
