@@ -14,7 +14,8 @@ setup wizard creates the first administrator.
 
 Downloads are on the [Releases page](https://github.com/Bucifer6/MediaMax/releases/latest). The Windows and
 Linux archives and the Docker image all include [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg)
-(FFmpeg with the extra GPU tone-mapping and Rockchip support the hardware paths use); the Docker image also has
+(FFmpeg with the extra GPU tone-mapping and Rockchip support the hardware paths use), in
+[Vibe's build without fdk-aac](https://github.com/Bucifer6/jellyfin-ffmpeg); the Docker image also has
 Intel/AMD GPU drivers. The image is
 `ghcr.io/bucifer6/vibe` for both `linux/amd64` and `linux/arm64`, tagged `latest` and with each version
 (for example `0.2.0`).
