@@ -33,3 +33,8 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Medium — Owner action: add the Android signing-key secrets so releases attach self-updating APKs (docs/PUBLISHING.md).
 - Low — iOS Live Activities for downloads and the alternate app icon picker (deferred, see decisions).
 - Low — New-episode alerts are planned when the app opens (no background refresh): alerts for episodes announced while the app stays closed are missed.
+- Medium — QSV GPU subtitle burn-in over D3D11 (Intel 11th gen+) and Linux uses the new shared-device layout without a real-hardware run; check Admin → Transcoding → Re-run detection on such a machine.
+- Low — The detect step's overlay test only checks ffmpeg's exit code, not that the subtitle appears in the picture.
+- Low — 6 server tests fail on Windows only (Windows paths in remote-workers / buildArgs tests), also on main.
+- Low — `remote-workers.test.ts` worker-check sweep builds no GPU-overlay or DXVA2 commands; add a case with `method.overlay.works` and `qsvApi: 'dxva2'`.
+- Low — The Docker image with `jellyfin-ffmpeg8=8.1.3-2-bookworm` was not built locally (no Docker here); the package and its `/usr/lib/jellyfin-ffmpeg` path were checked; CI's release build is the first real build.

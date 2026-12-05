@@ -26,4 +26,13 @@
 - Why: the phase 6 APK / IPA / IPK jobs were built and checksummed but would never have been attached (review, 2026-11-28).
 - Areas: .github/workflows | Added 2026-11-28 | Last confirmed 2026-11-28
 
+### L6: Never use a commit as a temporary save without checking git can commit
+- Do: compare against main in a separate worktree (`git worktree add`), not by committing then checking out older files.
+- Why: the WIP commit failed (no git user set on this PC) and the follow-up checkout/reset wiped the edits and moved the branch back (2026-12-05).
+- Areas: git | Added 2026-12-05 | Last confirmed 2026-12-05
+
+### L7: A GPU filter test that exits 0 hasn't proved the picture is right
+- Do: for overlay / tone-mapping changes, grab a frame and check pixels against the CPU filter's result.
+- Why: two overlay checks "passed" with an invisible subtitle because the test image itself was wrong (2026-12-05).
+- Areas: server/src/services/hwaccel.ts, hwdetect.ts | Added 2026-12-05 | Last confirmed 2026-12-05
 ## Retired

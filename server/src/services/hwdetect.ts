@@ -342,8 +342,9 @@ export function overlayTestArgs(t: HwTarget, input: string, lowPower = false, fe
  */
 export function decodeTestArgs(t: HwTarget, input: string, swFormats: string[] = [], tenBit = false): string[] | null {
   let inArgs: string[];
-  // DXVA2 surfaces only download in their own format: "nv12|p010le" picks nv12 and fails on a 10-bit frame.
-  const exact = t.hw === 'qsv' && t.platform === 'win32' && t.qsvApi === 'dxva2';
+  // Windows surfaces (DXVA2 and D3D11: QSV and AMF) only download in their own format: "nv12|p010le" picks nv12 and
+  // fails on a 10-bit frame, which reported working 10-bit decoders as failed (Intel HD 630 over D3D11, 2026-12-05).
+  const exact = t.platform === 'win32' && (t.hw === 'qsv' || t.hw === 'amf');
   switch (t.hw) {
     case 'vaapi': case 'qsv': case 'nvenc': case 'rkmpp': inArgs = hwInputArgs(t, 'full', true); break;
     case 'amf': inArgs = ['-hwaccel', 'd3d11va', '-hwaccel_device', String(t.gpuIndex ?? 0), '-hwaccel_output_format', 'd3d11']; break;
