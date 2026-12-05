@@ -151,6 +151,19 @@ export class Shooter {
   }
 }
 
+/**
+ * Run a shot with the admin's Advanced DJ turned on (the DJ page, AI DJ prompt and voice host are opt-in per listener),
+ * then put the preference back so the sidebar in every other shot shows the default.
+ */
+async function withAdvancedDj(s, shot) {
+  await s.state.admin.patch('/auth/me', { preferences: { advancedDj: true } });
+  try {
+    await shot();
+  } finally {
+    await s.state.admin.patch('/auth/me', { preferences: { advancedDj: null } });
+  }
+}
+
 /** Open the video player and wait until the picture is moving. */
 async function playVideo(s, page, id, name) {
   await page.goto(`${s.base}/play/${id}`, { waitUntil: 'domcontentloaded' });
@@ -628,3 +641,9 @@ export const SHOTS = {
     await page.close();
   },
 };
+
+// The DJ page only shows its prompt and decks to listeners who turned Advanced DJ on.
+for (const name of ['dj-ask', 'dj', 'dj-mix']) {
+  const shot = SHOTS[name];
+  SHOTS[name] = (s) => withAdvancedDj(s, () => shot(s));
+}

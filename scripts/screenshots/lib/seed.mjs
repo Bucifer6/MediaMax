@@ -166,7 +166,7 @@ export async function seedServer({ base, media, data, mockBase, avatars, log }) 
   // Direct DB touches for things the API can't backdate: spread "date added", play history for charts and Top 10,
   // and upcoming episodes for the calendar (there is no TMDB in the demo).
   const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(path.join(data, 'mediamax.db'));
+  const db = new DatabaseSync(path.join(data, 'vibe.db'));
   const iso = (ms) => new Date(ms).toISOString();
   const now = Date.now();
   MOVIES.forEach((m, i) => db.prepare('UPDATE items SET added_at = ? WHERE id = ?').run(iso(now - (m.slug === 'neon-meridian' ? 0.2 : 1 + ((i * 7) % 40)) * DAY), M[m.slug]));

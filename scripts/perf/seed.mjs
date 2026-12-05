@@ -58,7 +58,7 @@ const title = () => {
 };
 const sortTitle = (t) => t.toLowerCase().replace(/^(the|a|an)\s+/, '');
 
-const dbFile = path.join(dataDir, 'mediamax.db');
+const dbFile = path.join(dataDir, 'vibe.db');
 if (!fs.existsSync(dbFile)) throw new Error(`No database at ${dbFile}: boot the server on this folder first`);
 const db = new DatabaseSync(dbFile);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA foreign_keys = OFF;');
