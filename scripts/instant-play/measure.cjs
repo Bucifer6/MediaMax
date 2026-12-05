@@ -200,13 +200,13 @@ const median = (xs) => {
           // Fresh start each time: no resume position.
           await api(`/items/${itemId}/progress`, { method: 'POST', body: JSON.stringify({ positionMs: 0, state: 'stopped' }) }).catch(() => {});
           await page.goto(`${B}/item/${itemId}`, { waitUntil: 'networkidle' });
-          const btn = page.locator('.detail-info .btn-primary').first();
+          const btn = page.locator('.tp-actions [data-play]').first();
           await btn.waitFor();
           await btn.hover();
           await page.waitForTimeout(600);
           const ms = await page.evaluate(() => new Promise((resolve, reject) => {
             const t0 = performance.now();
-            document.querySelector('.detail-info .btn-primary').click();
+            document.querySelector('.tp-actions [data-play]').click();
             const tick = () => {
               const v = document.querySelector('video');
               if (v && v.currentTime > 0 && !v.paused) resolve(performance.now() - t0);

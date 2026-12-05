@@ -33,7 +33,7 @@ test('overlay frame size: the scaled output size (same rounding as the GPU scale
 
 test('GPU overlay filters per accelerator', () => {
   assert.deepEqual(gpuOverlaySubFilters('vaapi', 1920, 1080), ['scale=1920:1080', 'format=bgra', 'hwupload']);
-  assert.deepEqual(gpuOverlaySubFilters('qsv', 1920, 1080), ['scale=1920:1080', 'format=bgra', 'hwupload=derive_device=qsv:extra_hw_frames=64']);
+  assert.deepEqual(gpuOverlaySubFilters('qsv', 1920, 1080), ['scale=1920:1080', 'format=bgra', 'hwupload=extra_hw_frames=64']);
   assert.deepEqual(gpuOverlaySubFilters('nvenc', 1920, 1080), ['scale=1920:1080', 'format=yuva420p', 'hwupload']);
   assert.equal(gpuOverlayFilter('nvenc', false), 'overlay_cuda=eof_action=pass');
   assert.equal(gpuOverlayFilter('vaapi', true), 'overlay_vaapi=eof_action=pass:shortest=1');
@@ -54,6 +54,23 @@ test('pipeline with a GPU overlay stays on the GPU; CUDA scales to yuv420p for a
   const hy = buildVideoPipeline({ target: T('vaapi'), codec: 'h264', height: 1080, sourceHeight: 2160, toneMap: null, decode: false, gpuOverlay: { w: 1920, h: 1080, text: false } });
   assert.equal(hy.mode, 'hybrid');
   assert.equal(hy.overlay, undefined);
+});
+
+test('QSV GPU overlay: video and subtitles share the one QSV device (overlay_qsv rejects two)', () => {
+  const ov = { w: 1280, h: 720, text: false };
+  const targets = [{ ...T('qsv'), platform: 'win32', qsvApi: 'dxva2' as const }, { ...T('qsv'), platform: 'win32', qsvApi: 'd3d11' as const }, T('qsv')];
+  for (const t of targets) {
+    const p = buildVideoPipeline({ target: t, codec: 'h264', height: 720, sourceHeight: 1080, toneMap: null, decode: true, gpuOverlay: ov });
+    assert.equal(p.mode, 'full');
+    // No derive_device anywhere: a derived device is a second QSV device.
+    assert.ok(![...p.filters, ...p.overlay!.sub].some((f) => f.includes('derive_device')), JSON.stringify(p.filters));
+    assert.deepEqual(p.filters.slice(0, 2), ['hwmap', 'format=qsv']);
+    assert.equal(p.inputArgs[p.inputArgs.indexOf('-filter_hw_device') + 1], 'qs');
+  }
+  // Without an overlay, D3D11 and VA-API keep their decoder-device pipeline (with the upload fallback).
+  const plain = buildVideoPipeline({ target: { ...T('qsv'), platform: 'win32', qsvApi: 'd3d11' as const }, codec: 'h264', height: 720, sourceHeight: 1080, toneMap: null, decode: true });
+  assert.deepEqual(plain.filters.slice(0, 3), ['format=nv12|p010le|d3d11', 'hwupload', 'hwmap=derive_device=qsv']);
+  assert.equal(plain.inputArgs[plain.inputArgs.indexOf('-filter_hw_device') + 1], 'dx11');
 });
 
 test('buildArgs: image subtitles burned in on the GPU when the detect step saw the overlay work', { skip: !hasFilter('overlay_cuda') && 'no overlay_cuda' }, () => {

@@ -1,24 +1,29 @@
 #!/usr/bin/env node
 /**
- * Downloads a static FFmpeg build for a release archive and checks its SHA-256.
+ * Downloads the FFmpeg build bundled with a release archive and checks its SHA-256.
  *
  *   node scripts/fetch-ffmpeg.mjs --target linux-x64 --out build/ffmpeg-linux-x64
  *
- * Source: BtbN/FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds), the builds FFmpeg's own download page
- * links for Windows and Linux, available for win64, linux64 and linuxarm64. We use the "gpl" variant of a
- * release branch (not master), whose Linux builds link everything statically except glibc (2.28+).
+ * Source: jellyfin-ffmpeg (https://github.com/jellyfin/jellyfin-ffmpeg), FFmpeg with Jellyfin's media-server patches —
+ * the same FFmpeg the Docker image installs. Over the generic builds it adds tonemap_cuda, BT.2390 in tonemap_opencl,
+ * and Quick Sync fixes: on a 7th-gen Intel iGPU it runs QSV over D3D11, where the stock 8.1 build fails (2026-12-05,
+ * docs/decisions.md). Its "portable" assets are static builds for win64, linux64 and linuxarm64.
  *
  * Pinning (scripts/ffmpeg.json):
- *   branch   FFmpeg release branch, e.g. "8.1". Selects ffmpeg-n<branch>…-<platform>-gpl-<branch> assets.
- *   tag      BtbN release tag. "latest" follows that branch's newest point release; set an
- *            "autobuild-YYYY-MM-DD-HH-MM" tag to freeze it (BtbN prunes old autobuilds, so a frozen tag
- *            must be bumped before it disappears).
- *   sha256   optional { "<target>": "<hex>" }: when set, the download must match exactly.
- * Every download is also checked against the checksums.sha256 file BtbN publishes with each release.
- * Environment overrides: FFMPEG_BRANCH, FFMPEG_TAG. GITHUB_TOKEN (if set) avoids API rate limits.
+ *   repo     GitHub repository of the builds.
+ *   tag      Release tag, e.g. "v8.1.3-2" (assets are named jellyfin-ffmpeg_<tag without v>_portable_<platform>-gpl).
+ *   commit   The commit the tag points to (`gh api repos/<repo>/git/ref/tags/<tag>`): the tag must still point there,
+ *            and the source notice names it, since a release tag can be moved.
+ *   sha256   { "<target>": "<hex>" }: the download must match exactly. Update all three when bumping the tag
+ *            (`gh api repos/jellyfin/jellyfin-ffmpeg/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`).
+ * The download is also checked against the SHA-256 digest GitHub publishes for the asset, when there is one.
+ * The Dockerfile installs the same version from Jellyfin's apt repository (jellyfin-ffmpeg<major>=<version>-bookworm);
+ * the pinned run fails when the two differ, so they are bumped together.
+ * Environment override: FFMPEG_TAG (a different tag is unpinned: only GitHub's digest is checked, with a warning).
+ * GITHUB_TOKEN avoids API rate limits.
  *
- * Output: <out>/ffmpeg(.exe), <out>/ffprobe(.exe), FFMPEG-LICENSE.txt and FFMPEG-SOURCE.txt (exact asset,
- * checksum and where to get the corresponding source, as the GPL asks).
+ * Output: <out>/ffmpeg(.exe), <out>/ffprobe(.exe), FFMPEG-LICENSE.txt (GPL v3 from the build's source tree) and
+ * FFMPEG-SOURCE.txt (exact asset, checksum, and the source commit, as the GPL asks).
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -28,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PLATFORMS = { 'windows-x64': 'win64', 'linux-x64': 'linux64', 'linux-arm64': 'linuxarm64' };
+const PLATFORMS = { 'windows-x64': 'win64-clang', 'linux-x64': 'linux64', 'linux-arm64': 'linuxarm64' };
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -66,74 +71,96 @@ function findFile(dir, name) {
   return null;
 }
 
+/** The commit a tag points to (annotated tags are followed to their commit). */
+async function tagCommit(repo, tag) {
+  const api = (p) => get(`https://api.github.com/repos/${repo}/${p}`, 'application/vnd.github+json').then((b) => JSON.parse(b.toString()));
+  let obj = (await api(`git/ref/tags/${tag}`)).object;
+  while (obj.type === 'tag') obj = (await api(`git/tags/${obj.sha}`)).object;
+  return obj.sha;
+}
+
+/** The Dockerfile must install the same jellyfin-ffmpeg version (jellyfin-ffmpeg<major>=<version>-<distro>). */
+function checkDockerfile(pin) {
+  const version = pin.tag.slice(1);
+  const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+  const m = docker.match(/jellyfin-ffmpeg(\d+)=([\w.~+-]+?)-[a-z]+\b/);
+  if (!m || m[1] !== version.split('.')[0] || m[2] !== version) {
+    throw new Error(`Dockerfile installs ${m ? `jellyfin-ffmpeg${m[1]}=${m[2]}` : 'no pinned jellyfin-ffmpeg'}, scripts/ffmpeg.json pins ${pin.tag}: bump both together`);
+  }
+}
+
 async function main() {
   const target = arg('target');
   const out = path.resolve(arg('out') ?? `build/ffmpeg-${target}`);
   const platform = PLATFORMS[target];
   if (!platform) throw new Error(`--target must be one of ${Object.keys(PLATFORMS).join(', ')}`);
   const pin = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'ffmpeg.json'), 'utf8'));
-  const branch = process.env.FFMPEG_BRANCH || pin.branch;
+  const repo = pin.repo;
   const tag = process.env.FFMPEG_TAG || pin.tag;
-  const repo = pin.repo ?? 'BtbN/FFmpeg-Builds';
-  if (!/^[0-9]+\.[0-9]+$/.test(branch) || !/^[\w.-]+$/.test(tag)) throw new Error(`Bad branch/tag ${branch} ${tag}`);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^v[\w.-]+$/.test(tag)) throw new Error(`Bad repo/tag ${repo} ${tag}`);
+  const pinnedRun = tag === pin.tag;
+  const pinned = pinnedRun ? pin.sha256?.[target] : null;
+  if (pinnedRun && !pinned) throw new Error(`scripts/ffmpeg.json has no sha256 for ${target}`);
+  if (!pinnedRun) log(`WARNING: FFMPEG_TAG=${tag} is not the pinned tag: only GitHub's digest is checked`);
+  const name = `jellyfin-ffmpeg_${tag.slice(1)}_portable_${platform}-gpl.${platform.startsWith('win') ? 'zip' : 'tar.xz'}`;
+  // Windows' bsdtar stalls on .tar.xz (seen 2026-12-05): Linux targets are fetched on Linux, as release.yml does.
+  if (name.endsWith('.tar.xz') && process.platform === 'win32') throw new Error(`Fetch ${target} on Linux: Windows' tar cannot unpack ${name}`);
+  if (pinnedRun) checkDockerfile(pin);
 
+  const commit = await tagCommit(repo, tag);
+  if (pinnedRun && commit !== pin.commit) throw new Error(`${repo}@${tag} now points to ${commit}, not the pinned ${pin.commit}`);
   const release = JSON.parse((await get(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, 'application/vnd.github+json')).toString());
-  const esc = branch.replace('.', '\\.');
-  const pattern = new RegExp(`^ffmpeg-n${esc}[^/]*-${platform}-gpl-${esc}\\.(zip|tar\\.xz)$`);
-  const asset = release.assets.find((a) => pattern.test(a.name));
-  if (!asset) {
-    throw new Error(`No ${platform} gpl ${branch} build in ${repo}@${tag}. Assets: ${release.assets.map((a) => a.name).filter((n) => n.includes(platform)).join(', ') || 'none'}`);
-  }
-  const sums = release.assets.find((a) => a.name === 'checksums.sha256');
-  if (!sums) throw new Error(`${repo}@${tag} publishes no checksums.sha256`);
+  const asset = release.assets.find((a) => a.name === name);
+  if (!asset) throw new Error(`No ${name} in ${repo}@${tag}. Assets: ${release.assets.map((a) => a.name).filter((n) => n.includes('portable')).join(', ') || 'none'}`);
+  const published = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest ?? '')?.[1] ?? null;
+  if (!published && !pinned) throw new Error(`GitHub publishes no SHA-256 digest for ${name} and none is pinned`);
 
   log(`downloading ${asset.browser_download_url}`);
   const data = await get(asset.browser_download_url);
   const actual = createHash('sha256').update(data).digest('hex');
-  const published = (await get(sums.browser_download_url)).toString().split('\n')
-    .map((l) => l.trim().split(/\s+\*?/)).map(([h, n]) => [h, n?.replace(/^\.\//, '')]).find(([, name]) => name === asset.name)?.[0];
-  if (!published) throw new Error(`${asset.name} is not listed in checksums.sha256`);
-  if (published.toLowerCase() !== actual) throw new Error(`Checksum mismatch for ${asset.name}: published ${published}, got ${actual}`);
-  const pinned = pin.sha256?.[target];
-  if (pinned && pinned.toLowerCase() !== actual) throw new Error(`Checksum mismatch for ${asset.name}: pinned ${pinned}, got ${actual}`);
-  log(`sha256 ${actual} verified against checksums.sha256${pinned ? ' and the pinned value' : ''}`);
+  if (published && published.toLowerCase() !== actual) throw new Error(`Checksum mismatch for ${name}: published ${published}, got ${actual}`);
+  if (pinned && pinned.toLowerCase() !== actual) throw new Error(`Checksum mismatch for ${name}: pinned ${pinned}, got ${actual}`);
+  log(`sha256 ${actual} verified against ${[published && "GitHub's digest", pinned && 'the pinned value'].filter(Boolean).join(' and ')}`);
+  // From the commit, not the tag: a commit's files can't change.
+  const license = await get(`https://raw.githubusercontent.com/${repo}/${commit}/COPYING.GPLv3`);
+  if (!license.toString().includes('GNU GENERAL PUBLIC LICENSE') || !license.toString().includes('Version 3')) throw new Error('COPYING.GPLv3 is not the GPL v3 text');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mediamax-ffmpeg-'));
   try {
-    const file = path.join(tmp, asset.name);
+    const file = path.join(tmp, name);
     fs.writeFileSync(file, data);
     const ex = path.join(tmp, 'x');
     fs.mkdirSync(ex);
-    // bsdtar (Windows' tar.exe) reads zip and tar.xz; GNU tar on Linux needs unzip for a zip.
-    const r = asset.name.endsWith('.zip') && process.platform !== 'win32'
-      ? spawnSync('unzip', ['-q', file, '-d', ex], { stdio: 'inherit' })
-      : spawnSync('tar', ['-xf', file, '-C', ex], { stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`Could not extract ${asset.name}`);
+    // Windows: its own bsdtar (Git Bash's GNU tar, often first on PATH, reads no zip). Linux: unzip for a zip, tar otherwise.
+    const winTar = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+    const r = process.platform === 'win32'
+      ? spawnSync(winTar, ['-xf', file, '-C', ex], { stdio: 'inherit' })
+      : name.endsWith('.zip') ? spawnSync('unzip', ['-q', file, '-d', ex], { stdio: 'inherit' }) : spawnSync('tar', ['-xf', file, '-C', ex], { stdio: 'inherit' });
+    if (r.status !== 0) throw new Error(`Could not extract ${name}`);
 
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
-    const ext = platform === 'win64' ? '.exe' : '';
+    const ext = platform.startsWith('win') ? '.exe' : '';
     for (const tool of ['ffmpeg', 'ffprobe']) {
       const src = findFile(ex, tool + ext);
-      if (!src) throw new Error(`${tool}${ext} not found in ${asset.name}`);
+      if (!src) throw new Error(`${tool}${ext} not found in ${name}`);
       fs.copyFileSync(src, path.join(out, tool + ext));
       fs.chmodSync(path.join(out, tool + ext), 0o755);
     }
-    const license = findFile(ex, 'LICENSE.txt');
-    if (license) fs.copyFileSync(license, path.join(out, 'FFMPEG-LICENSE.txt'));
-    const nl = platform === 'win64' ? '\r\n' : '\n';
+    fs.writeFileSync(path.join(out, 'FFMPEG-LICENSE.txt'), license);
+    const nl = ext ? '\r\n' : '\n';
     fs.writeFileSync(path.join(out, 'FFMPEG-SOURCE.txt'), [
-      'The ffmpeg and ffprobe programs in this folder are unmodified builds of FFmpeg (https://ffmpeg.org),',
-      'licensed under the GNU GPL version 3 (see FFMPEG-LICENSE.txt). Vibe runs them as separate programs.',
+      'The ffmpeg and ffprobe programs in this folder are builds of jellyfin-ffmpeg, FFmpeg (https://ffmpeg.org) with',
+      'patches by the Jellyfin project, licensed under the GNU GPL version 3 (see FFMPEG-LICENSE.txt).',
+      'Vibe runs them as separate programs.',
       '',
-      `Build:     ${asset.name}`,
+      `Build:     ${name}`,
       `From:      ${asset.browser_download_url}`,
       `Release:   https://github.com/${repo}/releases/tag/${tag}`,
       `SHA-256:   ${actual}`,
       '',
-      'Corresponding source: FFmpeg https://git.ffmpeg.org/ffmpeg.git (branch release/' + branch + '; the exact',
-      'commit is in the build name after "-g"), and the scripts that build it and its libraries:',
-      `https://github.com/${repo}`,
+      `Corresponding source: https://github.com/${repo}/tree/${commit} (tag ${tag}): FFmpeg with the patches, and`,
+      'the scripts that build it and its libraries.',
       '',
     ].join(nl));
     log(`wrote ${out}`);

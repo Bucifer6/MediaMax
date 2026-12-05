@@ -66,7 +66,7 @@ async function newPage() {
     window.addEventListener('keydown', () => { k0 = performance.now(); }, true);
     window.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) window.__keyMs.push(performance.now() - k0); });
     try {
-      const sels = ['.splash', '.home .skeleton', '.home-rows a.card[href^="/item/"]', '.grid a.card[href^="/item/"]', '.guide-row .guide-prog', '.detail-actions button', '.player .player-video-host'];
+      const sels = ['.splash', '.home .skeleton', '.home-rows a.card[href^="/item/"]', '.grid a.card[href^="/item/"]', '.guide-row .guide-prog', '.tp-actions button', '.player .player-video-host'];
       new MutationObserver(() => {
         for (const sel of sels) if (!(sel in window.__seen) && document.querySelector(sel)) window.__seen[sel] = Math.round(performance.now());
       }).observe(document, { childList: true, subtree: true });
@@ -169,15 +169,15 @@ try {
       // A poster row (cards in Continue Watching / Next Up start playback instead of opening the title).
       await page.locator('.home-rows .row:not(.row-wide):not(.row-channels) .card[href^="/item/"]').first().click();
       try {
-        await page.waitForSelector('.detail-actions button', { timeout: 60000, state: 'attached' });
+        await page.waitForSelector('.tp-actions button', { timeout: 60000, state: 'attached' });
       } catch (e) {
         await page.screenshot({ path: path.join(os.tmpdir(), 'mm-web-perf-fail.png') });
         throw e;
       }
-      const itemMs = r0((await page.evaluate(() => window.__seen['.detail-actions button'])) - t0);
+      const itemMs = r0((await page.evaluate(() => window.__seen['.tp-actions button'])) - t0);
       await page.waitForTimeout(1500); // idle time a viewer spends reading the page (prefetch may happen here)
       const t1 = await page.evaluate(() => performance.now());
-      await page.locator('.detail-actions [data-nav]').first().click();
+      await page.locator('.tp-actions [data-play]').first().click();
       await page.waitForSelector('.player .player-video-host', { timeout: 60000, state: 'attached' });
       const playerMs = r0((await page.evaluate(() => window.__seen['.player .player-video-host'])) - t1);
       out.nav.push({ homeToItemMs: itemMs, itemToPlayerUiMs: playerMs });

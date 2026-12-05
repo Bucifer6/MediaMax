@@ -24,6 +24,7 @@ ARG TARGETARCH
 # jellyfin-ffmpeg: upstream ffmpeg plus the hardware paths the transcoder uses (tonemap_cuda / tonemap_opencl bt2390,
 # Rockchip RKMPP + RGA on arm64, Dolby Vision reshaping) and a bundled Intel iHD + oneVPL runtime, so QSV and
 # VA-API work on current Intel (N100, Arc, Core Ultra). Linked into /usr/local/bin as ffmpeg / ffprobe.
+# The version is pinned to the tag the standalone downloads bundle (scripts/ffmpeg.json): bump both together.
 # Distro VA drivers stay for AMD (Mesa) and pre-Broadwell Intel (i965); intel-opencl-icd enables OpenCL tone-mapping.
 # For NVIDIA use the nvidia container runtime (see docs/INSTALL.md).
 # The signing key is fetched with retries (a single-shot ADD fails the whole build on one network hiccup), and
@@ -42,7 +43,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends ca-certificates; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/jellyfin.asc] https://repo.jellyfin.org/debian bookworm main" > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends jellyfin-ffmpeg7 libchromaprint-tools tzdata mesa-va-drivers $extra; \
+    apt-get install -y --no-install-recommends jellyfin-ffmpeg8=8.1.3-2-bookworm libchromaprint-tools tzdata mesa-va-drivers $extra; \
     ln -s /usr/lib/jellyfin-ffmpeg/ffmpeg /usr/local/bin/ffmpeg; \
     ln -s /usr/lib/jellyfin-ffmpeg/ffprobe /usr/local/bin/ffprobe; \
     ffmpeg -hide_banner -version | head -1; \
