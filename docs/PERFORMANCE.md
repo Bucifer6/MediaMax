@@ -230,8 +230,8 @@ into view.
   focusable element in the page and measure and visibility-check each one (13,000 on a library grid of 3,000 cards,
   about 200 ms per press on a TV). It now searches a band of half a screen ahead of the focused element: lists with
   many children (the grid, the Home rows, the guide) are binary-searched by position, so far-away cards are never
-  touched, and `settled()` proves from the band's edges that nothing left out could have won; otherwise (an Up/Down
-  dead end, or a target further away) it searches a wider band, then the whole page. Visibility is checked only for elements
+  touched, and `settled()` proves from the band's edges that nothing left out could have won; otherwise it searches a
+  wider band, then the whole page. Visibility is checked only for elements
   that would become the pick. Open dialogs are tracked with a `MutationObserver` instead of a document-wide query per
   press, and the "is a player open?" and peek-card checks no longer query the whole document on every key. The target
   is the same element as before: the old algorithm was run inside each press of a Playwright random walk (Home, grid,
@@ -245,6 +245,19 @@ into view.
   it, so a dead end (the last column of the grid) is proven from the band too instead of searching the whole page:
   139 → 6 ms per press on the 3,000-card grid, and the grid's slowest presses (p90) 151 → 19 ms. Every other press
   went to the same element as before in the same random walk (about 900 presses).
+- **Up/Down look one screen ahead first** (`nav.ts`, a behaviour change): the cone widens with distance, so with
+  nothing directly ahead it could reach a row far away before the nearby fallback was tried. Down from the last letter
+  of the library's A–Z bar went to a list row 1,300 px below (skipping a screen of rows), and Down from the guide's
+  category chips to channels 17–35 instead of the first. Now Up/Down take the best cone target within one screen
+  height, then the nearest row (the fallback), and only then a cone target further away; the fallback's "nearest
+  line" is now measured from the closest edge rather than chained along the candidates in page order. Anything
+  more than a screen ahead then can't beat what the band found, so those presses are proven from a band reaching a
+  little over a screen ahead instead of searching the whole page: Down from the A–Z bar with the whole list loaded (5,000 rows)
+  went from 130–180 ms to 13–16 ms. Pressing Up and Down from every element on screen on 11 pages (2,588 presses):
+  28 whole-page searches before, none now. In that sweep and in the random walk, every press matched the new rule's
+  reference, and the 25 presses whose target changed (20 in the sweep, 5 in the walk) all went from something more than a screen away to something
+  next to the focused element. True dead ends (Down from the last row, Up from the top) never needed the whole page:
+  the band reaches the end of it, so nothing is left out.
 - **Card focus and hover without layout** (`styles/components.css`): `.card-art` now has a transform at rest
   (`translateY(0)`), so the TV focus scale and the desktop hover lift only change its value. Going from no transform
   to one needed layout, and a CSS grid lays out every card again: one 45–55 ms layout (4× CPU, ~3,300 cards) after
@@ -263,9 +276,6 @@ into view.
   the page), so scrolling gets slower as thousands load. True windowing with spatial-navigation support (render a
   window of rows, keep the focused one, map D-pad moves onto the data) is the next step. `content-visibility` was
   tried on grid cards and measured slower.
-- **D-pad dead ends on long pages**: Down from the last row and Up from the first (with nothing in that direction in
-  the page region) can still search the whole page, as nothing bounds how far away the next candidate could be. The
-  press doesn't move focus.
 - **Guide payload**: a 500-channel page is 1.6 MB of JSON because every programme carries its description. Loading
   descriptions on demand (the programme dialog) would cut it by about two thirds.
 - **Genre filter and "unwatched" counts** (20–25 ms): they test JSON genres or the viewer's data for every title. A

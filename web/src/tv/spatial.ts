@@ -12,7 +12,7 @@
 import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
-import { pickScored, settled, sideRoom, type Dir, type Span } from './nav';
+import { pickScored, settled, sideRoom, type Dir, type View } from './nav';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
@@ -341,9 +341,10 @@ function pick(from: DOMRect, dir: Dir, g: Gathered, current: HTMLElement) {
   return { p, el: p.i >= 0 ? others[p.i].el : null };
 }
 
-/** The screen's horizontal span: Left/Right only leave the focused row for something within it (see nav.ts). */
-function view(): Span {
-  return { left: 0, right: window.innerWidth };
+/** The screen: Left/Right only leave the focused row for something on it, Up/Down prefer what is within a screen
+ *  height (see nav.ts). */
+function view(): View {
+  return { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
 }
 
 /** Picks among the focusables in a band reaching `reach` px past the focused element in `dir` (see near(), settled()). */
@@ -358,9 +359,11 @@ function inBand(from: DOMRect, dir: Dir, root: ParentNode, current: HTMLElement,
 /**
  * The element to move to. First searched in a band of half a screen ahead of the focused element (both ways for
  * Left/Right), where the next card or row almost always is; settled() then proves from the band's edges that nothing
- * left out could have won. A target it can't prove gets one wider band that would cover it; so does a Left/Right dead
- * end, since nothing further off the row than sideRoom() can be a target. An Up/Down dead end (or an empty cone)
- * searches the whole scope. Either way the result is the element a search of the whole scope picks.
+ * left out could have won. A pick it can't prove gets one wider band that settles it: past the pick's score, or past
+ * one screen height (Up/Down: nothing further ahead takes part until the nearer steps come up empty), or past
+ * sideRoom() (Left/Right: nothing further off the row can be a target, so this settles dead ends too). An Up/Down
+ * dead end, or a pick from more than a screen ahead, searches the whole scope unless the band already reached the
+ * end of it. Either way the result is the element a search of the whole scope picks.
  */
 function best(from: DOMRect, dir: Dir, root: ParentNode, current: HTMLElement): HTMLElement | null {
   const reach = Math.max(window.innerHeight / 2, 400);
@@ -369,8 +372,10 @@ function best(from: DOMRect, dir: Dir, root: ParentNode, current: HTMLElement): 
   if (dir === 'left' || dir === 'right') {
     res = inBand(from, dir, root, current, sideRoom(from, dir, view()) + SLACK * 2);
     if (res.settled) return res.el;
-  } else if (res.p.i >= 0 && !res.p.fallback) {
-    res = inBand(from, dir, root, current, Math.max(reach * 4, res.p.score + SLACK * 2));
+  } else if (res.p.fallback || (res.p.i >= 0 && !res.p.far)) {
+    const screen = window.innerHeight;
+    const wider = res.p.fallback ? Math.max(screen, res.p.edge) : Math.min(Math.max(reach * 4, res.p.score), screen);
+    res = inBand(from, dir, root, current, wider + SLACK * 2);
     if (res.settled) return res.el;
   }
   return pick(from, dir, all(root), current).el;

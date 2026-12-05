@@ -59,7 +59,7 @@ test('fallback stays in the page region (Down from a header button → page card
 });
 
 test('left/right leave the row only for something on screen', () => {
-  const view = { left: 0, right: 1920 };
+  const view = { left: 0, right: 1920, top: 0, bottom: 1080 };
   // A short row ending at x=1100, and below it a row scrolled so that its next card is past the right edge.
   const last = R(900, 200, 200, 300);
   const hidden = R(1960, 560, 200, 300);
@@ -72,18 +72,52 @@ test('left/right leave the row only for something on screen', () => {
   assert.equal(pickInDirection(R(20, 200, 200, 300), 'left', [R(-300, 220, 200, 300)], { view }), 0, 'left: off screen in the same row');
 });
 
+test('up/down reach more than a screen ahead only when nothing nearer is reachable', () => {
+  const view = { left: 0, right: 1920, top: 0, bottom: 1080 };
+  // The A–Z bar's last letter at the right edge, a list of rows to its left that doesn't reach under it.
+  const z = R(1740, 960, 36, 40);
+  const rows = Array.from({ length: 40 }, (_, k) => R(228, 1010 + k * 64, 1500, 56));
+  assert.equal(pickInDirection(z, 'down', rows), 20, 'without view: the first row inside the widening cone, 1,340 px down');
+  assert.equal(pickInDirection(z, 'down', rows, { view }), 0, 'with view: the row next to it');
+  // A column across a gap of more than a screen: still reached (through the fallback, the same element).
+  const hero = R(300, 100, 200, 60);
+  const below = [R(260, 2400, 220, 300), R(500, 2400, 220, 300)];
+  assert.equal(pickInDirection(hero, 'down', below, { view }), 0);
+  assert.equal(pickInDirection(hero, 'down', below), 0);
+  // Outside the fallback's region, a far cone candidate still counts when nothing else does.
+  assert.equal(pickInDirection(hero, 'down', below, { view, sameRegion: [false, false] }), 0);
+  // A near diagonal beats a far one in the column, even though the far one scores lower.
+  const diag = R(700, 700, 200, 200); // centre dy 670, dx 400: score 1670
+  const column = R(300, 1400, 200, 100); // centre dy 1320, overlapping: score 1320
+  assert.equal(pickInDirection(hero, 'down', [diag, column]), 1);
+  assert.equal(pickInDirection(hero, 'down', [diag, column], { view }), 0);
+});
+
+test('the fallback takes the nearest line from the closest edge, then the nearest horizontally', () => {
+  const from = R(1700, 100, 100, 40);
+  // Edges 60, 53 and 46 px below, sideways 1000, 800 and 600 px: 53 and 46 are one line (within 8 px), 60 is not.
+  const a = R(650, 200, 100, 40);
+  const b = R(850, 193, 100, 40);
+  const c = R(1050, 186, 100, 40);
+  assert.equal(pickInDirection(from, 'down', [a, b, c]), 2);
+  assert.equal(pickInDirection(from, 'down', [c, b, a]), 0);
+});
+
 /* ------------------ band search (TV mode on long pages): same pick as a full search ------------------ */
 
-import { pickScored, settled, sideRoom, type Dir, type Span } from '../src/tv/nav.ts';
+import { pickScored, settled, sideRoom, type Dir, type View } from '../src/tv/nav.ts';
 
-/** pickInDirection as it was before lazy filtering and band search: the reference the faster paths must match. */
-function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[], view?: Span): number {
+/**
+ * pickInDirection written plainly, without lazy filtering or band search: the reference the faster paths must match.
+ * Without `view` it is the original rule, except that the fallback's "nearest line" is measured from the closest
+ * edge rather than chained along the candidates in order.
+ */
+function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[], view?: View): number {
   const cx = from.left + from.width / 2;
   const cy = from.top + from.height / 2;
   const horiz = dir === 'left' || dir === 'right';
-  let pick = -1;
-  let score = Infinity;
-  const fb = { i: -1, edge: Infinity, cross: Infinity };
+  const cone: { i: number; s: number; primary: number }[] = [];
+  const ahead: { i: number; edge: number; cross: number }[] = [];
   rects.forEach((r, i) => {
     if (dir === 'right' && r.left < from.right - 4) return;
     if (dir === 'left' && r.right > from.left + 4) return;
@@ -96,21 +130,25 @@ function reference(from: Rect, dir: Dir, rects: Rect[], sameRegion?: boolean[], 
       ? Math.max(0, Math.min(from.bottom, r.bottom) - Math.max(from.top, r.top))
       : Math.max(0, Math.min(from.right, r.right) - Math.max(from.left, r.left));
     const cross = horiz ? Math.abs(dy) : Math.abs(dx);
-    const edge = dir === 'down' ? r.top - from.bottom : dir === 'up' ? from.top - r.bottom : dir === 'right' ? r.left - from.right : from.left - r.right;
-    if (!sameRegion || sameRegion[i]) {
-      if (edge < fb.edge - 8) Object.assign(fb, { i, edge, cross });
-      else if (Math.abs(edge - fb.edge) <= 8 && cross < fb.cross) Object.assign(fb, { i, edge: Math.min(edge, fb.edge), cross });
-    }
+    if (!sameRegion || sameRegion[i]) ahead.push({ i, edge: dir === 'down' ? r.top - from.bottom : from.top - r.bottom, cross: Math.abs(dx) });
     if (overlap <= 0 && cross > primary * 0.6) return;
-    // The Left/Right rule added with `view`: off the row, only for a candidate centred on screen.
+    // Left/Right with `view`: off the row, only for a candidate centred on screen.
     if (view && horiz && overlap <= 0 && (r.left + r.width / 2 < view.left || r.left + r.width / 2 > view.right)) return;
-    const s = primary + (overlap > 0 ? 0 : cross * 2.5);
-    if (s < score) {
-      score = s;
-      pick = i;
-    }
+    cone.push({ i, s: primary + (overlap > 0 ? 0 : cross * 2.5), primary });
   });
-  return pick >= 0 || horiz ? pick : fb.i;
+  // Lowest score, the first on a tie.
+  const lowest = (list: typeof cone) => list.reduce((b, c) => (c.s < b.s ? c : b), { i: -1, s: Infinity, primary: 0 }).i;
+  if (horiz) return lowest(cone);
+  // Up/Down with `view`: what is within a screen height first, then the fallback, then the rest of the cone.
+  const screen = view ? view.bottom - view.top : Infinity;
+  const near = lowest(cone.filter((c) => c.primary <= screen));
+  if (near >= 0) return near;
+  if (ahead.length) {
+    const closest = Math.min(...ahead.map((c) => c.edge));
+    const line = ahead.filter((c) => c.edge <= closest + 8);
+    return line.reduce((b, c) => (c.cross < b.cross || (c.cross === b.cross && c.i < b.i) ? c : b)).i;
+  }
+  return lowest(cone.filter((c) => c.primary > screen));
 }
 
 /** Small deterministic PRNG so failures reproduce. */
@@ -138,38 +176,48 @@ function layout(rand: () => number): Rect[] {
   return rects;
 }
 
-/** No view (the rule off) or a screen of a typical width, sometimes scrolled sideways. */
-function randomView(rand: () => number): Span | undefined {
+/** No view (the rules off) or a screen of a typical size, sometimes scrolled sideways. */
+function randomView(rand: () => number): View | undefined {
   if (rand() < 0.3) return undefined;
   const left = rand() < 0.7 ? 0 : Math.floor(rand() * 800);
-  return { left, right: left + [1280, 1920, 2560][Math.floor(rand() * 3)] };
+  const [w, h] = [[1280, 720], [1920, 1080], [2560, 1440], [1920, 500]][Math.floor(rand() * 4)];
+  return { left, right: left + w, top: 0, bottom: h };
 }
 
 test('lazy accept picks what filtering first would (and only asks about would-be picks)', () => {
+  let far = 0;
+  let fallbacks = 0;
   const rand = rng(1);
-  for (let t = 0; t < 3000; t++) {
+  for (let t = 0; t < 4000; t++) {
     const rects = layout(rand);
     const from = rects[Math.floor(rand() * rects.length)];
     const dir = DIRS[t % 4];
     const keep = rects.map(() => rand() < 0.75);
-    const region = rects.map(() => rand() < 0.6);
+    // Sometimes almost nothing is in the region, so the fallback is empty and the far cone decides.
+    const inRegion = rand() < 0.25 ? 0.03 : 0.6;
+    const region = rects.map(() => rand() < inRegion);
     const kept = rects.map((_, i) => i).filter((i) => keep[i] && rects[i] !== from);
     const view = randomView(rand);
     const expect = reference(from, dir, kept.map((i) => rects[i]), kept.map((i) => region[i]), view);
     const others = rects.map((_, i) => i).filter((i) => rects[i] !== from);
     let asked = 0;
-    const got = pickScored(from, dir, others.map((i) => rects[i]), {
+    const p = pickScored(from, dir, others.map((i) => rects[i]), {
       sameRegion: (j) => region[others[j]], accept: (j) => (asked++, keep[others[j]]), view,
-    }).i;
+    });
+    const got = p.i;
+    if (p.far) far++;
+    if (p.fallback) fallbacks++;
     assert.equal(got >= 0 ? others[got] : -1, expect >= 0 ? kept[expect] : -1, `case ${t}`);
     assert.ok(asked <= others.length);
   }
+  assert.ok(far > 10 && fallbacks > 200, `${far} picks from more than a screen ahead, ${fallbacks} fallbacks`);
 });
 
 test('a band pick that settled() accepts is the full-page pick', () => {
   const rand = rng(2);
   let settledCount = 0;
   let deadEnds = 0;
+  let fallbacks = 0;
   for (let t = 0; t < 6000; t++) {
     const rects = layout(rand);
     const fromIdx = Math.floor(rand() * rects.length);
@@ -189,10 +237,13 @@ test('a band pick that settled() accepts is the full-page pick', () => {
     if (!settled(from, dir, p, above, below, view)) continue;
     settledCount++;
     if ((dir === 'left' || dir === 'right') && p.i < 0) deadEnds++;
+    if (p.fallback && (dir === 'up' ? above : below) !== (dir === 'up' ? -Infinity : Infinity)) fallbacks++;
     assert.equal(p.i >= 0 ? kept[p.i] : -1, expect >= 0 ? others[expect] : -1, `case ${t} (${dir})`);
   }
   assert.ok(settledCount > 1500, `settled ${settledCount} times`);
   assert.ok(deadEnds > 50, `settled ${deadEnds} Left/Right dead ends`);
+  assert.ok(fallbacks > 50, `settled ${fallbacks} Up/Down fallbacks with something left out ahead`);
+  console.log(`settled: ${settledCount} picks, ${deadEnds} Left/Right dead ends, ${fallbacks} fallbacks`);
 });
 
 test('settled() refuses when left-out candidates could overlap the focused row', () => {
@@ -205,8 +256,26 @@ test('settled() refuses when left-out candidates could overlap the focused row',
   assert.equal(settled(from, 'down', pickScored(from, 'down', []), 300, Infinity), true, 'dead end, nothing left out below');
 });
 
+test('settled() proves Up/Down fallbacks and near picks once the band reaches a screen ahead', () => {
+  const view = { left: 0, right: 1920, top: 0, bottom: 1080 };
+  const z = R(1740, 960, 36, 40); // centre y 980
+  const rows = Array.from({ length: 3 }, (_, k) => R(228, 1010 + k * 64, 1500, 56));
+  const fb = pickScored(z, 'down', rows, { view });
+  assert.ok(fb.fallback && fb.i === 0 && fb.edge === 10);
+  assert.equal(settled(z, 'down', fb, 500, 1900, view), false, 'a left-out row 920 px below could be in the cone');
+  assert.equal(settled(z, 'down', fb, 500, 2100, view), true, 'everything left out is more than a screen below');
+  assert.equal(settled(z, 'down', fb, 500, 2100), false, 'without view: a left-out row could be in the cone');
+  assert.equal(settled(z, 'down', pickScored(z, 'down', [], { view }), 500, 2100, view), false, 'dead end with rows left out below');
+  // A near cone pick whose score is beyond the band still stands once the band reaches past a screen.
+  const from = R(300, 100, 200, 60);
+  const p = pickScored(from, 'down', [R(700, 700, 200, 200)], { view });
+  assert.ok(p.i === 0 && !p.fallback && p.score > 1600);
+  assert.equal(settled(from, 'down', p, -Infinity, 1100, view), false);
+  assert.equal(settled(from, 'down', p, -Infinity, 1300, view), true);
+});
+
 test('settled() proves a Left/Right dead end once the band reaches past sideRoom()', () => {
-  const view = { left: 0, right: 1920 };
+  const view = { left: 0, right: 1920, top: 0, bottom: 1080 };
   const from = R(1500, 500, 200, 200); // centre x 1600: 320 px to the right edge, so off-row targets lie within 192 px
   const dead = pickScored(from, 'right', [], { view });
   assert.equal(sideRoom(from, 'right', view), 192);
