@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Since 0.9.0**
 
+- **A lighter Home on TVs**: Samsung, LG, Hisense and Android TV get a shorter Home (the featured slideshow, Continue Watching, Next Up, what's new, Live TV and recommendations, with fewer titles per row), so it opens faster and the remote moves smoothly. The featured slideshow now moves on by itself on TVs too. Phones, tablets and computers keep the full Home.
 - Remote workers only run the commands a transcode needs: their command check was tightened twice (update the workers too, not just the server), and libplacebo tone-mapping now works on them.
 - A worker that reconnects after a network blip no longer leaves its films stuck; they carry on on the next entry.
 - With several GPUs, a fallback from one entry to another keeps playing on every device (HEVC is never sent in a format the player can't read), and HEVC on a remote worker's GPU is offered to devices that can play it.

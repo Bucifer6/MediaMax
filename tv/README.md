@@ -8,6 +8,7 @@ TV mode (`web/src/tv/spatial.ts` and `web/src/styles/tv.css`) works in any brows
 - **Back key:** closes the open dialog, or goes back a page. On the home screen the first Back shows "Press Back again to exit" for 2 s, and a second Back in that time leaves the app (Tizen: `tizen.application.getCurrentApplication().exit()`; webOS: `webOS.platformBack()` or `window.close()`; in a plain TV browser it goes back a page). See `web/src/tv/backExit.ts`.
 - **Media keys:** play/pause, stop, fast-forward and rewind work in every player.
 - **10-foot styling:** larger text, strong focus rings, focus-zoomed posters, and an overscan-safe margin.
+- **A lighter Home:** TV mode loads `GET /home?view=tv`: the featured slideshow, Continue Watching / Next Up, the "Recently added" rows of video libraries, Live TV and the recommendation rows, with up to 15 titles a row. Other devices keep the full Home.
 
 ## Build
 

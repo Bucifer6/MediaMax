@@ -60,6 +60,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   details from tools (ffmpeg, HTTP), GitHub release notes, Help Centre articles, plugin task names. Not translated: Roku.
   Language names come from Intl.DisplayNames, not the catalogue. Files that use `t` as a variable import the translator as `tr`.
 
+### Home (`server/src/services/items.ts buildHome`, `web/src/pages/Home.tsx`, `apps/mobile/app/(tabs)/index.tsx`)
+- Does: builds the admin's Home rows (branding `homeRows`), then the profile's Customize Home layout (`applyHomeLayout`).
+- TV view: `GET /home?view=tv` (asked only by TVs: web TV mode `isTvMode()`, the app's `t.isTV`) keeps the row types in
+  `TV_ROW_ORDER` (hero, continue, nextup, recent, library-recent for video libraries, live-now, favorite-channels,
+  recommended, because), in that order, at most 6 hero / 15 cards a row. Web TV Home has no tools bar, Customize or
+  Your DJ, and the Hero runs as a `slideshow` (advances in lite mode, pauses off-screen, only 2–3 backdrops mounted).
+- Watch out: a new row type is left off TVs until it is added to `TV_ROW_ORDER`. Test: `server/test/home-layout.test.ts`.
+
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are

@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Desde la 0.9.0**
 
+- **Una pantalla de inicio más ligera en los televisores**: Samsung, LG, Hisense y Android TV muestran una pantalla de inicio más corta (el carrusel de destacados, Seguir viendo, A continuación, las novedades, TV en directo y las recomendaciones, con menos títulos por fila), así que se abre antes y el mando se mueve con fluidez. El carrusel de destacados ahora también avanza solo en los televisores. Los móviles, tabletas y ordenadores mantienen la pantalla de inicio completa.
 - Los workers remotos solo ejecutan los comandos que necesita una transcodificación: su comprobación de comandos se ha endurecido dos veces (actualiza también los workers, no solo el servidor), y el mapeo de tonos con libplacebo ya funciona en ellos.
 - Un worker que se reconecta tras un corte de red ya no deja sus películas atascadas; continúan en la siguiente entrada.
 - Con varias GPU, el paso de una entrada a otra sigue reproduciéndose en todos los dispositivos (nunca se envía HEVC en un formato que el reproductor no pueda leer), y el HEVC en la GPU de un worker remoto se ofrece a los dispositivos que pueden reproducirlo.

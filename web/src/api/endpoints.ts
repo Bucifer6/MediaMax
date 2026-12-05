@@ -124,7 +124,8 @@ export const api = {
       upload<Item>(`/items/${enc(id)}/images/${kind}`, file),
     remove: (id: string) => http.del<Ok>(`/items/${enc(id)}`),
     genres: (libraryId?: string) => http.get<string[]>('/genres', { libraryId }),
-    home: () => http.get<HomeResponse>('/home'),
+    /** `tv`: the lean TV Home (fewer rows and cards). */
+    home: (view?: 'tv') => http.get<HomeResponse>(view ? `/home?view=${view}` : '/home'),
     search: (q: string, limit = 24, signal?: AbortSignal) => http.get<SearchResponse>('/search', { q, limit }, signal),
     lyrics: (id: string, signal?: AbortSignal) => http.get<Lyrics>(`/items/${enc(id)}/lyrics`, undefined, signal),
     trickplay: (id: string, mediaId?: string, signal?: AbortSignal) => http.get<TrickplayInfo>(`/items/${enc(id)}/trickplay`, { mediaId }, signal),

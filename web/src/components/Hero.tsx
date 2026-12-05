@@ -12,6 +12,8 @@ import { useAmbientFrom } from '../theme/ambient';
 import { isCalm } from '../theme/fx';
 import { t } from '../i18n';
 
+const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 /** Time each slide stays up before a carousel advances (only for themes that choose the carousel hero). */
 const SLIDE_MS = 9000;
 
@@ -44,8 +46,11 @@ function useCollapsed(enabled: boolean): [boolean, (v: boolean) => void] {
  * The featured hero: quiet and static by default. Backdrop + logo (or title) + one meta line + overview + Play / More
  * info / My List. `style="carousel"` (a theme choice) adds dots and slow auto-advance, paused on hover / focus;
  * trailers play only when the viewer turned previews on. `collapsible` adds a hide button (remembered per device).
+ * `slideshow` (the TV Home): the carousel advances in lite mode too (a cross-fade, no movement) but only while it is on
+ * screen, and only the slide on show, the next one and the one fading out are in the page (not one 1920 px backdrop
+ * per slide), so a TV chip decodes two or three images instead of six.
  */
-export function Hero({ items, style = 'static', collapsible = false, eyebrow }: { items: Item[]; style?: HeroStyle; collapsible?: boolean; eyebrow?: string }) {
+export function Hero({ items, style = 'static', collapsible = false, eyebrow, slideshow = false }: { items: Item[]; style?: HeroStyle; collapsible?: boolean; eyebrow?: string; slideshow?: boolean }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const play = usePlayItem();
@@ -57,6 +62,22 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
   const [collapsed, setCollapsed] = useCollapsed(collapsible);
   const current = list[Math.min(index, list.length - 1)];
   const ref = useRef<HTMLElement>(null);
+  // Slideshow: pause while the hero is scrolled out of view (the viewer is down in the rows).
+  const [inView, setInView] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!slideshow || !el || typeof IntersectionObserver !== 'function') return;
+    const io = new IntersectionObserver(([e]) => setInView(!!e?.isIntersecting), { threshold: 0.25 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [slideshow, collapsed]);
+  // Slideshow: the slide that is fading out stays in the page until its fade (700 ms) is over.
+  const [fading, setFading] = useState(index);
+  useEffect(() => {
+    if (!slideshow) return;
+    const t = window.setTimeout(() => setFading(index), 800);
+    return () => window.clearTimeout(t);
+  }, [index, slideshow]);
   useAmbientFrom(current && !collapsed ? current.backdropUrl ?? current.thumbUrl ?? current.posterUrl : null);
 
   useEffect(() => {
@@ -68,10 +89,11 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
   }, [current?.id, previews, collapsed]);
 
   useEffect(() => {
-    if (style !== 'carousel' || paused || previewing || collapsed || list.length < 2 || isCalm()) return;
+    if (style !== 'carousel' || paused || previewing || collapsed || list.length < 2 || !inView) return;
+    if (slideshow ? reducedMotion() : isCalm()) return;
     const t = window.setTimeout(() => setIndex((i) => (i + 1) % list.length), SLIDE_MS);
     return () => window.clearTimeout(t);
-  }, [index, paused, previewing, list.length, style, collapsed]);
+  }, [index, paused, previewing, list.length, style, collapsed, inView, slideshow]);
 
   if (!list.length || style === 'none') return null;
   const item = list[Math.min(index, list.length - 1)];
@@ -108,11 +130,11 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow }: 
       aria-label={t('hero.featured')}
     >
       <div className="hero-stage">
-        {list.map((it, i) => (
+        {list.map((it, i) => (slideshow && i !== index && i !== fading && i !== (index + 1) % list.length ? null : (
           <div key={it.id} className={`hero-bg ${i === index ? 'active' : ''}`} aria-hidden={i !== index}>
             <Img src={it.backdropUrl ?? it.thumbUrl ?? it.posterUrl} width={1920} />
           </div>
-        ))}
+        )))}
         {armed && current && (
           <TrailerPreview
             key={current.id}

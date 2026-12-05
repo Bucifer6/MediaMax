@@ -1,5 +1,5 @@
 import type {
-  DjRules, HomeLayout, HomeRow, HomeRowConfig, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
+  DjRules, HomeLayout, HomeRow, HomeRowConfig, HomeRowType, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
@@ -1082,16 +1082,38 @@ export function applyHomeLayout(rows: HomeRow[], layout: unknown): HomeRow[] {
   return keyed.map((x) => x.r);
 }
 
-export function buildHome(user: User): HomeRow[] {
-  return applyHomeLayout(buildHomeRows(user), user.preferences?.homeLayout);
+/**
+ * Which Home a client wants. `full`: every row the admin configured. `tv`: the lean TV Home (GET /home?view=tv) — the
+ * slideshow, Continue Watching / Next Up, What's new, Live TV and the recommendation rows, with fewer cards per row, so
+ * TV chips render and navigate a fraction of the posters.
+ */
+export type HomeView = 'full' | 'tv';
+
+/** Row types the TV Home keeps, in the order it shows them (unless the profile arranged its own order). */
+const TV_ROW_ORDER: HomeRowType[] = ['hero', 'continue', 'nextup', 'recent', 'library-recent', 'live-now', 'favorite-channels', 'recommended', 'because'];
+/** Libraries whose "Recently added" rows the TV Home shows (no music, audiobook, podcast or photo rows). */
+const TV_LIBRARY_TYPES = new Set(['movies', 'shows', 'videos', 'iptv-movies', 'iptv-shows']);
+/** The slideshow shows at most 6 titles (web Hero carousel); the other rows end after this many cards. */
+const TV_HERO_LIMIT = 6;
+const TV_ROW_LIMIT = 15;
+
+export function buildHome(user: User, view: HomeView = 'full'): HomeRow[] {
+  if (view !== 'tv') return applyHomeLayout(buildHomeRows(user), user.preferences?.homeLayout);
+  const rank = (r: HomeRow) => TV_ROW_ORDER.indexOf(r.type);
+  // Stable sort by type keeps the admin's order between rows of the same type (one "Recently added" row per library).
+  const rows = buildHomeRows(user, 'tv').map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
+  // A profile's own Customize Home layout still applies (hidden rows stay hidden, its order wins).
+  return applyHomeLayout(rows, user.preferences?.homeLayout);
 }
 
-function buildHomeRows(user: User): HomeRow[] {
+function buildHomeRows(user: User, view: HomeView = 'full'): HomeRow[] {
   const b = getBranding();
   const rows: HomeRow[] = [];
+  const tv = view === 'tv';
   for (const cfg of b.homeRows) {
     if (!cfg.enabled) continue;
-    const limit = toInt(cfg.limit, 20, 1, 60);
+    if (tv && !TV_ROW_ORDER.includes(cfg.type)) continue;
+    const limit = tv ? Math.min(toInt(cfg.limit, 20, 1, 60), cfg.type === 'hero' ? TV_HERO_LIMIT : TV_ROW_LIMIT) : toInt(cfg.limit, 20, 1, 60);
     const title = cfg.title || DEFAULT_TITLES[cfg.type] || '';
     const before = rows.length;
     try {
@@ -1124,7 +1146,7 @@ function buildHomeRows(user: User): HomeRow[] {
         }
         case 'library-recent': {
           const libs = cfg.libraryId ? [cfg.libraryId] : allowedLibraryIds(user);
-          const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id));
+          const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id) && (!tv || TV_LIBRARY_TYPES.has(l.type)));
           for (const l of ordered) {
             const items = recentlyAdded(user, l.id, limit);
             if (!items.length) continue;

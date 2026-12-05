@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Depuis la 0.9.0**
 
+- **Un accueil plus léger sur les téléviseurs** : Samsung, LG, Hisense et Android TV affichent un accueil plus court (le diaporama à la une, Reprendre, À suivre, les nouveautés, la TV en direct et les recommandations, avec moins de titres par rangée), il s’ouvre donc plus vite et la télécommande se déplace sans à-coups. Le diaporama à la une avance désormais tout seul sur les téléviseurs aussi. Les téléphones, tablettes et ordinateurs gardent l’accueil complet.
 - Les machines de transcodage distantes n’exécutent que les commandes nécessaires à un transcodage : leur contrôle des commandes a été renforcé deux fois (mettez aussi à jour les machines, pas seulement le serveur), et le tone mapping libplacebo y fonctionne désormais.
 - Une machine qui se reconnecte après une coupure réseau ne laisse plus ses films bloqués ; ils continuent sur l’entrée suivante.
 - Avec plusieurs GPU, un repli d’une entrée vers une autre continue la lecture sur tous les appareils (le HEVC n’est jamais envoyé dans un format que le lecteur ne sait pas lire), et le HEVC sur le GPU d’une machine distante est proposé aux appareils capables de le lire.

@@ -23,6 +23,7 @@ version: 0.9.0
 
 **De la 0.9.0**
 
+- **Un ecran principal mai ușor pe televizoare**: Samsung, LG, Hisense și Android TV afișează un ecran principal mai scurt (prezentarea cu titluri recomandate, Continuă vizionarea, Urmează, noutățile, TV live și recomandările, cu mai puține titluri pe rând), așa că se deschide mai repede, iar telecomanda se mișcă fluid. Prezentarea cu titluri recomandate trece acum singură mai departe și pe televizoare. Telefoanele, tabletele și calculatoarele păstrează ecranul principal complet.
 - Workerii la distanță rulează doar comenzile de care are nevoie o transcodare: verificarea comenzilor a fost înăsprită de două ori (actualizează și workerii, nu doar serverul), iar tone mapping-ul cu libplacebo funcționează acum pe ei.
 - Un worker care se reconectează după o scurtă întrerupere a rețelei nu-și mai lasă filmele blocate; ele continuă pe următoarea intrare.
 - Cu mai multe GPU-uri, trecerea de la o intrare la alta continuă redarea pe orice dispozitiv (HEVC nu e trimis niciodată într-un format pe care playerul nu-l poate citi), iar HEVC pe GPU-ul unui worker la distanță e oferit dispozitivelor care îl pot reda.

@@ -67,7 +67,8 @@ function seeAllFor(row: HomeRow): (() => void) | undefined {
 export default function HomeScreen() {
   const t = useTheme();
   const caps = useCapabilities();
-  const { data, error, loading, refresh, refreshing } = useQuery('home', (api) => api.home(), { staleMs: 15000 });
+  // TVs get the lean Home (fewer rows and cards, so the D-pad stays smooth); phones and tablets the full one.
+  const { data, error, loading, refresh, refreshing } = useQuery(t.isTV ? 'home-tv' : 'home', (api) => api.home(t.isTV ? 'tv' : undefined), { staleMs: 15000 });
   const api = useApi();
   // Android TV: mirror Continue watching / Next up on the system home screen's "Play Next" row.
   useEffect(() => {

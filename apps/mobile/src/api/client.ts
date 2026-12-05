@@ -538,8 +538,9 @@ export class MediaMaxClient {
   genres(libraryId?: string) {
     return this.get<string[]>('/genres', { libraryId });
   }
-  home() {
-    return this.get<HomeResponse>('/home');
+  /** `tv`: the lean TV Home (the slideshow, Continue watching / Next up, What's new, Live TV and recommendations). */
+  home(view?: 'tv') {
+    return this.get<HomeResponse>(view ? `/home?view=${view}` : '/home');
   }
   search(q: string, limit = 40, signal?: AbortSignal) {
     return this.get<SearchResponse>('/search', { q, limit }, signal);

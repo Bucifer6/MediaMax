@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Dalla 0.9.0**
 
+- **Una Home più leggera sui televisori**: Samsung, LG, Hisense e Android TV mostrano una Home più corta (la presentazione in evidenza, Continua a guardare, Prossimo episodio, le novità, la TV in diretta e i consigli, con meno titoli per riga), così si apre prima e il telecomando si muove in modo fluido. La presentazione in evidenza ora avanza da sola anche sui televisori. Telefoni, tablet e computer mantengono la Home completa.
 - I worker remoti eseguono solo i comandi necessari a una transcodifica: il controllo dei comandi è stato reso più severo due volte (aggiorna anche i worker, non solo il server), e il tone mapping con libplacebo ora funziona anche su di loro.
 - Un worker che si riconnette dopo un'interruzione di rete non lascia più i suoi film bloccati; proseguono sulla voce successiva.
 - Con più GPU, il passaggio da una voce all'altra continua la riproduzione su tutti i dispositivi (HEVC non viene mai inviato in un formato che il player non sa leggere), e HEVC sulla GPU di un worker remoto viene offerto ai dispositivi che possono riprodurlo.

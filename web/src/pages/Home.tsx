@@ -95,7 +95,11 @@ export function Home() {
   const userId = user?.id ?? '';
   const [customizing, setCustomizing] = useState(false);
   const customOrder = (user?.preferences?.homeLayout?.order?.length ?? 0) > 0;
-  const home = useAsync(() => api.items.home().then((d) => {
+  // TV mode gets the lean Home (GET /home?view=tv): the slideshow, Continue watching / Next up, What's new, Live TV and
+  // the recommendation rows, in the server's TV order, without the tools bar or Your DJ — far fewer posters for a TV
+  // chip to lay out, and fewer focus stops for the D-pad (spatial navigation measures every focusable on each press).
+  const tv = isTvMode();
+  const home = useAsync(() => api.items.home(tv ? 'tv' : undefined).then((d) => {
     // Keep the featured titles the viewer is already looking at (the server picks new random ones each time), so the
     // hero doesn't swap under them when the fresh copy arrives.
     const shownHero = lastHome?.userId === userId ? lastHome.data.rows.find((r) => r.type === 'hero') : undefined;
@@ -129,8 +133,12 @@ export function Home() {
     }
   });
 
-  const djAvailable = useYourDjAvailable();
-  const orderedRows = useMemo(() => orderHomeRows((homeData?.rows ?? []).filter((r) => r.type !== 'hero'), customOrder), [homeData, customOrder]);
+  const djAvailable = useYourDjAvailable() && !tv;
+  const orderedRows = useMemo(() => {
+    const body = (homeData?.rows ?? []).filter((r) => r.type !== 'hero');
+    // The TV Home already comes in its own order from the server.
+    return tv ? body : orderHomeRows(body, customOrder);
+  }, [homeData, customOrder, tv]);
 
   if (home.loading && !homeData) {
     return (
@@ -189,8 +197,11 @@ export function Home() {
 
   return (
     <div className={`home ${showHero ? 'has-hero' : 'no-hero'}`}>
-      {showHero && <Hero items={heroRow!.items} style={theme.heroStyle} collapsible />}
+      {showHero && <Hero items={heroRow!.items} style={theme.heroStyle} collapsible={!tv} slideshow={tv} />}
       <div className="home-rows">
+        {tv ? (
+          <h1 className={`home-title ${showHero ? 'sr-only' : ''}`}>{t('nav.home')}</h1>
+        ) : (
         <header className="home-head">
           <h1 className={`home-title ${showHero ? 'sr-only' : ''}`}>{t('nav.home')}</h1>
           <div className="home-tools" role="group" aria-label={t('home.tools')}>
@@ -201,6 +212,7 @@ export function Home() {
             </Button>
           </div>
         </header>
+        )}
         {rest.map((r, i) => (
           <Fragment key={r.id}>
             {i === djAt && <YourDjCard />}
@@ -209,7 +221,7 @@ export function Home() {
         ))}
         {djAt >= rest.length && <YourDjCard />}
       </div>
-      <CustomizeHome open={customizing} onClose={() => setCustomizing(false)} rows={arrangeable} onSaved={home.reload} />
+      {!tv && <CustomizeHome open={customizing} onClose={() => setCustomizing(false)} rows={arrangeable} onSaved={home.reload} />}
     </div>
   );
 }
