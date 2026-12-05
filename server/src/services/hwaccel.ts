@@ -560,6 +560,18 @@ export function keyframeArgs(segmentSeconds: number, fps: number | null | undefi
   return a;
 }
 
+/** Live encodes start with this many one-second segments (= the live playlist's length), then use the segment length. */
+export const LIVE_SHORT_SEGMENTS = 8;
+
+/**
+ * Keyframes for a live encode: one a second for the first LIVE_SHORT_SEGMENTS seconds, so the first segment (and the
+ * channel) is ready after one second rather than a whole segment (-hls_init_time 1), then on the segment grid.
+ */
+export function liveKeyframeArgs(segmentSeconds: number): string[] {
+  const n = LIVE_SHORT_SEGMENTS;
+  return ['-force_key_frames', `expr:gte(t,if(lt(n_forced,${n}),n_forced,${n}+(n_forced-${n})*${segmentSeconds}))`, '-sc_threshold', '0'];
+}
+
 /* ---------------------------- codec choice --------------------------- */
 
 const normCodec = (c: string) => c.toLowerCase().replace('h265', 'hevc').replace('avc', 'h264').replace('hvc1', 'hevc').replace('hev1', 'hevc').replace('av01', 'av1');
