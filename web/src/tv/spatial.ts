@@ -12,11 +12,12 @@
 import { isVidaaUa } from '../player/capabilities';
 import { createBackToExit, EXIT_WINDOW_MS, exitApp, isHomeScreen } from './backExit';
 import { t as tr } from '../i18n';
-import { pickInDirection, type Dir } from './nav';
+import { pickScored, settled, sideRoom, type Dir, type View } from './nav';
 import { isCalm } from '../theme/fx';
 
 const KEY = 'mm.tv';
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), video[controls]';
+const HIDDEN = '[aria-hidden="true"], [inert]';
 
 // Remote key codes: Tizen (10009 back, 10182 exit), webOS (461 back), plus Backspace (VIDAA's Back on most firmware;
 // some VIDAA versions send 461 like webOS). A few VIDAA firmwares are reported to send Escape (27) for Back, so on
@@ -149,36 +150,235 @@ function visible(el: Element): el is HTMLElement {
   return el instanceof HTMLElement && shown(el, el.getBoundingClientRect());
 }
 
+const DIALOG = '[role="dialog"]:not([aria-modal="false"]), [aria-modal="true"], dialog[open]';
+
+/**
+ * Elements that are (or were) dialogs, kept up to date by a MutationObserver so a key press doesn't query the whole
+ * document for them (on a library grid with thousands of cards that query alone took tens of ms on a TV).
+ * Every element in the document matching DIALOG is in the set: it matched when the set was built, or it matched when
+ * its subtree was inserted, or it came to match through one of the attributes the selector reads. The set may also
+ * hold elements that no longer match or are gone; dialogs() filters those out.
+ */
+let dialogSet: Set<Element> | null = null;
+let dialogWatch: MutationObserver | null = null;
+
+function noteDialogs(records: MutationRecord[]) {
+  const set = dialogSet!;
+  for (const rec of records) {
+    if (rec.type === 'attributes') {
+      if (rec.target instanceof Element && rec.target.matches(DIALOG)) set.add(rec.target);
+      continue;
+    }
+    for (const n of rec.addedNodes) {
+      if (!(n instanceof Element)) continue;
+      if (n.matches(DIALOG)) set.add(n);
+      if (n.firstElementChild) for (const d of n.querySelectorAll(DIALOG)) set.add(d);
+    }
+  }
+}
+
+/** The document's dialogs (DIALOG), in document order, as `document.querySelectorAll(DIALOG)` would list them. */
+function dialogs(): Element[] {
+  if (!dialogSet || !dialogWatch) {
+    dialogSet = new Set(document.querySelectorAll(DIALOG));
+    dialogWatch = new MutationObserver(noteDialogs);
+    dialogWatch.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['role', 'aria-modal', 'open'] });
+  } else {
+    // Changes made earlier in this same task haven't been delivered yet.
+    noteDialogs(dialogWatch.takeRecords());
+  }
+  const out: Element[] = [];
+  for (const d of dialogSet) {
+    if (d.isConnected && d.matches(DIALOG)) out.push(d);
+    else dialogSet.delete(d);
+  }
+  return out.length > 1 ? out.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)) : out;
+}
+
 /** The scope focus should stay in: the top-most open dialog, otherwise the whole document. */
 function scope(): ParentNode {
   // Non-modal panels (aria-modal="false", e.g. the "What's new" card) don't capture the D-pad.
-  const dialogs = [...document.querySelectorAll('[role="dialog"]:not([aria-modal="false"]), [aria-modal="true"], dialog[open]')].filter(visible);
-  return dialogs[dialogs.length - 1] ?? document;
+  const open = dialogs().filter(visible);
+  return open[open.length - 1] ?? document;
 }
 
-interface Candidate { el: HTMLElement; r: DOMRect }
+/**
+ * A focusable element in scope with its rect. Whether it is shown is asked lazily (ok()): pickScored only asks about
+ * the few elements that would become the pick, so a press doesn't run checkVisibility over every card on the page.
+ */
+interface Candidate { el: HTMLElement; r: DOMRect; main?: boolean; ok?: boolean }
 
-/** Focusable, shown elements in scope, each measured once (one layout read per key press, not three). */
-function candidates(): Candidate[] {
-  const out: Candidate[] = [];
-  for (const node of scope().querySelectorAll(FOCUSABLE)) {
+const ok = (c: Candidate) => (c.ok ??= shown(c.el, c.r) && !c.el.closest(HIDDEN));
+const inMain = (c: Candidate) => (c.main ??= !!c.el.closest('main'));
+
+/** Focusable elements in scope (document order), each measured once, plus what a band search left out (see near()). */
+interface Gathered { list: Candidate[]; above: number; below: number }
+
+/** Every focusable element in scope. */
+function all(root: ParentNode): Gathered {
+  const list: Candidate[] = [];
+  for (const node of root.querySelectorAll(FOCUSABLE)) {
     if (!(node instanceof HTMLElement)) continue;
     // tabindex="-1" marks controls that are deliberately out of the focus order (hover-only card buttons, row arrows).
     if (node.getAttribute('tabindex') === '-1') continue;
     const r = node.getBoundingClientRect();
-    if (!shown(node, r) || node.closest('[aria-hidden="true"], [inert]')) continue;
-    out.push({ el: node, r });
+    if (r.width >= 2 && r.height >= 2) list.push({ el: node, r });
   }
+  return { list, above: -Infinity, below: Infinity };
+}
+
+/** Elements that can match FOCUSABLE without a tabindex attribute. */
+const CAN_FOCUS = new Set(['a', 'button', 'input', 'select', 'textarea', 'video']);
+/** Containers with at least this many element children are searched by position, not child by child (near()). */
+const LIST_MIN = 10;
+/** How far a list item's focusables may reach outside the item's own box (focus scale, badges, negative margins). */
+const SLACK = 120;
+
+/**
+ * Whether a container lays its children out top to bottom in document order (each child's top and bottom no higher
+ * than the previous one's), so they can be binary-searched by position: normal flow, flex rows (wrapping down) or a
+ * column, a row-flow grid. Not multi-column, reversed or column-flow layouts.
+ */
+function inVisualOrder(el: Element): boolean {
+  const st = getComputedStyle(el);
+  switch (st.display) {
+    case 'block': case 'flow-root': case 'list-item':
+      return st.columnCount === 'auto' && st.columnWidth === 'auto';
+    case 'flex': case 'inline-flex':
+      return st.flexDirection.startsWith('row') ? st.flexWrap !== 'wrap-reverse' : st.flexDirection === 'column' && st.flexWrap === 'nowrap';
+    case 'grid': case 'inline-grid':
+      return !/column|dense/.test(st.gridAutoFlow);
+  }
+  return false;
+}
+
+/**
+ * Focusable elements in scope in a horizontal band (viewport coordinates), in document order. Long lists (a library
+ * grid with thousands of cards, the Home rows, the guide) are binary-searched for the children that reach into the
+ * band, so the cost depends on the band, not on the length of the page. What a list leaves out is reported as
+ * `above` / `below`: no focusable inside a left-out child reaches lower than `above` or higher than `below`, assuming
+ * focusables stay within SLACK of their list item's box. Everything outside lists is visited as usual.
+ */
+function near(root: ParentNode, top: number, bottom: number): Gathered {
+  const out: Gathered = { list: [], above: -Infinity, below: Infinity };
+  const start = root instanceof Document ? root.documentElement : (root as Element);
+  if (start.parentElement?.closest(HIDDEN)) return out;
+  const listSpan = (el: Element): [number, number] | null => {
+    // <body> holds portals, toasts and overlays rather than a list.
+    if (el === document.body || el === document.documentElement || !inVisualOrder(el)) return null;
+    const kids = el.children;
+    const n = kids.length;
+    const rects: (DOMRect | null)[] = [];
+    // A child with no box (display:none / contents) or out of the flow (absolute / fixed) says nothing about where its
+    // neighbours are (null): the list is then searched child by child instead.
+    const at = (i: number) => {
+      if (rects[i] !== undefined) return rects[i];
+      const r = kids[i].getBoundingClientRect();
+      return (rects[i] = (!r.width && !r.height) || /^(absolute|fixed)$/.test(getComputedStyle(kids[i]).position) ? null : r);
+    };
+    // First child not wholly above the band, then the first one wholly below it.
+    let lo = 0;
+    let hi = n;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      const r = at(m);
+      if (!r) return null;
+      if (r.bottom < top) lo = m + 1;
+      else hi = m;
+    }
+    const from = lo;
+    hi = n;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      const r = at(m);
+      if (!r) return null;
+      if (r.top <= bottom) lo = m + 1;
+      else hi = m;
+    }
+    const to = lo;
+    const before = from > 0 ? at(from - 1) : undefined;
+    const after = to < n ? at(to) : undefined;
+    if (before === null || after === null) return null;
+    if (before) out.above = Math.max(out.above, before.bottom + SLACK);
+    if (after) out.below = Math.min(out.below, after.top - SLACK);
+    return [from, to];
+  };
+  const visit = (el: Element, main: boolean) => {
+    if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('inert')) return;
+    const tag = el.localName;
+    if (tag === 'main') main = true;
+    // Like querySelectorAll, a dialog scope's own element is not one of its candidates. Only elements of these tags or
+    // with a tabindex can match FOCUSABLE; matches() is the costly part of the walk.
+    if (el !== root && (CAN_FOCUS.has(tag) || el.hasAttribute('tabindex')) && el instanceof HTMLElement && el.matches(FOCUSABLE) && el.getAttribute('tabindex') !== '-1') {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 2 && r.height >= 2) out.list.push({ el, r, main });
+    }
+    const n = el.childElementCount;
+    if (!n) return;
+    const span = n >= LIST_MIN ? listSpan(el) : null;
+    if (span) {
+      const kids = el.children;
+      for (let i = span[0]; i < span[1]; i++) visit(kids[i], main);
+    } else {
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) visit(c, main);
+    }
+  };
+  visit(start, !!start.closest('main'));
   return out;
 }
 
-function best(from: DOMRect, dir: Dir, els: Candidate[], current: Element | null): HTMLElement | null {
-  const others = els.filter((c) => c.el !== current);
+/** The focused element is a candidate: focusable, in scope, shown and not hidden. */
+function isCandidate(el: HTMLElement, r: DOMRect, root: ParentNode): boolean {
+  return (root === document || (root !== el && (root as Element).contains(el))) && el.matches(FOCUSABLE) && el.getAttribute('tabindex') !== '-1' && ok({ el, r });
+}
+
+function pick(from: DOMRect, dir: Dir, g: Gathered, current: HTMLElement) {
+  const others = g.list.filter((c) => c.el !== current);
   // From inside the page content (<main>), the no-cone fallback stays in it (never to the sidebar / top bar);
   // from the shell it may go anywhere.
-  const inMain = !!current?.closest('main');
-  const i = pickInDirection(from, dir, others.map((c) => c.r), inMain ? others.map((c) => !!c.el.closest('main')) : undefined);
-  return i >= 0 ? others[i].el : null;
+  const region = current.closest('main') ? (i: number) => inMain(others[i]) : undefined;
+  const p = pickScored(from, dir, others.map((c) => c.r), { sameRegion: region, accept: (i) => ok(others[i]), view: view() });
+  return { p, el: p.i >= 0 ? others[p.i].el : null };
+}
+
+/** The screen: Left/Right only leave the focused row for something on it, Up/Down prefer what is within a screen
+ *  height (see nav.ts). */
+function view(): View {
+  return { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
+}
+
+/** Picks among the focusables in a band reaching `reach` px past the focused element in `dir` (see near(), settled()). */
+function inBand(from: DOMRect, dir: Dir, root: ParentNode, current: HTMLElement, reach: number) {
+  // Behind the element: just enough that what a list leaves out there can't overlap it (settled() checks).
+  const behind = SLACK + 8;
+  const g = near(root, from.top - (dir === 'down' ? behind : reach), from.bottom + (dir === 'up' ? behind : reach));
+  const res = pick(from, dir, g, current);
+  return { ...res, settled: settled(from, dir, res.p, g.above, g.below, view()) };
+}
+
+/**
+ * The element to move to. First searched in a band of half a screen ahead of the focused element (both ways for
+ * Left/Right), where the next card or row almost always is; settled() then proves from the band's edges that nothing
+ * left out could have won. A pick it can't prove gets one wider band that settles it: past the pick's score, or past
+ * one screen height (Up/Down: nothing further ahead takes part until the nearer steps come up empty), or past
+ * sideRoom() (Left/Right: nothing further off the row can be a target, so this settles dead ends too). An Up/Down
+ * dead end, or a pick from more than a screen ahead, searches the whole scope unless the band already reached the
+ * end of it. Either way the result is the element a search of the whole scope picks.
+ */
+function best(from: DOMRect, dir: Dir, root: ParentNode, current: HTMLElement): HTMLElement | null {
+  const reach = Math.max(window.innerHeight / 2, 400);
+  let res = inBand(from, dir, root, current, reach);
+  if (res.settled) return res.el;
+  if (dir === 'left' || dir === 'right') {
+    res = inBand(from, dir, root, current, sideRoom(from, dir, view()) + SLACK * 2);
+    if (res.settled) return res.el;
+  } else if (res.p.fallback || (res.p.i >= 0 && !res.p.far)) {
+    const screen = window.innerHeight;
+    const wider = res.p.fallback ? Math.max(screen, res.p.edge) : Math.min(Math.max(reach * 4, res.p.score), screen);
+    res = inBand(from, dir, root, current, wider + SLACK * 2);
+    if (res.settled) return res.el;
+  }
+  return pick(from, dir, all(root), current).el;
 }
 
 function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
@@ -187,19 +387,20 @@ function isTextInput(el: Element | null): el is HTMLInputElement | HTMLTextAreaE
 }
 
 function move(dir: Dir): boolean {
-  const els = candidates();
-  if (!els.length) return false;
+  const root = scope();
   const active = document.activeElement;
-  const curC = active instanceof HTMLElement && active !== document.body ? els.find((c) => c.el === active) : undefined;
-  if (!curC) {
+  const from = active instanceof HTMLElement && active !== document.body ? active.getBoundingClientRect() : null;
+  if (!(active instanceof HTMLElement) || !from || !isCandidate(active, from, root)) {
     // Nothing focused yet: start in the page content (not the sidebar/top bar), at the first element on screen.
+    const els = all(root).list;
     const onScreen = (c: Candidate) => c.r.top >= 0 && c.r.top < window.innerHeight;
     const main = document.querySelector('main');
-    const first = els.find((c) => main?.contains(c.el) && onScreen(c) && c.el.matches('.btn-primary')) ?? els.find((c) => main?.contains(c.el) && onScreen(c)) ?? els.find(onScreen) ?? els[0];
+    const first = els.find((c) => main?.contains(c.el) && onScreen(c) && c.el.matches('.btn-primary') && ok(c)) ?? els.find((c) => main?.contains(c.el) && onScreen(c) && ok(c)) ?? els.find((c) => onScreen(c) && ok(c)) ?? els.find(ok);
+    if (!first) return false;
     first.el.focus({ preventScroll: false });
     return true;
   }
-  const cur = curC.el;
+  const cur = active;
   // An open peek card (components/Peek.tsx) sits over its poster: Down from the poster enters it, Up leaves it.
   if (dir === 'down' && cur.dataset.peeking) {
     const action = document.querySelector<HTMLElement>('.peek button, .peek a[href]');
@@ -215,7 +416,7 @@ function move(dir: Dir): boolean {
       return true;
     }
   }
-  const next = best(curC.r, dir, els, cur);
+  const next = best(from, dir, root, cur);
   if (!next) return false;
   next.focus({ preventScroll: true });
   // Instant in lite mode (always on in TV mode): a smooth scroll on a TV chip runs behind the remote, so each press
@@ -235,7 +436,8 @@ const DIRS: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft:
 export function handleRemoteKey(key: string, text?: string): boolean {
   const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   const target: Element = active ?? document.body;
-  const inPlayer = !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell');
+  let playerOpen: boolean | undefined;
+  const inPlayer = () => (playerOpen ??= !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell'));
   const typeInto = (fn: (el: HTMLInputElement | HTMLTextAreaElement) => string) => {
     let el = isTextInput(active) ? active : null;
     if (!el) {
@@ -258,7 +460,7 @@ export function handleRemoteKey(key: string, text?: string): boolean {
       const dir = key as Dir;
       const arrow = `Arrow${dir[0].toUpperCase()}${dir.slice(1)}`;
       // In the player (no menu focused), arrows are the player's own seek / volume keys; sliders step themselves.
-      if ((inPlayer && (!active || active.tagName === 'VIDEO') && scope() === document) || active?.getAttribute('role') === 'slider' || (active instanceof HTMLInputElement && active.type === 'range')) {
+      if (((!active || active.tagName === 'VIDEO') && inPlayer() && scope() === document) || active?.getAttribute('role') === 'slider' || (active instanceof HTMLInputElement && active.type === 'range')) {
         send(target, arrow);
         return true;
       }
@@ -270,7 +472,7 @@ export function handleRemoteKey(key: string, text?: string): boolean {
         try { active.showPicker(); } catch { /* unsupported */ }
         return true;
       }
-      if (inPlayer && (!active || active.tagName === 'VIDEO')) {
+      if ((!active || active.tagName === 'VIDEO') && inPlayer()) {
         send(target, ' ');
         return true;
       }
@@ -285,8 +487,8 @@ export function handleRemoteKey(key: string, text?: string): boolean {
       }
       return move('down');
     case 'back':
-      if (inPlayer && document.fullscreenElement && scope() === document) void document.exitFullscreen().catch(() => undefined);
-      else if (scope() !== document || inPlayer) target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      if (inPlayer() && document.fullscreenElement && scope() === document) void document.exitFullscreen().catch(() => undefined);
+      else if (scope() !== document || inPlayer()) target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       else if (window.history.length > 1) window.history.back();
       return true;
     case 'home':
@@ -361,7 +563,9 @@ export function installTvMode() {
   const backToExit = createBackToExit();
   window.addEventListener('keydown', (e) => {
     const target = e.target as Element | null;
-    const inPlayer = !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell');
+    // Asked only where it matters: two document-wide queries per key press are costly on long pages.
+    let playerOpen: boolean | undefined;
+    const inPlayer = () => (playerOpen ??= !!document.querySelector('video') && !!document.querySelector('.player, .live-player, .mv-shell'));
     notifyActivity();
 
     // The ambient slideshow is showing: the key only wakes the screen.
@@ -380,10 +584,10 @@ export function installTvMode() {
       e.stopImmediatePropagation();
       // An open dialog/picker, or a player (its menus first, then the player itself), handles it as Escape;
       // otherwise go back a page.
-      if (inPlayer && document.fullscreenElement && scope() === document) void document.exitFullscreen().catch(() => undefined);
+      if (inPlayer() && document.fullscreenElement && scope() === document) void document.exitFullscreen().catch(() => undefined);
       // An open peek card (components/Peek.tsx) closes first and focus returns to its poster.
-      else if (!inPlayer && scope() === document && document.querySelector('.peek')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      else if (scope() !== document || inPlayer) (target ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (!inPlayer() && scope() === document && document.querySelector('.peek')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (scope() !== document || inPlayer()) (target ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       else if (isHomeScreen(window.location.pathname, import.meta.env.BASE_URL)) {
         // Home is the root: Back has nowhere left to go in the app, so it asks before leaving it.
         if (backToExit.press() === 'exit') exitApp(window as unknown as Parameters<typeof exitApp>[0]);
@@ -412,7 +616,7 @@ export function installTvMode() {
     if ((dir === 'left' || dir === 'right') && target?.getAttribute?.('role') === 'slider') return;
     // Elements that use the arrows themselves (e.g. the music visualiser stage: left/right switch styles).
     if (target instanceof HTMLElement && target.dataset.ownArrows !== undefined && (dir === 'left' || dir === 'right' || (dir === 'up' && target.dataset.ownArrows === 'all'))) return;
-    if (inPlayer && (!target || target === document.body || target.tagName === 'VIDEO')) return;
+    if ((!target || target === document.body || target.tagName === 'VIDEO') && inPlayer()) return;
     if (move(dir)) e.preventDefault();
   }, true);
 
