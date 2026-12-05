@@ -28,6 +28,8 @@ import { useTVRemote } from '@/tv';
 import { formatClock } from '@/utils/format';
 import { openDj } from '@/utils/nav';
 import { t as tr } from '@/i18n';
+import { ExplicitBadge } from '@/components/ExplicitBadge';
+import { isStation } from '@/player/station';
 
 type Panel = 'queue' | 'lyrics' | 'chapters' | 'bookmarks' | 'yourdj' | 'visualizer';
 const speedLabel = (r: number) => `${r}x`;
@@ -120,7 +122,10 @@ export default function NowPlaying() {
     <View style={{ width: t.isTV ? t.s(520) : '100%', gap: t.space.lg }}>
       <View style={{ gap: 4 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-          <T variant={t.isTV ? 'title' : 'heading'} color="#fff" numberOfLines={2} style={{ flex: 1 }}>{cur.title}</T>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+            <T variant={t.isTV ? 'title' : 'heading'} color="#fff" numberOfLines={2} style={{ flexShrink: 1 }}>{cur.title}</T>
+            <ExplicitBadge item={cur} color="#ffffff" size="lg" />
+          </View>
           {isTrack ? <LikeButton item={cur} size={t.isTV ? t.s(30) : 28} mutedColor="rgba(255,255,255,0.7)" /> : null}
         </View>
         <Focusable onPress={() => cur.grandparentId && router.push(`/item/${cur.grandparentId}` as never)} focusScale={1}>
@@ -141,7 +146,14 @@ export default function NowPlaying() {
         ) : null}
       </View>
       {m.yourDj ? <YourDjStrip /> : <HostCaption variant="np" />}
-      <Scrubber positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
+      {isStation(cur) ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: t.colors.danger }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' }} />
+          <T variant="caption" weight="800" color="#fff" style={{ letterSpacing: 1 }}>{tr('web.livePlayer.live')}</T>
+        </View>
+      ) : (
+        <Scrubber positionMs={m.positionMs} durationMs={m.durationMs} onSeek={m.seek} />
+      )}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         {intervalSkip ? (
           <Focusable onPress={() => m.skip(-SKIP_BACK_MS)} ringRadius={999} style={{ padding: 10, borderRadius: 999 }} accessibilityLabel={tr('app.music.backSeconds', { value: SKIP_BACK_MS / 1000 })}>
@@ -188,9 +200,11 @@ export default function NowPlaying() {
         {m.spoken ? <PanelChip icon="bookmark-outline" label={tr('web.nowPlayingScreen.bookmarks')} active={chipOn('bookmarks')} onPress={() => choosePanel('bookmarks')} /> : null}
         {m.spoken ? <PanelChip icon="speedometer-outline" label={speedLabel(m.rate)} active={m.rate !== 1} onPress={() => setSpeedSheet(true)} /> : null}
         <PanelChip icon={m.sleep ? 'moon' : 'moon-outline'} label={sleepLabel} active={!!m.sleep} onPress={() => setSleepSheet(true)} />
-        {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('settings.automix')} active={m.automix} onPress={() => m.setAutomix(!m.automix)} /> : null}
+        {/* Normal / DJ mix: the plain choice behind Automix (the `automix` preference). */}
+        {isTrack && !m.castingTo ? <PanelChip icon="musical-notes-outline" label={tr('music.mode.normal')} active={!m.automix} onPress={() => m.automix && m.setAutomix(false)} /> : null}
+        {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
-        {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('item.djMix')} active={false} onPress={() => openDj(cur)} /> : null}
+        {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
         {t.isTV ? <PanelChip icon="stop-circle-outline" label={tr('settings.downloadRules.stop')} active={false} onPress={() => { m.stop(); router.back(); }} /> : null}
@@ -235,7 +249,10 @@ export default function NowPlaying() {
         <Focusable onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
           {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
           <View style={{ flex: 1 }}>
-            <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1}>{item.title}</T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
+              <ExplicitBadge item={item} color="#ffffff" />
+            </View>
             <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
           </View>
           {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}

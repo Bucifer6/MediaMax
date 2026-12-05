@@ -338,6 +338,9 @@ export const api = {
     guide: (q: { start?: string; end?: string; categoryId?: string; favorite?: boolean; offset?: number; limit?: number; kind?: 'tv' | 'radio' }, signal?: AbortSignal) =>
       http.get<GuideResponse>('/livetv/guide', q, signal),
     play: (id: string, body: LivePlayRequest = {}) => http.post<PlaybackInfo>(`/livetv/channels/${enc(id)}/play`, body),
+    /** This profile's own channel order (ids first to last; empty = the server's order). */
+    channelOrder: () => http.get<{ channelIds: string[] }>('/livetv/channel-order'),
+    setChannelOrder: (channelIds: string[]) => http.put<{ channelIds: string[] }>('/livetv/channel-order', { channelIds }),
   },
 
   dvr: {

@@ -24,6 +24,13 @@ version: 0.9.0
 **Dalla 0.9.0**
 
 - **Una Home più leggera sui televisori**: Samsung, LG, Hisense e Android TV mostrano una Home più corta (la presentazione in evidenza, Continua a guardare, Prossimo episodio, le novità, la TV in diretta e i consigli, con meno titoli per riga), così si apre prima e il telecomando si muove in modo fluido. La presentazione in evidenza ora avanza da sola anche sui televisori. Telefoni, tablet e computer mantengono la Home completa.
+- **Trailer in Scopri**: film e serie in Scopri hanno un pulsante **Trailer**, per guardarlo prima di richiederli.
+- **Normale o mix DJ**: il lettore musicale ha un interruttore visibile tra la riproduzione normale e il mix DJ (dissolvenze e transizioni a tempo), nella schermata In riproduzione.
+- **Equalizzatore** per la musica nell'app web e sui televisori (**In riproduzione → EQ**), con preimpostazioni e impostazioni tue, salvate per dispositivo.
+- **Ordina i tuoi canali**: ogni profilo può mettere i canali della TV in diretta nel proprio ordine (**TV in diretta → Ordina**); l'elenco dei canali, la guida e le righe TV in diretta della Home lo seguono su tutti i dispositivi.
+- **Etichetta esplicito per la musica**: brani e album segnati come espliciti mostrano un badge **E** nell'app, nel mini lettore, nella schermata di blocco, in CarPlay e Android Auto. Vibe lo legge dai tag dei file e da Deezer.
+- **Deezer per immagini e dati musicali**: gratuito e senza chiave, aggiunge foto degli artisti, copertine grandi, generi, etichette e date di uscita. È attivo di default (**Amministrazione → Metadati**); la prima scansione dopo l'aggiornamento rilegge i tag della musica.
+- **La radio nel mini lettore**: le stazioni radio di un HDHomeRun o di una playlist M3U suonano nel mini lettore musicale come un brano, e sono elencate in CarPlay e Android Auto (**Musica → Radio**). Telefoni e tablet hanno bisogno dell'aggiornamento dell'app per CarPlay e Android Auto.
 - I worker remoti eseguono solo i comandi necessari a una transcodifica: il controllo dei comandi è stato reso più severo due volte (aggiorna anche i worker, non solo il server), e il tone mapping con libplacebo ora funziona anche su di loro.
 - Un worker che si riconnette dopo un'interruzione di rete non lascia più i suoi film bloccati; proseguono sulla voce successiva.
 - Con più GPU, il passaggio da una voce all'altra continua la riproduzione su tutti i dispositivi (HEVC non viene mai inviato in un formato che il player non sa leggere), e HEVC sulla GPU di un worker remoto viene offerto ai dispositivi che possono riprodurlo.

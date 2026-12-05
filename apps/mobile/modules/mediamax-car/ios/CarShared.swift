@@ -16,6 +16,8 @@ struct CarNode: Record {
   @Field var playing: Bool = false
   /// Android Auto hint; unused on iOS.
   @Field var mediaType: String? = nil
+  /// Explicit lyrics: CPListItem's "E" badge.
+  @Field var explicit: Bool = false
 }
 
 /// Mirror of the phone player (`CarNowPlaying` in JS). On iOS the Now Playing screen itself is filled

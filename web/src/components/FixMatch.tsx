@@ -10,7 +10,7 @@ import '../styles/metadata.css';
 
 const NAMES: Record<MetadataProviderId, string> = {
   tmdb: 'TMDB', tvdb: 'TheTVDB', musicbrainz: 'MusicBrainz', get audnexus() { return tr('web.fixMatch.audnexusAsin'); }, get googlebooks() { return tr('web.fixMatch.googleBooks'); }, get openlibrary() { return tr('web.fixMatch.openLibrary'); },
-  fanart: 'fanart.tv', audiodb: 'TheAudioDB', lrclib: 'LRCLIB', get omdb() { return tr('web.fixMatch.omdb'); },
+  fanart: 'fanart.tv', audiodb: 'TheAudioDB', deezer: 'Deezer', lrclib: 'LRCLIB', get omdb() { return tr('web.fixMatch.omdb'); },
 };
 
 /** Items whose match can be fixed (seasons/episodes follow their show). */

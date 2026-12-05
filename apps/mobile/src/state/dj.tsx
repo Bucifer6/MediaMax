@@ -51,6 +51,7 @@ import { useDownloads } from './downloads';
 import { useMusic } from './music';
 import { useSession } from './session';
 import { t as tx } from '@/i18n';
+import { explicitTitle } from '@/utils/explicit';
 
 export type DeckId = 'A' | 'B';
 export type DjPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'ended';
@@ -643,7 +644,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     try {
       d.player.setActiveForLockScreen(
         true,
-        { title: it.title, artist: it.grandparentTitle ?? it.parentTitle ?? undefined, albumTitle: it.parentTitle ? `DJ mix · ${it.parentTitle}` : 'DJ mix', artworkUrl: artwork },
+        { title: explicitTitle(it.title, it), artist: it.grandparentTitle ?? it.parentTitle ?? undefined, albumTitle: it.parentTitle ? `DJ mix · ${it.parentTitle}` : 'DJ mix', artworkUrl: artwork },
         { showNextTrack: false, showPreviousTrack: false, showSeekForward: false, showSeekBackward: false },
       );
       // iOS: no next/previous handlers driving the music queue while DJ mode owns the lock screen.

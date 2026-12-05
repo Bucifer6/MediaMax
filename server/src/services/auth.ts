@@ -3,7 +3,7 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type {
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, MusicEq, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
@@ -163,6 +163,20 @@ const SKIP_KEYS = ['intro', 'recap', 'preview', 'commercial', 'credits'] as cons
  * Stored preferences merged over the defaults (nested objects merged field by field). `kids`: the profile is a Kids
  * profile, whose subtitle swear-word filter is on unless the profile turned it off.
  */
+/** Music equaliser preference (web player): 10 bands clamped to ±12 dB in 0.5 dB steps. */
+export const MUSIC_EQ_BANDS = 10;
+export function normalizeMusicEq(v: unknown): MusicEq | null {
+  if (!v || typeof v !== 'object') return null;
+  const e = v as Partial<MusicEq>;
+  const src = Array.isArray(e.gains) ? e.gains : [];
+  const gains = Array.from({ length: MUSIC_EQ_BANDS }, (_, i) => {
+    const g = Number(src[i]);
+    return Number.isFinite(g) ? Math.max(-12, Math.min(12, Math.round(g * 2) / 2)) : 0;
+  });
+  const preset = typeof e.preset === 'string' && /^[a-z0-9-]{1,32}$/.test(e.preset) ? e.preset : 'custom';
+  return { enabled: e.enabled === true, preset, gains };
+}
+
 export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPreferences> = {}, opts: { kids?: boolean } = {}): UserPreferences {
   const prefs: UserPreferences = { ...DEFAULT_PREFS, ...stored, ...patch };
   const base = normalizeSubtitleStyle(stored.subtitleStyle);
@@ -208,6 +222,12 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
     const v = num(prefs[k], lo, hi);
     if (v === undefined) delete prefs[k];
     else prefs[k] = v;
+  }
+  // Music equaliser: 10 bands, −12…+12 dB in 0.5 dB steps; null (or junk) removes it.
+  if (prefs.musicEq !== undefined) {
+    const eq = normalizeMusicEq(prefs.musicEq);
+    if (eq) prefs.musicEq = eq;
+    else delete prefs.musicEq;
   }
   // AI DJ: rule presets, Radio Host and Your DJ options.
   normaliseHostPrefs(prefs);

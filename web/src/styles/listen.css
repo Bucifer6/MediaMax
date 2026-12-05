@@ -135,6 +135,11 @@
 @media (prefers-reduced-motion: reduce) { .np-mix-progress b { transition: none; } }
 .np-controls { display: flex; align-items: center; justify-content: center; gap: clamp(4px, 1vw, 14px); }
 .np-controls .btn-icon { color: var(--text); }
+/* Normal / DJ mix (NowPlayingScreen PlaybackModeToggle): centred under the transport, see-through over the artwork. */
+/* Transport + mode switch, stacked in the bar's middle column. */
+.np-center { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.np-mode { background: color-mix(in srgb, var(--surface-2) 70%, transparent); backdrop-filter: blur(8px); }
+.np-mode button { text-transform: none; }
 .np-controls .btn-icon.active { color: var(--accent-ink); }
 .np-play { width: 64px; height: 64px; background: #fff; color: #111 !important; box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); }
 .np-play:hover:not(:disabled) { background: #fff; transform: scale(1.04); }
@@ -160,7 +165,7 @@
   .np-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'meta tools' 'ctl ctl'; row-gap: 4px; }
   .np-meta { grid-area: meta; }
   .np-tools { grid-area: tools; }
-  .np-controls { grid-area: ctl; }
+  .np-center { grid-area: ctl; }
 }
 
 /* Phones: tabs instead of side panels; the stage, then a fixed transport */

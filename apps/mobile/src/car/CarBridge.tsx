@@ -21,6 +21,7 @@ import { MediaMaxCar, type CarCommand, type CarNowPlaying, type CarPlayFromSearc
 import { nextSpeed, normalizeSpeed, syncCarLanguage, type VoiceSearchHints } from './policy';
 import { CarTree, type PlayRequest } from './tree';
 import { t as tr, type LocaleCode } from '@/i18n';
+import { explicitTitle, isExplicit } from '@/utils/explicit';
 
 /** `locale`: the app's interface language (`syncLocale` in app/_layout.tsx), passed to native for its own strings. */
 export function CarBridge({ locale }: { locale: LocaleCode }) {
@@ -51,12 +52,13 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
         api,
         status,
         musicEnabled: caps.music,
+        liveTvEnabled: caps.liveTv,
         player: () => {
           const m = musicRef.current;
           return { currentId: m.current?.id ?? null, queue: m.queue, index: m.index };
         },
       }),
-    [api, status, caps.music],
+    [api, status, caps.music, caps.liveTv],
   );
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -191,7 +193,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     const state: CarNowPlaying | null = current
       ? {
           id: current.id,
-          title: current.title,
+          title: explicitTitle(current.title, current),
           subtitle: current.grandparentTitle ?? current.parentTitle ?? null,
           album: current.parentTitle ?? null,
           artworkUrl,
@@ -206,6 +208,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           hasPrevious: index > 0,
           queueLength: queue.length,
           error,
+          explicit: isExplicit(current),
         }
       : null;
     try {

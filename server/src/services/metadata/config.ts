@@ -4,7 +4,7 @@ import { setDefaultCacheTtl } from './http.js';
 
 /** Built-in metadata provider settings live in their own settings key (`metadata`), edited on Server settings → Metadata. */
 
-export const BUILTIN_IDS: BuiltinProviderId[] = ['tvdb', 'fanart', 'audiodb', 'audnexus', 'openlibrary', 'googlebooks', 'lrclib', 'omdb', 'musicbrainz'];
+export const BUILTIN_IDS: BuiltinProviderId[] = ['tvdb', 'fanart', 'audiodb', 'audnexus', 'openlibrary', 'googlebooks', 'lrclib', 'omdb', 'musicbrainz', 'deezer'];
 export const ALL_IDS: MetadataProviderId[] = ['tmdb', ...BUILTIN_IDS];
 const TARGETS: ArtworkTarget[] = ['movie', 'show', 'artist', 'album', 'audiobook'];
 
@@ -20,9 +20,10 @@ export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
     lrclib: { enabled: true, apiKey: null },
     omdb: { enabled: false, apiKey: process.env.OMDB_API_KEY ?? null },
     musicbrainz: { enabled: true, apiKey: null },
+    deezer: { enabled: true, apiKey: null },
   },
   // IDs first (MusicBrainz MBIDs feed fanart.tv/TheAudioDB), then art and text sources.
-  order: ['tmdb', 'tvdb', 'musicbrainz', 'audnexus', 'omdb', 'fanart', 'audiodb', 'googlebooks', 'openlibrary', 'lrclib'],
+  order: ['tmdb', 'tvdb', 'musicbrainz', 'audnexus', 'omdb', 'fanart', 'audiodb', 'deezer', 'googlebooks', 'openlibrary', 'lrclib'],
   artwork: { movie: 'auto', show: 'auto', artist: 'auto', album: 'auto', audiobook: 'auto' },
   cacheTtlHours: 24 * 7,
 };

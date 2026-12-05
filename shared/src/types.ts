@@ -400,6 +400,8 @@ export interface UserPreferences {
   automix?: boolean;
   /** Automix transition feel, the DJ's choices: auto (default), smooth, energetic, minimal. */
   automixStyle?: DjTransitionPreference;
+  /** Music equaliser (web and TV music player). Unset = off. */
+  musicEq?: MusicEq;
   /** Show the advanced DJ: the DJ page, the AI DJ prompt and voice host, and the DJ entry points. Default off. */
   advancedDj?: boolean;
   /**
@@ -633,7 +635,12 @@ export type ItemType =
   /** Podcast show (container of episodes). */
   | 'podcast'
   /** Podcast episode (child of `podcast`, streamed from the feed's enclosure URL). */
-  | 'podcastepisode';
+  | 'podcastepisode'
+  /**
+   * Client-side only, never returned by the server: a Live TV radio station (`Channel.radio`) queued in the music
+   * player, id `livech:<channelId>`. Played with POST /livetv/channels/:id/play (audio-only HLS).
+   */
+  | 'station';
 
 export interface Person {
   name: string;
@@ -849,6 +856,16 @@ export interface ProgressReport {
    * registers it again when it ended while the stream plays on, and answers its id (`sessionId`) for the next report.
    */
   sourceToken?: string;
+}
+
+/**
+ * Music equaliser: 10 bands (31 Hz … 16 kHz, octaves apart), each −12…+12 dB in 0.5 dB steps. `preset` names the
+ * starting point (`flat`, `bass`, `vocal` …, or `custom` once a band was moved).
+ */
+export interface MusicEq {
+  enabled: boolean;
+  preset: string;
+  gains: number[];
 }
 
 export interface HomeRow {
@@ -2558,7 +2575,7 @@ export interface Lyrics {
 /* Built-in metadata providers                                          */
 /* ------------------------------------------------------------------ */
 
-export type MetadataProviderId = 'tmdb' | 'tvdb' | 'fanart' | 'audiodb' | 'audnexus' | 'openlibrary' | 'googlebooks' | 'lrclib' | 'omdb' | 'musicbrainz';
+export type MetadataProviderId = 'tmdb' | 'tvdb' | 'fanart' | 'audiodb' | 'audnexus' | 'openlibrary' | 'googlebooks' | 'lrclib' | 'omdb' | 'musicbrainz' | 'deezer';
 /** Providers configured under Server settings → Metadata (TMDB keeps its key on the General tab). */
 export type BuiltinProviderId = Exclude<MetadataProviderId, 'tmdb'>;
 /** Episode ordering used to match a show's episodes (TheTVDB season types). */
@@ -4728,6 +4745,11 @@ export interface MusicInfo {
   credits?: ArtistCredit[];
   /** Track identified by sound (AcoustID). */
   identified?: boolean;
+  /**
+   * Parental advisory of a track or album: `explicit` (the "E" badge) or `clean` (an edited version). From the file's
+   * tags (iTunes advisory, EXPLICIT) or, when they don't say, Deezer. Missing = no advisory.
+   */
+  advisory?: 'explicit' | 'clean' | null;
 }
 
 export interface MissingRelease {

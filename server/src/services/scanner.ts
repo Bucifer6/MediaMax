@@ -561,7 +561,7 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
       try {
         pr = await probe(f.path, f.path);
         tags = pr.tags;
-        mbRaw = mbTagSubset(await tagsWithId3(f.path, pr.tags));
+        mbRaw = mbTagSubset(await tagsWithId3(f.path, pr.tags), f.path);
       } catch (e) {
         log.warn(`Probe failed for ${f.path}: ${(e as Error).message}`);
         if (cachedExtra) tags = cachedExtra.tags ?? {};
@@ -612,7 +612,7 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
       id: trackId, library_id: ctx.lib.id, type: 'track', title: tags.title || stripExt(path.basename(f.path)).replace(/^\d+[\s.-]+/, ''),
       idx: trackNo, parent_idx: discNo, parent_id: albumId, grandparent_id: artistId, path: f.path, year,
       ...(genre.length ? { genres: JSON.stringify(genre) } : {}),
-      extra: JSON.stringify({ tags: { artist: tags.artist ?? null, album: tags.album ?? null, title: tags.title ?? null, track: tags.track ?? null, disc: tags.disc ?? null, date: tags.date ?? null, genre: tags.genre ?? null, album_artist: tags.album_artist ?? null, ...gainTags(tags) }, replayGain: parseReplayGain(tags), ...(Object.keys(mbRaw).length ? { mbTags: mbRaw } : {}), tagv: MUSIC_TAG_VERSION }),
+      extra: JSON.stringify({ tags: { artist: tags.artist ?? null, album: tags.album ?? null, title: tags.title ?? null, track: tags.track ?? null, disc: tags.disc ?? null, date: tags.date ?? null, genre: tags.genre ?? null, album_artist: tags.album_artist ?? null, ...gainTags(tags) }, replayGain: parseReplayGain(tags), ...(Object.keys(mbRaw).length ? { mbTags: mbRaw } : {}), ...(mb.advisory ? { advisory: mb.advisory } : {}), tagv: MUSIC_TAG_VERSION }),
     });
     if (mb.recording || mb.releaseTrack || mb.work || mb.acoustid) setTagIds(trackId, { musicbrainzRecording: mb.recording, musicbrainzReleaseTrack: mb.releaseTrack, musicbrainzWork: mb.work, acoustid: mb.acoustid }, null);
     const res = await upsertMedia(trackId, f, ctx.force, pr);
@@ -638,8 +638,8 @@ async function scanMusic(ctx: ScanCtx, files: FileEntry[]) {
   }
 }
 
-/** Bump to make the next scan re-read the tags of unchanged music files (v2: MusicBrainz tags). */
-const MUSIC_TAG_VERSION = 2;
+/** Bump to make the next scan re-read the tags of unchanged music files (v2: MusicBrainz tags, v3: explicit advisory). */
+const MUSIC_TAG_VERSION = 3;
 
 /**
  * Artist item for a name + optional MusicBrainz artist id. Without an MBID: the name-based id (as always).
@@ -704,6 +704,8 @@ function setAlbumMusic(albumId: string, mb: MbTags, disc: number) {
   if (mb.catalogNumber) m.catalogNumber = mb.catalogNumber;
   if (mb.barcode) m.barcode = mb.barcode;
   if (mb.compilation) m.compilation = true;
+  // One explicit track makes the album explicit (as on the stores); a clean edit says so only when no track is explicit.
+  if (mb.advisory === 'explicit' || (mb.advisory === 'clean' && !m.advisory)) m.advisory = mb.advisory;
   if (mb.discSubtitle) m.discTitles = { ...(cur.discTitles ?? {}), [String(disc)]: mb.discSubtitle };
   if (JSON.stringify(m) !== JSON.stringify(cur)) db.update('items', albumId, { extra: JSON.stringify({ ...ex, music: m }) });
 }

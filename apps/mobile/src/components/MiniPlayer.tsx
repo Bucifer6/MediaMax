@@ -11,6 +11,7 @@ import { LikeButton } from './LikeButton';
 import { ProgressBar } from './ProgressBar';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+import { ExplicitBadge } from './ExplicitBadge';
 
 /**
  * Persistent now-playing bar: above the tab bar on phones; on TV a compact pill in the top bar (`top`), since a
@@ -40,9 +41,12 @@ export function MiniPlayer({ top = false }: { top?: boolean }) {
             {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-notes" />}
           </View>
           <View style={{ flex: 1 }}>
-            <T variant="small" weight="700" numberOfLines={1}>
-              {m.current.title}
-            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <T variant="small" weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {m.current.title}
+              </T>
+              <ExplicitBadge item={m.current} />
+            </View>
             {top ? null : m.host.caption ? (
               <HostCaption variant="mini" />
             ) : m.blend ? (

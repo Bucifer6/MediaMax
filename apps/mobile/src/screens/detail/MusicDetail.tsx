@@ -36,6 +36,7 @@ import { useAdvancedDj } from '@/state/dj';
 import { RatingStars, useUserDataActions } from './common';
 import { t as tx, itemTitle } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { ExplicitBadge } from '@/components/ExplicitBadge';
 
 export function Header({ item, subtitle, children }: { item: Item; subtitle: string; children?: React.ReactNode }) {
   const t = useTheme();
@@ -86,9 +87,12 @@ function TrackRow({ track, index, onPress, showArt, playingId }: { track: Item; 
         <View style={{ width: t.s(28), alignItems: 'center' }}>{active ? <Icon name="volume-high" size={t.isTV ? t.s(18) : 16} color={t.colors.primary} /> : <T tone="muted" variant="small">{track.index ?? index + 1}</T>}</View>
       )}
       <View style={{ flex: 1 }}>
-        <T weight={active ? '800' : '600'} tone={active ? 'primary' : 'default'} numberOfLines={1}>
-          {track.title}
-        </T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <T weight={active ? '800' : '600'} tone={active ? 'primary' : 'default'} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {track.title}
+          </T>
+          <ExplicitBadge item={track} />
+        </View>
         <T variant="caption" tone="muted" weight="500" numberOfLines={1} style={{ letterSpacing: 0 }}>
           {track.type === 'bookpart' ? (track.index != null ? tx('app.musicDetail.part', { index: track.index }) : tx('app.musicDetail.part2')) : track.type === 'podcastepisode' ? track.parentTitle ?? tx('web.smartListModal.episode') : isVideo ? itemTypeLabel(track.type) : track.grandparentTitle ?? track.parentTitle ?? ''}
         </T>

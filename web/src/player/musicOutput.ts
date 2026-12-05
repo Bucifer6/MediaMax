@@ -4,6 +4,7 @@ import type { DjTransitionFx } from '@mediamax/shared';
 import { buildVocalReducer, type VocalReducer } from './karaokeFx';
 import { buildEcho, buildStrip, restStrip, scheduleTransition, type EchoBus, type FxStrip } from './djStrip';
 import { duckPoints } from './radioHost';
+import { EQ_BANDS_HZ, EQ_Q } from './eq';
 
 /** One of the music player's two audio elements ("decks"): the live one, and the one preloading the next track. */
 export interface Deck {
@@ -75,6 +76,10 @@ export class MusicOutput {
   /** Quick karaoke (centre-channel vocal reduction) between the master gain and the speakers. */
   private vocal: VocalReducer | null = null;
   private vocalLevel = 1;
+  /** Listener's equaliser (eq.ts): pre-amp + 10 filters after the Radio Host duck. Gains wait here until the graph exists. */
+  private eqPre: GainNode | null = null;
+  private eqBands: BiquadFilterNode[] = [];
+  private eqPlan: { gains: number[]; preampDb: number } | null = null;
   /** Visualiser tap: fanned out after the vocal stage, never in the audio path. */
   private tap: AnalyserNode | null = null;
   private srcs: [MediaElementAudioSourceNode | null, MediaElementAudioSourceNode | null] = [null, null];
@@ -122,7 +127,20 @@ export class MusicOutput {
         const master = ctx.createGain();
         const vocal = buildVocalReducer(ctx);
         const duck = ctx.createGain();
-        master.connect(duck).connect(vocal.input);
+        // master → duck → EQ pre-amp → 10 EQ bands → vocal reducer → speakers (+ visualiser tap).
+        const eqPre = ctx.createGain();
+        const bands = EQ_BANDS_HZ.map((hz, i) => {
+          const f = ctx.createBiquadFilter();
+          f.type = i === 0 ? 'lowshelf' : i === EQ_BANDS_HZ.length - 1 ? 'highshelf' : 'peaking';
+          f.frequency.value = hz;
+          if (f.type === 'peaking') f.Q.value = EQ_Q;
+          f.gain.value = 0;
+          return f;
+        });
+        master.connect(duck).connect(eqPre);
+        bands.reduce<AudioNode>((prev, f) => prev.connect(f), eqPre).connect(vocal.input);
+        this.eqPre = eqPre;
+        this.eqBands = bands;
         this.duckGain = duck;
         vocal.output.connect(ctx.destination);
         const tap = ctx.createAnalyser();
@@ -144,6 +162,7 @@ export class MusicOutput {
         this.ctx = ctx;
         this.master = master;
         this.gains = gains;
+        this.applyEq(0);
         this.applyMaster();
         this.decks.forEach((d) => this.applyDeck(d.id, 0));
       } catch {
@@ -174,6 +193,23 @@ export class MusicOutput {
   setVocalLevel(level: number) {
     this.vocalLevel = Math.max(0, Math.min(1, level));
     this.vocal?.setLevel(this.vocalLevel);
+  }
+
+  /** Equaliser gains (eq.ts eqPlan; null = flat). Applied now if the graph exists, else when it is built. */
+  setEq(plan: { gains: number[]; preampDb: number } | null) {
+    this.eqPlan = plan;
+    this.applyEq(0.03);
+  }
+  private applyEq(smooth: number) {
+    if (!this.ctx || !this.eqPre) return;
+    const now = this.ctx.currentTime;
+    const set = (p: AudioParam, v: number) => {
+      p.cancelScheduledValues(0);
+      if (smooth > 0) p.setTargetAtTime(v, now, smooth);
+      else p.value = v;
+    };
+    set(this.eqPre.gain, Math.pow(10, (this.eqPlan?.preampDb ?? 0) / 20));
+    this.eqBands.forEach((f, i) => set(f.gain, this.eqPlan?.gains[i] ?? 0));
   }
 
   /** volume × mute × sleep factor. */

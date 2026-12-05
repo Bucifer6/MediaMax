@@ -290,6 +290,42 @@ test('Picard tags from a real M4A ("MusicBrainz Track Id" keys) and iTunes freef
   assert.equal(tags.parseMbTags({ 'MusicBrainz Album Id': 'garbage' }).release, null, 'invalid UUIDs are ignored');
 });
 
+/** Insert an iTunes rtng (content advisory) atom into moov/udta/meta/ilst and grow the parent boxes. */
+function withRtng(file: string, value: number): string {
+  const b = fs.readFileSync(file);
+  const box = (s: number, e: number, name: string) => {
+    for (let p = s; p < e; p += b.readUInt32BE(p)) if (b.toString('latin1', p + 4, p + 8) === name) return p;
+    throw new Error(`no ${name} box`);
+  };
+  const moov = box(0, b.length, 'moov');
+  const udta = box(moov + 8, moov + b.readUInt32BE(moov), 'udta');
+  const meta = box(udta + 8, udta + b.readUInt32BE(udta), 'meta');
+  const ilst = box(meta + 12, meta + b.readUInt32BE(meta), 'ilst');
+  const data = Buffer.concat([Buffer.from([0, 0, 0, 17]), Buffer.from('data', 'latin1'), Buffer.from([0, 0, 0, 0x15, 0, 0, 0, 0, value])]);
+  const atom = Buffer.concat([Buffer.from([0, 0, 0, 8 + data.length]), Buffer.from('rtng', 'latin1'), data]);
+  const end = ilst + b.readUInt32BE(ilst);
+  const out = Buffer.concat([b.subarray(0, end), atom, b.subarray(end)]);
+  for (const o of [moov, udta, meta, ilst]) out.writeUInt32BE(out.readUInt32BE(o) + atom.length, o);
+  fs.writeFileSync(file, out);
+  return file;
+}
+
+test('explicit advisory from real files: iTunes advisory in FLAC and MP3, the MP4 rtng atom, never a star RATING', async () => {
+  const flac = audio(path.join(TMP, 'tags', 'adv.flac'), { ITUNESADVISORY: '1', RATING: '2' });
+  const mp3 = audio(path.join(TMP, 'tags', 'adv.mp3'), { ITUNESADVISORY: '2' }, ['-id3v2_version', '4']);
+  // ffmpeg can't write the MP4 rtng atom (iTunes / store downloads have it): add it to the ilst by hand.
+  const m4a = withRtng(audio(path.join(TMP, 'tags', 'adv.m4a'), { title: 'Adv' }, ['-c:a', 'aac']), 1);
+  const starOnly = audio(path.join(TMP, 'tags', 'star.flac'), { RATING: '1' });
+  const read = async (f: string) => tags.parseMbTags(tags.mbTagSubset(await tags.tagsWithId3(f, (await probe(f, f)).tags), f)).advisory;
+  assert.equal(await read(flac), 'explicit');
+  assert.equal(await read(mp3), 'clean');
+  assert.equal(await read(m4a), 'explicit', 'MP4 rtng (ffprobe "rating") 1 = explicit');
+  assert.equal(await read(starOnly), null, 'a Vorbis RATING is a star rating, not an advisory');
+  assert.equal(tags.parseAdvisory('4'), 'explicit', 'old iTunes value');
+  assert.equal(tags.parseAdvisory('0'), null);
+  assert.equal(tags.parseAdvisory('Explicit'), 'explicit');
+});
+
 /* ----------------------------------- credits ----------------------------------- */
 
 test('multi-artist credits: tags, MusicBrainz credits, and the careful fallback split', () => {
@@ -321,7 +357,7 @@ test('scan: MBIDs keep same-name artists and editions apart, merge name variants
   flac('ABBA/Greatest Hits/01 - SOS.flac', { title: 'SOS', artist: 'ABBA', album_artist: 'ABBA', album: 'Greatest Hits', track: '1' });
   flac('Adele/21/01 - Rolling.flac', { title: 'Rolling in the Deep', artist: 'Adele', album_artist: 'Adele', album: '21', track: '1', MUSICBRAINZ_ALBUMARTISTID: ID.adele, MUSICBRAINZ_ALBUMID: ID.rel21, MUSICBRAINZ_RELEASEGROUPID: ID.rg21, RELEASETYPE: 'album' });
   flac('Adele/21 (Deluxe)/01 - Rolling.flac', { title: 'Rolling in the Deep', artist: 'Adele', album_artist: 'Adele', album: '21', track: '1', MUSICBRAINZ_ALBUMARTISTID: ID.adele, MUSICBRAINZ_ALBUMID: ID.rel21dlx, MUSICBRAINZ_RELEASEGROUPID: ID.rg21 });
-  flac('Adele/21 (Deluxe)/02 - Hometown.flac', { title: 'Hometown Glory', artist: 'Adele', album_artist: 'Adele', album: '21', track: '2', MUSICBRAINZ_ALBUMARTISTID: ID.adele, MUSICBRAINZ_ALBUMID: ID.rel21dlx });
+  flac('Adele/21 (Deluxe)/02 - Hometown.flac', { title: 'Hometown Glory', artist: 'Adele', album_artist: 'Adele', album: '21', track: '2', MUSICBRAINZ_ALBUMARTISTID: ID.adele, MUSICBRAINZ_ALBUMID: ID.rel21dlx, ITUNESADVISORY: '1' });
   flac('Beyonce/Dangerously/01.flac', { title: 'Crazy', artist: 'Beyonce', album_artist: 'Beyonce', album: 'Dangerously', MUSICBRAINZ_ALBUMARTISTID: ID.beyonce });
   flac('Beyoncé/Lemonade/01.flac', { title: 'Formation', artist: 'Beyoncé', album_artist: 'Beyoncé', album: 'Lemonade', MUSICBRAINZ_ALBUMARTISTID: ID.beyonce });
   flac('Various/Feat Album/01.flac', { title: 'Duet', artist: 'Artist A feat. Artist B', album_artist: 'Various Artists', album: 'Feat Album', ARTISTS: 'Artist A;Artist B', MUSICBRAINZ_ARTISTID: `${ID.artA};${ID.artB}`, MUSICBRAINZ_TRACKID: ID.recA });
@@ -343,6 +379,8 @@ test('scan: MBIDs keep same-name artists and editions apart, merge name variants
   assert.deepEqual(twentyOne.map((a) => JSON.parse(a.external_ids).musicbrainzRelease).sort(), [ID.rel21, ID.rel21dlx].sort());
   const dlx = twentyOne.find((a) => JSON.parse(a.external_ids).musicbrainzRelease === ID.rel21dlx)!;
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM items WHERE parent_id = ? AND type = 'track'", dlx.id)!.n, 2);
+  assert.equal(JSON.parse(dlx.extra).music.advisory, 'explicit', 'one explicit track makes the album explicit');
+  assert.equal(JSON.parse(db.get("SELECT extra FROM items WHERE parent_id = ? AND title = 'Hometown Glory'", dlx.id)!.extra).advisory, 'explicit');
   const std = twentyOne.find((a) => JSON.parse(a.external_ids).musicbrainzRelease === ID.rel21)!;
   assert.equal(JSON.parse(std.external_ids).musicbrainzReleaseGroup, ID.rg21);
   assert.deepEqual(JSON.parse(std.extra).music.releaseTypes, ['album']);

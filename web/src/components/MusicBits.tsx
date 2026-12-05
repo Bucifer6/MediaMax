@@ -7,6 +7,7 @@ import { Badge, Spinner } from './ui';
 import { Icon } from './Icon';
 import { t as tr } from '../i18n';
 import { releaseAction } from '../utils/madeForYou';
+export { ExplicitBadge } from './ExplicitBadge';
 import '../styles/music.css';
 
 /** Release type labels (MusicBrainz primary / secondary types). */

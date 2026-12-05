@@ -58,6 +58,8 @@ export const seerr = (api: MediaMaxClient) => ({
   list: (key: string, page = 1, hideAvailable?: boolean) =>
     api.request<DiscoverResponse & { title: string }>('GET', `/discover/list/${enc(key)}`, { query: { page, ...(hideAvailable ? { hideAvailable: true } : {}) }, timeoutMs: 30000 }),
   genres: () => api.get<DiscoverGenres>('/discover/genres'),
+  /** YouTube trailer of a Discover movie / show from TMDB (null: none found). */
+  trailer: (type: 'movie' | 'show', tmdbId: string) => api.get<{ url: string | null }>(`/discover/trailer/${type}/${encodeURIComponent(tmdbId)}`),
   person: (id: string) => api.get<DiscoverPerson>(`/discover/person/${enc(id)}`),
   people: (q: string, signal?: AbortSignal) => api.get<DiscoverPersonHit[]>('/discover/people', { q }, signal),
   watchlist: () => api.get<DiscoverWatchlistEntry[]>('/discover/watchlist'),

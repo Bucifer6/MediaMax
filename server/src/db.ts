@@ -722,6 +722,14 @@ const MIGRATIONS: string[] = [
   /* Source-plugin streams in play history (source = 'external'): no library item, so the title is kept on the row. */ `
   ALTER TABLE play_history ADD COLUMN title TEXT;
   `,
+  /* Live TV: each profile's own channel order (livetv.ts listChannels; channels not listed follow the server order). */ `
+  CREATE TABLE user_channel_order (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (user_id, channel_id)
+  );
+  `,
 ];
 
 function migrate(db: Database) {

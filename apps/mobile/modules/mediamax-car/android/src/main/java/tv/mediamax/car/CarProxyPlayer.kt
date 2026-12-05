@@ -1,6 +1,7 @@
 package tv.mediamax.car
 
 import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -81,6 +82,7 @@ internal class CarProxyPlayer(
       .setIsBrowsable(false)
       .setIsPlayable(true)
       .setMediaType(if (state.spoken) MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE else MediaMetadata.MEDIA_TYPE_MUSIC)
+      .apply { if (state.explicit) setExtras(Bundle().apply { putLong(CarExplicit.KEY, CarExplicit.PRESENT) }) }
       .build()
     val item = MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build()
     val durationUs = if (state.durationMs > 0) Util.msToUs(state.durationMs.toLong()) else C.TIME_UNSET

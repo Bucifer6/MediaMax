@@ -465,15 +465,17 @@ function musicInfo(r: Row, extra: Record<string, any>): Pick<Item, 'music'> {
       releaseStatus: m.releaseStatus ?? mb.status ?? null,
       originalYear: m.originalYear ?? mb.firstYear ?? null,
       originalDate: m.originalDate ?? mb.firstDate ?? null,
-      label: m.label ?? mb.label ?? null,
+      label: m.label ?? mb.label ?? pm.deezer?.label ?? null,
       catalogNumber: m.catalogNumber ?? mb.catalogNumber ?? null,
       barcode: m.barcode ?? mb.barcode ?? null,
       compilation: !!(m.compilation || (mb.types ?? []).includes('compilation')),
+      advisory: m.advisory ?? pm.deezer?.advisory ?? null,
       ...(m.discTitles ? { discTitles: m.discTitles } : {}),
     };
     return { music };
   }
-  return { music: { displayArtist: extra.tags?.artist || pm.identified?.artist || null, ...(pm.identified ? { identified: true } : {}) } };
+  const advisory: 'explicit' | 'clean' | null = extra.advisory ?? pm.advisory ?? null;
+  return { music: { displayArtist: extra.tags?.artist || pm.identified?.artist || null, ...(pm.identified ? { identified: true } : {}), ...(advisory ? { advisory } : {}) } };
 }
 
 /** Attach multi-artist credits to the tracks of a list (one query). */

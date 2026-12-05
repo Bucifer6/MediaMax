@@ -906,6 +906,13 @@ export class MediaMaxClient {
   playChannel(id: string, body: LivePlayRequest = {}) {
     return this.post<PlaybackInfo>(`/livetv/channels/${encodeURIComponent(id)}/play`, body, { timeoutMs: 45000 });
   }
+  /** This profile's own channel order (ids first to last; empty = the server's order). */
+  channelOrder() {
+    return this.get<{ channelIds: string[] }>('/livetv/channel-order');
+  }
+  setChannelOrder(channelIds: string[]) {
+    return this.put<{ channelIds: string[] }>('/livetv/channel-order', { channelIds });
+  }
 
   /* ------------------------------- DVR ------------------------------ */
   recordings(status?: RecordingStatus) {

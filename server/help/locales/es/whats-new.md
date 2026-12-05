@@ -24,6 +24,13 @@ version: 0.9.0
 **Desde la 0.9.0**
 
 - **Una pantalla de inicio más ligera en los televisores**: Samsung, LG, Hisense y Android TV muestran una pantalla de inicio más corta (el carrusel de destacados, Seguir viendo, A continuación, las novedades, TV en directo y las recomendaciones, con menos títulos por fila), así que se abre antes y el mando se mueve con fluidez. El carrusel de destacados ahora también avanza solo en los televisores. Los móviles, tabletas y ordenadores mantienen la pantalla de inicio completa.
+- **Tráileres en Descubrir**: las películas y series de Descubrir tienen un botón **Tráiler**, para ver el tráiler antes de pedirlas.
+- **Normal o mezcla DJ**: el reproductor de música tiene un interruptor visible entre la reproducción normal y la mezcla DJ (fundidos y transiciones al ritmo), en la pantalla Reproduciendo.
+- **Ecualizador** para la música en la aplicación web y en los televisores (**Reproduciendo → EQ**), con ajustes predefinidos y los tuyos, guardados en cada dispositivo.
+- **Ordena tus canales**: cada perfil puede poner los canales de TV en directo en su propio orden (**TV en directo → Ordenar**); la lista de canales, la guía y las filas de TV en directo de Inicio lo siguen en todos los dispositivos.
+- **Etiquetas de contenido explícito en la música**: las canciones y los álbumes marcados como explícitos muestran una insignia **E** en la aplicación, el minirreproductor, la pantalla de bloqueo, CarPlay y Android Auto. Vibe lo lee de las etiquetas de los archivos y de Deezer.
+- **Deezer para las imágenes y los datos de la música**: gratis y sin clave, añade fotos de artistas, portadas grandes, géneros, sellos y fechas de lanzamiento. Está activado por defecto (**Administración → Metadatos**); el primer escaneo tras actualizar vuelve a leer las etiquetas de la música.
+- **La radio en el minirreproductor**: las emisoras de radio de un HDHomeRun o de una lista M3U suenan en el minirreproductor de música como una canción, y aparecen en CarPlay y Android Auto (**Música → Radio**). Los teléfonos y tabletas necesitan la actualización de la aplicación para CarPlay y Android Auto.
 - Los workers remotos solo ejecutan los comandos que necesita una transcodificación: su comprobación de comandos se ha endurecido dos veces (actualiza también los workers, no solo el servidor), y el mapeo de tonos con libplacebo ya funciona en ellos.
 - Un worker que se reconecta tras un corte de red ya no deja sus películas atascadas; continúan en la siguiente entrada.
 - Con varias GPU, el paso de una entrada a otra sigue reproduciéndose en todos los dispositivos (nunca se envía HEVC en un formato que el reproductor no pueda leer), y el HEVC en la GPU de un worker remoto se ofrece a los dispositivos que pueden reproducirlo.

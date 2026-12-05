@@ -30,6 +30,8 @@ export const seerrApi = {
   sliders: (hideAvailable?: boolean) => http.get<DiscoverSlider[]>('/discover/sliders', hideAvailable ? { hideAvailable: true } : undefined),
   list: (key: string, page = 1, hideAvailable?: boolean) => http.get<DiscoverResponse & { title: string }>(`/discover/list/${enc(key)}`, { page, ...(hideAvailable ? { hideAvailable: true } : {}) }),
   genres: () => http.get<DiscoverGenres>('/discover/genres'),
+  /** YouTube trailer of a Discover movie / show from TMDB (null: none found). */
+  trailer: (type: 'movie' | 'show', tmdbId: string) => http.get<{ url: string | null }>(`/discover/trailer/${type}/${enc(tmdbId)}`),
   person: (id: string) => http.get<DiscoverPerson>(`/discover/person/${enc(id)}`),
   people: (q: string) => http.get<{ id: string; name: string; profileUrl: string | null; knownFor: string | null }[]>('/discover/people', { q }),
   watchlist: () => http.get<DiscoverWatchlistEntry[]>('/discover/watchlist'),

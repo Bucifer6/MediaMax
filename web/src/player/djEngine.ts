@@ -28,6 +28,7 @@ import { buildEcho, buildStrip, echoDelaySec, restStrip, scheduleTransition, typ
 import keylockWorkletUrl from './djKeylock.worklet.ts?worker&url';
 import type { DjTransitionPreference } from '@mediamax/shared';
 import { t as tx } from '../i18n';
+import { explicitTitle } from '../utils/explicit';
 
 /** DJ mixer settings (kept per browser by the DJ page). */
 export interface DjOptions {
@@ -887,7 +888,7 @@ export class DjEngine {
     if (!('mediaSession' in navigator) || !track) return;
     const it = track.item;
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: it.title, artist: it.grandparentTitle ?? '', album: `DJ mix · ${it.parentTitle ?? ''}`,
+      title: explicitTitle(it.title, it), artist: it.grandparentTitle ?? '', album: `DJ mix · ${it.parentTitle ?? ''}`,
       artwork: it.posterUrl ? [{ src: it.posterUrl, sizes: '512x512' }] : [],
     });
     navigator.mediaSession.setActionHandler('play', () => void this.resume());

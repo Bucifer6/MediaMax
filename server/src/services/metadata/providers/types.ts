@@ -35,6 +35,13 @@ export interface RemoteEpisodeInfo {
   image: string | null;
 }
 
+/** Album lookups: one entry per track of the release, in order (matched to the album's tracks by title, else position). */
+export interface TrackAdvisory {
+  title: string;
+  position: number;
+  advisory: 'explicit' | 'clean' | null;
+}
+
 export interface ProviderResult {
   fields?: {
     title?: string | null;
@@ -59,7 +66,11 @@ export interface ProviderResult {
     isbn?: string;
     /** MusicBrainz release facts (release types, status, first release date, label, catalogue no., barcode). */
     mb?: Record<string, unknown>;
+    /** Deezer album facts: explicit-lyrics advisory, label, record type. */
+    deezer?: { advisory?: 'explicit' | 'clean' | null; label?: string | null; recordType?: string | null };
   };
+  /** Albums: the release's tracks (explicit-lyrics advisories). */
+  tracks?: TrackAdvisory[];
   /** Shows: per-episode data in the show's chosen ordering. */
   episodes?: RemoteEpisodeInfo[];
   /** Episode data should override unlocked titles/overviews (non-aired order, or no TMDB). */

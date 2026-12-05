@@ -8,7 +8,7 @@ export function isVideo(item: Pick<Item, 'type'>) {
   return PLAYABLE_VIDEO.includes(item.type);
 }
 export function isAudio(item: Pick<Item, 'type'>) {
-  return item.type === 'track' || item.type === 'bookpart' || item.type === 'podcastepisode';
+  return item.type === 'track' || item.type === 'bookpart' || item.type === 'podcastepisode' || item.type === 'station';
 }
 /** Spoken-word audio remembers where you stopped (music tracks don't). */
 export function hasAudioResume(item: Pick<Item, 'type'>) {
@@ -174,6 +174,7 @@ export function itemTypeLabel(type: ItemType): string {
     case 'bookpart': return tr('web.items.typeBookpart');
     case 'podcast': return tr('item.podcast');
     case 'podcastepisode': return tr('web.smartListModal.podcastEpisode');
+    case 'station': return tr('web.sourceForm.radio');
   }
 }
 

@@ -24,6 +24,13 @@ version: 0.9.0
 **De la 0.9.0**
 
 - **Un ecran principal mai ușor pe televizoare**: Samsung, LG, Hisense și Android TV afișează un ecran principal mai scurt (prezentarea cu titluri recomandate, Continuă vizionarea, Urmează, noutățile, TV live și recomandările, cu mai puține titluri pe rând), așa că se deschide mai repede, iar telecomanda se mișcă fluid. Prezentarea cu titluri recomandate trece acum singură mai departe și pe televizoare. Telefoanele, tabletele și calculatoarele păstrează ecranul principal complet.
+- **Trailere în Descoperă**: filmele și serialele din Descoperă au un buton **Trailer**, ca să-l vezi înainte să le ceri.
+- **Normal sau mix DJ**: playerul de muzică are un comutator vizibil între redarea normală și mixul DJ (tranziții line, pe ritm), în ecranul Se redă acum.
+- **Egalizator** pentru muzică în aplicația web și pe televizoare (**Se redă acum → EQ**), cu presetări și setările tale, păstrate pe fiecare dispozitiv.
+- **Aranjează-ți canalele**: fiecare profil poate pune canalele TV live în ordinea sa (**TV live → Aranjează**); lista de canale, ghidul și rândurile TV live din ecranul principal o urmează pe toate dispozitivele.
+- **Etichete pentru muzica explicită**: melodiile și albumele marcate explicit afișează o insignă **E** în aplicație, în mini-player, pe ecranul de blocare, în CarPlay și Android Auto. Vibe o citește din etichetele fișierelor și de pe Deezer.
+- **Deezer pentru imagini și informații muzicale**: gratuit și fără cheie, adaugă fotografii ale artiștilor, coperți mari, genuri, case de discuri și date de lansare. Este pornit implicit (**Administrare → Metadate**); prima scanare după actualizare recitește etichetele muzicii.
+- **Radio în mini-player**: posturile de radio de pe un HDHomeRun sau dintr-o listă M3U se aud în mini-playerul de muzică precum o melodie și apar în CarPlay și Android Auto (**Muzică → Radio**). Telefoanele și tabletele au nevoie de actualizarea aplicației pentru CarPlay și Android Auto.
 - Workerii la distanță rulează doar comenzile de care are nevoie o transcodare: verificarea comenzilor a fost înăsprită de două ori (actualizează și workerii, nu doar serverul), iar tone mapping-ul cu libplacebo funcționează acum pe ei.
 - Un worker care se reconectează după o scurtă întrerupere a rețelei nu-și mai lasă filmele blocate; ele continuă pe următoarea intrare.
 - Cu mai multe GPU-uri, trecerea de la o intrare la alta continuă redarea pe orice dispozitiv (HEVC nu e trimis niciodată într-un format pe care playerul nu-l poate citi), iar HEVC pe GPU-ul unui worker la distanță e oferit dispozitivelor care îl pot reda.

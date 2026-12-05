@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, View } from 'react-native';
 import type { Channel } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
+import { subscribe } from '@/api/queryCache';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { FocusGuide } from '@/tv';
@@ -79,6 +80,9 @@ export default function LiveScreen() {
     void reload();
   }, [reload]);
 
+  // Saving your own channel order (live/arrange) invalidates 'livetv:': list the channels again in the new order.
+  useEffect(() => subscribe('livetv:channel-order', () => void reload()), [reload]);
+
   // Re-render progress bars every 30 s (rows are memoized, so `now` goes to them as a prop); refresh now/next every 5 min.
   useEffect(() => {
     const a = setInterval(() => setNow(Date.now()), 30000);
@@ -130,6 +134,7 @@ export default function LiveScreen() {
             <Button icon="grid-outline" label={t.isTV || t.wide ? tr('nav.guide') : undefined} variant="secondary" size="sm" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} accessibilityLabel={tr('admin.guideAdmin.tvGuide')} />
             {caps.dvr ? <Button icon="recording-outline" label={t.isTV || t.wide ? tr('nav.recordings') : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/recordings' as never)} accessibilityLabel={tr('nav.recordings')} /> : null}
             {t.wide ? <Button icon="apps-outline" label={tr('web.livePlayer.multiview')} variant="secondary" size="sm" onPress={() => router.push('/live/multiview' as never)} /> : null}
+            <Button icon="swap-vertical-outline" label={t.wide ? tr('liveTv.arrange.button') : undefined} variant="secondary" size="sm" onPress={() => router.push('/live/arrange' as never)} accessibilityLabel={tr('liveTv.arrange.title')} />
           </View>
         )}
       />
@@ -145,6 +150,7 @@ export default function LiveScreen() {
         {t.isTV ? <Chip label={tr('nav.guide')} icon="grid-outline" onPress={() => router.push(`/live/guide${categoryId ? `?category=${categoryId}` : ''}` as never)} /> : null}
         {t.isTV && caps.dvr ? <Chip label={tr('nav.recordings')} icon="recording-outline" onPress={() => router.push('/live/recordings' as never)} /> : null}
         {t.isTV ? <Chip label={tr('web.livePlayer.multiview')} icon="apps-outline" onPress={() => router.push('/live/multiview' as never)} /> : null}
+        {t.isTV ? <Chip label={tr('liveTv.arrange.button')} icon="swap-vertical-outline" onPress={() => router.push('/live/arrange' as never)} /> : null}
       </ScrollView>
       </FocusGuide>
 

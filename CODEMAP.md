@@ -147,6 +147,19 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 
+### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
+- EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
+- Normal / DJ mix switch: `NowPlayingScreen.tsx` (web), `app/music.tsx` (app); the mix itself is `djEngine.ts` / `state/dj.tsx`.
+- Explicit badge: `utils/explicit.ts` + `components/ExplicitBadge.tsx` (web and app). Advisory comes from tags
+  (`server/src/services/music/tags.ts parseAdvisory`, MP4 `rtng`) and Deezer (`metadata/providers/deezer.ts`,
+  `builtin.ts applyTrackAdvisories`); `MUSIC_TAG_VERSION` in `scanner.ts` re-reads tags once. CarPlay/Android Auto get
+  `explicit` on nodes and now-playing (`modules/mediamax-car`).
+- Radio stations in the music player: `player/station.ts` (web and app) turns a radio `Channel` into a `station` queue item
+  (id `livech:<id>`) played via `POST /livetv/channels/:id/play {forceHls:true}`; no seeking, a LIVE pill instead.
+  Car: `src/car/tree.ts` `music:radio` / `tab:radio`, `CarMediaType 'station'`.
+- Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
+  `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
+
 ### Mobile/TV app (`apps/mobile/`)
 - Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay; speed / fit / rotation lock / episodes sheet / pause
   overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,

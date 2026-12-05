@@ -9,7 +9,7 @@ import { usePlayItem } from '../player/music';
 import { PosterCard } from './Cards';
 import { Badge, EmptyState, Img, Skeleton } from './ui';
 import { Icon } from './Icon';
-import { AlbumRequestButton, ArtistCredits, ReleaseTypeBadges, releaseTypeLabel } from './MusicBits';
+import { AlbumRequestButton, ArtistCredits, ExplicitBadge, ReleaseTypeBadges, releaseTypeLabel } from './MusicBits';
 import { formatClock } from '../utils/format';
 import { t as tr } from '../i18n';
 import '../styles/music.css';
@@ -47,7 +47,7 @@ export function ArtistDiscography({ artist }: { artist: Item }) {
               {s.items.map((a) => (
                 <div key={a.id} className="grid-cell">
                   <PosterCard item={a} width="100%" />
-                  <div className="disco-badges"><ReleaseTypeBadges types={a.music?.releaseTypes} /></div>
+                  <div className="disco-badges"><ReleaseTypeBadges types={a.music?.releaseTypes} /><ExplicitBadge item={a} /></div>
                 </div>
               ))}
             </div>
@@ -72,7 +72,7 @@ function AppearsOn({ tracks }: { tracks: Item[] }) {
               <button className="track-hit" onClick={() => play(t)} aria-label={tr('item.playTitle', { title: t.title })} data-nav />
               <span className="track-art"><Img src={t.posterUrl} width={64} fallback={<Icon name="music" size={14} />} /></span>
               <span className="track-title">
-                <span>{t.title}</span>
+                <span>{t.title}<ExplicitBadge item={t} /></span>
                 <small className="track-credits">
                   <ArtistCredits credits={t.music?.credits} fallback={t.music?.displayArtist ?? t.grandparentTitle} />
                   {t.parentId && <> · <Link to={`/item/${t.parentId}`}>{t.parentTitle}</Link></>}

@@ -1,6 +1,6 @@
 /** Media requests (Discover): status chips, Discover poster cards and the request sheet. */
 import { memo, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 import { ApiError } from '@/api/client';
 import type { DiscoverResult, MediaRequest, RequestOptions, RequestQuotaKind, RequestQuotaStatus, RequestStatus, RequestTvInfo } from '@/api/types';
 import { seerr } from '@/api/seerr';
@@ -16,6 +16,7 @@ import { Input } from './Input';
 import { Sheet } from './Sheet';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+import { openTrailer } from '@/utils/trailer';
 
 type Tone = 'primary' | 'accent' | 'success' | 'warning' | 'danger';
 
@@ -318,10 +319,34 @@ export function RequestSheet({
           </View>
         </View>
       )}
+      {(result.mediaType === 'movie' || result.mediaType === 'show') && /^\d+$/.test(result.tmdbId) ? <DiscoverTrailerButton result={result} /> : null}
       {onChange && (result.mediaType === 'movie' || result.mediaType === 'show') ? (
         <DiscoverExtras result={result} manager={!!manager} onChange={onChange} />
       ) : null}
     </Sheet>
+  );
+}
+
+/** Trailer of a Discover title (not in the library yet): looked up on TMDB by the server, opened in YouTube. */
+function DiscoverTrailerButton({ result }: { result: DiscoverResult }) {
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try {
+      const { url } = await seerr(api).trailer(result.mediaType as 'movie' | 'show', result.tmdbId);
+      if (url) await openTrailer({ trailerUrl: url, tv: Platform.isTV });
+      else Alert.alert(tr('common.trailer'), tr('web.discoverCards.noTrailer', { title: result.title }));
+    } catch {
+      Alert.alert(tr('common.trailer'), tr('web.discoverCards.noTrailer', { title: result.title }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ flexDirection: 'row', marginTop: 12 }}>
+      <Button label={tr('common.trailer')} icon="film-outline" variant="secondary" onPress={() => void open()} loading={busy} accessibilityLabel={tr('web.discoverCards.watchTrailer', { title: result.title })} />
+    </View>
   );
 }
 

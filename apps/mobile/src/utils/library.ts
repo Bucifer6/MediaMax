@@ -17,7 +17,7 @@ export const LIBRARY_ICON: Record<LibraryType, IconName> = {
 /** Spoken-word audio: plays in the audio player but keeps resume positions and offers speed. */
 export const isSpokenAudio = (type: ItemType) => type === 'bookpart' || type === 'podcastepisode';
 /** Anything the audio player (music state) handles. */
-export const isAudioItem = (type: ItemType) => type === 'track' || isSpokenAudio(type);
+export const isAudioItem = (type: ItemType) => type === 'track' || type === 'station' || isSpokenAudio(type);
 
 /** The item types a library grid shows (music libraries have tabs). */
 export function browseTypes(lib: Library): { key: string; label: string; type: ItemType }[] {
