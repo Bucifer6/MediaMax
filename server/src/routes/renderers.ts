@@ -20,6 +20,7 @@ import {
 import { SOFTWARE_TONEMAP, transcodeArgs, verifyStream, vttToSrt } from '../services/renderers/stream.js';
 import { dlnaFeatures } from '../services/renderers/xml.js';
 import { fileExists } from '../util/fileAsync.js';
+import { ffmpegInput } from '../services/untrustedMedia.js';
 
 const ACTIONS = new Set(['pause', 'resume', 'stop', 'seek', 'volume', 'next', 'previous']);
 let lastDiscover = 0;
@@ -131,7 +132,7 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
     reply.status(416).header('Content-Range', 'bytes */*');
     return reply.send();
   }
-  const input = m.path ?? m.remote_url;
+  const input = ffmpegInput(m);
   if (!input) throw notFound();
   const max = getSettings().transcoding.maxConcurrent;
   const mine = procs.get(c.s) ?? new Set();

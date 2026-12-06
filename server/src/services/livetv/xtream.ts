@@ -1,5 +1,6 @@
 import { USER_AGENT } from '../../util/userAgent.js';
 import type { XtreamAccountInfo } from '@mediamax/shared';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Minimal, robust Xtream Codes (player_api.php) client. */
 export interface XtreamCreds {
@@ -12,7 +13,7 @@ export interface XtreamCreds {
 export function normalizeBase(url: string): string {
   let u = url.trim();
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
-  u = u.replace(/\/(player_api|get|xmltv)\.php.*$/i, '').replace(/\/+$/, '');
+  u = trimTrailingSlashes(u.replace(/\/(player_api|get|xmltv)\.php.*$/i, ''));
   return u;
 }
 

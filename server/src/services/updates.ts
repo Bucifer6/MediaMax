@@ -34,12 +34,13 @@ import { logActivity } from './activity.js';
 import { logger } from '../util/log.js';
 import { HttpError, conflict } from '../util/errors.js';
 import { runningAsSystem } from '../util/winpaths.js';
+import { trimTrailingSlashes } from '../util/misc.js';
 
 const log = logger('updates');
 
 /** owner/name of the GitHub repository releases come from (MEDIAMAX_UPDATE_REPO / KINORA_UPDATE_REPO for forks). */
 export const updateRepo = () => process.env.MEDIAMAX_UPDATE_REPO || 'Bucifer6/MediaMax';
-const apiBase = () => (process.env.MEDIAMAX_UPDATE_API || 'https://api.github.com').replace(/\/+$/, '');
+const apiBase = () => trimTrailingSlashes(process.env.MEDIAMAX_UPDATE_API || 'https://api.github.com');
 const UPDATE_TASK = 'Vibe update';
 const UPDATER_TASK = 'Vibe updater';
 

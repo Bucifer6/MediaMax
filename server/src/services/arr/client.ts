@@ -1,6 +1,7 @@
 import type { ArrInstance, ArrInstanceRef, ArrKind, ArrOptions, ArrTestRequest } from '@mediamax/shared';
 import { getSettings, SECRET_MASK } from '../settings.js';
 import { badRequest, HttpError, notFound } from '../../util/errors.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 /**
  * HTTP client for Radarr/Sonarr/Lidarr/Readarr/Bazarr.
@@ -17,7 +18,7 @@ export const apiPrefix = (kind: ArrKind) => (kind === 'radarr' || kind === 'sona
 type Conn = Pick<ArrInstance, 'kind' | 'url' | 'apiKey'>;
 
 export function baseUrl(url: string): string {
-  const base = String(url ?? '').trim().replace(/\/+$/, '');
+  const base = trimTrailingSlashes(String(url ?? '').trim());
   if (!/^https?:\/\/[^/]/i.test(base)) throw badRequest('Service URL must start with http:// or https://');
   return base;
 }
@@ -76,7 +77,7 @@ export function instanceFor(kind: ArrKind, want4k = false): ArrInstance | null {
   return list.find((i) => !i.is4k) ?? list[0] ?? null;
 }
 
-export const instanceRef = (i: ArrInstance): ArrInstanceRef => ({ id: i.id, kind: i.kind, name: i.name || ARR_LABEL[i.kind], is4k: !!i.is4k, url: i.url.replace(/\/+$/, '') });
+export const instanceRef = (i: ArrInstance): ArrInstanceRef => ({ id: i.id, kind: i.kind, name: i.name || ARR_LABEL[i.kind], is4k: !!i.is4k, url: trimTrailingSlashes(i.url) });
 
 /* ------------------------------ test -------------------------------- */
 

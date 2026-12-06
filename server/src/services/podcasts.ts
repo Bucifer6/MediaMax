@@ -13,7 +13,8 @@ import { nowIso, sortTitle } from '../util/misc.js';
 import { registerRemoteImage, imageUrl } from './images.js';
 import { events, bus } from './events.js';
 import { logger } from '../util/log.js';
-import { safeFetch } from '../util/net.js';
+import { byteLimit, safeFetch, textLimited, TooLargeError } from '../util/net.js';
+import { isPlainMedia, PROBE_WINDOW } from '../util/sniff.js';
 
 const log = logger('podcasts');
 // htmlEntities: "Don&#8217;t" reads as "Don’t"; parseTagValue off: "007", "2.10" and guids stay text, not numbers.
@@ -120,9 +121,9 @@ async function fetchFeed(url: string, etag?: string | null): Promise<{ xml: stri
   const res = await safeFetch(url, { headers: { 'User-Agent': `${USER_AGENT} (podcast client)`, Accept: 'application/rss+xml, application/xml, text/xml, */*', ...(etag ? { 'If-None-Match': etag } : {}) }, signal: AbortSignal.timeout(30000) });
   if (res.status === 304) return { xml: null, etag: etag ?? null };
   if (!res.ok) throw new HttpError(502, 'Could not download that feed', 'feed_error');
-  if (Number(res.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new HttpError(502, 'Feed is too large', 'feed_error');
-  const xml = await res.text();
-  if (xml.length > 20 * 1024 * 1024) throw new HttpError(502, 'Feed is too large', 'feed_error');
+  const xml = await textLimited(res, 20 * 1024 * 1024).catch((e) => {
+    throw e instanceof TooLargeError ? new HttpError(502, 'Feed is too large', 'feed_error') : e;
+  });
   return { xml, etag: res.headers.get('etag') };
 }
 
@@ -161,9 +162,23 @@ function syncFeed(feedRow: Row, feed: ParsedFeed): string[] {
   return fresh;
 }
 
-export async function subscribe(userId: string, feedUrl: string, autoDownload = false): Promise<PodcastSubscription> {
+/** Per non-admin user: feeds they may add, and how many of them may download episodes to the server's disk. */
+export const MAX_FEEDS_PER_USER = 300;
+export const MAX_AUTO_DOWNLOAD_FEEDS_PER_USER = 25;
+
+function assertAutoDownloadAllowed(userId: string, isAdmin: boolean, exceptFeed?: string) {
+  if (isAdmin) return;
+  const n = db.get<{ n: number }>('SELECT COUNT(*) n FROM podcast_feeds WHERE created_by = ? AND auto_download = 1 AND id != ?', userId, exceptFeed ?? '')!.n;
+  if (n >= MAX_AUTO_DOWNLOAD_FEEDS_PER_USER) throw badRequest(`You can keep downloads on for at most ${MAX_AUTO_DOWNLOAD_FEEDS_PER_USER} podcasts`);
+}
+
+export async function subscribe(userId: string, feedUrl: string, autoDownload = false, isAdmin = false): Promise<PodcastSubscription> {
   const url = feedUrl.trim();
   if (!/^https?:\/\//i.test(url)) throw badRequest('Enter the podcast RSS feed URL (http/https)');
+  if (!isAdmin && db.get<{ n: number }>('SELECT COUNT(*) n FROM podcast_feeds WHERE created_by = ?', userId)!.n >= MAX_FEEDS_PER_USER) {
+    throw badRequest(`You can add at most ${MAX_FEEDS_PER_USER} podcasts`);
+  }
+  if (autoDownload) assertAutoDownloadAllowed(userId, isAdmin);
   if (db.get('SELECT 1 FROM podcast_feeds WHERE feed_url = ?', url)) throw conflict('You are already subscribed to this podcast');
   const { xml, etag } = await fetchFeed(url);
   const feed = parseFeed(xml ?? '');
@@ -184,6 +199,7 @@ export async function subscribe(userId: string, feedUrl: string, autoDownload = 
 export function updateSubscription(id: string, patch: { autoDownload?: boolean }, viewer: SubViewer): PodcastSubscription {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', id);
   if (!r) throw notFound('Subscription not found');
+  if (patch.autoDownload) assertAutoDownloadAllowed(r.created_by, viewer.isAdmin, id);
   if (patch.autoDownload !== undefined) db.run('UPDATE podcast_feeds SET auto_download = ? WHERE id = ?', patch.autoDownload, id);
   return toSub(db.get('SELECT * FROM podcast_feeds WHERE id = ?', id)!, viewer);
 }
@@ -230,20 +246,43 @@ export async function refreshAll(progress?: (p: number) => void): Promise<number
   return n;
 }
 
+/** Largest episode file kept on disk: a feed (any user can add one) must not be able to fill the data disk. */
+const MAX_EPISODE_BYTES = 2 * 1024 * 1024 * 1024;
+
 /** Download the newest `count` episodes that are not on disk yet, so they play offline and survive feed removal. */
 export async function downloadNew(feedId: string, count: number) {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', feedId);
   if (!r) return;
   const dir = path.join(config.dataDir, 'podcasts', feedId);
   fs.mkdirSync(dir, { recursive: true });
+  // Never fill the data disk (the database lives there too): stop while less than 5 GB would be left.
+  const freeBytes = () => {
+    try {
+      const st = fs.statfsSync(dir);
+      return st.bavail * st.bsize;
+    } catch {
+      return Infinity;
+    }
+  };
   const eps = db.all(`SELECT i.id, m.id mid, m.remote_url, m.container FROM items i JOIN media m ON m.item_id = i.id
     WHERE i.parent_id = ? AND m.path IS NULL ORDER BY COALESCE(i.release_date, i.added_at) DESC LIMIT ?`, r.item_id, count);
   for (const e of eps) {
+    if (freeBytes() < 5 * 1024 * 1024 * 1024 + MAX_EPISODE_BYTES) {
+      log.warn('Podcast downloads paused: the data disk is almost full');
+      break;
+    }
     const dest = path.join(dir, `${e.id}.${e.container || 'mp3'}`);
     try {
       const res = await safeFetch(e.remote_url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30 * 60000) });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-      await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(dest + '.part'));
+      if (Number(res.headers.get('content-length') ?? 0) > MAX_EPISODE_BYTES) throw new TooLargeError(MAX_EPISODE_BYTES);
+      await pipeline(Readable.fromWeb(res.body as any), byteLimit(MAX_EPISODE_BYTES), fs.createWriteStream(dest + '.part'));
+      // Kept only if it is plainly audio/video: FFmpeg would treat a manifest saved as ".mp3" as a playlist of
+      // other URLs and files. Anything else keeps streaming through the guarded proxy instead.
+      const fh = await fs.promises.open(dest + '.part', 'r');
+      const head = Buffer.alloc(PROBE_WINDOW);
+      const { bytesRead } = await fh.read(head, 0, PROBE_WINDOW, 0).finally(() => fh.close());
+      if (!isPlainMedia(head.subarray(0, bytesRead))) throw new Error('not an audio or video file');
       fs.renameSync(dest + '.part', dest);
       db.run('UPDATE media SET path = ?, size = ? WHERE id = ?', dest, fs.statSync(dest).size, e.mid);
     } catch (err) {

@@ -26,9 +26,31 @@ export function parseJson<T>(s: string | null | undefined, fallback: T): T {
  * followed by something else.
  */
 export function trimTrailingSlashes(s: string): string {
+  return trimTrailing(s, '/');
+}
+
+/** `s` without any of `chars` at its end, in linear time (a /[…]+$/ regex is quadratic on a long run of them). */
+export function trimTrailing(s: string, chars: string): string {
   let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  while (end > 0 && chars.includes(s[end - 1])) end--;
   return s.slice(0, end);
+}
+
+/** `s` without any of `chars` at its start. */
+export function trimLeading(s: string, chars: string): string {
+  let start = 0;
+  while (start < s.length && chars.includes(s[start])) start++;
+  return s.slice(start);
+}
+
+/** A plausible e-mail address (something@domain.tld, no spaces), checked without a backtracking regex. */
+export function isPlausibleEmail(s: string): boolean {
+  if (s.length > 254 || /\s/.test(s)) return false;
+  const at = s.indexOf('@');
+  if (at < 1 || at !== s.lastIndexOf('@')) return false;
+  const domain = s.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
 }
 
 export const bool = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';

@@ -140,8 +140,9 @@ test('a converted podcast download goes through the SSRF guard and the protocol 
   // ffmpeg's own default for http-nested inputs also refuses file:, so this is defence in depth).
   process.env.MEDIAMAX_ALLOW_PRIVATE_URLS = '1';
   try {
+    // FFmpeg now reads podcast media through the server's own signed loopback route (untrusted-media.test.ts), which
+    // also refuses playlists; this test app isn't listening on a port, so only the outcome is checked here.
     const r = await app.inject({ url: '/api/v1/stream/download/hard-ep1?quality=480p', headers: bearer(otok) });
-    assert.ok(hits.length > 0);
     assert.ok(r.rawPayload.length < 1000, `no converted audio from the local file (${r.rawPayload.length} bytes)`);
   } finally {
     delete process.env.MEDIAMAX_ALLOW_PRIVATE_URLS;

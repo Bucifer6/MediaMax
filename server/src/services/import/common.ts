@@ -4,7 +4,7 @@ import type {
 } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
-import { nowIso, parseJson } from '../../util/misc.js';
+import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
@@ -38,7 +38,7 @@ export function getImportConfig(s: ImportSource): ImportConfig {
 }
 
 function normUrl(s: ImportSource, raw: unknown): string {
-  const u = String(raw ?? '').trim().replace(/\/+$/, '');
+  const u = trimTrailingSlashes(String(raw ?? '').trim());
   if (u && !/^https?:\/\/[^/\s]+/i.test(u)) throw badRequest(`The ${SOURCE_LABEL[s]} URL must start with http:// or https://`);
   return u.slice(0, 500);
 }
@@ -139,7 +139,7 @@ export async function allPages<T>(page: (start: number, size: number) => Promise
 
 /* --------------------------- paths & libraries --------------------------- */
 
-export const normPath = (p: string) => String(p ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+export const normPath = (p: string) => trimTrailingSlashes(String(p ?? '').trim().replace(/\\/g, '/'));
 export const pathKey = (p: string) => normPath(p).toLowerCase();
 
 /** Apply the longest matching prefix mapping (case-insensitive, `\` and `/` treated alike). */

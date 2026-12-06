@@ -129,6 +129,28 @@ const isTotpRequired = (e: unknown) => e instanceof ApiRequestError && e.status 
 
 type Mode = 'profiles' | 'pin' | 'password' | 'link';
 
+/**
+ * Marks that this tab started single sign-on: a #token= only signs in when this tab asked for one, so a link
+ * carrying someone else's token can't silently sign a visitor into the wrong account.
+ */
+const SSO_MARK = 'mm.ssoStarted';
+const markSsoStarted = () => {
+  try {
+    sessionStorage.setItem(SSO_MARK, String(Date.now()));
+  } catch {
+    /* storage unavailable: the returned token is refused */
+  }
+};
+function takeSsoMark(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(SSO_MARK));
+    sessionStorage.removeItem(SSO_MARK);
+    return at > 0 && Date.now() - at < 30 * 60_000;
+  } catch {
+    return false;
+  }
+}
+
 /** Where the browser goes to start single sign-on. */
 function oidcStartUrl(): string {
   const q = new URLSearchParams({
@@ -145,7 +167,7 @@ const ssoLabel = (label: string | null | undefined) => (!label || label === 'Sig
 
 function SsoButton({ label }: { label: string }) {
   return (
-    <a className="btn btn-glass btn-lg btn-block sso-btn" href={oidcStartUrl()}>
+    <a className="btn btn-glass btn-lg btn-block sso-btn" href={oidcStartUrl()} onClick={markSsoStarted}>
       <Icon name="key" size={18} /> {ssoLabel(label)}
     </a>
   );
@@ -190,6 +212,12 @@ export function Login() {
     history.replaceState(history.state, '', location.pathname + location.search);
     if (err) {
       setError(err);
+      setMode('password');
+      return;
+    }
+    if (token && !takeSsoMark()) {
+      setSsoPending(false);
+      setError(tr('web.login.singleSignOnNotStarted'));
       setMode('password');
       return;
     }
@@ -341,7 +369,7 @@ export function Login() {
               <button className="btn btn-ghost" onClick={() => { setSelected(null); setUsername(''); setMode('password'); }}>
                 <Icon name="user" size={16} /> {tr('web.login.signInWithA')}
               </button>
-              {oidc && <a className="btn btn-ghost" href={oidcStartUrl()}><Icon name="key" size={16} /> {ssoLabel(oidc.buttonLabel)}</a>}
+              {oidc && <a className="btn btn-ghost" href={oidcStartUrl()} onClick={markSsoStarted}><Icon name="key" size={16} /> {ssoLabel(oidc.buttonLabel)}</a>}
               {features.linkCodes && <LinkModeButton tv={isTv()} onClick={() => { setError(null); setMode('link'); }} />}
             </div>
           </div>

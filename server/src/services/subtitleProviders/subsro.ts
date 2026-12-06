@@ -14,6 +14,7 @@ import { badRequest, HttpError } from '../../util/errors.js';
 import type { DownloadedFile, ProviderSubtitle, SubtitleProvider, SubtitleQuery } from './types.js';
 import { lang2 } from './lang.js';
 import { parseRelease } from './release.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 export interface SubsRoConfig { apiKey: string | null; baseUrl: string }
 
@@ -79,7 +80,7 @@ export function createSubsRoProvider(cfg: () => SubsRoConfig = () => getSettings
     if (!key) throw badRequest('Subs.ro is not configured. Add an API key in Admin → Settings → Subtitles.');
     return { 'X-Subs-Api-Key': key, Accept: 'application/json', 'User-Agent': `Kinora v${config.version}` };
   };
-  const base = () => (cfg().baseUrl || 'https://api.subs.ro/v1.0').replace(/\/+$/, '');
+  const base = () => trimTrailingSlashes(cfg().baseUrl || 'https://api.subs.ro/v1.0');
   const fail = (res: Response, what: string): never => {
     if (res.status === 401 || res.status === 403) throw new HttpError(502, `Subs.ro rejected the API key (HTTP ${res.status})`, 'provider_error');
     if (res.status === 429) throw new HttpError(429, 'Subs.ro request limit reached. Try again later.', 'quota');

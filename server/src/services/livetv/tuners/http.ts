@@ -6,6 +6,7 @@
  */
 import { USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
+import { trimTrailingSlashes } from '../../../util/misc.js';
 
 export type AuthType = 'auto' | 'basic' | 'digest';
 
@@ -63,7 +64,7 @@ export function baseUrl(url: string): string {
   if (!u) throw new TunerHttpError('Enter the device address');
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
   const parsed = new URL(u);
-  return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+  return `${parsed.protocol}//${parsed.host}${trimTrailingSlashes(parsed.pathname)}`;
 }
 
 /** Put credentials into a URL (for FFmpeg, which handles Basic and Digest itself). */

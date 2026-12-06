@@ -3015,6 +3015,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.login.useARecoveryCode': 'Utiliser un code de récupération',
   'web.login.passwordRequired': ', mot de passe requis',
   'web.login.singleSignOnFailed': 'Échec de l’authentification unique : {value}',
+  'web.login.singleSignOnNotStarted': 'L’authentification unique n’a pas été lancée depuis cette page. Réessayez.',
   'admin.channels.number': 'Numéro',
   'admin.channels.epgChannelId': 'ID de chaîne EPG',
   'admin.channels.logoUrl': 'URL du logo',

@@ -26,6 +26,8 @@ import { serveSubtitle } from './streaming.js';
 import { byteRange } from '../util/byteRange.js';
 import { userT } from '../services/translate.js';
 import { meterResponse, segmentRequested, segmentSending } from '../services/throughput.js';
+import { ffmpegInput, isUntrustedMedia, verifyRemoteMediaSig } from '../services/untrustedMedia.js';
+import { isPlainMedia, PROBE_WINDOW } from '../util/sniff.js';
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t', m2ts: 'video/mp2t', avi: 'video/x-msvideo',
@@ -68,25 +70,67 @@ export async function sendFileRange(req: FastifyRequest, reply: FastifyReply, re
   return reply.send(fs.createReadStream(file));
 }
 
+/** One audio or video media type, optionally with parameters (no lists, no other types). */
+export const SAFE_MEDIA_TYPE = /^(video|audio)\/[\w.+-]{1,100}(\s*;[^,]{0,200})?$/i;
+
+/**
+ * The body of an untrusted remote file for FFmpeg: the probe window is read first and must be plain audio/video (no
+ * DASH/HLS manifest that would send FFmpeg to other URLs), then the rest streams through unchanged.
+ */
+async function plainMediaBody(body: ReadableStream<Uint8Array>): Promise<Readable> {
+  const reader = body.getReader();
+  const head: Uint8Array[] = [];
+  let n = 0;
+  let done = false;
+  while (n < PROBE_WINDOW) {
+    const r = await reader.read();
+    if (r.done) {
+      done = true;
+      break;
+    }
+    head.push(r.value);
+    n += r.value.byteLength;
+  }
+  if (!isPlainMedia(Buffer.concat(head))) {
+    await reader.cancel().catch(() => undefined);
+    throw notFound('Not an audio or video file');
+  }
+  return Readable.from((async function* () {
+    yield* head;
+    if (done) return;
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) return;
+      yield r.value;
+    }
+  })());
+}
+
 /** Proxy a remote (IPTV) file preserving Range semantics, without exposing provider credentials. */
-async function proxyRemote(req: FastifyRequest, reply: FastifyReply, url: string, userAgent: string, mime: string, untrusted = false) {
+async function proxyRemote(req: FastifyRequest, reply: FastifyReply, url: string, userAgent: string, mime: string, untrusted = false, forFfmpeg = false) {
   const headers: Record<string, string> = { 'User-Agent': userAgent };
   if (req.headers.range) headers.Range = req.headers.range;
   const ctrl = new AbortController();
   req.raw.on('close', () => ctrl.abort());
   const res = untrusted ? await safeFetch(url, { headers, signal: ctrl.signal }) : await fetch(url, { headers, signal: ctrl.signal, redirect: 'follow' });
   if (!res.ok && res.status !== 206) throw notFound(`Provider returned ${res.status}`);
+  // FFmpeg probes the start of the file; later ranges (seeks) are only ever read as the container it chose.
+  const fromStart = !/^bytes=0*[1-9]/.test(String(req.headers.range ?? '').trim());
+  const body = forFfmpeg && fromStart && res.body ? await plainMediaBody(res.body as ReadableStream<Uint8Array>) : null;
   reply.status(res.status);
   for (const h of ['content-length', 'content-range', 'accept-ranges']) {
     const v = res.headers.get(h);
     if (v) reply.header(h, v);
   }
-  reply.header('Content-Type', res.headers.get('content-type')?.startsWith('video') ? res.headers.get('content-type')! : mime);
-  return reply.send(res.body ? Readable.fromWeb(res.body as any) : '');
+  // The remote's type only when it is one plain media type ("video/mp4, text/html" renders as HTML in browsers), and
+  // never anything a browser would run: the body is someone else's content served from this origin.
+  const remoteType = res.headers.get('content-type')?.trim() ?? '';
+  reply.header('Content-Type', SAFE_MEDIA_TYPE.test(remoteType) ? remoteType : mime);
+  reply.header('Content-Security-Policy', "sandbox; default-src 'none'");
+  reply.header('X-Content-Type-Options', 'nosniff');
+  return reply.send(body ?? (res.body ? Readable.fromWeb(res.body as any) : ''));
 }
 
-/** Remote media from user-added podcast feeds must go through the SSRF guard. */
-const isUntrustedMedia = (itemId: string) => db.get<{ type: string }>('SELECT l.type FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?', itemId)?.type === 'podcasts';
 
 const QUALITY: Record<string, { height: number; bitrate: number }> = {
   '1080p': { height: 1080, bitrate: 8000 },
@@ -104,10 +148,10 @@ const conversionTotal = () => [...activeConversions.values()].reduce((a, b) => a
 
 async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Record<string, any>, baseName: string, quality: string, userId: string) {
   const q = QUALITY[quality];
-  const input: string = m.path ?? m.remote_url;
-  // Remote input: same rules as streaming it (network protocols only, never file:/concat: from a playlist), and
-  // podcast feeds are user-supplied, so their URLs must not point at the server's own network.
-  if (!m.path && isUntrustedMedia(m.item_id)) await assertPublicUrl(input);
+  // Remote input: same rules as streaming it (network protocols only, never file:/concat: from a playlist). Podcast
+  // feeds are user-supplied: their media goes through the SSRF guard (services/untrustedMedia.ts).
+  if (!m.path && isUntrustedMedia(m.item_id)) await assertPublicUrl(m.remote_url);
+  const input: string = ffmpegInput(m)!;
   const inputArgs = m.path ? ['-i', input] : [...remoteInputArgs(m), ...REMOTE_PROTOCOLS, '-i', input];
   const max = getSettings().transcoding.maxConcurrent;
   reclaimWarmTranscodes(transcodeCount() + conversionTotal() + 1);
@@ -214,6 +258,18 @@ export default async function playbackRoutes(app: FastifyInstance) {
   });
 
   /* ------------------------------ streams --------------------------- */
+  // Untrusted remote media (podcast episodes) for FFmpeg / ffprobe on this machine: signed, loopback-only, and fetched
+  // through the SSRF guard (see services/untrustedMedia.ts).
+  app.get<{ Params: { mediaId: string }; Querystring: { sig?: string } }>('/internal/remote-media/:mediaId', async (req, reply) => {
+    const peer = req.socket.remoteAddress ?? '';
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer) && peer !== config.host) throw notFound();
+    if (!verifyRemoteMediaSig(req.params.mediaId, req.query.sig)) throw notFound();
+    const m = db.get('SELECT * FROM media WHERE id = ?', req.params.mediaId);
+    if (!m?.remote_url || m.path || !isUntrustedMedia(m.item_id)) throw notFound();
+    const mime = MIME[(m.container ?? '').toLowerCase()] ?? 'application/octet-stream';
+    return proxyRemote(req, reply, m.remote_url, USER_AGENT, mime, true, true);
+  });
+
   // Theme songs and theme videos (backdrops) of a movie or show, played on its page.
   app.get<{ Params: { id: string; kind: string; n: string } }>('/items/:id/theme/:kind/:n', async (req, reply) => {
     const { user } = requireUser(req);

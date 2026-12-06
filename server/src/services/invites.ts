@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { AcceptInviteRequest, AuthResponse, CreateInviteRequest, Invite, InvitePreview, InviteTemplate, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { badRequest, forbidden } from '../util/errors.js';
-import { nowIso, parseJson } from '../util/misc.js';
+import { nowIso, parseJson, trimTrailingSlashes } from '../util/misc.js';
 import { getSettings } from './settings.js';
 import { getBranding } from './branding.js';
 import { createUserHashed, hashUserSecrets, issueToken } from './auth.js';
@@ -12,7 +12,7 @@ const DEFAULT_TEMPLATE: InviteTemplate = {
   libraryIds: null, maxContentRating: null, allowLiveTv: true, allowDownloads: true, allowTranscode: true, allowDvr: false, allowRemote: true, maxStreams: 2,
 };
 
-const baseUrl = (origin: string) => (getSettings().publicUrl?.replace(/\/+$/, '') || origin);
+const baseUrl = (origin: string) => (trimTrailingSlashes(getSettings().publicUrl ?? '') || origin);
 
 function toInvite(r: Row, origin: string): Invite {
   return {

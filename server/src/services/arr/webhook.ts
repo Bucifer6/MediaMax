@@ -6,7 +6,7 @@ import { getKv, getSettings, setKv } from '../settings.js';
 import { isScanning, scanLibrary } from '../scanner.js';
 import { checkAvailability } from '../requests.js';
 import { logActivity } from '../activity.js';
-import { parseJson } from '../../util/misc.js';
+import { parseJson, trimTrailing, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { ARR_LABEL, allInstances, invalidate } from './client.js';
 
@@ -40,7 +40,7 @@ export function tokenMatches(given: string): boolean {
 export function webhookInfo(): ArrWebhookInfo {
   const token = webhookToken();
   const p = `/api/v1/arr/webhook/${token}`;
-  const pub = getSettings().publicUrl?.replace(/\/+$/, '') || null;
+  const pub = trimTrailingSlashes(getSettings().publicUrl ?? '') || null;
   return { path: p, url: pub ? pub + p : null, token };
 }
 
@@ -64,7 +64,7 @@ export function payloadKind(p: any): Exclude<ArrKind, 'bazarr'> | null {
 
 const isAbs = (p: unknown): p is string => typeof p === 'string' && (p.startsWith('/') || /^[a-z]:[\\/]/i.test(p) || p.startsWith('\\\\'));
 const dirOf = (p: string) => (p.includes('\\') && !p.includes('/') ? p.replace(/\\[^\\]*$/, '') : path.posix.dirname(p));
-const join = (a: string, b: string) => (a.includes('\\') && !a.includes('/') ? `${a.replace(/\\+$/, '')}\\${b}` : path.posix.join(a, b));
+const join = (a: string, b: string) => (a.includes('\\') && !a.includes('/') ? `${trimTrailing(a, '\\')}\\${b}` : path.posix.join(a, b));
 
 /**
  * The folders an event touched, as the *arr sees them: the title's folder (movie/series/artist/author),
@@ -72,7 +72,7 @@ const join = (a: string, b: string) => (a.includes('\\') && !a.includes('/') ? `
  */
 export function affectedPaths(p: any): string[] {
   const out = new Set<string>();
-  const add = (v: unknown) => isAbs(v) && out.add(String(v).replace(/[\\/]+$/, ''));
+  const add = (v: unknown) => isAbs(v) && out.add(trimTrailing(String(v), '\\/'));
   const addFile = (file: any, folder?: string) => {
     if (!file) return;
     if (isAbs(file.path)) add(dirOf(file.path));
@@ -102,7 +102,7 @@ export function affectedPaths(p: any): string[] {
 
 /** Translate an *arr path with the first matching mapping (longest remote prefix wins). */
 export function mapPath(p: string, mappings: ArrPathMapping[]): string {
-  const norm = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '');
+  const norm = (s: string) => trimTrailingSlashes(s.replace(/\\/g, '/'));
   const winLike = (s: string) => s.includes('\\') || /^[a-z]:/i.test(s);
   const src = norm(p);
   const sorted = [...mappings].sort((a, b) => b.remotePath.length - a.remotePath.length);
@@ -114,7 +114,7 @@ export function mapPath(p: string, mappings: ArrPathMapping[]): string {
     const b = ci ? remote.toLowerCase() : remote;
     if (a === b || a.startsWith(b + '/')) return norm(m.localPath) + src.slice(remote.length);
   }
-  return winLike(p) ? src : p.replace(/\/+$/, '');
+  return winLike(p) ? src : trimTrailingSlashes(p);
 }
 
 /** Libraries that contain a path (or that live inside it, e.g. a deleted root). */
@@ -133,7 +133,7 @@ export function librariesForPath(p: string): { id: string; name: string }[] {
 function sendersOf(kind: ArrKind | null, p: any): ArrInstance[] {
   const list = allInstances().filter((i) => !kind || i.kind === kind);
   const name = String(p?.instanceName ?? '').toLowerCase();
-  const app = String(p?.applicationUrl ?? '').replace(/\/+$/, '').toLowerCase();
+  const app = trimTrailingSlashes(String(p?.applicationUrl ?? '')).toLowerCase();
   const exact = list.filter((i) => (name && i.name.toLowerCase() === name) || (app && i.url.toLowerCase() === app));
   return exact.length ? exact : list;
 }

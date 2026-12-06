@@ -6,6 +6,7 @@ import { createUser, issueToken, getUser } from './auth.js';
 import { badRequest, forbidden, HttpError } from '../util/errors.js';
 import { logActivity } from './activity.js';
 import { logger } from '../util/log.js';
+import { trimTrailingSlashes } from '../util/misc.js';
 
 const log = logger('oidc');
 
@@ -25,7 +26,7 @@ interface Discovery {
 let discoveryCache: { issuer: string; doc: Discovery; at: number } | null = null;
 
 async function discover(): Promise<Discovery> {
-  const issuer = (getSettings().oidc.issuer ?? '').replace(/\/+$/, '');
+  const issuer = trimTrailingSlashes(getSettings().oidc.issuer ?? '');
   if (discoveryCache && discoveryCache.issuer === issuer && Date.now() - discoveryCache.at < 3600000) return discoveryCache.doc;
   const res = await fetch(`${issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new HttpError(502, `Could not reach the SSO provider (HTTP ${res.status})`, 'sso_unavailable');
@@ -125,7 +126,7 @@ export async function finishLogin(state: string, code: string, cookieState: stri
     if (tok.id_token) {
       const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
       // iss is required (OIDC Core 3.1.3.7): a token without one must not pass as this issuer's.
-      if (typeof claims.iss !== 'string' || claims.iss.replace(/\/+$/, '') !== d.issuer.replace(/\/+$/, '')) throw new Error('ID token issuer mismatch');
+      if (typeof claims.iss !== 'string' || trimTrailingSlashes(claims.iss) !== trimTrailingSlashes(d.issuer)) throw new Error('ID token issuer mismatch');
       if (!aud.includes(o.clientId)) throw new Error('ID token audience mismatch');
       if (claims.nonce !== p.nonce) throw new Error('ID token nonce mismatch');
       if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)) throw new Error('ID token has no valid expiry');

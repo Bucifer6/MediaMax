@@ -87,17 +87,22 @@ export function normalizeName(raw: string): Normalized {
     s = s.slice(0, -idSuffix[1].length - 1);
   }
   // Country prefixes: "UK: ", "US| ", "|UK| ", "[DE] ", "FR - ", "UK ▎".
-  const pre = s.match(/^\s*[[(|]?\s*([A-Za-z]{2,5})\s*(?:[\])|:▎│┃»]|\s-\s|-\s|\s[|:])\s*/);
+  // (Written so no two whitespace runs can trade characters: a long run of spaces doesn't backtrack.)
+  const pre = s.match(/^\s*(?:[[(|]\s*)?([A-Za-z]{2,5})\s*(?:[\])|:▎│┃»]|-(?=\s))\s*/);
   if (pre && COUNTRY_ALIASES[pre[1].toLowerCase()]) {
     country = COUNTRY_ALIASES[pre[1].toLowerCase()];
     s = s.slice(pre[0].length);
   }
   // "+1" / "+24" timeshift channels.
   let plus = 0;
-  s = s.replace(/\s*\+\s?(\d{1,2})\b/, (_m, n) => {
-    plus = Number(n);
-    return ' ';
-  });
+  const shift = /\+\s?(\d{1,2})\b/.exec(s);
+  if (shift) {
+    // With the whitespace before it (found by hand: a leading \s* in the regex backtracks on long space runs).
+    let start = shift.index;
+    while (start > 0 && /\s/.test(s[start - 1])) start--;
+    plus = Number(shift[1]);
+    s = `${s.slice(0, start)} ${s.slice(shift.index + shift[0].length)}`;
+  }
   s = splitCamel(s).replace(/&/g, ' and ').replace(/[^A-Za-z0-9]+/g, ' ').toLowerCase();
   let quality = false;
   let uhd = false;

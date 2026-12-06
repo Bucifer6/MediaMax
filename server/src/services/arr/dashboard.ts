@@ -4,7 +4,7 @@ import type {
 } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { badRequest, notFound } from '../../util/errors.js';
-import { parseJson } from '../../util/misc.js';
+import { parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { ARR_LABEL, arrFetch, cached, enabledInstances, getInstance, instanceRef, invalidate } from './client.js';
 
@@ -251,7 +251,7 @@ export async function itemInfo(itemId: string): Promise<ArrItemInfo> {
 }
 
 export async function findInArr(i: ArrInstance, title: string, ids: Record<string, string>): Promise<ArrItemMatch | null> {
-  const web = i.url.replace(/\/+$/, '');
+  const web = trimTrailingSlashes(i.url);
   if (i.kind === 'radarr') {
     if (!ids.tmdb) return null;
     const list = await arrFetch<any[]>(i, `/movie?tmdbId=${encodeURIComponent(ids.tmdb)}`, { timeoutMs: 8000 });

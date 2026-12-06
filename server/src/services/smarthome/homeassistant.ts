@@ -8,6 +8,7 @@ import { config } from '../../config.js';
 import { getKv, getSettings, serverId, setKv, SECRET_MASK } from '../settings.js';
 import { bus } from '../events.js';
 import { logger } from '../../util/log.js';
+import { trimLeading, trimTrailing } from '../../util/misc.js';
 import { MqttClient } from './mqtt.js';
 import { nowPlaying, recentlyAdded, sessionEntry } from './nowplaying.js';
 import type { PlaySession } from '../playback.js';
@@ -34,7 +35,7 @@ export function publicHaSettings(s = getHaSettings()): HomeAssistantSettings {
 }
 
 const topicPart = (v: unknown, fallback: string) => {
-  const t = String(v ?? '').trim().replace(/^\/+|\/+$/g, '');
+  const t = trimTrailing(trimLeading(String(v ?? '').trim(), '/'), '/');
   return t && !/[#+\0]/.test(t) ? t.slice(0, 120) : fallback;
 };
 

@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isPlausibleEmail } from '../util/misc.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import proxyAddr from '@fastify/proxy-addr';
 import type { NetworkSettings } from '@mediamax/shared';
@@ -74,13 +75,13 @@ export function saveNetwork(patch: Partial<NetworkSettings>): NetworkSettings {
   };
   validateTrust(next.trustedProxies);
   const b = next.builtinHttps;
-  b.domain = b.domain ? String(b.domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') || null : null;
+  b.domain = b.domain ? String(b.domain).trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0] || null : null;
   b.email = b.email ? String(b.email).trim() || null : null;
   b.httpPort = Math.max(1, Math.min(65535, Number(b.httpPort) || 80));
   b.httpsPort = Math.max(1, Math.min(65535, Number(b.httpsPort) || 443));
   if (next.mode === 'builtin') {
     if (!b.domain || !/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(b.domain)) throw badRequest('Built-in HTTPS needs a public domain name that points at this server, e.g. media.example.com');
-    if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) throw badRequest('That e-mail address doesn\'t look right');
+    if (b.email && !isPlausibleEmail(b.email)) throw badRequest('That e-mail address doesn\'t look right');
     if (!findCaddy()) throw badRequest('Caddy isn\'t available on this server. The Docker image and release builds include it; otherwise install Caddy or set KINORA_CADDY.');
   }
   setKv(KV, next);

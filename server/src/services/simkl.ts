@@ -1,7 +1,7 @@
 import type { SimklPin, SimklStatus, TrackingSyncResult, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { badRequest, HttpError } from '../util/errors.js';
-import { parseJson, sleep } from '../util/misc.js';
+import { parseJson, sleep, trimTrailingSlashes } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { getSettings } from './settings.js';
 import { bus } from './events.js';
@@ -19,7 +19,7 @@ const log = logger('simkl');
  * Requests are made by the server; nothing is sent until a viewer connects their own account.
  */
 
-const api = () => (process.env.MEDIAMAX_SIMKL_API_BASE ?? 'https://api.simkl.com').replace(/\/+$/, '');
+const api = () => trimTrailingSlashes(process.env.MEDIAMAX_SIMKL_API_BASE ?? 'https://api.simkl.com');
 const clientId = () => getSettings().simkl?.clientId || null;
 
 function headers(token?: string): Record<string, string> {

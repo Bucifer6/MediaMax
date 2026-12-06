@@ -4,6 +4,7 @@
  * Each call returns a few hours per channel; `Start=<unix time>` pages forward.
  */
 import { USER_AGENT } from '../../../util/userAgent.js';
+import { trimTrailingSlashes } from '../../../util/misc.js';
 export const HDHR_DEFAULT_GUIDE = 'https://api.hdhomerun.com/api/guide.php';
 export const hdhrGuideUrl = () => process.env.MEDIAMAX_HDHR_GUIDE_URL || HDHR_DEFAULT_GUIDE;
 
@@ -30,7 +31,7 @@ export interface HdhrGuideChannel {
 }
 
 export function deviceBase(url: string): string {
-  const base = url.trim().replace(/\/+$/, '').replace(/\/(lineup|discover)\.json$/i, '');
+  const base = trimTrailingSlashes(url.trim()).replace(/\/(lineup|discover)\.json$/i, '');
   return /^https?:\/\//i.test(base) ? base : `http://${base}`;
 }
 

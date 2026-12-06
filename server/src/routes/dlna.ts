@@ -1,3 +1,4 @@
+import net from 'node:net';
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { db } from '../db.js';
@@ -8,6 +9,7 @@ import { subtitleVtt } from '../services/playback.js';
 import { sendFileRange } from './playback.js';
 import { forbidden, notFound } from '../util/errors.js';
 import { fileExists } from '../util/fileAsync.js';
+import { assertNotCrossSite } from '../util/crossSite.js';
 
 const CDS = 'urn:schemas-upnp-org:service:ContentDirectory:1';
 const CMS = 'urn:schemas-upnp-org:service:ConnectionManager:1';
@@ -19,6 +21,10 @@ function guard(req: FastifyRequest) {
   // only ever answer devices that are directly on the LAN.
   if (req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded) throw forbidden('DLNA is not available through a proxy');
   if (!isLocalAddress(req.socket.remoteAddress)) throw forbidden('DLNA is only available on the local network');
+  // Renderers are devices, not web pages: a browser request from another site (or a DNS-rebound name) is refused.
+  assertNotCrossSite(req);
+  const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  if (host && !net.isIP(host) && !/^(localhost|[\w-]+(\.local|\.lan|\.home|\.internal|\.home\.arpa)?)$/i.test(host)) throw forbidden('DLNA is only available on the local network');
 }
 
 const xml = (reply: FastifyReply, body: string) => reply.type('text/xml; charset="utf-8"').header('Cache-Control', 'no-cache').send(body);

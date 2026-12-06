@@ -3,6 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DeviceInfo } from '@mediamax/shared';
 import { authenticate, authenticateApiKey, type AuthContext } from './services/auth.js';
 import { forbidden, HttpError, unauthorized } from './util/errors.js';
+import { rememberValidToken } from './util/rateLimit.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -38,7 +39,9 @@ export async function authHook(req: FastifyRequest) {
   const h = req.headers['x-api-key'];
   const q = (req.query as Record<string, unknown> | undefined)?.api_key;
   const apiKey = typeof h === 'string' && h ? h : typeof q === 'string' && q ? q : undefined;
-  req.auth = apiKey ? authenticateApiKey(apiKey) : authenticate(extractToken(req));
+  const token = apiKey ? null : extractToken(req);
+  req.auth = apiKey ? authenticateApiKey(apiKey) : authenticate(token);
+  if (req.auth && token) rememberValidToken(token);
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
 }

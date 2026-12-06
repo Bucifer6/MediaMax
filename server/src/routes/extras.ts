@@ -119,7 +119,7 @@ export default async function extraRoutes(app: FastifyInstance) {
   app.post<{ Body: SubscribePodcastRequest }>('/podcasts', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.feedUrl) throw badRequest('feedUrl required');
-    return podcasts.subscribe(user.id, req.body.feedUrl, !!req.body.autoDownload);
+    return podcasts.subscribe(user.id, req.body.feedUrl, !!req.body.autoDownload, user.isAdmin);
   });
   app.post<{ Body: { opml: string } }>('/podcasts/import', async (req) => {
     const { user } = requireUser(req);
@@ -128,7 +128,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     const results = { added: 0, skipped: 0, failed: [] as string[] };
     for (const u of urls) {
       try {
-        await podcasts.subscribe(user.id, u);
+        await podcasts.subscribe(user.id, u, false, user.isAdmin);
         results.added++;
       } catch (e) {
         if ((e as any).statusCode === 409) results.skipped++;

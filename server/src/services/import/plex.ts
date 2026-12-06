@@ -2,6 +2,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { ImportLibraryMapping, ImportTestResult } from '@mediamax/shared';
 import { safeFetch } from '../../util/net.js';
 import { logger } from '../../util/log.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 import {
   type Conn, type Driver, type Entry, type Haul, type HistoryEntry, type MappedUser, type Match, type Matcher, type Progress, type QuickCounts,
   type Query, type Session, type SourceUser, type SrcFolder, type SrcItem, type SrcList, type SrcMeta, type SrcSeries, type Want,
@@ -27,7 +28,7 @@ import {
 const log = logger('server-import');
 const PAGE = 1000;
 /** plex.tv's address; tests point it at a stub. */
-export const plexTvBase = () => (process.env.MEDIAMAX_PLEX_TV_URL || 'https://plex.tv').replace(/\/+$/, '');
+export const plexTvBase = () => trimTrailingSlashes(process.env.MEDIAMAX_PLEX_TV_URL || 'https://plex.tv');
 const CLIENT = { 'X-Plex-Product': 'Vibe', 'X-Plex-Client-Identifier': 'mediamax-importer', 'X-Plex-Version': '1' };
 const OWNER_ACCOUNT = 1; // The owner's accountID in the server's own history.
 

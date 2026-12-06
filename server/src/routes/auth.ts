@@ -15,6 +15,9 @@ import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { badRequest, retryLater } from '../util/errors.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { trimTrailingSlashes } from '../util/misc.js';
+import { imageDemuxer } from '../util/sniff.js';
+import { assertNotCrossSite, isCrossSiteBrowserRequest } from '../util/crossSite.js';
 
 export async function saveAvatar(req: FastifyRequest, userId: string): Promise<string> {
   const file = await req.file();
@@ -25,7 +28,9 @@ export async function saveAvatar(req: FastifyRequest, userId: string): Promise<s
   fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(dir)) if (f.startsWith(userId + '-')) fs.rmSync(path.join(dir, f), { force: true });
   const dest = path.join(dir, `${userId}-${Date.now()}${ext}`);
-  fs.writeFileSync(dest, await file.toBuffer());
+  const buf = await file.toBuffer();
+  if (!imageDemuxer(buf)) throw badRequest('Use a JPG, PNG, WebP or GIF image');
+  fs.writeFileSync(dest, buf);
   return dest;
 }
 
@@ -66,17 +71,21 @@ async function limited<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
 export default async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: LoginRequest }>('/auth/login', async (req) => {
     const ip = remoteAddr(req);
-    return limited(ip, () => auth.login(req.body?.username, req.body?.password, deviceFromRequest(req, req.body), ip ?? undefined, req.body?.totpCode));
+    // Passwordless profiles trust the home network: never on behalf of another website a LAN visitor has open.
+    const lanTrusted = !isCrossSiteBrowserRequest(req);
+    return limited(ip, () => auth.login(req.body?.username, req.body?.password, deviceFromRequest(req, req.body), ip ?? undefined, req.body?.totpCode, lanTrusted));
   });
 
   app.get('/auth/profiles', async (req, reply) => {
     noCache(reply);
+    if (isCrossSiteBrowserRequest(req)) return [];
     return auth.publicProfiles(remoteAddr(req));
   });
 
   app.post<{ Body: PinLoginRequest }>('/auth/profile-login', async (req) => {
     const ip = remoteAddr(req);
     rateLimit(ip);
+    assertNotCrossSite(req);
     if (!req.body?.userId || typeof req.body.userId !== 'string') throw badRequest('userId required');
     return limited(ip, () => auth.profileLogin(req.body.userId, req.body.pin, deviceFromRequest(req, req.body), ip ?? undefined, req.body.totpCode));
   });
@@ -85,7 +94,7 @@ export default async function authRoutes(app: FastifyInstance) {
      the server redirects back to `redirect` with #token=… or #error=…. */
   app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string } }>('/auth/oidc/start', async (req, reply) => {
     // One origin for both the IdP callback and the allowed token redirect.
-    const base = getSettings().publicUrl?.replace(/\/+$/, '') || `${req.protocol}://${req.host}`;
+    const base = trimTrailingSlashes(getSettings().publicUrl ?? '') || `${req.protocol}://${req.host}`;
     const redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);
     const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any));
     const secure = base.startsWith('https:') ? '; Secure' : '';

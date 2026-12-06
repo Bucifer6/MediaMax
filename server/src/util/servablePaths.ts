@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.js';
 import { config } from '../config.js';
@@ -47,8 +48,16 @@ export function forgetServableRoots() {
  */
 export function confinedPath(p: string, extraRoots: string[] = []): string | null {
   const resolved = path.resolve(p);
-  for (const prefix of [...servableRoots(), ...extraRoots.map(asPrefix)]) {
-    if (resolved.startsWith(prefix)) return resolved;
+  const roots = [...servableRoots(), ...extraRoots.map(asPrefix)];
+  if (!roots.some((prefix) => resolved.startsWith(prefix))) return null;
+  // A symlink in a library folder may point elsewhere (another drive is fine), but never at the server's own data
+  // (the database, keys, backups): those are only served from where they really are, through their own routes.
+  let real = resolved;
+  try {
+    real = fs.realpathSync.native(resolved);
+  } catch {
+    return resolved; // missing file: the caller answers 404
   }
-  return null;
+  if (real !== resolved && (real + path.sep).startsWith(asPrefix(config.dataDir)) && !roots.some((prefix) => real.startsWith(prefix) && prefix !== asPrefix(config.dataDir))) return null;
+  return resolved;
 }

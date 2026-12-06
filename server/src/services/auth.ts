@@ -443,6 +443,8 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   if (patch.disabled || patch.password_hash !== undefined) {
     // Signs the account out everywhere, including its profiles' sessions.
     db.run('DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', id, id);
+    // API keys too: a key made from a stolen session must not outlive the reset.
+    db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', id, id);
   }
   return getUser(id);
 }
@@ -551,7 +553,8 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     // A new password signs every other device out (the account's profiles included), like an admin reset does,
     // so a stolen session doesn't outlive the password change.
     db.run('DELETE FROM devices WHERE id != ? AND user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', keepDeviceRowId ?? '', userId, userId);
-    logActivity('user.password', `${cur.display_name} changed their password; other devices were signed out`, { userId });
+    db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', userId, userId);
+    logActivity('user.password', `${cur.display_name} changed their password; other devices were signed out and API keys revoked`, { userId });
   }
   return getUser(userId);
 }
@@ -669,7 +672,7 @@ const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('h
 
 export const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
-export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string): Promise<AuthResponse> {
+export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
   if ((username != null && typeof username !== 'string') || (password != null && typeof password !== 'string') || (totpCode != null && typeof totpCode !== 'string')) {
     throw badRequest('username and password must be strings');
@@ -678,8 +681,9 @@ export async function login(username: string, password: string, device: Partial<
   assertNotLocked(key, remoteAddr);
   const row = await pending.run(key, async () => {
     const row = db.get('SELECT * FROM users WHERE username = ?', (username ?? '').trim());
+    // Passwordless accounts are home-network profiles: from anywhere else they can't be entered with no secret.
     // Constant-ish time: always run exactly one hash compare (an unknown user must not take twice as long).
-    const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row)) : await verifySecret(password ?? '', await dummyHash());
+    const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
     if (!row || !ok) {
       recordFailure(key);
       logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });

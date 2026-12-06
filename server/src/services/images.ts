@@ -9,7 +9,8 @@ import { stableId } from '../util/ids.js';
 import { nowIso } from '../util/misc.js';
 import { notFound } from '../util/errors.js';
 import { logger } from '../util/log.js';
-import { safeFetch } from '../util/net.js';
+import { readLimited, safeFetch } from '../util/net.js';
+import { imageDemuxer } from '../util/sniff.js';
 import { fileExists } from '../util/fileAsync.js';
 import { confinedPath } from '../util/servablePaths.js';
 
@@ -155,9 +156,8 @@ async function fetchRemote(id: string, url: string, untrusted: boolean): Promise
   // Remote images must be raster images — never SVG/HTML (script on our origin).
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!type.startsWith('image/') || type.includes('svg')) throw new Error(`Not a raster image (${type || 'unknown type'})`);
-  if (Number(res.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('Image too large');
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > 20 * 1024 * 1024) throw new Error('Image too large');
+  const buf = await readLimited(res, 20 * 1024 * 1024);
+  if (!imageDemuxer(buf)) throw new Error('Not a raster image');
   fs.writeFileSync(dest, buf);
   db.run('UPDATE images SET cached = ? WHERE id = ?', dest, id);
   return dest;
@@ -189,9 +189,25 @@ function resize(src: string, dest: string, width: number): Promise<void> {
   return withResizeSlot(() => runResize(src, dest, width));
 }
 
-function runResize(src: string, dest: string, width: number): Promise<void> {
+/** The first bytes of a file, for content sniffing. */
+async function readHead(file: string, n: number): Promise<Buffer> {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(n);
+    const { bytesRead } = await fh.read(buf, 0, n, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
+
+async function runResize(src: string, dest: string, width: number): Promise<void> {
+  // An explicit demuxer from the magic bytes: FFmpeg never probes the file, so a "picture" that is really a
+  // DASH/HLS manifest can't make it fetch URLs or read other files.
+  const demuxer = imageDemuxer(await readHead(src, 64));
+  if (!demuxer) throw new Error('Not a raster image');
   return new Promise((resolve, reject) => {
-    const p = spawn(config.ffmpeg, ['-v', 'error', '-y', '-i', src, '-vf', `scale='min(${width},iw)':-2`, '-frames:v', '1', ...(dest.endsWith('.png') ? ['-compression_level', '6'] : ['-q:v', '3']), dest]);
+    const p = spawn(config.ffmpeg, ['-v', 'error', '-y', '-f', demuxer, '-i', src, '-vf', `scale='min(${width},iw)':-2`, '-frames:v', '1', ...(dest.endsWith('.png') ? ['-compression_level', '6'] : ['-q:v', '3']), dest]);
     p.on('error', reject);
     p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
   });

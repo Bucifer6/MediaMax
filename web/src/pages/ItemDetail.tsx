@@ -1132,8 +1132,8 @@ export function ItemPage() {
       )}
       {canReport && <ReportIssueDialog item={item} open={modal === 'report'} onClose={() => setModal(null)} />}
       <Modal open={modal === 'trailer'} onClose={() => setModal(null)} size="xl" className="trailer-modal" title={tr('roulette.trailerOf', { title: item.title })}>
-        {item.trailerUrl && /youtube\.com|youtu\.be/.test(item.trailerUrl) ? (
-          <iframe className="trailer-frame" src={youtubeEmbed(item.trailerUrl)} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={tr('common.trailer')} />
+        {item.trailerUrl && youtubeEmbed(item.trailerUrl) ? (
+          <iframe className="trailer-frame" src={youtubeEmbed(item.trailerUrl)!} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={tr('common.trailer')} />
         ) : (
           item.trailerUrl && <video className="trailer-frame" src={item.trailerUrl} controls autoPlay />
         )}
@@ -1190,7 +1190,17 @@ function startDownload(url: string) {
   a.remove();
 }
 
-function youtubeEmbed(url: string) {
-  const m = url.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
-  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1` : url;
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtube-nocookie.com', 'youtube-nocookie.com']);
+
+/** The YouTube embed for a trailer link on a real YouTube host, else null (the link is then played as a video file). */
+function youtubeEmbed(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol) || !YOUTUBE_HOSTS.has(u.hostname.toLowerCase())) return null;
+  const id = u.hostname.endsWith('youtu.be') ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.match(/^\/(?:embed|shorts|v)\/([^/]+)/)?.[1] ?? '';
+  return /^[\w-]{6,20}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1` : null;
 }

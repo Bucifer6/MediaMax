@@ -3,6 +3,7 @@
  * manual ban and unban. Credentials come from the deploy installer (cscli machines add mediamax-dashboard).
  */
 import { USER_AGENT } from '../../util/userAgent.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 export interface CsConfig { url: string; machineId: string; password: string }
 
@@ -14,7 +15,7 @@ let tokenCache: { key: string; token: string; until: number } | null = null;
 async function token(cfg: CsConfig): Promise<string> {
   const key = `${cfg.url}|${cfg.machineId}`;
   if (tokenCache && tokenCache.key === key && tokenCache.until > Date.now() + 60000) return tokenCache.token;
-  const res = await fetch(`${cfg.url.replace(/\/+$/, '')}/v1/watchers/login`, {
+  const res = await fetch(`${trimTrailingSlashes(cfg.url)}/v1/watchers/login`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA() }, signal: AbortSignal.timeout(8000),
     body: JSON.stringify({ machine_id: cfg.machineId, password: cfg.password }),
   });
@@ -26,7 +27,7 @@ async function token(cfg: CsConfig): Promise<string> {
 
 async function call<T>(cfg: CsConfig, method: string, path: string, body?: unknown): Promise<T> {
   const t = await token(cfg);
-  const res = await fetch(`${cfg.url.replace(/\/+$/, '')}${path}`, {
+  const res = await fetch(`${trimTrailingSlashes(cfg.url)}${path}`, {
     method, headers: { authorization: `Bearer ${t}`, 'user-agent': UA(), ...(body ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout(10000),
     body: body ? JSON.stringify(body) : undefined,
   });

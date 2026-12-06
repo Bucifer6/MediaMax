@@ -10,6 +10,7 @@ import {
   attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, workerForKey,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { trimTrailingSlashes } from '../util/misc.js';
 
 /** Largest HLS file a worker may upload (a 4K segment at a high bitrate is tens of MB). */
 const MAX_UPLOAD = 512 * 1024 * 1024;
@@ -61,7 +62,7 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: m.serverUrl.replace(/\/+$/, '') }, send, () => socket.close(4003, 'replaced'));
+        attach(w.id, { ...hello, host: String(m.host ?? '').slice(0, 120), serverUrl: trimTrailingSlashes(m.serverUrl) }, send, () => socket.close(4003, 'replaced'));
         attached = true;
         send({ type: 'welcome', workerId: w.id, name: w.name });
         return;

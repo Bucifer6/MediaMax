@@ -21,6 +21,7 @@ import { nowIso, toInt } from '../util/misc.js';
 import { detectSeason } from '../services/introdetect.js';
 import { similarTo } from '../services/recommend.js';
 import { fileExists } from '../util/fileAsync.js';
+import { imageDemuxer } from '../util/sniff.js';
 
 const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'audiobooks'];
 
@@ -212,7 +213,9 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const dir = path.join(config.dataDir, 'artwork');
     fs.mkdirSync(dir, { recursive: true });
     const dest = path.join(dir, `${req.params.id}-${kind}-${Date.now()}${ext}`);
-    fs.writeFileSync(dest, await file.toBuffer());
+    const buf = await file.toBuffer();
+    if (!imageDemuxer(buf)) throw badRequest('Use a JPG, PNG or WebP image');
+    fs.writeFileSync(dest, buf);
     const locked = JSON.parse(db.get('SELECT locked_fields FROM items WHERE id = ?', req.params.id)!.locked_fields || '[]') as string[];
     db.run(`UPDATE items SET ${kind} = ?, locked_fields = ? WHERE id = ?`, registerImage(dest), JSON.stringify([...new Set([...locked, kind])]), req.params.id);
     return getItem(a.user, req.params.id, true);
@@ -294,13 +297,13 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.post<{ Body: CreatePlaylistRequest }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.title) throw badRequest('Title required');
-    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? []);
+    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? [], undefined, user);
     return getItem(user, id, false);
   });
   app.post<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/items', async (req) => {
     const { user } = requireUser(req);
     assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
-    addToContainer(req.params.id, req.body?.itemIds ?? []);
+    addToContainer(req.params.id, req.body?.itemIds ?? [], user);
     return getItem(user, req.params.id, false);
   });
   app.delete<{ Params: { id: string; itemId: string } }>('/playlists/:id/items/:itemId', async (req) => {

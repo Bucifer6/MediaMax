@@ -34,6 +34,7 @@ import { mediaDetails, withJob, withSubtitle, type ClientHints } from './session
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
 import { forgetThroughput, throughputOf } from './throughput.js';
 import { PlanCache, WarmSlots, bandwidthBucket, canWarm, stableJson, type WarmJobHandle } from './warmup.js';
+import { ffmpegInput } from './untrustedMedia.js';
 
 const log = logger('playback');
 
@@ -515,7 +516,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
   // film was taken for audio-only (its video dropped) and, with no duration, got a one-segment playlist.
   if (mediaRow.remote_url && !mediaRow.path && !mediaRow.video_codec && (item.type === 'movie' || item.type === 'episode')) {
     try {
-      const pr = await probe(mediaRow.remote_url, undefined, remoteInputArgs(mediaRow).slice(0, 2), 20000);
+      const pr = await probe(ffmpegInput(mediaRow)!, undefined, remoteInputArgs(mediaRow).slice(0, 2), 20000);
       db.run(`UPDATE media SET video_codec = ?, width = ?, height = ?, bitrate = ?, hdr = ?, video_range = ?, audio = ?, subs = ?,
         duration_ms = COALESCE(?, duration_ms), container = COALESCE(?, container), probed_at = ? WHERE id = ?`,
         pr.videoCodec ?? null, pr.width ?? null, pr.height ?? null, pr.bitrate ?? null, pr.hdr ? 1 : 0, pr.videoRange ? JSON.stringify(pr.videoRange) : null,
@@ -592,7 +593,7 @@ export async function planPlayback(ctx: AuthContext, itemId: string, req: Playba
     opts = {
       // Always encode against the full timeline (segments are produced on demand),
       // the client seeks to startMs. This keeps PTS == playlist time for every player.
-      input: mediaRow.path ?? mediaRow.remote_url, inputArgs: mediaRow.remote_url ? remoteInputArgs(mediaRow) : [], startSec: 0, durationSec: media.durationMs ? media.durationMs / 1000 : null,
+      input: ffmpegInput(mediaRow)!, inputArgs: mediaRow.remote_url ? remoteInputArgs(mediaRow) : [], startSec: 0, durationSec: media.durationMs ? media.durationMs / 1000 : null,
       mode: decision.method === 'remux' ? 'remux' : 'transcode',
       audioIndex: audio?.index ?? null, audioCopy: decision.audioCopy, videoCopy: decision.videoCopy,
       bitrate: Math.round(target), maxHeight: outputMaxHeight(p, media.width, media.height), sourceHeight: media.height, sourceWidth: media.width,
@@ -986,7 +987,7 @@ export async function subtitleVtt(mediaId: string, index: number): Promise<strin
   let p = subInflight.get(out);
   if (!p) {
     p = new Promise<string>((resolve, reject) => {
-      const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : m.path ?? m.remote_url;
+      const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m)!;
       const args = ['-v', 'error', '-y', ...(path.isAbsolute(input) ? [] : REMOTE_PROTOCOLS), '-i', input];
       if (!s.external) args.push('-map', `0:${s.index}`);
       args.push('-f', 'webvtt', out + '.tmp');
