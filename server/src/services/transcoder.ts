@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
   GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, liveKeyframeArgs, LIVE_SHORT_SEGMENTS, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,

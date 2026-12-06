@@ -655,7 +655,6 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     const seasonId = stableId(showId, 'season', seasonNum);
     if (!seasonCache.has(seasonId)) {
       seasonCache.set(seasonId, seasonId);
-      const pad = String(seasonNum).padStart(2, '0');
       const seasonDir = seasonFolder ? path.dirname(f.path) : null;
       const poster = seasonPoster(seasonDir, showFolder ? showDir : null, seasonNum);
       ensureItem({

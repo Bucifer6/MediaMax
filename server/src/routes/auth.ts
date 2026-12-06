@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateUserRequest, LoginRequest, PinLoginRequest, UpdateMeRequest, UpdateUserRequest } from '@mediamax/shared';
-import { requireAccountOwner, requireAdmin, requireAdminDevice, requireDeviceSession, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireDeviceSession, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import * as auth from '../services/auth.js';
 import * as oidc from '../services/oidc.js';
 import * as invites from '../services/invites.js';

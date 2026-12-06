@@ -141,15 +141,30 @@ function cacheKey(provider: string, method: string, url: string, body: unknown) 
   return crypto.createHash('sha256').update(`${provider}\n${method}\n${url}\n${body ? JSON.stringify(body) : ''}`).digest('hex');
 }
 
+/** Verify that a provider request URL stays within the provider's configured base origin and path. */
+function allowedProviderUrl(service: string, raw: string): string {
+  const base = baseUrl(service);
+  if (!base) throw new ProviderError(`${service}: unknown metadata provider`);
+  const allowed = new URL(base);
+  const parsed = new URL(raw);
+  if (parsed.origin !== allowed.origin) throw new ProviderError(`${service}: URL host does not match provider base`);
+  const basePath = trimTrailingSlashes(allowed.pathname);
+  if (basePath && parsed.pathname !== basePath && !parsed.pathname.startsWith(basePath + '/')) {
+    throw new ProviderError(`${service}: URL path escapes provider base`);
+  }
+  return `${allowed.origin}${parsed.pathname}${parsed.search}`;
+}
+
 /**
  * Fetch JSON from a provider. 404s are returned (and cached) as `{ status: 404, data: null }`;
  * network errors and other failures throw ProviderError (never cached).
  */
 export async function providerFetch<T = any>(provider: MetadataProviderId | string, url: string, opts: FetchOptions = {}): Promise<FetchResult<T>> {
   const service = opts.service ?? provider;
+  const targetUrl = allowedProviderUrl(service, url);
   const method = opts.method ?? 'GET';
   const ttl = opts.ttlHours ?? defaultTtlHours;
-  const key = cacheKey(service, method, url, opts.body);
+  const key = cacheKey(service, method, targetUrl, opts.body);
   if (ttl > 0) {
     const row = db.get<{ status: number; body: string | null; expires_at: number }>('SELECT status, body, expires_at FROM metadata_cache WHERE key = ?', key);
     if (row && row.expires_at > Date.now()) {
@@ -178,7 +193,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
     try {
       const res = await gate(service, () => {
         if (cap) daily.get(service)!.n++;
-        return fetch(url, {
+        return fetch(targetUrl, {
           method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
           redirect: opts.manualRedirect ? 'manual' : 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
         });

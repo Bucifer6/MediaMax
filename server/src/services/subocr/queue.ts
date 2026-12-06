@@ -144,10 +144,14 @@ export function enqueueMissingOcr(installed: string[], opts: { limit?: number; f
 }
 
 export function cancelOcrJob(id: string) {
+  const row = db.get<{ id: string }>('SELECT id FROM subtitle_ocr_jobs WHERE id = ?', id);
+  if (!row) return;
   // Only this job stops; the runner goes on with the next one.
-  if (current?.jobId === id) current.jobCtrl?.abort();
-  db.run('DELETE FROM subtitle_ocr_jobs WHERE id = ?', id);
-  fs.rmSync(workDir(id), { recursive: true, force: true });
+  if (current?.jobId === row.id) current.jobCtrl?.abort();
+  db.run('DELETE FROM subtitle_ocr_jobs WHERE id = ?', row.id);
+  const base = path.resolve(config.cacheDir, 'subtitle-ocr');
+  const dir = path.resolve(base, row.id.replace(/[^\w-]/g, '_'));
+  if (dir.startsWith(base + path.sep)) fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /** Clear finished jobs from the list (the task may queue a track again once its text copy is deleted). */

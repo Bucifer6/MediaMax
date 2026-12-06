@@ -54,7 +54,10 @@ export function trickplayInfo(mediaId: string, token: string): TrickplayInfo | n
 }
 
 export function sheetPath(mediaId: string, n: number): string | null {
-  const p = path.join(dirFor(mediaId), `${n}.jpg`);
+  if (!Number.isInteger(n) || n < 0) return null;
+  const root = path.resolve(config.dataDir, 'trickplay');
+  const p = path.resolve(root, mediaId, `${n}.jpg`);
+  if (!p.startsWith(root + path.sep)) return null;
   return fs.existsSync(p) ? p : null;
 }
 

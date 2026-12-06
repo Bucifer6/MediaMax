@@ -65,10 +65,10 @@ export default async function pairRoutes(app: FastifyInstance) {
   app.get<{ Params: { deviceId: string; mediaId: string; file: string } }>('/pair/targets/:deviceId/trickplay/:mediaId/:file', async (req, reply) => {
     const a = requireUser(req);
     const { tvUser } = pairing.tvContext(a, req.params.deviceId);
-    const m = db.get<{ item_id: string }>('SELECT item_id FROM media WHERE id = ?', req.params.mediaId);
+    const m = db.get<{ id: string; item_id: string }>('SELECT id, item_id FROM media WHERE id = ?', req.params.mediaId);
     if (!m) throw notFound();
     assertCanSee(tvUser, m.item_id);
-    const p = sheetPath(req.params.mediaId, parseInt(req.params.file, 10));
+    const p = sheetPath(m.id, parseInt(req.params.file, 10));
     if (!p) throw notFound();
     reply.type('image/jpeg').header('Cache-Control', 'private, max-age=604800');
     return fs.createReadStream(p);

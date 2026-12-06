@@ -3,7 +3,6 @@ import type { CSSProperties } from 'react';
 import type { Branding, Theme, ThemeColors } from '@mediamax/shared';
 import { accentInkOverride, guardThemeColors } from './contrast';
 import { DEFAULT_THEME, LUMEN_DISPLAY } from './defaults';
-import { t as tr } from '../i18n';
 
 const CARD_WIDTHS = { small: 128, medium: 164, large: 212 } as const;
 

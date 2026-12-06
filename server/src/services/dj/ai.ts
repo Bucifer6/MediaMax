@@ -10,12 +10,9 @@ import { db } from '../../db.js';
 import { speakChain } from '../ai/tts.js';
 import { getSettings } from '../settings.js';
 import { accessClause, notifyUserData } from '../items.js';
-import { logger } from '../../util/log.js';
 import { getAnalysis } from './analysis.js';
 import { extractJson, llmAvailable, llmChat as sharedChat, openaiUrl, type ChatOptions } from '../ai/llm.js';
 import { syncLiked } from '../music/liked.js';
-
-const log = logger('ai-dj');
 
 /* ------------------------------ LLM client ------------------------------ */
 

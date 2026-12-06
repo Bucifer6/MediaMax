@@ -18,7 +18,7 @@ import { useToast } from '../state/toast';
 import { findNextEpisode, shuffled, tracksFor } from '../utils/playback';
 import { hasAudioResume, isAudio, isResumable, isVideo, playLink, type TrackChoice } from '../utils/items';
 import { askState, createHostVoice, GAP_FADE_MS, RadioHost, talkWindowMs, type HostSnapshot } from './radioHost';
-import { appendTracks, sessionHistory, switchAck, switchQueue, yourDjReducer, type YourDjAction, type YourDjState } from './yourDj';
+import { sessionHistory, switchAck, switchQueue, yourDjReducer, type YourDjAction, type YourDjState } from './yourDj';
 import { djRulesPrefs, radioHostPrefs, yourDjCommentary, type DjBreak, type DjSession } from './djTypes';
 import { PlayRulesHost } from '../components/PlayRules';
 import { t as tx } from '../i18n';

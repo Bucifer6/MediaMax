@@ -48,7 +48,7 @@ export const setResolverForTests = (r: Resolver | null) => {
 const privateAllowed = () => process.env.MEDIAMAX_ALLOW_PRIVATE_URLS === '1';
 const blocked = () => new HttpError(400, 'That address is not allowed (private or local network)', 'blocked_url');
 
-export async function assertPublicUrl(raw: string): Promise<URL> {
+export async function assertPublicUrl(raw: string, allowPrivate = false): Promise<URL> {
   let u: URL;
   try {
     u = new URL(raw);
@@ -60,7 +60,7 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   const addrs = net.isIP(host) ? [host] : (await resolver(host).catch(() => [])).map((a) => a.address);
   if (!addrs.length) throw new HttpError(400, `Cannot resolve ${host}`, 'bad_url');
   // Escape hatch for LAN-hosted feeds (e.g. self-hosted podcast servers): MEDIAMAX_ALLOW_PRIVATE_URLS=1.
-  if (!privateAllowed() && addrs.some(isPrivateAddress)) throw blocked();
+  if (!allowPrivate && !privateAllowed() && addrs.some(isPrivateAddress)) throw blocked();
   return u;
 }
 
@@ -69,19 +69,21 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
  * that were checked, so a hostname that resolves to a public address for the check and to a private one a moment
  * later (DNS rebinding) can't reach the LAN.
  */
-function guardedLookup(hostname: string, options: dns.LookupOptions | number, cb: (err: Error | null, address?: unknown, family?: number) => void) {
-  const opts: dns.LookupOptions = typeof options === 'number' ? { family: options } : options ?? {};
-  resolver(hostname).then((all) => {
-    const list = opts.family ? all.filter((a) => a.family === opts.family) : all;
-    if (!list.length) return cb(Object.assign(new Error(`Cannot resolve ${hostname}`), { code: 'ENOTFOUND' }));
-    if (!privateAllowed() && list.some((a) => isPrivateAddress(a.address))) return cb(blocked());
-    if (opts.all) cb(null, list);
-    else cb(null, list[0].address, list[0].family);
-  }, (e: Error) => cb(e));
+function makeLookup(allowPrivate: boolean) {
+  return (hostname: string, options: dns.LookupOptions | number, cb: (err: Error | null, address?: unknown, family?: number) => void) => {
+    const opts: dns.LookupOptions = typeof options === 'number' ? { family: options } : options ?? {};
+    resolver(hostname).then((all) => {
+      const list = opts.family ? all.filter((a) => a.family === opts.family) : all;
+      if (!list.length) return cb(Object.assign(new Error(`Cannot resolve ${hostname}`), { code: 'ENOTFOUND' }));
+      if (!allowPrivate && !privateAllowed() && list.some((a) => isPrivateAddress(a.address))) return cb(blocked());
+      if (opts.all) cb(null, list);
+      else cb(null, list[0].address, list[0].family);
+    }, (e: Error) => cb(e));
+  };
 }
 
 /** One HTTP(S) request (redirects are not followed) over a connection whose address passed the guard. */
-function guardedRequest(url: URL, init: RequestInit): Promise<Response> {
+function guardedRequest(url: URL, init: RequestInit, allowPrivate = false): Promise<Response> {
   return new Promise<Response>((resolve, reject) => {
     const headers: Record<string, string> = { 'accept-encoding': 'gzip, deflate, br' };
     new Headers(init.headers ?? {}).forEach((v, k) => (headers[k] = v));
@@ -97,7 +99,7 @@ function guardedRequest(url: URL, init: RequestInit): Promise<Response> {
       headers['content-length'] = String(body.length);
     }
     const mod = url.protocol === 'https:' ? https : http;
-    const req = mod.request(url, { method: init.method ?? 'GET', headers, lookup: guardedLookup as never, signal: init.signal ?? undefined }, (res) => {
+    const req = mod.request(url, { method: init.method ?? 'GET', headers, lookup: makeLookup(allowPrivate) as never, signal: init.signal ?? undefined }, (res) => {
       const h = new Headers();
       for (const [k, v] of Object.entries(res.headers)) {
         if (v == null) continue;
@@ -126,12 +128,13 @@ function guardedRequest(url: URL, init: RequestInit): Promise<Response> {
   });
 }
 
-export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5): Promise<Response> {
+export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5, opts: { allowPrivate?: boolean } = {}): Promise<Response> {
+  const allowPrivate = !!opts.allowPrivate;
   let current = url;
   let req: RequestInit = { ...init };
   for (let i = 0; i <= maxRedirects; i++) {
-    const u = await assertPublicUrl(current);
-    const res = await guardedRequest(u, req);
+    const u = await assertPublicUrl(current, allowPrivate);
+    const res = await guardedRequest(u, req, allowPrivate);
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       await res.body?.cancel().catch(() => undefined);
       const next = new URL(res.headers.get('location')!, current);
