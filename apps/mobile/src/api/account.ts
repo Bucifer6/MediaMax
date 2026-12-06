@@ -11,6 +11,11 @@ import type {
   InvitePreview,
   PasswordLinkPreview,
   ListenBrainzStatus,
+  SelfImportInfo,
+  SelfImportJob,
+  SelfImportPlexPin,
+  SelfImportPlexPinState,
+  SelfImportRequest,
   ListenBrainzUpdate,
   Profile,
   SimklPin,
@@ -45,6 +50,12 @@ export const account = (api: MediaMaxClient) => ({
   listenbrainzSave: (body: ListenBrainzUpdate) => api.put<ListenBrainzStatus>('/listenbrainz', body),
   listenbrainzDisconnect: () => api.del<ListenBrainzStatus>('/listenbrainz'),
   listenbrainzFlush: () => api.post<ListenBrainzStatus>('/listenbrainz/flush'),
+
+  /** Import my own watch history from Plex / Jellyfin / Emby (web HistoryImportCard). */
+  historyImport: () => api.get<SelfImportInfo>('/me/history-import'),
+  historyImportPlexPin: () => api.post<SelfImportPlexPin>('/me/history-import/plex/pin'),
+  historyImportPlexPinState: (pinId: string) => api.get<SelfImportPlexPinState>(`/me/history-import/plex/pin/${enc(pinId)}`),
+  historyImportRun: (body: SelfImportRequest) => api.post<SelfImportJob>('/me/history-import/run', body),
 
   /** The story-style Wrapped (people, binge record, personality, day-by-day heatmap, top tracks). */
   wrapped: (year: number | null) => api.get<WrappedStory>('/stats/me/wrapped', { year: year ?? 'all' }),

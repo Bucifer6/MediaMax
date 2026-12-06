@@ -172,6 +172,7 @@ export default function SettingsScreen() {
             <SettingRow icon="sync-circle-outline" label="Trakt" value={tr('app.settings.scrobbleYourWatchHistory')} onPress={() => router.push('/settings/trakt' as never)} />
             {caps.music ? <SettingRow icon="musical-notes-outline" label="Last.fm" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/lastfm' as never)} /> : null}
             {!t.isTV ? <SettingRow icon="checkmark-done-circle-outline" label="SIMKL" value={tr('app.settings.simklValue')} onPress={() => router.push('/settings/simkl' as never)} /> : null}
+            {!user?.isKids ? <SettingRow icon="download-outline" label={tr('web.historyImport.title')} value="Plex · Jellyfin · Emby" onPress={() => router.push('/settings/history-import' as never)} /> : null}
             {caps.music && !t.isTV ? <SettingRow icon="headset-outline" label="ListenBrainz" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/listenbrainz' as never)} /> : null}
           </SettingSection>
 
