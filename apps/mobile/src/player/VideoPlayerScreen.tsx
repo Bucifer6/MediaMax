@@ -733,20 +733,36 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       return;
     }
     let alive = true;
-    // An error reply (404, 401, a failed conversion…) is not a subtitle file: never parse its body as VTT.
-    fetch(api.withAuthQuery(sub.track.url), { headers: api.headers(false) })
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
-      })
-      .then((txt) => alive && setCues(parseVtt(txt)))
-      .catch(() => {
-        if (!alive) return;
-        setCues([]);
-        flash(tx('app.videoPlayerScreen.subtitlesCouldNotBe'));
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2000;
+    // A track inside the video file is extracted as it is read: show what is there now and fetch again until the
+    // server says it is complete, instead of waiting minutes for a long file to be read to the end.
+    const base = api.withAuthQuery(sub.track.url);
+    const url = `${base}${base.includes('?') ? '&' : '?'}partial=1`;
+    const round = () => {
+      fetch(url, { headers: api.headers(false) })
+        .then(async (r) => {
+          // An error reply (404, 401, a failed conversion…) is not a subtitle file: never parse its body as VTT.
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const complete = r.headers.get('X-Subtitle-Complete') !== '0';
+          const txt = await r.text();
+          if (!alive) return;
+          setCues(parseVtt(txt));
+          if (!complete) {
+            timer = setTimeout(round, delay);
+            delay = Math.min(10000, delay * 1.5);
+          }
+        })
+        .catch(() => {
+          if (!alive) return;
+          setCues([]);
+          flash(tx('app.videoPlayerScreen.subtitlesCouldNotBe'));
+        });
+    };
+    round();
     return () => {
       alive = false;
+      if (timer) clearTimeout(timer);
     };
   }, [sub, api, player, flash]);
 

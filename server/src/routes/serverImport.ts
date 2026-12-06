@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ImportConfig, ImportOptions, ImportSource } from '@mediamax/shared';
-import { requireAdmin } from '../http.js';
+import type { ImportConfig, ImportOptions, ImportSource, SelfImportRequest } from '@mediamax/shared';
+import { requireAdmin, requireUser } from '../http.js';
+import { HttpError } from '../util/errors.js';
+import { plexPinState, selfImportInfo, startPlexPin, startSelfImport } from '../services/import/self.js';
 import { getImportConfig, getJob, previewImport, saveImportConfig, sourceOf, startImport, testConnection } from '../services/import/index.js';
 
 const flag = (v: string | undefined, def: boolean) => (v === undefined ? def : v === '1' || v === 'true');
@@ -61,4 +63,18 @@ export default async function serverImportRoutes(app: FastifyInstance) {
       return getJob();
     });
   }
+
+  /*
+   * Settings → Import my watch history: any signed-in person (profiles too) brings their own history. A real sign-in on
+   * a device only: not an API key or a media URL token, which shouldn't be able to send passwords to other servers.
+   */
+  const me = (req: FastifyRequest) => {
+    const a = requireUser(req);
+    if (a.deviceRowId.startsWith('apikey:') || a.viaUrlToken) throw new HttpError(403, 'Sign in on a device to do this', 'api_key_not_allowed');
+    return a.user;
+  };
+  app.get('/me/history-import', async (req) => selfImportInfo(me(req)));
+  app.post('/me/history-import/plex/pin', async (req) => startPlexPin(me(req)));
+  app.get<{ Params: { pinId: string } }>('/me/history-import/plex/pin/:pinId', async (req) => plexPinState(me(req), req.params.pinId));
+  app.post<{ Body: SelfImportRequest }>('/me/history-import/run', async (req) => startSelfImport(me(req), req.body ?? ({} as SelfImportRequest)));
 }

@@ -103,3 +103,18 @@ test('a Windows-1252 sidecar keeps its accented lines (converted to UTF-8 first,
   fs.writeFileSync(utf, srt('Plain UTF-8 — ok'));
   assert.equal(utf8Sidecar(utf), utf, 'UTF-8 files are used as they are');
 });
+
+test('prefetchSubtitle starts the extraction a player will ask for (app: .vtt; web: the track format) and never throws', async () => {
+  const { prefetchSubtitle, subtitleTrackList } = await import('../src/services/subtitles.ts');
+  const side = path.join(dir, 'prefetch.en.srt');
+  replace(side, 'Prefetched', 1_700_000_500);
+  const id = media(side);
+  const subs = JSON.parse(db.get<{ subs: string }>('SELECT subs FROM media WHERE id = ?', id)!.subs);
+  const [track] = subtitleTrackList('?token=x', id, subs).tracks;
+  prefetchSubtitle(id, track, true);
+  prefetchSubtitle(id, track, false);
+  // The player's own request now joins (or finds) the running extraction.
+  assert.match(fs.readFileSync(await extractSubtitle(id, 100, 'vtt').done, 'utf8'), /Prefetched/);
+  assert.match(fs.readFileSync(await extractSubtitle(id, 100, 'srt').done, 'utf8'), /Prefetched/);
+  assert.doesNotThrow(() => prefetchSubtitle('no-such-media', track, true));
+});

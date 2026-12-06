@@ -208,6 +208,7 @@ export function ServerSettingsAdmin() {
             <Switch checked={s.signInScreen?.homeNetworkOnly ?? true} disabled={!(s.signInScreen?.showUsers ?? true)} onChange={(v) => set({ signInScreen: { showUsers: s.signInScreen?.showUsers ?? true, homeNetworkOnly: v } })} label={tr('admin.serverSettings.onlyOnTheHome')} hint={tr('admin.serverSettings.devicesOutsideYourLocal')} />
             <Switch checked={s.allowPasswordlessProfiles} onChange={(v) => set({ allowPasswordlessProfiles: v })} label={tr('admin.serverSettings.allowPasswordlessProfiles')} hint={tr('admin.serverSettings.profilesWithoutAPassword')} />
             <Switch checked={!!s.blockUnratedForRestricted} onChange={(v) => set({ blockUnratedForRestricted: v })} label={tr('admin.serverSettings.hideUnratedTitlesFrom')} hint={tr('admin.serverSettings.parentalControlsTitlesWith')} />
+            <Switch checked={s.allowSelfImport !== false} onChange={(v) => set({ allowSelfImport: v })} label={tr('admin.serverSettings.selfImportLabel')} hint={tr('admin.serverSettings.selfImportHint')} />
           </div>
         )}
         {tab === 'transcoding' && (
