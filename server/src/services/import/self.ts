@@ -108,9 +108,12 @@ function takeSignIn(userId: string) {
 /** The Jellyfin/Emby address to use: empty = the admin's; the admin's own address keeps direct (LAN) access. */
 function embyBase(s: ImportSource, raw: unknown): Pick<Conn, 'url' | 'publicOnly'> {
   const admin = storedConfig(s).url;
-  const url = raw ? normUrl(s, raw) : admin;
-  if (!url) throw badRequest(`Enter your ${SOURCE_LABEL[s]} server's address`);
-  return { url, publicOnly: !(admin && url.toLowerCase() === admin.toLowerCase()) };
+  const typed = raw ? normUrl(s, raw) : '';
+  // The admin's own server (left empty, or typed the same) is reached at the stored address; anything else a user
+  // types goes through the public-address guard.
+  if (admin && (!typed || typed.toLowerCase() === admin.toLowerCase())) return { url: admin, publicOnly: false };
+  if (!typed) throw badRequest(`Enter your ${SOURCE_LABEL[s]} server's address`);
+  return { url: typed, publicOnly: true };
 }
 
 export function startSelfImport(user: User, req: SelfImportRequest): SelfImportJob {
