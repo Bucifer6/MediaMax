@@ -13,7 +13,8 @@ export interface XtreamCreds {
 export function normalizeBase(url: string): string {
   let u = url.trim();
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
-  u = trimTrailingSlashes(u.replace(/\/(player_api|get|xmltv)\.php.*$/i, ''));
+  const api = /\/(?:player_api|get|xmltv)\.php/i.exec(u); // cut at the API script (linear; no `.*$` backtracking)
+  u = trimTrailingSlashes(api ? u.slice(0, api.index) : u);
   return u;
 }
 

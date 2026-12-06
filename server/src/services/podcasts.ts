@@ -208,8 +208,8 @@ export function unsubscribe(id: string) {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', id);
   if (!r) throw notFound('Subscription not found');
   db.run('DELETE FROM items WHERE id = ? OR parent_id = ?', r.item_id, r.item_id);
-  db.run('DELETE FROM podcast_feeds WHERE id = ?', id);
-  fs.rmSync(path.join(config.dataDir, 'podcasts', id), { recursive: true, force: true });
+  db.run('DELETE FROM podcast_feeds WHERE id = ?', r.id);
+  fs.rmSync(path.join(config.dataDir, 'podcasts', String(r.id)), { recursive: true, force: true }); // the stored id, not the request's
 }
 
 export async function refreshFeed(id: string): Promise<number> {
@@ -253,7 +253,7 @@ const MAX_EPISODE_BYTES = 2 * 1024 * 1024 * 1024;
 export async function downloadNew(feedId: string, count: number) {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', feedId);
   if (!r) return;
-  const dir = path.join(config.dataDir, 'podcasts', feedId);
+  const dir = path.join(config.dataDir, 'podcasts', String(r.id)); // the stored id, not the caller's
   fs.mkdirSync(dir, { recursive: true });
   // Never fill the data disk (the database lives there too): stop while less than 5 GB would be left.
   const freeBytes = () => {
