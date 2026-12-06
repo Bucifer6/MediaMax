@@ -6,6 +6,7 @@ import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
 import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
+import { safeFetch } from '../../util/net.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
 import { syncLiked } from '../music/liked.js';
@@ -37,7 +38,7 @@ export function getImportConfig(s: ImportSource): ImportConfig {
   return { ...c, apiKey: c.apiKey ? SECRET_MASK : '' };
 }
 
-function normUrl(s: ImportSource, raw: unknown): string {
+export function normUrl(s: ImportSource, raw: unknown): string {
   const u = trimTrailingSlashes(String(raw ?? '').trim());
   if (u && !/^https?:\/\/[^/\s]+/i.test(u)) throw badRequest(`The ${SOURCE_LABEL[s]} URL must start with http:// or https://`);
   return u.slice(0, 500);
@@ -64,7 +65,16 @@ export function saveImportConfig(s: ImportSource, patch: Partial<ImportConfig>, 
   return getImportConfig(s);
 }
 
-export interface Conn { source: ImportSource; url: string; apiKey: string }
+/**
+ * A connection to a source server. `publicOnly`: an address a user typed (self-service import), not one the admin set
+ * up: only public internet addresses are allowed (safeFetch), so it can't reach into the server's own network.
+ */
+export interface Conn { source: ImportSource; url: string; apiKey: string; publicOnly?: boolean }
+
+/** fetch for a source server: the admin's own servers directly, user-given ones through the public-address guard. */
+export function sourceFetch(c: Pick<Conn, 'publicOnly'>, url: string, init: RequestInit): Promise<Response> {
+  return c.publicOnly ? safeFetch(url, init) : fetch(url, init);
+}
 
 const KEY_HINT: Record<ImportSource, string> = {
   emby: 'Enter an Emby API key first (Emby: Settings → Advanced → API keys)',

@@ -14,6 +14,7 @@ import type {
 import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
 import type { LinkCodeResponse, LinkPollResponse } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
+import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
 import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
@@ -199,6 +200,14 @@ export const api = {
     disconnect: () => http.del<TraktStatus>('/trakt'),
     /** Pull history, resume points, watchlist and ratings now. */
     sync: () => http.post<TrackingSyncResult>('/trakt/sync'),
+  },
+
+  /** Settings → Import my watch history (your own, from Plex / Jellyfin / Emby). */
+  historyImport: {
+    info: () => http.get<SelfImportInfo>('/me/history-import'),
+    plexPin: () => http.post<SelfImportPlexPin>('/me/history-import/plex/pin'),
+    plexPinState: (pinId: string) => http.get<SelfImportPlexPinState>(`/me/history-import/plex/pin/${encodeURIComponent(pinId)}`),
+    run: (body: SelfImportRequest) => http.post<SelfImportJob>('/me/history-import/run', body),
   },
 
   simkl: {

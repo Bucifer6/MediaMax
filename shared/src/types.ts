@@ -1992,6 +1992,8 @@ export interface ServerSettings {
   allowPasswordlessProfiles: boolean;
   /** Hide items with no content rating from users who have a rating limit. */
   blockUnratedForRestricted: boolean;
+  /** Settings → Import my watch history: users bring their own history from Plex, Jellyfin or Emby. Default on. */
+  allowSelfImport?: boolean;
   trickplay: {
     /** Generate scrub-preview thumbnails in the background. */
     enabled: boolean;
@@ -2205,6 +2207,7 @@ export type ServerEvent =
   | { type: 'update.status'; status: UpdateStatus }
   /** Admins: progress of an import from another server (Admin → Import from another server). */
   | { type: 'import.updated'; job: ImportJob }
+  | { type: 'selfImport.updated'; job: SelfImportJob }
   /** Same, for older clients (Emby imports only). */
   | { type: 'embyImport.updated'; job: EmbyImportJob }
   | { type: 'recording.updated'; recording: Recording }
@@ -5154,6 +5157,68 @@ export interface ImportOptions {
   overwriteMetadata?: boolean;
   /** Days the set-password links stay valid (1-365, default 30). */
   linkExpiryDays?: number;
+}
+
+/* ----------------------- self-service history import ----------------------- */
+
+/** Settings → Import my watch history: a Plex sign-in waiting to be linked at plex.tv/link. */
+export interface SelfImportPlexPin {
+  pinId: string;
+  /** Typed at plex.tv/link. */
+  code: string;
+  /** Opens Plex's sign-in page with the code filled in (browsers). */
+  authUrl: string;
+  expiresAt: string;
+}
+
+/** A Plex server the signed-in account can use. */
+export interface SelfImportPlexServer { id: string; name: string; owned: boolean }
+
+/** GET …/plex/pin/:id: still waiting, or linked with the account's servers. */
+export interface SelfImportPlexPinState { linked: boolean; servers: SelfImportPlexServer[] }
+
+export interface SelfImportRequest {
+  source: ImportSource;
+  /** Jellyfin / Emby: the server address (empty = the one your admin set up), and your sign-in there. */
+  url?: string;
+  username?: string;
+  password?: string;
+  /** Plex: the linked PIN and the chosen server. */
+  pinId?: string;
+  serverId?: string;
+  importWatched?: boolean;
+  importResume?: boolean;
+  importFavorites?: boolean;
+  importHistory?: boolean;
+}
+
+/** One person's own history import (runs in the background; one at a time per account). */
+export interface SelfImportJob {
+  id: string;
+  source: ImportSource;
+  status: 'running' | 'done' | 'error';
+  phase: string;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  serverName: string | null;
+  /** Titles marked watched, resume points set, favourites added, play history rows added. */
+  watched: number;
+  resume: number;
+  favorites: number;
+  history: number;
+  /** Titles on the other server with no match here (or not in your libraries). */
+  unmatched: number;
+  unmatchedSamples: string[];
+  notes: string[];
+}
+
+/** Settings → Import my watch history: what this server offers. */
+export interface SelfImportInfo {
+  enabled: boolean;
+  /** Jellyfin / Emby addresses your admin set up (used when you leave the address empty). */
+  configured: Partial<Record<ImportSource, boolean>>;
+  job: SelfImportJob | null;
 }
 
 /** What the metadata step of an import did. */

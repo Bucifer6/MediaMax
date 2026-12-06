@@ -21,6 +21,7 @@ import { shouldAutoSkip, type SkipType } from '../player/playerPrefs';
 import { DEFAULT_SUBTITLE_STYLE, RESET_SUBTITLE_STYLE, SUBTITLE_FIELD_LABELS, SUBTITLE_FREE_FIELDS, SUBTITLE_OPTIONS, subtitlePreviewStyle, subtitleStyleOf, type SubtitlePresetField } from '../player/subtitleStyle';
 import { deviceNameLabel, platformLabel, relativeTime } from '../utils/format';
 import { LinkDeviceForm } from './LinkDevice';
+import { HistoryImportCard } from './HistoryImport';
 import { ApiKeysCard, SubsonicCard, TwoFactorCard } from './SecuritySettings';
 import { DownloadRulesSettings } from './DownloadRules';
 import { PreviewSetting, ThemeMediaSettings } from './BrowsingSettings';
@@ -1081,6 +1082,7 @@ function Services() {
     <>
       <TraktCard />
       <SimklCard />
+      <HistoryImportCard />
       <LastfmCard />
       <ListenBrainzCard />
       <Link to="/wrapped" className="settings-card wrapped-promo">

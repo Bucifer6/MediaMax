@@ -64,6 +64,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
   },
   allowPasswordlessProfiles: true,
   blockUnratedForRestricted: false,
+  allowSelfImport: true,
   trickplay: { enabled: false, intervalSeconds: 10, width: 320 },
   openSubtitles: { apiKey: process.env.OPENSUBTITLES_API_KEY ?? null, username: null, password: null, autoLanguages: [] },
   subtitles: {
