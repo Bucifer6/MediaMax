@@ -431,12 +431,17 @@ async function seenWhatsNew(c) {
   await c.patch('/auth/me', { preferences: { whatsNewSeen: v } });
 }
 
-async function admin() {
-  const page = await open({ token: S.admin.token, label: 'admin' });
+/** The scanned films and shows, by title (S.movie). */
+async function loadCatalog() {
   const ids = async (q) => (await S.admin.get(`/items?${q}&limit=200`)).items;
   S.movies = await ids('type=movie');
   S.shows = await ids('type=show');
   S.movie = (t) => S.movies.find((m) => m.title === t);
+}
+
+async function admin() {
+  const page = await open({ token: S.admin.token, label: 'admin' });
+  await loadCatalog();
 
   await step("what's new card shows once and can be dismissed", async () => {
     await go(page, '/');
@@ -1154,8 +1159,11 @@ async function unreachable(page) {
 }
 
 async function tv() {
-  await seenWhatsNew(S.viewer);
-  const page = await open({ token: S.viewer.token, width: 1920, height: 1080, label: 'tv' });
+  // With --only=tv there is no viewer account (the admin journey makes it): use the owner's.
+  const who = S.viewer ?? S.admin;
+  if (!S.movie) await loadCatalog();
+  await seenWhatsNew(who);
+  const page = await open({ token: who.token, width: 1920, height: 1080, label: 'tv' });
   const channels = S.channels;
 
   await step('TV mode turns on with ?tv=1 and focus starts in the content', async () => {
@@ -1220,6 +1228,71 @@ async function tv() {
     await page.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
   });
 
+  await step('TV player: Up/Down bring up the controls, the D-pad reaches Audio & subtitles, Back hides then exits', async () => {
+    await go(page, `/play/${S.movie('Neon Meridian').id}?start=0`);
+    await waitPlaying(page, 1);
+    const vol0 = await page.evaluate(() => document.querySelector('video')?.volume);
+    // Controls hidden, focus on the video: Left/Right still seek.
+    const t0 = (await videoState(page)).t;
+    await page.keyboard.press('ArrowRight');
+    await sleep(800);
+    assert((await videoState(page)).t > t0 + 5, 'ArrowRight did not seek forward with the controls hidden');
+    // Up brings up the controls with focus on Play/Pause (not the volume: the remote has its own volume keys).
+    await page.keyboard.press('ArrowUp');
+    await sleep(200);
+    let a = await active(page);
+    assert(/^(Pause|Play)$/.test(a?.label ?? ''), `Up did not focus Play/Pause (focus on ${JSON.stringify(a)})`);
+    assert(await page.evaluate(() => document.querySelector('.player')?.classList.contains('show-controls')), 'controls not shown after Up');
+    // The D-pad moves along the controls without seeking or changing the volume.
+    const t1 = (await videoState(page)).t;
+    for (let i = 0; i < 12 && a?.label !== 'Audio & subtitles'; i++) {
+      await page.keyboard.press('ArrowRight');
+      await sleep(150);
+      a = await active(page);
+    }
+    assert(a?.label === 'Audio & subtitles', `D-pad never reached Audio & subtitles (at ${JSON.stringify(a)})`);
+    const t2 = (await videoState(page)).t;
+    assert(t2 - t1 < 5, `moving along the controls seeked (${t1.toFixed(1)} → ${t2.toFixed(1)})`);
+    assert(await page.evaluate(() => document.querySelector('video')?.volume) === vol0, 'moving along the controls changed the volume');
+    // OK opens the panel with focus in it; it stays open while the viewer reads it.
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !!document.activeElement?.closest('.vp-panel'), null, { timeout: 3000 });
+    assert(await page.evaluate(() => !!document.activeElement?.closest('.option')), `the panel opened with focus on ${JSON.stringify(await active(page))}, not the current subtitle choice`);
+    await sleep(4000);
+    assert(await page.evaluate(() => !!document.querySelector('.vp-panel')), 'the audio & subtitles panel closed by itself');
+    await shot(page, 'tv-player-subs');
+    // Back closes the panel (focus back on its button), then hides the controls, then leaves the player.
+    await remote(page, 'XF86Back', 10009);
+    await sleep(300);
+    assert(!(await page.evaluate(() => !!document.querySelector('.vp-panel'))), 'Back did not close the panel');
+    assert((await active(page))?.label === 'Audio & subtitles', 'focus did not return to Audio & subtitles');
+    await remote(page, 'XF86Back', 10009);
+    await sleep(300);
+    assert(new URL(page.url()).pathname.startsWith('/play/'), 'the first Back after the panel left the player');
+    assert(!(await active(page)), 'Back did not take focus out of the controls');
+    const t3 = (await videoState(page)).t;
+    await page.keyboard.press('ArrowLeft');
+    await sleep(800);
+    assert((await videoState(page)).t < t3 - 5, 'ArrowLeft did not seek back once the controls were hidden');
+    await remote(page, 'XF86Back', 10009);
+    await page.waitForURL((u) => !u.pathname.startsWith('/play'), { timeout: 10000 });
+  });
+
+  await step('TV: a Continue Watching card opens the title page (Resume focused) instead of playing', async () => {
+    // A film part-way through, so Continue Watching has a card.
+    const m = S.movie('Neon Meridian');
+    await who.post(`/items/${m.id}/progress`, { positionMs: Math.round((m.durationMs ?? 60000) * 0.4), durationMs: m.durationMs, state: 'stopped' });
+    await go(page, '/');
+    const card = page.locator('.card-continue').first();
+    await card.waitFor({ timeout: 10000 });
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/item\//, { timeout: 10000 });
+    await settle(page, 600);
+    const a = await active(page);
+    assert(/Play|Resume|Continue/i.test(a?.label ?? ''), `title page focus is on "${a?.label}", not Resume`);
+  });
+
   await step('Back on home: "Press Back again to exit"; a second Back within 2 s exits (platform exit stubbed)', async () => {
     await go(page, '/');
     await page.locator('.row-title').first().waitFor();
@@ -1262,7 +1335,7 @@ async function tv() {
     assert(!lost.length, `unreachable on home: ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` … (+${lost.length - 8})` : ''}`);
   });
 
-  for (const [what, p] of [['an item page', `/item/${S.movie('Neon Meridian').id}`], ['a show page', `/item/${S.shows[0].id}`], ['Live TV', '/livetv'], ['playback settings', '/settings/playback'], ['the movie library', `/library/${(await S.viewer.get('/libraries')).find((l) => l.type === 'movies').id}`]]) {
+  for (const [what, p] of [['an item page', `/item/${S.movie('Neon Meridian').id}`], ['a show page', `/item/${S.shows[0].id}`], ['Live TV', '/livetv'], ['playback settings', '/settings/playback'], ['the movie library', `/library/${(await who.get('/libraries')).find((l) => l.type === 'movies').id}`]]) {
     await step(`no focusable element on ${what} is unreachable by D-pad`, async () => {
       await go(page, p);
       await sleep(400);
@@ -1302,8 +1375,8 @@ async function tv() {
   });
 
   await step('music screensaver appears when idle and any key closes it', async () => {
-    await S.viewer.patch('/auth/me', { preferences: { musicScreensaverMinutes: 1 } });
-    const album = (await S.viewer.get('/items?type=album&limit=50')).items.find((x) => x.title === 'Singalong Sessions');
+    await who.patch('/auth/me', { preferences: { musicScreensaverMinutes: 1 } });
+    const album = (await who.get('/items?type=album&limit=50')).items.find((x) => x.title === 'Singalong Sessions');
     await go(page, `/item/${album.id}`);
     await page.keyboard.press('Enter'); // Play is focused
     await page.waitForFunction(() => /^0:0[1-9]|^0:[1-5]\d/.test(document.querySelector('.mini-time')?.textContent?.trim() ?? ''), null, { timeout: 30000 });

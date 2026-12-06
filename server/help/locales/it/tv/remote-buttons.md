@@ -20,6 +20,17 @@ Funzionano con il telecomando della TV, con il telecomando di una soundbar o di 
 | **Successivo / Precedente** | Episodio successivo / indietro di 30 secondi. Nella TV in diretta: canale successivo / precedente |
 | **Indietro** | Chiude un menu, esce dal player o torna indietro. Nella Home, premilo due volte per uscire |
 
+## Nel player {#in-the-player}
+
+| Tasto | Azione |
+|---|---|
+| **Sinistra / Destra** | Indietro / avanti di 10 secondi (con i controlli sullo schermo nascosti) |
+| **Su / Giù** | Mostra i controlli sullo schermo, con **Pausa** selezionato. Da lì le frecce si spostano tra i pulsanti: la barra di avanzamento, **Audio e sottotitoli**, qualità, dimensione dell’immagine e gli altri |
+| **OK** | Mette in pausa o riproduce e mostra i controlli; su un pulsante selezionato, lo preme |
+| **Indietro** | Chiude un menu, poi nasconde i controlli, poi esce dal player |
+
+Per l’audio usa i tasti del volume del telecomando della TV.
+
 ## Tasti colorati {#colour-buttons}
 
 | Tasto | Azione |

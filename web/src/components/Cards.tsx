@@ -7,7 +7,7 @@ import { Badge, Img, ProgressBar, qualityTags } from './ui';
 import { usePlayItem, useMusic } from '../player/music';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
-import { peekHandlers } from './Peek';
+import { isTv, peekHandlers } from './Peek';
 import { posterTransition } from '../utils/viewTransition';
 import { episodeCode, isSquare, itemTitle, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
 import { formatTime } from '../utils/format';
@@ -281,7 +281,9 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
       {...peekHandlers(item)}
       data-play={pct > 0 ? '' : undefined}
       onClick={(e) => {
-        if (pct > 0) {
+        // One click resumes; on TVs it opens the title page instead, where Resume has focus and the audio and
+        // subtitle choices sit next to it (a remote has no hover to reach the card's quick actions).
+        if (pct > 0 && !isTv()) {
           e.preventDefault();
           play(item);
         }

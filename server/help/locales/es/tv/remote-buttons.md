@@ -20,6 +20,17 @@ Funcionan con el mando de la propia TV, con el mando de una barra de sonido o un
 | **Siguiente / Anterior** | Episodio siguiente / retrocede 30 segundos. En TV en vivo: canal siguiente / anterior |
 | **Atrás** | Cierra un menú, sale del reproductor o vuelve atrás. En Inicio, púlsalo dos veces para salir |
 
+## En el reproductor {#in-the-player}
+
+| Botón | Acción |
+|---|---|
+| **Izquierda / Derecha** | Retrocede / avanza 10 segundos (con los controles en pantalla ocultos) |
+| **Arriba / Abajo** | Muestra los controles en pantalla, con **Pausa** seleccionado. Desde ahí, las flechas se mueven entre los botones: la barra de progreso, **Audio y subtítulos**, calidad, tamaño de imagen y el resto |
+| **OK** | Pausa o reproduce y muestra los controles; sobre un botón seleccionado, lo pulsa |
+| **Atrás** | Cierra un menú, luego oculta los controles y luego sale del reproductor |
+
+Para el sonido, usa los botones de volumen del propio mando de la TV.
+
 ## Botones de colores {#colour-buttons}
 
 | Botón | Acción |
