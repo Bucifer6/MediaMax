@@ -354,7 +354,7 @@ export function listPlugins(token: string): PluginInfo[] {
 
 export async function setEnabled(id: string, enabled: boolean, actor: User, token: string): Promise<PluginInfo> {
   const st = getState(id);
-  if (!st || !fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
+  if (!st || !ID_RE.test(id) || !fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
   setState(id, { ...st, enabled });
   if (enabled) await activate(id);
   else await deactivate(id);
@@ -364,7 +364,7 @@ export async function setEnabled(id: string, enabled: boolean, actor: User, toke
 
 export async function updateSettings(id: string, values: Record<string, unknown>, token: string): Promise<PluginInfo> {
   const st = getState(id);
-  if (!st) throw notFound('Plugin not installed');
+  if (!st || !ID_RE.test(id)) throw notFound('Plugin not installed');
   const manifest = readManifest(path.join(pluginsDir(), id));
   const next = { ...st.settings };
   for (const s of manifest.settings ?? []) {
@@ -435,7 +435,8 @@ export async function installFromCatalog(id: string, version: string | undefined
 }
 
 export async function uninstall(id: string, actor: User) {
-  if (!fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
+  // The id comes from the URL (a decoded %2F can carry "../"): only a real plugin id names a folder to delete.
+  if (!ID_RE.test(id) || !fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
   await deactivate(id);
   fs.rmSync(path.join(pluginsDir(), id), { recursive: true, force: true });
   db.run('DELETE FROM settings WHERE key = ? OR key LIKE ?', stateKey(id), `pluginkv:${id}:%`);

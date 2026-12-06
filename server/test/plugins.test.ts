@@ -47,3 +47,14 @@ test('version comparison', () => {
   assert.ok(compareVersions('0.1.0', '0.1.0') === 0);
   assert.ok(compareVersions('2.0.0-beta', '2.0.1') < 0);
 });
+
+test('uninstall refuses ids that are not plugin ids (nothing outside the plugins folder is deleted)', async () => {
+  const { uninstall, pluginsDir } = await import('../src/services/plugins.ts');
+  const victim = path.join(pluginsDir(), '..', 'not-a-plugin');
+  fs.mkdirSync(victim, { recursive: true });
+  const actor = { id: 'u1', displayName: 'Admin' } as any;
+  await assert.rejects(() => uninstall('../not-a-plugin', actor), /not installed/);
+  await assert.rejects(() => uninstall('..', actor), /not installed/);
+  assert.ok(fs.existsSync(victim));
+  assert.ok(fs.existsSync(pluginsDir()));
+});
