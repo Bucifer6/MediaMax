@@ -132,11 +132,13 @@ export default async function extraRoutes(app: FastifyInstance) {
   });
   app.post<{ Body: SubscribePodcastRequest }>('/podcasts', async (req) => {
     const { user } = requireUser(req);
+    if (user.isKids) throw forbidden('Kids profiles cannot manage podcasts');
     if (!req.body?.feedUrl) throw badRequest('feedUrl required');
     return podcasts.subscribe(user.id, req.body.feedUrl, !!req.body.autoDownload, user.isAdmin);
   });
   app.post<{ Body: { opml: string } }>('/podcasts/import', async (req) => {
     const { user } = requireUser(req);
+    if (user.isKids) throw forbidden('Kids profiles cannot manage podcasts');
     const urls = podcasts.parseOpml(req.body?.opml ?? '');
     if (!urls.length) throw badRequest('No podcast feeds found in that OPML file');
     const results = { added: 0, skipped: 0, failed: [] as string[] };

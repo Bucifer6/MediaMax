@@ -162,7 +162,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string }; Body: { rating: number | null } }>('/items/:id/rating', async (req) => setRating(requireUser(req).user, req.params.id, req.body?.rating ?? null));
   app.post<{ Params: { id: string }; Body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' } }>('/items/:id/progress', async (req) => {
     const b = req.body ?? ({} as any);
-    return reportProgress(requireUser(req).user, req.params.id, Number(b.positionMs) || 0, b.durationMs, b.state);
+    const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
+    return reportProgress(requireUser(req).user, req.params.id, Number(b.positionMs) || 0, durationMs, b.state);
   });
 
   app.patch<{ Params: { id: string }; Body: UpdateItemRequest }>('/items/:id', async (req) => {

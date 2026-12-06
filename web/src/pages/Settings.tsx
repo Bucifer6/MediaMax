@@ -6,6 +6,7 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { SimklPin, TrackingSyncResult } from '@mediamax/shared';
 import type { Device, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
 import { api } from '../api/endpoints';
+import { safeExternalUrl } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
@@ -1001,11 +1002,14 @@ function LastfmCard() {
   const connect = async () => {
     // Open the tab synchronously so pop-up blockers allow it, then point it at Last.fm.
     const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
     setBusy(true);
     try {
       const { authUrl } = await api.lastfm.connect();
-      if (tab) tab.location.href = authUrl;
-      else window.open(authUrl, '_blank', 'noopener');
+      const safe = safeExternalUrl(authUrl);
+      if (!safe) throw new Error('Invalid authorization URL');
+      if (tab) tab.location.href = safe;
+      else window.open(safe, '_blank', 'noopener,noreferrer');
       setWaiting(true);
     } catch (e) {
       tab?.close();

@@ -37,10 +37,13 @@ export function progressPct(item: Item): number {
   return Math.min(100, (item.userData.positionMs / d) * 100);
 }
 
-/** A saved position offers Resume even on a watched title (a re-watch stopped part-way), as the mobile apps do. */
+/** A saved position offers Resume even on a watched title (a re-watch stopped part-way), matching the server's 30 s save threshold. */
 export function isResumable(item: Item): boolean {
+  const pos = item.userData?.positionMs ?? 0;
+  if (pos <= 0) return false;
   const p = progressPct(item);
-  return p > 1 && p < 95;
+  if (p >= 95) return false;
+  return pos > 30000 || p > 1;
 }
 
 export function episodeCode(item: Item): string {

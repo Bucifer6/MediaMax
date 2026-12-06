@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { KaraokeSettings, StemsStatus } from '@mediamax/shared';
 import { karaokeApi } from '../api/karaoke';
+import { safeExternalUrl } from '../api/client';
 import { Field, Switch } from '../components/ui';
 import { useToast } from '../state/toast';
 import { t as tr } from '../i18n';
@@ -99,7 +100,7 @@ export function KaraokeSettingsPanel({ value, onChange, dirty }: { value: Karaok
                 {!server && st?.ortDownload?.state === 'error' && <span className="karaoke-error"> {tr('admin.karaokeSettings.aiRuntimeDownloadFailed', { error: st.ortDownload.error })}</span>}
               </div>
               {model.error && <div className="karaoke-error">{model.error}</div>}
-              <small className="muted">{model.licence} {model.homepage && <a href={model.homepage} target="_blank" rel="noreferrer">{tr('admin.karaokeSettings.projectPage')}</a>}</small>
+              <small className="muted">{model.licence} {safeExternalUrl(model.homepage) && <a href={safeExternalUrl(model.homepage)} target="_blank" rel="noopener noreferrer">{tr('admin.karaokeSettings.projectPage')}</a>}</small>
               <div className="form-row">
                 {!model.ready && !model.downloading && (
                   <button className="btn btn-sm" onClick={() => karaokeApi.downloadModel().then(refresh).catch((e) => toast.error(e))}>{tr('admin.karaokeSettings.downloadModelNow')}</button>

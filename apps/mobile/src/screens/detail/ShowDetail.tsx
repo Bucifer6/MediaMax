@@ -94,13 +94,15 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
 
   const next = useMemo(() => nextUp.data ?? eps.find((e) => !e.userData.played) ?? eps[0] ?? null, [nextUp.data, eps]);
   const nextP = next ? progressFraction(next) : 0;
-  const playLabel = next ? `${nextP > 0.01 ? tr('common.resume') : tr('common.play')} S${next.parentIndex ?? '?'}E${next.index ?? '?'}` : tr('common.play');
+  const nextPos = next?.userData.positionMs ?? 0;
+  const nextResumable = nextPos > 0 && nextP < 0.95 && (nextPos > 30000 || nextP > 0.01);
+  const playLabel = next ? `${nextResumable ? tr('common.resume') : tr('common.play')} S${next.parentIndex ?? '?'}E${next.index ?? '?'}` : tr('common.play');
   // Instant play: warm up the next-up episode while the show page is open.
   const { user } = useSession();
   useEffect(() => {
     if (nextUp.data) void prepareVideo(api, nextUp.data, user?.preferences);
   }, [api, nextUp.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const play = next ? () => playItem(next.id, { startMs: nextP > 0.01 && nextP < 0.95 ? next.userData.positionMs : 0 }) : undefined;
+  const play = next ? () => playItem(next.id, { startMs: nextResumable ? nextPos : 0 }) : undefined;
 
   const seasonChips = seasonList.length > 1 ? (
     <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>

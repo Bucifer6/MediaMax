@@ -97,7 +97,7 @@ function hit(key: string) {
 const rateLimited = (m: string) => new HttpError(429, m, 'rate_limited');
 
 function assertDeviceSession(ctx: AuthContext) {
-  if (ctx.deviceRowId.startsWith('apikey:')) throw forbidden('Pairing needs a signed-in device, not an API key');
+  if (ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) throw forbidden('Pairing needs a signed-in device, not an API key');
 }
 
 /* ------------------------------- TV side ------------------------------- */

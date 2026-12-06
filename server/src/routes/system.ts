@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BandwidthReport, DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { requireAdmin, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import { getSettings, updateSettings, serverId, publicSettings } from '../services/settings.js';
 import { getBranding, updateBranding } from '../services/branding.js';
 import { createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
@@ -152,11 +152,11 @@ export default async function systemRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/admin/backups/:id/restore', async (req) => {
     // Authorise before touching the file: no existence oracle, and no reading a multi-GB backup for anonymous callers.
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     return backup.stageRestore(fs.readFileSync(backup.backupPath(req.params.id)), a.user);
   });
   app.post('/admin/backups/restore-upload', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     const file = await req.file({ limits: { fileSize: 4 * 1024 * 1024 * 1024 } });
     if (!file) throw badRequest('Upload a Vibe backup (.tar.gz)');
     return backup.stageRestore(await file.toBuffer(), a.user);
@@ -184,7 +184,7 @@ export default async function systemRoutes(app: FastifyInstance) {
     return updates.checkForUpdates();
   });
   app.post('/admin/updates/install', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     return updates.installUpdate(a.user);
   });
 

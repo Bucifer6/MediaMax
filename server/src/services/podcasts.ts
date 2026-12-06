@@ -187,6 +187,11 @@ export async function subscribe(userId: string, feedUrl: string, autoDownload = 
   ensureLibrary();
   const row = { id, item_id: itemId, feed_url: url, auto_download: autoDownload, etag, last_refresh_at: nowIso(), created_by: userId, created_at: nowIso() };
   db.tx(() => {
+    if (!isAdmin && db.get<{ n: number }>('SELECT COUNT(*) n FROM podcast_feeds WHERE created_by = ?', userId)!.n >= MAX_FEEDS_PER_USER) {
+      throw badRequest(`You can add at most ${MAX_FEEDS_PER_USER} podcasts`);
+    }
+    if (autoDownload) assertAutoDownloadAllowed(userId, isAdmin);
+    if (db.get('SELECT 1 FROM podcast_feeds WHERE feed_url = ?', url)) throw conflict('You are already subscribed to this podcast');
     // Items first (the feed row references the podcast item).
     syncFeed(row, feed);
     db.insert('podcast_feeds', row);

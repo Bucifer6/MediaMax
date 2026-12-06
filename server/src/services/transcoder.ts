@@ -773,6 +773,7 @@ export class TranscodeJob {
       this.liveRestarts = 0;
     }
     if (Date.now() - this.liveProgressAt > liveTiming.giveUpMs) {
+      this.clearLiveTimers();
       log.warn(`Live ${this.id}: giving up after ${Math.round(liveTiming.giveUpMs / 1000)}s without video (${reason})`);
       return false;
     }

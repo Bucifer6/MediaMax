@@ -55,7 +55,8 @@ export async function prepareVideo(api: MediaMaxClient | null, item: Item | null
     const measuredBps = auto && !metered ? await measureBandwidth(api) : null;
     const d = item.durationMs ?? 0;
     const pos = item.userData?.positionMs ?? 0;
-    const resumable = d > 0 && pos / d > 0.01 && pos / d < 0.95 && !item.userData?.played;
+    const frac = d > 0 ? pos / d : 0;
+    const resumable = pos > 0 && frac < 0.95 && (pos > 30000 || frac > 0.01);
     await api.preparePlayback(item.id, {
       ...videoPlaybackRequest({ mediaId, startMs: resumable ? pos : 0, burn: null, auto, bitrate: prefs?.maxBitrate ?? null, measuredBps, prefs }),
       metered: metered || undefined,

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { requireAdmin, extractToken } from '../http.js';
+import { requireAdmin, requireAdminDevice, extractToken } from '../http.js';
 import * as plugins from '../services/plugins.js';
 import { forbidden, notFound, unauthorized, badRequest } from '../util/errors.js';
 import { mimeFor } from '../services/images.js';
@@ -15,12 +15,12 @@ export default async function pluginRoutes(app: FastifyInstance) {
     return plugins.catalog(req.query.refresh === 'true');
   });
   app.post<{ Body: { id: string; version?: string } }>('/admin/plugins/install', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     if (!req.body?.id) throw badRequest('id required');
     return plugins.installFromCatalog(req.body.id, req.body.version, a.user, a.token);
   });
   app.post('/admin/plugins/upload', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     const file = await req.file({ limits: { fileSize: 50 * 1024 * 1024 } });
     if (!file) throw badRequest('Upload a .tar.gz plugin package (field "file")');
     return plugins.installUpload(await file.toBuffer(), a.user, a.token);

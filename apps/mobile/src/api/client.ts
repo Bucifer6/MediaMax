@@ -173,14 +173,16 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const outer = init.signal;
+  const onAbort = () => ctrl.abort();
   if (outer) {
     if (outer.aborted) ctrl.abort();
-    else outer.addEventListener('abort', () => ctrl.abort());
+    else outer.addEventListener('abort', onAbort, { once: true });
   }
   try {
     return await fetch(url, { ...init, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
+    outer?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -189,11 +191,16 @@ const NETWORK_RETRY_DELAYS_MS = [600, 2000];
 
 function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => {
+    const onAbort = () => {
       clearTimeout(timer);
       resolve();
-    });
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -320,11 +327,16 @@ export class MediaMaxClient {
     return fresh?.token ?? this.token;
   }
 
-  /** Append ?token= for URLs handed to native components that cannot send headers. */
+  /** Append ?token= for same-origin URLs handed to native components that cannot send headers. */
   withAuthQuery(pathOrUrl: string): string {
     const abs = this.absolute(pathOrUrl);
     const token = this.mediaToken();
     if (!token || /[?&]token=/.test(abs)) return abs;
+    try {
+      if (new URL(abs).origin !== new URL(this.baseUrl).origin) return abs;
+    } catch {
+      return abs;
+    }
     return `${abs}${abs.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
   }
 

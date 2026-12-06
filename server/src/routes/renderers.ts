@@ -148,7 +148,10 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   mine.add(p);
   procs.set(c.s, mine);
   rendererTranscodes.set(c.s, mine.size);
+  // Keep the play session alive while the device is pulling data.
+  const keep = setInterval(() => touchStream(target.session), 30000);
   const release = () => {
+    clearInterval(keep);
     mine.delete(p);
     if (mine.size) rendererTranscodes.set(c.s, mine.size);
     else {
@@ -159,8 +162,5 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   p.on('exit', release);
   p.on('error', release);
   req.raw.on('close', () => p.kill('SIGKILL'));
-  // Keep the play session alive while the device is pulling data.
-  const keep = setInterval(() => touchStream(target.session), 30000);
-  p.on('exit', () => clearInterval(keep));
   return reply.send(p.stdout);
 }

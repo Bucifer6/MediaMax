@@ -8,7 +8,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Item, RouletteFilters, RouletteMood, RouletteSpinResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { decideApi } from '../api/decide';
-import { errorMessage, mediaUrl } from '../api/client';
+import { errorMessage, mediaUrl, safeExternalUrl } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { Icon } from '../components/Icon';
@@ -283,7 +283,7 @@ export default function RoulettePage() {
       <Modal open={trailer && !!pick?.trailerUrl} onClose={() => setTrailer(false)} size="xl" className="trailer-modal" title={pick ? t('roulette.trailerOf', { title: pick.title }) : t('common.trailer')}>
         {pick?.trailerUrl && (trailerEmbed(pick.trailerUrl).kind === 'youtube'
           ? <iframe className="trailer-frame" src={trailerEmbed(pick.trailerUrl).src} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={t('common.trailer')} />
-          : <video className="trailer-frame" src={pick.trailerUrl} controls autoPlay />)}
+          : safeExternalUrl(pick.trailerUrl) ? <video className="trailer-frame" src={safeExternalUrl(pick.trailerUrl)} controls autoPlay /> : null)}
       </Modal>
     </div>
   );

@@ -78,7 +78,7 @@ test('start position, audio preference and warmable items', () => {
   const ud = (positionMs: number, played = false) => ({ positionMs, played, playCount: 0, favorite: false, lastPlayedAt: null, rating: null }) as any;
   assert.equal(warmStartMs({ durationMs: 100000, userData: ud(50000) }), 50000);
   assert.equal(warmStartMs({ durationMs: 100000, userData: ud(99000) }), 0, 'finished: from the start');
-  assert.equal(warmStartMs({ durationMs: 100000, userData: ud(50000, true) }), 0);
+  assert.equal(warmStartMs({ durationMs: 100000, userData: ud(50000, true) }), 50000, 're-watched title with saved position resumes (matches isResumable)');
   const media = [{ audioStreams: [{ index: 1, language: 'eng', default: true }, { index: 2, language: 'fra', default: false }] }] as any;
   assert.equal(preferredAudioIndex({ media }, 'fr'), 2);
   assert.equal(preferredAudioIndex({ media }, 'en'), undefined, 'default track: no explicit index (as the player)');

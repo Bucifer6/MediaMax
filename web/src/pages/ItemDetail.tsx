@@ -5,7 +5,7 @@ import type { ExtraType, Item, MediaSource, UserItemData, UserPreferences } from
 import { DEFAULT_PREFERENCES } from '../theme/defaults';
 import { pickAudio, pickSubtitle } from '../player/playerPrefs';
 import { api } from '../api/endpoints';
-import { ApiRequestError, withToken } from '../api/client';
+import { ApiRequestError, safeExternalUrl, withToken } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useAsync, useMediaQuery, useServerEvent } from '../hooks';
@@ -1135,11 +1135,11 @@ export function ItemPage() {
         {item.trailerUrl && youtubeEmbed(item.trailerUrl) ? (
           <iframe className="trailer-frame" src={youtubeEmbed(item.trailerUrl)!} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title={tr('common.trailer')} />
         ) : (
-          item.trailerUrl && <video className="trailer-frame" src={item.trailerUrl} controls autoPlay />
+          safeExternalUrl(item.trailerUrl) && <video className="trailer-frame" src={safeExternalUrl(item.trailerUrl)} controls autoPlay />
         )}
       </Modal>
       <Modal open={modal === 'photo'} onClose={() => setModal(null)} size="xl" className="photo-modal">
-        <img src={item.posterUrl ?? item.thumbUrl ?? ''} alt={item.title} className="photo-full" />
+        <Img src={item.posterUrl ?? item.thumbUrl ?? ''} alt={item.title} className="photo-full" />
       </Modal>
     </div>
   );
