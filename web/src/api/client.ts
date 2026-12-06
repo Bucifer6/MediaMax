@@ -132,6 +132,25 @@ export const http = {
   del: <T>(path: string, query?: object) => request<T>('DELETE', path, { query }),
 };
 
+/**
+ * An image address that is safe to put in `<img src>`: a path on this server, http(s), or an image `data:` / `blob:`
+ * URL, rebuilt from its parsed form. Anything else (javascript:, other schemes, malformed) gives undefined.
+ */
+export function safeImageUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  if (/^data:image\/(png|jpe?g|gif|webp|avif|svg\+xml);/i.test(url)) return url;
+  try {
+    const here = new URL(typeof window !== 'undefined' ? window.location.href : 'http://localhost/');
+    const u = new URL(url, here);
+    if (u.protocol === 'blob:') return u.href;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+    // Same origin: keep the address relative, as it was given.
+    return u.origin === here.origin ? u.pathname + u.search + u.hash : u.href;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Resolve a server-relative URL (image, stream). Optionally request a width. */
 export function mediaUrl(url: string | null | undefined, width?: number): string | undefined {
   if (!url) return undefined;

@@ -5,7 +5,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { MediaSource } from '@mediamax/shared';
-import { mediaUrl } from '../api/client';
+import { mediaUrl, safeImageUrl } from '../api/client';
 import { hashColor, initials } from '../utils/format';
 import { Icon, type IconName } from './Icon';
 import { lazyArtwork, whenNear } from '../tv/lazyImages';
@@ -31,7 +31,9 @@ export function Img({
     el.current = img;
     if (img?.complete && img.naturalWidth > 0 && img.getAttribute('src')) setState('ok');
   }, []);
-  const missing = !src || state === 'error';
+  // Only addresses safe for <img src> (api/client.ts safeImageUrl); anything else shows the fallback.
+  const url = safeImageUrl(mediaUrl(src, width));
+  const missing = !url || state === 'error';
   useEffect(() => {
     if (near || missing || !el.current) return;
     return whenNear(el.current, () => setNear(true));
@@ -40,7 +42,7 @@ export function Img({
   return (
     <img
       ref={ref}
-      src={near ? mediaUrl(src, width) : undefined}
+      src={near ? url : undefined}
       alt={alt}
       loading="lazy"
       decoding="async"
