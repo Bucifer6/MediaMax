@@ -163,6 +163,11 @@ test('season pack: the right SxxEyy file is picked from an in-memory zip; junk i
     { name: 'Movie.2010.1080p.BluRay.x264-SPARKS.srt', data: SRT(['b']) },
   ]), 'zip');
   assert.equal(pickSubtitleFile(versions, { media: parseRelease('Movie.2010.1080p.BluRay.x264-SPARKS.mkv') })?.name, 'Movie.2010.1080p.BluRay.x264-SPARKS.srt');
+  // The language comes from the request body: regex syntax in it is ignored, never compiled.
+  const langs = await extractArchive(createZip([{ name: 'Movie.en.srt', data: SRT(['a']) }, { name: 'Movie.ro.srt', data: SRT(['b']) }]), 'zip');
+  assert.equal(pickSubtitleFile(langs, { language: 'ro' })?.name, 'Movie.ro.srt');
+  assert.doesNotThrow(() => pickSubtitleFile(langs, { language: '((' }));
+  assert.doesNotThrow(() => pickSubtitleFile(langs, { language: '.*' }));
   assert.equal(archiveKind(Buffer.from('Rar!\x1a\x07\x01\x00', 'latin1')), 'rar');
   assert.equal(archiveKind(Buffer.from(SRT(['x']))), null);
 });
