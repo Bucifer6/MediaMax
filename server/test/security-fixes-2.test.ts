@@ -56,7 +56,11 @@ test('media URLs carry a signed, expiring token, never the session token, and it
   // Tampered or expired: refused. Signed out: dead at once.
   assert.equal(auth.authenticate(token.slice(0, -2) + 'xx'), null);
   const did = auth.authenticate(session)!.deviceRowId;
-  assert.equal(auth.authenticate(auth.deviceUrlToken(did, Date.now() - 25 * 3600_000)), null);
+  const stale = auth.deviceUrlToken(did, Date.now() - 25 * 3600_000);
+  assert.ok(auth.authenticate(stale), 'past its day, but the device is playing: still valid (long live TV sessions)');
+  db.run('UPDATE devices SET last_seen_at = ? WHERE id = ?', new Date(Date.now() - 3600_000).toISOString(), did);
+  assert.equal(auth.authenticate(stale), null, 'unused for a while: expired');
+  assert.equal(auth.authenticate(auth.deviceUrlToken(did, Date.now() - 8 * 24 * 3600_000)), null, 'never beyond a week');
   db.run('DELETE FROM devices WHERE id = ?', did);
   assert.equal(auth.authenticate(token), null);
 });

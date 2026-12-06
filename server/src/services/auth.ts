@@ -649,6 +649,9 @@ function deviceContext(key: string, column: 'd.token_hash' | 'd.id', viaUrlToken
  * soon as the device signs out, and they can't be used to change a password, PIN or 2FA.
  */
 export const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
+/** How long past its day a URL token keeps working while in use, and how long "in use" may pause. */
+const URL_TOKEN_MAX_EXTENSION_MS = 6 * 24 * 3600_000;
+const URL_TOKEN_IDLE_MS = 15 * 60_000;
 export function deviceUrlToken(deviceRowId: string, now = Date.now()): string {
   const body = `${deviceRowId}.${Math.floor((now + API_URL_TOKEN_TTL_MS) / 1000).toString(36)}`;
   return `${DEVICE_URL_TOKEN_PREFIX}${body}.${urlTokenSig(`d:${body}`)}`;
@@ -657,7 +660,15 @@ function authenticateDeviceUrlToken(token: string): AuthContext | null {
   const m = /^mmd_([^.]{1,64})\.([0-9a-z]{1,10})\.([\w-]{43})$/.exec(token);
   if (!m) return null;
   const expected = Buffer.from(urlTokenSig(`d:${m[1]}.${m[2]}`));
-  if (!crypto.timingSafeEqual(expected, Buffer.from(m[3])) || parseInt(m[2], 36) * 1000 < Date.now()) return null;
+  if (!crypto.timingSafeEqual(expected, Buffer.from(m[3]))) return null;
+  const exp = parseInt(m[2], 36) * 1000;
+  if (exp < Date.now()) {
+    // A stream that plays on (live TV for a day, a long playlist) keeps reloading the URL it started with: past the
+    // day, the token still works while the device keeps using it (seen in the last 15 minutes), up to a week.
+    // A copied URL that sits unused stops working after a day.
+    const last = db.get<{ last_seen_at: string }>('SELECT last_seen_at FROM devices WHERE id = ?', m[1])?.last_seen_at;
+    if (Date.now() > exp + URL_TOKEN_MAX_EXTENSION_MS || !last || Date.now() - Date.parse(last) > URL_TOKEN_IDLE_MS) return null;
+  }
   return deviceContext(m[1], 'd.id', true);
 }
 
