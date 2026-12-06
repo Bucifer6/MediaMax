@@ -52,7 +52,7 @@ const PUBLIC = new Set([
   'GET /api/v1/system/info', 'POST /api/v1/setup', // setup refuses once a user exists
   'GET /api/v1/branding', 'GET /api/v1/branding/assets/:file', 'GET /api/v1/branding/custom.css',
   'POST /api/v1/auth/login', 'GET /api/v1/auth/profiles', 'POST /api/v1/auth/profile-login',
-  'GET /api/v1/auth/oidc/start', 'GET /api/v1/auth/oidc/callback',
+  'GET /api/v1/auth/oidc/start', 'GET /api/v1/auth/oidc/callback', 'POST /api/v1/auth/oidc/exchange', // one-time code + PKCE verifier
   'POST /api/v1/auth/link/request', 'GET /api/v1/auth/link/poll', // the poll token is the secret
   'GET /api/v1/invites/:code/preview', 'POST /api/v1/invites/:code/accept', // the invite code is the secret
   'GET /api/v1/auth/password-link/:token', 'POST /api/v1/auth/password-link/:token', // the random token is the secret

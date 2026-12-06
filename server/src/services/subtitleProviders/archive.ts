@@ -63,8 +63,8 @@ export async function extractArchive(buf: Buffer, kind: ArchiveKind): Promise<Ar
     fs.writeFileSync(file, buf);
     // Both tools refuse absolute paths and ".." by default; -p- / -p stop password prompts.
     const r = kind === 'rar' && t.unrar
-      ? await runTool(t.unrar, ['x', '-o+', '-p-', '-inul', '-y', file, out + path.sep], 60000)
-      : await runTool(t.sevenZip!, ['x', '-y', '-bd', '-p', `-o${out}`, file], 60000);
+      ? await runTool(t.unrar, ['x', '-o+', '-p-', '-inul', '-y', file, out + path.sep], 60000, { dir: out, maxBytes: 8 * MAX_ENTRY })
+      : await runTool(t.sevenZip!, ['x', '-y', '-bd', '-p', `-o${out}`, file], 60000, { dir: out, maxBytes: 8 * MAX_ENTRY });
     if (!r.ok) throw new HttpError(422, `Could not unpack the ${kind.toUpperCase()} archive: ${r.error}`, 'unsupported_archive');
     return walk(out);
   } finally {

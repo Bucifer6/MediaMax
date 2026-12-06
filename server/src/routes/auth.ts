@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateUserRequest, LoginRequest, PinLoginRequest, UpdateMeRequest, UpdateUserRequest } from '@mediamax/shared';
-import { requireAccountOwner, requireAdmin, requireDeviceSession, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAccountOwner, requireAdmin, requireAdminDevice, requireDeviceSession, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import * as auth from '../services/auth.js';
 import * as oidc from '../services/oidc.js';
 import * as invites from '../services/invites.js';
@@ -97,11 +97,11 @@ export default async function authRoutes(app: FastifyInstance) {
 
   /* Single sign-on (OpenID Connect). Clients open /auth/oidc/start in a browser;
      the server redirects back to `redirect` with #token=… or #error=…. */
-  app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string } }>('/auth/oidc/start', async (req, reply) => {
+  app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string; codeChallenge?: string } }>('/auth/oidc/start', async (req, reply) => {
     // One origin for both the IdP callback and the allowed token redirect.
     const base = trimTrailingSlashes(getSettings().publicUrl ?? '') || `${req.protocol}://${req.host}`;
     const redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);
-    const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any));
+    const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge);
     const secure = base.startsWith('https:') ? '; Secure' : '';
     reply.header('Set-Cookie', `mm_oidc_state=${state}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
     return reply.redirect(url);
@@ -115,6 +115,12 @@ export default async function authRoutes(app: FastifyInstance) {
     return reply.redirect(await oidc.finishLogin(req.query.state, req.query.code, cookieState, remoteAddr(req) ?? undefined));
   });
 
+  // Apps finish single sign-on here: the one-time code from `#code=` plus the PKCE verifier give the session token.
+  app.post<{ Body: { code?: string; codeVerifier?: string } }>('/auth/oidc/exchange', async (req) => {
+    const ip = remoteAddr(req);
+    return limited(ip, async () => oidc.exchangeAppCode(req.body?.code, req.body?.codeVerifier));
+  });
+
   app.post('/auth/link/request', async (req) => auth.requestLinkCode(deviceFromRequest(req, (req.body ?? {}) as any), remoteAddr(req)));
   app.get<{ Querystring: { pollToken: string } }>('/auth/link/poll', async (req, reply) => {
     noCache(reply);
@@ -126,6 +132,13 @@ export default async function authRoutes(app: FastifyInstance) {
     auth.logout(requireUser(req));
     return { ok: true };
   });
+  // A short-lived token for media URLs (`?token=`), so clients never put their long-lived session token in a URL.
+  app.get('/auth/url-token', async (req, reply) => {
+    noCache(reply);
+    const a = requireUser(req);
+    return { token: a.token, expiresAt: new Date(Date.now() + auth.API_URL_TOKEN_TTL_MS).toISOString() };
+  });
+
   app.get('/auth/me', async (req, reply) => {
     noCache(reply);
     return requireUser(req).user;
@@ -134,7 +147,7 @@ export default async function authRoutes(app: FastifyInstance) {
   app.patch<{ Body: UpdateMeRequest }>('/auth/me', { bodyLimit: 4 * auth.MAX_PREFERENCES_BYTES }, async (req) => {
     const ctx = requireUser(req);
     // Changing sign-in secrets needs a signed-in device; an API key can still edit the profile's name, avatar, etc.
-    if (ctx.deviceRowId.startsWith('apikey:') && (req.body?.password !== undefined || req.body?.pin !== undefined)) requireDeviceSession(req);
+    if ((ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) && (req.body?.password !== undefined || req.body?.pin !== undefined)) requireDeviceSession(req);
     return auth.updateMe(ctx.user.id, req.body ?? {}, ctx.deviceRowId);
   });
   app.post('/auth/me/avatar', async (req) => {
@@ -160,7 +173,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return auth.getUser(user.id);
   });
   app.delete<{ Params: { id: string } }>('/users/:id/2fa', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     auth.totpDisable(req.params.id, '', true);
     void a;
     return auth.getUser(req.params.id);
@@ -184,7 +197,7 @@ export default async function authRoutes(app: FastifyInstance) {
     requireAdmin(req);
     return invites.listInvites(origin(req));
   });
-  app.post<{ Body: CreateInviteRequest }>('/invites', async (req) => invites.createInvite(requireAdmin(req).user, req.body ?? {}, origin(req)));
+  app.post<{ Body: CreateInviteRequest }>('/invites', async (req) => invites.createInvite(requireAdminDevice(req).user, req.body ?? {}, origin(req)));
   app.delete<{ Params: { code: string } }>('/invites/:code', async (req) => {
     requireAdmin(req);
     invites.deleteInvite(req.params.code);
@@ -221,14 +234,19 @@ export default async function authRoutes(app: FastifyInstance) {
     return auth.listUsers();
   });
   app.post<{ Body: CreateUserRequest }>('/users', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     const u = await auth.createUser(req.body ?? ({} as CreateUserRequest));
     logActivity('user.create', `User ${u.displayName} created`, { userId: a.user.id, userName: a.user.displayName });
     return u;
   });
-  app.patch<{ Params: { id: string }; Body: UpdateUserRequest }>('/users/:id', async (req) => auth.updateUser(req.params.id, req.body ?? {}, requireAdmin(req).user.id));
+  app.patch<{ Params: { id: string }; Body: UpdateUserRequest }>('/users/:id', async (req) => {
+    const b = req.body ?? {};
+    // Sign-in credentials, admin rights and the account's name: never from an API key (other edits are fine).
+    const credential = ['password', 'pin', 'isAdmin', 'username', 'disabled'].some((k) => (b as Record<string, unknown>)[k] !== undefined);
+    return auth.updateUser(req.params.id, b, (credential ? requireAdminDevice(req) : requireAdmin(req)).user.id);
+  });
   app.delete<{ Params: { id: string } }>('/users/:id', async (req) => {
-    const a = requireAdmin(req);
+    const a = requireAdminDevice(req);
     auth.deleteUser(req.params.id, a.user.id);
     // Its streams (and its profiles') would otherwise run on until reaped, failing every progress report.
     stopUserSessions(req.params.id);

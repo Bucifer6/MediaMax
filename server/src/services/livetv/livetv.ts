@@ -9,6 +9,8 @@ import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js
 import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage, imageUrl } from '../images.js';
+import { isPrivateAddress } from '../../util/net.js';
+import net from 'node:net';
 import { getBranding } from '../branding.js';
 import { getSettings } from '../settings.js';
 import { events, bus } from '../events.js';
@@ -45,6 +47,26 @@ function toSource(r: Row): LiveSource {
     } : {}),
   };
 }
+
+/**
+ * Artwork links a source hands us (channel logos, VOD posters): fetched through the SSRF guard unless the source
+ * itself is on the home network (a TVHeadend or Enigma2 box serving its own picons). A provider on the internet can
+ * therefore never make the server request LAN addresses through its logo URLs.
+ */
+function sourceOnLan(url: string | null | undefined): boolean {
+  let host: string;
+  try {
+    host = new URL(/^https?:\/\//i.test(url ?? '') ? String(url) : `http://${url}`).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  if (net.isIP(host)) return isPrivateAddress(host);
+  return host === 'localhost' || !host.includes('.') || /\.(local|lan|home|internal|home\.arpa)$/.test(host);
+}
+const sourceImage = (src: Row | null | undefined) => {
+  const untrusted = !sourceOnLan(src?.url);
+  return (url: string | null | undefined) => registerRemoteImage(url, { untrusted });
+};
 
 const creds = (r: Row): xt.XtreamCreds => ({ url: r.url, username: r.username ?? '', password: r.password ?? '', userAgent: r.user_agent });
 
@@ -341,11 +363,12 @@ function syncChannels(sourceId: string, cats: { remoteId: string; name: string }
       if (!seenCats.has(r.id)) db.run('DELETE FROM channel_categories WHERE id = ?', r.id);
     }
     const seen = new Set<string>();
+    const logo = sourceImage(db.get('SELECT url FROM live_sources WHERE id = ?', sourceId));
     chans.forEach((c, i) => {
       const id = stableId(sourceId, 'ch', c.remoteId);
       seen.add(id);
       const row = {
-        source_id: sourceId, remote_id: c.remoteId, number: c.number ?? i + 1, name: c.name, logo: registerRemoteImage(c.logo),
+        source_id: sourceId, remote_id: c.remoteId, number: c.number ?? i + 1, name: c.name, logo: logo(c.logo),
         category_id: c.category ? catIds.get(c.category) ?? null : null, stream_url: c.streamUrl, has_archive: c.archive, archive_days: c.archiveDays,
         epg_channel_id: c.epgId, sort_order: i, radio: c.radio ? 1 : 0,
       };
@@ -465,6 +488,7 @@ function yearFrom(name: string, y?: string | null): number | null {
 const cleanName = (n: string) => n.replace(/^\s*(?:[A-Z]{2,3}|4K|VOD)\s*[|:-]\s*/i, '').replace(/\s*\(\d{4}\)\s*$/, '').trim() || n;
 
 async function importVod(src: Row) {
+  const art = sourceImage(src);
   const c = creds(src);
   const libId = ensureIptvLibrary(src, 'iptv-movies');
   const [cats, vods] = await Promise.all([xt.vodCategories(c), xt.vodStreams(c)]);
@@ -486,11 +510,11 @@ async function importVod(src: Row) {
       if (!ex) {
         db.insert('items', {
           id, library_id: libId, type: 'movie', title, sort_title: sortTitle(title), year: yearFrom(v.name ?? '', v.year), community_rating: rating,
-          poster: registerRemoteImage(v.stream_icon || null), added_at: added, updated_at: now, remote_ref: String(v.stream_id),
+          poster: art(v.stream_icon || null), added_at: added, updated_at: now, remote_ref: String(v.stream_id),
           genres: JSON.stringify(genre ? [genre] : []), external_ids: JSON.stringify({ xtream: String(v.stream_id), ...(v.tmdb ? { tmdb: String(v.tmdb) } : {}) }),
         });
       } else if (!ex.metadata_fetched_at) {
-        db.run('UPDATE items SET title = ?, sort_title = ?, poster = COALESCE(?, poster), community_rating = ? WHERE id = ?', title, sortTitle(title), registerRemoteImage(v.stream_icon || null), rating, id);
+        db.run('UPDATE items SET title = ?, sort_title = ?, poster = COALESCE(?, poster), community_rating = ? WHERE id = ?', title, sortTitle(title), art(v.stream_icon || null), rating, id);
       }
       db.upsert('media', { id: stableId('xmedia', id), item_id: id, path: null, remote_url: xt.vodUrl(c, v.stream_id, v.container_extension || 'mp4'), container: (v.container_extension || 'mp4').toLowerCase(), probed_at: null });
     }
@@ -502,6 +526,7 @@ async function importVod(src: Row) {
 }
 
 async function importSeries(src: Row) {
+  const art = sourceImage(src);
   const c = creds(src);
   const libId = ensureIptvLibrary(src, 'iptv-shows');
   const [cats, list] = await Promise.all([xt.seriesCategories(c), xt.seriesList(c)]);
@@ -522,7 +547,7 @@ async function importSeries(src: Row) {
       const ex = db.get('SELECT id, extra FROM items WHERE id = ?', id);
       const fields = {
         title, sort_title: sortTitle(title), year: yearFrom(s.name ?? '', s.year ?? s.releaseDate ?? s.release_date), overview: s.plot || null,
-        community_rating: s.rating != null && s.rating !== '' ? Number(s.rating) || null : null, poster: registerRemoteImage(s.cover || null), backdrop: registerRemoteImage(backdrop || null),
+        community_rating: s.rating != null && s.rating !== '' ? Number(s.rating) || null : null, poster: art(s.cover || null), backdrop: art(backdrop || null),
         genres: JSON.stringify([...new Set(genres)]), trailer_url: s.youtube_trailer ? `https://www.youtube.com/watch?v=${s.youtube_trailer}` : null,
         people: JSON.stringify((s.cast ?? '').split(',').map((n) => n.trim()).filter(Boolean).slice(0, 15).map((name) => ({ name, role: null, kind: 'actor', imageUrl: null }))),
       };
@@ -554,6 +579,7 @@ export async function ensureIptvDetails(itemId: string): Promise<void> {
   if (!target) return;
   const src = sourceForItem(target);
   if (!src) return;
+  const art = sourceImage(src);
   const c = creds(src);
   try {
     if (target.type === 'movie' && !target.metadata_fetched_at) {
@@ -567,8 +593,8 @@ export async function ensureIptvDetails(itemId: string): Promise<void> {
       const genres = String(i.genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean);
       const rel = i.releasedate ?? i.release_date ?? null;
       db.update('items', target.id, {
-        overview: i.plot ?? i.description ?? target.overview, backdrop: bd ? registerRemoteImage(bd) : target.backdrop,
-        poster: target.poster ?? registerRemoteImage(i.movie_image ?? i.cover_big ?? null), duration_ms: i.duration_secs ? i.duration_secs * 1000 : target.duration_ms,
+        overview: i.plot ?? i.description ?? target.overview, backdrop: bd ? art(bd) : target.backdrop,
+        poster: target.poster ?? art(i.movie_image ?? i.cover_big ?? null), duration_ms: i.duration_secs ? i.duration_secs * 1000 : target.duration_ms,
         people: people.length ? JSON.stringify(people) : target.people, genres: genres.length ? JSON.stringify([...new Set([...parseJson<string[]>(target.genres, []), ...genres])]) : target.genres,
         release_date: rel, year: target.year ?? (rel ? parseInt(rel, 10) || null : null), content_rating: i.mpaa_rating || i.age || null,
         trailer_url: i.youtube_trailer ? `https://www.youtube.com/watch?v=${i.youtube_trailer}` : null, original_title: i.o_name && i.o_name !== target.title ? i.o_name : null,
@@ -587,7 +613,7 @@ export async function ensureIptvDetails(itemId: string): Promise<void> {
         for (const sn of seasonNums) {
           const sid = stableId(target.id, 'season', sn);
           const meta = info.seasons?.find((s) => Number(s.season_number) === sn);
-          const fields = { library_id: target.library_id, type: 'season', title: meta?.name && !/^season \d+$/i.test(meta.name) ? meta.name : `Season ${sn}`, idx: sn, parent_id: target.id, poster: registerRemoteImage(meta?.cover_big || meta?.cover || null), overview: meta?.overview || null };
+          const fields = { library_id: target.library_id, type: 'season', title: meta?.name && !/^season \d+$/i.test(meta.name) ? meta.name : `Season ${sn}`, idx: sn, parent_id: target.id, poster: art(meta?.cover_big || meta?.cover || null), overview: meta?.overview || null };
           if (db.get('SELECT 1 FROM items WHERE id = ?', sid)) db.update('items', sid, { ...fields, updated_at: now });
           else db.insert('items', { id: sid, ...fields, sort_title: fields.title.toLowerCase(), added_at: now, updated_at: now });
         }
@@ -599,7 +625,7 @@ export async function ensureIptvDetails(itemId: string): Promise<void> {
           const title = (e.title ?? '').replace(new RegExp(`^${(target.title as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*-\\s*`, 'i'), '').replace(/^S\d+E\d+\s*-?\s*/i, '').trim() || `Episode ${en ?? ''}`;
           const fields = {
             library_id: target.library_id, type: 'episode', title, sort_title: sortTitle(title), idx: en, parent_idx: sn, parent_id: sid, grandparent_id: target.id,
-            overview: e.info?.plot || null, thumb: registerRemoteImage(e.info?.movie_image || null), duration_ms: e.info?.duration_secs ? e.info.duration_secs * 1000 : null,
+            overview: e.info?.plot || null, thumb: art(e.info?.movie_image || null), duration_ms: e.info?.duration_secs ? e.info.duration_secs * 1000 : null,
             release_date: e.info?.releasedate || e.info?.air_date || null, community_rating: e.info?.rating ? Number(e.info.rating) || null : null, remote_ref: String(e.id),
           };
           if (db.get('SELECT 1 FROM items WHERE id = ?', eid)) db.update('items', eid, { ...fields, updated_at: now });

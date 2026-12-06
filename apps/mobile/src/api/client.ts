@@ -237,6 +237,14 @@ export interface RequestOptions {
   allow401?: boolean;
 }
 
+/**
+ * Short-lived, signed tokens for media URLs (GET /auth/url-token), per server and session: URLs handed to players,
+ * Cast receivers and downloaders carry these instead of the long-lived session token. Until one arrives (or on an
+ * older server) the session token is used as before.
+ */
+const urlTokens = new Map<string, { token: string; refreshAt: number }>();
+const urlTokenLoads = new Map<string, Promise<void>>();
+
 export class MediaMaxClient {
   readonly baseUrl: string;
   readonly token: string | null;
@@ -284,11 +292,40 @@ export class MediaMaxClient {
     return `${abs}${abs.includes('?') ? '&' : '?'}w=${Math.round(width)}`;
   }
 
+  /** Fetch (or renew) the short-lived media token for this session. */
+  refreshUrlToken(): Promise<void> {
+    if (!this.token) return Promise.resolve();
+    const key = `${this.baseUrl}|${this.token}`;
+    let p = urlTokenLoads.get(key);
+    if (!p) {
+      p = this.request<{ token?: string; expiresAt?: string }>('GET', '/auth/url-token', { allow401: true, timeoutMs: 10000 })
+        .then((j) => {
+          const exp = Date.parse(j?.expiresAt ?? '');
+          if (j?.token && Number.isFinite(exp)) {
+            if (urlTokens.size > 20) urlTokens.clear();
+            urlTokens.set(key, { token: j.token, refreshAt: exp - (exp - Date.now()) / 2 });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => urlTokenLoads.delete(key));
+      urlTokenLoads.set(key, p);
+    }
+    return p;
+  }
+
+  private mediaToken(): string | null {
+    if (!this.token) return null;
+    const fresh = urlTokens.get(`${this.baseUrl}|${this.token}`);
+    if (!fresh || Date.now() > fresh.refreshAt) void this.refreshUrlToken();
+    return fresh?.token ?? this.token;
+  }
+
   /** Append ?token= for URLs handed to native components that cannot send headers. */
   withAuthQuery(pathOrUrl: string): string {
     const abs = this.absolute(pathOrUrl);
-    if (!this.token || /[?&]token=/.test(abs)) return abs;
-    return `${abs}${abs.includes('?') ? '&' : '?'}token=${encodeURIComponent(this.token)}`;
+    const token = this.mediaToken();
+    if (!token || /[?&]token=/.test(abs)) return abs;
+    return `${abs}${abs.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
   }
 
   wsUrl(): string | null {
@@ -781,8 +818,13 @@ export class MediaMaxClient {
 
   /* ------------------------------- SSO ------------------------------ */
   /** Browser URL that starts an OpenID Connect sign-in and ends at `${redirect}#token=…`. */
-  oidcStartUrl(redirect: string) {
-    return `${this.baseUrl}${API_PREFIX}/auth/oidc/start${buildQuery({ redirect, deviceId: this.device.deviceId, deviceName: this.device.deviceName, platform: this.device.platform })}`;
+  oidcStartUrl(redirect: string, codeChallenge?: string) {
+    return `${this.baseUrl}${API_PREFIX}/auth/oidc/start${buildQuery({ redirect, codeChallenge, deviceId: this.device.deviceId, deviceName: this.device.deviceName, platform: this.device.platform })}`;
+  }
+
+  /** App sign-ins come back with `#code=`: redeem it with the PKCE verifier behind `codeChallenge`. */
+  oidcExchange(code: string, codeVerifier: string) {
+    return this.request<AuthResponse>('POST', '/auth/oidc/exchange', { body: { code, codeVerifier }, allow401: true });
   }
 
   /* ------------------------- Stats / Trakt -------------------------- */
