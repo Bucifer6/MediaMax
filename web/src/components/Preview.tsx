@@ -16,7 +16,7 @@ export function trailerFor(itemId: string): Promise<Item | null> {
   return p;
 }
 
-function useMediaQuery(q: string): boolean {
+export function useMediaQuery(q: string): boolean {
   const [m, setM] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(q).matches);
   useEffect(() => {
     const mq = window.matchMedia?.(q);

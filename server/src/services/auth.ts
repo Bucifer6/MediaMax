@@ -205,7 +205,7 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
   // Stream picker auto-play: a mode, and keywords ("2160p|remux") matched as plain text.
   if (prefs.sourceAutoplay !== undefined && !['manual', 'first', 'regex'].includes(prefs.sourceAutoplay)) delete prefs.sourceAutoplay;
   if (prefs.sourceAutoplayRegex !== undefined && prefs.sourceAutoplayRegex !== null) prefs.sourceAutoplayRegex = String(prefs.sourceAutoplayRegex).slice(0, 200);
-  for (const k of ['showOnlyPreferredSubtitles', 'blurUnwatchedEpisodes', 'blurNextUp', 'parentalGuideOverlay', 'focusTrailers', 'trailerSound'] as const) {
+  for (const k of ['showOnlyPreferredSubtitles', 'blurUnwatchedEpisodes', 'blurNextUp', 'parentalGuideOverlay', 'focusTrailers', 'trailerSound', 'themeSongs', 'themeVideos'] as const) {
     if (prefs[k] !== undefined && typeof prefs[k] !== 'boolean') delete prefs[k];
   }
   const xf = Number(prefs.musicCrossfadeSec);

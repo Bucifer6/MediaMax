@@ -15,7 +15,7 @@ import { getSettings } from '../services/settings.js';
 import { spawn } from 'node:child_process';
 import { config } from '../config.js';
 import { assertPublicUrl, safeFetch } from '../util/net.js';
-import { REMOTE_PROTOCOLS } from '../util/misc.js';
+import { REMOTE_PROTOCOLS, parseJson } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
 import { events } from '../services/events.js';
 import { renditionRequest } from '../services/abr.js';
@@ -214,6 +214,19 @@ export default async function playbackRoutes(app: FastifyInstance) {
   });
 
   /* ------------------------------ streams --------------------------- */
+  // Theme songs and theme videos (backdrops) of a movie or show, played on its page.
+  app.get<{ Params: { id: string; kind: string; n: string } }>('/items/:id/theme/:kind/:n', async (req, reply) => {
+    const { user } = requireUser(req);
+    assertRemoteAllowed(user, remoteAddr(req));
+    assertCanSee(user, req.params.id);
+    const row = db.get<{ extra: string | null }>('SELECT extra FROM items WHERE id = ?', req.params.id);
+    const themes = parseJson<{ themes?: { songs?: unknown; videos?: unknown } }>(row?.extra, {}).themes;
+    const list = req.params.kind === 'song' ? themes?.songs : req.params.kind === 'video' ? themes?.videos : undefined;
+    const file = Array.isArray(list) && /^\d{1,2}$/.test(req.params.n) ? list[Number(req.params.n)] : undefined;
+    if (typeof file !== 'string') throw notFound('No such theme');
+    return sendFileRange(req, reply, file, MIME[path.extname(file).slice(1).toLowerCase()] ?? 'application/octet-stream');
+  });
+
   app.get<{ Params: { mediaId: string }; Querystring: { session?: string } }>('/stream/direct/:mediaId', async (req, reply) => {
     const { user } = requireUser(req);
     assertRemoteAllowed(user, remoteAddr(req));

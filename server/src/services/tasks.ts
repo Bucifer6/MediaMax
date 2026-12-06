@@ -140,7 +140,7 @@ const DEFS: TaskDef[] = [
     run: async (progress) => {
       const libs = db.all<{ id: string }>("SELECT id FROM libraries WHERE type IN ('movies','shows','music','audiobooks') AND fetch_metadata = 1");
       for (let i = 0; i < libs.length; i++) {
-        await enrichLibrary(libs[i].id, { refresh: true, onProgress: (d, t) => progress(Math.min(99, Math.round(((i + d / Math.max(t, 1)) / libs.length) * 100))) });
+        await enrichLibrary(libs[i].id, { refresh: true, local: true, onProgress: (d, t) => progress(Math.min(99, Math.round(((i + d / Math.max(t, 1)) / libs.length) * 100))) });
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
     },

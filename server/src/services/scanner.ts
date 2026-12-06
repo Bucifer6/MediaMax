@@ -252,19 +252,43 @@ function under(dir: string): [string, string] {
 
 const imgNames = (bases: string[]) => bases.flatMap((b) => ['jpg', 'jpeg', 'png', 'webp', 'tbn'].map((e) => `${b}.${e}`));
 
-/** Upsert a structural item. Metadata fields are only written on creation or when not yet enriched/locked. */
-function ensureItem(fields: Row & { id: string; library_id: string; type: string; title: string }): Row {
+const camel = (k: string) => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+
+interface EnsureOpts {
+  /** Columns the item's NFO set: they replace what an online provider wrote, and providers leave them alone after. */
+  nfo?: string[];
+  /** Keys merged into the item's extra JSON (undefined removes a key). */
+  extra?: Record<string, unknown>;
+}
+
+/**
+ * Upsert a structural item. Metadata fields are only written on creation or when not yet enriched/locked, except the
+ * ones the NFO sets (`opts.nfo`): local metadata comes first, so they are written even over enriched values.
+ */
+function ensureItem(fields: Row & { id: string; library_id: string; type: string; title: string }, opts: EnsureOpts = {}): Row {
   const existing = db.get('SELECT * FROM items WHERE id = ?', fields.id);
   const now = nowIso();
+  const nfo = new Set(opts.nfo ?? []);
+  // Fields from an NFO, kept with the item so the metadata providers don't overwrite them (see protectedFields).
+  const extraPatch: Record<string, unknown> = { ...opts.extra, nfoFields: nfo.size ? [...nfo].map(camel) : undefined };
+  const mergeExtra = (base: Record<string, unknown>) => {
+    const out = { ...base };
+    for (const [k, v] of Object.entries(extraPatch)) {
+      if (v === undefined) delete out[k];
+      else out[k] = v;
+    }
+    return out;
+  };
   if (!existing) {
-    db.insert('items', { sort_title: sortTitle(fields.title), added_at: now, updated_at: now, ...fields });
+    const extra = mergeExtra(parseJson<Record<string, unknown>>(fields.extra, {}));
+    db.insert('items', { sort_title: sortTitle(fields.title), added_at: now, updated_at: now, ...fields, ...(Object.keys(extra).length ? { extra: JSON.stringify(extra) } : {}) });
     return db.get('SELECT * FROM items WHERE id = ?', fields.id)!;
   }
   const locked = new Set(parseJson<string[]>(existing.locked_fields, []));
   const patch: Row = {};
   const structural = ['parent_id', 'grandparent_id', 'path', 'library_id'];
   for (const [k, v] of Object.entries(fields)) {
-    if (k === 'id' || v === undefined) continue;
+    if (k === 'id' || k === 'extra' || v === undefined) continue;
     if (structural.includes(k)) {
       if (existing[k] !== v) patch[k] = v;
       continue;
@@ -274,13 +298,20 @@ function ensureItem(fields: Row & { id: string; library_id: string; type: string
       continue;
     }
     // Don't clobber enriched metadata or user-locked fields.
-    const camel = k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
-    if (locked.has(camel) || locked.has(k)) continue;
-    if (existing.metadata_fetched_at && ['title', 'overview', 'year', 'genres', 'people', 'studios', 'community_rating', 'content_rating', 'tagline', 'original_title', 'release_date'].includes(k)) continue;
+    if (locked.has(camel(k)) || locked.has(k)) continue;
+    if (k === 'external_ids') {
+      // Ids found on disk are added to the ones the providers found, not swapped for them.
+      const merged = JSON.stringify({ ...parseJson<Record<string, unknown>>(existing.external_ids, {}), ...parseJson<Record<string, unknown>>(v as string, {}) });
+      if (merged !== existing.external_ids) patch.external_ids = merged;
+      continue;
+    }
+    if (existing.metadata_fetched_at && !nfo.has(k) && ['title', 'overview', 'year', 'genres', 'people', 'studios', 'community_rating', 'content_rating', 'tagline', 'original_title', 'release_date', 'trailer_url'].includes(k)) continue;
     if (['poster', 'backdrop', 'logo', 'thumb'].includes(k) && existing[k] && !v) continue;
     if (existing[k] !== v && v !== null) patch[k] = v;
   }
   if (patch.title && !locked.has('sortTitle')) patch.sort_title = sortTitle(patch.title);
+  const extra = JSON.stringify(mergeExtra(fields.extra !== undefined ? parseJson<Record<string, unknown>>(fields.extra, {}) : parseJson<Record<string, unknown>>(existing.extra, {})));
+  if (extra !== (existing.extra ?? '{}')) patch.extra = extra;
   if (Object.keys(patch).length) {
     patch.updated_at = now;
     db.update('items', fields.id, patch);
@@ -305,6 +336,135 @@ function nfoFields(n: NfoData | null): Row {
   if (n.ids && Object.values(n.ids).some(Boolean)) f.external_ids = JSON.stringify(n.ids);
   if (n.trailer && /^https?:/.test(n.trailer)) f.trailer_url = n.trailer;
   return f;
+}
+
+/** The metadata columns an NFO's fields fill (not its ids, which are merged with the providers' ones). */
+const nfoColumns = (f: Row) => Object.keys(f).filter((k) => k !== 'external_ids');
+
+/* ------------------------- local metadata (NFO, artwork, theme media) ------------------------- */
+
+const THEME_AUDIO = ['mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav'];
+const THEME_VIDEO = ['mp4', 'm4v', 'webm', 'mov', 'mkv'];
+const MAX_THEMES = 10;
+
+/** Theme media of a title (Emby/Jellyfin/Kodi layout): theme.mp3 or theme-music/*, and backdrops/* videos. */
+export interface ThemeMedia {
+  songs: string[];
+  videos: string[];
+}
+
+async function themesIn(dir: string): Promise<ThemeMedia | undefined> {
+  const songs: string[] = [];
+  const videos: string[] = [];
+  const own = findFile(dir, THEME_AUDIO.map((e) => `theme.${e}`));
+  if (own) songs.push(own);
+  const sub = async (folder: string, exts: string[], out: string[]) => {
+    const d = findFile(dir, [folder]);
+    if (!d) return;
+    try {
+      const names = (await fs.promises.readdir(d, { encoding: 'buffer' })).filter(isValidUtf8Name).map((b) => b.toString('utf8'));
+      for (const n of names.sort()) if (!n.startsWith('.') && exts.includes(ext(n))) out.push(path.join(d, n));
+    } catch { /* not a folder, or unreadable */ }
+  };
+  await sub('theme-music', THEME_AUDIO, songs);
+  await sub('backdrops', THEME_VIDEO, videos);
+  return songs.length || videos.length ? { songs: songs.slice(0, MAX_THEMES), videos: videos.slice(0, MAX_THEMES) } : undefined;
+}
+
+interface Local {
+  fields: Row;
+  opts: EnsureOpts;
+}
+
+/** A movie file's NFO, artwork and (in its own folder) theme media. Folder listings must be prefetched. */
+async function movieLocal(file: string, ownFolder: boolean): Promise<Local> {
+  const dir = path.dirname(file);
+  const base = stripExt(path.basename(file));
+  const nfo = nfoFields(await nfoIn(dir, [`${base}.nfo`, ...(ownFolder ? ['movie.nfo'] : [])]));
+  const poster = findFile(dir, imgNames([`${base}-poster`, ...(ownFolder ? ['poster', 'folder', 'cover', 'movie'] : [])]));
+  const backdrop = findFile(dir, imgNames([`${base}-fanart`, `${base}-backdrop`, ...(ownFolder ? ['fanart', 'backdrop', 'background', 'art'] : [])]));
+  const logo = findFile(dir, imgNames([`${base}-logo`, `${base}-clearlogo`, ...(ownFolder ? ['logo', 'clearlogo'] : [])]));
+  return {
+    fields: { ...nfo, poster: registerImage(poster), backdrop: registerImage(backdrop), logo: registerImage(logo) },
+    opts: { nfo: nfoColumns(nfo), extra: { themes: ownFolder ? await themesIn(dir) : undefined } },
+  };
+}
+
+/** A show folder's tvshow.nfo, artwork and theme media. */
+async function showLocal(showDir: string): Promise<Local> {
+  const nfo = nfoFields(await nfoIn(showDir, ['tvshow.nfo']));
+  return {
+    fields: {
+      ...nfo,
+      poster: registerImage(findFile(showDir, imgNames(['poster', 'folder', 'cover', 'show']))),
+      backdrop: registerImage(findFile(showDir, imgNames(['fanart', 'backdrop', 'background', 'art']))),
+      logo: registerImage(findFile(showDir, imgNames(['logo', 'clearlogo']))),
+    },
+    opts: { nfo: nfoColumns(nfo), extra: { themes: await themesIn(showDir) } },
+  };
+}
+
+function seasonPoster(seasonDir: string | null, showDir: string | null, num: number): string | null {
+  const pad = String(num).padStart(2, '0');
+  return (seasonDir && findFile(seasonDir, imgNames(['poster', 'folder', 'cover'])))
+    || (showDir ? findFile(showDir, imgNames([`season${pad}-poster`, `season${num}-poster`, num === 0 ? 'season-specials-poster' : '__none'])) : null);
+}
+
+/** An episode file's NFO and thumbnail. */
+async function episodeLocal(file: string): Promise<Local> {
+  const dir = path.dirname(file);
+  const base = stripExt(path.basename(file));
+  const nfo = nfoFields(await nfoIn(dir, [`${base}.nfo`]));
+  return { fields: { ...nfo, thumb: registerImage(findFile(dir, imgNames([`${base}-thumb`, base]))) }, opts: { nfo: nfoColumns(nfo) } };
+}
+
+/**
+ * Read a movie's or show's NFOs, artwork and theme media from disk again (a show with its seasons and episodes), as
+ * a scan does. Run by a manual metadata refresh before the online providers, so files added since the last scan are
+ * picked up, and come first.
+ */
+export async function refreshLocalMetadata(itemId: string): Promise<void> {
+  const item = db.get('SELECT * FROM items WHERE id = ?', itemId);
+  if (!item?.library_id || (item.type !== 'movie' && item.type !== 'show')) return;
+  const lib = db.get<{ paths: string }>('SELECT paths FROM libraries WHERE id = ?', item.library_id);
+  const roots = parseJson<string[]>(lib?.paths, []).map((r) => path.resolve(r));
+  const rootOf = (p: string) => roots.find((r) => p.startsWith(r + path.sep)) ?? path.dirname(p);
+  /** List `dir` and the folders above it up to the library folder (what findFile looks in). */
+  const list = (dir: string) => prefetchListings({ path: path.join(dir, '_'), root: rootOf(dir) } as FileEntry);
+  const base = (r: Row) => ({ id: r.id as string, library_id: r.library_id as string, type: r.type as string, title: r.title as string });
+  await scanListings.run(new Map(), async () => {
+    if (item.type === 'movie') {
+      for (const m of db.all<{ path: string }>('SELECT path FROM media WHERE item_id = ? AND path IS NOT NULL ORDER BY path', item.id)) {
+        if (!(await exists(m.path))) continue;
+        await list(path.dirname(m.path));
+        const local = await movieLocal(m.path, item.path === path.dirname(m.path));
+        ensureItem({ ...base(db.get('SELECT * FROM items WHERE id = ?', item.id)!), ...local.fields }, local.opts);
+      }
+      return;
+    }
+    // A show keyed by name ("root|title") has no folder of its own.
+    const showDir = item.path && !String(item.path).includes('|') ? String(item.path) : null;
+    if (showDir && (await exists(showDir))) {
+      await list(showDir);
+      const local = await showLocal(showDir);
+      ensureItem({ ...base(item), ...local.fields }, local.opts);
+    }
+    for (const season of db.all("SELECT * FROM items WHERE parent_id = ? AND type = 'season'", item.id)) {
+      const seasonDir = season.path && !String(season.path).includes('|') ? String(season.path) : null;
+      if (seasonDir) await list(seasonDir);
+      const poster = seasonPoster(seasonDir, showDir, season.idx ?? 1);
+      if (poster) ensureItem({ ...base(season), poster: registerImage(poster) });
+    }
+    const eps = db.all<Row & { media_path: string }>(
+      "SELECT i.*, m.path media_path FROM items i JOIN media m ON m.item_id = i.id WHERE i.grandparent_id = ? AND i.type = 'episode' AND m.path IS NOT NULL", item.id);
+    for (const ep of eps) {
+      if (!(await exists(ep.media_path))) continue;
+      await list(path.dirname(ep.media_path));
+      const local = await episodeLocal(ep.media_path);
+      const { media_path: _, ...row } = ep;
+      ensureItem({ ...base(row), ...local.fields }, local.opts);
+    }
+  });
 }
 
 /** Upsert the media row for a file, probing when new or changed. Returns probe result (fresh or cached). */
@@ -378,19 +538,15 @@ async function scanMovies(ctx: ScanCtx, files: FileEntry[]) {
     const ownFolder = inOwnFolder && !!folderParse?.title && (p === folderParse || sameTitle(folderParse.title, fileParse.title));
     const key = ownFolder ? dir : `${p.title.toLowerCase()}|${p.year ?? ''}`;
     const id = stableId(ctx.lib.id, 'movie', key);
-    const nfo = await nfoIn(dir, [`${stripExt(path.basename(f.path))}.nfo`, ...(ownFolder ? ['movie.nfo'] : [])]);
     const base = stripExt(path.basename(f.path));
-    const poster = findFile(dir, imgNames([`${base}-poster`, ...(ownFolder ? ['poster', 'folder', 'cover', 'movie'] : [])]));
-    const backdrop = findFile(dir, imgNames([`${base}-fanart`, `${base}-backdrop`, ...(ownFolder ? ['fanart', 'backdrop', 'background', 'art'] : [])]));
-    const logo = findFile(dir, imgNames([`${base}-logo`, `${base}-clearlogo`, ...(ownFolder ? ['logo', 'clearlogo'] : [])]));
+    const local = await movieLocal(f.path, ownFolder);
     const ids = { ...(p.tmdbId ? { tmdb: p.tmdbId } : {}), ...(p.imdbId ? { imdb: p.imdbId } : {}) };
     const existed = !!db.get('SELECT 1 FROM items WHERE id = ?', id);
     ensureItem({
       id, library_id: ctx.lib.id, type: 'movie', title: p.title || base, year: p.year, path: key,
       ...(Object.keys(ids).length ? { external_ids: JSON.stringify(ids) } : {}),
-      ...nfoFields(nfo),
-      poster: registerImage(poster), backdrop: registerImage(backdrop), logo: registerImage(logo),
-    });
+      ...local.fields,
+    }, local.opts);
     if (!existed) ctx.newItems.push(id);
     const m = await upsertMedia(id, f, ctx.force);
     const edition = fileParse.edition ?? stripExt(path.basename(f.path)).match(/\s-\s(director'?s cut|extended(?: edition| cut)?|theatrical(?: cut)?|unrated|ultimate edition|imax|remastered|final cut)\s*$/i)?.[1] ?? null;
@@ -477,17 +633,15 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     if (!show) {
       show = (async () => {
         const sp = parseShowFolder(showName);
-        const nfo = showFolder ? await nfoIn(showDir, ['tvshow.nfo']) : null;
+        const local = showFolder ? await showLocal(showDir) : null;
         const ids = { ...(sp.tvdbId ? { tvdb: sp.tvdbId } : {}), ...(sp.tmdbId ? { tmdb: sp.tmdbId } : {}) };
         const existed = !!db.get('SELECT 1 FROM items WHERE id = ?', showId);
         ensureItem({
           id: showId, library_id: ctx.lib.id, type: 'show', title: sp.title || showName, year: sp.year, path: showKey,
           ...(Object.keys(ids).length ? { external_ids: JSON.stringify(ids) } : {}),
-          ...nfoFields(nfo),
-          poster: showFolder ? registerImage(findFile(showDir, imgNames(['poster', 'folder', 'cover', 'show']))) : null,
-          backdrop: showFolder ? registerImage(findFile(showDir, imgNames(['fanart', 'backdrop', 'background', 'art']))) : null,
-          logo: showFolder ? registerImage(findFile(showDir, imgNames(['logo', 'clearlogo']))) : null,
-        });
+          poster: null, backdrop: null, logo: null,
+          ...local?.fields,
+        }, local?.opts);
         if (!existed) ctx.newItems.push(showId);
       })();
       showCache.set(showId, show);
@@ -503,7 +657,7 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
       seasonCache.set(seasonId, seasonId);
       const pad = String(seasonNum).padStart(2, '0');
       const seasonDir = seasonFolder ? path.dirname(f.path) : null;
-      const poster = (seasonDir && findFile(seasonDir, imgNames(['poster', 'folder', 'cover']))) || (showFolder ? findFile(showDir, imgNames([`season${pad}-poster`, `season${seasonNum}-poster`, seasonNum === 0 ? 'season-specials-poster' : '__none'])) : null);
+      const poster = seasonPoster(seasonDir, showFolder ? showDir : null, seasonNum);
       ensureItem({
         id: seasonId, library_id: ctx.lib.id, type: 'season', title: seasonNum === 0 ? 'Specials' : `Season ${seasonNum}`, idx: seasonNum,
         parent_id: showId, path: seasonDir ?? `${showKey}|s${seasonNum}`, poster: registerImage(poster),
@@ -514,15 +668,14 @@ async function scanShows(ctx: ScanCtx, files: FileEntry[]) {
     const epKey = epNum !== null ? `e${epNum}` : `f:${stripExt(path.basename(f.path)).toLowerCase()}`;
     const epId = stableId(seasonId, 'episode', epKey);
     const base = stripExt(path.basename(f.path));
-    const nfo = await nfoIn(path.dirname(f.path), [`${base}.nfo`]);
-    const thumb = findFile(path.dirname(f.path), imgNames([`${base}-thumb`, base]));
+    const local = await episodeLocal(f.path);
     const existed = !!db.get('SELECT 1 FROM items WHERE id = ?', epId);
     ensureItem({
       id: epId, library_id: ctx.lib.id, type: 'episode', title: ep.title || (epNum !== null ? `Episode ${epNum}` : base),
       idx: epNum, parent_idx: seasonNum, parent_id: seasonId, grandparent_id: showId, path: f.path,
-      release_date: ep.airDate, thumb: registerImage(thumb), ...nfoFields(nfo),
+      release_date: ep.airDate, ...local.fields,
       ...(ep.episodeEnd ? { extra: JSON.stringify({ episodeEnd: ep.episodeEnd }) } : {}),
-    });
+    }, local.opts);
     if (!existed) ctx.newItems.push(epId);
     const m = await upsertMedia(epId, f, ctx.force);
     ctx.seenMedia.add(m.mediaId);

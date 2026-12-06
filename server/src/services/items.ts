@@ -263,6 +263,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
+    ...themeCounts(extra.themes),
     ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
@@ -462,6 +463,13 @@ export function itemsByIds(user: User, ids: string[]): Item[] {
 }
 
 /** Release facts (albums) and the tagged artist string (tracks); credits are attached separately (withCredits). */
+/** Theme songs / videos found in the title's folder (the scanner keeps their paths in extra.themes). */
+function themeCounts(t: unknown): Pick<Item, 'themes'> {
+  const songs = Array.isArray((t as any)?.songs) ? (t as any).songs.length : 0;
+  const videos = Array.isArray((t as any)?.videos) ? (t as any).videos.length : 0;
+  return songs || videos ? { themes: { songs, videos } } : {};
+}
+
 function musicInfo(r: Row, extra: Record<string, any>): Pick<Item, 'music'> {
   const pm = r.provider_meta && r.provider_meta !== '{}' ? parseJson<Record<string, any>>(r.provider_meta, {}) : {};
   if (r.type === 'album') {

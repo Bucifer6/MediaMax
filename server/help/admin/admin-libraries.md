@@ -60,6 +60,10 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 
 `.nfo` files, `poster.jpg`, `folder.jpg`, `fanart.jpg`, embedded tags and `.lrc` lyrics next to your media are used first. Libraries with **Fetch online metadata** off show a *Local metadata* badge.
 
+Fields from an `.nfo` win over online metadata, and the providers leave them alone (a field you lock wins over both). NFOs and artwork added later are picked up by the next scan, or straight away by **Refresh metadata** on the title, which reads its folder again before going online.
+
+**Theme media**: a `theme.mp3` (or a `theme-music` folder of songs) in a movie's or show's folder plays quietly on its page, and videos in a `backdrops` folder play silently behind it. Viewers can turn either off in **Settings → Display**.
+
 ## When scans happen
 
 - New files are picked up automatically when the folder changes (on network shares this may need polling: see **Admin → Storage & disks**).

@@ -10,18 +10,9 @@ import { t as tr } from '../i18n';
  * (research: no autoplay by default), and always off when the device asks for reduced motion.
  */
 export function PreviewSetting() {
-  const { user, setUser } = useApp();
-  const toast = useToast();
+  const { user } = useApp();
+  const save = useSavePrefs();
   if (!user) return null;
-  const save = async (patch: Partial<UserPreferences>) => {
-    setUser({ ...user, preferences: { ...user.preferences, ...patch } });
-    try {
-      setUser(await api.auth.updateMe({ preferences: patch }));
-    } catch (e) {
-      setUser(user);
-      toast.error(e);
-    }
-  };
   return (
     <Switch
       checked={user.preferences.autoplayPreviews === true}
@@ -32,6 +23,44 @@ export function PreviewSetting() {
   );
 }
 
+/** Theme songs and backdrop videos on movie and show pages (from the title's folder). On unless turned off. */
+export function ThemeMediaSettings() {
+  const { user } = useApp();
+  const save = useSavePrefs();
+  if (!user) return null;
+  return (
+    <>
+      <Switch
+        checked={user.preferences.themeSongs !== false}
+        onChange={(v) => void save({ themeSongs: v })}
+        label={tr('settings.browsing.playThemeSongs')}
+        hint={tr('settings.browsing.playThemeSongsHint')}
+      />
+      <Switch
+        checked={user.preferences.themeVideos !== false}
+        onChange={(v) => void save({ themeVideos: v })}
+        label={tr('settings.browsing.playBackdropVideos')}
+        hint={tr('settings.browsing.playBackdropVideosHint')}
+      />
+    </>
+  );
+}
+
+function useSavePrefs() {
+  const { user, setUser } = useApp();
+  const toast = useToast();
+  return async (patch: Partial<UserPreferences>) => {
+    if (!user) return;
+    setUser({ ...user, preferences: { ...user.preferences, ...patch } });
+    try {
+      setUser(await api.auth.updateMe({ preferences: patch }));
+    } catch (e) {
+      setUser(user);
+      toast.error(e);
+    }
+  };
+}
+
 /** Settings → Browsing (now part of Display): home-screen discovery preferences. */
 export function BrowsingSettings() {
   return (
@@ -39,6 +68,7 @@ export function BrowsingSettings() {
       <h2>{tr('settings.browsing.browsing')}</h2>
       <div className="switch-group">
         <PreviewSetting />
+        <ThemeMediaSettings />
       </div>
     </div>
   );

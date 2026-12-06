@@ -60,6 +60,10 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 
 I file `.nfo`, `poster.jpg`, `folder.jpg`, `fanart.jpg`, i tag incorporati e i testi `.lrc` accanto ai tuoi contenuti vengono usati per primi. Le librerie con **Recupera metadati online** disattivato mostrano un badge *Metadati locali*.
 
+I campi di un `.nfo` prevalgono sui metadati online, e i provider non li toccano (un campo bloccato prevale su entrambi). NFO e immagini aggiunti dopo vengono letti alla scansione successiva, o subito con **Aggiorna metadati** sul titolo, che rilegge la sua cartella prima di andare online.
+
+**Sigle e video di sfondo**: un `theme.mp3` (o una cartella `theme-music`) nella cartella di un film o di una serie suona a basso volume nella sua pagina, e i video di una cartella `backdrops` scorrono senza audio dietro di essa. Ogni spettatore può disattivarli in **Impostazioni → Schermo**.
+
 ## Quando avvengono le scansioni {#when-scans-happen}
 
 - I nuovi file vengono rilevati automaticamente quando la cartella cambia (sulle condivisioni di rete potrebbe servire il polling: vedi **Amministrazione → Archiviazione e dischi**).

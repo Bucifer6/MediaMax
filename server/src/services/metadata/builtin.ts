@@ -21,6 +21,7 @@ import { googlebooks, openlibrary } from './providers/books.js';
 import { lrclib } from './providers/lrclib.js';
 import { omdb } from './providers/omdb.js';
 import { musicbrainz } from './providers/musicbrainz.js';
+import { protectedFields } from './protected.js';
 
 const log = logger('metadata');
 
@@ -87,7 +88,7 @@ interface ApplyState {
 }
 
 function applyResult(row: Row, p: BuiltinProvider, res: ProviderResult, st: ApplyState) {
-  const locked = new Set(parseJson<string[]>(row.locked_fields, []));
+  const locked = protectedFields(row);
   const patch: Row = {};
   const can = (field: string, col: string) => !locked.has(field) && (isEmpty(row, col) || (st.replace && !st.touched.has(field)));
   const set = (field: string, col: string, v: unknown) => {
@@ -247,7 +248,7 @@ function applyEpisodes(show: Row, res: ProviderResult, st: ApplyState) {
       ? list.find((e) => e.season === season && e.episode === ep.idx && season !== 1) ?? list.find((e) => (e.absolute ?? (e.season === 1 ? e.episode : null)) === ep.idx)
       : list.find((e) => e.season === season && e.episode === ep.idx);
     if (!re) continue;
-    const locked = new Set(parseJson<string[]>(ep.locked_fields, []));
+    const locked = protectedFields(ep);
     const p: Row = {};
     const placeholder = /^episode \d+$/i.test(ep.title ?? '');
     if (re.title && !locked.has('title') && (auth || placeholder) && re.title !== ep.title) {

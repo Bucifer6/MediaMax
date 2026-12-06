@@ -14,6 +14,7 @@ import { logActivity } from './activity.js';
 import type { SubtitleProvider } from './subtitleProviders/types.js';
 import { sourcesContext } from './sources.js';
 import { safeFetch } from '../util/net.js';
+import { protectedFields } from './metadata/protected.js';
 
 const log = logger('plugins');
 export const pluginsDir = () => {
@@ -509,7 +510,7 @@ export async function applyPluginMetadata(itemId: string) {
   if (!providers.length) return;
   const row = db.get('SELECT i.*, p.title p_title FROM items i LEFT JOIN items p ON p.id = i.parent_id WHERE i.id = ?', itemId);
   if (!row) return;
-  const locked = new Set<string>(JSON.parse(row.locked_fields || '[]'));
+  const locked = protectedFields(row);
   const { registerImage } = await import('./images.js');
   for (const p of providers.filter((x) => x.types.includes(row.type))) {
     try {

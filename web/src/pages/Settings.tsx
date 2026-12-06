@@ -23,7 +23,7 @@ import { deviceNameLabel, platformLabel, relativeTime } from '../utils/format';
 import { LinkDeviceForm } from './LinkDevice';
 import { ApiKeysCard, SubsonicCard, TwoFactorCard } from './SecuritySettings';
 import { DownloadRulesSettings } from './DownloadRules';
-import { PreviewSetting } from './BrowsingSettings';
+import { PreviewSetting, ThemeMediaSettings } from './BrowsingSettings';
 import { SectionNav, type SectionNavGroup } from '../components/SectionNav';
 import ProfilesSettings from './ProfilesSettings';
 import { HelpLink } from '../components/HelpLink';
@@ -321,6 +321,7 @@ function Display() {
         <h2>{tr('settings.motion')}</h2>
         <div className="switch-group">
           <PreviewSetting />
+          <ThemeMediaSettings />
         </div>
       </div>
     </>
