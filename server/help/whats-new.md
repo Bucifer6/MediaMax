@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Since 0.9.0**
 
+- **Theme songs on Android TV**: the Android TV app now plays a movie's or show's theme song quietly on its page too, and stops when you start playing or leave the page. Turn it off in **Settings → Playback → TV**.
 - **Your own metadata comes first**: `.nfo` files and the artwork in a title's folder (`poster.jpg`, `fanart.jpg`, `logo.png`…) now always win over online metadata, on every scan, and online providers no longer overwrite what an NFO says (fields you lock still win over both). An NFO or picture added after the first scan is picked up by the next scan or by **Refresh metadata**, which now reads the folder again first.
 - **Theme songs and backdrop videos**: a movie's or show's page plays its theme song (`theme.mp3` or a `theme-music` folder) quietly, and its backdrop video (a `backdrops` folder) silently behind the page. Each can be turned off in **Settings → Display**.
 - **The remote works in the TV player**: on Samsung, LG and Hisense TVs, Up or Down now brings up the player's controls and the arrows move between them, so you can reach **Audio & subtitles**, quality and the other buttons (before, Up and Down changed the volume and Left and Right always skipped). OK pauses and shows the controls, and Back hides them before it leaves the player. A title in **Continue Watching** now opens its page with **Resume** selected and the audio and subtitle choices next to it, instead of starting straight away.

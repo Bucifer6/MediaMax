@@ -15,6 +15,7 @@ import { languageName, progressFraction } from '@/utils/format';
 import { playItem, type TrackChoice } from '@/utils/nav';
 import { prepareVideo } from '@/player/warmup';
 import { useApi, useSession } from '@/state/session';
+import { useThemeSong } from '@/tv/ThemeSong';
 import { RatingChips, TraktComments } from './Community';
 import { MoreSources } from './Sources';
 import { ActionBar, CastRow, DetailBackdrop, Overview, ResumeInfo, TVDetailBackground, TitleBlock, useUserDataActions } from './common';
@@ -41,6 +42,8 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   // Instant play: the server decides and starts the stream while the user reads the page.
   const api = useApi();
   const { user } = useSession();
+  // TVs: the movie's theme song plays quietly while this page is open (Settings › Playback › TV).
+  useThemeSong(item);
   useEffect(() => {
     void prepareVideo(api, item, user?.preferences, mediaId);
   }, [api, item.id, mediaId]); // eslint-disable-line react-hooks/exhaustive-deps

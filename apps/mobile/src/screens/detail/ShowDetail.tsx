@@ -15,6 +15,7 @@ import { T } from '@/components/Text';
 import { Icon } from '@/components/Icon';
 import { useDownloads } from '@/state/downloads';
 import { useApi, useSession } from '@/state/session';
+import { useThemeSong } from '@/tv/ThemeSong';
 import { prepareVideo } from '@/player/warmup';
 import { SmartDownloadButton } from './SmartDownloadButton';
 import { useTheme } from '@/theme';
@@ -33,6 +34,8 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   const bleed = bleedScroll(useBleed());
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
+  // TVs: the show's theme song plays quietly while this page is open (Settings › Playback › TV).
+  useThemeSong(show);
   const seasons = useQuery(`children:${show.id}`, (a) => a.children(show.id, { sort: 'index', order: 'asc', limit: 200 }));
   const nextUp = useQuery(`next:${show.id}`, (a) => a.next(show.id));
   const similar = useQuery(`similar:${show.id}`, (a) => a.similar(show.id, 16), { staleMs: 300000 });
