@@ -8,8 +8,9 @@ import { t } from '../i18n';
  * Mouse drag-to-scroll with momentum for a horizontal row (touch and trackpads already have native momentum).
  * A drag past a few pixels swallows the click that ends it, so dragging over a poster doesn't open it.
  */
-function useDragScroll(ref: React.RefObject<HTMLDivElement | null>) {
+function useDragScroll(ref: React.RefObject<HTMLDivElement | null>, enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return;
     const el = ref.current;
     if (!el) return;
     let startX = 0;
@@ -81,7 +82,7 @@ function useDragScroll(ref: React.RefObject<HTMLDivElement | null>) {
       el.removeEventListener('click', click, true);
       el.removeEventListener('dragstart', noDrag);
     };
-  }, [ref]);
+  }, [ref, enabled]);
 }
 
 /** ←/→ move focus between the row's cards (TV mode has its own spatial navigation). */
@@ -104,10 +105,11 @@ function onRowKey(e: React.KeyboardEvent<HTMLDivElement>) {
  */
 export function Row({ title, link, children, className, subtitle, id, actions, linkLabel = t('row.seeAll') }: { title: ReactNode; link?: string; children: ReactNode; className?: string; subtitle?: ReactNode; id?: string; actions?: ReactNode; linkLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const tv = typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
   const headingId = useId();
-  useDragScroll(ref);
+  useDragScroll(ref, !tv);
 
   const update = () => {
     const el = ref.current;
@@ -116,13 +118,15 @@ export function Row({ title, link, children, className, subtitle, id, actions, l
     setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
   };
   useEffect(() => {
+    // TV rows scroll by D-pad focus and don't show mouse scroll arrows; skip ResizeObserver and scroll layout reads.
+    if (tv) return;
     update();
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [children]);
+  }, [children, tv]);
 
   const scroll = (dir: 1 | -1) => {
     const el = ref.current;
@@ -145,7 +149,7 @@ export function Row({ title, link, children, className, subtitle, id, actions, l
         {subtitle && <span className="row-sub">{subtitle}</span>}
         <div className="row-nav">
           {actions}
-          {(canLeft || canRight) && (
+          {!tv && (canLeft || canRight) && (
             <>
               <button className="row-arrow" onClick={() => scroll(-1)} aria-label={t('row.scrollLeft')} disabled={!canLeft}>
                 <Icon name="chevronLeft" size={18} />
@@ -162,8 +166,8 @@ export function Row({ title, link, children, className, subtitle, id, actions, l
           )}
         </div>
       </div>
-      <div className="row-wrap" data-left={canLeft || undefined} data-right={canRight || undefined}>
-        <div className="row-scroller" ref={ref} onScroll={update} onKeyDown={onRowKey}>
+      <div className="row-wrap" data-left={(!tv && canLeft) || undefined} data-right={(!tv && canRight) || undefined}>
+        <div className="row-scroller" ref={ref} onScroll={tv ? undefined : update} onKeyDown={tv ? undefined : onRowKey}>
           {children}
         </div>
       </div>

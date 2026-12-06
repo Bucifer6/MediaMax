@@ -15,7 +15,9 @@ function visible(el: HTMLElement) {
  */
 export function useSpatialNav(enabled = true) {
   useEffect(() => {
-    if (!enabled) return;
+    // TV mode installs its own D-pad spatial navigator (tv/spatial.ts); running this fallback alongside it
+    // causes a second full-DOM getBoundingClientRect() + getComputedStyle() sweep on every edge key press.
+    if (!enabled || document.documentElement.classList.contains('tv')) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };

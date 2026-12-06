@@ -1,8 +1,8 @@
-import { Component, lazy, Suspense, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import type React from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './state/app';
-import { syncLocale, t as tr } from './i18n';
+import { getLocaleRevision, onLocaleChange, syncLocale, t as tr } from './i18n';
 import { ToastProvider } from './state/toast';
 import { ServerMessages } from './components/ServerMessages';
 import { ConfirmProvider, PageLoader } from './components/ui';
@@ -152,14 +152,16 @@ function RequireAdmin({ children }: { children: ReactNode }) {
 
 function Gate() {
   const { status, system, user } = useApp();
+  const [localeRev, setLocaleRev] = useState(getLocaleRevision);
+  useEffect(() => onLocaleChange(() => setLocaleRev(getLocaleRevision())), []);
   // Before anything below renders: the viewer's interface language (signed out: the last one used here).
   const locale = syncLocale(user ? user.preferences.uiLanguage ?? null : undefined);
   if (status === 'loading') return <Splash />;
   if (status === 'offline') return <Offline />;
   if (system?.setupRequired) return <Suspense fallback={<PageLoader />}><SetupWizard /></Suspense>;
   return (
-    // Keyed by language: switching it re-mounts the screens so every t() call re-runs.
-    <Suspense key={locale} fallback={<PageLoader />}>
+    // Keyed by language + catalog revision: switching language or finishing a lazy catalog load re-mounts screens so every t() call re-runs.
+    <Suspense key={`${locale}:${localeRev}`} fallback={<PageLoader />}>
       <Routes>
         <Route path="/login" element={<Login />} />
         {/* Public: invite links are opened by people who don't have an account yet. */}

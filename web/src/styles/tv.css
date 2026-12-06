@@ -1,9 +1,10 @@
 /* 10-foot UI, enabled by html.tv (see src/tv/spatial.ts). Viewed from a sofa with a D-pad remote. */
 html.tv { font-size: 20px; }
 html.tv body { cursor: none; }
-/* Focus must always be obvious: there is no mouse pointer. */
-html.tv :focus-visible, html.tv :focus { outline: 4px solid var(--focus); outline-offset: 4px; box-shadow: 0 0 0 8px color-mix(in srgb, var(--focus-halo) 55%, transparent); }
-html.tv .card:focus .card-art, html.tv .card:focus-visible .card-art { transform: scale(1.06); box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.7), 0 0 0 4px var(--focus); z-index: 3; }
+/* Focus must always be obvious: there is no mouse pointer. Avoid blurred box-shadows on TV GPUs. */
+html.tv :focus-visible, html.tv :focus { outline: 4px solid var(--focus); outline-offset: 4px; box-shadow: none; }
+html.tv .card-art { transition: transform 0.12s ease; }
+html.tv .card:focus .card-art, html.tv .card:focus-visible .card-art { transform: scale(1.06); box-shadow: 0 0 0 4px var(--focus); z-index: 3; }
 html.tv .card:focus, html.tv .card:focus-visible { outline: none; box-shadow: none; }
 html.tv .card:focus .card-hover { opacity: 1; }
 /* Rows scroll by focus, not by swipe; snapping fights smooth focus scrolling. */
@@ -16,10 +17,10 @@ html.tv .input { min-height: 52px; font-size: 1rem; }
    (5 % each way; 96 × 54 px at 1080p). The icon rail, top bar and page content sit inside it; full-bleed art (hero,
    title backdrops) still runs to the edges of the screen. */
 html.tv { --tv-x: 5vw; --tv-y: 5vh; --sidebar-rail-w: calc(var(--tv-x) + 84px); }
-html.tv .sidebar { padding-left: var(--tv-x); padding-top: var(--tv-y); padding-bottom: calc(var(--tv-y) + var(--mini-h)); }
+html.tv .sidebar { transition: none; padding-left: var(--tv-x); padding-top: var(--tv-y); padding-bottom: calc(var(--tv-y) + var(--mini-h)); }
 html.tv .sidebar-head { padding: 0; justify-content: center; }
-/* The rail widens with labels while it has D-pad focus, floating over the page (no reflow). */
-html.tv .sidebar:focus-within { width: calc(var(--tv-x) + 320px); box-shadow: 40px 0 80px -20px rgb(0 0 0 / 0.8); background: var(--surface-1); }
+/* The rail widens with labels while it has D-pad focus, floating over the page (no reflow, no blurred shadow). */
+html.tv .sidebar:focus-within { width: calc(var(--tv-x) + 320px); border-right: 1px solid var(--border); box-shadow: none; background: var(--surface-1); }
 html.tv .sidebar:focus-within :is(.nav-label, .nav-tag, .nav-group-chev) { display: block; }
 html.tv .sidebar:focus-within .nav-section-label { display: inline; }
 html.tv .sidebar:focus-within .nav-section-head { height: 28px; background: none; margin: 0 0 2px; padding: 0 12px; }

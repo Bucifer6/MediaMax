@@ -25,6 +25,7 @@ import { initCapabilities } from './player/capabilities';
 import { initAudioCaps } from './player/audioCaps';
 import { installPrefetch } from './utils/prefetch';
 import { registerServiceWorker } from './sw/register';
+import { ensureLocale, getLocale, hasLocaleCatalog } from './i18n';
 
 if (detectTv()) installTvMode();
 captureWrapperHome();
@@ -39,10 +40,17 @@ registerServiceWorker();
 
 // A short-lived media token for ?token= URLs, ready before the first poster or stream asks for one.
 void refreshUrlToken();
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </StrictMode>,
-);
+
+const mount = () => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </StrictMode>,
+  );
+};
+// English is synchronous (bundled); non-English fetches only the active language chunk before first paint.
+const initialLocale = getLocale();
+if (hasLocaleCatalog(initialLocale)) mount();
+else void ensureLocale(initialLocale).finally(mount);

@@ -195,11 +195,12 @@ html.lite {
   --glass-bg: color-mix(in srgb, var(--c-surface) 97%, transparent);
   --glass-bg-strong: var(--c-surface);
 }
-html.lite .ambient-layer { animation: none; inset: 0; will-change: auto; }
+html.lite .ambient-layer, html.lite .ambient-veil { display: none; }
 html.lite .hero-bg.active .img.img-loaded, html.lite .detail-backdrop .img { animation: none; }
 html.lite .row-wrap .row-scroller { -webkit-mask-image: none; mask-image: none; }
 html.lite .player .popover, html.lite .popover, html.lite .upnext, html.lite .seek-tooltip, html.lite .seek-preview, html.lite .player-osd { background: rgb(16 18 24 / 0.96); }
 html.lite .row, html.lite .row-scroller > * { animation: none; }
+html.lite .card-art, html.lite .detail-poster { box-shadow: none; }
 
 /* ------------------------------ reduced motion ------------------------------
    base.css collapses animation and transition everywhere; the artwork light may still change colour (a fade). */

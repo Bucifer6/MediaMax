@@ -8,14 +8,21 @@
  */
 import { BUILTIN_ROW_TITLE_KEYS, createTranslator, LOCALES, resolveLocale, type Catalog, type LocaleCode, type Translate, type Vars } from './core';
 import { en, type MessageKey } from './locales/en';
-import { es } from './locales/es';
-import { fr } from './locales/fr';
-import { it } from './locales/it';
-import { ro } from './locales/ro';
 
 export { LOCALES, type LocaleCode, type MessageKey };
 
-const CATALOGS: Record<LocaleCode, Catalog> = { en, ro: ro as Catalog, es: es as Catalog, fr: fr as Catalog, it: it as Catalog };
+// English is bundled statically as the default and fallback catalog; other languages load on demand so TV and
+// mobile cold starts don't download and parse ~2 MB of unused dictionaries before the first screen can paint.
+const CATALOGS: Partial<Record<LocaleCode, Catalog>> = { en };
+const LOADERS: Partial<Record<LocaleCode, () => Promise<Catalog>>> = {
+  es: () => import('./locales/es').then((m) => m.es as Catalog),
+  fr: () => import('./locales/fr').then((m) => m.fr as Catalog),
+  it: () => import('./locales/it').then((m) => m.it as Catalog),
+  ro: () => import('./locales/ro').then((m) => m.ro as Catalog),
+};
+const loading = new Map<LocaleCode, Promise<void>>();
+let catalogRevision = 0;
+
 /** Last language used on this device, so the sign-in screen opens in it before the profile loads. */
 const STORE_KEY = 'vibe.uiLanguage';
 
@@ -25,14 +32,51 @@ const stored = (): string | null => {
 };
 
 let locale: LocaleCode = resolveLocale(stored(), deviceLanguages());
-let translate: Translate = createTranslator(locale, CATALOGS[locale], en);
+let translate: Translate = createTranslator(locale, CATALOGS[locale] ?? en, en);
 if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
 const listeners = new Set<() => void>();
-/** Called after the language changes (caches of formatted text clear themselves here). */
+/** Called after the language changes or its catalog finishes loading (caches of formatted text clear themselves here). */
 export function onLocaleChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/** True when a language's dictionary is already loaded in memory. */
+export function hasLocaleCatalog(code: LocaleCode): boolean {
+  return !!CATALOGS[code];
+}
+
+/** Monotonic counter bumped whenever a lazy-loaded locale catalog becomes active (used to re-key screens). */
+export function getLocaleRevision(): number {
+  return catalogRevision;
+}
+
+/** Load a non-English language chunk on demand. Safe to call repeatedly; resolves immediately when already cached. */
+export function ensureLocale(code: LocaleCode): Promise<void> {
+  if (CATALOGS[code]) return Promise.resolve();
+  const load = LOADERS[code];
+  if (!load) return Promise.resolve();
+  let p = loading.get(code);
+  if (!p) {
+    p = load()
+      .then((cat) => {
+        CATALOGS[code] = cat;
+        if (locale === code) {
+          translate = createTranslator(locale, cat, en);
+          catalogRevision += 1;
+          for (const fn of listeners) fn();
+        }
+      })
+      .catch(() => {
+        /* keep English fallback; retry on next switch */
+      })
+      .finally(() => {
+        loading.delete(code);
+      });
+    loading.set(code, p);
+  }
+  return p;
 }
 
 export function t(key: MessageKey, vars?: Vars): string {
@@ -97,9 +141,10 @@ export function syncLocale(choice: string | null | undefined): LocaleCode {
   }
   if (next !== locale) {
     locale = next;
-    translate = createTranslator(locale, CATALOGS[locale], en);
+    translate = createTranslator(locale, CATALOGS[locale] ?? en, en);
     if (typeof document !== 'undefined') document.documentElement.lang = locale;
     for (const fn of listeners) fn();
   }
+  if (!CATALOGS[locale]) void ensureLocale(locale);
   return locale;
 }

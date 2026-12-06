@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../state/app';
 import { fitToTheme, hex, mix, parseColor, useAmbientState, type Palette, type ThemeTone } from '../theme/ambient';
+import { isLite } from '../theme/fx';
 
 type Slot = { id: number; style: CSSProperties } | null;
 
@@ -11,6 +12,12 @@ type Slot = { id: number; style: CSSProperties } | null;
  * light changes (hundreds of ms on a TV, e.g. as a peek card opens), so nothing is published there.
  */
 export function AmbientLight() {
+  // Lite / TV mode skips the full-viewport radial-gradient layers completely to avoid software repaints.
+  if (isLite()) return null;
+  return <AmbientLightInner />;
+}
+
+function AmbientLightInner() {
   const { theme } = useApp();
   const { palette, key } = useAmbientState();
   const tone = useMemo<ThemeTone>(() => {

@@ -49,10 +49,12 @@ function intent(item: Item, el: HTMLElement, via: 'mouse' | 'focus') {
   window.clearTimeout(timer);
   window.clearTimeout(closeTimer);
   if (state && state.el !== el) emit(null);
-  // Fetch the card's code while the dwell runs, so opening it is only a render (not a download + parse on a TV).
-  void loadPeekCard();
+  // Desktop hover preloads the peek chunk immediately; TV D-pad skips work until the user actually dwells on a card.
+  if (via === 'mouse') void loadPeekCard();
   timer = window.setTimeout(() => {
-    if (el.isConnected) emit({ item, el, via });
+    if (!el.isConnected) return;
+    void loadPeekCard();
+    emit({ item, el, via });
   }, via === 'mouse' ? DWELL_MOUSE : isTv() ? DWELL_TV : DWELL_FOCUS);
 }
 
