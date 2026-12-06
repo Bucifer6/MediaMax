@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-05 (branch ffmpeg-no-fdk)
+Updated: 2026-12-06 (branch defaults-network-poll-original-quality)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -82,6 +82,17 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
   clamped; a free-form field sent as `null` is cleared. Language prefs are only checked when they change, so old stored values survive.
+- Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
+  a default changed in `DEFAULT_PREFS` also changes every existing user who never saved that field.
+
+### Library watching (`server/src/services/watcher.ts`, `storage/storage.ts`, `storage/mounts.ts`)
+- Does: Admin → Storage → Detect new files. `auto` (default) = native watchers on local folders, polling (every
+  `pollIntervalMinutes`) for network shares (`isNetworkPath`: UNC paths or Linux network mounts); native / poll / off as named.
+- Watch out: native watching of Windows SMB shares reported bursts that started scans during playback and blocked the
+  server; that is why auto polls shares. `StorageLibraryInfo.watch.mode` is the effective mode (never `auto`).
+- Watch out: `mounts()` is Linux-only, so Windows mapped drive letters and macOS `/Volumes` shares count as local
+  (native). Disk-friendly mode also gates polling of shares to the window. Polling takes its first signatures when
+  the timer starts (boot, mode switch); a change between two polls of a share rescans its whole library.
 
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
@@ -215,6 +226,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
+| `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 

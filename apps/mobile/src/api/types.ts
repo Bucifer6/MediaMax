@@ -4066,9 +4066,12 @@ export interface StorageSettings {
   piggyback: boolean;
   /** Linux: ask hdparm/smartctl (when available and permitted) whether disks are asleep; never wakes them. */
   checkDiskState: boolean;
-  /** native = inotify/FSEvents (no polling); poll = check folder timestamps every pollIntervalMinutes; off = scheduled scans only. */
-  watchMode: 'native' | 'poll' | 'off';
-  /** Poll mode interval (minimum 60). */
+  /**
+   * auto = native for folders on local disks, poll for folders on network shares (default);
+   * native = inotify/FSEvents (no polling); poll = check folder timestamps every pollIntervalMinutes; off = scheduled scans only.
+   */
+  watchMode: 'auto' | 'native' | 'poll' | 'off';
+  /** Poll interval for poll mode, and for network shares in auto mode (minimum 60). */
   pollIntervalMinutes: number;
 }
 

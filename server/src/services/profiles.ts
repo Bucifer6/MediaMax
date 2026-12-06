@@ -18,7 +18,7 @@ import { imageUrl } from './images.js';
 import { logActivity } from './activity.js';
 import { getBranding } from './branding.js';
 import { avatarColor, builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
-import { deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
+import { deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, NEW_USER_PREFS, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
 import { capPermissions, NO_REQUEST_PERMISSIONS, normalizePermissions, normalizeQuotas, defaultQuotas, ownerPermissions } from './requestPerms.js';
 import { allowedLibraryIds } from './items.js';
 import { invalidateAllowed } from './music/allowed.js';
@@ -212,7 +212,7 @@ export async function createProfile(actor: User, ownerId: string, req: CreatePro
     max_rating: kids ? settings.kidsDefaultRating || 'PG' : null,
     hide_unrated: kids && settings.kidsHideUnrated,
     hide_explicit: kids && settings.kidsHideExplicit !== false,
-    preferences: '{}',
+    preferences: NEW_USER_PREFS,
     created_at: nowIso(),
   });
   const patch = profilePatch(owner, getUserRow(id), { ...req, displayName: undefined, kidsTheme: req.kidsTheme ?? kids }, actor, pin_hash);

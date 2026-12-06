@@ -171,6 +171,16 @@ test('preferences: languages, auto-skip and spoiler switches are validated and m
   assert.equal(me.preferences.audioLanguage, 'original', 'untouched keys stay');
 });
 
+test('new users start on Original quality; users with no stored quality keep Auto', async () => {
+  const u = await createUser({ username: 'pp-new-quality', password: 'pass1234' });
+  assert.equal(u.preferences.maxBitrate, null);
+  assert.equal(u.preferences.autoQuality, false, 'Original, not Auto');
+  db.run("UPDATE users SET preferences = '{}' WHERE id = ?", u.id); // as stored by earlier versions
+  const old = getUser(u.id)!;
+  assert.equal(old.preferences.maxBitrate, null);
+  assert.notEqual(old.preferences.autoQuality, false, 'still Auto');
+});
+
 /* ----------------------------- crowd segments ------------------------------- */
 
 const hits: string[] = [];

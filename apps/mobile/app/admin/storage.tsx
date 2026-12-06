@@ -171,13 +171,14 @@ export default function AdminStorage() {
               hint={tr('admin.storage.nativeUsesInotifyFsevents')}
               value={s.watchMode}
               options={[
+                { value: 'auto', label: tr('admin.storage.automaticLocalDisksNative') },
                 { value: 'native', label: tr('admin.storage.nativeFileChangeNotifications') },
                 { value: 'poll', label: tr('admin.storage.pollFolderTimestampsNetwork') },
                 { value: 'off', label: tr('admin.storage.offScheduledScansOnly') },
               ]}
               onChange={(v) => set({ watchMode: v })}
             />
-            {s.watchMode === 'poll' ? (
+            {s.watchMode === 'poll' || s.watchMode === 'auto' ? (
               <NumberField label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast60Polling')} value={s.pollIntervalMinutes} rules={{ min: 60, integer: true }} onChange={(v) => set({ pollIntervalMinutes: v ?? 60 })} />
             ) : null}
           </SettingSection>

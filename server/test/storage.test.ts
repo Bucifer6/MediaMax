@@ -90,6 +90,21 @@ test('mountinfo: Synology (md/LVM + btrfs), longest-prefix match', () => {
   assert.equal(mi.findMount('/volume2', m)!.mountPoint, '/volume2');
 });
 
+test('network paths: UNC paths and network mounts are shares, local folders are not', async () => {
+  const m = mi.parseMountInfo(fixture('unraid.txt'));
+  assert.equal(mi.isNetworkPath('\\\\ReadyNas\\Media3\\Movies', m), true, 'Windows UNC');
+  assert.equal(mi.isNetworkPath('//nas/movies', m), true, 'UNC with forward slashes');
+  assert.equal(mi.isNetworkPath('/mnt/remotes/NAS_Movies/Film', m), true, 'cifs mount');
+  assert.equal(mi.isNetworkPath('/mnt/disk1/Movies', m), false);
+  assert.equal(mi.isNetworkPath('C:\\Media\\Movies', []), false);
+  assert.equal(mi.isNetworkPath('//', []), false, 'no server name');
+  const { pathWatchMode } = await import('../src/services/watcher.ts');
+  assert.equal(pathWatchMode('auto', '\\\\nas\\movies'), 'poll');
+  assert.equal(pathWatchMode('auto', path.join(os.tmpdir(), 'movies')), 'native');
+  assert.equal(pathWatchMode('native', '\\\\nas\\movies'), 'native', 'an explicit choice wins');
+  assert.equal(pathWatchMode('off', '/x'), 'off');
+});
+
 test('mountinfo: Unraid array disks, cache pool, FUSE user share and SMB remote', () => {
   const m = mi.parseMountInfo(fixture('unraid.txt'));
   const d1 = mi.findMount('/mnt/disk1/Movies', m)!;
@@ -256,7 +271,7 @@ test('scheduler integration: deferral outside the window, piggyback run for the 
   // Settings are validated.
   const s = storage.saveStorageSettings({ windowStart: '25:00', pollIntervalMinutes: 5, watchMode: 'bogus' as any });
   assert.equal(s.pollIntervalMinutes, 60);
-  assert.equal(s.watchMode, 'native');
+  assert.equal(s.watchMode, 'auto', 'unknown modes fall back to the default');
   assert.notEqual(s.windowStart, '25:00');
   storage.saveStorageSettings({ diskFriendly: false });
   fs.rmSync(media, { recursive: true, force: true });
