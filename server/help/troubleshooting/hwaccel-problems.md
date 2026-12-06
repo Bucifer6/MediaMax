@@ -33,4 +33,4 @@ The server's user can't open the GPU. In Docker with `PUID`/`PGID`, the containe
 
 ## After changing drivers or hardware
 
-Press **Re-run detection**: results are kept until the server restarts.
+{{product}} tests again by itself when a GPU is added, removed or swapped, a driver changes or its ffmpeg is updated (the scheduled task **Detect transcoding hardware**, Admin → Scheduled tasks). To test straight away, press **Re-run detection**, or **Run now** on the task.

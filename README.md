@@ -53,11 +53,14 @@ Vibe brings together the features people love in **Plex, Jellyfin and Emby** and
 - Movies, TV, music, audiobooks, podcasts, photos, home videos
 - Local NFO/artwork, TMDB, plus TheTVDB, fanart.tv, TheAudioDB, Audnexus, MusicBrainz and more ([docs/METADATA.md](docs/METADATA.md))
 - Direct play, remux or transcode per device, with on-demand HLS and instant seeking
-- **Hardware transcoding** (VA-API, QSV, NVENC, AMF, VideoToolbox, V4L2, Rockchip) with one-click detection and test transcodes
+- **Hardware transcoding** (VA-API, QSV, NVENC, AMF, VideoToolbox, V4L2, Rockchip) with one-click detection and test transcodes, re-run by itself when GPUs or drivers change
+- **Several GPUs and remote workers**: list GPUs in the order to use them, each with its own limit, encoder settings and conditions (HDR only, some codecs, users or libraries), with load balancing and fallbacks; pair another Windows, Linux or Mac computer and its GPU transcodes for the server, with no shared folders ([docs/REMOTE_TRANSCODING.md](docs/REMOTE_TRANSCODING.md))
 - **Automatic quality**: bandwidth probe at start, adaptive multi-rendition transcodes and seamless direct-play ↔ transcode switching ([docs/PLAYBACK.md](docs/PLAYBACK.md))
 - Our own subtitle renderer in every player (SRT/WebVTT, ASS with libass and embedded fonts, PGS), with styling and sync
+- **Subtitles burned in on the GPU** (Intel, AMD, NVIDIA) when a device can't show a track, so 4K films stay smooth; Blu-ray, DVD and DVB bitmap subtitles **converted to text** with Tesseract
+- **Swear-word filter and word replacements** for subtitles, per profile, on by default for kids
 - Skip intro, credits, recaps and ad breaks; editions and extras; cinema mode; watch-together rooms
-- **Trickplay** scrub previews on the web, Samsung/LG TVs, phones, Android TV and Apple TV, offline too
+- **Trickplay** scrub previews on the web, Samsung/LG TVs, phones, Android TV and Apple TV, offline too, in true colour for HDR films
 - OpenSubtitles search, picture-in-picture, stats overlay that explains every playback decision
 
 </td><td width="50%" valign="top">
@@ -65,6 +68,7 @@ Vibe brings together the features people love in **Plex, Jellyfin and Emby** and
 **🌈 Picture & sound**
 - HDR10, HDR10+, HLG and **Dolby Vision** detection (profile, level, fallback layer) with badges ([docs/HDR.md](docs/HDR.md))
 - **Real Dolby Vision** through a remux that keeps the Dolby Vision signalling, for devices that decode it (LG TVs, Safari and other Dolby Vision browsers, Android, Apple TV); the HDR10/HLG base layer or a natural SDR tone-map for everything else
+- **Eleven tone-mapping curves** for HDR → SDR (BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40/-10, Hable, Reinhard, Möbius and more), one per HDR format if you like, on the GPU (libplacebo, CUDA, OpenCL, VA-API, Quick Sync) or the CPU
 - Dolby Atmos, DTS:X and DTS-HD MA detection; passthrough to your receiver when the device can take it, and **smart fallbacks** when it can't (DTS core by stream copy, E-AC-3 5.1 for soundbars, a clear stereo downmix) ([docs/AUDIO.md](docs/AUDIO.md))
 - Night mode, dialogue boost, loudness normalisation and per-device lip-sync
 
@@ -200,7 +204,7 @@ All screenshots come from a fictional demo library and are regenerated with `npm
 
 ## Install
 
-FFmpeg is included in every option. Then open `http://<server>:8484` and follow the setup wizard.
+FFmpeg is included in every option: [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) 8.1, in [Vibe's build without fdk-aac](https://github.com/Bucifer6/jellyfin-ffmpeg), with the GPU tone-mapping, subtitle-overlay and Rockchip filters the hardware paths use. Then open `http://<server>:8484` and follow the setup wizard.
 
 | Platform | How |
 |---|---|
@@ -208,7 +212,7 @@ FFmpeg is included in every option. Then open `http://<server>:8484` and follow 
 | **Docker** (amd64, arm64) | `docker run -d -p 8484:8484 -v "$PWD/config:/config" -v /path/to/media:/media:ro ghcr.io/bucifer6/vibe` |
 | **NAS**: Synology, QNAP, Unraid, TrueNAS SCALE, OpenMediaVault | ready-made templates in [`nas/`](nas) |
 | **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too) |
-| **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./kinora`, or install the included systemd unit |
+| **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./vibe`, or install the included systemd unit |
 
 Step-by-step guides, hardware transcoding, upgrades and backups are in **[docs/INSTALL.md](docs/INSTALL.md)**. Optional free add-ons for the AI DJ (Ollama, Kokoro, Piper) are covered there too.
 
@@ -241,7 +245,7 @@ The server listens on port **8484** and serves the web app and API. For developm
 | `VIBE_DATA` | `./data` ([binaries and Docker](docs/INSTALL.md#where-your-data-lives-and-backups) differ) | Database, caches, branding assets, logs |
 | `VIBE_TRANSCODE_DIR` | `$DATA/transcodes` | HLS segment scratch space (a RAM disk is ideal) |
 | `VIBE_RECORDINGS` | `$DATA/recordings` | DVR output folder |
-| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled, else on the PATH | Custom binaries (e.g. jellyfin-ffmpeg) |
+| `VIBE_FFMPEG` / `VIBE_FFPROBE` | bundled, else on the PATH | Use another FFmpeg build instead of the bundled jellyfin-ffmpeg |
 | `VIBE_PIPER` / `VIBE_WHISPER` / `VIBE_COMSKIP` | `piper` / the downloaded whisper.cpp, else `whisper-cli` / `comskip` on the PATH | Helper programs for the Piper voice, automatic subtitles and DVR ad detection. Only settable here: admin pages can't choose a program for the server to run |
 | `VIBE_HWACCEL` | `none` | Initial hardware accelerator |
 | `VIBE_TRUSTED_PROXIES` | loopback + private ranges | Proxies whose `X-Forwarded-*` headers are trusted |
@@ -283,7 +287,8 @@ Kinora and MediaMax before), so existing configurations keep working; when more 
 | [docs/DEPLOY.md](docs/DEPLOY.md) | One-command secure deployment and the admin **Network** page: no proxy by default, Caddy/Nginx, your own proxy, built-in HTTPS, CrowdSec, fail2ban, Cloudflare Tunnel, Tailscale |
 | [docs/FEATURES.md](docs/FEATURES.md) | Feature-by-feature comparison with Plex, Jellyfin, Emby and Overseerr/Jellyseerr |
 | [docs/PLAYBACK.md](docs/PLAYBACK.md) | Subtitles (formats, styling, sync) and automatic quality (bandwidth detection, adaptive streaming) |
-| [docs/HDR.md](docs/HDR.md) | HDR10, HDR10+, HLG and Dolby Vision: detection, per-device decisions, real Dolby Vision over HLS |
+| [docs/HDR.md](docs/HDR.md) | HDR10, HDR10+, HLG and Dolby Vision: detection, per-device decisions, tone-mapping paths and curves, real Dolby Vision over HLS |
+| [docs/REMOTE_TRANSCODING.md](docs/REMOTE_TRANSCODING.md) | Remote transcoding workers: pairing, how they read films and send streams back, security |
 | [docs/AUDIO.md](docs/AUDIO.md) | Dolby Atmos, DTS:X, passthrough, fallbacks, downmix, night mode, dialogue boost, lip-sync |
 | [docs/KARAOKE.md](docs/KARAOKE.md) | Lyrics, word-by-word karaoke, AI vocal separation and visualisers |
 | [docs/TUNERS.md](docs/TUNERS.md) | TVHeadend, SAT>IP and Enigma2 tuners |
@@ -407,6 +412,6 @@ The project's owner steered the direction with feature requests; the code is Cla
 
 Vibe is open source under the [MIT License](LICENSE). You're free to use, modify and redistribute it, including publishing your own branded builds of the apps, as long as the licence notice is kept.
 
-Third-party services you connect (TMDB, Trakt, Last.fm, OpenSubtitles, IPTV providers, Schedules Direct, AI providers) have their own terms; make sure your use of them complies. FFmpeg is used as a separate program and is licensed under the LGPL/GPL. Bundled and downloadable third-party components (onnxruntime-web, the optional HT-Demucs model) and code adapted from OpenDJ are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party services you connect (TMDB, Trakt, Last.fm, OpenSubtitles, IPTV providers, Schedules Direct, AI providers) have their own terms; make sure your use of them complies. FFmpeg is used as a separate program; the bundled build (jellyfin-ffmpeg without fdk-aac) is licensed under the GPL v3; the Windows and Linux downloads ship its licence and exact source next to it (`FFMPEG-LICENSE.txt`, `FFMPEG-SOURCE.txt`), and the Docker image names its source in a label. Bundled and downloadable third-party components (onnxruntime-web, the optional HT-Demucs model) and code adapted from OpenDJ are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <div align="center"><sub>Made with <a href="https://claude.com/claude-code">Claude Code</a></sub></div>

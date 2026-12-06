@@ -33,4 +33,4 @@ L’utilisateur du serveur ne peut pas ouvrir le GPU. Sous Docker avec `PUID`/`P
 
 ## Après un changement de pilotes ou de matériel {#after-changing-drivers-or-hardware}
 
-Appuyez sur **Relancer la détection** : les résultats sont conservés jusqu’au redémarrage du serveur.
+{{product}} refait le test de lui-même quand un GPU est ajouté, retiré ou remplacé, qu’un pilote change ou que son ffmpeg est mis à jour (la tâche planifiée **Détecter le matériel de transcodage**, Administration → Tâches planifiées). Pour tester tout de suite, appuyez sur **Relancer la détection**, ou sur **Exécuter maintenant** dans la tâche.

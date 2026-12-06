@@ -33,4 +33,4 @@ El usuario del servidor no puede abrir la GPU. En Docker con `PUID`/`PGID`, el c
 
 ## Después de cambiar controladores o hardware {#after-changing-drivers-or-hardware}
 
-Pulsa **Volver a detectar**: los resultados se conservan hasta que se reinicia el servidor.
+{{product}} vuelve a probar por sí solo cuando se añade, se quita o se cambia una GPU, cambia un controlador o se actualiza su ffmpeg (la tarea programada **Detectar hardware de transcodificación**, Administración → Tareas programadas). Para probar enseguida, pulsa **Volver a detectar**, o **Ejecutar ahora** en la tarea.

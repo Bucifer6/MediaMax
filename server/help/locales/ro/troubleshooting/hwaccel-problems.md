@@ -33,4 +33,4 @@ Utilizatorul serverului nu poate deschide GPU-ul. În Docker cu `PUID`/`PGID`, c
 
 ## După schimbarea driverelor sau a hardware-ului {#after-changing-drivers-or-hardware}
 
-Apasă **Rulează din nou detectarea**: rezultatele sunt păstrate până la repornirea serverului.
+{{product}} testează din nou singur când e adăugată, eliminată sau înlocuită o placă video, se schimbă un driver sau i se actualizează ffmpeg (sarcina programată **Detectează hardware-ul de transcodare**, Administrare → Sarcini programate). Ca să testezi imediat, apasă **Rulează din nou detectarea** sau **Rulează acum** la sarcină.

@@ -71,8 +71,8 @@ When HDR is transcoded for another reason (bitrate, burned-in subtitles), it is 
 outputs 8-bit SDR. The tone-mapping path is chosen by the transcoder from what **Detect hardware** saw work: the
 accelerator's GPU tone-mapper (VA-API, QSV, CUDA, OpenCL), then libplacebo (Vulkan), then the CPU (`zscale` + `tonemap`
 Hable, which downscales first, so the expensive float conversion runs at the output size). OpenCL uses the BT.2390
-curve on FFmpeg builds that have it (jellyfin-ffmpeg; detected from `ffmpeg -h filter=tonemap_opencl`) and Hable on
-stock FFmpeg, which rejects `tonemap=bt2390`. **Dolby Vision profile 5** prefers libplacebo whenever detection saw it
+curve on FFmpeg builds that have it (jellyfin-ffmpeg, which every download and the Docker image bundle; detected from
+`ffmpeg -h filter=tonemap_opencl`) and Hable on stock FFmpeg, which rejects `tonemap=bt2390`. **Dolby Vision profile 5** prefers libplacebo whenever detection saw it
 work, even over a GPU tone-mapper, because only libplacebo applies the RPU reshaping; without it, profile 5 is tone-mapped
 by the usual path and colours will be off.
 
@@ -141,8 +141,8 @@ FFmpeg writes the `dvcC`/`dvvC` box only when the copied stream carries Dolby Vi
 `-strict unofficial` is set. Vibe adds `-strict unofficial` (and `-tag:v dvh1` for profiles 5 and 7) to Dolby
 Vision remuxes only. On first use, the server checks that its FFmpeg build really writes the box. It remuxes a tiny
 embedded HEVC file with an injected `dvvC` box through the HLS/fMP4 muxer, then looks for the box (about 100 ms, once
-per start). FFmpeg 6.1 passes. The Docker image uses Debian bookworm's FFmpeg (5.1). The check decides there, and
-the server log says which way it went ("FFmpeg keeps Dolby Vision configuration when remuxing").
+per start). FFmpeg 6.1 and later pass, including the bundled jellyfin-ffmpeg 8.1 (downloads and Docker image); with an
+older FFmpeg set through `VIBE_FFMPEG` the check decides, and the server log says which way it went ("FFmpeg keeps Dolby Vision configuration when remuxing").
 
 FFmpeg can't write a `dav1` sample entry. Profile 10.0 (AV1 with no compatible base layer) is announced as `av01` +
 `dvvC` with `dav1.10.LL` in `SUPPLEMENTAL-CODECS`.

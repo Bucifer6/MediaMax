@@ -33,4 +33,4 @@ L'utente del server non riesce ad aprire la GPU. In Docker con `PUID`/`PGID`, il
 
 ## Dopo aver cambiato driver o hardware {#after-changing-drivers-or-hardware}
 
-Premi **Ripeti il rilevamento**: i risultati vengono conservati fino al riavvio del server.
+{{product}} ripete il test da solo quando una GPU viene aggiunta, rimossa o sostituita, cambia un driver o viene aggiornato il suo ffmpeg (l'attività pianificata **Rileva l'hardware di transcodifica**, Amministrazione → Attività pianificate). Per provare subito, premi **Ripeti il rilevamento**, oppure **Esegui ora** sull'attività.
