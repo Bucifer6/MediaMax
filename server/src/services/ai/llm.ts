@@ -9,20 +9,13 @@ import { checkResponse, runChain } from './chain.js';
 import { getSettings } from '../settings.js';
 import { DEFAULT_AI } from './settings.js';
 import { logger } from '../../util/log.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
+
+export { trimTrailingSlashes };
 
 const log = logger('ai');
 
 export const aiSettings = (): AiSettings => getSettings().ai ?? DEFAULT_AI;
-
-/**
- * `s` without trailing slashes. A loop rather than /\/+$/, which backtracks quadratically on a long run of slashes
- * followed by something else.
- */
-export function trimTrailingSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
-  return s.slice(0, end);
-}
 
 /** OpenAI-compatible endpoint for `path` (e.g. "chat/completions") from whatever base URL the admin pasted. */
 export function openaiUrl(base: string, pathPart: string): string {

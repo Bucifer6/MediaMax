@@ -487,7 +487,8 @@ export const pluginSubtitleProviders = (): SubtitleProvider[] => [...loaded.valu
 export function findRoute(id: string, method: string, subPath: string): { handler: PluginRouteHandler; auth: PluginRouteAuth; params: Record<string, string> } | null {
   const l = loaded.get(id);
   if (!l) return null;
-  const parts = subPath.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+  // Empty segments (leading/trailing/doubled slashes) drop out here; no /\/+$/ on a path anyone can send (quadratic).
+  const parts = subPath.split('/').filter(Boolean);
   for (const r of l.routes) {
     if (r.method !== method || r.parts.length !== parts.length) continue;
     const params: Record<string, string> = {};

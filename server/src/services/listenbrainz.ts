@@ -1,7 +1,7 @@
 import type { Item, LbRecommendationList, LbRecommendations, LbRecommendedTrack, ListenBrainzStatus, ListenBrainzUpdate, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { nowIso, parseJson, sleep } from '../util/misc.js';
+import { nowIso, parseJson, sleep, trimTrailingSlashes } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { assertPublicUrl, safeFetch } from '../util/net.js';
@@ -36,7 +36,7 @@ export class LbError extends Error {
   }
 }
 
-const apiBase = (a: { server_url: string | null }) => (a.server_url || baseUrl('listenbrainz')).replace(/\/+$/, '');
+const apiBase = (a: { server_url: string | null }) => trimTrailingSlashes(a.server_url || baseUrl('listenbrainz'));
 
 /* ------------------------------ HTTP + limits ----------------------------- */
 
@@ -106,7 +106,8 @@ export function lbStatus(userId: string): ListenBrainzStatus {
 }
 
 async function normServerUrl(user: User, raw: string | null | undefined): Promise<string | null> {
-  const s = (raw ?? '').trim().replace(/\/+$/, '');
+  // Any signed-in user sends this: no backtracking regex on it (a long run of slashes would stall the server).
+  const s = trimTrailingSlashes((raw ?? '').trim());
   if (!s) return null;
   let u: URL;
   try {
