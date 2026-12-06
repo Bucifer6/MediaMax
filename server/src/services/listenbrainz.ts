@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { nowIso, parseJson, sleep, trimTrailingSlashes } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { badRequest, HttpError } from '../util/errors.js';
-import { assertPublicUrl, safeFetch } from '../util/net.js';
+import { assertPublicUrl, safeFetch, textLimited } from '../util/net.js';
 import { bus } from './events.js';
 import { SECRET_MASK } from './settings.js';
 import { baseUrl, norm, userAgent } from './metadata/http.js';
@@ -83,7 +83,7 @@ export async function lbFetch<T = any>(a: { token: string | null; server_url: st
     throw new LbError('ListenBrainz rate limit reached', 429, true);
   }
   if (res.status === 204) return { status: 204, data: null };
-  const text = await res.text();
+  const text = await textLimited(res, 16 * 1024 * 1024);
   const data = text ? (parseJson<T | null>(text, null)) : null;
   if (!res.ok) {
     const msg = (data as any)?.error ?? `HTTP ${res.status}`;

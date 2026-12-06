@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import type { MetadataProviderId } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
-import { sleep } from '../../util/misc.js';
+import { sleep, trimTrailingSlashes } from '../../util/misc.js';
 
 const log = logger('metadata-http');
 
@@ -83,7 +83,7 @@ export function setProviderHttpOptions(id: string, o: { base?: string; minInterv
   else delete overrides[id];
 }
 
-export const baseUrl = (id: string): string => (overrides[id]?.base ?? process.env[ENV[id]] ?? DEFAULT_BASE[id]).replace(/\/+$/, '');
+export const baseUrl = (id: string): string => trimTrailingSlashes(overrides[id]?.base ?? process.env[ENV[id]] ?? DEFAULT_BASE[id]);
 
 /** MusicBrainz and Open Library ask clients to identify themselves; no user data goes in here. */
 export const userAgent = () => `${USER_AGENT} ( self-hosted media server )`;

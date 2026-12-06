@@ -3,7 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import zlib from 'node:zlib';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { HttpError } from './errors.js';
 
 /**
@@ -154,4 +154,54 @@ export async function safeFetch(url: string, init: RequestInit = {}, maxRedirect
     return res;
   }
   throw new HttpError(502, 'Too many redirects', 'too_many_redirects');
+}
+
+/** Error for a response body larger than the caller allows. */
+export class TooLargeError extends Error {
+  constructor(max: number) {
+    super(`Response is larger than ${Math.round(max / 1048576)} MB`);
+  }
+}
+
+/**
+ * Read a response body, but no more than `max` bytes (after decompression). Stops and cancels the download as
+ * soon as the limit is passed, so neither a huge body nor a small compressed "bomb" can fill memory.
+ */
+export async function readLimited(res: Response, max: number): Promise<Buffer> {
+  if (Number(res.headers.get('content-length') ?? 0) > max) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new TooLargeError(max);
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const parts: Buffer[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new TooLargeError(max);
+    }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts, n);
+}
+
+/** `readLimited`, as UTF-8 text. */
+export async function textLimited(res: Response, max: number): Promise<string> {
+  return (await readLimited(res, max)).toString('utf8');
+}
+
+/** A pass-through stream that fails once more than `max` bytes have gone through it (for downloads to disk). */
+export function byteLimit(max: number): Transform {
+  let n = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      n += chunk.length;
+      if (n > max) cb(new TooLargeError(max));
+      else cb(null, chunk);
+    },
+  });
 }

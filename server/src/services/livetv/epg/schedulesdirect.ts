@@ -11,10 +11,11 @@
  */
 import { USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
+import { trimTrailingSlashes } from '../../../util/misc.js';
 
 export const SD_DEFAULT_BASE = 'https://json.schedulesdirect.org/20141201';
 /** Overridable for tests and self-hosted mirrors. */
-export const sdBase = () => (process.env.MEDIAMAX_SD_URL || SD_DEFAULT_BASE).replace(/\/+$/, '');
+export const sdBase = () => trimTrailingSlashes(process.env.MEDIAMAX_SD_URL || SD_DEFAULT_BASE);
 export const SD_USER_AGENT = `${USER_AGENT} (self-hosted media server)`;
 export const SD_BATCH = 5000;
 export const SD_ARTWORK_BATCH = 500;
@@ -94,7 +95,7 @@ export class SdClient {
   /** Number of HTTP requests made (for tests and logs). */
   requests = 0;
   private get base() {
-    return (this.o.base ?? sdBase()).replace(/\/+$/, '');
+    return trimTrailingSlashes(this.o.base ?? sdBase());
   }
 
   async token(force = false): Promise<string> {

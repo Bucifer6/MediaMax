@@ -2,7 +2,7 @@ import type { AuthResponse, PasswordLinkPreview, UsePasswordLinkRequest } from '
 import { db, type Row } from '../db.js';
 import { newToken, sha256 } from '../util/ids.js';
 import { badRequest, forbidden } from '../util/errors.js';
-import { nowIso } from '../util/misc.js';
+import { nowIso, trimTrailingSlashes } from '../util/misc.js';
 import { getSettings } from './settings.js';
 import { getBranding } from './branding.js';
 import { hashSecret, issueToken } from './auth.js';
@@ -14,7 +14,7 @@ import { logActivity } from './activity.js';
  * link sets the password, signs the account's other sessions out and signs the user in.
  */
 
-export const passwordLinkUrl = (token: string, origin: string) => `${getSettings().publicUrl?.replace(/\/+$/, '') || origin}/set-password/${token}`;
+export const passwordLinkUrl = (token: string, origin: string) => `${trimTrailingSlashes(getSettings().publicUrl ?? '') || origin}/set-password/${token}`;
 
 /** Create a link (any earlier unused link of the same purpose for this user stops working). Returns the raw token. */
 export function createPasswordLink(userId: string, purpose: string, createdBy: string | null, days = 30): { token: string; expiresAt: string } {
@@ -62,6 +62,7 @@ export async function usePasswordLink(token: string, req: UsePasswordLinkRequest
     if (!upd.changes) throw forbidden('This link has already been used.');
     db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, user!.id);
     db.run('DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
+    db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
   });
   logActivity('user.password', `${user!.display_name} chose a password with a set-password link`, { userId: user!.id, userName: user!.display_name });
   return issueToken(user!.id, req, remoteAddr);

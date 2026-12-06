@@ -9,8 +9,7 @@ export const stableId = (...parts: (string | number | null | undefined)[]): stri
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function shortCode(len = 4): string {
-  const bytes = crypto.randomBytes(len);
   let out = '';
-  for (const b of bytes) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+  for (let i = 0; i < len; i++) out += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
   return out;
 }

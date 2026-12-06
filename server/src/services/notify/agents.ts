@@ -8,6 +8,7 @@ import type { NotificationAgent, NotificationTestResult, NotifyEvent } from '@me
 import { getKv, getSettings } from '../settings.js';
 import { logger } from '../../util/log.js';
 import { sendMail } from './smtp.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 const log = logger('notify');
 
@@ -45,7 +46,7 @@ const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 /** The server's app icon (uploaded in Branding, else the stock Vibe icon) as an absolute URL, when the public URL is known. */
 function avatarUrl(): string | null {
-  const base = getSettings().publicUrl?.replace(/\/+$/, '');
+  const base = trimTrailingSlashes(getSettings().publicUrl ?? '');
   if (!base) return null;
   const icon = getKv<{ appIconUrl?: string | null }>('branding', {}).appIconUrl;
   return icon ? (/^https?:/.test(icon) ? icon : base + icon) : `${base}/icon-192.png`;
@@ -73,11 +74,11 @@ export async function sendWith(agent: NotificationAgent, m: NotifyMessage): Prom
         text: `<b>${escHtml(m.title)}</b>\n${escHtml(plain(m))}`,
       });
     case 'ntfy': {
-      const server = (c.server || 'https://ntfy.sh').replace(/\/+$/, '');
+      const server = trimTrailingSlashes(c.server || 'https://ntfy.sh');
       return post(server, { topic: c.topic, title: m.title, message: plain(m), ...(m.url ? { click: m.url } : {}), tags: [m.event.split('.')[0]] }, c.token ? { Authorization: `Bearer ${c.token}` } : {});
     }
     case 'gotify':
-      return post(`${c.server.replace(/\/+$/, '')}/message`, { title: m.title, message: plain(m), priority: Number(c.priority) || 5 }, { 'X-Gotify-Key': c.token });
+      return post(`${trimTrailingSlashes(c.server)}/message`, { title: m.title, message: plain(m), priority: Number(c.priority) || 5 }, { 'X-Gotify-Key': c.token });
     case 'pushover':
       return post('https://api.pushover.net/1/messages.json', { token: c.token, user: c.userKey, title: m.title, message: plain(m), ...(m.url ? { url: m.url } : {}) });
     case 'email': {
@@ -116,6 +117,6 @@ export async function testAgent(agent: NotificationAgent): Promise<NotificationT
 
 /** Absolute link for a path when the public URL is set. */
 export const publicLink = (path: string) => {
-  const base = getSettings().publicUrl?.replace(/\/+$/, '');
+  const base = trimTrailingSlashes(getSettings().publicUrl ?? '');
   return base ? `${base}${path}` : null;
 };

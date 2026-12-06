@@ -3,7 +3,7 @@ import { db, type Row } from '../db.js';
 import { getSettings } from './settings.js';
 import { bus } from './events.js';
 import { badRequest, HttpError } from '../util/errors.js';
-import { parseJson, sleep } from '../util/misc.js';
+import { parseJson, sleep, trimTrailingSlashes } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import type { PlaySession } from './playback.js';
 import { getUser } from './auth.js';
@@ -12,7 +12,7 @@ import { providerFetch } from './metadata/http.js';
 
 const log = logger('trakt');
 /** MEDIAMAX_TRAKT_API_BASE: tests and self-hosted mirrors. */
-const api = () => (process.env.MEDIAMAX_TRAKT_API_BASE ?? 'https://api.trakt.tv').replace(/\/+$/, '');
+const api = () => trimTrailingSlashes(process.env.MEDIAMAX_TRAKT_API_BASE ?? 'https://api.trakt.tv');
 
 const appCreds = () => {
   const t = getSettings().trakt;

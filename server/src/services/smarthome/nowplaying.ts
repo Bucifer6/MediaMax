@@ -5,12 +5,13 @@ import { config } from '../../config.js';
 import { getSettings, serverId } from '../settings.js';
 import { getSession, listSessions, type PlaySession } from '../playback.js';
 import { imageUrl } from '../images.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Make a server-relative URL absolute with the configured public URL (HA fetches posters itself). */
 export function absoluteUrl(u: string | null): string | null {
   if (!u) return null;
   if (/^https?:\/\//i.test(u)) return u;
-  const base = getSettings().publicUrl?.replace(/\/+$/, '');
+  const base = trimTrailingSlashes(getSettings().publicUrl ?? '');
   return base ? base + u : u;
 }
 

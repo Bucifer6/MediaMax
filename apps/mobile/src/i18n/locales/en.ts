@@ -3190,6 +3190,7 @@ export const en = {
   'web.login.pin': 'PIN',
   'web.login.passwordRequired': ', password required',
   'web.login.singleSignOnFailed': 'Single sign-on failed: {value}',
+  'web.login.singleSignOnNotStarted': "Single sign-on wasn't started from this page. Try again.",
   'admin.channels.number': 'Number',
   'admin.channels.epgChannelId': 'EPG channel ID',
   'admin.channels.logoUrl': 'Logo URL',

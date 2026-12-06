@@ -9,7 +9,7 @@ import { assertCanSee, getChildren, getItem } from '../items.js';
 import { getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, transcodeCount, type PlaySession } from '../playback.js';
 import type { AuthContext } from '../auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
-import { parseJson } from '../../util/misc.js';
+import { parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { TEXT_SUB_CODECS } from '../probe.js';
 import type { LoadMedia, RendererDriver } from './driver.js';
@@ -43,12 +43,12 @@ const manualEntries = () => getKv<ManualEntry[]>('renderers.manual', []);
 
 export function saveRendererSettings(patch: Partial<RendererSettings>): RendererSettings {
   const cur = rendererSettings();
-  let base = patch.streamBaseUrl === undefined ? cur.streamBaseUrl : patch.streamBaseUrl ? String(patch.streamBaseUrl).trim().replace(/\/+$/, '') : null;
+  let base = patch.streamBaseUrl === undefined ? cur.streamBaseUrl : patch.streamBaseUrl ? trimTrailingSlashes(String(patch.streamBaseUrl).trim()) : null;
   if (base) {
     try {
       const u = new URL(base);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error();
-      base = u.origin + u.pathname.replace(/\/+$/, '');
+      base = u.origin + trimTrailingSlashes(u.pathname);
     } catch {
       throw badRequest('Stream base URL must be an http(s) URL, e.g. http://192.168.1.10:8484');
     }

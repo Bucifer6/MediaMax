@@ -20,6 +20,7 @@ import { newId } from '../util/ids.js';
 import { imageUrl } from './images.js';
 import { accessClause, assertCanSee } from './items.js';
 import { fingerprint, lookup, unavailableReason } from './music/acoustid.js';
+import { isPlainMedia, PROBE_WINDOW } from '../util/sniff.js';
 
 export const SONG_ID = {
   /** Length of the snippet cut from the file. */
@@ -151,6 +152,8 @@ export async function identifyClip(user: User, audio: Buffer): Promise<SongIdRes
   const base = { source: 'microphone' as const, positionMs: null };
   if (!audio?.length) throw badRequest('No recording received');
   if (audio.length > 5 * 1024 * 1024) throw badRequest('That recording is too long');
+  // FFmpeg picks its demuxer from the bytes: an upload that is really a stream manifest would make it fetch URLs.
+  if (!isPlainMedia(audio.subarray(0, PROBE_WINDOW))) throw badRequest('That recording is not an audio file');
   const reason = await unavailableReason();
   if (reason) return { available: false, reason, match: null, cached: false, ...base };
   throttle(user.id);

@@ -6,7 +6,7 @@ import type {
 import { db, type Row } from '../../db.js';
 import { newId, stableId } from '../../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
-import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl } from '../../util/misc.js';
+import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage, imageUrl } from '../images.js';
 import { getBranding } from '../branding.js';
@@ -105,7 +105,7 @@ async function sourceBusy(src: Row): Promise<boolean> {
   if (src.max_connections && activeUpstreams(src.id) >= src.max_connections) return true;
   if (src.type !== 'hdhomerun') return false;
   try {
-    const base = src.url.replace(/\/+$/, '').replace(/\/lineup\.json$/, '');
+    const base = trimTrailingSlashes(src.url).replace(/\/lineup\.json$/, '');
     const res = await fetch(`${/^https?:/.test(base) ? base : 'http://' + base}/status.json`, { signal: AbortSignal.timeout(1500) });
     return res.ok && hdhrAllBusy(await res.json());
   } catch {
@@ -287,7 +287,7 @@ export interface HdhrLineupEntry { GuideNumber: string; GuideName: string; URL: 
 export const hdhrIsRadio = (l: HdhrLineupEntry) => !!l.AudioCodec && !l.VideoCodec;
 
 async function hdhrLineup(url: string): Promise<HdhrLineupEntry[]> {
-  const base = url.replace(/\/+$/, '').replace(/\/lineup\.json$/, '');
+  const base = trimTrailingSlashes(url).replace(/\/lineup\.json$/, '');
   const res = await fetch(`${/^https?:/.test(base) ? base : 'http://' + base}/lineup.json`, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`HDHomeRun returned HTTP ${res.status}`);
   return res.json() as any;

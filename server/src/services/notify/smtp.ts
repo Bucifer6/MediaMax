@@ -23,7 +23,18 @@ export interface Mail {
 }
 
 const encWord = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`);
-const addr = (s: string) => s.match(/<([^>]+)>/)?.[1] ?? s.trim();
+/** The address in "Name <addr>" (the first <…> with something inside), else the whole string. Linear, unlike /<([^>]+)>/. */
+const addr = (s: string) => {
+  for (let from = 0; ;) {
+    const lt = s.indexOf('<', from);
+    if (lt < 0) break;
+    const gt = s.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    if (gt > lt + 1) return s.slice(lt + 1, gt);
+    from = lt + 1;
+  }
+  return s.trim();
+};
 
 export function buildMessage(m: Mail, date = new Date()): string {
   const body = Buffer.from(m.text.replace(/\r?\n/g, '\r\n')).toString('base64').replace(/.{76}/g, '$&\r\n');

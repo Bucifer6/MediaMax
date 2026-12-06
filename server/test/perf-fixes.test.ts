@@ -150,7 +150,7 @@ test('image resizes run at most RESIZE_CONCURRENCY ffmpeg processes at once; eac
   tt.after(() => (config.ffmpeg = real));
   const ids = Array.from({ length: images.RESIZE_CONCURRENCY * 2 + 3 }, (_, i) => {
     const f = path.join(work, `p${i}.jpg`);
-    fs.writeFileSync(f, 'jpg');
+    fs.writeFileSync(f, Buffer.from('ffd8ffe000104a46494600010100000100010000', 'hex')); // a JPEG header (content is sniffed)
     return images.registerImage(f)!;
   });
   let maxRunning = 0;

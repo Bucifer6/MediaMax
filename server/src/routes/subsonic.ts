@@ -414,9 +414,9 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       if (existing) {
         writablePlaylist(u, existing);
         db.run('DELETE FROM collection_items WHERE collection_id = ?', existing);
-        addToContainer(existing, songs);
+        addToContainer(existing, songs, u);
       } else {
-        id = createContainer('playlist', param(req, 'name') ?? 'New playlist', u.id, songs);
+        id = createContainer('playlist', param(req, 'name') ?? 'New playlist', u.id, songs, undefined, u);
       }
       return handlers.getPlaylist({ ...req, query: { ...(req.query as Obj), id } } as FastifyRequest, reply, u);
     },
@@ -429,7 +429,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
         const entries = getChildren(u, p.id, { limit: 2000 }).items;
         for (const i of idx) if (entries[i]) removeFromContainer(p.id, entries[i].id);
       }
-      addToContainer(p.id, params(req, 'songIdToAdd'));
+      addToContainer(p.id, params(req, 'songIdToAdd'), u);
       return {};
     },
     deletePlaylist: (req, _p, u) => {

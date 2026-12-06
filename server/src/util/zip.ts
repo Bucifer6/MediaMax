@@ -67,9 +67,14 @@ export function createZip(entries: ZipEntry[], when = new Date()): Buffer {
   return Buffer.concat([...chunks, cenBuf, end]);
 }
 
-/** Reads a ZIP written by createZip (stored or deflated entries, central directory). */
-export function readZip(buf: Buffer): Map<string, Buffer> {
+/**
+ * Reads a ZIP written by createZip (stored or deflated entries, central directory). For archives from elsewhere,
+ * `limits` skips entries larger than `maxEntry` (checked while inflating, not trusted from the header) and stops
+ * once `maxTotal` bytes have been unpacked, so a small "zip bomb" can't fill memory.
+ */
+export function readZip(buf: Buffer, limits: { maxEntry?: number; maxTotal?: number } = {}): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
+  let total = 0;
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (eocd < 0) throw new Error('Not a zip file');
   const count = buf.readUInt16LE(eocd + 10);
@@ -88,10 +93,19 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     const lExtra = buf.readUInt16LE(local + 28);
     const start = local + 30 + lName + lExtra;
     const raw = buf.subarray(start, start + size);
-    const data = method === 8 ? zlib.inflateRawSync(raw) : Buffer.from(raw);
-    if (zlib.crc32(data) !== crc) throw new Error(`CRC mismatch in ${name}`);
-    out.set(name, data);
     p += 46 + nameLen + extra + comment;
+    let data: Buffer;
+    try {
+      data = method === 8 ? zlib.inflateRawSync(raw, limits.maxEntry ? { maxOutputLength: limits.maxEntry } : {}) : Buffer.from(raw);
+    } catch (e) {
+      if (limits.maxEntry && e instanceof RangeError) continue; // larger than allowed: skipped
+      throw e;
+    }
+    if (limits.maxEntry && data.length > limits.maxEntry) continue;
+    if (zlib.crc32(data) !== crc) throw new Error(`CRC mismatch in ${name}`);
+    total += data.length;
+    if (limits.maxTotal && total > limits.maxTotal) throw new Error('Archive unpacks to too much data');
+    out.set(name, data);
   }
   return out;
 }

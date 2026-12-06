@@ -800,24 +800,26 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
 
 /* ------------------------- collections/playlists ------------------- */
 
-export function createContainer(type: 'collection' | 'playlist', title: string, ownerId: string | null, itemIds: string[] = [], overview?: string): string {
+export function createContainer(type: 'collection' | 'playlist', title: string, ownerId: string | null, itemIds: string[] = [], overview?: string, viewer?: User): string {
   if (typeof title !== 'string' || !title.trim()) throw badRequest('Title required');
   title = title.trim().slice(0, 200);
   if (overview !== undefined && overview !== null && typeof overview !== 'string') throw badRequest('Overview must be text');
   const id = `${type === 'collection' ? 'c' : 'p'}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const now = nowIso();
   db.insert('items', { id, library_id: null, type, title, sort_title: sortTitle(title), overview: overview ?? null, added_at: now, updated_at: now, owner_id: ownerId });
-  addToContainer(id, itemIds);
+  addToContainer(id, itemIds, viewer);
   return id;
 }
 
-export function addToContainer(id: string, itemIds: string[]) {
+/** Add items to a playlist or collection. With `viewer`, items that person can't see are skipped (like unknown ids). */
+export function addToContainer(id: string, itemIds: string[], viewer?: User) {
   if (!Array.isArray(itemIds) || itemIds.some((x) => typeof x !== 'string')) throw badRequest('itemIds must be a list of item ids');
+  const access = viewer ? accessClause(viewer, 'i') : null;
   const max = db.get<{ m: number | null }>('SELECT MAX(sort) m FROM collection_items WHERE collection_id = ?', id)?.m ?? 0;
   let sort = max ?? 0;
   db.tx(() => {
     for (const itemId of itemIds) {
-      if (!db.get('SELECT 1 FROM items WHERE id = ?', itemId)) continue;
+      if (!(access ? db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${access.sql}`, itemId, ...access.params) : db.get('SELECT 1 FROM items WHERE id = ?', itemId))) continue;
       db.run('INSERT OR IGNORE INTO collection_items (collection_id, item_id, sort) VALUES (?, ?, ?)', id, itemId, ++sort);
     }
     // Use first member's artwork if the container has none.

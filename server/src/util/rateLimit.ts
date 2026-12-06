@@ -26,10 +26,24 @@ export function rateLimitPerMinute(env: string | undefined = process.env.MEDIAMA
 const LOOPBACK = /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/;
 export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.test(ip);
 
-/** The bucket a request counts against: its token (hashed, never stored as is) or its address. */
+const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
+
+/** Hashes of session tokens that signed in successfully: only those get a bucket of their own. */
+const knownTokens = new Set<string>();
+export function rememberValidToken(token: string | null | undefined) {
+  if (!token) return;
+  if (knownTokens.size >= 20_000) knownTokens.clear();
+  knownTokens.add(tokenHash(token));
+}
+
+/**
+ * The bucket a request counts against: its token (hashed, never stored as is) once that token has been seen to
+ * work, else its address. A made-up token per request therefore can't buy a fresh bucket each time.
+ */
 export function clientKey(req: FastifyRequest): string {
   const token = extractToken(req) ?? (typeof req.headers['x-worker-key'] === 'string' ? req.headers['x-worker-key'] : null);
-  return token ? `t:${crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22)}` : `ip:${req.ip}`;
+  const h = token ? tokenHash(token) : null;
+  return h && knownTokens.has(h) ? `t:${h}` : `ip:${req.ip}`;
 }
 
 export function rateLimitOptions(max = rateLimitPerMinute()): RateLimitPluginOptions {

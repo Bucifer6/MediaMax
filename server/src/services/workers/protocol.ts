@@ -9,6 +9,7 @@
  *    other protocols. Defence in depth: the worker already only takes commands from the server it was paired with.
  */
 import path from 'node:path';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Server → worker. */
 export type ServerToWorker =
@@ -39,7 +40,7 @@ export const WORKER_API = {
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */
 export const OUTPUT_FILE = /^(seg\d+\.(ts|m4s)|init\.mp4|ff\.m3u8)$/;
 
-export const trimBase = (url: string) => url.replace(/\/+$/, '');
+export const trimBase = (url: string) => trimTrailingSlashes(url);
 
 /**
  * An ffmpeg command built for this server's job folder, turned into one that runs on a worker: the input file is read

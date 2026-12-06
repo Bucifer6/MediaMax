@@ -248,7 +248,11 @@ export function cancelRecording(user: User, id: string) {
   emit(id);
 }
 
-const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Recording';
+// A name of only dots ("..") would be a folder outside the recordings folder: those become "Recording" too.
+const safe = (s: string) => {
+  const n = s.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return /^[.\s]*$/.test(n) ? 'Recording' : n;
+};
 
 function ensureRecordingsLibrary(dir: string): string {
   const libs = db.all("SELECT * FROM libraries WHERE type = 'videos'");

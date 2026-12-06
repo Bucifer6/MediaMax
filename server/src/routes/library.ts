@@ -21,6 +21,7 @@ import { nowIso, toInt } from '../util/misc.js';
 import { detectSeason } from '../services/introdetect.js';
 import { similarTo } from '../services/recommend.js';
 import { fileExists } from '../util/fileAsync.js';
+import { imageExtension } from '../util/sniff.js';
 
 const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'audiobooks'];
 
@@ -200,19 +201,22 @@ export default async function libraryRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string; kind: string } }>('/items/:id/images/:kind', async (req) => {
     const a = requireAdmin(req);
-    const kind = req.params.kind;
-    if (!['poster', 'backdrop', 'logo', 'thumb'].includes(kind)) throw badRequest('Invalid image kind');
-    if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
-    assertNotOthersPlaylist(req.params.id, a.user); // same answer as a missing id, before reading the upload
-    assertNotGenerated(req.params.id); // Made for you / Liked Songs keep the artwork the server gives them
+    const kind = (['poster', 'backdrop', 'logo', 'thumb'] as const).find((k) => k === req.params.kind);
+    if (!kind) throw badRequest('Invalid image kind');
+    const itemId = db.get<{ id: string }>('SELECT id FROM items WHERE id = ?', req.params.id)?.id;
+    if (!itemId) throw notFound('Item not found');
+    assertNotOthersPlaylist(itemId, a.user); // same answer as a missing id, before reading the upload
+    assertNotGenerated(itemId); // Made for you / Liked Songs keep the artwork the server gives them
     const file = await req.file();
     if (!file) throw badRequest('No file uploaded');
-    const ext = path.extname(file.filename).toLowerCase() || '.jpg';
-    if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) throw badRequest('Use a JPG, PNG or WebP image');
+    const buf = await file.toBuffer();
+    // Named by what the bytes are, not by the uploaded file name.
+    const ext = imageExtension(buf);
+    if (!ext || ext === '.gif') throw badRequest('Use a JPG, PNG or WebP image');
     const dir = path.join(config.dataDir, 'artwork');
     fs.mkdirSync(dir, { recursive: true });
-    const dest = path.join(dir, `${req.params.id}-${kind}-${Date.now()}${ext}`);
-    fs.writeFileSync(dest, await file.toBuffer());
+    const dest = path.join(dir, `${itemId.replace(/[^\w-]/g, '_')}-${kind}-${Date.now()}${ext}`);
+    fs.writeFileSync(dest, buf);
     const locked = JSON.parse(db.get('SELECT locked_fields FROM items WHERE id = ?', req.params.id)!.locked_fields || '[]') as string[];
     db.run(`UPDATE items SET ${kind} = ?, locked_fields = ? WHERE id = ?`, registerImage(dest), JSON.stringify([...new Set([...locked, kind])]), req.params.id);
     return getItem(a.user, req.params.id, true);
@@ -294,13 +298,13 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.post<{ Body: CreatePlaylistRequest }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.title) throw badRequest('Title required');
-    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? []);
+    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? [], undefined, user);
     return getItem(user, id, false);
   });
   app.post<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/items', async (req) => {
     const { user } = requireUser(req);
     assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
-    addToContainer(req.params.id, req.body?.itemIds ?? []);
+    addToContainer(req.params.id, req.body?.itemIds ?? [], user);
     return getItem(user, req.params.id, false);
   });
   app.delete<{ Params: { id: string; itemId: string } }>('/playlists/:id/items/:itemId', async (req) => {

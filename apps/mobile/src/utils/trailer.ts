@@ -18,6 +18,8 @@ export async function openTrailer(opts: { trailerUrl?: string | null; local?: Pi
   if (!url) return;
   const tv = opts.tv ?? Platform.isTV;
   for (const u of trailerUrlsFor(url, tv)) {
+    // Trailer links come from metadata: only web links and the YouTube app, never another app's scheme or intent.
+    if (!/^(https?:\/\/|vnd\.youtube:)/i.test(u)) continue;
     try {
       await Linking.openURL(u);
       return;

@@ -16,7 +16,7 @@ import { getSettings } from '../services/settings.js';
 import { llmAvailable } from '../services/ai/llm.js';
 import { runTask } from '../services/tasks.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
-import { getEnforced, rulesResponse, setEnforced } from '../services/dj/rules.js';
+import { getEnforced, getOwnEnforced, rulesResponse, setEnforced } from '../services/dj/rules.js';
 import { getSession, moreSession, requestSession, segmentStartingAt, startSession, suggestions, switchSession } from '../services/dj/session.js';
 import { makeBreak } from '../services/dj/host/breaks.js';
 import { getUser } from '../services/auth.js';
@@ -164,7 +164,7 @@ export default async function djRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/users/:id/dj-restrictions', async (req): Promise<DjRules> => {
     requireAdmin(req);
     getUser(req.params.id); // 404 for an unknown user
-    return getEnforced(req.params.id);
+    return getOwnEnforced(req.params.id);
   });
   app.put<{ Params: { id: string }; Body: DjRules }>('/users/:id/dj-restrictions', async (req): Promise<DjRules> => {
     requireAdmin(req);

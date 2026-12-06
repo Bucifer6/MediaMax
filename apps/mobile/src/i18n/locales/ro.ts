@@ -3130,6 +3130,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.login.pin': 'PIN',
   'web.login.passwordRequired': ', necesită parolă',
   'web.login.singleSignOnFailed': 'Autentificarea unică a eșuat: {value}',
+  'web.login.singleSignOnNotStarted': 'Autentificarea unică nu a fost pornită din această pagină. Încearcă din nou.',
   'admin.channels.number': 'Număr',
   'admin.channels.epgChannelId': 'ID canal EPG',
   'admin.channels.logoUrl': 'URL logo',

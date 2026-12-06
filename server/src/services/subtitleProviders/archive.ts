@@ -47,7 +47,7 @@ function walk(dir: string, root = dir, out: ArchiveEntry[] = []): ArchiveEntry[]
 export async function extractArchive(buf: Buffer, kind: ArchiveKind): Promise<ArchiveEntry[]> {
   if (kind === 'zip') {
     try {
-      return [...readZip(buf)].filter(([name, data]) => !name.endsWith('/') && data.length <= MAX_ENTRY).map(([name, data]) => ({ name, data }));
+      return [...readZip(buf, { maxEntry: MAX_ENTRY, maxTotal: 8 * MAX_ENTRY })].filter(([name, data]) => !name.endsWith('/') && data.length <= MAX_ENTRY).map(([name, data]) => ({ name, data }));
     } catch (e) {
       throw new HttpError(422, `Could not open the ZIP archive: ${(e as Error).message}`, 'unsupported_archive');
     }

@@ -15,16 +15,29 @@ export { normaliseRules, normalisePresets, rulesEmpty, normaliseHostPrefs };
 
 /* ---------------------------- enforced (admin) ---------------------------- */
 
-export function getEnforced(userId: string): DjRules {
+/** The restrictions an admin set on this account itself (what the admin screen edits). */
+export function getOwnEnforced(userId: string): DjRules {
   const row = db.get<{ rules: string }>('SELECT rules FROM dj_restrictions WHERE user_id = ?', userId);
   return row ? normaliseRules(parseJson(row.rules, {})) : {};
+}
+
+/**
+ * The restrictions that apply to this user: their own and, for a profile, its account owner's too (like the other
+ * account limits), so making a new profile never loosens them.
+ */
+export function getEnforced(userId: string): DjRules {
+  const own = getOwnEnforced(userId);
+  const parent = db.get<{ parent_user_id: string | null }>('SELECT parent_user_id FROM users WHERE id = ?', userId)?.parent_user_id;
+  if (!parent) return own;
+  const inherited = getOwnEnforced(parent);
+  return rulesEmpty(inherited) ? own : rulesEmpty(own) ? inherited : intersectRules(own, inherited);
 }
 
 export function setEnforced(userId: string, rules: unknown): DjRules {
   const r = normaliseRules(rules);
   if (rulesEmpty(r)) db.run('DELETE FROM dj_restrictions WHERE user_id = ?', userId);
   else db.run('INSERT INTO dj_restrictions (user_id, rules, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET rules = excluded.rules, updated_at = excluded.updated_at', userId, JSON.stringify(r), new Date().toISOString());
-  invalidateAllowed(userId);
+  invalidateAllowed(); // the account's profiles inherit these
   return r;
 }
 

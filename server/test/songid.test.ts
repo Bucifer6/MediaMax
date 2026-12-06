@@ -138,11 +138,16 @@ test('microphone fallback and HTTP routes', async () => {
   const app = await buildApp();
   after(() => app.close());
   const boundary = 'xxBOUNDARYxx';
-  const body = Buffer.concat([
+  const upload = (bytes: Buffer) => Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="rec.webm"\r\nContent-Type: audio/webm\r\n\r\n`),
-    Buffer.alloc(20_000, 1),
+    bytes,
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]);
+  const body = upload(Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(20_000, 1)])); // starts like WebM
+  // A "recording" that is really a stream manifest never reaches FFmpeg (it would fetch the URLs inside).
+  const manifest = upload(Buffer.from('<?xml version="1.0"?><MPD profiles="urn:mpeg:dash:profile:isoff-live:2011"><BaseURL>http://127.0.0.1:1/x</BaseURL></MPD>'));
+  const refused = await app.inject({ method: 'POST', url: '/api/v1/songid/clip', headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: manifest });
+  assert.equal(refused.statusCode, 400, refused.body);
   const mic = await app.inject({ method: 'POST', url: '/api/v1/songid/clip', headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: body });
   assert.equal(mic.statusCode, 200, mic.body);
   assert.equal(mic.json().source, 'microphone');

@@ -3007,6 +3007,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.login.useARecoveryCode': 'Usa un codice di recupero',
   'web.login.passwordRequired': ', password richiesta',
   'web.login.singleSignOnFailed': 'Single sign-on non riuscito: {value}',
+  'web.login.singleSignOnNotStarted': "L'accesso unico non è stato avviato da questa pagina. Riprova.",
   'admin.channels.number': 'Numero',
   'admin.channels.epgChannelId': 'ID canale EPG',
   'admin.channels.logoUrl': 'URL del logo',

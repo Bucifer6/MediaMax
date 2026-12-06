@@ -18,6 +18,7 @@ import { parseJson, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { decodeAs, detectEncoding } from './subtitleProviders/cleanup.js';
 import crypto from 'node:crypto';
+import { ffmpegInput } from './untrustedMedia.js';
 
 const log = logger('subtitles');
 
@@ -134,10 +135,10 @@ export function utf8Sidecar(file: string, language: string | null = null): strin
   }
 }
 
-interface MediaRowLite { id: string; path: string | null; remote_url: string | null; subs: string | null; mtime: number | null; duration_ms: number | null }
+interface MediaRowLite { id: string; item_id: string | null; path: string | null; remote_url: string | null; subs: string | null; mtime: number | null; duration_ms: number | null }
 
 function mediaRow(mediaId: string): MediaRowLite {
-  const m = db.get<MediaRowLite>('SELECT id, path, remote_url, subs, mtime, duration_ms FROM media WHERE id = ?', mediaId);
+  const m = db.get<MediaRowLite>('SELECT id, item_id, path, remote_url, subs, mtime, duration_ms FROM media WHERE id = ?', mediaId);
   if (!m) throw notFound('Media not found');
   return m;
 }
@@ -232,7 +233,7 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
     const ready: Extraction = { file, part: file, ext, complete: true, failed: null, progress: 1, done: Promise.resolve(file) };
     return ready;
   }
-  const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : m.path ?? m.remote_url;
+  const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m);
   if (!input) throw notFound('Media file not available');
   const part = `${file}.part`;
   const durUs = (m.duration_ms ?? 0) * 1000;

@@ -7,6 +7,7 @@ import { getSettings, serverId } from '../settings.js';
 import { sessionEntry } from './nowplaying.js';
 import { stopAction } from './homeassistant.js';
 import type { PlaySession } from '../playback.js';
+import { trimTrailingSlashes } from '../../util/misc.js';
 
 const ACTIONS: Record<WebhookEvent, string> = {
   'playback.start': 'started',
@@ -30,7 +31,7 @@ const ACTIONS: Record<WebhookEvent, string> = {
 /** Build HA's webhook URL from the HA base address and the webhook id (or accept a full URL as-is). */
 export function haWebhookUrl(haUrl: string, webhookId: string): string {
   const id = webhookId.trim();
-  const base = haUrl.trim().replace(/\/+$/, '');
+  const base = trimTrailingSlashes(haUrl.trim());
   if (/\/api\/webhook\/[^/]+$/.test(base) && !id) return base;
   if (!/^https?:\/\//i.test(base)) throw new Error('Home Assistant URL must start with http:// or https://');
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(id)) throw new Error('Webhook ID may only contain letters, digits, - and _');

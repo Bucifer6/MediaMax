@@ -6,6 +6,7 @@ import { badRequest } from '../util/errors.js';
 import { productName } from '../util/product.js';
 import { maskAgents, mergeAgents } from './notify/kinds.js';
 import { aiFromStored, mergeAi, publicProviders, resolveProviderKeys, DEFAULT_AI } from './ai/settings.js';
+import { trimTrailingSlashes } from '../util/misc.js';
 
 export function getKv<T>(key: string, fallback: T): T {
   const row = db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
@@ -132,7 +133,7 @@ function normaliseArr(list: unknown, current: ArrInstance[]): ArrInstance[] {
     const kind = x.kind as ArrKind;
     return [{
       id, kind, name: str(x.name, 80) ?? ARR_NAMES[kind],
-      url: (str(x.url) ?? '').replace(/\/+$/, ''),
+      url: trimTrailingSlashes(str(x.url) ?? ''),
       apiKey: x.apiKey === SECRET_MASK ? prev?.apiKey ?? '' : str(x.apiKey, 200) ?? '',
       enabled: x.enabled !== false,
       is4k: !!x.is4k,
@@ -382,7 +383,7 @@ export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<Subtitl
   const p = (patch ?? {}) as Partial<SubtitleSettings>;
   const subsRoPatch = (p.subsRo ?? {}) as Partial<SubtitleSettings['subsRo']>;
   const apiKey = subsRoPatch.apiKey === SECRET_MASK ? cur.subsRo.apiKey : subsRoPatch.apiKey !== undefined ? (typeof subsRoPatch.apiKey === 'string' && subsRoPatch.apiKey.trim() ? subsRoPatch.apiKey.trim().slice(0, 200) : null) : cur.subsRo.apiKey;
-  const baseUrl = typeof subsRoPatch.baseUrl === 'string' && /^https?:\/\/\S+$/i.test(subsRoPatch.baseUrl.trim()) ? subsRoPatch.baseUrl.trim().replace(/\/+$/, '') : cur.subsRo.baseUrl || DEFAULT_SETTINGS.subtitles!.subsRo.baseUrl;
+  const baseUrl = typeof subsRoPatch.baseUrl === 'string' && /^https?:\/\/\S+$/i.test(subsRoPatch.baseUrl.trim()) ? trimTrailingSlashes(subsRoPatch.baseUrl.trim()) : cur.subsRo.baseUrl || DEFAULT_SETTINGS.subtitles!.subsRo.baseUrl;
   const seen = new Set<string>();
   const providers = (Array.isArray(p.providers) ? p.providers : cur.providers ?? [])
     .filter((x) => x && typeof x.id === 'string' && /^[\w.:-]{1,200}$/.test(x.id) && !seen.has(x.id) && !!seen.add(x.id))
