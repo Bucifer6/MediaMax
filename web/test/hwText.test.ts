@@ -68,8 +68,9 @@ const FORMS = [
   'ffmpeg was not found.',
 ];
 
-test('every server form comes back in Spanish', () => {
+test('every server form comes back in Spanish', async () => {
   i18n.syncLocale('es');
+  await i18n.ensureLocale('es');
   for (const s of FORMS) {
     const out = hwText(s);
     assert.notEqual(out, s, s);
@@ -78,8 +79,9 @@ test('every server form comes back in Spanish', () => {
   i18n.syncLocale('en');
 });
 
-test('raw tool output and names inside a text are kept', () => {
+test('raw tool output and names inside a text are kept', async () => {
   i18n.syncLocale('es');
+  await i18n.ensureLocale('es');
   assert.match(hwText('This ffmpeg build has no h264_vaapi encoder.'), /h264_vaapi/);
   assert.match(hwText('ffmpeg not found at /opt/ffmpeg/bin/ffmpeg'), /\/opt\/ffmpeg\/bin\/ffmpeg/);
   assert.match(hwText('NVIDIA NVENC on NVIDIA GeForce RTX 3060 encodes H.264 and HEVC at 900 fps.'), /NVIDIA NVENC.*NVIDIA GeForce RTX 3060.*H\.264.*HEVC.*900/);

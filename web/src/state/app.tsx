@@ -93,12 +93,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Boot sequence.
+  const bootLibsUserRef = useRef<string | null>(null);
+
+  // Boot sequence: fire system info, branding, current user and libraries in parallel when a token is already stored
+  // so cold start avoids a multi-step serial waterfall before Home can mount.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setStatus('loading');
-      const [sys, brand] = await Promise.allSettled([api.system.info(), api.branding.get()]);
+      const hadToken = !!getToken();
+      const [sys, brand, meRes, libsRes] = await Promise.allSettled([
+        api.system.info(),
+        api.branding.get(),
+        hadToken ? api.auth.me() : Promise.resolve(null),
+        hadToken ? api.libraries.list() : Promise.resolve(null),
+      ]);
       if (cancelled) return;
       if (brand.status === 'fulfilled') {
         setBranding(brand.value);
@@ -109,12 +118,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       setSystem(sys.value);
-      if (getToken() && !sys.value.setupRequired) {
-        try {
-          const me = await api.auth.me();
-          if (cancelled) return;
-          setUserState(me);
-        } catch (e) {
+      if (hadToken && !sys.value.setupRequired) {
+        if (meRes.status === 'fulfilled' && meRes.value) {
+          if (libsRes.status === 'fulfilled' && libsRes.value) {
+            bootLibsUserRef.current = meRes.value.id;
+            setLibraries([...libsRes.value].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)));
+          }
+          setUserState(meRes.value);
+        } else if (meRes.status === 'rejected') {
+          const e = meRes.reason;
           if (e instanceof ApiRequestError && (e.status === 401 || e.status === 403)) setToken(null);
           else if (e instanceof ApiRequestError && e.status === 0) {
             setStatus('offline');
@@ -167,8 +179,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [user?.id, refreshBranding, refreshLibraries]);
 
   useEffect(() => {
-    if (user) void refreshLibraries();
-    else setLibraries([]);
+    if (user) {
+      if (bootLibsUserRef.current === user.id) {
+        bootLibsUserRef.current = null;
+        return;
+      }
+      void refreshLibraries();
+    } else setLibraries([]);
   }, [user?.id, refreshLibraries]);
 
   // Global 401 handling.
@@ -198,27 +215,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUserState(null);
   }, []);
 
-  const value: AppState = {
-    status,
-    system,
-    branding,
-    brandingError,
-    features: brandingError ? { ...DEFAULT_FEATURES, ...(system?.features ?? {}) } : { ...DEFAULT_FEATURES, ...(branding.features ?? {}) },
-    user,
-    libraries,
-    theme,
-    wsOpen,
-    setPreviewTheme,
-    setPreviewCss,
-    login,
-    logout,
-    setUser: setUserState,
-    setBranding,
-    refreshBranding,
-    refreshLibraries,
-    refreshSystem,
-    retryBoot: () => setBootKey((k) => k + 1),
-  };
+  const retryBoot = useCallback(() => setBootKey((k) => k + 1), []);
+
+  const features = useMemo(
+    () => (brandingError ? { ...DEFAULT_FEATURES, ...(system?.features ?? {}) } : { ...DEFAULT_FEATURES, ...(branding.features ?? {}) }),
+    [brandingError, system?.features, branding.features],
+  );
+
+  const value: AppState = useMemo(
+    () => ({
+      status,
+      system,
+      branding,
+      brandingError,
+      features,
+      user,
+      libraries,
+      theme,
+      wsOpen,
+      setPreviewTheme,
+      setPreviewCss,
+      login,
+      logout,
+      setUser: setUserState,
+      setBranding,
+      refreshBranding,
+      refreshLibraries,
+      refreshSystem,
+      retryBoot,
+    }),
+    [status, system, branding, brandingError, features, user, libraries, theme, wsOpen, login, logout, setBranding, refreshBranding, refreshLibraries, refreshSystem, retryBoot],
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

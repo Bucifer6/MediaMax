@@ -229,6 +229,8 @@ export function useAmbientState() {
  */
 export function useAmbientFrom(url: string | null | undefined) {
   useEffect(() => {
+    // Lite / TV mode does not render AmbientLight; skip the extra ?w=80 fetch, 24×24 canvas readback and localStorage write.
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('lite')) return;
     let alive = true;
     const known = cachedPalette(url);
     if (known) setAmbient(known);

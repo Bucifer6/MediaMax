@@ -195,12 +195,14 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
     e.stopPropagation();
     play(item);
   };
-  const fresh = isNewItem(item);
-  const quality = qualityTags(item.media);
+  const tv = isTv();
+  const fresh = !tv && isNewItem(item);
+  const quality = tv ? [] : qualityTags(item.media);
   const canPlay = item.type !== 'photo';
   return (
     <Link
       to={itemLink(item)}
+      state={{ preview: item }}
       className={`card card-${s} ${trailerOn ? 'focus-trailer' : ''}`}
       style={width ? { width } : undefined}
       data-nav
@@ -213,12 +215,12 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
         setTrailerOn(false);
       })}
       // Poster → title page as a shared-element transition where the browser supports it (utils/viewTransition.ts).
-      onClick={s === 'poster' ? (e) => posterTransition(e, navigate, itemLink(item), item) : undefined}
+      onClick={s === 'poster' && !tv ? (e) => posterTransition(e, navigate, itemLink(item), item) : undefined}
     >
       <div className="card-art">
         <Img src={img} width={s === 'landscape' ? 400 : 260} alt={itemTitle(item)} fallback={<Fallback title={itemTitle(item)} icon={fallbackIcon(item)} />} />
         {trailerOn && <TrailerPreview itemId={item.id} active muted={!focusTrailer?.sound} onEnded={() => setTrailerOn(false)} />}
-        {quickActions && (
+        {quickActions && !tv && (
           <div className="card-hover">
             <div className="card-hover-badges">
               {fresh && <Badge tone="new">{tr('web.cards.new')}</Badge>}
@@ -266,6 +268,7 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
   const left = pct > 0 ? remainingLabel(item) : null;
   const [played, setPlayed] = useState(!!item.userData?.played);
   useEffect(() => setPlayed(!!item.userData?.played), [item.id, item.userData?.played]);
+  const tv = isTv();
   const isEp = item.type === 'episode';
   const title = isEp ? item.grandparentTitle ?? item.title : item.title;
   const code = episodeCode(item);
@@ -273,17 +276,18 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
   return (
     <Link
       to={itemLink(item)}
+      state={{ preview: item }}
       className="card card-landscape card-continue"
       data-type={item.type}
       data-nav
       title={title}
       aria-label={`${pct > 0 ? `${tr('common.resume')} ` : ''}${title}${isEp ? `, ${sub}` : ''}${left ? `, ${left}` : ''}`}
       {...peekHandlers(item)}
-      data-play={pct > 0 ? '' : undefined}
+      data-play={pct > 0 && !tv ? '' : undefined}
       onClick={(e) => {
         // One click resumes; on TVs it opens the title page instead, where Resume has focus and the audio and
         // subtitle choices sit next to it (a remote has no hover to reach the card's quick actions).
-        if (pct > 0 && !isTv()) {
+        if (pct > 0 && !tv) {
           e.preventDefault();
           play(item);
         }
@@ -291,15 +295,17 @@ export const LandscapeCard = memo(function LandscapeCard({ item }: { item: Item 
     >
       <div className="card-art">
         <Img src={landscapeFor(item)} width={480} alt="" fallback={<Fallback title={title} icon={fallbackIcon(item)} />} />
-        <div className="card-hover">
-          <button className="card-play" data-play onClick={(e) => { e.preventDefault(); e.stopPropagation(); play(item); }} aria-label={tr('item.playTitle', { title })} title={pct > 0 ? tr('common.resume') : tr('common.play')} tabIndex={-1}>
-            <Icon name="play" size={22} />
-          </button>
-          <div className="cw-actions">
-            {canWatchlist(item) && <WatchlistButton item={item} variant="card" />}
-            {canMarkWatched(item) && <WatchedButton item={item} played={played} onChange={setPlayed} />}
+        {!tv && (
+          <div className="card-hover">
+            <button className="card-play" data-play onClick={(e) => { e.preventDefault(); e.stopPropagation(); play(item); }} aria-label={tr('item.playTitle', { title })} title={pct > 0 ? tr('common.resume') : tr('common.play')} tabIndex={-1}>
+              <Icon name="play" size={22} />
+            </button>
+            <div className="cw-actions">
+              {canWatchlist(item) && <WatchlistButton item={item} variant="card" />}
+              {canMarkWatched(item) && <WatchedButton item={item} played={played} onChange={setPlayed} />}
+            </div>
           </div>
-        </div>
+        )}
         {played && <span className="card-badge card-watched" title={tr('item.watched')}><Icon name="check" size={13} /></span>}
         {pct > 0 && !played && <ProgressBar value={pct} className="card-progress" />}
       </div>

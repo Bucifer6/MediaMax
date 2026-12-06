@@ -45,8 +45,9 @@ const IMPORT = [
 
 const DOWNLOADS = ['queued', 'paused', 'downloading', 'completed', 'failed', 'warning', 'delay', 'downloadClientUnavailable', 'fallback', 'unknown', 'Downloading', '3 downloads'];
 
-test('every server form of the session breakdown is translated', () => {
+test('every server form of the session breakdown is translated', async () => {
   i18n.syncLocale('es');
+  await i18n.ensureLocale('es');
   for (const s of SESSION) assert.notEqual(sessionText(s), s, s);
   assert.equal(sessionText('Hardware: QSV'), i18n.t('admin.sessionText.hardware' as never, { name: 'QSV' }));
   assert.match(sessionText('Romanian SRT (Forced, External)'), /^Rumano SRT \(/);
@@ -55,14 +56,16 @@ test('every server form of the session breakdown is translated', () => {
   assert.match(sessionText('qsv failed, used software: Conversion failed!'), /Conversion failed!$/);
 });
 
-test('every import phase is translated', () => {
+test('every import phase is translated', async () => {
   i18n.syncLocale('es');
+  await i18n.ensureLocale('es');
   for (const s of IMPORT) assert.notEqual(importPhaseText(s), s, s);
   assert.match(importPhaseText('Importing users (2 of 4, last: alice)'), /alice/);
 });
 
-test('every download status is translated', () => {
+test('every download status is translated', async () => {
   i18n.syncLocale('es');
+  await i18n.ensureLocale('es');
   for (const s of DOWNLOADS) assert.notEqual(downloadStatusText(s), s, s);
 });
 

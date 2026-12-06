@@ -14,10 +14,17 @@ function warm(key: string, load: () => Promise<unknown>) {
   once.set(key, load().catch(() => once.delete(key)));
 }
 
+const isTv = () => typeof document !== 'undefined' && document.documentElement.classList.contains('tv');
+
 export const prefetchPlayer = () => warm('player', () => import('../player/VideoPlayer'));
 
 /** Called by Home once its rows are on screen. */
-export const prefetchCommonPagesWhenIdle = () => idle(prefetchCommonPages);
+export const prefetchCommonPagesWhenIdle = () => {
+  // On TVs, avoid downloading & parsing 3 route chunks in parallel while Home is still decoding posters;
+  // focusin below warms the single route the viewer actually navigates toward.
+  if (isTv()) return;
+  idle(prefetchCommonPages);
+};
 
 export function prefetchCommonPages() {
   warm('item', () => import('../pages/ItemDetail'));
@@ -48,9 +55,10 @@ export function installPrefetch() {
   };
   document.addEventListener('pointerover', onIntent, { passive: true });
   document.addEventListener('focusin', onIntent);
-  // Fallback for sessions that don't start on Home: a few seconds after load. (Home asks sooner, once its rows are on
-  // screen. Starting while the first screen still waits for data made the chunks' parse delay that screen.)
-  const later = () => window.setTimeout(() => idle(prefetchCommonPages), 5000);
-  if (document.readyState === 'complete') later();
-  else window.addEventListener('load', later, { once: true });
+  // Fallback for sessions that don't start on Home: a few seconds after load (skipped on TV).
+  if (!isTv()) {
+    const later = () => window.setTimeout(() => idle(prefetchCommonPages), 5000);
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
+  }
 }

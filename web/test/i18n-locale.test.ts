@@ -13,8 +13,9 @@ const store = new Map<string, string>();
 const i18n = await import('../src/i18n/index.ts');
 const { monthNames, relativeTime, weekdayNames } = await import('../src/utils/format.ts');
 
-test('a signed-in choice is remembered, and the signed-out screens keep it', () => {
+test('a signed-in choice is remembered, and the signed-out screens keep it', async () => {
   assert.equal(i18n.syncLocale('ro'), 'ro');
+  await i18n.ensureLocale('ro');
   assert.equal(store.get('vibe.uiLanguage'), 'ro');
   assert.equal(i18n.syncLocale(undefined), 'ro', 'signed out: still Romanian');
   assert.equal(i18n.t('web.setupWizard.enter'), 'Intră în');
@@ -27,8 +28,9 @@ test('"same as this device" forgets the stored language', () => {
   assert.equal(i18n.getLocale(), i18n.deviceLocale());
 });
 
-test('relative times, month and weekday names are in the interface language', () => {
+test('relative times, month and weekday names are in the interface language', async () => {
   i18n.syncLocale('ro');
+  await i18n.ensureLocale('ro');
   const fiveMinAgo = new Date(Date.now() - 5 * 60_000 - 1000).toISOString();
   assert.match(relativeTime(fiveMinAgo), /5 minute/);
   assert.equal(relativeTime(null), 'niciodată');

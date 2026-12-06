@@ -73,11 +73,18 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow, sl
   }, [slideshow, collapsed]);
   // Slideshow: the slide that is fading out stays in the page until its fade (700 ms) is over.
   const [fading, setFading] = useState(index);
+  const [preloadNext, setPreloadNext] = useState(false);
   useEffect(() => {
     if (!slideshow) return;
     const t = window.setTimeout(() => setFading(index), 800);
     return () => window.clearTimeout(t);
   }, [index, slideshow]);
+  useEffect(() => {
+    if (!slideshow || list.length < 2) return;
+    // Defer preloading the next slide so initial TV paint only decodes the active hero image.
+    const t = window.setTimeout(() => setPreloadNext(true), 1500);
+    return () => window.clearTimeout(t);
+  }, [slideshow, list.length]);
   useAmbientFrom(current && !collapsed ? current.backdropUrl ?? current.thumbUrl ?? current.posterUrl : null);
 
   useEffect(() => {
@@ -130,9 +137,9 @@ export function Hero({ items, style = 'static', collapsible = false, eyebrow, sl
       aria-label={t('hero.featured')}
     >
       <div className="hero-stage">
-        {list.map((it, i) => (slideshow && i !== index && i !== fading && i !== (index + 1) % list.length ? null : (
+        {list.map((it, i) => (slideshow && i !== index && i !== fading && (!preloadNext || i !== (index + 1) % list.length) ? null : (
           <div key={it.id} className={`hero-bg ${i === index ? 'active' : ''}`} aria-hidden={i !== index}>
-            <Img src={it.backdropUrl ?? it.thumbUrl ?? it.posterUrl} width={1920} />
+            <Img src={it.backdropUrl ?? it.thumbUrl ?? it.posterUrl} width={slideshow ? 1280 : 1920} />
           </div>
         )))}
         {armed && current && (

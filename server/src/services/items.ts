@@ -1146,9 +1146,12 @@ function buildHomeRows(user: User, view: HomeView = 'full'): HomeRow[] {
   const b = getBranding();
   const rows: HomeRow[] = [];
   const tv = view === 'tv';
+  const hidden = new Set(user.preferences?.homeLayout?.hidden ?? []);
   for (const cfg of b.homeRows) {
     if (!cfg.enabled) continue;
     if (tv && !TV_ROW_ORDER.includes(cfg.type)) continue;
+    // Skip rows hidden in the viewer's Customize Home layout before running their SQL queries.
+    if (cfg.type !== 'library-recent' && hidden.has(cfg.id)) continue;
     const limit = tv ? Math.min(toInt(cfg.limit, 20, 1, 60), cfg.type === 'hero' ? TV_HERO_LIMIT : TV_ROW_LIMIT) : toInt(cfg.limit, 20, 1, 60);
     const title = cfg.title || DEFAULT_TITLES[cfg.type] || '';
     const before = rows.length;
@@ -1184,6 +1187,7 @@ function buildHomeRows(user: User, view: HomeView = 'full'): HomeRow[] {
           const libs = cfg.libraryId ? [cfg.libraryId] : allowedLibraryIds(user);
           const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id) && (!tv || TV_LIBRARY_TYPES.has(l.type)));
           for (const l of ordered) {
+            if (hidden.has(`${cfg.id}:${l.id}`)) continue;
             const items = recentlyAdded(user, l.id, limit);
             if (!items.length) continue;
             const own = !!(cfg.title && cfg.libraryId);
