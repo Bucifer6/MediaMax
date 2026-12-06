@@ -19,7 +19,8 @@ import { stationItem } from '../player/station';
 import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
-const PAGE = 80;
+/** Channels per page; TVs take half as many at a time (more load as the list scrolls). */
+const pageSize = () => (typeof document !== 'undefined' && document.documentElement.classList.contains('tv') ? 40 : 80);
 
 /** Favourites and recently watched channels, as rows of "on now" cards. */
 function useChannelRows(userId: string | undefined, kind: 'tv' | 'radio') {
@@ -61,7 +62,7 @@ export default function LiveTvPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.livetv.channels({ categoryId: category || undefined, favorite: fav || undefined, search: q || undefined, limit: PAGE, offset, withEpg: true, kind });
+        const res = await api.livetv.channels({ categoryId: category || undefined, favorite: fav || undefined, search: q || undefined, limit: pageSize(), offset, withEpg: true, kind });
         if (id !== req.current) return;
         setChannels((c) => (offset ? [...c, ...res.items] : res.items));
         setTotal(res.total);

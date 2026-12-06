@@ -5,7 +5,8 @@ import type { HomeRowConfig } from '@mediamax/shared';
 
 const { db } = await import('../src/db.ts');
 const { createUser, getUser } = await import('../src/services/auth.ts');
-const { buildHome, spotlightItems } = await import('../src/services/items.ts');
+const itemsModule = await import('../src/services/items.ts');
+const { buildHome, spotlightItems } = itemsModule;
 const { top10Items, clearRecommendationCache } = await import('../src/services/recommend.ts');
 const { updateBranding } = await import('../src/services/branding.ts');
 
@@ -106,4 +107,20 @@ test('top 10: pinned titles first in order, the chart fills the rest, pins the v
   // One pin is enough to show the row even with a thin chart.
   const fresh = getUser((await createUser({ username: 'hr-fresh', password: 'pass1234', libraryIds: ['hr-kids'] })).id);
   assert.deepEqual(buildHome(fresh).find((r) => r.id === 't10')?.items.map((i) => i.id), ['kid2']);
+});
+
+test('cards=1: row items lose synopsis, tagline, studios and ids; the slideshow keeps its synopsis; default unchanged', () => {
+  db.run("UPDATE items SET overview = 'A synopsis.', tagline = 'A tagline.', backdrop = '/img.jpg' WHERE library_id IN ('hr-movies', 'hr-kids', 'hr-shows')");
+  const { cardItem } = itemsModule;
+  const full = buildHome(admin, 'full');
+  const cards = buildHome(admin, 'full', true);
+  assert.equal(cards.length, full.length, 'same rows');
+  const nonHero = cards.filter((r) => r.type !== 'hero');
+  assert.ok(nonHero.some((r) => r.items.length), 'has card rows');
+  for (const r of nonHero) for (const i of r.items) assert.equal(i.overview, null, `${r.type} ${i.id} still has a synopsis`);
+  const hero = cards.find((r) => r.type === 'hero');
+  if (hero) assert.ok(hero.items.every((i) => i.overview === 'A synopsis.'), 'the slideshow keeps its synopsis');
+  assert.ok(full.filter((r) => r.type !== 'hero').some((r) => r.items.some((i) => i.overview === 'A synopsis.')), 'without cards=1 the synopsis is there');
+  const c = cardItem({ ...full.flatMap((r) => r.items)[0], studios: ['S'], externalIds: { tmdb: '1' }, originalTitle: 'O' });
+  assert.deepEqual([c.overview, c.tagline, c.studios, c.externalIds, c.originalTitle], [null, null, [], {}, null]);
 });

@@ -68,6 +68,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Your DJ, and the Hero runs as a `slideshow` (advances in lite mode, pauses off-screen, only 2–3 backdrops mounted).
 - Watch out: a new row type is left off TVs until it is added to `TV_ROW_ORDER`. Test: `server/test/home-layout.test.ts`.
 
+### Lighter pages on TVs (web TV mode)
+- Cards only: `cards=1` on `GET /home`, `/items` and `/search` (web TV mode's Home, library grids and Search) returns
+  items through `cardItem` (services/items.ts): no synopsis, tagline, studios, original title or outside ids (emptied,
+  same shape). Opt-in, because the Android TV app's Home shows the focused card's synopsis. The slideshow keeps it.
+- Artwork: `Img` (components/ui.tsx) sets `src` only near the screen (`web/src/tv/lazyImages.ts`): 540 px up/down, and in
+  sideways rows (`.row-scroller`) ~4 cards ahead once the row is near. Older Tizen ignores `loading="lazy"`.
+- Fewer per page: guide 30 channels (60 elsewhere), Live TV list 40 (80).
+- Measure: `node scripts/perf/tv-pages.mjs --label=x` (TV mode, 4× CPU, seeded large library). Tests:
+  `server/test/home-rows.test.ts`; the e2e TV journey (`scripts/e2e-journeys.mjs --only=tv`).
+
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are

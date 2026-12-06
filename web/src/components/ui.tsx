@@ -8,6 +8,7 @@ import type { MediaSource } from '@mediamax/shared';
 import { mediaUrl } from '../api/client';
 import { hashColor, initials } from '../utils/format';
 import { Icon, type IconName } from './Icon';
+import { lazyArtwork, whenNear } from '../tv/lazyImages';
 import { t as tr } from '../i18n';
 
 /* ---------------- Image with lazy fade-in + fallback ---------------- */
@@ -22,15 +23,24 @@ export function Img({
     setShown(src);
     setState(src ? 'loading' : 'error');
   }
+  // TV mode: the src is only set once the image is near the screen (tv/lazyImages.ts).
+  const [near, setNear] = useState(() => !lazyArtwork());
+  const el = useRef<HTMLImageElement | null>(null);
   // An image that is already decoded (memory cache) may have loaded before React saw it.
-  const ref = useCallback((el: HTMLImageElement | null) => {
-    if (el?.complete && el.naturalWidth > 0) setState('ok');
+  const ref = useCallback((img: HTMLImageElement | null) => {
+    el.current = img;
+    if (img?.complete && img.naturalWidth > 0 && img.getAttribute('src')) setState('ok');
   }, []);
-  if (!src || state === 'error') return <div className={`img-fallback ${className ?? ''}`} style={style}>{fallback}</div>;
+  const missing = !src || state === 'error';
+  useEffect(() => {
+    if (near || missing || !el.current) return;
+    return whenNear(el.current, () => setNear(true));
+  }, [near, missing]);
+  if (missing) return <div className={`img-fallback ${className ?? ''}`} style={style}>{fallback}</div>;
   return (
     <img
       ref={ref}
-      src={mediaUrl(src, width)}
+      src={near ? mediaUrl(src, width) : undefined}
       alt={alt}
       loading="lazy"
       decoding="async"

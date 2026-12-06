@@ -208,7 +208,8 @@ export function LibraryPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.items.query(query(reset ? 0 : items.length));
+        // TV mode: cards only (no synopses), a lighter reply per page.
+        const res = await api.items.query(query(reset ? 0 : items.length), undefined, { cards: document.documentElement.classList.contains('tv') });
         if (id !== reqId.current) return;
         setItems((prev) => (reset ? res.items : [...prev, ...res.items]));
         setTotal(res.total);
