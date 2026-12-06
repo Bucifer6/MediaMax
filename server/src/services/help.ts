@@ -428,14 +428,15 @@ export function helpSearch(query: string, isAdmin: boolean, product: string, ver
   return { query: q, results };
 }
 
-/** The release notes, titled with the version they were written for (not the running one, which may be a later patch). */
+/** The release notes, titled with the running server version (translations still match `whats-new.md`'s version). */
 export function helpWhatsNew(product: string, locale = 'en'): HelpWhatsNew | null {
   const english = loaded().whatsNew;
   if (!english) return null;
   // A translation written for an older version would leave out the newest notes: English then.
   const tr = loaded().locales.get(locale)?.whatsNew;
   const w = tr && tr.version === english.version && tr.title ? tr : english;
-  return { version: w.version, title: fill(w.title, product, w.version), markdown: fill(w.body, product, w.version) };
+  const ver = config.version;
+  return { version: ver, title: fill(w.title, product, ver), markdown: fill(w.body, product, ver) };
 }
 
 export const helpArticleCount = () => loaded().articles.size;
