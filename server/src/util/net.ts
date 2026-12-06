@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
@@ -45,7 +46,8 @@ export const setResolverForTests = (r: Resolver | null) => {
   resolver = r ?? systemResolver;
 };
 
-const privateAllowed = () => process.env.MEDIAMAX_ALLOW_PRIVATE_URLS === '1';
+const allowPrivateStore = new AsyncLocalStorage<boolean>();
+const privateAllowed = () => process.env.MEDIAMAX_ALLOW_PRIVATE_URLS === '1' || !!allowPrivateStore.getStore();
 const blocked = () => new HttpError(400, 'That address is not allowed (private or local network)', 'blocked_url');
 
 export async function assertPublicUrl(raw: string): Promise<URL> {
@@ -126,7 +128,8 @@ function guardedRequest(url: URL, init: RequestInit): Promise<Response> {
   });
 }
 
-export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5): Promise<Response> {
+export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5, opts: { allowPrivate?: boolean } = {}): Promise<Response> {
+  if (opts.allowPrivate) return allowPrivateStore.run(true, () => safeFetch(url, init, maxRedirects));
   let current = url;
   let req: RequestInit = { ...init };
   for (let i = 0; i <= maxRedirects; i++) {

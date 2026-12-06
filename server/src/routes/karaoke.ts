@@ -174,9 +174,10 @@ export default async function karaokeRoutes(app: FastifyInstance) {
     const dir = findOrtDir();
     const name = req.params.file;
     if (!dir) throw notFound('The AI runtime (onnxruntime-web) has not been downloaded yet');
-    if (!/^ort[\w.-]*\.(mjs|wasm)$/.test(name) || name.includes('..') || !fs.existsSync(path.join(dir, name))) throw notFound();
+    const match = fs.readdirSync(dir).find((f) => f === name && /^ort[\w.-]*\.(mjs|wasm)$/.test(f));
+    if (!match) throw notFound();
     reply.header('Cross-Origin-Resource-Policy', 'same-origin');
-    return sendFileRange(req, reply, path.join(dir, name), name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8', undefined, [dir]);
+    return sendFileRange(req, reply, path.join(dir, match), match.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8', undefined, [dir]);
   });
 
   app.get<{ Params: { id: string } }>('/items/:id/stems', async (req) => {
@@ -238,14 +239,16 @@ export default async function karaokeRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string; stem: string } }>('/items/:id/stems/:stem', async (req, reply) => {
     const { user } = requireUser(req);
     assertRemoteAllowed(user, req.ip);
-    assertCanSee(user, req.params.id);
-    return sendFileRange(req, reply, stemStore().stemFile(req.params.id, req.params.stem), 'audio/flac');
+    const item = assertCanSee(user, req.params.id);
+    const stem = STEM_NAMES.find((s) => s === req.params.stem);
+    if (!stem) throw notFound('Unknown stem');
+    return sendFileRange(req, reply, stemStore().stemFile(item.id, stem), 'audio/flac');
   });
   app.get<{ Params: { id: string }; Querystring: { vocals?: string; inst?: string } }>('/items/:id/karaoke.mp3', async (req, reply) => {
     const { user } = requireUser(req);
     assertRemoteAllowed(user, req.ip);
-    assertCanSee(user, req.params.id);
-    const file = await stemStore().mix(req.params.id, mixLevel(req.query.vocals, 15), mixLevel(req.query.inst, 100));
+    const item = assertCanSee(user, req.params.id);
+    const file = await stemStore().mix(item.id, mixLevel(req.query.vocals, 15), mixLevel(req.query.inst, 100));
     return sendFileRange(req, reply, file, 'audio/mpeg');
   });
 }

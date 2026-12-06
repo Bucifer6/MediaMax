@@ -5,7 +5,7 @@ import { accessClause, allowedLibraryIds, assertCanSee, getItem } from '../items
 import { badRequest, notFound } from '../../util/errors.js';
 import { parseJson } from '../../util/misc.js';
 import { getAnalysis, type MixFeatures } from './analysis.js';
-import { keyCompatibility, similarity } from './dsp.js';
+import { keyCompatibility } from './dsp.js';
 import { firstDownbeat, phraseAt, phraseMixPoints } from './phrases.js';
 export { firstDownbeat };
 import { skipStats } from './ai.js';

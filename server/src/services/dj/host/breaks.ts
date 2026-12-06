@@ -279,7 +279,6 @@ export async function planBreak(ctx: PlanContext): Promise<Plan | null> {
   // Vary the spacing: even when due, the host often lets one more song go by.
   if (!timeDue && rng() > f.prob + Math.min(0.3, (tracks - f.minTracks) * 0.1)) return null;
 
-  const pieces: Piece[] = [];
   const nextFact = (t: string) => `next song: "${next.title}"${next.artist ? ` by ${next.artist}` : ''}${t}`;
   const front = cats.announce || chattiness === 'intros' ? choose(user.id, said, 'frontsell', frontsell(next), rng) : null;
   const back = prev && cats.announce && chattiness !== 'intros' ? choose(user.id, said, 'backsell', backsell(prev), rng) : null;

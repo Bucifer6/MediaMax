@@ -33,7 +33,7 @@ import { ReportIssueDialog, useCanReportIssue } from '../components/ReportIssue'
 import { canFixMatch } from '../components/FixMatch';
 import { canSearchSubtitles, SubtitleSearchModal } from '../components/SubtitleSearch';
 import { formatBitrate, formatBytes, formatClock, formatDate, formatDuration, languageName } from '../utils/format';
-import { episodeCode, genreLabel, itemTitle, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, posterFor, progressPct } from '../utils/items';
+import { episodeCode, genreLabel, itemTitle, hasAudioResume, isAudio, isResumable, isVideo, itemLink, personRole, playLink, type TrackChoice, progressPct } from '../utils/items';
 import { useAmbientFrom } from '../theme/ambient';
 import { POSTER_VT, previewFromState } from '../utils/viewTransition';
 import { RecapCard } from '../components/RecapCard';

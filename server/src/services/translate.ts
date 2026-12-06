@@ -14,13 +14,22 @@ import { fr } from './i18n/locales/fr.js';
 import { it } from './i18n/locales/it.js';
 import { ro } from './i18n/locales/ro.js';
 
-const CATALOGS: Record<string, Catalog> = { en: en as Catalog, ro: ro as Catalog, es: es as Catalog, fr: fr as Catalog, it: it as Catalog };
-const translators = new Map<string, Translate>();
+const TRANSLATORS: Record<LocaleCode, Translate> = {
+  en: createTranslator('en', en as Catalog, en as Catalog),
+  ro: createTranslator('ro', ro as Catalog, en as Catalog),
+  es: createTranslator('es', es as Catalog, en as Catalog),
+  fr: createTranslator('fr', fr as Catalog, en as Catalog),
+  it: createTranslator('it', it as Catalog, en as Catalog),
+};
 
 export function translator(locale: LocaleCode): Translate {
-  let t = translators.get(locale);
-  if (!t) translators.set(locale, (t = createTranslator(locale, CATALOGS[locale] ?? {}, en as Catalog)));
-  return t;
+  switch (locale) {
+    case 'ro': return TRANSLATORS.ro;
+    case 'es': return TRANSLATORS.es;
+    case 'fr': return TRANSLATORS.fr;
+    case 'it': return TRANSLATORS.it;
+    default: return TRANSLATORS.en;
+  }
 }
 
 /** `ro-RO,ro;q=0.9,en;q=0.8` → ['ro-RO', 'ro', 'en'], best first. */

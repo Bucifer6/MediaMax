@@ -31,6 +31,7 @@ const DEFAULT_BASE: Record<string, string> = {
   aniskip: 'https://api.aniskip.com/v2',
   mdblist: 'https://api.mdblist.com',
   deezer: 'https://api.deezer.com',
+  trakt: 'https://api.trakt.tv',
 };
 
 /** Env overrides, e.g. MEDIAMAX_TVDB_API_BASE (used by tests and for self-hosted mirrors). */
@@ -53,6 +54,7 @@ const ENV: Record<string, string> = {
   aniskip: 'MEDIAMAX_ANISKIP_API_BASE',
   mdblist: 'MEDIAMAX_MDBLIST_API_BASE',
   deezer: 'MEDIAMAX_DEEZER_API_BASE',
+  trakt: 'MEDIAMAX_TRAKT_API_BASE',
 };
 
 /** Minimum gap between two requests to the same service (client-side rate limit). */
@@ -123,6 +125,8 @@ export interface FetchOptions {
   timeoutMs?: number;
   /** Return the redirect target instead of following it (Cover Art Archive). */
   manualRedirect?: boolean;
+  /** Admin-configured base URL for providers without a built-in DEFAULT_BASE (e.g. parentalGuide). */
+  allowedBase?: string;
 }
 
 export interface FetchResult<T> {
@@ -141,15 +145,31 @@ function cacheKey(provider: string, method: string, url: string, body: unknown) 
   return crypto.createHash('sha256').update(`${provider}\n${method}\n${url}\n${body ? JSON.stringify(body) : ''}`).digest('hex');
 }
 
+/** Verify that a provider request URL stays within the provider's configured base origin and path. */
+function allowedProviderUrl(service: string, raw: string, allowedBase?: string): string {
+  const configured = overrides[service]?.base ?? (ENV[service] ? process.env[ENV[service]] : undefined) ?? DEFAULT_BASE[service];
+  const base = configured ? trimTrailingSlashes(configured) : allowedBase;
+  if (!base) throw new ProviderError(`${service}: unknown metadata provider`);
+  const allowed = new URL(base);
+  const parsed = new URL(raw);
+  if (parsed.origin !== allowed.origin) throw new ProviderError(`${service}: URL host does not match provider base`);
+  const basePath = trimTrailingSlashes(allowed.pathname);
+  if (basePath && parsed.pathname !== basePath && !parsed.pathname.startsWith(basePath + '/')) {
+    throw new ProviderError(`${service}: URL path escapes provider base`);
+  }
+  return `${allowed.origin}${parsed.pathname}${parsed.search}`;
+}
+
 /**
  * Fetch JSON from a provider. 404s are returned (and cached) as `{ status: 404, data: null }`;
  * network errors and other failures throw ProviderError (never cached).
  */
 export async function providerFetch<T = any>(provider: MetadataProviderId | string, url: string, opts: FetchOptions = {}): Promise<FetchResult<T>> {
   const service = opts.service ?? provider;
+  const targetUrl = allowedProviderUrl(service, url, opts.allowedBase);
   const method = opts.method ?? 'GET';
   const ttl = opts.ttlHours ?? defaultTtlHours;
-  const key = cacheKey(service, method, url, opts.body);
+  const key = cacheKey(service, method, targetUrl, opts.body);
   if (ttl > 0) {
     const row = db.get<{ status: number; body: string | null; expires_at: number }>('SELECT status, body, expires_at FROM metadata_cache WHERE key = ?', key);
     if (row && row.expires_at > Date.now()) {
@@ -178,7 +198,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
     try {
       const res = await gate(service, () => {
         if (cap) daily.get(service)!.n++;
-        return fetch(url, {
+        return fetch(targetUrl, {
           method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
           redirect: opts.manualRedirect ? 'manual' : 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
         });

@@ -54,10 +54,10 @@ export default async function extraRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { mediaId: string; file: string } }>('/trickplay/:mediaId/:file', async (req, reply) => {
     const { user } = requireUser(req);
-    const m = db.get('SELECT item_id FROM media WHERE id = ?', req.params.mediaId);
+    const m = db.get<{ id: string; item_id: string }>('SELECT id, item_id FROM media WHERE id = ?', req.params.mediaId);
     if (!m) throw notFound();
     assertCanSee(user, m.item_id);
-    const p = sheetPath(req.params.mediaId, parseInt(req.params.file, 10));
+    const p = sheetPath(m.id, parseInt(req.params.file, 10));
     if (!p) throw notFound();
     reply.type('image/jpeg').header('Cache-Control', 'private, max-age=604800');
     return fs.createReadStream(p);

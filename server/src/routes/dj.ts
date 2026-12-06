@@ -16,7 +16,7 @@ import { getSettings } from '../services/settings.js';
 import { llmAvailable } from '../services/ai/llm.js';
 import { runTask } from '../services/tasks.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
-import { getEnforced, getOwnEnforced, rulesResponse, setEnforced } from '../services/dj/rules.js';
+import { getOwnEnforced, rulesResponse, setEnforced } from '../services/dj/rules.js';
 import { getSession, moreSession, requestSession, segmentStartingAt, startSession, suggestions, switchSession } from '../services/dj/session.js';
 import { makeBreak } from '../services/dj/host/breaks.js';
 import { getUser } from '../services/auth.js';

@@ -1,5 +1,4 @@
 import type { Branding, FeatureFlags, Theme, UserPreferences } from '@mediamax/shared';
-import { t as tr } from '../i18n';
 
 /** The Vibe type pairing, self-hosted in styles/fonts.css (server/src/services/themes.ts LUMEN_FONT). */
 export const LUMEN_TEXT = '\'Figtree Variable\', \'Figtree\', system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif';

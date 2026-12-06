@@ -71,9 +71,9 @@ export function saveImportConfig(s: ImportSource, patch: Partial<ImportConfig>, 
  */
 export interface Conn { source: ImportSource; url: string; apiKey: string; publicOnly?: boolean }
 
-/** fetch for a source server: the admin's own servers directly, user-given ones through the public-address guard. */
+/** fetch for a source server: admin's own servers may live on the LAN; user-given ones are public-only. */
 export function sourceFetch(c: Pick<Conn, 'publicOnly'>, url: string, init: RequestInit): Promise<Response> {
-  return c.publicOnly ? safeFetch(url, init) : fetch(url, init);
+  return safeFetch(url, init, 5, { allowPrivate: !c.publicOnly });
 }
 
 const KEY_HINT: Record<ImportSource, string> = {
