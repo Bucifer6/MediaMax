@@ -19,6 +19,12 @@ export function imageDemuxer(buf: Uint8Array): string | null {
   return null;
 }
 
+/** The file extension for an image's content (uploads are saved by what they are, not by what they're called). */
+export function imageExtension(buf: Uint8Array): '.jpg' | '.png' | '.gif' | '.webp' | null {
+  const d = imageDemuxer(buf);
+  return d === 'jpeg_pipe' ? '.jpg' : d === 'png_pipe' ? '.png' : d === 'gif' ? '.gif' : d === 'webp_pipe' ? '.webp' : null;
+}
+
 /** Length of a leading ID3v2 tag (FFmpeg skips it before probing), or 0. */
 function id3Length(buf: Uint8Array): number {
   if (!ascii(buf, 0, 'ID3') || buf.length < 10) return 0;

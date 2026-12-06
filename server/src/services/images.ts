@@ -189,25 +189,11 @@ function resize(src: string, dest: string, width: number): Promise<void> {
   return withResizeSlot(() => runResize(src, dest, width));
 }
 
-/** The first bytes of a file, for content sniffing. */
-async function readHead(file: string, n: number): Promise<Buffer> {
-  const fh = await fs.promises.open(file, 'r');
-  try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await fh.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
-  } finally {
-    await fh.close();
-  }
-}
-
-async function runResize(src: string, dest: string, width: number): Promise<void> {
-  // An explicit demuxer from the magic bytes: FFmpeg never probes the file, so a "picture" that is really a
-  // DASH/HLS manifest can't make it fetch URLs or read other files.
-  const demuxer = imageDemuxer(await readHead(src, 64));
-  if (!demuxer) throw new Error('Not a raster image');
+function runResize(src: string, dest: string, width: number): Promise<void> {
+  // image2pipe only ever probes image formats: FFmpeg never treats a "picture" that is really a DASH/HLS manifest as
+  // a playlist (which would make it fetch URLs or read other files), and a PNG named .jpg still works.
   return new Promise((resolve, reject) => {
-    const p = spawn(config.ffmpeg, ['-v', 'error', '-y', '-f', demuxer, '-i', src, '-vf', `scale='min(${width},iw)':-2`, '-frames:v', '1', ...(dest.endsWith('.png') ? ['-compression_level', '6'] : ['-q:v', '3']), dest]);
+    const p = spawn(config.ffmpeg, ['-v', 'error', '-y', '-f', 'image2pipe', '-i', src, '-vf', `scale='min(${width},iw)':-2`, '-frames:v', '1', ...(dest.endsWith('.png') ? ['-compression_level', '6'] : ['-q:v', '3']), dest]);
     p.on('error', reject);
     p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
   });

@@ -16,20 +16,20 @@ import { config } from '../config.js';
 import { badRequest, retryLater } from '../util/errors.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
-import { imageDemuxer } from '../util/sniff.js';
+import { imageExtension } from '../util/sniff.js';
 import { assertNotCrossSite, isCrossSiteBrowserRequest } from '../util/crossSite.js';
 
 export async function saveAvatar(req: FastifyRequest, userId: string): Promise<string> {
   const file = await req.file();
   if (!file) throw badRequest('No file uploaded (field "file")');
-  const ext = path.extname(file.filename).toLowerCase() || '.jpg';
-  if (!['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext)) throw badRequest('Use a JPG, PNG, WebP or GIF image');
+  const buf = await file.toBuffer();
+  // Named by what the bytes are, not by the uploaded file name.
+  const ext = imageExtension(buf);
+  if (!ext) throw badRequest('Use a JPG, PNG, WebP or GIF image');
   const dir = path.join(config.dataDir, 'avatars');
   fs.mkdirSync(dir, { recursive: true });
   for (const f of fs.readdirSync(dir)) if (f.startsWith(userId + '-')) fs.rmSync(path.join(dir, f), { force: true });
   const dest = path.join(dir, `${userId}-${Date.now()}${ext}`);
-  const buf = await file.toBuffer();
-  if (!imageDemuxer(buf)) throw badRequest('Use a JPG, PNG, WebP or GIF image');
   fs.writeFileSync(dest, buf);
   return dest;
 }
