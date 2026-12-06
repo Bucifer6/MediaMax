@@ -52,8 +52,9 @@ export function preferredAudioIndex(item: Pick<Item, 'media'>, audioLanguage: st
 export function warmStartMs(item: Pick<Item, 'durationMs' | 'userData'>): number {
   const d = item.durationMs ?? 0;
   const pos = item.userData?.positionMs ?? 0;
+  if (pos <= 0) return 0;
   const pct = d ? (pos / d) * 100 : 0;
-  return pct > 1 && pct < 95 && !item.userData?.played ? pos : 0;
+  return pct < 95 && (pos > 30000 || pct > 1) ? pos : 0;
 }
 
 /** Only video items with local media are worth warming (shows / seasons resolve to an episode first). */

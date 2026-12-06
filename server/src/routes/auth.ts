@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
-import { badRequest, notFound, retryLater } from '../util/errors.js';
+import { badRequest, forbidden, notFound, retryLater } from '../util/errors.js';
 import { db } from '../db.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -129,7 +129,9 @@ export default async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { code: string } }>('/auth/link/approve', async (req) => auth.approveLinkCode(requireDeviceSession(req), req.body?.code, remoteAddr(req) ?? undefined));
 
   app.post('/auth/logout', async (req) => {
-    auth.logout(requireUser(req));
+    const a = requireUser(req);
+    if (a.viaUrlToken) throw forbidden('Sign in on a device to log out');
+    auth.logout(a);
     return { ok: true };
   });
   // A short-lived token for media URLs (`?token=`), so clients never put their long-lived session token in a URL.
@@ -224,7 +226,7 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireUser(req), req.query.all === 'true'));
   app.delete<{ Params: { id: string } }>('/auth/devices/:id', async (req) => {
-    auth.revokeDevice(requireUser(req), req.params.id);
+    auth.revokeDevice(requireDeviceSession(req), req.params.id);
     return { ok: true };
   });
 

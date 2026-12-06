@@ -19,7 +19,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { VideoAirPlayButton, VideoView, isPictureInPictureSupported, useVideoPlayer, type SubtitleTrack as NativeSubtitleTrack } from 'expo-video';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Dimensions, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Dimensions, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useHinge } from 'expo-hinge';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QUALITY_OPTIONS, castDeviceProfile } from '@/api/profiles';
@@ -277,7 +277,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   /** Base for a relative seek: a pending reload's target, else the position. */
   const seekFrom = () => seekBase(seekReload.current?.pending() ?? null, posRef.current);
   const reloadAt = useRef<((ms: number) => void) | null>(null);
-  useEffect(() => () => seekReload.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      seekReload.current?.cancel();
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (osdTimer.current) clearTimeout(osdTimer.current);
+      if (seekDialTimer.current) clearTimeout(seekDialTimer.current);
+    },
+    [],
+  );
   const durRef = useRef(0);
   const firstLoad = useRef(true);
   const skipped = useRef(new Set<number>());
@@ -311,6 +319,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const report = useCallback(
     (state: ProgressReport['state']) => {
       const positionMs = Math.round(posRef.current);
+      // Never overwrite a saved resume position with 0 before the source has loaded.
+      if (!sourceReady.current && positionMs === 0 && !castingRef.current) return;
       if (vodItemId && offlineUri) {
         downloadsRef.current.updateLocalPosition(vodItemId, positionMs);
         return;
@@ -469,10 +479,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         infoRef.current = pi;
         setInfo(pi);
         if (pi) applySubtitleDefaults(pi);
-        pendingStartRef.current = (pi ? pi.startMs ?? startMs : startMs) ?? null;
+        const initialStart = (pi ? pi.startMs ?? startMs : startMs) ?? null;
+        pendingStartRef.current = initialStart;
+        if (initialStart != null && initialStart > 0) {
+          posRef.current = initialStart;
+          setPos(initialStart);
+        }
         if (pi?.startMs != null) lastStartRef.current = pi.startMs;
         attachedGen.current = gen;
-        offsetRef.current = 0;
+        offsetRef.current = pi?.streamStartMs ?? 0;
         if (pi?.durationMs) setDur(pi.durationMs);
         else if (offlineItem?.durationMs) setDur(offlineItem.durationMs);
         const artwork = pi?.posterUrl ? api.image(pi.posterUrl, 600) ?? undefined : undefined;
@@ -564,7 +579,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (castingRef.current) return;
     if (isPlaying && attachedGen.current === loadGen.current) playedGen.current = loadGen.current;
     setPlaying(isPlaying);
-    if (!isPlaying && infoRef.current) report('paused');
+    if (!isPlaying && (infoRef.current || offlineUri)) report('paused');
   });
   useEventListener(player, 'statusChange', ({ status: s, error: err }) => {
     if (castingRef.current) return;
@@ -575,7 +590,15 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       if (reconnectAfterDropout()) return;
       setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
     }
-    if (s === 'readyToPlay') setError(null);
+    if (s === 'readyToPlay') {
+      setError(null);
+      // ExoPlayer / AVPlayer may ignore a seek issued during sourceLoad before readyToPlay: retry if still pending.
+      const start = pendingStartRef.current;
+      if (start != null && start - offsetRef.current > 500) {
+        pendingStartRef.current = null;
+        player.currentTime = (start - offsetRef.current) / 1000;
+      }
+    }
   });
   useEventListener(player, 'availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setEmbeddedSubs(availableSubtitleTracks));
   useEventListener(player, 'sourceLoad', ({ duration, availableSubtitleTracks }) => {
@@ -709,7 +732,23 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     [pauseAny],
   );
 
-  // Progress every 10 s while playing.
+  // Progress every 10 s while playing, and flush immediately when backgrounded (OS may kill without unmount).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'background' || s === 'inactive') {
+        if (Platform.isTV && !castingRef.current) {
+          try {
+            player.pause();
+          } catch {
+            /* ignore */
+          }
+        }
+        report(playingRef.current ? 'playing' : 'paused');
+      }
+    });
+    return () => sub.remove();
+  }, [player, report]);
+
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => report('playing'), 10000);

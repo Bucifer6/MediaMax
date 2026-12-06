@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateProfileRequest, ProfileSettings, SwitchProfileRequest, UpdateProfileRequest } from '@mediamax/shared';
-import { noCache, remoteAddr, requireAccountOwner, requireAdmin, requireUser } from '../http.js';
+import { noCache, remoteAddr, requireAccountOwner, requireAdmin, requireDeviceSession, requireUser } from '../http.js';
 import * as profiles from '../services/profiles.js';
 import { getUserRow, profileSettings, setAvatar } from '../services/auth.js';
 import { avatarSvg, listAvatars } from '../services/avatars.js';
@@ -60,14 +60,15 @@ export default async function profileRoutes(app: FastifyInstance) {
   /* The owner's own profiles. */
   app.get('/profiles', async (req) => profiles.listProfiles(requireAccountOwner(req).user.id));
   app.post<{ Body: CreateProfileRequest }>('/profiles', async (req) => {
+    requireDeviceSession(req);
     const { user } = requireAccountOwner(req);
     return profiles.createProfile(user, user.id, req.body ?? ({} as CreateProfileRequest));
   });
   app.get<{ Params: { id: string } }>('/profiles/:id', async (req) => profiles.getProfile(requireUser(req).user, req.params.id));
   app.patch<{ Params: { id: string }; Body: UpdateProfileRequest }>('/profiles/:id', async (req) =>
-    profiles.updateProfile(requireUser(req).user, req.params.id, req.body ?? {}));
+    profiles.updateProfile(requireDeviceSession(req).user, req.params.id, req.body ?? {}));
   app.delete<{ Params: { id: string } }>('/profiles/:id', async (req) => {
-    profiles.deleteProfile(requireUser(req).user, req.params.id);
+    profiles.deleteProfile(requireDeviceSession(req).user, req.params.id);
     stopUserSessions(req.params.id);
     return { ok: true };
   });

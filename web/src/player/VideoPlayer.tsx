@@ -376,8 +376,18 @@ export default function VideoPlayer() {
     (showSyncToast as unknown as { t?: number }).t = window.setTimeout(() => setSyncToast(null), 1400);
   }, []);
 
+  const infoRef = useRef(info);
+  infoRef.current = info;
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+
   const currentMs = useCallback(() => {
     if (castingRef.current) return castOffsetRef.current + castRef.current.remote.currentTime * 1000;
+    if (pendingSeek.current != null) return pendingSeek.current;
     const v = videoRef.current;
     return v ? offsetRef.current + v.currentTime * 1000 : 0;
   }, []);
@@ -385,13 +395,14 @@ export default function VideoPlayer() {
   const report = useCallback((state: 'playing' | 'paused' | 'stopped', keepalive = false) => {
     const sid = sessionRef.current;
     if (!sid) return;
-    api.playback.progress(sid, { positionMs: Math.round(currentMs()), durationMs: durationMs || undefined, state, sessionId: sid, subtitleIndex: subtitleIndexRef.current }, keepalive).catch(() => {});
-  }, [currentMs, durationMs]);
+    if (!attached.current && state !== 'stopped') return;
+    api.playback.progress(sid, { positionMs: Math.round(currentMs()), durationMs: durationMs || undefined, state, sessionId: sid, itemId, subtitleIndex: subtitleIndexRef.current }, keepalive).catch(() => {});
+  }, [currentMs, durationMs, itemId]);
 
-  const endSession = useCallback((keepalive = false) => {
+  const endSession = useCallback((keepalive = false, replacing = false) => {
     const sid = sessionRef.current;
     if (!sid) return;
-    report('stopped', keepalive);
+    if (!replacing) report('stopped', keepalive);
     api.playback.stop(sid, keepalive).catch(() => {});
     sessionRef.current = null;
   }, [report]);
@@ -400,8 +411,8 @@ export default function VideoPlayer() {
     const sid = castSidRef.current;
     if (!sid) return;
     const pos = castOffsetRef.current + castRef.current.remote.currentTime * 1000;
-    api.playback.progress(sid, { positionMs: Math.round(pos), durationMs: durationMs || undefined, state, sessionId: sid }, keepalive).catch(() => {});
-  }, [durationMs]);
+    api.playback.progress(sid, { positionMs: Math.round(pos), durationMs: durationMs || undefined, state, sessionId: sid, itemId }, keepalive).catch(() => {});
+  }, [durationMs, itemId]);
 
   const endCastSession = useCallback((keepalive = false) => {
     const sid = castSidRef.current;
@@ -477,7 +488,7 @@ export default function VideoPlayer() {
     retiringRef.current = null;
     setError(null);
     setBuffering(true);
-    endSession();
+    endSession(false, true);
     attached.current?.destroy();
     attached.current = null;
     try {
@@ -490,8 +501,9 @@ export default function VideoPlayer() {
         return;
       }
       sessionRef.current = pi.sessionId;
-      offsetRef.current = 0;
+      offsetRef.current = pi.streamStartMs ?? 0;
       pendingSeek.current = opts.startMs > 0 ? opts.startMs : pi.startMs > 0 ? pi.startMs : null;
+      infoRef.current = pi;
       setInfo(pi);
       setBurned(opts.burn);
       let me: Attached | null = null;
@@ -527,7 +539,13 @@ export default function VideoPlayer() {
         return;
       }
       attached.current = me;
-      v.playbackRate = rate;
+      // If loadedmetadata already fired synchronously during attachStream, apply the initial resume seek now.
+      if (v.readyState >= HTMLMediaElement.HAVE_METADATA && pendingSeek.current != null) {
+        const local = (pendingSeek.current - offsetRef.current) / 1000;
+        pendingSeek.current = null;
+        if (local > 0.5 && Math.abs(v.currentTime - local) > 0.5) v.currentTime = local;
+      }
+      v.playbackRate = rateRef.current;
       await v.play().catch(() => setPaused(true));
     } catch (e) {
       if (gen !== genRef.current) return;
@@ -569,21 +587,38 @@ export default function VideoPlayer() {
     sessionRef.current = pi.sessionId;
     optsRef.current = { ...opts, measuredKbps: undefined };
     nv.muted = true;
-    nv.volume = volume;
-    nv.playbackRate = rate;
+    nv.volume = volumeRef.current;
+    nv.playbackRate = rateRef.current;
     let me: Attached | null = null;
-    me = await attachStream(nv, pi, {
-      ...abrAttachOptions(opts),
-      onFatal: (_kind, msg) => {
-        if (attached.current === me) setError(msg);
-      },
-    });
+    try {
+      me = await attachStream(nv, pi, {
+        ...abrAttachOptions(opts),
+        onFatal: (_kind, msg) => {
+          if (attached.current === me) setError(msg);
+        },
+      });
+    } catch {
+      api.playback.stop(pi.sessionId).catch(() => {});
+      return;
+    }
+    if (gen !== genRef.current || !pairRef.current) {
+      me.destroy();
+      return;
+    }
     const base = pi.streamStartMs ?? 0;
     await new Promise<void>((res) => {
       if (nv.readyState >= 1) return res();
-      nv.addEventListener('loadedmetadata', () => res(), { once: true });
-      window.setTimeout(res, 15000);
+      const finish = () => {
+        window.clearTimeout(timer);
+        res();
+      };
+      const timer = window.setTimeout(finish, 15000);
+      nv.addEventListener('loadedmetadata', finish, { once: true });
     });
+    if (gen !== genRef.current || !pairRef.current) {
+      me.destroy();
+      return;
+    }
     const seekLocal = Math.max(0, (startAt - base) / 1000);
     if (seekLocal > 0.5) nv.currentTime = seekLocal;
     const ok = await whenPlayable(nv, 20000);
@@ -602,7 +637,9 @@ export default function VideoPlayer() {
     const userPaused = old.paused && !old.ended;
     const target = Math.max(0, (currentMs() - base) / 1000);
     if (Math.abs(nv.currentTime - target) > 0.3) nv.currentTime = target;
-    nv.muted = muted;
+    nv.volume = volumeRef.current;
+    nv.playbackRate = rateRef.current;
+    nv.muted = mutedRef.current;
     const prev = attached.current;
     attached.current = me;
     retiringRef.current = null;
@@ -881,11 +918,12 @@ export default function VideoPlayer() {
     const v = videoRef.current;
     if (!v) return;
     const onMeta = () => {
+      const curInfo = infoRef.current;
+      if (!curInfo) return;
       const target = pendingSeek.current;
       pendingSeek.current = null;
-      if (!info) return;
       // Stream time 0 corresponds to media position `streamStartMs` (0 for full-timeline streams).
-      offsetRef.current = info.streamStartMs ?? 0;
+      offsetRef.current = curInfo.streamStartMs ?? 0;
       if (target != null) {
         const local = (target - offsetRef.current) / 1000;
         if (local > 0.5 && Math.abs(v.currentTime - local) > 0.5) v.currentTime = local;
@@ -935,15 +973,20 @@ export default function VideoPlayer() {
     };
   }, [info, durationMs, report]);
 
-  // Progress every 10s + on unload.
+  // Progress every 10s + on background / unload.
   useEffect(() => {
     const iv = window.setInterval(() => {
       if (videoRef.current && !videoRef.current.paused) report('playing');
     }, 10000);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') report(videoRef.current?.paused ? 'paused' : 'playing', true);
+    };
     const unload = () => endSession(true);
+    document.addEventListener('visibilitychange', onVis);
     window.addEventListener('pagehide', unload);
     return () => {
       window.clearInterval(iv);
+      document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('pagehide', unload);
     };
   }, [report, endSession]);

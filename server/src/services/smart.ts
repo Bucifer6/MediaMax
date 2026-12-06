@@ -84,7 +84,7 @@ function ruleSql(r: SmartRule): { sql: string; params: Param[] } {
     case 'favorite': return { sql: `COALESCE(ud.favorite, 0) = ?`, params: [bool(r.value) !== (r.op === 'isNot') ? 1 : 0] };
     case 'inProgress': {
       const yes = bool(r.value) !== (r.op === 'isNot');
-      return { sql: yes ? '(ud.position_ms > 0 AND COALESCE(ud.played, 0) = 0)' : '(COALESCE(ud.position_ms, 0) = 0 OR COALESCE(ud.played, 0) = 1)', params: [] };
+      return { sql: yes ? '(ud.position_ms > 0)' : '(COALESCE(ud.position_ms, 0) = 0)', params: [] };
     }
     case 'library': return r.op === 'isNot' ? { sql: 'COALESCE(i.library_id, \'\') != ?', params: [str(r.value)] } : { sql: 'i.library_id = ?', params: [str(r.value)] };
     case 'type': {

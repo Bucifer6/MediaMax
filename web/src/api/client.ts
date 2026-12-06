@@ -136,6 +136,21 @@ export const http = {
 
 const LOCAL_IMAGE_ORIGIN = 'https://local.invalid';
 
+/** An external link or media address safe for `<a href>`, `window.open`, or `<video src>` (`http(s):` only, plus optional `mailto:`). */
+export function safeExternalUrl(url: string | null | undefined, opts: { allowMailto?: boolean } = {}): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (opts.allowMailto && /^mailto:[^\s<>]+$/i.test(trimmed)) return trimmed;
+  try {
+    const u = new URL(trimmed, LOCAL_IMAGE_ORIGIN);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
+    return u.origin === LOCAL_IMAGE_ORIGIN ? u.pathname + u.search + u.hash : u.href;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * An image address that is safe to put in `<img src>`: a path on this server, http(s), or an image `data:` / `blob:`
  * URL, rebuilt from its parsed form. Anything else (javascript:, other schemes, malformed) gives undefined.
@@ -191,10 +206,17 @@ function mediaToken(): string | null {
   return fresh?.token ?? session;
 }
 
-/** Append the auth token to a URL that is consumed by a media element. */
+/** Append the auth token to a same-origin URL that is consumed by a media element (never to third-party hosts). */
 export function withToken(url: string): string {
   const token = mediaToken();
   if (!token || /[?&]token=/.test(url)) return url;
+  if (typeof window !== 'undefined' && /^https?:\/\//i.test(url)) {
+    try {
+      if (new URL(url).origin !== window.location.origin) return url;
+    } catch {
+      return url;
+    }
+  }
   return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
 }
 

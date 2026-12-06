@@ -1,6 +1,6 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 0.9.0
+version: 0.9.27
 ---
 
 **Imagen**

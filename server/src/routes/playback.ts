@@ -207,7 +207,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
         if (!(e instanceof HttpError && e.statusCode === 404)) throw e;
       }
     }
-    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', b.durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined);
+    const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
+    return sessionProgress(ctx, req.params.sessionId, Number(b.positionMs) || 0, b.state ?? 'playing', durationMs, b.subtitleIndex, typeof b.itemId === 'string' ? b.itemId : undefined);
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {

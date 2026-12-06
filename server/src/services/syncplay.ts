@@ -149,8 +149,14 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
         const room = rooms.get(ev.room);
         if (room) {
           room.members = room.members.filter((m) => m.userId !== c.userId || [...set].some((x) => x.userId === c.userId));
-          if (!set.size) rooms.delete(ev.room);
-          else {
+          if (!set.size) {
+            rooms.delete(ev.room);
+            memberSockets.delete(ev.room);
+            bufferingSockets.delete(ev.room);
+            const t = holdTimers.get(ev.room);
+            if (t) clearTimeout(t);
+            holdTimers.delete(ev.room);
+          } else {
             if (room.waiting) updateWaiting(room);
             broadcastRoom(room);
           }

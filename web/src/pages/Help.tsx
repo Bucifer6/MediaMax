@@ -7,7 +7,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { BrandLogo } from '../components/BrandLogo';
 import { Markdown } from '../components/Markdown';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui';
-import { errorMessage } from '../api/client';
+import { errorMessage, safeExternalUrl } from '../api/client';
 import { openShortcuts } from '../components/Shortcuts';
 import { t as tr } from '../i18n';
 
@@ -121,8 +121,8 @@ function HelpHome() {
         </form>
         <div className="help-hero-links">
           <button type="button" className="btn btn-ghost btn-sm" onClick={openShortcuts}><Icon name="keyboard" size={16} /> {tr('web.help.keyboardShortcuts')}</button>
-          {branding.supportUrl && (
-            <a className="btn btn-ghost btn-sm" href={branding.supportUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} /> {tr('web.help.contactYourServerAdmin')}</a>
+          {safeExternalUrl(branding.supportUrl, { allowMailto: true }) && (
+            <a className="btn btn-ghost btn-sm" href={safeExternalUrl(branding.supportUrl, { allowMailto: true })} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} /> {tr('web.help.contactYourServerAdmin')}</a>
           )}
         </div>
       </section>

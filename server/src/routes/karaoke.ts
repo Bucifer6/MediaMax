@@ -216,6 +216,7 @@ export default async function karaokeRoutes(app: FastifyInstance) {
     const m = db.get<{ path: string | null }>('SELECT path FROM media WHERE item_id = ? AND path IS NOT NULL LIMIT 1', req.params.id);
     if (!m?.path) throw notFound('This track has no local file');
     const p = spawn(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', m.path, '-map', '0:a:0', '-ac', '2', '-ar', String(STEM_RATE), '-c:a', 'flac', '-compression_level', '0', '-f', 'flac', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    p.on('error', () => p.stdout.destroy());
     req.raw.on('close', () => p.kill('SIGKILL'));
     reply.header('Content-Type', 'audio/flac').header('Cache-Control', 'no-store');
     return reply.send(p.stdout);

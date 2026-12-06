@@ -48,7 +48,8 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
     void prepareVideo(api, item, user?.preferences, mediaId);
   }, [api, item.id, mediaId]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = progressFraction(item);
-  const resumable = p > 0.01 && p < 0.95;
+  const pos = item.userData.positionMs ?? 0;
+  const resumable = pos > 0 && p < 0.95 && (pos > 30000 || p > 0.01);
   const play = () => playItem(item.id, { startMs: resumable ? item.userData.positionMs : 0, mediaId, ...tracks });
   const restart = resumable ? () => playItem(item.id, { restart: true, mediaId, ...tracks }) : undefined;
 

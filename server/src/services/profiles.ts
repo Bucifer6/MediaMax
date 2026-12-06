@@ -291,7 +291,7 @@ export const _resetProfileLockouts = _resetSignInLockouts;
  * The previous session on this device ends; a new token for the target profile is returned.
  */
 export async function switchProfile(ctx: AuthContext, targetId: string, pin: string | undefined, remoteAddr?: string): Promise<AuthResponse> {
-  if (ctx.deviceRowId.startsWith('apikey:')) throw forbidden('API keys cannot switch profiles');
+  if (ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) throw new HttpError(403, 'Sign in on a device to switch profiles', 'api_key_not_allowed');
   const owner = accountOwnerRow(ctx.user.id);
   const target = db.get('SELECT * FROM users WHERE id = ?', targetId);
   if (!target || (target.id !== owner.id && target.parent_user_id !== owner.id)) throw notFound('Profile not found');

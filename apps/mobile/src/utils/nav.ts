@@ -19,7 +19,7 @@ export function playItem(id: string, opts: { startMs?: number; restart?: boolean
   if (opts.mediaId) q.set('media', opts.mediaId);
   if (opts.audio != null) q.set('audio', String(opts.audio));
   if (opts.sub != null) q.set('sub', String(opts.sub));
-  if (opts.startMs) q.set('start', String(Math.round(opts.startMs)));
+  if (opts.startMs != null) q.set('start', String(Math.round(opts.startMs)));
   if (opts.restart) q.set('start', '0');
   const qs = q.toString();
   router.push(`/player/${id}${qs ? `?${qs}` : ''}` as never);

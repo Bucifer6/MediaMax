@@ -572,7 +572,7 @@ export function nextItem(user: User, id: string): Item | null {
     // Next up: resume an in-progress episode, else the first unplayed after the last watched, else the first episode.
     const col = row.type === 'show' ? 'grandparent_id' : 'parent_id';
     const order = 'ORDER BY COALESCE(i.parent_idx,0) = 0, COALESCE(i.parent_idx,0), COALESCE(i.idx,0)';
-    const inProgress = selectItems(user, `i.${col} = ? AND i.type = 'episode' AND ud.position_ms > 0 AND COALESCE(ud.played,0) = 0`, [id], 'ORDER BY ud.last_played_at DESC LIMIT 1');
+    const inProgress = selectItems(user, `i.${col} = ? AND i.type = 'episode' AND ud.position_ms > 0`, [id], 'ORDER BY ud.last_played_at DESC LIMIT 1');
     if (inProgress[0]) return inProgress[0];
     const last = db.get(`SELECT i.parent_idx, i.idx FROM items i JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ? WHERE i.${col} = ? AND ud.played = 1 ORDER BY COALESCE(i.parent_idx,0) DESC, COALESCE(i.idx,0) DESC LIMIT 1`, user.id, id);
     if (last) {
@@ -592,7 +592,7 @@ export function nextItem(user: User, id: string): Item | null {
   }
   if (row.type === 'audiobook' || row.type === 'podcast') {
     // Resume where the listener left off, else start at the first part / newest unplayed episode.
-    const inProgress = selectItems(user, `i.parent_id = ? AND ud.position_ms > 0 AND COALESCE(ud.played,0) = 0`, [id], 'ORDER BY ud.last_played_at DESC LIMIT 1');
+    const inProgress = selectItems(user, `i.parent_id = ? AND ud.position_ms > 0`, [id], 'ORDER BY ud.last_played_at DESC LIMIT 1');
     if (inProgress[0]) return inProgress[0];
     const order = row.type === 'audiobook' ? 'ORDER BY COALESCE(i.idx,0)' : "ORDER BY COALESCE(i.release_date,'') DESC";
     return selectItems(user, `i.parent_id = ? AND COALESCE(ud.played,0) = 0`, [id], `${order} LIMIT 1`)[0] ?? null;

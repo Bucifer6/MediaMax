@@ -85,6 +85,11 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
           return;
         }
         infoRef.current = pi;
+        const initPos = pi.startMs ?? startMs ?? 0;
+        if (initPos > 0) {
+          posRef.current = initPos;
+          setPos(initPos);
+        }
         setInfo(pi);
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : tr('app.externalPlayerScreen.playbackFailed'));
@@ -95,35 +100,46 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
       const pi = infoRef.current;
       infoRef.current = null;
       if (pi) {
-        api.sessionProgress(pi.sessionId, { positionMs: Math.round(posRef.current), durationMs: pi.durationMs ?? undefined, state: 'stopped', sessionId: pi.sessionId }).catch(() => undefined);
+        if (posRef.current > 0) {
+          api.sessionProgress(pi.sessionId, { positionMs: Math.round(posRef.current), durationMs: pi.durationMs ?? undefined, state: 'stopped', sessionId: pi.sessionId, itemId }).catch(() => undefined);
+        }
         api.stopSession(pi.sessionId).catch(() => undefined);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
 
-  // Home / another app: pause (the native view keeps playing otherwise) and stop reporting until we're back.
+  // Home / another app: pause, flush resume position right away, and stop periodic reporting until we're back.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'background') {
-        setPaused(true);
-        setActive(false);
+      if (s === 'background' || s === 'inactive') {
+        const pi = infoRef.current;
+        if (pi && posRef.current > 0) {
+          api.sessionProgress(pi.sessionId, { positionMs: Math.round(posRef.current), durationMs: pi.durationMs ?? undefined, state: 'paused', sessionId: pi.sessionId, itemId }).catch(() => undefined);
+        }
+        if (s === 'background') {
+          setPaused(true);
+          setActive(false);
+        }
       } else if (s === 'active') setActive(true);
     });
     return () => sub.remove();
-  }, []);
+  }, [api, itemId]);
 
   // Frame-rate / resolution matching (Settings › Playback), as the standard player does.
   useEffect(() => (Platform.isTV ? matchDisplayFor(info) : undefined), [info?.sessionId]);
 
-  // Progress reports (resume point, watched state, the server's session list).
+  // Progress reports (resume point, watched state, the server's session list) — flush immediately on pause too.
   useEffect(() => {
     if (!info || !active) return;
-    const t = setInterval(() => {
-      api.sessionProgress(info.sessionId, { positionMs: Math.round(posRef.current), durationMs: info.durationMs ?? undefined, state: paused ? 'paused' : 'playing', sessionId: info.sessionId }).catch(() => undefined);
-    }, REPORT_MS);
+    const send = () => {
+      if (posRef.current <= 0 && !durRef.current) return;
+      api.sessionProgress(info.sessionId, { positionMs: Math.round(posRef.current), durationMs: info.durationMs ?? undefined, state: paused ? 'paused' : 'playing', sessionId: info.sessionId, itemId }).catch(() => undefined);
+    };
+    if (paused) send();
+    const t = setInterval(send, REPORT_MS);
     return () => clearInterval(t);
-  }, [info, paused, api, active]);
+  }, [info, paused, api, active, itemId]);
 
   // Controls fade after a few seconds.
   useEffect(() => {

@@ -470,6 +470,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     const kbps = Math.max(32, Math.min(320, maxBitRate || 192));
     const args = ['-v', 'error', '-i', m.path, '-map', '0:a:0', '-vn', ...(target === 'opus' ? ['-c:a', 'libopus', '-b:a', `${kbps}k`, '-f', 'ogg'] : ['-c:a', 'libmp3lame', '-b:a', `${kbps}k`, '-f', 'mp3']), 'pipe:1'];
     const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    p.on('error', () => p.stdout.destroy());
     req.raw.on('close', () => p.kill('SIGKILL'));
     reply.header('Content-Type', target === 'opus' ? 'audio/ogg' : 'audio/mpeg');
     return reply.send(p.stdout);

@@ -52,7 +52,10 @@ export default function PlayerRoute() {
     (async () => {
       try {
         const item = await api.item(id);
-        const fresh = item.type === 'movie' && !(item.userData.positionMs > 0 && !item.userData.played);
+        const pos = item.userData.positionMs ?? 0;
+        const p = item.durationMs ? pos / item.durationMs : 0;
+        const resumable = pos > 0 && p < 0.95 && (pos > 30000 || p > 0.01);
+        const fresh = item.type === 'movie' && !resumable;
         const list = fresh ? await api.intros(id) : [];
         if (!alive) return;
         if (list.length) {
@@ -70,21 +73,22 @@ export default function PlayerRoute() {
     };
   }, [id, wantsIntros, api, ext]);
 
+  const parsedStart = start != null && start !== '' && Number.isFinite(Number(start)) ? Number(start) : undefined;
   // One object per title: this route re-renders every 500 ms while a download runs (useDownloads), and a fresh
   // target each time would recreate the player's callbacks and keep resetting its progress and Up Next timers.
   const target = useMemo<PlayerTarget>(
-    () => ({ kind: 'vod', itemId: id, startMs: start ? Number(start) : then ? 0 : undefined, mediaId: then ? undefined : media, audio: audioPick, sub: subPick }),
-    [id, start, then, media, audioPick, subPick],
+    () => ({ kind: 'vod', itemId: id, startMs: parsedStart ?? (then ? 0 : undefined), mediaId: then ? undefined : media, audio: audioPick, sub: subPick }),
+    [id, parsedStart, then, media, audioPick, subPick],
   );
 
   if (ext && external) {
-    return <ExternalPlayerScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
+    return <ExternalPlayerScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} packageName={ext.packageName} onPlayHere={() => setPlayHere(true)} />;
   }
   if (!checked) {
     return <Loading style={{ flex: 1, backgroundColor: '#000' }} />;
   }
   if (vibeEngine && !intros) {
-    return <VibeEngineScreen key={id} itemId={id} startMs={start ? Number(start) : undefined} mediaId={media} audio={audioPick} sub={subPick} />;
+    return <VibeEngineScreen key={id} itemId={id} startMs={parsedStart} mediaId={media} audio={audioPick} sub={subPick} />;
   }
 
   let chain: IntroChain | undefined;
