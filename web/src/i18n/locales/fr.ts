@@ -3016,6 +3016,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.login.passwordRequired': ', mot de passe requis',
   'web.login.singleSignOnFailed': 'Échec de l’authentification unique : {value}',
   'web.login.singleSignOnNotStarted': 'L’authentification unique n’a pas été lancée depuis cette page. Réessayez.',
+  'web.player.streamStopped': 'Le flux s’est arrêté et n’a pas pu être relancé. Réessayez.',
   'admin.channels.number': 'Numéro',
   'admin.channels.epgChannelId': 'ID de chaîne EPG',
   'admin.channels.logoUrl': 'URL du logo',

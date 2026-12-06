@@ -749,6 +749,17 @@ export function accessibleChannelRow(user: User, id: string): Row {
 }
 
 /**
+ * A running live session may go on: the user may still watch Live TV and the channel is still theirs to watch. A
+ * channel that no longer exists at all was replaced by a source refresh (the provider renumbered it): the session was
+ * allowed when it started, and stopping it would cut the picture mid-programme.
+ */
+export function liveChannelStillAllowed(user: User, id: string) {
+  assertLive(user);
+  if (!db.get('SELECT 1 FROM channels WHERE id = ?', id)) return;
+  accessibleChannelRow(user, id);
+}
+
+/**
  * Channels a DVR series rule may record for its owner: the rule's channel, or (a rule for any channel) every channel
  * that is not hidden and not in a hidden category. Always limited to what the owner may watch (enabled source, Live TV
  * allowed, hidden channels/categories only for admins); throws when the owner may not watch Live TV at all.
@@ -896,10 +907,13 @@ interface SharedLive {
 const sharedLive = new Map<string, SharedLive>();
 const upstreamCounts = new Map<string, number>();
 
-/** The channel's shared job, dropping one whose ffmpeg has stopped (upstream dropped): nothing restarts it, so the next viewer gets a fresh one. */
+/**
+ * The channel's shared job, dropping one that has ended (its upstream dropped and reconnecting gave up, or a catch-up
+ * stream finished), so the next viewer gets a fresh one. A job that is reconnecting is still the channel's.
+ */
 function liveShared(key: string): SharedLive | undefined {
   const sh = sharedLive.get(key);
-  if (sh && (sh.job.exited || sh.job.failed)) {
+  if (sh && sh.job.ended) {
     sharedLive.delete(key);
     // Viewers still on it stop it when they leave (onStop); with none left it goes now.
     if (sh.refs <= 0) sh.job.stop();
@@ -1068,7 +1082,7 @@ async function playChannelOn(
   if (!shared) {
     checkConnectionLimit(src, ctx, base.multiview);
     const job = new TranscodeJob(newId(), {
-      input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live',
+      input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup,
       audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: 8000, maxHeight: reencode ? 1080 : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
     });
     job.start(0);

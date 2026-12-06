@@ -54,6 +54,14 @@ function absolute(url: string) {
   return new URL(url, window.location.origin).href;
 }
 
+function sameOrigin(url: string) {
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function isTs(info: PlaybackInfo) {
   return /mp2t|mpegts/i.test(info.mimeType) || /\.ts(\?|$)/i.test(info.url);
 }
@@ -71,8 +79,9 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
         backBufferLength: opts.live ? 30 : 90,
         maxBufferLength: 30,
         startPosition: opts.startPosition ?? -1,
-        xhrSetup: (xhr) => {
-          if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        // Only this server gets the session token: a provider's own HLS (Live TV, not proxied) is another host.
+        xhrSetup: (xhr, reqUrl) => {
+          if (token && sameOrigin(reqUrl)) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
         },
       });
       const recovery = hlsRecovery({
@@ -84,6 +93,7 @@ export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opt
         if (!data.fatal) return;
         recovery.error(data.type, data.details || 'Playback error');
       });
+      hls.on(Hls.Events.FRAG_BUFFERED, () => recovery.healthy());
       if (opts.manualLevels) {
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (hls.levels.length > 1) hls.loadLevel = hls.firstLevel;

@@ -23,6 +23,7 @@ import { rememberChannel } from '../livetv/recent';
 import '../styles/epg.css';
 import type { TextCue } from './subtitles/types';
 import { t as tr } from '../i18n';
+import { reconnectBudget, watchStall } from './reconnect';
 
 type PlayStep = boolean | 'reencode';
 const TV_BROWSER = isTvPlatform(platformTag());
@@ -49,6 +50,10 @@ export default function LivePlayer() {
   const sessionRef = useRef<string | null>(null);
   /** Bumped by every play() and on channel change/unmount, so a late in-flight play() knows it was overtaken. */
   const genRef = useRef(0);
+  /** The step the current stream was started with, and whether it has played (a later failure is a dropout, not a codec problem). */
+  const stepRef = useRef<PlayStep>(false);
+  const startedRef = useRef(false);
+  const reconnects = useRef(reconnectBudget());
   const [channel, setChannel] = useState<Channel | null>(null);
   const [lineup, setLineup] = useState<Channel[]>([]);
   const [info, setInfo] = useState<PlaybackInfo | null>(null);
@@ -192,6 +197,29 @@ export default function LivePlayer() {
   };
   useEffect(() => () => window.clearTimeout(startTimer.current), []);
 
+  /** Start the channel again after a mid-stream failure or freeze; false once the reconnect budget is spent. */
+  const reconnect = () => {
+    if (castingRef.current || !reconnects.current.take()) return false;
+    void playRef.current(stepRef.current);
+    return true;
+  };
+  const playRef = useRef<(step?: PlayStep) => Promise<void>>(async () => {});
+
+  // Mid-stream watchdog: a live playlist that stops advancing (the channel's connection dropped) or a decoder that
+  // silently stops raises no error in any engine, so the picture froze with a spinner for ever. Catch-up is not
+  // restarted here: it would start the programme from the beginning.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || catchup) return;
+    return watchStall(v, () => {
+      if (!reconnect()) {
+        setError(tr('web.player.streamStopped'));
+        setBuffering(false);
+      }
+    }, { active: () => startedRef.current && !castingRef.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId, catchup]);
+
   // false: the server's choice; true: HLS remux; 'reencode': video re-encoded to progressive H.264 (any channel).
   const play = useCallback(async (step: PlayStep = false) => {
     const forceHls = step !== false;
@@ -203,6 +231,8 @@ export default function LivePlayer() {
     }
     const gen = ++genRef.current;
     const stale = () => gen !== genRef.current || castingRef.current;
+    stepRef.current = step;
+    startedRef.current = false;
     setError(null);
     setBuffering(true);
     endSession();
@@ -227,6 +257,10 @@ export default function LivePlayer() {
       const me = await attachStream(v, pi, {
         live: !catchup,
         onFatal: (kind, msg) => {
+          if (gen !== genRef.current) return;
+          // It had been playing: the connection dropped (server restarted, Wi-Fi blip, provider hiccup). Start the
+          // channel again the same way rather than stepping down or giving up.
+          if (startedRef.current && reconnect()) return;
           if ((kind === 'mpegts' || kind === 'native') && !forceHls) {
             void play(true);
             return;
@@ -253,6 +287,7 @@ export default function LivePlayer() {
       setBuffering(false);
     }
   }, [channelId, catchup, catchupDur, endSession]);
+  playRef.current = play;
 
   useEffect(() => {
     music.pause();
@@ -282,6 +317,7 @@ export default function LivePlayer() {
     const onWait = () => setBuffering(true);
     const onPlaying = () => setBuffering(false);
     const onTime = () => {
+      if (v.currentTime > 0.5) startedRef.current = true;
       setPositionMs(v.currentTime * 1000);
       if (isFinite(v.duration)) setDurMs(v.duration * 1000);
     };

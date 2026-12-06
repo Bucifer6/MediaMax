@@ -9,7 +9,7 @@ import { clientHints, requireAdmin, requireUser, remoteAddr } from '../http.js';
 import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, transcodeCount, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
-import { accessibleChannelRow, liveJobBySession } from '../services/livetv/livetv.js';
+import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
 import { badRequest, forbidden, notFound, HttpError } from '../util/errors.js';
 import { getSettings } from '../services/settings.js';
 import { spawn } from 'node:child_process';
@@ -319,12 +319,13 @@ export default async function playbackRoutes(app: FastifyInstance) {
   const hlsHandler = async (req: FastifyRequest<{ Params: { sessionId: string; file: string } }>, reply: FastifyReply) => {
     const a = requireUser(req);
     const s = getSession(req.params.sessionId);
-    if (!s) throw notFound('Playback session has ended');
+    // A distinct code: players start a new session at the same position rather than give up.
+    if (!s) throw new HttpError(404, 'Playback session has ended', 'session_ended');
     if (s.ctx.user.id !== a.user.id) throw forbidden();
     // Permissions can change after playback starts, or the client can move off the home network.
     assertRemoteAllowed(a.user, remoteAddr(req));
     if (s.itemId) assertCanSee(a.user, s.itemId);
-    if (s.channelId) accessibleChannelRow(a.user, s.channelId);
+    if (s.channelId) liveChannelStillAllowed(a.user, s.channelId);
     touchSession(s.id);
     const file = req.params.file;
     // The next segment asked for: the previous one has downloaded (its connection-speed sample).
@@ -348,6 +349,9 @@ export default async function playbackRoutes(app: FastifyInstance) {
     }
     const job = s.job ?? liveJobBySession.get(s.id);
     if (!job) throw notFound('No stream for this session');
+    // A live channel that could not be reconnected: say so, so the player starts the channel afresh instead of
+    // reloading a playlist that will never move again.
+    if (job.opts.mode === 'live' && job.opts.liveResume && job.ended) throw new HttpError(410, 'The live stream has ended', 'stream_ended');
     reply.header('Cache-Control', 'no-cache');
     // Dolby Vision remux: a real master playlist (DV CODECS / SUPPLEMENTAL-CODECS / VIDEO-RANGE) over ffmpeg's media playlist.
     if (file === 'master.m3u8' && job.opts.mode === 'remux' && job.opts.dolbyVision) {

@@ -59,3 +59,24 @@ test('mixed failures share the existing total retry budget', (t) => {
   recovery.error('mediaError', 'decode');
   assert.deepEqual(calls, ['media', 'load', 'decode']);
 });
+
+test('the recovery budget refills after a healthy spell, so hours of playback survive occasional errors', () => {
+  let now = 0;
+  const calls: string[] = [];
+  const recovery = hlsRecovery({ media: () => calls.push('media'), network: () => calls.push('load'), fatal: (s) => calls.push(s) }, { refillMs: 60_000, now: () => now });
+  for (let hour = 0; hour < 5; hour++) {
+    recovery.error('mediaError', 'decode');
+    recovery.error('mediaError', 'decode');
+    now += 30_000;
+    recovery.healthy(); // too soon after the errors: no refill
+    now += 60_000;
+    recovery.healthy();
+    now += 3_600_000;
+  }
+  assert.deepEqual(calls, Array(10).fill('media'));
+  // Without a healthy spell in between the budget still runs out.
+  recovery.error('mediaError', 'a');
+  recovery.error('mediaError', 'b');
+  recovery.error('mediaError', 'c');
+  assert.equal(calls.at(-1), 'c');
+});

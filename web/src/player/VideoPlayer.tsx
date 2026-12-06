@@ -47,6 +47,7 @@ import { buildPlaybackRequest } from './warmupCore';
 import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
+import { reconnectBudget } from './reconnect';
 
 const pictureLabel = (m: PictureMode) => tr(`player.picture.${m}` as MessageKey);
 const skipLabel = (type: string) => tr(`player.skip.${type}` as MessageKey);
@@ -318,6 +319,9 @@ export default function VideoPlayer() {
   const retiringRef = useRef<Attached | null>(null);
   /** Bumped by every (re)start, so an in-flight seamless switch knows it was overtaken. */
   const genRef = useRef(0);
+  /** The start() generation whose stream has played (a later failure is a dropout to recover from, not a bad start). */
+  const playedGenRef = useRef(-1);
+  const reconnects = useRef(reconnectBudget());
 
   /** Playback request: the subtitle formats we render, and in Auto mode the adaptive flag + measured bandwidth. */
   const playbackRequest = async (opts: StartOpts): Promise<PlaybackRequest> => {
@@ -492,6 +496,9 @@ export default function VideoPlayer() {
       setBurned(opts.burn);
       let me: Attached | null = null;
       const seekTo = pendingSeek.current != null ? (pendingSeek.current - (pi.streamStartMs ?? 0)) / 1000 : 0;
+      v.addEventListener('playing', () => {
+        if (gen === genRef.current) playedGenRef.current = gen;
+      }, { once: true });
       me = await attachStream(v, pi, {
         ...abrAttachOptions(opts),
         // hls.js fetches the resume fragment first instead of segment 0 (a transcode would encode both).
@@ -503,6 +510,12 @@ export default function VideoPlayer() {
             // Browser couldn't decode the original — ask the server to transcode.
             toast.show(tr('player.switchingStream'));
             void start({ ...opts, startMs: currentMs() || opts.startMs, burn: false, maxBitrate: opts.maxBitrate ?? 20000, auto: false });
+            return;
+          }
+          // It had been playing: the session ended (long pause, server restart) or the network dropped for longer
+          // than hls.js retries. Pick up where it was with a fresh session instead of ending on an error.
+          if (playedGenRef.current === gen && gen === genRef.current && !castingRef.current && reconnects.current.take()) {
+            void start({ ...optsRef.current, startMs: currentMs() || opts.startMs });
             return;
           }
           setError(msg);

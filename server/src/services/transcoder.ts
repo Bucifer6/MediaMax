@@ -93,6 +93,11 @@ export interface TranscodeOptions {
   startSec: number;
   durationSec: number | null;
   mode: 'transcode' | 'remux' | 'live';
+  /**
+   * Live channel (not a catch-up recording, which would start over): when ffmpeg stops or stops producing segments
+   * (the provider dropped or stalled the connection), restart it and carry on with the next segment numbers.
+   */
+  liveResume?: boolean;
   /** Absolute ffprobe stream index for audio; null = first audio. */
   audioIndex: number | null;
   audioCopy: boolean;
@@ -415,7 +420,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     if (!gpuSub) pipeline = buildVideoPipeline({ ...common, swFilters, cpuFrames: overlay });
   }
 
-  if (o.mode === 'live') args.push('-fflags', '+genpts+discardcorrupt', ...httpReconnectArgs(o.input, 5));
+  if (o.mode === 'live') args.push('-fflags', '+genpts+discardcorrupt', ...httpReconnectArgs(o.input, 5), ...liveReadTimeoutArgs(o.input));
   if (pipeline) args.push(...pipeline.inputArgs);
   args.push(...(o.inputArgs ?? []));
   if (!path.isAbsolute(o.input)) args.push(...REMOTE_PROTOCOLS);
@@ -493,7 +498,8 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   if (segmentType === 'fmp4') args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4');
   else args.push('-hls_segment_type', 'mpegts');
   args.push('-start_number', String(startNumber), '-hls_segment_filename', path.join(outDir, segmentType === 'fmp4' ? 'seg%d.m4s' : 'seg%d.ts'));
-  if (o.mode === 'live') args.push('-hls_list_size', String(LIVE_SHORT_SEGMENTS), '-hls_flags', 'delete_segments+independent_segments+omit_endlist');
+  // A restarted live run (startNumber > 0) begins with a discontinuity: its timestamps start over.
+  if (o.mode === 'live') args.push('-hls_list_size', String(LIVE_SHORT_SEGMENTS), '-hls_flags', `delete_segments+independent_segments+omit_endlist${startNumber > 0 ? '+discont_start' : ''}`);
   else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
   args.push(path.join(outDir, 'ff.m3u8'));
   if (!pipeline) hw = 'none';
@@ -604,6 +610,15 @@ export class TranscodeJob {
   failed: string | null = null;
   exited = false;
   killed = false;
+  /** Live reconnects so far (for the dashboard and tests). */
+  restarts = 0;
+  private liveWatch: ReturnType<typeof setInterval> | null = null;
+  private liveRestartTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveProgressAt = 0;
+  private liveSeen = -1;
+  private liveRestarts = 0;
+  /** The watchdog killed the current run (a stall, not a failure of the command). */
+  private stallKilled = false;
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
   onInfoChange: (() => void) | null = null;
 
@@ -654,7 +669,7 @@ export class TranscodeJob {
     const seg = this.segmentSeconds;
     const opts = { ...this.opts, startSec: this.opts.mode === 'transcode' ? this.opts.startSec + fromSegment * seg : this.opts.startSec };
     const e = this.entry;
-    const { args, info } = buildArgs(opts, this.dir, this.opts.mode === 'transcode' ? fromSegment : 0, {
+    const { args, info } = buildArgs(opts, this.dir, this.opts.mode !== 'remux' ? fromSegment : 0, {
       hw: this.hw, codec: this.codec, toneMap: this.toneMapOverride, toneMapAlgorithm: this.toneMapAlgorithmOverride, segmentType: this.segmentType, decode: this.decodeOverride,
       gpuOverlay: this.gpuOverlayOverride,
       ...(e.entryId !== SOFTWARE_ENTRY && (this.hw !== 'none' || e.workerId) ? {
@@ -693,13 +708,105 @@ export class TranscodeJob {
       if (this.proc !== p) return;
       this.exited = true;
       jobLoad.delete(this.id);
-      if (code !== 0 && !this.killed && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
-        const msg = this.stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with ${code}`;
+      const stalled = this.stallKilled;
+      this.stallKilled = false;
+      const msg = this.stderr.trim().split('\n').slice(-3).join(' | ') || `ffmpeg exited with ${code}`;
+      if (code !== 0 && !this.killed && !stalled && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
         if (this.tryFallback(fromSegment, msg)) return;
+      }
+      // A live channel whose connection ended or stalled: reconnect instead of leaving viewers on a frozen picture.
+      if (!this.killed && this.opts.mode === 'live' && this.opts.liveResume && this.scheduleLiveRestart(stalled ? 'the channel stopped sending video' : code === 0 ? 'the provider ended the stream' : msg)) return;
+      if (code !== 0 && !this.killed && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
         this.failed = msg;
         log.warn(`Transcode ${this.id} failed: ${msg}`);
+      } else if (stalled && !this.killed) {
+        this.failed = 'The channel stopped sending video';
       }
     });
+    if (this.opts.mode === 'live' && this.opts.liveResume) this.watchLive();
+  }
+
+  /** Live: no new segment for this long while ffmpeg runs = a stalled connection (ffmpeg would wait on it for ever). */
+  private get liveStallMs() {
+    return liveTiming.stallMs || Math.max(liveTiming.stallMinMs, this.segmentSeconds * 1000 * 5);
+  }
+
+  /** Live: notice a run that stopped producing segments, and kill it so the exit handler reconnects. */
+  private watchLive() {
+    if (this.liveWatch) return;
+    this.liveProgressAt = Date.now();
+    this.liveSeen = this.latestSegment();
+    this.liveWatch = setInterval(() => {
+      if (this.killed) return this.clearLiveTimers();
+      const latest = this.latestSegment();
+      if (latest > this.liveSeen) {
+        this.liveSeen = latest;
+        this.liveProgressAt = Date.now();
+        this.liveRestarts = 0;
+        return;
+      }
+      // Only a running process that has had its chance (a fresh run gets the same time to produce its first segment).
+      if (!this.proc || this.exited || this.liveRestartTimer) return;
+      if (Date.now() - Math.max(this.liveProgressAt, this.runStartedAt) < this.liveStallMs) return;
+      log.warn(`Live ${this.id}: no new video for ${Math.round(this.liveStallMs / 1000)}s, reconnecting`);
+      this.stallKilled = true;
+      try {
+        if (this.paused) this.proc.kill('SIGCONT');
+        this.proc.kill('SIGKILL');
+      } catch {
+        /* the exit handler still runs */
+      }
+    }, liveTiming.watchMs);
+    this.liveWatch.unref?.();
+  }
+
+  /**
+   * Live: restart ffmpeg after its connection ended, with a growing pause between attempts. Gives up (false) once the
+   * channel has produced nothing new for liveTiming.giveUpMs, so players get a clear "stream ended" instead of a spinner.
+   */
+  private scheduleLiveRestart(reason: string): boolean {
+    if (this.liveRestartTimer) return true;
+    const latest = this.latestSegment();
+    if (latest > this.liveSeen) {
+      this.liveSeen = latest;
+      this.liveProgressAt = Date.now();
+      this.liveRestarts = 0;
+    }
+    if (Date.now() - this.liveProgressAt > liveTiming.giveUpMs) {
+      log.warn(`Live ${this.id}: giving up after ${Math.round(liveTiming.giveUpMs / 1000)}s without video (${reason})`);
+      return false;
+    }
+    const delay = Math.min(liveTiming.restartMaxDelayMs, liveTiming.firstDelayMs * 2 ** this.liveRestarts);
+    this.liveRestarts++;
+    this.restarts++;
+    log.info(`Live ${this.id}: ${reason}; reconnecting in ${Math.round(delay / 1000)}s`);
+    this.liveRestartTimer = setTimeout(() => {
+      this.liveRestartTimer = null;
+      if (this.killed) return;
+      // Segments of earlier runs the player is past: delete_segments only cleans up the run that wrote them.
+      const next = Math.max(this.latestSegment() + 1, this.startNumber);
+      for (let k = Math.max(0, next - LIVE_SHORT_SEGMENTS * 4); k < next - LIVE_SHORT_SEGMENTS * 2; k++) fs.rmSync(this.segmentPath(k), { force: true });
+      this.start(next);
+    }, delay);
+    this.liveRestartTimer.unref?.();
+    return true;
+  }
+
+  private clearLiveTimers() {
+    if (this.liveWatch) clearInterval(this.liveWatch);
+    if (this.liveRestartTimer) clearTimeout(this.liveRestartTimer);
+    this.liveWatch = null;
+    this.liveRestartTimer = null;
+  }
+
+  /** Live: ffmpeg is down but reconnecting; the job still serves its viewers. */
+  get reconnecting(): boolean {
+    return !!this.liveRestartTimer;
+  }
+
+  /** The job will produce nothing more: stopped, failed, or (not reconnecting) ffmpeg has exited. */
+  get ended(): boolean {
+    return this.killed || !!this.failed || (this.exited && !this.reconnecting);
   }
 
   /**
@@ -992,6 +1099,7 @@ export class TranscodeJob {
 
   stop() {
     this.killed = true;
+    this.clearLiveTimers();
     jobLoad.delete(this.id);
     this.stopProcess();
     setTimeout(() => {
@@ -1003,6 +1111,17 @@ export class TranscodeJob {
 
 /** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
 const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
+/** Live watchdog: how often it looks, the shortest stall it acts on, and when reconnecting stops. */
+/**
+ * Live watchdog timing: how often it looks, the shortest stall it acts on (stallMs fixes it, for tests), the first and
+ * longest pause before reconnecting, and how long without any new video before it gives up.
+ */
+export const liveTiming = { watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000 };
+/**
+ * Live HTTP inputs: fail a read that gets no data for 20 s (ffmpeg's default is to wait for ever), so a stalled
+ * provider connection ends and is reconnected.
+ */
+export const liveReadTimeoutArgs = (input: string | null | undefined): string[] => (input && /^https?:/i.test(input.trim()) ? ['-rw_timeout', '20000000'] : []);
 /** A waiting request this far from the player's latest one belongs to a position the player has left. */
 const SUPERSEDED_SEGMENTS = 8;
 

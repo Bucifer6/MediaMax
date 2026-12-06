@@ -3008,6 +3008,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.login.passwordRequired': ', password richiesta',
   'web.login.singleSignOnFailed': 'Single sign-on non riuscito: {value}',
   'web.login.singleSignOnNotStarted': "L'accesso unico non è stato avviato da questa pagina. Riprova.",
+  'web.player.streamStopped': 'La trasmissione si è interrotta e non è stato possibile riavviarla. Riprova.',
   'admin.channels.number': 'Numero',
   'admin.channels.epgChannelId': 'ID canale EPG',
   'admin.channels.logoUrl': 'URL del logo',
