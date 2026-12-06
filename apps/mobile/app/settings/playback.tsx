@@ -228,6 +228,7 @@ export default function PlaybackSettings() {
               <T variant="caption" tone="muted" style={{ paddingHorizontal: t.space.sm }}>{tr('settings.onTvsASlideshow')}</T>
               <SettingRow icon="film-outline" label={tr('settings.playTrailersOnThe')} toggle={!!p.focusTrailers} onToggle={(v) => set({ focusTrailers: v })} />
               {p.focusTrailers ? <SettingRow icon="volume-high-outline" label={tr('settings.withSound')} toggle={!!p.trailerSound} onToggle={(v) => set({ trailerSound: v })} /> : null}
+              <SettingRow icon="musical-notes-outline" label={tr('settings.browsing.playThemeSongs')} toggle={p.themeSongs !== false} onToggle={(v) => set({ themeSongs: v })} />
             </SettingSection>
           ) : null}
           {externalPlayerSupported ? (

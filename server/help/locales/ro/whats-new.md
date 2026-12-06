@@ -23,6 +23,7 @@ version: 0.9.0
 
 **De la 0.9.0**
 
+- **Melodii tematice pe Android TV**: aplicația Android TV redă acum și ea încet melodia tematică a unui film sau serial pe pagina lui și se oprește când pornești redarea sau părăsești pagina. Se oprește din **Setări → Redare → TV**.
 - **Metadatele tale au prioritate**: fișierele `.nfo` și imaginile din dosarul unui titlu (`poster.jpg`, `fanart.jpg`, `logo.png`…) au acum mereu prioritate față de metadatele online, la fiecare scanare, iar sursele online nu mai suprascriu ce spune un NFO (câmpurile blocate câștigă în continuare în fața ambelor). Un NFO sau o imagine adăugate după prima scanare sunt preluate la scanarea următoare sau cu **Reîmprospătează metadatele**, care acum citește mai întâi dosarul.
 - **Melodii tematice și videoclipuri de fundal**: pagina unui film sau serial redă încet melodia tematică (`theme.mp3` sau un dosar `theme-music`) și, fără sunet, videoclipul de fundal (un dosar `backdrops`). Fiecare se poate opri din **Setări → Afișare**.
 - **Telecomanda funcționează în playerul de pe TV**: pe televizoarele Samsung, LG și Hisense, Sus sau Jos afișează acum comenzile playerului, iar săgețile se mută între ele, ca să ajungi la **Audio și subtitrări**, calitate și celelalte butoane (înainte, Sus și Jos schimbau volumul, iar Stânga și Dreapta săreau mereu). OK pune pauză și afișează comenzile, iar Înapoi le ascunde înainte să ieși din player. Un titlu din **Continuă vizionarea** deschide acum pagina lui cu **Continuă** selectat și alegerile de audio și subtitrări alături, în loc să pornească direct.

@@ -23,6 +23,7 @@ version: 0.9.0
 
 **Dalla 0.9.0**
 
+- **Sigle su Android TV**: anche l'app Android TV ora riproduce a basso volume la sigla di un film o di una serie nella sua pagina, e si ferma quando avvii la riproduzione o esci dalla pagina. Si disattiva in **Impostazioni → Riproduzione → TV**.
 - **Prima i tuoi metadati**: i file `.nfo` e le immagini nella cartella di un titolo (`poster.jpg`, `fanart.jpg`, `logo.png`…) ora prevalgono sempre sui metadati online, a ogni scansione, e i provider online non sovrascrivono più quello che dice un NFO (i campi bloccati prevalgono comunque su entrambi). Un NFO o un'immagine aggiunti dopo la prima scansione vengono letti alla scansione successiva o con **Aggiorna metadati**, che ora rilegge prima la cartella.
 - **Sigle e video di sfondo**: la pagina di un film o di una serie riproduce a basso volume la sua sigla (`theme.mp3` o una cartella `theme-music`) e, senza audio, il suo video di sfondo (una cartella `backdrops`). Ognuno si disattiva in **Impostazioni → Schermo**.
 - **Il telecomando funziona nel player della TV**: sulle TV Samsung, LG e Hisense, Su o Giù ora mostrano i controlli del player e le frecce si spostano tra di essi, così raggiungi **Audio e sottotitoli**, la qualità e gli altri pulsanti (prima Su e Giù cambiavano il volume e Sinistra e Destra saltavano sempre). OK mette in pausa e mostra i controlli, e Indietro li nasconde prima di uscire dal player. Un titolo di **Continua a guardare** ora apre la sua pagina con **Riprendi** selezionato e le scelte di audio e sottotitoli accanto, invece di partire subito.
