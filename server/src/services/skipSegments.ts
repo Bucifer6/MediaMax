@@ -240,7 +240,7 @@ export async function parentalGuide(itemId: string): Promise<ParentalGuide> {
   if (!template || !ids.imdb || !IMDB.test(ids.imdb)) return out;
   try {
     const r = await providerFetch<{ parentsGuide?: { category?: string; severityBreakdowns?: { severityLevel?: string; voteCount?: number }[] }[] }>(
-      'parentalGuide', template.replace('{imdb}', encodeURIComponent(ids.imdb)), { timeoutMs: 6000, manualRedirect: true },
+      'parentalGuide', template.replace('{imdb}', encodeURIComponent(ids.imdb)), { timeoutMs: 6000, manualRedirect: true, allowedBase: template.split('{')[0] },
     );
     for (const c of r.data?.parentsGuide ?? []) {
       const category = GUIDE_CATEGORIES[String(c.category ?? '').toUpperCase()];
