@@ -66,6 +66,13 @@ export const DEFAULT_PREFS: UserPreferences = {
   replayGain: 'auto', subtitleStyle: DEFAULT_SUBTITLE_STYLE, musicCrossfadeSec: 0,
 };
 
+/**
+ * Stored preferences of a new user or profile: Original quality instead of Auto, which reads any server pause as a
+ * slow connection and drops to 360p. Away from home the admin's remote limit still applies. Not in DEFAULT_PREFS,
+ * so existing users on Auto keep it.
+ */
+export const NEW_USER_PREFS = JSON.stringify({ maxBitrate: null, autoQuality: false } satisfies Partial<UserPreferences>);
+
 const SUBTITLE_CHOICES: { [K in keyof SubtitleStyle]: readonly SubtitleStyle[K][] } = {
   size: ['small', 'medium', 'large', 'xlarge'],
   color: ['white', 'yellow', 'cyan', 'green'],
@@ -392,7 +399,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
     allow_remote: req.allowRemote ?? true,
     max_streams: req.maxStreams && req.maxStreams > 0 ? Math.min(100, Math.trunc(req.maxStreams)) : null,
     show_on_signin: !!req.showOnSignIn,
-    preferences: '{}',
+    preferences: NEW_USER_PREFS,
     created_at: nowIso(),
   });
   return getUser(id);

@@ -85,13 +85,14 @@ export function StorageAdmin() {
               <div className="form-row">
                 <Field label={tr('admin.storage.detectNewFiles')} hint={tr('admin.storage.nativeUsesInotifyFsevents')}>
                   <select className="select" value={s.watchMode} onChange={(e) => set({ watchMode: e.target.value as StorageSettings['watchMode'] })}>
+                    <option value="auto">{tr('admin.storage.automaticLocalDisksNative')}</option>
                     <option value="native">{tr('admin.storage.nativeFileChangeNotifications')}</option>
                     <option value="poll">{tr('admin.storage.pollFolderTimestampsNetwork')}</option>
                     <option value="off">{tr('admin.storage.offScheduledScansOnly')}</option>
                   </select>
                 </Field>
                 <Field label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast60Polling')}>
-                  <input className="input" type="number" min={60} step={30} value={s.pollIntervalMinutes} disabled={s.watchMode !== 'poll'} onChange={(e) => set({ pollIntervalMinutes: Number(e.target.value) || 60 })} />
+                  <input className="input" type="number" min={60} step={30} value={s.pollIntervalMinutes} disabled={s.watchMode !== 'poll' && s.watchMode !== 'auto'} onChange={(e) => set({ pollIntervalMinutes: Number(e.target.value) || 60 })} />
                 </Field>
               </div>
             </div>

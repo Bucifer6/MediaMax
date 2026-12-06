@@ -4,7 +4,7 @@
 ### L1: Don't wait on the whole server suite on Windows without a timeout
 - Do: run `server/test` with `--test-timeout` and exclude `livetv-followups.test.ts` locally; CI (Linux) runs it.
 - Why: `livetv-followups.test.ts` hung for 25+ min on this Windows machine, also on untouched main (2026-11-28).
-- Areas: server/test | Added 2026-11-28 | Last confirmed 2026-11-28
+- Areas: server/test | Added 2026-11-28 | Last confirmed 2026-12-06
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
 - Do: write the edit script with the Write tool, then run it.
@@ -45,4 +45,8 @@
 - Do: run the check / publish steps locally on files with the real names (or keep the publish job re-runnable on stored builds).
 - Why: the fdk check matched its own unpack folder ("…nofdk1…") after 2.5 h of builds; the retry then hit GitHub's rule that the Actions token can't tag a commit with different workflow files, so the release was published by hand (2026-12-05).
 - Areas: Bucifer6/jellyfin-ffmpeg, .github/workflows | Added 2026-12-05 | Last confirmed 2026-12-05
+### L10: Python edit scripts written through a bash heredoc still mangle backslashes
+- Do: write escaped strings (Windows paths, regexes) with the Edit tool, or the edit script with the Write tool (L2).
+- Why: a UNC path in a heredoc'd Python script lost half its backslashes on the way into the test, so the test failed (2026-12-06).
+- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-06
 ## Retired

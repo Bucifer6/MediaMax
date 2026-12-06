@@ -53,6 +53,13 @@ export function findMount(p: string, mounts: MountEntry[]): MountEntry | null {
 const NETWORK_FS = /^(nfs|nfs4|cifs|smb3?|smbfs|afpfs|fuse\.sshfs|fuse\.rclone|9p|ceph|glusterfs|fuse\.glusterfs|davfs|fuse\.s3fs)$/;
 export const isNetworkFs = (fsType: string) => NETWORK_FS.test(fsType);
 
+/** Whether a library folder is on a network share: a UNC path (`\\server\share`, `//server/share`) or a network mount. */
+export function isNetworkPath(p: string, list: MountEntry[] = mounts()): boolean {
+  if (/^(\\\\|\/\/)[^\\/]/.test(p)) return true;
+  const m = findMount(p, list);
+  return !!m && isNetworkFs(m.fsType);
+}
+
 /** Stable key used to group work per disk: the mount's device id (or the pool / source device for anonymous devices). */
 export function diskKeyFor(m: MountEntry | null, p: string): string {
   if (!m) return `path:${p}`;

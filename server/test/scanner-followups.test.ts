@@ -473,6 +473,8 @@ test('poll-mode signature and the folder watcher check an unreachable folder wit
 test('poll mode reads every root at once: one share that does not answer does not hold up the others', async () => {
   const { pollOnce } = await import('../src/services/watcher.ts');
   const { rootCheck } = await import('../src/services/storage/dirwatch.ts');
+  const storage = await import('../src/services/storage/storage.ts');
+  storage.saveStorageSettings({ watchMode: 'poll' });
   const fast = mkRoot('poll-fast');
   const dead = mkRoot('poll-dead');
   touch(path.join(fast, 'A', 'a.mkv'));
@@ -491,6 +493,7 @@ test('poll mode reads every root at once: one share that does not answer does no
   } finally {
     restore();
     rootCheck.timeoutMs = saved;
+    storage.saveStorageSettings({ watchMode: 'auto' });
   }
   await settle('sf-poll-fast');
 });

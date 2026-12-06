@@ -24,7 +24,7 @@ const log = logger('storage');
 export type PathFilter = (mediaPath: string) => boolean;
 
 export const DEFAULT_STORAGE: StorageSettings = {
-  diskFriendly: false, windowStart: '02:00', windowEnd: '05:00', piggyback: true, checkDiskState: true, watchMode: 'native', pollIntervalMinutes: 360,
+  diskFriendly: false, windowStart: '02:00', windowEnd: '05:00', piggyback: true, checkDiskState: true, watchMode: 'auto', pollIntervalMinutes: 360,
 };
 
 /** Scheduled tasks that read media files (and so spin disks up). Manual runs are never held back. */
@@ -46,7 +46,7 @@ export function normaliseStorage(patch: Partial<StorageSettings> | undefined, cu
     windowEnd: parseHm(n.windowEnd) != null ? String(n.windowEnd).trim().padStart(5, '0') : cur.windowEnd,
     piggyback: n.piggyback !== false,
     checkDiskState: n.checkDiskState !== false,
-    watchMode: (['native', 'poll', 'off'] as const).includes(n.watchMode) ? n.watchMode : 'native',
+    watchMode: (['auto', 'native', 'poll', 'off'] as const).includes(n.watchMode) ? n.watchMode : 'auto',
     pollIntervalMinutes: Math.max(60, Math.min(7 * 24 * 60, Math.round(Number(n.pollIntervalMinutes) || 360))),
   };
 }

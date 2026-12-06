@@ -39,3 +39,6 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — `remote-workers.test.ts` worker-check sweep builds no GPU-overlay or DXVA2 commands; add a case with `method.overlay.works` and `qsvApi: 'dxva2'`.
 - Low — The Docker image with Vibe's no-fdk-aac `jellyfin-ffmpeg8` package was not built locally (no Docker here); the PR's Docker build check is the first real build.
 - Low — Vibe's ffmpeg fork (Bucifer6/jellyfin-ffmpeg) has to be rebased by hand onto each new Jellyfin tag; nothing tells us when Jellyfin releases one.
+- Low — Detect new files = Automatic: Windows mapped drive letters and macOS /Volumes shares are treated as local (native watching); only UNC paths and Linux network mounts are polled.
+- Low — With disk-friendly mode on, shares are polled only inside the window, so a long poll interval can miss a short window; consider polling shares regardless (it wakes the NAS's disks, though).
+- Low — A change found by polling a share rescans the whole library; `scanLibrary(id, { paths: [share] })` would limit it to that share.
