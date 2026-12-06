@@ -176,7 +176,8 @@ export function SearchPage() {
     setLoading(true);
     setError(null);
     api.items
-      .search(debounced, 40, ctrl.signal)
+      // TV mode: cards only (no synopses), a lighter reply.
+      .search(debounced, 40, ctrl.signal, { cards: document.documentElement.classList.contains('tv') })
       .then(setRes)
       .catch((e) => (e as Error).name !== 'AbortError' && setError((e as Error).message))
       .finally(() => !ctrl.signal.aborted && setLoading(false));

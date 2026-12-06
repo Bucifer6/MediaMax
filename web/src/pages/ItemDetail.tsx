@@ -37,6 +37,7 @@ import { episodeCode, genreLabel, itemTitle, hasAudioResume, isAudio, isResumabl
 import { useAmbientFrom } from '../theme/ambient';
 import { POSTER_VT, previewFromState } from '../utils/viewTransition';
 import { RecapCard } from '../components/RecapCard';
+import { ThemeVideo, useThemeSong } from '../components/ThemeMedia';
 import '../styles/screens-detail.css';
 import { t as tr, type MessageKey } from '../i18n';
 
@@ -646,6 +647,8 @@ export function ItemPage() {
   const hasExtras = item?.id === itemId && (item.type === 'movie' || item.type === 'show');
   const extras = useAsync(async () => (hasExtras ? api.items.extras(itemId).catch(() => [] as Item[]) : [] as Item[]), [itemId, hasExtras]);
   const canReport = useCanReportIssue(item ?? { type: 'photo' });
+  // Theme song (theme.mp3 / theme-music/ in the title's folder), quiet while the trailer plays.
+  useThemeSong(item?.id === itemId ? item : null, modal !== 'trailer');
   useEffect(() => {
     setExpanded(false);
     setTracks({});
@@ -901,6 +904,7 @@ export function ItemPage() {
       <section className="tp-hero" aria-labelledby="tp-title">
         <div className="detail-backdrop tp-backdrop" aria-hidden="true">
           <Img src={backdrop ?? item.posterUrl ?? item.thumbUrl} width={1920} className={backdrop ? '' : 'blurred'} />
+          {item.themes?.videos ? <ThemeVideo key={item.id} item={item} active={modal !== 'trailer'} /> : null}
           <div className="tp-shade" />
         </div>
 

@@ -1,0 +1,178 @@
+{
+ "label": "before",
+ "date": "2026-12-06T07:18:46.716Z",
+ "cpuThrottle": 4,
+ "runs": 3,
+ "pages": {
+  "home": {
+   "contentMs": 1357,
+   "apiKB": 118,
+   "apiN": 8,
+   "imgKB": 1349,
+   "imgN": 83,
+   "nodes": 2148,
+   "focusables": 370,
+   "cards": 86,
+   "longTaskMs": 849,
+   "apis": [
+    "/api/v1/home 98KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/system/info 0KB"
+   ]
+  },
+  "movies": {
+   "contentMs": 958,
+   "apiKB": 81,
+   "apiN": 9,
+   "imgKB": 774,
+   "imgN": 50,
+   "nodes": 1693,
+   "focusables": 313,
+   "cards": 60,
+   "longTaskMs": 366,
+   "apis": [
+    "/api/v1/items 61KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/system/info 0KB"
+   ]
+  },
+  "shows": {
+   "contentMs": 984,
+   "apiKB": 83,
+   "apiN": 9,
+   "imgKB": 836,
+   "imgN": 54,
+   "nodes": 1754,
+   "focusables": 313,
+   "cards": 60,
+   "longTaskMs": 352,
+   "apis": [
+    "/api/v1/items 62KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/system/info 0KB"
+   ]
+  },
+  "movie": {
+   "contentMs": 945,
+   "apiKB": 135,
+   "apiN": 14,
+   "imgKB": 274,
+   "imgN": 17,
+   "nodes": 862,
+   "focusables": 126,
+   "cards": 16,
+   "longTaskMs": 735,
+   "apis": [
+    "/api/v1/:id/:id-test 96KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/items/:id/:id 17KB",
+    "/api/v1/items/:id 2KB"
+   ]
+  },
+  "show": {
+   "contentMs": 923,
+   "apiKB": 146,
+   "apiN": 19,
+   "imgKB": 429,
+   "imgN": 24,
+   "nodes": 932,
+   "focusables": 143,
+   "cards": 16,
+   "longTaskMs": 656,
+   "apis": [
+    "/api/v1/:id/:id-test 96KB",
+    "/api/v1/items/:id/:id 27KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/items/:id 2KB"
+   ]
+  },
+  "episode": {
+   "contentMs": 1066,
+   "apiKB": 134,
+   "apiN": 14,
+   "imgKB": 277,
+   "imgN": 13,
+   "nodes": 728,
+   "focusables": 109,
+   "cards": 16,
+   "longTaskMs": 684,
+   "apis": [
+    "/api/v1/:id/:id-test 96KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/items/:id/:id 16KB",
+    "/api/v1/items/:id 2KB"
+   ]
+  },
+  "livetv": {
+   "contentMs": 996,
+   "apiKB": 137,
+   "apiN": 11,
+   "imgKB": 420,
+   "imgN": 70,
+   "nodes": 2323,
+   "focusables": 412,
+   "cards": 10,
+   "longTaskMs": 666,
+   "apis": [
+    "/api/v1/livetv/:id 116KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/system/info 0KB"
+   ]
+  },
+  "guide": {
+   "contentMs": 1074,
+   "apiKB": 352,
+   "apiN": 9,
+   "imgKB": 174,
+   "imgN": 29,
+   "nodes": 4421,
+   "focusables": 828,
+   "cards": 0,
+   "longTaskMs": 781,
+   "apis": [
+    "/api/v1/livetv/guide 327KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/livetv/:id 4KB",
+    "/api/v1/auth/me 1KB"
+   ]
+  },
+  "search": {
+   "contentMs": 1115,
+   "apiKB": 71,
+   "apiN": 10,
+   "imgKB": 557,
+   "imgN": 36,
+   "nodes": 1331,
+   "focusables": 222,
+   "cards": 40,
+   "longTaskMs": 341,
+   "apis": [
+    "/api/v1/search 50KB",
+    "/api/v1/:id 19KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/:id/:id 1KB"
+   ]
+  },
+  "mylist": {
+   "contentMs": 848,
+   "apiKB": 50,
+   "apiN": 8,
+   "imgKB": 418,
+   "imgN": 27,
+   "nodes": 888,
+   "focusables": 149,
+   "cards": 29,
+   "longTaskMs": 390,
+   "apis": [
+    "/api/v1/:id 49KB",
+    "/api/v1/auth/me 1KB",
+    "/api/v1/system/info 0KB",
+    "/api/v1/issues/count 0KB"
+   ]
+  }
+ }
+}

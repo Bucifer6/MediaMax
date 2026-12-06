@@ -94,8 +94,9 @@ export function pickSubtitleFile(entries: ArchiveEntry[], target: { season?: num
     else if (withEp.length) return null;
   }
   if (pool.length === 1) return pool[0];
+  // Only a plain language code goes into the pattern (the language can come from the request body).
   const lang = (target.language ?? '').toLowerCase();
-  const langRe = lang ? new RegExp(`(^|[._ \\-\\[(])(${lang === 'ro' ? 'ro|rum|ron|romanian|romana' : lang === 'en' ? 'en|eng|english' : lang})([._ \\-\\])]|$)`, 'i') : null;
+  const langRe = /^[a-z]{2,3}$/.test(lang) ? new RegExp(`(^|[._ \\-\\[(])(${lang === 'ro' ? 'ro|rum|ron|romanian|romana' : lang === 'en' ? 'en|eng|english' : lang})([._ \\-\\])]|$)`, 'i') : null;
   const rank = (e: ArchiveEntry) => {
     const base = e.name.split('/').pop()!;
     const s = target.media ? scoreRelease(target.media, base, { season: target.season, episode: target.episode }).score : 0;

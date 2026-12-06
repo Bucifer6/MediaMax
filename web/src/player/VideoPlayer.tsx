@@ -221,6 +221,8 @@ export default function VideoPlayer() {
   const [episodesOpen, setEpisodesOpen] = useState(false);
   const [postPlayDismissed, setPostPlayDismissed] = useState(false);
   const [menu, setMenu] = useState<Menu>(null);
+  const menuRef = useRef<Menu>(null);
+  menuRef.current = menu;
   const [subtitleIndex, setSubtitleIndex] = useState<number | null>(null);
   // The admin dashboard shows which subtitle is on (text subtitles are rendered here, so only the player knows).
   const subtitleIndexRef = useRef<number | null>(null);
@@ -1220,14 +1222,29 @@ export default function VideoPlayer() {
   };
 
   /* ---------------- auto-hide controls ---------------- */
+  /** Focus is on one of the player's own buttons, sliders or menus (not the video or the page). */
+  const focusInControls = (el: EventTarget | null = document.activeElement) =>
+    el instanceof HTMLElement && el !== document.body && el.tagName !== 'VIDEO' && !!shellRef.current?.contains(el);
+  const blurControls = () => {
+    const a = document.activeElement;
+    if (focusInControls(a)) (a as HTMLElement).blur();
+  };
+  /** TV: show the controls with focus on Play/Pause, from where the D-pad reaches every button (tv/spatial.ts). */
+  const focusControls = () => {
+    shellRef.current?.querySelector<HTMLElement>('.player-controls .pc-left button')?.focus();
+  };
   const hideTimer = useRef<number | null>(null);
   const poke = useCallback(() => {
     setControls(true);
     if (hideTimer.current) window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => {
       if (videoRef.current && !videoRef.current.paused) {
+        // TV: a menu stays open while the viewer reads it with the remote (each key press restarts the timer).
+        if (isTvMode() && menuRef.current) return;
         setControls(false);
         setMenu(null);
+        // TV: focus leaves the hidden controls, so the D-pad seeks again (see the keyboard handler).
+        if (isTvMode()) blurControls();
       }
     }, 3200);
   }, []);
@@ -1279,6 +1296,41 @@ export default function VideoPlayer() {
       if (subSearch || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const v = videoRef.current;
       if (!v) return;
+      if (isTvMode()) {
+        // TV remote. Hidden controls (focus on the video): Left/Right seek, Up/Down bring up the controls (the remote
+        // has its own volume keys), OK plays/pauses and brings them up. In the controls, the D-pad moves between the
+        // buttons and menus (tv/spatial.ts) and OK presses the focused one; Back hides them, a second Back exits.
+        // The media keys reach us re-dispatched at the focused element (tv/spatial.ts handleRemote) and keep their
+        // meaning there; the Back key arrives the same way, as Escape.
+        const back = e.key === 'Escape' || e.key === 'Backspace';
+        if (focusInControls(e.target) && (e.isTrusted || back)) {
+          poke();
+          if (back) {
+            e.preventDefault();
+            if (menu) {
+              // Close the menu and put focus back on the button that opened it.
+              const t = e.target as HTMLElement;
+              const opener = t.closest('.pc-menu')?.querySelector<HTMLElement>(':scope > button') ?? (avOpen ? shellRef.current?.querySelector<HTMLElement>('.vp-av-btn') : null);
+              setMenu(null);
+              opener?.focus();
+            } else {
+              blurControls();
+              if (!v.paused) setControls(false);
+            }
+            return;
+          }
+          if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === ' ') return;
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter') {
+          e.preventDefault();
+          if (e.key === 'Enter') {
+            togglePlay();
+            flash(v.paused ? tr('common.play') : tr('player.pause'));
+          }
+          poke();
+          focusControls();
+          return;
+        }
+      }
       let handled = true;
       switch (e.key) {
         case ' ':
@@ -1478,7 +1530,8 @@ export default function VideoPlayer() {
   useEffect(() => {
     if (!avOpen) return;
     const el = avRef.current;
-    (el?.querySelector<HTMLElement>('.option.selected, .chip.active, .btn-icon') ?? el)?.focus();
+    // In this order (one selector list would take whichever comes first on the page: the header's close button).
+    (el?.querySelector<HTMLElement>('.option.selected') ?? el?.querySelector<HTMLElement>('.chip.active') ?? el?.querySelector<HTMLElement>('.btn-icon') ?? el)?.focus();
   }, [avOpen, menu]);
 
   return (
@@ -1766,7 +1819,16 @@ export default function VideoPlayer() {
       </div>
       {/* Audio & subtitles: one panel on the right, with a live preview of the caption style. */}
       <Popover open={avOpen} onClose={() => setMenu(null)} className="vp-panel">
-        <div ref={avRef} className="vp-panel-inner" role="dialog" aria-label={menu === 'subStyle' ? tr('player.subStyle') : menu === 'sync' ? tr('player.syncDelay') : tr('player.audioSubs')} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setMenu(null); }}>
+        <div ref={avRef} className="vp-panel-inner" role="dialog" aria-label={menu === 'subStyle' ? tr('player.subStyle') : menu === 'sync' ? tr('player.syncDelay') : tr('player.audioSubs')} onKeyDown={(e) => {
+          e.stopPropagation();
+          // TV: every press keeps the controls up (the player's own key handler doesn't see these).
+          if (isTvMode()) poke();
+          if (e.key === 'Escape') {
+            setMenu(null);
+            // TV: back on the button that opened the panel, so the D-pad carries on from there.
+            if (isTvMode()) shellRef.current?.querySelector<HTMLElement>('.vp-av-btn')?.focus();
+          }
+        }}>
           <div className="vp-panel-head">
             {menu === 'subStyle' || menu === 'sync' ? (
               <button className="btn-icon" onClick={() => setMenu('subs')} aria-label={tr('player.backToAudioSubs')}><Icon name="chevronLeft" size={18} /></button>

@@ -14,6 +14,7 @@ import { logActivity } from './activity.js';
 import type { SubtitleProvider } from './subtitleProviders/types.js';
 import { sourcesContext } from './sources.js';
 import { safeFetch } from '../util/net.js';
+import { protectedFields } from './metadata/protected.js';
 
 const log = logger('plugins');
 export const pluginsDir = () => {
@@ -118,6 +119,17 @@ const getState = (id: string): PluginState | null => getKv<PluginState | null>(s
 const setState = (id: string, s: PluginState) => setKv(stateKey(id), s);
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{2,99}$/;
+
+/**
+ * The folder of an installed plugin, for an id that came from a request: a valid plugin id, resolved inside the
+ * plugins folder (never "../" or a nested path), and present on disk. Otherwise "not installed".
+ */
+function installedDir(id: string): string {
+  const root = path.resolve(pluginsDir());
+  const dir = path.resolve(root, id);
+  if (!ID_RE.test(id) || !dir.startsWith(root + path.sep) || !fs.existsSync(dir)) throw notFound('Plugin not installed');
+  return dir;
+}
 
 export function readManifest(dir: string): PluginManifest {
   const file = path.join(dir, 'plugin.json');
@@ -351,9 +363,11 @@ export function listPlugins(token: string): PluginInfo[] {
     .map((id) => toInfo(id, token)).filter((x): x is PluginInfo => !!x).sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
 }
 
-export async function setEnabled(id: string, enabled: boolean, actor: User, token: string): Promise<PluginInfo> {
+export async function setEnabled(requestedId: string, enabled: boolean, actor: User, token: string): Promise<PluginInfo> {
+  // From here on, the name of the plugin's folder (the same string, once checked).
+  const id = path.basename(installedDir(requestedId));
   const st = getState(id);
-  if (!st || !fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
+  if (!st) throw notFound('Plugin not installed');
   setState(id, { ...st, enabled });
   if (enabled) await activate(id);
   else await deactivate(id);
@@ -361,10 +375,12 @@ export async function setEnabled(id: string, enabled: boolean, actor: User, toke
   return toInfo(id, token)!;
 }
 
-export async function updateSettings(id: string, values: Record<string, unknown>, token: string): Promise<PluginInfo> {
+export async function updateSettings(requestedId: string, values: Record<string, unknown>, token: string): Promise<PluginInfo> {
+  const dir = installedDir(requestedId);
+  const id = path.basename(dir);
   const st = getState(id);
   if (!st) throw notFound('Plugin not installed');
-  const manifest = readManifest(path.join(pluginsDir(), id));
+  const manifest = readManifest(dir);
   const next = { ...st.settings };
   for (const s of manifest.settings ?? []) {
     if (!(s.key in values)) continue;
@@ -434,9 +450,10 @@ export async function installFromCatalog(id: string, version: string | undefined
 }
 
 export async function uninstall(id: string, actor: User) {
-  if (!fs.existsSync(path.join(pluginsDir(), id))) throw notFound('Plugin not installed');
+  // The id comes from the URL (a decoded %2F can carry "../"): only a real plugin id names a folder to delete.
+  const dir = installedDir(id);
   await deactivate(id);
-  fs.rmSync(path.join(pluginsDir(), id), { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true });
   db.run('DELETE FROM settings WHERE key = ? OR key LIKE ?', stateKey(id), `pluginkv:${id}:%`);
   errors.delete(id);
   logActivity('plugin', `Plugin ${id} uninstalled`, { userId: actor.id, userName: actor.displayName });
@@ -485,7 +502,8 @@ export const pluginSubtitleProviders = (): SubtitleProvider[] => [...loaded.valu
 export function findRoute(id: string, method: string, subPath: string): { handler: PluginRouteHandler; auth: PluginRouteAuth; params: Record<string, string> } | null {
   const l = loaded.get(id);
   if (!l) return null;
-  const parts = subPath.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+  // Empty segments (leading/trailing/doubled slashes) drop out here; no /\/+$/ on a path anyone can send (quadratic).
+  const parts = subPath.split('/').filter(Boolean);
   for (const r of l.routes) {
     if (r.method !== method || r.parts.length !== parts.length) continue;
     const params: Record<string, string> = {};
@@ -509,7 +527,7 @@ export async function applyPluginMetadata(itemId: string) {
   if (!providers.length) return;
   const row = db.get('SELECT i.*, p.title p_title FROM items i LEFT JOIN items p ON p.id = i.parent_id WHERE i.id = ?', itemId);
   if (!row) return;
-  const locked = new Set<string>(JSON.parse(row.locked_fields || '[]'));
+  const locked = protectedFields(row);
   const { registerImage } = await import('./images.js');
   for (const p of providers.filter((x) => x.types.includes(row.type))) {
     try {

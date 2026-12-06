@@ -60,6 +60,10 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 
 Fișierele `.nfo`, `poster.jpg`, `folder.jpg`, `fanart.jpg`, etichetele încorporate și versurile `.lrc` de lângă fișierele media sunt folosite primele. Bibliotecile cu **Preia metadate online** dezactivat afișează insigna *Metadate locale*.
 
+Câmpurile dintr-un `.nfo` au prioritate față de metadatele online, iar sursele online nu le ating (un câmp blocat câștigă în fața ambelor). NFO-urile și imaginile adăugate ulterior sunt preluate la scanarea următoare sau imediat cu **Reîmprospătează metadatele** pe titlu, care îi citește din nou dosarul înainte de a merge online.
+
+**Melodii tematice și videoclipuri de fundal**: un `theme.mp3` (sau un dosar `theme-music`) din dosarul unui film sau serial se redă încet pe pagina lui, iar videoclipurile dintr-un dosar `backdrops` rulează fără sunet în spatele ei. Fiecare spectator le poate opri din **Setări → Afișare**.
+
 ## Când au loc scanările {#when-scans-happen}
 
 - Fișierele noi sunt preluate automat când se schimbă folderul (pe partajările în rețea poate fi nevoie de interogare periodică: vezi **Administrare → Stocare și discuri**).

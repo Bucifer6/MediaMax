@@ -561,6 +561,10 @@ test('ListenBrainz connect (token validated, write-only), listens, offline queue
   await assert.rejects(lb.lbConnect(listener, { token: 'bad-token' }), /not valid|401|Invalid/);
   // Non-admins can't point Kinora at a LAN address.
   await assert.rejects(lb.lbConnect(listener, { token: 'good-token', serverUrl: 'http://127.0.0.1:9/lb' }), /not allowed|private/);
+  // A long run of slashes is rejected at once (no quadratic trailing-slash regex on what any user sends).
+  const t0 = Date.now();
+  await assert.rejects(lb.lbConnect(listener, { token: 'good-token', serverUrl: '/'.repeat(200_000) + 'x' }), /Invalid server URL/);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
   const st = await lb.lbConnect(listener, { token: 'good-token' });
   assert.equal(st.connected, true);
   assert.equal(st.username, 'lbuser');

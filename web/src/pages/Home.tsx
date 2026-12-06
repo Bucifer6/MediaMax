@@ -99,7 +99,7 @@ export function Home() {
   // the recommendation rows, in the server's TV order, without the tools bar or Your DJ — far fewer posters for a TV
   // chip to lay out, and fewer focus stops for the D-pad (spatial navigation measures every focusable on each press).
   const tv = isTvMode();
-  const home = useAsync(() => api.items.home(tv ? 'tv' : undefined).then((d) => {
+  const home = useAsync(() => api.items.home(tv ? 'tv' : undefined, { cards: tv }).then((d) => {
     // Keep the featured titles the viewer is already looking at (the server picks new random ones each time), so the
     // hero doesn't swap under them when the fresh copy arrives.
     const shownHero = lastHome?.userId === userId ? lastHome.data.rows.find((r) => r.type === 'hero') : undefined;

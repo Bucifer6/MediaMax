@@ -387,6 +387,10 @@ export interface UserPreferences {
   cinemaMode?: boolean;
   /** Play muted trailer previews in the home hero and on card hover. Default true (clients also respect reduced-motion settings). */
   autoplayPreviews?: boolean;
+  /** Movie and show pages: play the title's theme song (theme.mp3, theme-music/ in its folder). Default true. */
+  themeSongs?: boolean;
+  /** Movie and show pages: play the title's backdrop video (backdrops/ in its folder) silently behind the page. Default true. */
+  themeVideos?: boolean;
   /** How text subtitles look (web/TV players). Default: medium, white, shadow, default font, bottom. */
   subtitleStyle?: SubtitleStyle;
   /** Music: crossfade between tracks in seconds (0–12; 0 = gapless, no fade). Consecutive tracks of one album never crossfade. */
@@ -758,6 +762,11 @@ export interface Item {
   media?: MediaSource[];
   markers?: Marker[];
   trailerUrl?: string | null;
+  /**
+   * Movies and shows: how many theme songs (theme.mp3, theme-music/) and theme videos (backdrops/) are in the title's
+   * folder. Played from /items/:id/theme/song/:n and /items/:id/theme/video/:n.
+   */
+  themes?: { songs: number; videos: number };
   /** Populated on GET /items/:id only: fields protected from metadata refreshes. */
   lockedFields?: string[];
   /** Populated on GET /items/:id for media with embedded chapters (audiobooks, movies). */

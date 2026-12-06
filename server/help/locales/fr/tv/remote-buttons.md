@@ -20,6 +20,17 @@ Ils fonctionnent avec la télécommande de la TV, celle d’une barre de son ou 
 | **Suivant / Précédent** | Épisode suivant / reculer de 30 secondes. En TV en direct : chaîne suivante / précédente |
 | **Retour** | Fermer un menu, quitter le lecteur ou revenir en arrière. Sur l’Accueil, appuyez deux fois pour quitter |
 
+## Dans le lecteur {#in-the-player}
+
+| Bouton | Action |
+|---|---|
+| **Gauche / Droite** | Reculer / avancer de 10 secondes (quand les commandes à l’écran sont masquées) |
+| **Haut / Bas** | Afficher les commandes à l’écran, avec **Pause** sélectionné. De là, les flèches passent d’un bouton à l’autre : la barre de progression, **Audio et sous-titres**, la qualité, la taille de l’image et les autres |
+| **OK** | Mettre en pause ou lire et afficher les commandes ; sur un bouton sélectionné, l’activer |
+| **Retour** | Fermer un menu, puis masquer les commandes, puis quitter le lecteur |
+
+Pour le son, utilisez les boutons de volume de la télécommande de la TV.
+
 ## Boutons de couleur {#colour-buttons}
 
 | Bouton | Action |

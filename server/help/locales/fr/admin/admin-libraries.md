@@ -60,6 +60,10 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 
 Les fichiers `.nfo`, `poster.jpg`, `folder.jpg`, `fanart.jpg`, les tags intégrés et les paroles `.lrc` placés à côté de vos médias sont utilisés en priorité. Les bibliothèques dont **Récupérer les métadonnées en ligne** est désactivé affichent un badge *Métadonnées locales*.
 
+Les champs d’un `.nfo` l’emportent sur les métadonnées en ligne, et les sources en ligne n’y touchent pas (un champ verrouillé l’emporte sur les deux). Les NFO et images ajoutés plus tard sont pris en compte à l’analyse suivante, ou tout de suite par **Actualiser les métadonnées** sur le titre, qui relit son dossier avant d’aller en ligne.
+
+**Génériques et vidéos d’arrière-plan** : un `theme.mp3` (ou un dossier `theme-music`) dans le dossier d’un film ou d’une série est joué discrètement sur sa page, et les vidéos d’un dossier `backdrops` sont lues sans le son derrière elle. Chaque spectateur peut les désactiver dans **Paramètres → Affichage**.
+
 ## Quand les analyses ont lieu {#when-scans-happen}
 
 - Les nouveaux fichiers sont détectés automatiquement quand le dossier change (sur les partages réseau, il peut falloir une interrogation périodique : voir **Administration → Stockage et disques**).

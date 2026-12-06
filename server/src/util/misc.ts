@@ -21,6 +21,16 @@ export function parseJson<T>(s: string | null | undefined, fallback: T): T {
   }
 }
 
+/**
+ * `s` without trailing slashes. A loop rather than /\/+$/, which backtracks quadratically on a long run of slashes
+ * followed by something else.
+ */
+export function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return s.slice(0, end);
+}
+
 export const bool = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
 
 export function toInt(v: unknown, def: number, min = -Infinity, max = Infinity): number {

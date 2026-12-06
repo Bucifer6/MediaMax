@@ -107,7 +107,8 @@ export const api = {
   },
 
   items: {
-    query: (q: ItemQuery, signal?: AbortSignal) => http.get<Paged<Item>>('/items', q, signal),
+    /** `cards`: only what poster cards show (no synopsis, tagline, studios…; server cardItem). TV mode's grids. */
+    query: (q: ItemQuery, signal?: AbortSignal, opts: { cards?: boolean } = {}) => http.get<Paged<Item>>('/items', opts.cards ? { ...q, cards: 1 } : q, signal),
     get: (id: string) => http.get<Item>(`/items/${enc(id)}`),
     children: (id: string, q: { sort?: ItemSort; order?: 'asc' | 'desc'; limit?: number; offset?: number } = {}) =>
       http.get<Paged<Item>>(`/items/${enc(id)}/children`, q),
@@ -126,8 +127,8 @@ export const api = {
     remove: (id: string) => http.del<Ok>(`/items/${enc(id)}`),
     genres: (libraryId?: string) => http.get<string[]>('/genres', { libraryId }),
     /** `tv`: the lean TV Home (fewer rows and cards). */
-    home: (view?: 'tv') => http.get<HomeResponse>(view ? `/home?view=${view}` : '/home'),
-    search: (q: string, limit = 24, signal?: AbortSignal) => http.get<SearchResponse>('/search', { q, limit }, signal),
+    home: (view?: 'tv', opts: { cards?: boolean } = {}) => http.get<HomeResponse>('/home', { ...(view ? { view } : {}), ...(opts.cards ? { cards: 1 } : {}) }),
+    search: (q: string, limit = 24, signal?: AbortSignal, opts: { cards?: boolean } = {}) => http.get<SearchResponse>('/search', { q, limit, ...(opts.cards ? { cards: 1 } : {}) }, signal),
     lyrics: (id: string, signal?: AbortSignal) => http.get<Lyrics>(`/items/${enc(id)}/lyrics`, undefined, signal),
     trickplay: (id: string, mediaId?: string, signal?: AbortSignal) => http.get<TrickplayInfo>(`/items/${enc(id)}/trickplay`, { mediaId }, signal),
     intros: (id: string) => http.get<Item[]>(`/items/${enc(id)}/intros`),

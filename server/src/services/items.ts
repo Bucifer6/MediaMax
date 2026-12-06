@@ -263,6 +263,7 @@ export function rowToItem(r: Row): Item {
     externalIds: parseJson(r.external_ids, {}),
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
+    ...themeCounts(extra.themes),
     ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
@@ -462,6 +463,13 @@ export function itemsByIds(user: User, ids: string[]): Item[] {
 }
 
 /** Release facts (albums) and the tagged artist string (tracks); credits are attached separately (withCredits). */
+/** Theme songs / videos found in the title's folder (the scanner keeps their paths in extra.themes). */
+function themeCounts(t: unknown): Pick<Item, 'themes'> {
+  const songs = Array.isArray((t as any)?.songs) ? (t as any).songs.length : 0;
+  const videos = Array.isArray((t as any)?.videos) ? (t as any).videos.length : 0;
+  return songs || videos ? { themes: { songs, videos } } : {};
+}
+
 function musicInfo(r: Row, extra: Record<string, any>): Pick<Item, 'music'> {
   const pm = r.provider_meta && r.provider_meta !== '{}' ? parseJson<Record<string, any>>(r.provider_meta, {}) : {};
   if (r.type === 'album') {
@@ -1098,6 +1106,17 @@ export function applyHomeLayout(rows: HomeRow[], layout: unknown): HomeRow[] {
  */
 export type HomeView = 'full' | 'tv';
 
+/**
+ * An item as the web app's poster cards use it (`cards=1` on GET /items, /search and /home, sent by TV mode): without
+ * the synopsis, tagline, studios, original title and outside ids, which no card shows and which are most of an
+ * item's size. The title page fetches the full item (GET /items/:id). The fields stay, emptied, so the shape doesn't
+ * change. Opt-in: the Android TV app's Home shows the focused card's synopsis.
+ */
+export function cardItem(item: Item): Item {
+  if (item.overview == null && item.tagline == null && !item.studios.length && item.originalTitle == null && !Object.keys(item.externalIds).length) return item;
+  return { ...item, overview: null, tagline: null, studios: [], originalTitle: null, externalIds: {} };
+}
+
 /** Row types the TV Home keeps, in the order it shows them (unless the profile arranged its own order). */
 const TV_ROW_ORDER: HomeRowType[] = ['hero', 'continue', 'nextup', 'recent', 'library-recent', 'live-now', 'favorite-channels', 'recommended', 'because'];
 /** Libraries whose "Recently added" rows the TV Home shows (no music, audiobook, podcast or photo rows). */
@@ -1106,7 +1125,13 @@ const TV_LIBRARY_TYPES = new Set(['movies', 'shows', 'videos', 'iptv-movies', 'i
 const TV_HERO_LIMIT = 6;
 const TV_ROW_LIMIT = 15;
 
-export function buildHome(user: User, view: HomeView = 'full'): HomeRow[] {
+/** `cards`: the rows' items as cards (cardItem), except the slideshow's, which shows each title's synopsis. */
+export function buildHome(user: User, view: HomeView = 'full', cards = false): HomeRow[] {
+  const rows = buildHomeView(user, view);
+  return cards ? rows.map((r) => (r.type === 'hero' ? r : { ...r, items: r.items.map(cardItem) })) : rows;
+}
+
+function buildHomeView(user: User, view: HomeView): HomeRow[] {
   if (view !== 'tv') return applyHomeLayout(buildHomeRows(user), user.preferences?.homeLayout);
   const rank = (r: HomeRow) => TV_ROW_ORDER.indexOf(r.type);
   // Stable sort by type keeps the admin's order between rows of the same type (one "Recently added" row per library).

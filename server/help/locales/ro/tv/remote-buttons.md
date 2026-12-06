@@ -20,6 +20,17 @@ Acestea funcționează cu telecomanda televizorului, cu telecomanda unui soundba
 | **Următor / Anterior** | Episodul următor / înapoi 30 de secunde. În TV live: canalul următor / anterior |
 | **Înapoi** | Închide un meniu, ieși din player sau mergi înapoi. Pe pagina Acasă, apasă de două ori ca să ieși |
 
+## În player {#in-the-player}
+
+| Buton | Acțiune |
+|---|---|
+| **Stânga / Dreapta** | Sari 10 secunde înapoi / înainte (cât timp comenzile de pe ecran sunt ascunse) |
+| **Sus / Jos** | Afișează comenzile de pe ecran, cu **Pauză** selectat. De acolo, săgețile se mută între butoane: bara de derulare, **Audio și subtitrări**, calitatea, dimensiunea imaginii și celelalte |
+| **OK** | Pune pauză sau redă și afișează comenzile; pe un buton selectat, îl apasă |
+| **Înapoi** | Închide un meniu, apoi ascunde comenzile, apoi ieși din player |
+
+Pentru sunet, folosește butoanele de volum ale telecomenzii televizorului.
+
 ## Butoane colorate {#colour-buttons}
 
 | Buton | Acțiune |

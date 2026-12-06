@@ -20,6 +20,17 @@ These work with the TV's own remote, a soundbar or receiver remote over HDMI-CEC
 | **Next / Previous** | Next episode / back 30 seconds. In Live TV: next / previous channel |
 | **Back** | Close a menu, leave the player, or go back. On Home, press it twice to exit |
 
+## In the player
+
+| Button | Action |
+|---|---|
+| **Left / Right** | Skip 10 seconds back / forward (while the on-screen controls are hidden) |
+| **Up / Down** | Show the on-screen controls, with **Pause** selected. From there the arrows move between the buttons: the seek bar, **Audio & subtitles**, quality, picture size and the rest |
+| **OK** | Pause or play and show the controls; on a selected button, press it |
+| **Back** | Close a menu, then hide the controls, then leave the player |
+
+Use the TV remote's own volume buttons for the sound.
+
 ## Colour buttons
 
 | Button | Action |

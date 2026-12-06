@@ -7,7 +7,7 @@ import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryR
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, cardItem, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -120,8 +120,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.get<{ Querystring: ItemQuery & Record<string, string> }>('/items', async (req) => {
     const { user } = requireUser(req);
     // A repeated parameter arrives as an array: every filter here is a single value, so ignore anything else.
-    const q = Object.fromEntries(Object.entries(req.query ?? {}).filter(([, v]) => typeof v === 'string')) as typeof req.query;
-    return queryItems(user, {
+    const { cards, ...q } = Object.fromEntries(Object.entries(req.query ?? {}).filter(([, v]) => typeof v === 'string')) as typeof req.query;
+    const res = queryItems(user, {
       ...q,
       played: q.played === undefined ? undefined : String(q.played) === 'true',
       favorite: q.favorite === undefined ? undefined : String(q.favorite) === 'true',
@@ -130,6 +130,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
       limit: toInt(q.limit, 50, 1, 500),
       offset: toInt(q.offset, 0, 0),
     });
+    // ?cards=1: what poster cards show (services/items.ts cardItem).
+    return cards === '1' ? { ...res, items: res.items.map(cardItem) } : res;
   });
 
   app.get<{ Params: { id: string } }>('/items/:id', async (req) => {
@@ -229,15 +231,17 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { libraryId?: string } }>('/genres', async (req) => genres(requireUser(req).user, req.query.libraryId));
 
   // ?view=tv: the lean TV Home (fewer rows and cards; services/items.ts buildHome). Anything else: the full Home.
-  app.get<{ Querystring: { view?: string } }>('/home', async (req) => ({ rows: buildHome(requireUser(req).user, req.query.view === 'tv' ? 'tv' : 'full') }));
+  // ?cards=1: the rows' items as cards (services/items.ts cardItem; the web app's TV mode).
+  app.get<{ Querystring: { view?: string; cards?: string } }>('/home', async (req) => ({ rows: buildHome(requireUser(req).user, req.query.view === 'tv' ? 'tv' : 'full', req.query.cards === '1') }));
 
-  app.get<{ Querystring: { q?: string; limit?: string } }>('/search', async (req): Promise<SearchResponse> => {
+  app.get<{ Querystring: { q?: string; limit?: string; cards?: string } }>('/search', async (req): Promise<SearchResponse> => {
     const { user } = requireUser(req);
     const q = (req.query.q ?? '').trim();
     if (q.length < 1) return { items: [], channels: [], programs: [] };
     const limit = toInt(req.query.limit, 30, 1, 100);
     const live = searchLive(user, q, Math.min(limit, 20));
-    return { items: searchItems(user, q, limit), channels: live.channels, programs: live.programs };
+    const items = searchItems(user, q, limit);
+    return { items: req.query.cards === '1' ? items.map(cardItem) : items, channels: live.channels, programs: live.programs };
   });
 
   app.get<{ Params: { id: string }; Querystring: { w?: string } }>('/images/:id', async (req, reply) => {

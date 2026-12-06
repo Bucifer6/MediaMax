@@ -580,6 +580,14 @@ export function installTvMode() {
       return;
     }
 
+    // OK held down auto-repeats: the repeats can land on the next page's focused button (a title's Play), so one press
+    // of OK only ever presses one thing.
+    if (e.key === 'Enter' && e.repeat && !isTextInput(target)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+
     // Back key.
     if (isBack(e.keyCode) && !(e.keyCode === 8 && isTextInput(target)) && !(e.keyCode === 27 && !e.isTrusted)) {
       e.preventDefault();

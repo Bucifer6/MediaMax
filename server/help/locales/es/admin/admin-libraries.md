@@ -60,6 +60,10 @@ TV Shows/Breaking Bad (2008)/Specials/Breaking Bad - S00E01.mkv
 
 Los archivos `.nfo`, `poster.jpg`, `folder.jpg`, `fanart.jpg`, las etiquetas incrustadas y las letras `.lrc` que estén junto a tus archivos multimedia se usan primero. Las bibliotecas con **Obtener metadatos en línea** desactivado muestran la insignia *Metadatos locales*.
 
+Los campos de un `.nfo` tienen prioridad sobre los metadatos en línea, y los proveedores no los tocan (un campo que bloquees gana a ambos). Los NFO e imágenes añadidos después se recogen en el siguiente escaneo, o al momento con **Actualizar metadatos** en el título, que vuelve a leer su carpeta antes de conectarse.
+
+**Sintonías y vídeos de fondo**: un `theme.mp3` (o una carpeta `theme-music` con canciones) en la carpeta de una película o serie suena en voz baja en su página, y los vídeos de una carpeta `backdrops` se reproducen sin sonido detrás. Cada espectador puede desactivarlos en **Ajustes → Pantalla**.
+
 ## Cuándo se escanea {#when-scans-happen}
 
 - Los archivos nuevos se detectan automáticamente cuando cambia la carpeta (en los recursos compartidos de red puede hacer falta sondear: consulta **Administración → Almacenamiento y discos**).

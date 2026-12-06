@@ -25,6 +25,12 @@
 .tp .tp-backdrop .img { width: 100%; height: 100%; object-fit: cover; object-position: 70% 25%; animation: none; }
 .tp .tp-backdrop .img.blurred { filter: blur(48px) saturate(1.3); transform: scale(1.25); opacity: 0.55; }
 .tp-backdrop.skeleton { background: var(--surface-1); }
+/* Theme video (backdrops/ in the title's folder): over the backdrop image, faded in once it is actually playing. */
+.tp .tp-backdrop .tp-theme-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 25%;
+  opacity: 0; transition: opacity 1.2s ease; pointer-events: none;
+}
+.tp .tp-backdrop .tp-theme-video.on { opacity: 1; }
 .tp-shade {
   position: absolute; inset: 0; pointer-events: none;
   background:

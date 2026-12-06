@@ -8,6 +8,7 @@ import { applyPluginMetadata } from '../plugins.js';
 import { saveSchedule } from '../schedule.js';
 import { invalidate as invalidateFeatures, refreshFeatureMap } from '../music/featureMap.js';
 import { invalidateAllowed } from '../music/allowed.js';
+import { protectedFields } from './protected.js';
 import { applyBuiltinProviders, episodeOrderOf, isLocalImage, prefersArtFrom, providerReady, providersFor } from './builtin.js';
 
 const log = logger('metadata');
@@ -20,7 +21,7 @@ const takeArt = (item: Row, kind: 'poster' | 'backdrop' | 'logo', locked: Set<st
   !!url && !locked.has(kind) && (!item[kind] || (prefersArtFrom(item.type, 'tmdb') && !isLocalImage(item[kind])));
 
 function applyMeta(item: Row, meta: tmdb.RemoteMeta, touched?: Set<string>) {
-  const locked = new Set(parseJson<string[]>(item.locked_fields, []));
+  const locked = protectedFields(item);
   const ids = { ...parseJson<Record<string, string>>(item.external_ids, {}), tmdb: meta.tmdbId, ...(meta.imdbId ? { imdb: meta.imdbId } : {}), ...(meta.tvdbId ? { tvdb: meta.tvdbId } : {}) };
   const patch: Row = { external_ids: JSON.stringify(ids), metadata_fetched_at: nowIso(), updated_at: nowIso() };
   const set = (field: string, col: string, v: unknown) => {
@@ -126,18 +127,18 @@ async function enrichShow(item: Row, touched?: Set<string>): Promise<boolean> {
     for (const ep of eps) {
       const re = sd.episodes.find((e) => e.episode === ep.idx);
       if (!re) continue;
-      const locked = new Set(parseJson<string[]>(ep.locked_fields, []));
+      const locked = protectedFields(ep);
       const p: Row = { metadata_fetched_at: nowIso(), updated_at: nowIso() };
       if (!locked.has('title') && re.title) {
         p.title = re.title;
         p.sort_title = sortTitle(re.title);
       }
       if (!locked.has('overview') && re.overview) p.overview = re.overview;
-      if (re.airDate) p.release_date = re.airDate;
-      if (re.airDate) p.year = +re.airDate.slice(0, 4);
-      if (re.rating) p.community_rating = Math.round(re.rating * 10) / 10;
-      if (re.people.length) p.people = JSON.stringify(re.people);
-      if (!ep.thumb && re.still) p.thumb = registerImage(re.still);
+      if (re.airDate && !locked.has('releaseDate')) p.release_date = re.airDate;
+      if (re.airDate && !locked.has('year')) p.year = +re.airDate.slice(0, 4);
+      if (re.rating && !locked.has('communityRating')) p.community_rating = Math.round(re.rating * 10) / 10;
+      if (re.people.length && !locked.has('people')) p.people = JSON.stringify(re.people);
+      if (!ep.thumb && re.still && !locked.has('thumb')) p.thumb = registerImage(re.still);
       db.update('items', ep.id, p);
     }
   }
@@ -156,6 +157,9 @@ export async function refreshItem(itemId: string, opts: { replace?: boolean } = 
     const showId = item.type === 'season' ? item.parent_id : item.grandparent_id;
     target = (showId && db.get('SELECT * FROM items WHERE id = ?', showId)) || item;
   }
+  // Local metadata first: NFOs, artwork and theme media added since the last scan.
+  await rereadLocal(target.id);
+  target = db.get('SELECT * FROM items WHERE id = ?', target.id) ?? target;
   const touched = new Set<string>();
   if (tmdb.tmdbEnabled()) {
     try {
@@ -176,13 +180,23 @@ export async function refreshItem(itemId: string, opts: { replace?: boolean } = 
   invalidateAllowed(); // ratings and genres may have changed
 }
 
+/** The scanner's re-read of a movie's or show's NFOs and artwork (imported lazily: the scanner imports this module). */
+async function rereadLocal(itemId: string) {
+  try {
+    await (await import('../scanner.js')).refreshLocalMetadata(itemId);
+  } catch (e) {
+    log.warn(`Reading local metadata failed for ${itemId}`, (e as Error).message);
+  }
+}
+
 const LIB_TYPES: Record<string, string[]> = { movies: ['movie'], shows: ['show'], music: ['artist', 'album'], audiobooks: ['audiobook'] };
 
 /**
  * Fetch metadata for a library: TMDB for movies/shows plus the built-in providers for every supported type
  * (movies, shows, artists, albums, audiobooks). Without `refresh`, only items that were never fetched (or shows with new episodes).
+ * With `local`, each movie's and show's NFOs and artwork are read from disk again first.
  */
-export async function enrichLibrary(libId: string, opts: { refresh?: boolean; onProgress?: (done: number, total: number) => void } = {}) {
+export async function enrichLibrary(libId: string, opts: { refresh?: boolean; local?: boolean; onProgress?: (done: number, total: number) => void } = {}) {
   const lib = db.get('SELECT type FROM libraries WHERE id = ?', libId);
   const types = lib ? LIB_TYPES[lib.type] : undefined;
   if (!types) return;
@@ -202,6 +216,11 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; on
      ORDER BY CASE i.type WHEN 'artist' THEN 0 ELSE 1 END, i.sort_title`, libId);
   let done = 0;
   for (const r of rows) {
+    // `local`: read NFOs and artwork from disk again first (a refresh that didn't follow a scan).
+    if (opts.local && (r.type === 'movie' || r.type === 'show')) {
+      await rereadLocal(r.id);
+      Object.assign(r, db.get('SELECT * FROM items WHERE id = ?', r.id) ?? {});
+    }
     const touched = new Set<string>();
     try {
       if (r.need_tmdb) {

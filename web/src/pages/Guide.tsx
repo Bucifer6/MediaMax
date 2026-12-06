@@ -12,7 +12,8 @@ import { t as tr } from '../i18n';
 import '../styles/epg.css';
 
 const HOURS = 12;
-const PAGE = 60;
+/** Channels per page; TVs take half as many at a time (a 12-hour page of 60 channels is ~330 KB and 4,000+ elements). */
+const pageSize = () => (typeof document !== 'undefined' && document.documentElement.classList.contains('tv') ? 30 : 60);
 const HALF = 30 * 60000;
 
 function floorHalfHour(t: number) {
@@ -105,7 +106,7 @@ export default function GuidePage() {
       setLoading(true);
       setError(null);
       try {
-        const g = await api.livetv.guide({ start: new Date(start).toISOString(), end: new Date(end).toISOString(), categoryId: categoryId || undefined, favorite: fav || undefined, offset, limit: PAGE, kind: 'tv' });
+        const g = await api.livetv.guide({ start: new Date(start).toISOString(), end: new Date(end).toISOString(), categoryId: categoryId || undefined, favorite: fav || undefined, offset, limit: pageSize(), kind: 'tv' });
         if (id !== req.current) return;
         setChannels((c) => (offset ? [...c, ...g.channels] : g.channels));
         setPrograms((prev) => {
@@ -122,7 +123,7 @@ export default function GuidePage() {
           for (const id of touched) m.get(id)!.sort((a, b) => a.start.localeCompare(b.start));
           return m;
         });
-        setHasMore(g.channels.length >= PAGE);
+        setHasMore(g.channels.length >= pageSize());
         if (wantedProgram.current) {
           const p = g.programs.find((x) => x.id === wantedProgram.current);
           const c = p && g.channels.find((x) => x.id === p.channelId);
