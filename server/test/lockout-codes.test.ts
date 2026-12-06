@@ -15,10 +15,16 @@ test('account lockout: account_locked with retryAfter; wrong password stays inva
   auth._resetSignInLockouts();
   await auth.createUser({ username: 'lc-user', password: 'pass1234' });
   for (let i = 0; i < 5; i++) {
-    const r = await login('lc-user', 'wrong', `10.20.0.${i + 1}`);
+    const r = await login('lc-user', 'wrong', '10.20.0.1');
     assert.equal(r.statusCode, 401);
     assert.equal(r.json().error, 'invalid_credentials');
   }
+  // Locked for the client that guessed; the real owner elsewhere still signs in.
+  assert.equal((await login('lc-user', 'pass1234', '10.20.0.1')).statusCode, 429);
+  assert.equal((await login('lc-user', 'pass1234', '10.20.9.9')).statusCode, 200);
+  // Guesses spread over many addresses still lock the account for everyone, at a higher count.
+  auth._resetSignInLockouts();
+  for (let i = 0; i < 50; i++) assert.equal((await login('lc-user', 'wrong', `10.21.${i >> 2}.${(i % 4) + 1}`)).statusCode, 401);
   const locked = await login('lc-user', 'pass1234', '10.20.1.1');
   assert.equal(locked.statusCode, 429);
   const body = locked.json();

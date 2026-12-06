@@ -39,6 +39,8 @@ interface Pending {
   verifier: string;
   nonce: string;
   redirect: string;
+  /** App-scheme sign-ins: the app's S256 challenge; the app gets a one-time code, not the token. */
+  appChallenge?: string;
   redirectUri: string;
   device: Partial<DeviceInfo>;
   expires: number;
@@ -51,6 +53,8 @@ const b64url = (b: Buffer) => b.toString('base64url');
  * same origin used for the IdP redirect_uri (publicUrl when configured), so a forged Host header
  * either fails here or produces a redirect_uri the provider rejects.
  */
+export const isAppRedirect = (redirect: string) => /^(kinora|mediamax):\/\//i.test(redirect);
+
 export function validateRedirect(redirect: string, serverOrigin: string): string {
   try {
     // The apps register kinora:// (and the legacy mediamax://) for the sign-in redirect.
@@ -63,15 +67,18 @@ export function validateRedirect(redirect: string, serverOrigin: string): string
   throw badRequest('Redirect URL is not allowed');
 }
 
-export async function startLogin(baseUrl: string, redirect: string, device: Partial<DeviceInfo>): Promise<{ url: string; state: string }> {
+export async function startLogin(baseUrl: string, redirect: string, device: Partial<DeviceInfo>, appChallenge?: string): Promise<{ url: string; state: string }> {
   if (!oidcEnabled()) throw forbidden('Single sign-on is not enabled');
+  // Any app on the phone can register the app's URL scheme: a token in that redirect could be caught by another app.
+  // App sign-ins therefore prove themselves with a PKCE challenge and get a one-time code to exchange (exchangeAppCode).
+  if (isAppRedirect(redirect) && !/^[\w-]{43}$/.test(appChallenge ?? '')) throw badRequest('App sign-in needs a code challenge (update the app)');
   const d = await discover();
   for (const [k, v] of pending) if (v.expires < Date.now()) pending.delete(k);
   const state = b64url(crypto.randomBytes(24));
   const verifier = b64url(crypto.randomBytes(32));
   const nonce = b64url(crypto.randomBytes(16));
   const redirectUri = `${baseUrl}/api/v1/auth/oidc/callback`;
-  pending.set(state, { verifier, nonce, redirect, redirectUri, device, expires: Date.now() + 10 * 60000 });
+  pending.set(state, { verifier, nonce, redirect, redirectUri, device, expires: Date.now() + 10 * 60000, ...(isAppRedirect(redirect) ? { appChallenge } : {}) });
   const o = getSettings().oidc;
   const scope = ['openid', 'profile', 'email', ...(o.adminGroup || o.allowedGroup ? ['groups'] : [])].join(' ');
   const u = new URL(d.authorization_endpoint);
@@ -103,6 +110,22 @@ function uniqueUsername(base: string): string {
   let name = clean;
   for (let i = 2; db.get('SELECT 1 FROM users WHERE username = ?', name); i++) name = `${clean}${i}`;
   return name;
+}
+
+/** One-time codes handed to the app scheme after SSO; only the holder of the PKCE verifier can redeem one. */
+const appCodes = new Map<string, { userId: string; challenge: string; device: Partial<DeviceInfo>; remoteAddr?: string; expires: number }>();
+
+/** The app redeems the code from `#code=` with the verifier behind its challenge, once, within 2 minutes. */
+export function exchangeAppCode(code: unknown, verifier: unknown) {
+  if (typeof code !== 'string' || typeof verifier !== 'string') throw badRequest('code and codeVerifier required');
+  const c = appCodes.get(code);
+  appCodes.delete(code);
+  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+  if (!c || c.expires < Date.now() || challenge.length !== c.challenge.length || !crypto.timingSafeEqual(Buffer.from(challenge), Buffer.from(c.challenge))) {
+    throw badRequest('This sign-in has expired. Please try again.');
+  }
+  if (getUser(c.userId).disabled) throw forbidden('This account is disabled.');
+  return issueToken(c.userId, c.device, c.remoteAddr);
 }
 
 /** Complete the authorization-code exchange and return where to send the browser. */
@@ -160,6 +183,12 @@ export async function finishLogin(state: string, code: string, cookieState: stri
       if (isAdmin || admins > 1) db.run('UPDATE users SET is_admin = ? WHERE id = ?', isAdmin, row.id);
     }
     if (getUser(row.id).disabled) return fail('This account is disabled.');
+    if (p.appChallenge) {
+      for (const [k, v] of appCodes) if (v.expires < Date.now()) appCodes.delete(k);
+      const appCode = b64url(crypto.randomBytes(24));
+      appCodes.set(appCode, { userId: row.id, challenge: p.appChallenge, device: p.device, remoteAddr, expires: Date.now() + 2 * 60000 });
+      return `${p.redirect}#code=${encodeURIComponent(appCode)}`;
+    }
     const auth = issueToken(row.id, p.device, remoteAddr);
     return `${p.redirect}#token=${encodeURIComponent(auth.token)}`;
   } catch (e) {

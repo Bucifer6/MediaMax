@@ -48,10 +48,38 @@ export function subtitleTools(force = false): SubtitleToolsReport {
 export interface RunResult { ok: boolean; code: number | null; error: string | null; timedOut: boolean }
 
 /** Run a tool with a timeout (killed on expiry); stderr tail is kept for the error. */
-export function runTool(bin: string, args: string[], timeoutMs: number): Promise<RunResult> {
+/** Bytes of all files under `dir` (missing entries count as 0). */
+function dirBytes(dir: string): number {
+  let n = 0;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) n += dirBytes(p);
+    else if (e.isFile()) {
+      try {
+        n += fs.statSync(p).size;
+      } catch {
+        /* removed meanwhile */
+      }
+    }
+  }
+  return n;
+}
+
+/**
+ * Run a helper tool. `limit`: stop it once the files it writes under `limit.dir` pass `limit.maxBytes` (checked a few
+ * times a second), so an archive that unpacks to gigabytes can't fill the disk.
+ */
+export function runTool(bin: string, args: string[], timeoutMs: number, limit?: { dir: string; maxBytes: number }): Promise<RunResult> {
   return new Promise((resolve) => {
     let err = '';
     let timedOut = false;
+    let tooLarge = false;
     let p: ReturnType<typeof spawn>;
     try {
       p = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -63,13 +91,25 @@ export function runTool(bin: string, args: string[], timeoutMs: number): Promise
       timedOut = true;
       p.kill('SIGKILL');
     }, timeoutMs);
+    const watch = limit
+      ? setInterval(() => {
+          if (dirBytes(limit.dir) > limit.maxBytes) {
+            tooLarge = true;
+            p.kill('SIGKILL');
+          }
+        }, 100)
+      : null;
     p.stderr?.on('data', (d) => (err = (err + d).slice(-2000)));
     p.on('error', (e) => {
       clearTimeout(timer);
+      if (watch) clearInterval(watch);
       resolve({ ok: false, code: null, error: e.message, timedOut });
     });
     p.on('close', (code) => {
       clearTimeout(timer);
+      if (watch) clearInterval(watch);
+      if (!tooLarge && limit && dirBytes(limit.dir) > limit.maxBytes) tooLarge = true;
+      if (tooLarge) return resolve({ ok: false, code, error: 'the archive unpacks to too much data', timedOut: false });
       resolve({ ok: code === 0 && !timedOut, code, error: timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s` : code === 0 ? null : err.trim() || `exited with ${code}`, timedOut });
     });
   });

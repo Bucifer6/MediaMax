@@ -69,6 +69,18 @@ export function requireAccountOwner(req: FastifyRequest): AuthContext {
 export function requireDeviceSession(req: FastifyRequest): AuthContext {
   const a = requireAccountOwner(req);
   if (a.deviceRowId.startsWith('apikey:')) throw new HttpError(403, 'API keys cannot do this; sign in on a device', 'api_key_not_allowed');
+  if (a.viaUrlToken) throw new HttpError(403, 'Sign in on a device to do this', 'api_key_not_allowed');
+  return a;
+}
+
+/**
+ * Admin actions on accounts and credentials (creating users, passwords, PINs, admin rights, removing 2FA, deleting
+ * users, invites): an administrator signed in on a real device. An admin's API key can run the server, but a leaked
+ * key must not be able to take over or lock out accounts.
+ */
+export function requireAdminDevice(req: FastifyRequest): AuthContext {
+  const a = requireAdmin(req);
+  if (a.deviceRowId.startsWith('apikey:') || a.viaUrlToken) throw new HttpError(403, 'API keys cannot change accounts or credentials; sign in on a device', 'api_key_not_allowed');
   return a;
 }
 

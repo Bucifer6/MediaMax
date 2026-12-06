@@ -58,6 +58,19 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
   } catch {
     return resolved; // missing file: the caller answers 404
   }
-  if (real !== resolved && (real + path.sep).startsWith(asPrefix(config.dataDir)) && !roots.some((prefix) => real.startsWith(prefix) && prefix !== asPrefix(config.dataDir))) return null;
+  if (real === resolved) return resolved;
+  if ((real + path.sep).startsWith(asPrefix(config.dataDir)) && !roots.some((prefix) => real.startsWith(prefix) && prefix !== asPrefix(config.dataDir))) return null;
+  // ...nor at system or account files (/etc/shadow, ~/.ssh/…) dressed up as a film: a link may lead to media on
+  // another drive, but its target must be inside a library or not in a system folder or a hidden folder.
+  if (!roots.some((prefix) => real.startsWith(prefix)) && isSystemPath(real)) return null;
   return resolved;
+}
+
+const POSIX_SYSTEM = ['/etc/', '/proc/', '/sys/', '/dev/', '/root/', '/boot/', '/run/', '/var/lib/', '/var/log/', '/usr/', '/bin/', '/sbin/', '/lib/', '/lib64/'];
+const WINDOWS_SYSTEM = [/^[a-z]:\\windows\\/i, /^[a-z]:\\programdata\\/i, /\\appdata\\/i];
+
+/** A path in an operating-system folder, or under any hidden (dot) folder such as ~/.ssh or ~/.config. */
+export function isSystemPath(p: string): boolean {
+  if (process.platform === 'win32') return WINDOWS_SYSTEM.some((r) => r.test(p));
+  return POSIX_SYSTEM.some((d) => (p + '/').startsWith(d)) || p.split('/').some((seg) => seg.startsWith('.') && seg !== '.' && seg !== '..');
 }

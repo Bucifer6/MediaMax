@@ -10,7 +10,8 @@ import { subtitleTools } from '../services/subtitleProviders/tools.js';
 import { disconnect, itemComments, pullFromTrakt, setPull, setPush, setScrobble, startDeviceAuth, traktStatus } from '../services/trakt.js';
 import { cancelSimklPin, disconnectSimkl, pullFromSimkl, setSimklOptions, simklStatus, startSimklPin } from '../services/simkl.js';
 import { episodeRatings } from '../services/episodeRatings.js';
-import { notFound, badRequest, forbidden } from '../util/errors.js';
+import { notFound, badRequest, forbidden, HttpError } from '../util/errors.js';
+import type { User } from '@mediamax/shared';
 import { toInt } from '../util/misc.js';
 import { newId } from '../util/ids.js';
 import { events } from '../services/events.js';
@@ -25,6 +26,19 @@ import type { CreateSmartListRequest, SmartFilter } from '@mediamax/shared';
 import type { AutoSyncRequest, SubmitMarkerRequest, SubscribePodcastRequest } from '@mediamax/shared';
 import { autoSync } from '../services/autosync.js';
 import { parentalGuide, submitMarker } from '../services/skipSegments.js';
+
+/** Subtitle downloads per non-admin user per hour (provider quotas are the server's, shared by everyone). */
+export const SUBTITLE_DOWNLOADS_PER_HOUR = 30;
+const subtitleDownloads = new Map<string, number[]>();
+function assertSubtitleDownloadAllowed(user: User) {
+  if (user.isAdmin) return;
+  if (user.isKids) throw new HttpError(403, 'Kids profiles cannot download subtitles', 'forbidden');
+  const now = Date.now();
+  const recent = (subtitleDownloads.get(user.id) ?? []).filter((t) => now - t < 3600_000);
+  if (recent.length >= SUBTITLE_DOWNLOADS_PER_HOUR) throw new HttpError(429, 'Too many subtitle downloads. Try again later.', 'too_many');
+  if (subtitleDownloads.size > 10_000) subtitleDownloads.clear();
+  subtitleDownloads.set(user.id, [...recent, now]);
+}
 
 export default async function extraRoutes(app: FastifyInstance) {
   /* ------------------------------ trickplay ------------------------- */
@@ -269,6 +283,8 @@ export default async function extraRoutes(app: FastifyInstance) {
     const { user } = requireUser(req);
     assertCanSee(user, req.params.id);
     if (!req.body?.fileId) throw badRequest('fileId required');
+    // Downloads write into the shared library and spend the server's provider quota.
+    assertSubtitleDownloadAllowed(user);
     const b = req.body;
     await downloadSubtitle(req.params.id, {
       provider: typeof b.provider === 'string' ? b.provider : undefined, fileId: String(b.fileId), language: String(b.language ?? ''),

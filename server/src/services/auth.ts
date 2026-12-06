@@ -565,7 +565,13 @@ export interface AuthContext {
   user: User;
   deviceRowId: string;
   device: DeviceInfo;
+  /**
+   * The token the server puts in media URLs (`?token=` on HLS, trickplay, fonts, plugin pages…): never the device's
+   * long-lived session token or an API key, but a signed token that expires and dies with the session.
+   */
   token: string;
+  /** Signed in with such a URL token: enough to stream, never to change credentials (requireDeviceSession). */
+  viaUrlToken?: boolean;
 }
 
 const PLATFORMS: Platform[] = ['web', 'ios', 'android', 'tvos', 'androidtv', 'roku', 'other'];
@@ -604,9 +610,14 @@ const lastTouch = new Map<string, number>();
 export function authenticate(token: string | undefined | null): AuthContext | null {
   if (!token) return null;
   if (token.startsWith(API_URL_TOKEN_PREFIX)) return authenticateApiUrlToken(token);
+  if (token.startsWith(DEVICE_URL_TOKEN_PREFIX)) return authenticateDeviceUrlToken(token);
+  return deviceContext(sha256(token), 'd.token_hash');
+}
+
+function deviceContext(key: string, column: 'd.token_hash' | 'd.id', viaUrlToken = false): AuthContext | null {
   const row = db.get(
     `SELECT d.id did, d.device_id, d.device_name, d.platform, d.app_version, d.last_seen_at dlast, u.*
-     FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?`, sha256(token));
+     FROM devices d JOIN users u ON u.id = d.user_id WHERE ${column} = ?`, key);
   if (!row || row.disabled) return null;
   const user = toUser(row);
   if (user.disabled) return null;
@@ -626,9 +637,39 @@ export function authenticate(token: string | undefined | null): AuthContext | nu
   return {
     user,
     deviceRowId: row.did,
-    token,
+    token: deviceUrlToken(row.did),
+    ...(viaUrlToken ? { viaUrlToken } : {}),
     device: { deviceId: row.device_id, deviceName: row.device_name, platform: row.platform, appVersion: row.app_version ?? undefined },
   };
+}
+
+/*
+ * URL tokens for device sessions: `mmd_<deviceRowId>.<expiry (unix s, base36)>.<HMAC>`, like the API-key ones below.
+ * Media URLs end up in proxy logs, Cast receivers and browser history; these expire after a day and stop working as
+ * soon as the device signs out, and they can't be used to change a password, PIN or 2FA.
+ */
+export const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
+/** How long past its day a URL token keeps working while in use, and how long "in use" may pause. */
+const URL_TOKEN_MAX_EXTENSION_MS = 6 * 24 * 3600_000;
+const URL_TOKEN_IDLE_MS = 15 * 60_000;
+export function deviceUrlToken(deviceRowId: string, now = Date.now()): string {
+  const body = `${deviceRowId}.${Math.floor((now + API_URL_TOKEN_TTL_MS) / 1000).toString(36)}`;
+  return `${DEVICE_URL_TOKEN_PREFIX}${body}.${urlTokenSig(`d:${body}`)}`;
+}
+function authenticateDeviceUrlToken(token: string): AuthContext | null {
+  const m = /^mmd_([^.]{1,64})\.([0-9a-z]{1,10})\.([\w-]{43})$/.exec(token);
+  if (!m) return null;
+  const expected = Buffer.from(urlTokenSig(`d:${m[1]}.${m[2]}`));
+  if (!crypto.timingSafeEqual(expected, Buffer.from(m[3]))) return null;
+  const exp = parseInt(m[2], 36) * 1000;
+  if (exp < Date.now()) {
+    // A stream that plays on (live TV for a day, a long playlist) keeps reloading the URL it started with: past the
+    // day, the token still works while the device keeps using it (seen in the last 15 minutes), up to a week.
+    // A copied URL that sits unused stops working after a day.
+    const last = db.get<{ last_seen_at: string }>('SELECT last_seen_at FROM devices WHERE id = ?', m[1])?.last_seen_at;
+    if (Date.now() > exp + URL_TOKEN_MAX_EXTENSION_MS || !last || Date.now() - Date.parse(last) > URL_TOKEN_IDLE_MS) return null;
+  }
+  return deviceContext(m[1], 'd.id', true);
 }
 
 /*
@@ -637,12 +678,14 @@ export function authenticate(token: string | undefined | null): AuthContext | nu
  * here, profile switching in profiles.ts), so each path can't be guessed against separately.
  */
 const failures = new Map<string, Failure>();
+/** Wrong passwords for one account from all clients together before it locks for everyone (15 minutes). */
+const ACCOUNT_WIDE_FAILURES = 50;
 /** Attempts still being checked count as failures until they finish (the hash compare runs off-thread). */
 const pending = new Pending();
-function assertNotLocked(key: string, ip?: string, error?: (minutes: number, seconds: number) => Error) {
+function assertNotLocked(key: string, ip?: string, error?: (minutes: number, seconds: number) => Error, limit = 5) {
   const f = failures.get(key);
   const live = f && f.until > Date.now() ? f.n : 0;
-  if (live + pending.count(key) >= 5) {
+  if (live + pending.count(key) >= limit) {
     securityEvent('AUTH_LOCKED', ip, { account: key });
     const seconds = Math.ceil(((live ? f!.until : Date.now() + 15 * 60000) - Date.now()) / 1000);
     const minutes = Math.ceil(seconds / 60);
@@ -677,8 +720,12 @@ export async function login(username: string, password: string, device: Partial<
   if ((username != null && typeof username !== 'string') || (password != null && typeof password !== 'string') || (totpCode != null && typeof totpCode !== 'string')) {
     throw badRequest('username and password must be strings');
   }
-  const key = `u:${String(username ?? '').trim().toLowerCase()}`;
+  const account = `u:${String(username ?? '').trim().toLowerCase()}`;
+  // Wrong passwords lock the account for the client that sent them (5 tries), so someone else can't keep the real
+  // owner locked out; across all clients a much higher count still stops distributed guessing.
+  const key = `${account}@${remoteAddr ?? '?'}`;
   assertNotLocked(key, remoteAddr);
+  assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {
     const row = db.get('SELECT * FROM users WHERE username = ?', (username ?? '').trim());
     // Passwordless accounts are home-network profiles: from anywhere else they can't be entered with no secret.
@@ -686,12 +733,13 @@ export async function login(username: string, password: string, device: Partial<
     const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
     if (!row || !ok) {
       recordFailure(key);
+      recordFailure(account);
       logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: String(username ?? ''), reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).
       throw new HttpError(401, 'Invalid username or password', 'invalid_credentials');
     }
-    await checkSecondFactor(row, totpCode, key, remoteAddr);
+    await checkSecondFactor(row, totpCode, key, remoteAddr, account);
     return row;
   });
   clearFailures(key);
@@ -700,7 +748,7 @@ export async function login(username: string, password: string, device: Partial<
 }
 
 /** Second factor for accounts with TOTP enabled. Throws 401 `totp_required` when no code was sent. */
-async function checkSecondFactor(row: Row, code: string | undefined, key: string, ip?: string) {
+async function checkSecondFactor(row: Row, code: string | undefined, key: string, ip?: string, accountKey?: string) {
   if (!row.totp_enabled) return;
   if (!code) throw new HttpError(401, 'Enter the 6-digit code from your authenticator app', 'totp_required');
   if (row.totp_secret && acceptTotp(row.id, row.totp_secret, code)) return;
@@ -719,6 +767,7 @@ async function checkSecondFactor(row: Row, code: string | undefined, key: string
     return;
   }
   recordFailure(key);
+  if (accountKey) recordFailure(accountKey);
   securityEvent('AUTH_FAIL', ip, { user: row.username, reason: 'totp' });
   throw new HttpError(401, 'That code is not valid', 'totp_invalid');
 }
