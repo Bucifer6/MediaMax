@@ -4,7 +4,7 @@ import type { AiDjSettings, AiLlmKind, AiLlmProvider, AiProviderHealth, AiTtsKin
 import { GROUP_LABEL, healthTone, moveItem, type ProviderGroup } from './aiChain';
 import { api } from '../api/endpoints';
 import { aiApi } from '../api/ai';
-import { getToken } from '../api/client';
+import { withToken } from '../api/client';
 import { useToast } from '../state/toast';
 import { Field, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -44,7 +44,7 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
       const r = await aiApi.testProvider(kind, p.id);
       if (!r.ok) toast.show(`${p.name}: ${r.error ?? tr('admin.aiDjSettings.noReply')}`, 'error');
       else if (kind === 'tts' && r.sample) {
-        await new Audio(`${r.sample}?token=${encodeURIComponent(getToken() ?? '')}`).play().catch(() => {});
+        await new Audio(withToken(r.sample)).play().catch(() => {});
         toast.success(tr('admin.aiDjSettings.nameAnsweredInMs', { name: p.name, ms: r.ms }));
       } else toast.success(tr('admin.aiDjSettings.answeredInMs', { name: p.name, ms: r.ms, value: r.sample ? `: “${r.sample}”` : '' }));
     } catch (e) {
@@ -185,7 +185,7 @@ export function AiDjSettingsPanel({ value, onChange }: { value: AiDjSettings; on
       const r = await api.dj.aiTest(kind);
       if (kind === 'llm') toast.success(tr('admin.aiDjSettings.theModelAnsweredIn', { ms: r.ms, value: r.usage?.max ? ` ${tr('admin.aiDjSettings.callsToday', { used: r.usage.used, max: r.usage.max })}` : '' }));
       else if (r.audioUrl) {
-        await new Audio(`${r.audioUrl}?token=${encodeURIComponent(getToken() ?? '')}`).play();
+        await new Audio(withToken(r.audioUrl)).play();
         toast.success(tr('admin.aiDjSettings.playingATestLine'));
       }
     } catch (e) {

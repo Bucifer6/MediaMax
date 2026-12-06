@@ -15,7 +15,7 @@
  * Mixer styles and the WSOLA key lock are adapted from OpenDJ (MIT, github.com/Bucifer6/OpenDJ).
  */
 import type { DjHostLine, DjMix, DjMixRequest, DjMixTrack, DjStatus, PlaybackInfo } from '@mediamax/shared';
-import { getToken } from '../api/client';
+import { withToken } from '../api/client';
 import { api } from '../api/endpoints';
 import { attachStream, type Attached } from './engine';
 import { profileWithBitrate } from './deviceProfile';
@@ -252,9 +252,8 @@ export class DjEngine {
     };
     try {
       if (line.audioUrl) {
-        const token = getToken();
         const el = (this.voiceEl ??= new Audio());
-        el.src = `${line.audioUrl}${line.audioUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token ?? '')}`;
+        el.src = withToken(line.audioUrl);
         el.onended = done;
         el.onerror = done;
         await el.play();

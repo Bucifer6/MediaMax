@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { getToken, errorMessage } from '../api/client';
+import { withToken, errorMessage } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { Icon } from './Icon';
@@ -156,9 +156,8 @@ export default function SourcePlayerPage() {
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const url = sp.get('u') ?? '';
-  const token = getToken();
   const ok = /^\/api\/v1\/sources\/play\/[\w-]+$/.test(url);
-  const src = ok ? `${url}${token ? `?token=${encodeURIComponent(token)}` : ''}` : '';
+  const src = ok ? withToken(url) : '';
   const videoRef = useRef<HTMLVideoElement>(null);
   // The stream's play session (stream limit, now playing): kept by stream token while this page is open, ended when it
   // closes (utils/sourceSession.ts). A session id in the URL is never reused: it may be stale after a reload.
@@ -190,7 +189,7 @@ export default function SourcePlayerPage() {
         <video ref={videoRef} src={src} controls autoPlay playsInline>
           {/* The server's subtitle route (same origin, WebVTT), like the stream itself. */}
           {sp.getAll('s').filter((s) => /^\/api\/v1\/sources\/subtitle\/[\w-]+\/\d+$/.test(s)).map((s, i) => (
-            <track key={s} src={`${s}${token ? `?token=${encodeURIComponent(token)}` : ''}`} kind="subtitles" default={i === 0} />
+            <track key={s} src={withToken(s)} kind="subtitles" default={i === 0} />
           ))}
         </video>
       ) : <p className="form-error">{tr('web.sources.thatStreamLinkIs')}</p>}

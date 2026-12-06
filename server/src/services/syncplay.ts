@@ -92,6 +92,12 @@ function endHold(room: SyncPlayRoom): boolean {
   return was;
 }
 
+/** 8 characters from a 32-letter alphabet (~10^12 codes): unguessable within the wrong-code limit below. */
+const ROOM_CODE_LENGTH = 8;
+const JOIN_MISS_LIMIT = 10;
+const JOIN_MISS_WINDOW_MS = 10 * 60_000;
+const joinMisses = new Map<string, number[]>();
+
 export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
   switch (ev.type) {
     case 'syncplay.ping': {
@@ -114,16 +120,24 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
       break;
     }
     case 'syncplay.create': {
-      let code = shortCode(5);
-      while ([...rooms.values()].some((r) => r.code === code)) code = shortCode(5);
+      let code = shortCode(ROOM_CODE_LENGTH);
+      while ([...rooms.values()].some((r) => r.code === code)) code = shortCode(ROOM_CODE_LENGTH);
       const room: SyncPlayRoom = { id: newId(), code, ownerId: c.userId, members: [], itemId: ev.itemId ?? null, state: 'paused', positionMs: 0, updatedAt: Date.now() };
       rooms.set(room.id, room);
       join(room, c);
       break;
     }
     case 'syncplay.join': {
+      const now = Date.now();
+      const misses = (joinMisses.get(c.userId) ?? []).filter((t) => now - t < JOIN_MISS_WINDOW_MS);
+      if (misses.length >= JOIN_MISS_LIMIT) return c.send({ type: 'error', message: 'Too many wrong room codes. Try again in a few minutes.' });
       const room = rooms.get(ev.room) ?? [...rooms.values()].find((r) => r.code === String(ev.room).toUpperCase());
-      if (!room) return c.send({ type: 'error', message: 'Watch-together room not found' });
+      if (!room) {
+        // Codes can't be guessed by trying them all: each person gets a few wrong ones per window.
+        if (joinMisses.size > 10_000) joinMisses.clear();
+        joinMisses.set(c.userId, [...misses, now]);
+        return c.send({ type: 'error', message: 'Watch-together room not found' });
+      }
       join(room, c);
       break;
     }

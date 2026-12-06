@@ -19,6 +19,8 @@ export function getToken(): string | null {
 
 export function setToken(token: string | null) {
   memoryToken = token;
+  urlToken = null;
+  if (token) queueMicrotask(() => void refreshUrlToken());
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
@@ -159,9 +161,37 @@ export function mediaUrl(url: string | null | undefined, width?: number): string
   return url + (url.includes('?') ? '&' : '?') + 'w=' + Math.round(width * Math.min(window.devicePixelRatio || 1, 2));
 }
 
+/**
+ * A short-lived, signed token for media URLs (GET /auth/url-token): media URLs end up in logs, history and Cast
+ * receivers, so they carry this instead of the long-lived session token. Refreshed in the background well before it
+ * expires; until the first one arrives (or on an older server), the session token is used as before.
+ */
+let urlToken: { token: string; for: string; refreshAt: number } | null = null;
+let urlTokenLoading: Promise<void> | null = null;
+export function refreshUrlToken(): Promise<void> {
+  const session = getToken();
+  if (!session) return Promise.resolve();
+  return (urlTokenLoading ??= fetch(`${API_BASE}/auth/url-token`, { headers: { Authorization: `Bearer ${session}` } })
+    .then(async (r) => {
+      if (!r.ok) return;
+      const j = (await r.json()) as { token?: string; expiresAt?: string };
+      const exp = Date.parse(j.expiresAt ?? '');
+      if (j.token && Number.isFinite(exp) && getToken() === session) urlToken = { token: j.token, for: session, refreshAt: exp - (exp - Date.now()) / 2 };
+    })
+    .catch(() => undefined)
+    .finally(() => (urlTokenLoading = null)));
+}
+function mediaToken(): string | null {
+  const session = getToken();
+  if (!session) return null;
+  const fresh = urlToken && urlToken.for === session ? urlToken : null;
+  if (!fresh || Date.now() > fresh.refreshAt) void refreshUrlToken();
+  return fresh?.token ?? session;
+}
+
 /** Append the auth token to a URL that is consumed by a media element. */
 export function withToken(url: string): string {
-  const token = getToken();
+  const token = mediaToken();
   if (!token || /[?&]token=/.test(url)) return url;
   return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
 }
