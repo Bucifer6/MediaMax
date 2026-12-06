@@ -13,13 +13,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
-import { badRequest, retryLater } from '../util/errors.js';
+import { badRequest, notFound, retryLater } from '../util/errors.js';
+import { db } from '../db.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
 import { imageExtension } from '../util/sniff.js';
 import { assertNotCrossSite, isCrossSiteBrowserRequest } from '../util/crossSite.js';
 
-export async function saveAvatar(req: FastifyRequest, userId: string): Promise<string> {
+export async function saveAvatar(req: FastifyRequest, requestedUserId: string): Promise<string> {
+  // The id as stored (callers pass route parameters): file names never carry request text.
+  const userId = db.get<{ id: string }>('SELECT id FROM users WHERE id = ?', requestedUserId)?.id;
+  if (!userId) throw notFound('User not found');
   const file = await req.file();
   if (!file) throw badRequest('No file uploaded (field "file")');
   const buf = await file.toBuffer();
@@ -28,8 +32,9 @@ export async function saveAvatar(req: FastifyRequest, userId: string): Promise<s
   if (!ext) throw badRequest('Use a JPG, PNG, WebP or GIF image');
   const dir = path.join(config.dataDir, 'avatars');
   fs.mkdirSync(dir, { recursive: true });
-  for (const f of fs.readdirSync(dir)) if (f.startsWith(userId + '-')) fs.rmSync(path.join(dir, f), { force: true });
-  const dest = path.join(dir, `${userId}-${Date.now()}${ext}`);
+  const base = userId.replace(/[^\w-]/g, '_');
+  for (const f of fs.readdirSync(dir)) if (f.startsWith(base + '-')) fs.rmSync(path.join(dir, f), { force: true });
+  const dest = path.join(dir, `${base}-${Date.now()}${ext}`);
   fs.writeFileSync(dest, buf);
   return dest;
 }
