@@ -27,7 +27,8 @@ export function AmbientMode() {
   /** The slideshow is really on screen (on, with slides): only then is a waking key swallowed. */
   const shownRef = useRef(false);
   const wakeRef = useRef<((e: Event) => void) | null>(null);
-  const blocked = !isTvMode() || !minutes || location.pathname.startsWith('/play') || location.pathname.startsWith('/live') || !!music.playing;
+  // Never over a player: /play (films), /watch/live, /watch/multiview and /watch/source (Live TV), /live.
+  const blocked = !isTvMode() || !minutes || /^\/(play|live|watch)(\/|$)/.test(location.pathname) || !!music.playing;
 
   // Idle timer: any input restarts it (and wakes the screen).
   useEffect(() => {

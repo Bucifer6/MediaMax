@@ -3131,6 +3131,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.login.passwordRequired': ', necesită parolă',
   'web.login.singleSignOnFailed': 'Autentificarea unică a eșuat: {value}',
   'web.login.singleSignOnNotStarted': 'Autentificarea unică nu a fost pornită din această pagină. Încearcă din nou.',
+  'web.player.streamStopped': 'Transmisia s-a oprit și nu a putut fi repornită. Încearcă din nou.',
   'admin.channels.number': 'Număr',
   'admin.channels.epgChannelId': 'ID canal EPG',
   'admin.channels.logoUrl': 'URL logo',

@@ -65,6 +65,7 @@ import { measureBandwidth } from './bandwidth';
 import { useMarathon } from './marathon';
 import { videoPlaybackRequest } from './warmup';
 import { t as tx } from '@/i18n';
+import { reconnectBudget, watchStall } from './reconnect';
 
 export type PlayerTarget =
   | { kind: 'vod'; itemId: string; startMs?: number; mediaId?: string; /** Chosen on the title screen. */ audio?: number; sub?: number | 'off' }
@@ -417,6 +418,9 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const lastStartRef = useRef<number | undefined>(undefined);
   /** Position to reload at: posRef is still 0 until the first timeUpdate, which would lose the resume point. */
   const resumeAt = () => posRef.current || lastStartRef.current;
+  /** The load generation that has played: a later error is a dropout to recover from, not a stream that can't start. */
+  const playedGen = useRef(-1);
+  const reconnects = useRef(reconnectBudget());
   const load = useCallback(
     async (startMs: number | undefined, opts: { audio?: number; bitrate?: number | null; paused?: boolean; auto?: boolean; burn?: number | null } = {}) => {
       lastStartRef.current = startMs;
@@ -488,6 +492,41 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     [api, offlineUri, channelId, catchup, maxBitrate, player, offlineItem, applySubtitleDefaults],
   );
 
+  /** Reload a stream that had been playing and failed or froze, a bounded number of times. False when it may not. */
+  const reconnectAfterDropout = () => {
+    if (offlineUri || castingRef.current || playedGen.current !== loadGen.current || !reconnects.current.take()) return false;
+    if (isLive && !catchup) void load(0);
+    else void load(resumeAt(), { audio: audioIndex });
+    return true;
+  };
+
+  // Live: a stream that stops moving raises no error in ExoPlayer when the playlist just stops advancing; reconnect.
+  useEffect(() => {
+    if (!isLive || catchup) return;
+    const clock = {
+      get currentTime() {
+        try {
+          return player.currentTime;
+        } catch {
+          return 0;
+        }
+      },
+      // Buffering ('loading') or playing counts as meant to move; paused by the user or the system does not.
+      get paused() {
+        try {
+          return !(player.playing || player.status === 'loading');
+        } catch {
+          return true;
+        }
+      },
+      ended: false,
+    };
+    return watchStall(clock, () => {
+      if (!reconnectAfterDropout()) setError(tx('web.player.streamStopped'));
+    }, { active: () => playedGen.current === loadGen.current && !castingRef.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLive, catchup, channelId]);
+
   // Initial load + live channel changes.
   useEffect(() => {
     music.pause();
@@ -523,6 +562,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     if (castingRef.current) return;
+    if (isPlaying && attachedGen.current === loadGen.current) playedGen.current = loadGen.current;
     setPlaying(isPlaying);
     if (!isPlaying && infoRef.current) report('paused');
   });
@@ -530,7 +570,11 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     if (castingRef.current) return;
     setLoading(s === 'loading');
     // The old source can still fail after a quality / audio change stopped its session: only the attached load counts.
-    if (s === 'error' && attachedGen.current === loadGen.current) setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
+    if (s === 'error' && attachedGen.current === loadGen.current) {
+      // It had been playing (fell behind the live window, network dropped, session ended): reconnect on its own.
+      if (reconnectAfterDropout()) return;
+      setError(err?.message ?? tx('app.videoPlayerScreen.theVideoCouldNot'));
+    }
     if (s === 'readyToPlay') setError(null);
   });
   useEventListener(player, 'availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setEmbeddedSubs(availableSubtitleTracks));
@@ -565,7 +609,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   });
   const onEnded = () => {
     if (intro) return intro.next();
-    if (isLive && !catchup) return;
+    // A live channel never ends: the provider closed its playlist, so tune in again.
+    if (isLive && !catchup) return void reconnectAfterDropout();
     if (marathon.onEnded()) return;
     const next = infoRef.current?.nextItemId;
     if (next && prefs?.autoplayNext !== false) goNext(next);

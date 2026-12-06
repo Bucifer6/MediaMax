@@ -22,6 +22,7 @@ const { autoDecompress } = await import('../src/services/livetv/xmltv.ts');
 const { createUser, issueToken, authenticate } = await import('../src/services/auth.ts');
 const { stopSession } = await import('../src/services/playback.ts');
 const { sweepTranscodeDir } = await import('../src/services/tasks.ts');
+const { liveTiming } = await import('../src/services/transcoder.ts');
 
 const admin = await createUser({ username: 'livefuadmin', password: 'pw-123456', isAdmin: true });
 const device = (id: string) => authenticate(issueToken(admin.id, { deviceId: id, deviceName: id, platform: 'web' }).token)!;
@@ -59,7 +60,7 @@ const addChannel = (id: string, epgId: string, extra: { source?: string; hidden?
 
 /* ------------------------------ 1. shared live job ------------------------------ */
 
-test('a shared live remux whose upstream dropped is replaced for the next viewer', { skip: !has(config.ffmpeg) && 'ffmpeg not installed' }, async () => {
+test('a shared live remux whose upstream drops reconnects; one that cannot is replaced for the next viewer', { skip: !has(config.ffmpeg) && 'ffmpeg not installed' }, async () => {
   // A 3-second MPEG-TS "upstream": ffmpeg reads it to the end and exits, like a provider connection that drops.
   const ts = path.join(tmp, 'short.ts');
   execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '3',
@@ -77,18 +78,27 @@ test('a shared live remux whose upstream dropped is replaced for the next viewer
   const a = await live.playChannel(ctx, 'fu-live', { forceHls: true } as any, '127.0.0.1');
   const jobA = live.liveJobBySession.get(a.sessionId)!;
   assert.ok(jobA);
-  await waitFor(() => jobA.exited);
-  assert.equal(live.activeUpstreams('fu-src'), 0, 'a dead job holds no provider connection');
+  // The provider connection ends: the same job connects again and numbers its segments on.
+  const firstRun = jobA.latestSegment();
+  await waitFor(() => jobA.restarts >= 1 && requests >= 2 && jobA.latestSegment() > firstRun);
+  assert.equal(jobA.ended, false, 'a reconnecting channel is still being served');
 
+  // A channel that cannot be reconnected ends, holds no provider connection, and the next viewer gets a fresh job.
+  const giveUp = liveTiming.giveUpMs;
+  liveTiming.giveUpMs = -1;
+  after(() => (liveTiming.giveUpMs = giveUp));
+  await waitFor(() => jobA.ended);
+  assert.equal(live.activeUpstreams('fu-src'), 0, 'a dead job holds no provider connection');
+  const before = requests;
   const b = await live.playChannel(ctx2, 'fu-live', { forceHls: true } as any, '127.0.0.1');
   const jobB = live.liveJobBySession.get(b.sessionId)!;
   assert.notEqual(jobB, jobA, 'the next viewer gets a fresh upstream, not the dead job');
-  assert.equal(requests, 2);
+  assert.equal(requests, before + 1);
   assert.equal(jobA.killed, false, 'the first viewer still holds the old job');
   assert.ok(live.liveJobIds().includes(jobA.id) && live.liveJobIds().includes(jobB.id));
 
   // 6. The transcode-dir sweep keeps the directories of jobs in use, by job id (not session id).
-  await waitFor(() => jobB.exited);
+  await waitFor(() => jobB.ended);
   const old = (Date.now() - 7 * 3600000) / 1000;
   const stale = path.join(config.transcodeDir, 'fu-stale-job');
   fs.mkdirSync(stale, { recursive: true });
