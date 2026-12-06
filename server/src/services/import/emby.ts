@@ -3,7 +3,7 @@ import { logger } from '../../util/log.js';
 import {
   type Conn, type Driver, type Entry, type Haul, type HistoryEntry, type MappedUser, type Matcher, type QuickCounts, type Query, type Session,
   type SourceUser, type SrcFolder, type SrcItem, type SrcList, type SrcMeta, type SrcSeries, type UserData, type Want, type Progress,
-  allPages, emptyHaul, folderKey, isoOrNull, libraryAccess, qs, ratingForAge, safeUsername, SOURCE_LABEL, unreachable, UpstreamError,
+  allPages, emptyHaul, folderKey, isoOrNull, libraryAccess, qs, ratingForAge, safeUsername, SOURCE_LABEL, sourceFetch, unreachable, UpstreamError,
 } from './common.js';
 
 /**
@@ -66,7 +66,7 @@ export class EmbyClient {
     const code = `${this.flavor}_error`;
     let res: Response;
     try {
-      res = await fetch(`${this.c.url}${path}${qs(query)}`, {
+      res = await sourceFetch(this.c, `${this.c.url}${path}${qs(query)}`, {
         method, headers: body === undefined ? this.headers() : { ...this.headers(), 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(120000),
       });
@@ -91,7 +91,7 @@ export class EmbyClient {
   async image(pathAndQuery: string): Promise<{ data: Buffer; type: string } | null> {
     let res: Response;
     try {
-      res = await fetch(`${this.c.url}${pathAndQuery}`, { headers: { ...this.headers(), Accept: 'image/*' }, signal: AbortSignal.timeout(60000) });
+      res = await sourceFetch(this.c, `${this.c.url}${pathAndQuery}`, { headers: { ...this.headers(), Accept: 'image/*' }, signal: AbortSignal.timeout(60000) });
     } catch (e) {
       throw unreachable(e, this.label, `${this.flavor}_unreachable`);
     }
@@ -243,7 +243,8 @@ async function reportQuery(client: EmbyClient, sql: string): Promise<string[][]>
 
 /* ------------------------------ driver ------------------------------ */
 
-export function embyDriver(flavor: Flavor): Driver {
+/** `open` takes the signed-in user for a self-service import (only their own data is read). */
+export function embyDriver(flavor: Flavor): Driver & { open(c: Conn, matcher: Matcher | null, want: Want, self?: EmbyUser): Promise<Session> } {
   const fields = flavor === 'emby' ? 'ProviderIds,Path,UserData,ProductionYear' : 'ProviderIds,Path';
   const seriesFields = flavor === 'emby' ? 'ProviderIds,Path,ProductionYear' : 'ProviderIds,Path';
 
@@ -267,14 +268,15 @@ export function embyDriver(flavor: Flavor): Driver {
       }
     },
 
-    async open(c: Conn, matcher: Matcher | null, want: Want): Promise<Session> {
+    async open(c: Conn, matcher: Matcher | null, want: Want, self?: EmbyUser): Promise<Session> {
       const client = new EmbyClient(c, flavor);
-      const i = await info(client);
-      const rawFolders = (await client.get<EmbyFolder[]>('/Library/VirtualFolders')) ?? [];
-      let rawUsers = (await client.get<EmbyUser[]>('/Users')) ?? [];
+      // A user's own sign-in (self-service import) can't list the server's libraries or users: just them.
+      const i = self ? await client.get<EmbyInfo>('/System/Info/Public') : await info(client);
+      const rawFolders = self ? [] : (await client.get<EmbyFolder[]>('/Library/VirtualFolders')) ?? [];
+      let rawUsers = self ? [self] : (await client.get<EmbyUser[]>('/Users')) ?? [];
       if (!Array.isArray(rawUsers)) rawUsers = [];
       // Older servers leave the policy out of the list; fetch it per user.
-      rawUsers = await Promise.all(rawUsers.map(async (u) => (u.Policy ? u : { ...u, ...(await client.get<EmbyUser>(`/Users/${encodeURIComponent(u.Id)}`)) })));
+      if (!self) rawUsers = await Promise.all(rawUsers.map(async (u) => (u.Policy ? u : { ...u, ...(await client.get<EmbyUser>(`/Users/${encodeURIComponent(u.Id)}`)) })));
       const folders = (Array.isArray(rawFolders) ? rawFolders : []).map(embyFolder);
       const notes: string[] = [];
 
@@ -286,7 +288,8 @@ export function embyDriver(flavor: Flavor): Driver {
           reporting = true;
         } catch (e) {
           const missing = e instanceof UpstreamError && (e.upstream === 404 || e.upstream === 405);
-          notes.push(missing ? `Playback Reporting plugin not found on ${client.label}: play history skipped` : `Play history skipped (Playback Reporting: ${(e as Error).message})`);
+          if (self && !missing) notes.push(`Play history skipped: ${client.label}'s Playback Reporting plugin only answers its administrators (watched dates are still imported)`);
+          else notes.push(missing ? `Playback Reporting plugin not found on ${client.label}: play history skipped` : `Play history skipped (Playback Reporting: ${(e as Error).message})`);
         }
       }
 
@@ -425,4 +428,49 @@ export function embyDriver(flavor: Flavor): Driver {
       };
     },
   };
+}
+
+/* --------------------------- self-service sign-in --------------------------- */
+
+const SELF_AUTH = (flavor: Flavor, token?: string): Record<string, string> => {
+  const v = `MediaBrowser Client="Vibe", Device="Vibe history import", DeviceId="mediamax-self-import", Version="1"${token ? `, Token="${token}"` : ''}`;
+  return flavor === 'jellyfin' ? { Authorization: v, 'X-Emby-Authorization': v } : { 'X-Emby-Authorization': v };
+};
+
+/**
+ * Sign in to Jellyfin / Emby as a user (self-service import): their own access token, used for this import only.
+ * Wrong credentials are a 401 with a plain message; the password is never logged or kept.
+ */
+export async function embySignIn(flavor: Flavor, base: Pick<Conn, 'url' | 'publicOnly'>, username: string, password: string): Promise<{ conn: Conn; user: EmbyUser }> {
+  const label = SOURCE_LABEL[flavor];
+  let res: Response;
+  try {
+    res = await sourceFetch(base, `${base.url}/Users/AuthenticateByName`, {
+      method: 'POST', headers: { ...SELF_AUTH(flavor), 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ Username: username, Pw: password }), signal: AbortSignal.timeout(30000),
+    });
+  } catch (e) {
+    throw unreachable(e, label, `${flavor}_unreachable`);
+  }
+  const text = await res.text();
+  if (res.status === 401 || res.status === 403) throw new UpstreamError(`${label} did not accept that username and password`, `${flavor}_sign_in_failed`, res.status);
+  if (!res.ok) throw new UpstreamError(`${label} answered HTTP ${res.status} when signing in (check the address${flavor === 'emby' ? '; some setups need /emby at the end' : ''})`, `${flavor}_error`, res.status);
+  let body: { AccessToken?: string; User?: EmbyUser } | null = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    /* below */
+  }
+  if (!body?.AccessToken || !body.User?.Id) throw new UpstreamError(`That address did not answer like a${flavor === 'emby' ? 'n Emby' : ' Jellyfin'} server`, `${flavor}_error`, res.status);
+  return { conn: { source: flavor, url: base.url, apiKey: body.AccessToken, publicOnly: base.publicOnly }, user: { Id: body.User.Id, Name: body.User.Name ?? username } };
+}
+
+/** End the sign-in session made for a self-service import (best effort). */
+export async function embySignOut(flavor: Flavor, c: Conn): Promise<void> {
+  try {
+    const res = await sourceFetch(c, `${c.url}/Sessions/Logout`, { method: 'POST', headers: { ...SELF_AUTH(flavor, c.apiKey), 'X-Emby-Token': c.apiKey }, signal: AbortSignal.timeout(10000) });
+    await res.body?.cancel().catch(() => undefined);
+  } catch {
+    /* the token stays valid on the source until it expires there */
+  }
 }

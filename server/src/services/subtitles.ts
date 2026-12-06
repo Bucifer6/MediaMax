@@ -289,6 +289,23 @@ export function extractSubtitle(mediaId: string, index: number, ext: RawExt): Ex
 }
 
 /**
+ * Start extracting the subtitle track a player is about to show, as playback starts. Embedded tracks are read from the
+ * start of the file, so the lines at the resume point used to appear only once the player asked and ffmpeg had read
+ * that far; starting here saves the player's own start-up time. `app`: the phone/TV app (it loads the .vtt), else the
+ * web player (it loads the track in its own format, rawUrl). Never throws.
+ */
+export function prefetchSubtitle(mediaId: string, track: SubtitleTrack, app: boolean): void {
+  try {
+    if (track.isImage) return;
+    const url = app ? track.url : track.rawUrl ?? track.url;
+    const ext = url.match(/\/\d+\.(vtt|srt|ass|sup)(?:\?|$)/)?.[1] as RawExt | undefined;
+    if (ext) extractSubtitle(mediaId, track.index, ext);
+  } catch (e) {
+    log.debug(`Subtitle prefetch skipped: ${(e as Error).message}`);
+  }
+}
+
+/**
  * What can be served right now from a running extraction: text cut at the last complete cue (SRT/WebVTT blank
  * line, ASS line), or the raw .sup bytes (the client's PGS parser stops at the last complete segment).
  */

@@ -6,7 +6,7 @@ import { trimTrailingSlashes } from '../../util/misc.js';
 import {
   type Conn, type Driver, type Entry, type Haul, type HistoryEntry, type MappedUser, type Match, type Matcher, type Progress, type QuickCounts,
   type Query, type Session, type SourceUser, type SrcFolder, type SrcItem, type SrcList, type SrcMeta, type SrcSeries, type Want,
-  allPages, emptyHaul, isoOrNull, libraryAccess, pool, qs, safeUsername, unreachable, UpstreamError,
+  allPages, emptyHaul, isoOrNull, libraryAccess, pool, qs, safeUsername, sourceFetch, unreachable, UpstreamError,
 } from './common.js';
 
 /**
@@ -57,10 +57,10 @@ export interface PlexRawUser {
 
 /* ------------------------------ clients ------------------------------ */
 
-async function pms<T>(url: string, token: string, path: string, query: Query = {}): Promise<T> {
+async function pms<T>(url: string, token: string, path: string, query: Query = {}, publicOnly = false): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${url}${path}${qs(query)}`, { headers: { ...CLIENT, 'X-Plex-Token': token, Accept: 'application/json' }, signal: AbortSignal.timeout(120000) });
+    res = await sourceFetch({ publicOnly }, `${url}${path}${qs(query)}`, { headers: { ...CLIENT, 'X-Plex-Token': token, Accept: 'application/json' }, signal: AbortSignal.timeout(120000) });
   } catch (e) {
     throw unreachable(e, 'Plex', 'plex_unreachable');
   }
@@ -76,9 +76,9 @@ async function pms<T>(url: string, token: string, path: string, query: Query = {
 
 const mcItems = (r: PlexContainer) => r?.MediaContainer?.Metadata ?? [];
 
-function pmsAll(url: string, token: string, path: string, query: Query = {}): Promise<PlexMd[]> {
+function pmsAll(url: string, token: string, path: string, query: Query = {}, publicOnly = false): Promise<PlexMd[]> {
   return allPages(async (start, size) => {
-    const r = await pms<PlexContainer>(url, token, path, { ...query, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': size });
+    const r = await pms<PlexContainer>(url, token, path, { ...query, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': size }, publicOnly);
     const mc = r?.MediaContainer;
     return { items: mcItems(r), total: typeof mc?.totalSize === 'number' ? mc.totalSize : null };
   }, PAGE);
@@ -500,3 +500,130 @@ export const plexDriver: Driver = {
     };
   },
 };
+
+/* --------------------------- self-service import --------------------------- */
+
+/**
+ * A user's own Plex sign-in (Settings → Import my watch history): a plex.tv PIN the user links at plex.tv/link (or by
+ * following authUrl), then the Plex servers their account can use, each with its own access token. Only that user's
+ * watched flags, resume points and (on a server they own) play history are read. Tokens live in memory only.
+ */
+const selfHeaders = (clientId: string, token?: string): Record<string, string> => ({
+  'X-Plex-Product': 'Vibe', 'X-Plex-Client-Identifier': clientId, 'X-Plex-Version': '1', 'X-Plex-Device-Name': 'Vibe history import', Accept: 'application/json',
+  ...(token ? { 'X-Plex-Token': token } : {}),
+});
+
+async function plexTvJson(path: string, init: RequestInit): Promise<any> {
+  let res: Response;
+  try {
+    res = await safeFetch(`${plexTvBase()}${path}`, { ...init, signal: AbortSignal.timeout(30000) });
+  } catch (e) {
+    throw unreachable(e, 'plex.tv', 'plex_tv_unreachable');
+  }
+  const text = await res.text();
+  if (res.status === 401 || res.status === 403) throw new UpstreamError('plex.tv did not accept the sign-in', 'plex_tv_unauthorized', res.status);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new UpstreamError(`plex.tv answered HTTP ${res.status}`, 'plex_tv_error', res.status);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new UpstreamError('plex.tv sent an answer Vibe could not read', 'plex_tv_error', res.status);
+  }
+}
+
+/** A new sign-in PIN: `code` is what the user types at plex.tv/link. */
+export async function plexCreatePin(clientId: string): Promise<{ id: string; code: string; expiresAt: string }> {
+  const r = await plexTvJson('/api/v2/pins', { method: 'POST', headers: selfHeaders(clientId) });
+  if (!r?.id || !r?.code) throw new UpstreamError('plex.tv did not give a sign-in code', 'plex_tv_error', 200);
+  return { id: String(r.id), code: String(r.code), expiresAt: isoOrNull(r.expiresAt) ?? new Date(Date.now() + 15 * 60_000).toISOString() };
+}
+
+/** The account token once the user has linked the PIN; null while waiting. */
+export async function plexPinToken(clientId: string, pinId: string): Promise<string | null> {
+  if (!/^\d{1,20}$/.test(pinId)) return null;
+  const r = await plexTvJson(`/api/v2/pins/${pinId}`, { headers: selfHeaders(clientId) });
+  return r?.authToken ? String(r.authToken) : null;
+}
+
+export interface PlexResource { id: string; name: string; owned: boolean; token: string; connections: { uri: string; local: boolean; relay: boolean }[] }
+
+/** Plex servers this account can use (its own and those shared with it), with their per-server tokens. */
+export async function plexServers(clientId: string, accountToken: string): Promise<PlexResource[]> {
+  const r = await plexTvJson('/api/v2/resources?includeHttps=1&includeRelay=1', { headers: selfHeaders(clientId, accountToken) });
+  return arr<any>(r).filter((x) => String(x?.provides ?? '').split(',').includes('server') && x?.clientIdentifier).map((x) => ({
+    id: String(x.clientIdentifier), name: String(x.name || 'Plex'), owned: flag(x.owned), token: String(x.accessToken || accountToken),
+    connections: arr<any>(x.connections).filter((cn) => /^https?:\/\//i.test(String(cn?.uri ?? ''))).map((cn) => ({ uri: trimTrailingSlashes(String(cn.uri)), local: flag(cn.local), relay: flag(cn.relay) })),
+  }));
+}
+
+/**
+ * Where to reach a server for a self-service import. The admin's own Plex server (Server import settings) is reached at
+ * its configured address; any other only at its public addresses, through the public-address guard.
+ */
+export async function plexSelfConn(res: PlexResource, adminUrl: string | null): Promise<Conn> {
+  if (adminUrl) {
+    try {
+      const id = (await pms<PlexContainer>(adminUrl, res.token, '/identity'))?.MediaContainer;
+      if (id?.machineIdentifier === res.id) return { source: 'plex', url: adminUrl, apiKey: res.token };
+    } catch {
+      /* not that server, or not reachable: try its public addresses */
+    }
+  }
+  const tries = [...res.connections.filter((x) => !x.local && !x.relay), ...res.connections.filter((x) => !x.local && x.relay)];
+  let last: Error | null = null;
+  for (const cn of tries) {
+    try {
+      const id = (await pms<PlexContainer>(cn.uri, res.token, '/identity', {}, true))?.MediaContainer;
+      if (id?.machineIdentifier === res.id) return { source: 'plex', url: cn.uri, apiKey: res.token, publicOnly: true };
+    } catch (e) {
+      last = e as Error;
+    }
+  }
+  throw new UpstreamError(`Can't reach the Plex server "${res.name}" from here${last ? ` (${last.message})` : ''}. Turn on Remote Access in Plex, or ask your admin to add it under Server import.`, 'plex_unreachable', 0);
+}
+
+/** One user's own watch data from a Plex server, read with their token. */
+export async function plexSelfHaul(c: Conn, owned: boolean, matcher: Matcher, want: Want): Promise<{ server: string; haul: Haul }> {
+  const pub = !!c.publicOnly;
+  const root = (await pms<PlexContainer>(c.url, c.apiKey, '/', {}, pub))?.MediaContainer;
+  const sections = ((await pms<PlexContainer>(c.url, c.apiKey, '/library/sections', {}, pub))?.MediaContainer?.Directory ?? []).filter((x) => x.type === 'movie' || x.type === 'show');
+  const haul = emptyHaul();
+  haul.notes.push('Plex has no favourites: none are imported');
+  const shows = new Map<string, SrcSeries>();
+  const byKey = new Map<string, Entry>();
+  const entry = (md: PlexMd): Entry => {
+    const item = plexSrc(md);
+    const e: Entry = { item, m: matcher.match(item, item.seriesId ? shows.get(item.seriesId) ?? null : null), ud: { played: (md.viewCount ?? 0) > 0, playCount: md.viewCount ?? 0, positionMs: md.viewOffset ?? 0, lastPlayed: secs(md.lastViewedAt) } };
+    byKey.set(item.id, e);
+    return e;
+  };
+  for (const sec of sections) {
+    const base = `/library/sections/${encodeURIComponent(sec.key)}/all`;
+    const type = sec.type === 'movie' ? 1 : 4;
+    try {
+      if (sec.type === 'show') for (const md of await pmsAll(c.url, c.apiKey, base, { type: 2, includeGuids: 1 }, pub)) shows.set(String(md.ratingKey ?? ''), plexSrc(md));
+      if (want.watched) haul.watched.push(...(await pmsAll(c.url, c.apiKey, base, { type, unwatched: 0, includeGuids: 1 }, pub)).filter((md) => (md.viewCount ?? 0) > 0).map(entry));
+      if (want.resume) haul.resume.push(...(await pmsAll(c.url, c.apiKey, base, { type, inProgress: 1, includeGuids: 1 }, pub)).filter((md) => (md.viewOffset ?? 0) > 0).map(entry));
+    } catch (e) {
+      if (!(e instanceof UpstreamError) || e.upstream === 0) throw e;
+      haul.notes.push(`Library ${sec.title} could not be read (${e.message})`);
+    }
+  }
+  if (want.history) {
+    if (owned) {
+      try {
+        // The owner's plays are account 1 in the server's own history.
+        for (const r of await pmsAll(c.url, c.apiKey, '/status/sessions/history/all', { sort: 'viewedAt:asc', accountID: OWNER_ACCOUNT }, pub)) {
+          if ((r.type !== 'movie' && r.type !== 'episode') || !r.viewedAt) continue;
+          const known = byKey.get(String(r.ratingKey ?? ''));
+          const item = known?.item ?? plexSrc(r);
+          haul.history.push({ item, m: known ? known.m : matcher.match(item, item.seriesId ? shows.get(item.seriesId) ?? null : null), at: secs(r.viewedAt)!, durationMs: null });
+        }
+      } catch (e) {
+        if (!(e instanceof UpstreamError) || e.upstream === 0) throw e;
+        haul.notes.push(`Play history could not be read (${e.message})`);
+      }
+    } else haul.notes.push('Plex only shares the full play history with the server owner: watched titles keep their last-watched date');
+  }
+  return { server: root?.friendlyName || 'Plex', haul };
+}

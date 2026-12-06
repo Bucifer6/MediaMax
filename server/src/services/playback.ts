@@ -19,7 +19,7 @@ import { configuredTargets, entryCodec, resolveTarget } from './gpuSelect.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
 import { assertCanSee, getItem, mediaRowToSource, nextItem, originalLanguageOf, reportProgress } from './items.js';
-import { pickAudio } from './playerPrefs.js';
+import { pickAudio, pickSubtitle } from './playerPrefs.js';
 import { markersForPlayback } from './skipSegments.js';
 import type { AuthContext } from './auth.js';
 import { events, bus } from './events.js';
@@ -28,7 +28,9 @@ import { isLocalAddress } from './dlna.js';
 import { outputRange, rangeDecision, type RangeDecision } from './hdr.js';
 import { doviCodecStyle, doviMuxCapability, doviMuxSupported, doviSignal, type DoviSignal } from './dovi.js';
 import { refreshVideoRange } from './hdrBackfill.js';
-import { sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
+import { prefetchSubtitle, sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
+/** Platforms of the phone / TV app, which loads subtitle tracks as .vtt (the web player loads them in their own format). */
+const APP_PLATFORMS = new Set(['ios', 'android', 'androidtv', 'tvos']);
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
 import { mediaDetails, withJob, withSubtitle, type ClientHints } from './sessionDetails.js';
 import { bitrateCaps, buildLadder, createRenditionManager, pickStartRendition, streamingSettings, type RenditionManager } from './abr.js';
@@ -902,6 +904,11 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   }
   // A bitmap track with an OCR'd text copy is shown as text rather than burned in (Server settings → Subtitles).
   const subs = subtitleTrackList(tokenQuery(ctx), media.id, rawSubs, req.subtitleFormats, { preferOcr: getSettings().subtitles?.ocr?.preferOverBurnIn !== false });
+  if (!effectiveBurn && !preview) {
+    // The track this player will show (the one asked for, else the viewer's preferences): start extracting it now.
+    const want = req.subtitleStreamIndex != null ? subs.tracks.find((t) => t.index === req.subtitleStreamIndex) : pickSubtitle(subs.tracks, ctx.user.preferences, audio?.language);
+    if (want) prefetchSubtitle(media.id, want, APP_PLATFORMS.has(ctx.device.platform));
+  }
   const markers = await markersP;
   return {
     sessionId: session.id,
