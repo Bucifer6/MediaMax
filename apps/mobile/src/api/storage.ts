@@ -31,11 +31,25 @@ const safeKey = (key: string) => key.replace(/[^A-Za-z0-9._-]/g, '_');
 export async function secureGet(key: string): Promise<string | null> {
   const ss = getSecureStore();
   if (ss) {
+    // AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY allows CarPlay and Siri cold launches to read the token
+    // while the iPhone is locked in a pocket (after first unlock since boot).
+    const opts = Platform.OS === 'ios' ? { keychainAccessible: ss.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY } : undefined;
     try {
-      return await ss.getItemAsync(safeKey(key));
+      const val = await ss.getItemAsync(safeKey(key), opts);
+      if (val != null) return val;
     } catch {
-      /* fall through to AsyncStorage */
+      /* ignore; try legacy default accessibility below */
     }
+    try {
+      const legacy = await ss.getItemAsync(safeKey(key));
+      if (legacy != null) {
+        if (opts) void ss.setItemAsync(safeKey(key), legacy, opts).catch(() => undefined);
+        return legacy;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
   }
   return AsyncStorage.getItem(`secure:${key}`);
 }
@@ -43,12 +57,10 @@ export async function secureGet(key: string): Promise<string | null> {
 export async function secureSet(key: string, value: string): Promise<void> {
   const ss = getSecureStore();
   if (ss) {
-    try {
-      await ss.setItemAsync(safeKey(key), value);
-      return;
-    } catch {
-      /* fall through */
-    }
+    const opts = Platform.OS === 'ios' ? { keychainAccessible: ss.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY } : undefined;
+    // Never fall back to plaintext AsyncStorage on phones where SecureStore is available.
+    await ss.setItemAsync(safeKey(key), value, opts);
+    return;
   }
   await AsyncStorage.setItem(`secure:${key}`, value);
 }

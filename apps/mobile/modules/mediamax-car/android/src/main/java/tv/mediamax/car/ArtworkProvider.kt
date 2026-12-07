@@ -23,6 +23,8 @@ class ArtworkProvider : ContentProvider() {
   companion object {
     private const val DIR = "car-artwork"
     private const val MAX_FILES = 300
+    private const val MAX_URLS = 500
+    private const val MAX_BYTES = 5 * 1024 * 1024L
     private val urls = ConcurrentHashMap<String, String>()
 
     fun authority(context: Context) = "${context.packageName}.mediamax.artwork"
@@ -31,6 +33,7 @@ class ArtworkProvider : ContentProvider() {
     fun contentUri(context: Context, url: String?): Uri? {
       if (url.isNullOrEmpty() || !(url.startsWith("http://") || url.startsWith("https://"))) return null
       val key = sha1(url)
+      if (urls.size >= MAX_URLS && !urls.containsKey(key)) urls.clear()
       urls[key] = url
       return Uri.Builder()
         .scheme(ContentResolver.SCHEME_CONTENT)
@@ -60,15 +63,36 @@ class ArtworkProvider : ContentProvider() {
   }
 
   private fun download(url: String, target: File) {
-    val tmp = File(target.parentFile, "${target.name}.tmp")
+    // Unique temp file per request avoids concurrent Binder threads corrupting each other's .tmp writes.
+    val tmp = File.createTempFile("${target.name}.", ".tmp", target.parentFile)
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
       connection.connectTimeout = 10_000
       connection.readTimeout = 15_000
       connection.instanceFollowRedirects = true
       if (connection.responseCode !in 200..299) throw FileNotFoundException("HTTP ${connection.responseCode} for artwork")
-      connection.inputStream.use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
-      if (!tmp.renameTo(target)) throw FileNotFoundException("Could not cache artwork")
+      val contentType = connection.contentType
+      if (contentType != null && !contentType.lowercase().startsWith("image/")) {
+        throw FileNotFoundException("Unexpected content type for artwork: $contentType")
+      }
+      connection.inputStream.use { input ->
+        tmp.outputStream().use { output ->
+          val buf = ByteArray(8192)
+          var total = 0L
+          while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_BYTES) throw FileNotFoundException("Artwork exceeds size limit")
+            output.write(buf, 0, n)
+          }
+        }
+      }
+      if (!tmp.renameTo(target)) {
+        // Another thread may have finished writing `target` first; accept if valid.
+        tmp.delete()
+        if (!target.exists() || target.length() == 0L) throw FileNotFoundException("Could not cache artwork")
+      }
     } catch (e: FileNotFoundException) {
       tmp.delete()
       throw e

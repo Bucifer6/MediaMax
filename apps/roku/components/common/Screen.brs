@@ -7,8 +7,14 @@ sub screenInit(defaultFocus as dynamic)
     m.defaultFocus = defaultFocus
     m.lastFocus = invalid
     m.top.observeField("focusedChild", "onScreenFocusChanged")
+    m.top.observeField("closing", "onScreenClosing")
     applyTheme(m.top)
     styleControls(m.top)
+end sub
+
+' Cancel in-flight ApiTasks when a screen is popped so detached screens never mutate the new screen's state.
+sub onScreenClosing()
+    if m.top.closing = true then apiCancelAll()
 end sub
 
 ' Lists and buttons get Vibe's focus styling (Theme.brs); call again for controls created later.

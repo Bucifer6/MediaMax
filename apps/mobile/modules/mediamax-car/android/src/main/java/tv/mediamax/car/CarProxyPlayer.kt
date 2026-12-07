@@ -62,11 +62,18 @@ internal class CarProxyPlayer(
   }
 
   override fun getState(): SimpleBasePlayer.State {
+    val state = current
+    val durationUs = if (state != null && state.durationMs > 0) Util.msToUs(state.durationMs.toLong()) else C.TIME_UNSET
+    val cmds = Player.Commands.Builder().addAll(if (state?.spoken == true) SPOKEN_COMMANDS else COMMANDS)
+    if (state != null) {
+      if (!state.hasNext) cmds.removeAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+      if (!state.hasPrevious) cmds.removeAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+      if (durationUs == C.TIME_UNSET) cmds.removeAll(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD)
+    }
     val builder = SimpleBasePlayer.State.Builder()
-      .setAvailableCommands(if (current?.spoken == true) SPOKEN_COMMANDS else COMMANDS)
+      .setAvailableCommands(cmds.build())
       .setSeekBackIncrementMs(SEEK_BACK_MS)
       .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
-    val state = current
     val id = state?.id
     if (state == null || id.isNullOrEmpty()) {
       return builder
@@ -85,7 +92,6 @@ internal class CarProxyPlayer(
       .apply { if (state.explicit) setExtras(Bundle().apply { putLong(CarExplicit.KEY, CarExplicit.PRESENT) }) }
       .build()
     val item = MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata).build()
-    val durationUs = if (state.durationMs > 0) Util.msToUs(state.durationMs.toLong()) else C.TIME_UNSET
     val itemData = SimpleBasePlayer.MediaItemData.Builder(id)
       .setMediaItem(item)
       .setDurationUs(durationUs)

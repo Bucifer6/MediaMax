@@ -249,7 +249,7 @@ export interface RequestOptions {
  * Cast receivers and downloaders carry these instead of the long-lived session token. Until one arrives (or on an
  * older server) the session token is used as before.
  */
-const urlTokens = new Map<string, { token: string; refreshAt: number }>();
+const urlTokens = new Map<string, { token: string; refreshAt: number; expiresAt: number }>();
 const urlTokenLoads = new Map<string, Promise<void>>();
 
 export class MediaMaxClient {
@@ -310,7 +310,7 @@ export class MediaMaxClient {
           const exp = Date.parse(j?.expiresAt ?? '');
           if (j?.token && Number.isFinite(exp)) {
             if (urlTokens.size > 20) urlTokens.clear();
-            urlTokens.set(key, { token: j.token, refreshAt: exp - (exp - Date.now()) / 2 });
+            urlTokens.set(key, { token: j.token, refreshAt: exp - (exp - Date.now()) / 2, expiresAt: exp - 15_000 });
           }
         })
         .catch(() => undefined)
@@ -322,9 +322,11 @@ export class MediaMaxClient {
 
   private mediaToken(): string | null {
     if (!this.token) return null;
+    const now = Date.now();
     const fresh = urlTokens.get(`${this.baseUrl}|${this.token}`);
-    if (!fresh || Date.now() > fresh.refreshAt) void this.refreshUrlToken();
-    return fresh?.token ?? this.token;
+    if (!fresh || now > fresh.refreshAt) void this.refreshUrlToken();
+    // Never hand out an already-expired media token (e.g. after backgrounding or TV sleep); fall back to the session token.
+    return fresh && now < fresh.expiresAt ? fresh.token : this.token;
   }
 
   /** Append ?token= for same-origin URLs handed to native components that cannot send headers. */

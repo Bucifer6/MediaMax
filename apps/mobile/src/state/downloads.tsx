@@ -166,18 +166,19 @@ function extFor(item: Item, quality: DownloadQuality = 'original'): string {
   return 'mp4';
 }
 
-/** A user id as a folder name. */
-const safeSegment = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_');
+/** A path segment (server/user/item id) safe for filesystem paths. */
+const safeSegment = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_') || '_';
 
 /** Downloads/<serverId>/<userId>/ (records made before downloads were per user live directly in the server folder). */
 function dirFor(serverId: string, userId?: string | null): Directory {
-  const dir = userId ? new Directory(Paths.document, 'downloads', serverId, safeSegment(userId)) : new Directory(Paths.document, 'downloads', serverId);
+  const safeSrv = safeSegment(serverId);
+  const dir = userId ? new Directory(Paths.document, 'downloads', safeSrv, safeSegment(userId)) : new Directory(Paths.document, 'downloads', safeSrv);
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   return dir;
 }
 
 /** Where a record's media is written while it transfers (fileUri is only set once it completes). */
-const transferFile = (r: Pick<DownloadRecord, 'id' | 'serverId' | 'userId' | 'item' | 'quality'>) => new File(dirFor(r.serverId, r.userId), `${r.id}.${extFor(r.item, r.quality ?? 'original')}`);
+const transferFile = (r: Pick<DownloadRecord, 'id' | 'serverId' | 'userId' | 'item' | 'quality'>) => new File(dirFor(r.serverId, r.userId), `${safeSegment(r.id)}.${extFor(r.item, r.quality ?? 'original')}`);
 
 const deleteQuietly = (f: File) => {
   try {
@@ -407,9 +408,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
             return null;
           }
         };
+        const safeId = safeSegment(id);
         const [posterUri, backdropUri] = await Promise.all([
-          art(nextRec.item.posterUrl ?? nextRec.item.thumbUrl, `${id}.poster.jpg`),
-          art(nextRec.item.backdropUrl ?? nextRec.item.thumbUrl, `${id}.backdrop.jpg`),
+          art(nextRec.item.posterUrl ?? nextRec.item.thumbUrl, `${safeId}.poster.jpg`),
+          art(nextRec.item.backdropUrl ?? nextRec.item.thumbUrl, `${safeId}.backdrop.jpg`),
         ]);
         // Cancelled or removed while the artwork was fetched (seconds on a slow link): don't start the transfer.
         const now = current();
@@ -459,7 +461,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
             if (tp?.sheets?.length && tp.count > 0) {
               const sheets: string[] = [];
               for (let i = 0; i < tp.sheets.length; i++) {
-                const f = new File(dir, `${id}.tp${i}.jpg`);
+                const f = new File(dir, `${safeSegment(id)}.tp${i}.jpg`);
                 if (f.exists) f.delete();
                 sheets.push((await File.downloadFileAsync(api.absolute(tp.sheets[i]), f)).uri);
               }
@@ -624,7 +626,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       syncQueue.current = syncQueue.current.filter((q) => q.serverId !== serverId);
       void setJSON(SYNC_KEY, syncQueue.current);
       try {
-        const dir = new Directory(Paths.document, 'downloads', serverId);
+        const dir = new Directory(Paths.document, 'downloads', safeSegment(serverId));
         if (dir.exists) dir.delete();
       } catch {
         /* ignore */

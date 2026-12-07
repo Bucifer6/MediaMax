@@ -16,7 +16,9 @@
   var KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'MediaTrackNext', 'MediaTrackPrevious',
     'ChannelUp', 'ChannelDown', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue', 'Info', 'Guide', 'Caption', 'ChannelList',
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-  for (var i = 0; i < KEYS.length; i++) { try { tizen.tvinputdevice.registerKey(KEYS[i]); } catch (e) {} }
+  if (onTizen && tizen.tvinputdevice) {
+    for (var i = 0; i < KEYS.length; i++) { try { tizen.tvinputdevice.registerKey(KEYS[i]); } catch (e) {} }
+  }
 
   // A home-network address: an IP, localhost, a one-word name or a .local/.lan/.home name. Only these get Vibe's
   // default port when none is typed; a domain name is usually behind a reverse proxy on the standard ports.
@@ -48,13 +50,17 @@
     if (local) return [variant('http:', '8484')];
     return [variant('https:', ''), variant('http:', '8484'), variant('http:', '')];
   }
+  var connectSeq = 0;
+  var activeXhr = null;
   function connect(urls, quiet) {
+    var seq = ++connectSeq;
+    if (activeXhr) { try { activeXhr.abort(); } catch (e) {} activeXhr = null; }
     // Only http(s) addresses, rebuilt from their parts: a saved or typed value is never used as a URL as it is.
     var list = [];
     for (var i = 0; i < urls.length; i++) {
       try { var u = new URL(urls[i]); if (u.protocol === 'http:' || u.protocol === 'https:') list.push(clean(u)); } catch (e) {}
     }
-    if (!list.length) { err.textContent = quiet ? '' : 'Type your server address first.'; return; }
+    if (!list.length) { err.textContent = quiet ? '' : 'Type your server address first.'; input.focus(); return; }
     function open(url) {
       // Keep this page in history (assign, not replace) and mark it, so Settings → TV → Switch server in the web app
       // (web/src/tv/wrapperHome.ts, told by wrapper=1) can come back here to the address form. The mark also makes
@@ -64,8 +70,11 @@
     }
     var notVibe = '';
     function next(n) {
+      if (seq !== connectSeq) return;
       if (n >= list.length) {
+        activeXhr = null;
         err.textContent = notVibe || ('Could not reach ' + list.join(' or ') + '. Check the address and that the TV is on the same network.');
+        input.focus();
         return;
       }
       var url = list[n];
@@ -74,13 +83,24 @@
       if (location.protocol === 'https:' && /^http:/i.test(url)) { open(url); return; }
       err.textContent = 'Connecting to ' + url + '…';
       var x = new XMLHttpRequest();
+      activeXhr = x;
       x.open('GET', url + '/api/v1/system/info');
       x.timeout = 4000;
       x.onload = function () {
-        if (x.status === 200) open(url);
-        else { notVibe = notVibe || (url + ' answered, but it is not a Vibe server (HTTP ' + x.status + ').'); next(n + 1); }
+        if (seq !== connectSeq) return;
+        if (x.status === 200) {
+          try {
+            var info = JSON.parse(x.responseText);
+            if (info && typeof info === 'object' && typeof info.version === 'string') { open(url); return; }
+          } catch (e) {}
+          notVibe = notVibe || (url + ' answered, but it is not a Vibe server.');
+          next(n + 1);
+        } else {
+          notVibe = notVibe || (url + ' answered, but it is not a Vibe server (HTTP ' + x.status + ').');
+          next(n + 1);
+        }
       };
-      x.onerror = x.ontimeout = function () { next(n + 1); };
+      x.onerror = x.ontimeout = function () { if (seq === connectSeq) next(n + 1); };
       x.send();
     }
     next(0);
@@ -106,16 +126,22 @@
     }
   });
   function exit() {
-    // Tizen, webOS, then VIDAA (Hisense_Exit is VIDAA's own call; window.close() is reported to do nothing there).
+    // Tizen, webOS (PalmSystem is always present; webOS needs webOSTV.js), then VIDAA.
     try { tizen.application.getCurrentApplication().exit(); return; } catch (a) {}
-    try { webOS.platformBack(); return; } catch (b) {}
-    try { if (typeof Hisense_Exit === 'function') { Hisense_Exit(); return; } } catch (c) {}
+    try { if (typeof PalmSystem !== 'undefined' && PalmSystem.platformBack) { PalmSystem.platformBack(); return; } } catch (b) {}
+    try { webOS.platformBack(); return; } catch (c) {}
+    try { if (typeof Hisense_Exit === 'function') { Hisense_Exit(); return; } } catch (d) {}
     window.close();
   }
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) { err.textContent = ''; input.focus(); }
+  });
   var saved = null, tried = false;
   try { saved = localStorage.getItem(KEY); tried = !!sessionStorage.getItem(TRIED); sessionStorage.removeItem(TRIED); } catch (e) {}
-  // ?change=1 (or a failed saved address) shows the form instead of reconnecting.
+  // ?change=1 (or a failed saved address) shows the form instead of reconnecting (skip input.focus() while auto-connecting so TVs don't flash the OSK).
   if (saved && !tried && !/[?&]change=1/.test(location.search)) { input.value = saved; connect([saved], true); }
-  else if (saved) input.value = saved;
-  input.focus();
+  else {
+    if (saved) input.value = saved;
+    input.focus();
+  }
 })();

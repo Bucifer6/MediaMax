@@ -553,13 +553,22 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, catchup]);
 
-  // Stop the server session when leaving.
+  // Stop the server session when leaving: flush final progress before DELETE /sessions/:id so the resume point isn't dropped.
   useEffect(
     () => () => {
       loadGen.current++; // a load still in flight stops its own session
-      report('stopped');
       const pi = infoRef.current;
-      if (pi) api.stopSession(pi.sessionId).catch(() => undefined);
+      const ms = posRef.current;
+      if (pi && target.kind === 'vod' && !offlineUri) {
+        const sid = pi.sessionId;
+        void api
+          .sessionProgress(sid, { positionMs: Math.round(ms), durationMs: Math.round(durRef.current) || undefined, state: 'stopped', sessionId: sid, itemId: target.itemId })
+          .catch(() => undefined)
+          .finally(() => api.stopSession(sid).catch(() => undefined));
+      } else {
+        report('stopped');
+        if (pi) api.stopSession(pi.sessionId).catch(() => undefined);
+      }
       // The server session is gone, so stop the receiver too (the cast session itself stays connected).
       if (castingRef.current && castUrlRef.current) void castClientRef.current?.stop().catch(() => undefined);
     },
@@ -934,6 +943,8 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const seekTo = useCallback(
     (ms: number) => {
       if (!canSeek) return;
+      // An explicit user seek supersedes any pending initial resume seek.
+      pendingStartRef.current = null;
       const d = durRef.current;
       const target = Math.max(0, d > 0 ? Math.min(ms, d - 1000) : ms);
       lastStartRef.current = target;

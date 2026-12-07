@@ -76,6 +76,7 @@ final class PhoneSceneDelegate: ExpoAppSceneDelegate {
     }
 
     existing.windowScene = windowScene
+    existing.frame = windowScene.coordinateSpace.bounds
     window = existing
     existing.makeKeyAndVisible()
 
