@@ -38,17 +38,16 @@ launches:
 DNS (Cloudflare, done): `vibems.uk` has the four GitHub Pages `A` and four `AAAA` records, and `www` is a `CNAME`
 to `bucifer6.github.io`, all **DNS only** (grey cloud) so GitHub can issue the HTTPS certificate. Keep them unproxied.
 `test.vibems.uk` is an `A` record to the VPS (185.217.124.37), DNS only, for the app-review server in `deploy/mobile-review/`.
-`server.vibems.uk` is separate and untouched. (Before this, `vibems.uk` and `www` were proxied `A` records to
-`185.217.124.37`.)
+It is the only server address on the domain (`server.vibems.uk` was removed). MX and TXT records are for Email Routing.
 
 GitHub Pages is set up (source: GitHub Actions, custom domain `vibems.uk`, HTTPS enforced). Optional but
 recommended: verify the domain under your GitHub profile → Settings → Pages, so nobody else can claim it.
 
-## Before submitting the apps
+## Developer name
 
-Replace `[Your legal name]` in `_src/pages/privacy.html` ("Who we are") with the developer name on your App Store and
-Google Play accounts, then run `python3 website/_src/build.py` and commit. Google Play and UK data-protection law
-expect the policy to name the developer.
+The privacy policy ("Who we are") names the developer as **Ionut Nagi**. It must match the developer/seller name on the
+App Store and Google Play listings: if that changes (for example, publishing as a company), update
+`_src/pages/privacy.html` and run `python3 website/_src/build.py`.
 
 ## Email
 

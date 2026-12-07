@@ -29,7 +29,7 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Account owners can't switch external sources on for their own (non-Kids) profiles; an admin does it in Users.
 - High — Native engine screen is minimal (no track menus, scrubber previews, skip markers, watch together); see docs/NATIVE_PLAYER.md next steps.
 - Medium — libmpv adds ~50 MB per ABI to Android APKs; consider per-ABI splits / an App Bundle for store builds.
-- Medium — Owner action: add the Android signing-key secrets so releases attach self-updating APKs (docs/PUBLISHING.md).
+- Medium — Owner action: add the Android signing-key secrets so releases attach self-updating APKs (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`; see `.github/workflows/release.yml`).
 - Low — iOS Live Activities for downloads and the alternate app icon picker (deferred, see decisions).
 - Low — New-episode alerts are planned when the app opens (no background refresh): alerts for episodes announced while the app stays closed are missed.
 - Medium — QSV GPU subtitle burn-in over D3D11 (Intel 11th gen+) and Linux uses the new shared-device layout without a real-hardware run; check Admin → Transcoding → Re-run detection on such a machine.

@@ -13,7 +13,7 @@ You need Docker Compose v2, Python 3 and Caddy on the VPS.
    - downloads the four openly licensed works and checks each one;
    - makes a poster, a backdrop and a description (with the licence) for each film;
    - creates the Films and Music libraries and scans them;
-   - turns off Live TV, recordings, requests and the support link, so their screens and Help articles don't appear;
+   - turns off Live TV, recordings, requests and the support link on the demo server (it has no TV tuner or download tools to show);
    - creates three accounts, turns off problem reports for the two viewers, and checks that both can see everything.
 
    Running it again keeps the passwords and media.
@@ -34,7 +34,7 @@ The passwords are in `~/.local/state/vibe-mobile-review/accounts.json`, under th
 - `android-review`: give this one to Google (and Amazon).
 - `review-owner`: the administrator. Don't give it to reviewers.
 
-Put only the matching viewer and `https://test.vibems.uk` in each store's private review notes (see `docs/PUBLISHING.md`, "Review notes").
+Put only the matching viewer and `https://test.vibems.uk` in each store's private review notes, and say there that Live TV, recordings and requests are turned off on the demo server because they need the user's own TV tuner and download tools.
 
 ## Pause or remove it
 

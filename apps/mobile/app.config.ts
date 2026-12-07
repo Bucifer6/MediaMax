@@ -199,7 +199,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // modules: UserDefaults (settings), file timestamps, free disk space (downloads) and system boot time (timers).
       // No tracking. The Google Cast SDK (iPhone and iPad only; Apple TV builds don't include it) sends Google anonymous
       // usage statistics about Cast device interactions, declared here as product interaction for analytics, not linked
-      // to the user (docs/PUBLISHING.md › App privacy).
+      // to the user (see Google's Cast data disclosure).
       privacyManifests: {
         NSPrivacyAccessedAPITypes: [
           { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] },
