@@ -11,8 +11,10 @@ services:
     volumes:
       - config:/config
       - media:/review-media
+      - music:/review-music
     tmpfs:
       - /transcode:size=512m
 volumes:
   config:
   media:
+  music:
