@@ -35,29 +35,21 @@ launches:
 
 `.github/workflows/website.yml` publishes this folder whenever `website/` changes on `main`.
 
-One-time setup:
+DNS (Cloudflare, done): `vibems.uk` has the four GitHub Pages `A` and four `AAAA` records, and `www` is a `CNAME`
+to `bucifer6.github.io`, all **DNS only** (grey cloud) so GitHub can issue the HTTPS certificate. Keep them unproxied.
+`server.vibems.uk` is separate and untouched. (Before this, `vibems.uk` and `www` were proxied `A` records to
+`185.217.124.37`.)
 
-1. GitHub → repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. At your domain registrar, add these DNS records for `vibems.uk`:
+Still to do once, in GitHub:
 
-   | Type | Name | Value |
-   |---|---|---|
-   | A | `@` | `185.199.108.153` |
-   | A | `@` | `185.199.109.153` |
-   | A | `@` | `185.199.110.153` |
-   | A | `@` | `185.199.111.153` |
-   | AAAA | `@` | `2606:50c0:8000::153` |
-   | AAAA | `@` | `2606:50c0:8001::153` |
-   | AAAA | `@` | `2606:50c0:8002::153` |
-   | AAAA | `@` | `2606:50c0:8003::153` |
-   | CNAME | `www` | `bucifer6.github.io` |
-
+1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Merge to `main`; the **Website** workflow publishes the site (or run it from the Actions tab).
 3. Back in **Settings → Pages**, enter `vibems.uk` as the custom domain, wait for the DNS check, then tick
-   **Enforce HTTPS**. (Optional but recommended: verify the domain under your GitHub profile → Settings → Pages, so
-   nobody else can claim it.)
+   **Enforce HTTPS**. Optional but recommended: verify the domain under your GitHub profile → Settings → Pages, so
+   nobody else can claim it.
 
 ## Email
 
-The site uses `support@vibems.uk`, `privacy@vibems.uk` and `legal@vibems.uk`. Set these up before submitting to the
-stores: reviewers do check that the support contact works. The simplest route is free email forwarding from your
-registrar (or Cloudflare Email Routing / ImprovMX) to your own inbox.
+Cloudflare Email Routing forwards `support@`, `privacy@` and `legal@vibems.uk` to the same inbox (rules in the
+Cloudflare dashboard → Email → Email Routing). Reviewers do check that the support address works: send it a test
+message before submitting.
