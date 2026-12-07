@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Alert, Linking, Platform, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
@@ -131,6 +131,7 @@ export default function ConnectScreen() {
               <Button label={tr('app.connect.connect')} icon="arrow-forward" onPress={connect} loading={busy} block size="lg" hasTVPreferredFocus={!servers.length} />
             </View>
           ) : null}
+          {!t.isTV && <Button label="Privacy policy" variant="secondary" onPress={() => void Linking.openURL('https://vibems.uk/privacy/').catch(() => Alert.alert('Privacy policy', 'https://vibems.uk/privacy/'))} />}
         </View>
       </KeyboardAwareScrollView>
     </View>
