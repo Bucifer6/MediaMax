@@ -12,13 +12,15 @@ import { T } from '@/components/Text';
 import { AdminPage, Badge, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 type FormKind = 'xmltv' | 'preset' | 'schedulesdirect' | 'hdhomerun';
 
 const KINDS = (): { k: FormKind; label: string; icon: IconName; hint: string }[] => [
   { k: 'xmltv', label: tr('admin.guideAdmin.xmltv'), icon: 'list-outline', hint: tr('admin.guideAdmin.anyXmltvUrlOr') },
-  { k: 'preset', label: tr('admin.guideAdmin.freeCommunityGuide'), icon: 'globe-outline', hint: tr('admin.guideAdmin.epgshare01IptvOrgAnd') },
-  { k: 'schedulesdirect', label: tr('admin.guideAdmin.schedulesDirect'), icon: 'calendar-outline', hint: tr('admin.guideAdmin.paidAccurateUsCanada') },
+  // Store builds leave out IPTV wording and the paid-service pitch (see src/storeBuild.ts).
+  { k: 'preset', label: tr('admin.guideAdmin.freeCommunityGuide'), icon: 'globe-outline', hint: STORE_BUILD ? tr('admin.guideAdmin.communityGuidesByCountry') : tr('admin.guideAdmin.epgshare01IptvOrgAnd') },
+  { k: 'schedulesdirect', label: tr('admin.guideAdmin.schedulesDirect'), icon: 'calendar-outline', hint: STORE_BUILD ? tr('admin.guideAdmin.accurateUsCanadaAnd') : tr('admin.guideAdmin.paidAccurateUsCanada') },
   { k: 'hdhomerun', label: tr('admin.guideAdmin.hdhomerun'), icon: 'radio-outline', hint: tr('admin.guideAdmin.freeForHdhomerunOwners') },
 ];
 
@@ -81,12 +83,15 @@ export default function AdminGuideSourceEdit() {
     }
   }, [initial, isNew, live.data, loaded, hdhrSources]);
 
+  // Store builds don't list the iptv-org guides, other than the one an existing source already uses.
+  const savedPreset = initial?.config.preset;
+  const offeredPresets = useMemo(() => (presets.data ?? []).filter((p) => !STORE_BUILD || p.provider !== 'iptv-org' || p.id === savedPreset), [presets.data, savedPreset]);
   const countries = useMemo(() => {
     const m = new Map<string, string>();
-    for (const p of presets.data ?? []) m.set(p.country, p.countryName);
+    for (const p of offeredPresets) m.set(p.country, p.countryName);
     return [...m].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [presets.data]);
-  const shownPresets = (presets.data ?? []).filter((p) => !country || p.country === country);
+  }, [offeredPresets]);
+  const shownPresets = offeredPresets.filter((p) => !country || p.country === country);
 
   const save = async () => {
     setBusy(true);
@@ -207,7 +212,7 @@ export default function AdminGuideSourceEdit() {
 
       {kind === 'preset' ? (
         <>
-          <Note>{tr('admin.guideAdmin.freeGuidesRunBy')}</Note>
+          <Note>{STORE_BUILD ? tr('admin.guideAdmin.freeGuidesRunByVolunteers') : tr('admin.guideAdmin.freeGuidesRunBy')}</Note>
           {shownPresets.map((p) => (
             <Focusable
               key={p.id}
@@ -235,11 +240,15 @@ export default function AdminGuideSourceEdit() {
         </>
       ) : null}
       {kind === 'schedulesdirect' ? (
-        <Note>
-          {tr('admin.guideAdmin.schedulesDirectIsA')} {tr('admin.guideAdmin.about35AYear')} schedulesdirect.org{tr('admin.guideAdmin.thenAddYourLineups')}
-        </Note>
+        STORE_BUILD ? (
+          <Note>{tr('admin.guideAdmin.signInWithYourSchedulesDirect')}</Note>
+        ) : (
+          <Note>
+            {tr('admin.guideAdmin.schedulesDirectIsA')} {tr('admin.guideAdmin.about35AYear')} schedulesdirect.org{tr('admin.guideAdmin.thenAddYourLineups')}
+          </Note>
+        )
       ) : null}
-      {kind === 'schedulesdirect' ? <Button icon="open-outline" label="schedulesdirect.org" size="sm" variant="ghost" onPress={() => void Linking.openURL('https://www.schedulesdirect.org')} /> : null}
+      {kind === 'schedulesdirect' && !STORE_BUILD ? <Button icon="open-outline" label="schedulesdirect.org" size="sm" variant="ghost" onPress={() => void Linking.openURL('https://www.schedulesdirect.org')} /> : null}
       {kind === 'hdhomerun' ? <Note>{tr('admin.guideAdmin.silicondustProvidesGuideData')}</Note> : null}
 
       <SettingSection>

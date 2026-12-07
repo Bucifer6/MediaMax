@@ -2,6 +2,7 @@
 import type { Branding, BrandingAssetKind, FeatureFlags, HomeRowType, ThemeColors } from '@/api/types';
 import type { IconName } from '@/components/Icon';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 export const COLOR_KEYS: (keyof ThemeColors)[] = ['primary', 'primaryText', 'background', 'surface', 'surfaceAlt', 'text', 'textMuted', 'accent', 'border', 'success', 'warning', 'danger', 'overlay'];
 
@@ -80,7 +81,8 @@ export const ROW_TYPES = (): { value: HomeRowType; label: string; hint: string }
 export const FEATURES = (): { key: keyof FeatureFlags; label: string; hint: string; icon: IconName }[] => [
   { key: 'liveTv', label: tr('nav.liveTv'), hint: tr('admin.branding.channelsGuideAndLive'), icon: 'tv-outline' },
   { key: 'dvr', label: tr('admin.branding.dvr'), hint: tr('admin.branding.recordingAndSeriesRules'), icon: 'radio-button-on-outline' },
-  { key: 'iptvVod', label: tr('admin.branding.iptvVodSeries'), hint: tr('admin.branding.showXtreamMovieSeries'), icon: 'flash-outline' },
+  // Store builds don't offer IPTV provider accounts (see src/storeBuild.ts).
+  ...(STORE_BUILD ? [] : [{ key: 'iptvVod' as const, label: tr('admin.branding.iptvVodSeries'), hint: tr('admin.branding.showXtreamMovieSeries'), icon: 'flash-outline' as const }]),
   { key: 'music', label: tr('settings.music'), hint: tr('admin.branding.musicLibrariesAndThe'), icon: 'musical-notes-outline' },
   { key: 'photos', label: tr('admin.branding.photos'), hint: tr('admin.branding.photoLibraries'), icon: 'image-outline' },
   { key: 'downloads', label: tr('settings.downloads'), hint: tr('admin.branding.allowDownloadingOriginals'), icon: 'download-outline' },

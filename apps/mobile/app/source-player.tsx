@@ -1,6 +1,6 @@
 /** A stream from a source plugin, played through the server's proxy (/api/v1/sources/play/<token>). */
 import { useEffect, useRef } from 'react';
-import { useLocalSearchParams, router } from 'expo-router';
+import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { Button } from '@/components/Button';
@@ -8,8 +8,15 @@ import { T } from '@/components/Text';
 import { useApi } from '@/state/session';
 import { t as tr } from '@/i18n';
 import { keepSourceSession } from '@/utils/sourceSession';
+import { STORE_BUILD } from '@/storeBuild';
 
+/** Store builds leave source plugins out (see src/storeBuild.ts): a link to this screen goes home without playing. */
 export default function SourcePlayer() {
+  if (STORE_BUILD) return <Redirect href="/" />;
+  return <SourcePlayerScreen />;
+}
+
+function SourcePlayerScreen() {
   const api = useApi();
   const { u, t, sid } = useLocalSearchParams<{ u?: string; t?: string; sid?: string }>();
   const ok = typeof u === 'string' && /^\/api\/v1\/sources\/play\/[\w-]+$/.test(u);

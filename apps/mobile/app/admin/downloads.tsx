@@ -16,6 +16,7 @@ import { Actions, AdminPage, Badge, Badges, Card, Heading, notify, showError, ty
 import { useTheme } from '@/theme';
 import { formatBytes, formatDate, formatDay, formatTime } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 type Tab = 'queue' | 'calendar' | 'wanted';
 
@@ -132,7 +133,7 @@ function QueueList({ data }: { data: ArrListResponse<ArrQueueItem> }) {
     <>
       {rows.map(({ q, i }) => {
         const tone: Tone = q.warnings.length ? 'warning' : q.status === 'downloading' ? 'primary' : q.status === 'completed' ? 'success' : 'muted';
-        const extra = [q.trackedState && q.trackedState !== q.status ? q.trackedState.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : null, q.downloadClient].filter(Boolean).join(' · ');
+        const extra = [q.trackedState && q.trackedState !== q.status ? q.trackedState.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : null, STORE_BUILD ? null : q.downloadClient].filter(Boolean).join(' · ');
         return (
           <Card key={`${i.id}:${q.id}`}>
             <T weight="700" numberOfLines={2}>
@@ -220,14 +221,17 @@ function WantedList({ data, onSearch, busy }: { data: ArrListResponse<ArrWantedE
         <View key={s.instance.id} style={{ gap: t.space.sm }}>
           <Heading
             right={
-              <Button
-                icon="search"
-                label={tr('admin.downloads.searchAll')}
-                size="sm"
-                variant="secondary"
-                loading={busy === `${s.instance.id}:all`}
-                onPress={() => onSearch(s, s.items.map((x) => x.id), tr('web.itemDetail.items', { count: s.items.length }))}
-              />
+              // Store builds list what's missing without the search actions (see src/storeBuild.ts).
+              STORE_BUILD ? undefined : (
+                <Button
+                  icon="search"
+                  label={tr('admin.downloads.searchAll')}
+                  size="sm"
+                  variant="secondary"
+                  loading={busy === `${s.instance.id}:all`}
+                  onPress={() => onSearch(s, s.items.map((x) => x.id), tr('web.itemDetail.items', { count: s.items.length }))}
+                />
+              )
             }
           >
             {`${s.instance.name} · ${tr('admin.downloads.lengthMissing', { length: s.items.length })}`}
@@ -243,14 +247,16 @@ function WantedList({ data, onSearch, busy }: { data: ArrListResponse<ArrWantedE
                     {[w.subtitle, w.date ? formatDate(w.date) : null].filter(Boolean).join(' · ')}
                   </T>
                 </View>
-                <Button
-                  icon="search"
-                  size="sm"
-                  variant="ghost"
-                  accessibilityLabel={tr('admin.downloads.searchForTitle', { title: w.title })}
-                  loading={busy === `${s.instance.id}:${w.id}`}
-                  onPress={() => onSearch(s, [w.id], w.title)}
-                />
+                {STORE_BUILD ? null : (
+                  <Button
+                    icon="search"
+                    size="sm"
+                    variant="ghost"
+                    accessibilityLabel={tr('admin.downloads.searchForTitle', { title: w.title })}
+                    loading={busy === `${s.instance.id}:${w.id}`}
+                    onPress={() => onSearch(s, [w.id], w.title)}
+                  />
+                )}
               </View>
             </Card>
           ))}

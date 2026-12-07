@@ -15,6 +15,7 @@ import { AdminPage, Badge, Badges, Body, Card, confirmAction, Note, notify, Sele
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 type ScanState = Record<string, { progress?: number; message?: string }>;
 
@@ -119,7 +120,7 @@ export default function AdminLibraries() {
       refreshing={q.refreshing}
       onRefresh={() => void q.refresh()}
     >
-      <Note>{tr('admin.libraries.foldersVibeWatchesFor')}</Note>
+      <Note>{tr(STORE_BUILD ? 'admin.libraries.foldersVibeWatchesForMedia' : 'admin.libraries.foldersVibeWatchesFor')}</Note>
       <View style={{ flexDirection: 'row', gap: t.space.sm }}>
         <Button icon="refresh" label={tr('admin.libraries.scanAll')} variant="secondary" size="sm" onPress={() => void scanAll()} />
         <Button icon="add" label={tr('home.addLibrary')} size="sm" onPress={() => router.push('/admin/libraries/new' as never)} />
@@ -145,7 +146,7 @@ export default function AdminLibraries() {
                       {tr('admin.libraries.items', { count: l.itemCount, value: l.itemCount.toLocaleString() })} · {libraryTypeLabel(l.type)} {tr('admin.libraries.lastScan')} {relativeTime(l.lastScanAt)}
                     </T>
                     <Badges>
-                      {isIptvLibrary(l.type) ? <Badge label="IPTV" tone="primary" /> : null}
+                      {isIptvLibrary(l.type) && !STORE_BUILD ? <Badge label="IPTV" tone="primary" /> : null}
                       {!l.fetchMetadata ? <Badge label={tr('admin.libraries.localMetadata')} /> : null}
                     </Badges>
                     {l.paths.map((p) => (

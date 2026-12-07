@@ -56,6 +56,8 @@ interface BrandFile {
    *  build links only to its own: the defaults (vibems.uk) are for the Vibe app. */
   privacyUrl?: string;
   supportUrl?: string;
+  /** Credits and open-source licences (TMDB attribution included), linked from Settings › About. */
+  creditsUrl?: string;
 }
 
 interface Defaults {
@@ -67,6 +69,7 @@ interface Defaults {
   androidPackage: string;
   privacyUrl: string;
   supportUrl: string;
+  creditsUrl: string;
 }
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'defaults.json'), 'utf8')) as Defaults;
 
@@ -74,6 +77,8 @@ const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'de
 const env = (name: string): string | undefined => process.env[`KINORA_${name}`] ?? process.env[`MEDIAMAX_${name}`];
 
 const isTV = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
+/** Fire TV builds (eas.json `firetv` sets EXPO_FIRETV=1). */
+const isFireTV = process.env.EXPO_FIRETV === '1' || process.env.EXPO_FIRETV === 'true';
 /** App Store / Google Play / Amazon builds (every EAS store profile sets it): see src/storeBuild.ts. */
 const storeBuild = process.env.EXPO_PUBLIC_VIBE_STORE === '1';
 const brandName = env('BRAND');
@@ -190,6 +195,31 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         NSLocalNetworkUsageDescription: `${appName} connects to your media server and to TVs for casting on your local network.`,
         ITSAppUsesNonExemptEncryption: false,
       },
+      // The app's privacy manifest (PrivacyInfo.xcprivacy). Required-reason APIs used by React Native and the Expo
+      // modules: UserDefaults (settings), file timestamps, free disk space (downloads) and system boot time (timers).
+      // No tracking. The Google Cast SDK (iPhone and iPad only; Apple TV builds don't include it) sends Google anonymous
+      // usage statistics about Cast device interactions, declared here as product interaction for analytics, not linked
+      // to the user (docs/PUBLISHING.md › App privacy).
+      privacyManifests: {
+        NSPrivacyAccessedAPITypes: [
+          { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] },
+          { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp', NSPrivacyAccessedAPITypeReasons: ['C617.1'] },
+          { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryDiskSpace', NSPrivacyAccessedAPITypeReasons: ['E174.1'] },
+          { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategorySystemBootTime', NSPrivacyAccessedAPITypeReasons: ['35F9.1'] },
+        ],
+        NSPrivacyTracking: false,
+        NSPrivacyTrackingDomains: [],
+        NSPrivacyCollectedDataTypes: isTV
+          ? []
+          : [
+              {
+                NSPrivacyCollectedDataType: 'NSPrivacyCollectedDataTypeProductInteraction',
+                NSPrivacyCollectedDataTypeLinked: false,
+                NSPrivacyCollectedDataTypeTracking: false,
+                NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAnalytics'],
+              },
+            ],
+      },
     },
     android: {
       package: androidPackage,
@@ -238,6 +268,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // No Face ID: the app stores its sign-in token in the keychain without biometrics.
       ['expo-secure-store', { faceIDPermission: false }],
       'expo-font',
+      // New-episode alerts are local notifications only (src/player/episodeAlerts.ts): no push, so no aps-environment
+      // entitlement (App Store Connect otherwise expects push to be configured).
+      ['expo-notifications', { enableRemoteNotifications: false }],
       // Profile picture upload (phones only; the pod is skipped on tvOS).
       ['expo-image-picker', { photosPermission: `${appName} uses the photos you choose as profile pictures, or as logos and artwork if you manage the server.`, cameraPermission: `${appName} doesn't use the camera.`, microphonePermission: `${appName} doesn't use the microphone or record audio.` }],
       [
@@ -287,6 +320,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           isTV,
           tvosDeploymentTarget: '16.4',
+          // Android TV builds require the leanback feature, so Google Play offers them on TVs only; Fire TV builds keep
+          // it optional (android:required="false").
+          androidTVRequired: isTV && !isFireTV,
           ...(tvBanner ? { androidTVBanner: tvBanner } : {}),
           ...(hasAppleTVImages ? { appleTVImages } : {}),
         },
@@ -301,6 +337,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       fallbackPrimaryColor: brand.primaryColor ?? '#D23A72',
       privacyUrl: brand.privacyUrl ?? (brandName ? null : DEFAULTS.privacyUrl),
       supportUrl: brand.supportUrl ?? (brandName ? null : DEFAULTS.supportUrl),
+      creditsUrl: brand.creditsUrl ?? (brandName ? null : DEFAULTS.creditsUrl),
       ...(brand.easProjectId ? { eas: { projectId: brand.easProjectId } } : {}),
     },
   };

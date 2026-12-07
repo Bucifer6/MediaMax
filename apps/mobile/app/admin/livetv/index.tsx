@@ -17,6 +17,7 @@ import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes, formatDate } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 function AccountInfo({ info }: { info: NonNullable<LiveSource['accountInfo']> }) {
   const exp = accountExpiry(info);
@@ -199,12 +200,12 @@ export default function AdminLiveSources() {
       refreshing={q.refreshing}
       onRefresh={() => void q.refresh()}
     >
-      <Note>{tr('admin.liveSources.xtreamCodesM3uPlaylists')}</Note>
+      <Note>{tr(STORE_BUILD ? 'admin.liveSources.tunersAndReceivers' : 'admin.liveSources.xtreamCodesM3uPlaylists')}</Note>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
         <Button icon="tv-outline" label={tr('admin.overview.channels')} size="sm" variant="secondary" onPress={() => router.push('/admin/channels' as never)} />
         <Button icon="calendar-outline" label={tr('admin.guideAdmin.tvGuide')} size="sm" variant="secondary" onPress={() => router.push('/admin/guide' as never)} />
       </View>
-      <Body q={q} empty={{ when: (d) => !d.length, title: tr('admin.liveSources.noLiveTvSources'), message: tr('admin.liveSources.connectAnIptvProvider'), icon: 'radio-outline' }}>
+      <Body q={q} empty={{ when: (d) => !d.length, title: tr('admin.liveSources.noLiveTvSources'), message: tr(STORE_BUILD ? 'admin.liveSources.connectATunerOrReceiver' : 'admin.liveSources.connectAnIptvProvider'), icon: 'radio-outline' }}>
         {(sources) =>
           sources.map((s) => {
             const info = sourceTypeInfo(s.type);

@@ -4,7 +4,9 @@ import { AppUpdateRows } from '@/components/AppUpdate';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, ScrollView, View } from 'react-native';
+import { account } from '@/api/account';
 import { appVersion } from '@/api/device';
+import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
@@ -20,7 +22,7 @@ import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
 import { webBrowser } from '@/utils/browser';
-import { openAppLink, PRIVACY_URL, SUPPORT_URL } from '@/appLinks';
+import { CREDITS_URL, openAppLink, PRIVACY_URL, SUPPORT_URL } from '@/appLinks';
 import { deviceLocale, LOCALES, t as tr } from '@/i18n';
 
 type ImagePickerModule = typeof import('expo-image-picker');
@@ -44,6 +46,13 @@ export default function SettingsScreen() {
     void getEpisodeAlerts().then(setAlerts);
   }, []);
   const caps = useCapabilities();
+  // Viewers see Trakt and SIMKL only once the admin has set them up (admins keep both rows, to set them up). If the
+  // status can't be read, the row stays.
+  const viewer = !!user && !user.isAdmin;
+  const trakt = useQuery(viewer ? 'trakt:available' : null, (a) => a.trakt(), { staleMs: 300000 });
+  const simkl = useQuery(viewer && !t.isTV ? 'simkl:available' : null, (a) => account(a).simkl(), { staleMs: 300000 });
+  const showTrakt = !viewer || !!trakt.data?.available || (!!trakt.error && !trakt.data);
+  const showSimkl = !viewer || !!simkl.data?.available || (!!simkl.error && !simkl.data);
   const downloads = useDownloads();
   const bottom = useTabBarSpace();
   const [editing, setEditing] = useState(false);
@@ -170,9 +179,9 @@ export default function SettingsScreen() {
           </SettingSection>
 
           <SettingSection title={tr('settings.connectedServices')}>
-            <SettingRow icon="sync-circle-outline" label="Trakt" value={tr('app.settings.scrobbleYourWatchHistory')} onPress={() => router.push('/settings/trakt' as never)} />
+            {showTrakt ? <SettingRow icon="sync-circle-outline" label="Trakt" value={tr('app.settings.scrobbleYourWatchHistory')} onPress={() => router.push('/settings/trakt' as never)} /> : null}
             {caps.music ? <SettingRow icon="musical-notes-outline" label="Last.fm" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/lastfm' as never)} /> : null}
-            {!t.isTV ? <SettingRow icon="checkmark-done-circle-outline" label="SIMKL" value={tr('app.settings.simklValue')} onPress={() => router.push('/settings/simkl' as never)} /> : null}
+            {!t.isTV && showSimkl ? <SettingRow icon="checkmark-done-circle-outline" label="SIMKL" value={tr('app.settings.simklValue')} onPress={() => router.push('/settings/simkl' as never)} /> : null}
             {!user?.isKids ? <SettingRow icon="download-outline" label={tr('web.historyImport.title')} value="Plex · Jellyfin · Emby" onPress={() => router.push('/settings/history-import' as never)} /> : null}
             {caps.music && !t.isTV ? <SettingRow icon="headset-outline" label="ListenBrainz" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/listenbrainz' as never)} /> : null}
           </SettingSection>
@@ -212,9 +221,12 @@ export default function SettingsScreen() {
             {SUPPORT_URL && !t.isTV ? (
               <SettingRow icon="chatbubble-ellipses-outline" label={tr('app.settings.appSupport')} onPress={() => openAppLink(tr('app.settings.appSupport'), SUPPORT_URL)} />
             ) : null}
+            {CREDITS_URL && !t.isTV ? (
+              <SettingRow icon="ribbon-outline" label={tr('app.settings.creditsAndLicences')} onPress={() => openAppLink(tr('app.settings.creditsAndLicences'), CREDITS_URL)} />
+            ) : null}
             <SettingRow label={tr('admin.devices.device')} value={device?.deviceName} chevron={false} />
             <SettingRow icon="help-circle-outline" label={tr('nav.help')} value={tr('app.settings.guidesAndTroubleshooting')} onPress={openHelp} />
-            {branding?.supportUrl && /^(https?:\/\/|mailto:)/i.test(branding.supportUrl) ? (
+            {branding?.supportUrl && !t.isTV && /^(https?:\/\/|mailto:)/i.test(branding.supportUrl) ? (
               <SettingRow icon="help-buoy-outline" label={tr('nav.contactSupport')} onPress={() => void Linking.openURL(branding.supportUrl!).catch(() => undefined)} />
             ) : null}
           </SettingSection>

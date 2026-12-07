@@ -13,6 +13,7 @@ import { Img } from '@/components/Img';
 import { Screen, ScreenHeader } from '@/components/Screen';
 import { EmptyState, ErrorState, Loading } from '@/components/States';
 import { T } from '@/components/Text';
+import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { itemHref } from '@/utils/nav';
 import { getLocale, t as tr } from '@/i18n';
@@ -40,6 +41,7 @@ export default function CalendarScreen() {
   const t = useTheme();
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const [followingOnly, setFollowingOnly] = useState(false);
+  const { user } = useSession();
   const { data, error, loading, refresh } = useQuery('calendar', (api, signal) => api.calendar({}, signal), { staleMs: 300000 });
 
   const sections = useMemo(() => {
@@ -61,7 +63,7 @@ export default function CalendarScreen() {
   const thumbW = t.isTV ? t.s(150) : 96;
   return (
     <Screen>
-      <ScreenHeader title={tr('home.row.upcoming')} subtitle={data && !data.tmdbConfigured ? tr('app.calendar.upcomingEpisodesNeedA') : undefined} />
+      <ScreenHeader title={tr('home.row.upcoming')} subtitle={data && !data.tmdbConfigured && user?.isAdmin ? tr('app.calendar.upcomingEpisodesNeedA') : undefined} />
       <View style={{ flexDirection: 'row', gap: t.space.sm, paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm }}>
         <Chip label={tr('app.calendar.allShows')} selected={!followingOnly} onPress={() => setFollowingOnly(false)} hasTVPreferredFocus />
         <Chip label={tr('app.calendar.showsIFollow')} icon="heart-outline" selected={followingOnly} onPress={() => setFollowingOnly(true)} />
