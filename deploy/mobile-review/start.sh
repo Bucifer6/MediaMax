@@ -10,4 +10,5 @@ docker compose exec -T review sh -ec '
       -pix_fmt yuv420p -c:a aac -af volume=0.1 -movflags +faststart .rendering.mp4
     mv .rendering.mp4 "Vibe Playback.mp4"
   fi'
+docker compose exec -T review node --input-type=module < library.mjs
 python3 provision.py
