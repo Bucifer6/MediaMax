@@ -52,6 +52,10 @@ interface BrandFile {
    * car-quality review. KINORA_ANDROID_AUTO=1 / =0 overrides both.
    */
   androidAuto?: boolean;
+  /** The app's privacy policy and support pages, linked from the connect screen and Settings › About. A white-label
+   *  build links only to its own: the defaults (vibems.uk) are for the Vibe app. */
+  privacyUrl?: string;
+  supportUrl?: string;
 }
 
 interface Defaults {
@@ -61,6 +65,8 @@ interface Defaults {
   legacySchemes: string[];
   bundleId: string;
   androidPackage: string;
+  privacyUrl: string;
+  supportUrl: string;
 }
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'defaults.json'), 'utf8')) as Defaults;
 
@@ -293,6 +299,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       defaultServerUrl: brand.serverUrl ?? env('SERVER_URL') ?? null,
       lockServer: brand.lockServer ?? env('LOCK_SERVER') === '1',
       fallbackPrimaryColor: brand.primaryColor ?? '#D23A72',
+      privacyUrl: brand.privacyUrl ?? (brandName ? null : DEFAULTS.privacyUrl),
+      supportUrl: brand.supportUrl ?? (brandName ? null : DEFAULTS.supportUrl),
       ...(brand.easProjectId ? { eas: { projectId: brand.easProjectId } } : {}),
     },
   };

@@ -4706,6 +4706,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.settings.downloadQuality': 'Calitatea descărcărilor',
   'app.settings.switchServer': 'Schimbă serverul',
   'app.settings.about': 'Despre',
+  'app.settings.privacyPolicy': 'Politica de confidențialitate',
+  'app.settings.appSupport': 'Asistență pentru aplicație',
   'app.settings.deviceId': 'ID dispozitiv',
   'app.settings.defaultDownloadQuality': 'Calitatea implicită a descărcărilor',
   'app.calendar.added': 'Adăugat {value}',

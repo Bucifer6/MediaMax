@@ -4600,6 +4600,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.settings.downloadQuality': 'Calidad de descarga',
   'app.settings.switchServer': 'Cambiar de servidor',
   'app.settings.about': 'Acerca de',
+  'app.settings.privacyPolicy': 'Política de privacidad',
+  'app.settings.appSupport': 'Soporte de la app',
   'app.settings.deviceId': 'ID del dispositivo',
   'app.settings.defaultDownloadQuality': 'Calidad de descarga predeterminada',
   'app.calendar.added': 'Añadido {value}',

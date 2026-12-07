@@ -14,6 +14,7 @@ import { T } from '@/components/Text';
 import { useSession, type SavedServer } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { openAppLink, PRIVACY_URL } from '@/appLinks';
 
 export default function ConnectScreen() {
   const t = useTheme();
@@ -130,6 +131,9 @@ export default function ConnectScreen() {
               ) : null}
               <Button label={tr('app.connect.connect')} icon="arrow-forward" onPress={connect} loading={busy} block size="lg" hasTVPreferredFocus={!servers.length} />
             </View>
+          ) : null}
+          {PRIVACY_URL && !t.isTV ? (
+            <Button label={tr('app.settings.privacyPolicy')} variant="ghost" size="sm" onPress={() => openAppLink(tr('app.settings.privacyPolicy'), PRIVACY_URL)} />
           ) : null}
         </View>
       </KeyboardAwareScrollView>

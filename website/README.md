@@ -37,6 +37,7 @@ launches:
 
 DNS (Cloudflare, done): `vibems.uk` has the four GitHub Pages `A` and four `AAAA` records, and `www` is a `CNAME`
 to `bucifer6.github.io`, all **DNS only** (grey cloud) so GitHub can issue the HTTPS certificate. Keep them unproxied.
+`test.vibems.uk` is an `A` record to the VPS (185.217.124.37), DNS only, for the app-review server in `deploy/mobile-review/`.
 `server.vibems.uk` is separate and untouched. (Before this, `vibems.uk` and `www` were proxied `A` records to
 `185.217.124.37`.)
 

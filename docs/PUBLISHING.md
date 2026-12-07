@@ -53,13 +53,15 @@ Vibe is a client for a server the user runs, so reviewers can't test it without 
 
 - **A demo server** reachable from the internet over HTTPS, with **legal, freely redistributable content only** (public-domain films, Creative Commons shorts such as Blender Open Movies) and no IPTV channels. Reviewers reject apps when they see commercial films or live TV they think is unlicensed.
 - **A reviewer account** on it (username + password), no 2FA, plus a link code flow that works.
-- **Review notes** explaining: the app connects to the user's own Vibe server; enter `https://demo.<your-domain>` and the credentials; content on the demo server is public domain.
+- **Review notes** explaining: the app connects to the user's own Vibe server; enter `https://test.vibems.uk` and the credentials; content on the demo server is openly licensed (credits at https://vibems.uk/credits/).
 - **Content policy wording**: the app doesn't provide content; users stream their own media. Don't mention IPTV, Xtream or "free channels" anywhere in listings or screenshots — this is the most common reason media-server apps get rejected or pulled.
 - **Screenshots** from the demo server (no copyrighted posters). The screenshot pipeline (`npm run screenshots`) already builds a fictional demo library; it can render store sizes.
 
 ### The demo server for reviewers
 
-Set it up so a reviewer sees a plain home media library and nothing a store could read as a piracy tool:
+`deploy/mobile-review/` sets one up at `https://test.vibems.uk` with one command (see its README): an isolated container
+beside your own server, openly licensed films and music, one viewer account per store, and the features below already
+turned off. DNS for `test.vibems.uk` is in place. What it does, if you build one by hand instead:
 
 - **Content:** public-domain and Creative Commons films, music and photos only (Blender Open Movies, Internet Archive
   public-domain films, Free Music Archive). No posters of commercial films, anywhere.
@@ -70,7 +72,7 @@ Set it up so a reviewer sees a plain home media library and nothing a store coul
 - **Help Centre:** the built-in articles about Live TV mention IPTV; with Live TV off they aren't linked from the app,
   but remove `server/help/troubleshooting/live-tv-problems.md`, `watching/live-tv.md` and `watching/multiview.md` from
   the demo server's copy to be sure.
-- **HTTPS** with a real certificate (Admin → Network → built-in HTTPS), on a hostname such as `demo.vibems.uk`.
+- **HTTPS** with a real certificate, on `test.vibems.uk` (Caddy in front, as in `deploy/mobile-review/Caddyfile.example`).
 
 What store builds change by themselves (`EXPO_PUBLIC_VIBE_STORE=1`, set by every store profile in `eas.json`; see
 `apps/mobile/src/storeBuild.ts`): no in-app APK updater, no "More sources" button or its settings, no IPTV
@@ -81,8 +83,9 @@ provider or playlist types when adding a Live TV source in Admin, and no Android
 
 > Vibe is a client for a media server the user runs at home (like Plex or Jellyfin). It doesn't provide any content:
 > users play their own videos, music and photos from their own server.
-> To review: on first launch enter `https://demo.vibems.uk`, then sign in as `reviewer` / `<password>`. The demo
-> server only holds public-domain and Creative Commons media.
+> To review: on first launch enter `https://test.vibems.uk`, then sign in as `iphone-review` (App Store) or
+> `android-review` (Google Play, Amazon) / `<password>`. The demo server only holds openly licensed media; credits and
+> licences: https://vibems.uk/credits/
 > Users connect to their server on their home network, which commonly uses plain http on local addresses; that is
 > why the app allows local networking (NSAllowsLocalNetworking). Everything else uses HTTPS.
 > Accounts are created by the server's owner or through an invite link from them. Users can delete their account in

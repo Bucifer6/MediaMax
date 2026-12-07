@@ -4849,6 +4849,8 @@ export const en = {
   'app.settings.downloadQuality': 'Download quality',
   'app.settings.switchServer': 'Switch server',
   'app.settings.about': 'About',
+  'app.settings.privacyPolicy': 'Privacy policy',
+  'app.settings.appSupport': 'App support',
   'app.settings.deviceId': 'Device ID',
   'app.settings.defaultDownloadQuality': 'Default download quality',
   'app.calendar.added': 'Added {value}',
