@@ -439,16 +439,21 @@ export function applyWatched(userId: string, itemId: string, ud: UserData | unde
     Math.max(1, Math.trunc(ud?.playCount ?? 1)), last, last, last, userId, itemId);
 }
 
-/** A resume point, unless the item is already watched here or has a more recent position. */
+/**
+ * A resume point, unless the item is already watched here or has a more recent position. One the source gives no
+ * date for keeps no date (Continue watching sorts it last) rather than taking the import time, which would put old
+ * abandoned titles at the front of the row; it never replaces a position that has a date.
+ */
 export function applyResume(userId: string, itemId: string, ud: UserData | undefined): boolean {
   const pos = Math.max(0, Math.round(ud?.positionMs ?? 0));
   if (!pos) return false;
-  const last = isoOrNull(ud?.lastPlayed) ?? nowIso();
+  const last = isoOrNull(ud?.lastPlayed);
   db.run('INSERT OR IGNORE INTO user_data (user_id, item_id) VALUES (?, ?)', userId, itemId);
   const r = db.run(
-    `UPDATE user_data SET position_ms = ?, last_played_at = ?
-     WHERE user_id = ? AND item_id = ? AND played = 0 AND (position_ms = 0 OR last_played_at IS NULL OR last_played_at <= ?)`,
-    pos, last, userId, itemId, last);
+    `UPDATE user_data SET position_ms = ?, last_played_at = COALESCE(?, last_played_at)
+     WHERE user_id = ? AND item_id = ? AND played = 0
+       AND (position_ms = 0 OR last_played_at IS NULL OR (? IS NOT NULL AND last_played_at <= ?))`,
+    pos, last, userId, itemId, last, last);
   return r.changes > 0;
 }
 

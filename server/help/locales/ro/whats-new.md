@@ -1,6 +1,6 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 0.9.30
+version: 0.9.31
 ---
 
 **Imagine**
