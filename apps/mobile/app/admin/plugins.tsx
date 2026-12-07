@@ -1,4 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
+import { Redirect } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Linking, View } from 'react-native';
 import type { PluginCatalogEntry, PluginInfo, PluginManifest, PluginSetting, PluginStatus } from '@/api/types';
@@ -17,6 +18,7 @@ import { relativeTime } from '@/admin/format';
 import { Actions, AdminPage, Badge, Badges, Card, confirmAction, Note, notify, SelectField, showError, SwitchField, TextField, type Tone } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 type Tab = 'installed' | 'catalog' | 'repositories';
 const DOCS_URL = 'https://github.com/Bucifer6/MediaMax/blob/main/docs/PLUGINS.md';
@@ -503,7 +505,13 @@ function usePlugins() {
 }
 
 /** Installed plugins (enable, settings, update, uninstall, upload), the repositories' catalogue, and the repository list. */
+/** Store builds leave plugins out (see src/storeBuild.ts); the web app still manages them. */
 export default function AdminPlugins() {
+  if (STORE_BUILD) return <Redirect href={'/admin' as never} />;
+  return <AdminPluginsScreen />;
+}
+
+function AdminPluginsScreen() {
   const admin = useAdminApi();
   const [tab, setTab] = useState<Tab>('installed');
   const installed = usePlugins();

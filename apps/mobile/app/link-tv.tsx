@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -45,7 +45,7 @@ export default function LinkTvScreen() {
             <Icon name="tv-outline" size={40} color={t.colors.primary} />
           </View>
           <T variant="title" center>{tr('web.pair.enterTheCodeOn')}</T>
-          <T tone="muted" center>{tr('app.linktv.openTheAppOn')}</T>
+          <T tone="muted" center>{tr(Platform.OS === 'ios' ? 'app.linktv.openTheAppOnAppleTv' : Platform.OS === 'android' ? 'app.linktv.openTheAppOnAndroidTv' : 'app.linktv.openTheAppOn')}</T>
         </View>
         <Input
           value={code}

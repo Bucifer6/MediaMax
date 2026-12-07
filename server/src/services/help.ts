@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HelpArticle, HelpArticleSummary, HelpAudience, HelpHeading, HelpIndex, HelpSearchResponse, HelpSearchResult, HelpSection, HelpWhatsNew } from '@mediamax/shared';
 import { config } from '../config.js';
+import { getBranding } from './branding.js';
 import { logger } from '../util/log.js';
 
 const log = logger('help');
@@ -26,6 +27,8 @@ export interface LoadedArticle {
   summary: string;
   section: string;
   audience: HelpAudience;
+  /** Server features (Branding › Features) the article is about: non-admins don't see it while any is turned off. */
+  features: string[];
   keywords: string[];
   related: string[];
   order: number;
@@ -299,6 +302,7 @@ export function loadHelp(dir = config.helpDir): Loaded {
       summary: meta.summary ?? '',
       section: meta.section ?? (rel || 'getting-started'),
       audience: meta.audience === 'admin' ? 'admin' : 'everyone',
+      features: list(meta.features),
       keywords: list(meta.keywords),
       related: list(meta.related),
       order: Number.isFinite(Number(meta.order)) ? Number(meta.order) : 100,
@@ -350,7 +354,17 @@ const loaded = () => (cache ??= loadHelp());
 
 /* ------------------------------- queries ------------------------------- */
 
-const visible = (a: LoadedArticle, isAdmin: boolean) => isAdmin || a.audience !== 'admin';
+/**
+ * Admins read everything. Everyone else skips admin articles and articles about a feature this server has turned
+ * off (a `features: liveTv, dvr` front-matter line), so Help never describes screens the reader can't open.
+ */
+const visible = (a: LoadedArticle, isAdmin: boolean) => {
+  if (isAdmin) return true;
+  if (a.audience === 'admin') return false;
+  if (!a.features.length) return true;
+  const on = getBranding().features as unknown as Record<string, boolean | undefined>;
+  return a.features.every((f) => on[f] !== false);
+};
 
 /** Articles, search index and section titles in `locale` (English where there is no translation). */
 function view(locale: string): { articles: Map<string, LoadedArticle>; index: SearchIndex; section: (s: SectionDef) => { title: string; description: string } } {

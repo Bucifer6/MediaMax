@@ -102,8 +102,9 @@ Vibe is a library server and ships no outside sources. Plugins can add them:
 - `ctx.sources.registerStreamProvider({ id, name, streams(query) })` — streams for a movie or an episode (`SourceQuery`
   with IMDb / TMDB ids, season, episode). They show in the stream picker under the library's own copy, sorted
   ready-to-play first, then by quality. A stream is a direct `url` (with optional `headers`), or a `resolve`
-  (`{ kind: 'infohash' | 'magnet' | …, value, fileIdx? }`) that a resolver turns into one.
-- `ctx.sources.registerResolver({ id, name, kinds, resolve(input) })` — e.g. a debrid account turning a magnet into a link.
+  (`{ kind, value, fileIdx? }`, with a `kind` name you choose) that a resolver turns into one.
+- `ctx.sources.registerResolver({ id, name, kinds, resolve(input) })` — e.g. turning a file id on another server you run
+  into a playable link.
 - `ctx.sources.registerCatalogProvider({ id, name, rows() })` — rows of titles (titles in the library link to it).
 - `ctx.net.safeFetch(url)` — fetch for URLs that come from remote content (refuses private / LAN addresses).
 
@@ -120,8 +121,8 @@ What Vibe enforces for every source plugin:
 - Resolving is limited to 30 per user per 10 minutes, speed tests to 6. Tokens stop working when their plugin is disabled.
 - Profiles: external sources follow the profile row (admin-set in Users), never Kids, and only when the account owner may use them.
 
-Examples in `plugins/examples/`: **stremio-addons** (Stremio add-on protocol: catalogs, streams, subtitles),
-**debrid-sources** (Real-Debrid, TorBox, Premiumize resolver), **external-mediaserver** (Jellyfin / Emby / Plex copies).
+Example in `plugins/examples/`: **external-mediaserver** (copies of a title on your own Jellyfin, Emby or Plex server).
+Only add sources you have the rights to play.
 
 ## Publishing a repository
 

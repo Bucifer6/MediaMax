@@ -18,7 +18,7 @@ Dacă ai piesa în biblioteca de muzică, **În biblioteca ta** te duce direct l
 
 ## Folosirea microfonului {#microphone}
 
-Unele titluri nu pot fi ascultate direct (de exemplu fluxurile IPTV fără fișier local) sau nu se găsește nicio potrivire. Într-un browser de telefon, atinge **Folosește microfonul** și ține telefonul lângă difuzoare cam 10 secunde. Prima dată, browserul îți cere permisiunea pentru microfon; înregistrarea e folosită doar pentru căutare și nu este păstrată.
+Unele titluri nu pot fi ascultate direct (de exemplu titlurile transmise de la o sursă TV live, fără fișier local) sau nu se găsește nicio potrivire. Într-un browser de telefon, atinge **Folosește microfonul** și ține telefonul lângă difuzoare cam 10 secunde. Prima dată, browserul îți cere permisiunea pentru microfon; înregistrarea e folosită doar pentru căutare și nu este păstrată.
 
 Aplicația de telefon identifică doar din fișier.
 

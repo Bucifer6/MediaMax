@@ -14,6 +14,7 @@ import { accountExpiry, accountStatusLabel, SOURCE_TYPES, SOURCE_URL_PLACEHOLDER
 import { AdminPage, Badge, Badges, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField } from '@/admin/ui';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 const FRITZ_LISTS = () => [
   { value: 'tvhd', label: tr('web.sourceForm.tvHd') },
@@ -167,7 +168,7 @@ export default function AdminLiveSourceEdit() {
   const fritzLists = opts.fritzLists?.length ? opts.fritzLists : ['tvhd', 'tvsd'];
   const satipMode = opts.satipMode ?? 'm3u';
   const epgHint =
-    f.type === 'xtream' ? tr('web.sourceForm.optionalDefaultsToThe') : f.type === 'tvheadend' || f.type === 'enigma2' ? tr('web.sourceForm.optionalTheDevicesOwn') : f.type === 'satip' ? tr('web.sourceForm.optionalOrAddAn') : tr('web.sourceForm.optional');
+    f.type === 'xtream' ? tr('web.sourceForm.optionalDefaultsToThe') : f.type === 'tvheadend' || f.type === 'enigma2' ? tr('web.sourceForm.optionalTheDevicesOwn') : f.type === 'satip' ? tr(STORE_BUILD ? 'web.sourceForm.optionalOrAddAnXmltv' : 'web.sourceForm.optionalOrAddAn') : tr('web.sourceForm.optional');
 
   return (
     <AdminPage
@@ -211,7 +212,7 @@ export default function AdminLiveSourceEdit() {
       {f.type === 'satip' || f.type === 'hdhomerun' ? <Discover kind={f.type} onPick={pickDevice} /> : null}
 
       <SettingSection>
-        <TextField label={tr('settings.profiles.name')} value={f.name} onChange={(v) => set('name', v)} placeholder={tuner ? info.label : tr('web.sourceForm.myIptv')} autoCapitalize="words" />
+        <TextField label={tr('settings.profiles.name')} value={f.name} onChange={(v) => set('name', v)} placeholder={tuner || STORE_BUILD ? info.label : tr('web.sourceForm.myIptv')} autoCapitalize="words" />
         <TextField
           label={sourceUrlLabel(f.type)}
           hint={f.type === 'enigma2' ? tr('web.sourceForm.openwebifAddressStreamsCome') : f.type === 'satip' ? tr('web.sourceForm.ipAddressOfThe') : undefined}

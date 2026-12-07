@@ -1,9 +1,9 @@
 {
   "name": "mediamax",
   "private": true,
-  "version": "0.9.31",
+  "version": "0.9.32",
   "license": "MIT",
-  "description": "Vibe - all-in-one self-hosted media server with Xtream IPTV, live TV, DVR and fully server-driven branding.",
+  "description": "Vibe - self-hosted media server for your own films, shows, music and photos, with live TV, DVR and fully server-driven branding.",
   "workspaces": [
     "shared",
     "server",

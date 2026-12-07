@@ -3,6 +3,7 @@ title: Recording TV shows
 summary: Record one programme or a whole series, manage series rules and skip ad breaks in recordings.
 section: watching
 audience: everyone
+features: liveTv, dvr
 keywords: dvr, record, recording, series, rule, schedule, priority, conflict, padding, commercials, ad break, skip ads
 related: live-tv, multiview
 order: 15

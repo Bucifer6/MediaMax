@@ -18,7 +18,7 @@ Si la chanson est dans votre bibliothèque musicale, **Dans votre bibliothèque*
 
 ## Utiliser le micro {#microphone}
 
-Certains titres ne peuvent pas être écoutés directement (par exemple les flux IPTV sans fichier local), ou aucune correspondance n’est trouvée. Dans le navigateur d’un téléphone, touchez **Utiliser le microphone** et tenez le téléphone près des haut-parleurs pendant environ 10 secondes. Votre navigateur demande l’autorisation d’utiliser le micro la première fois ; l’enregistrement sert uniquement à la recherche et n’est pas conservé.
+Certains titres ne peuvent pas être écoutés directement (par exemple les titres diffusés depuis une source de TV en direct, sans fichier local), ou aucune correspondance n’est trouvée. Dans le navigateur d’un téléphone, touchez **Utiliser le microphone** et tenez le téléphone près des haut-parleurs pendant environ 10 secondes. Votre navigateur demande l’autorisation d’utiliser le micro la première fois ; l’enregistrement sert uniquement à la recherche et n’est pas conservé.
 
 L’application pour téléphone identifie uniquement à partir du fichier.
 

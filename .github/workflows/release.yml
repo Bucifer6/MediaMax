@@ -418,81 +418,6 @@ jobs:
           name: vibe-android-${{ matrix.tv && 'tv' || 'phone' }}
           path: out/*
 
-  # iPhone / iPad: an unsigned .ipa for AltStore / SideStore (they sign it on the device with the viewer's Apple ID),
-  # plus the AltStore source (apps.json) that lists it.
-  ios-ipa:
-    name: iPhone / iPad (.ipa for AltStore / SideStore)
-    needs: version
-    # Xcode 27.x lives on the "xcode-27" image (macOS 27; Xcode 27.0/27.1/27.2 as of image 20261123). macos-latest
-    # (macOS 26) only has Xcode <= 26.6, whose iOS 26.5 SDK leaves the app letterboxed on iPhone Duo.
-    runs-on: xcode-27
-    timeout-minutes: 75
-    defaults:
-      run:
-        working-directory: apps/mobile
-    env:
-      CI: '1'
-      VIBE_APP_VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/mobile/package-lock.json
-      - name: Select Xcode 27.1 or newer (iOS 27.1 SDK, needed to fill the iPhone Duo screens)
-        run: |
-          # Apps built with an older SDK run letterboxed on iPhone Duo (and without the iOS 27 side rail), so never
-          # fall back silently to an old Xcode: pick the newest installed Xcode_X.Y[.Z].app that is >= 27.1, or fail.
-          min=27.1
-          # vge A B: is version A >= version B (numeric, field by field)?
-          vge() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m;
-            for (i = 1; i <= k; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
-          best=''; bestv=''
-          for app in /Applications/Xcode_*.app; do
-            [ -d "$app" ] || continue
-            v=$(basename "$app" .app); v=${v#Xcode_}
-            case "$v" in *[!0-9.]*) continue ;; esac
-            vge "$v" "$min" || continue
-            if [ -z "$bestv" ] || ! vge "$bestv" "$v"; then best=$app; bestv=$v; fi
-          done
-          if [ -z "$best" ]; then
-            echo "::error::No Xcode >= $min on this runner (found: $(ls -d /Applications/Xcode_*.app 2>/dev/null | xargs -n1 basename | tr '\n' ' ')). Builds with an older SDK are letterboxed on iPhone Duo; update runs-on to an image with Xcode $min+."
-            exit 1
-          fi
-          echo "Using $best"
-          sudo xcode-select -s "$best/Contents/Developer"
-          xcodebuild -version
-          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK $sdk"
-          if ! vge "$sdk" "$min"; then echo "::error::iOS SDK $sdk is older than $min"; exit 1; fi
-      - name: Install dependencies
-        run: npm ci
-      - name: Generate the native project (and install pods)
-        run: npx expo prebuild --platform ios --clean
-      - name: Build for devices (unsigned)
-        run: |
-          ws=$(ls -d ios/*.xcworkspace | head -1)
-          scheme=$(basename "$ws" .xcworkspace)
-          set -o pipefail
-          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
-      - name: Package the .ipa and the AltStore source
-        run: |
-          app=$(find build/Build/Products -maxdepth 2 -name '*.app' -path '*iphoneos*' | head -1)
-          mkdir -p Payload "$GITHUB_WORKSPACE/out"
-          cp -R "$app" Payload/
-          f="vibe-ios-$VIBE_APP_VERSION.ipa"
-          zip -qr "$GITHUB_WORKSPACE/out/$f" Payload
-          cd "$GITHUB_WORKSPACE"
-          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "apps/mobile/$app/Info.plist")
-          node scripts/altstore-source.mjs "out/$f" "https://github.com/${{ github.repository }}/releases/download/v$VIBE_APP_VERSION/$f" "$VIBE_APP_VERSION" "$bundle" > out/vibe-altstore.json
-          (cd out && shasum -a 256 "$f" > "$f.sha256")
-          cat out/vibe-altstore.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: vibe-ios
-          path: out/*
-
   # LG webOS: the packaged app plus a Homebrew Channel repository manifest (sideloading without the CLI).
   webos:
     name: LG webOS package
@@ -527,7 +452,7 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [version, binaries, docker, android-apps, webos, ios-ipa]
+    needs: [version, binaries, docker, android-apps, webos]
     # The apps are optional (no signing key → none attached): only the server builds must have succeeded.
     if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' }}
     runs-on: ubuntu-latest
@@ -555,9 +480,14 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Vibe ${{ needs.version.outputs.version }}
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
-          generate_release_notes: true
+          # The notes are this text only: no list generated from pull request titles, which are written for developers.
+          # What changed is in the release notes users read in the app (server/help/whats-new.md).
+          generate_release_notes: false
           body: |
-            ${{ startsWith(needs.version.outputs.version, '0.') && '> **Early preview (0.x).** The server and web app are tested end to end; the phone, TV and Roku apps have not yet been tested on real devices. Please report problems in Issues.' || '' }}
+            ${{ startsWith(needs.version.outputs.version, '0.') && '> **Early preview (0.x).** Please report problems in Issues.' || '' }}
+
+            **What's new:** in the app, open **Help → What's new**, or read
+            [the release notes](https://github.com/${{ github.repository }}/blob/v${{ needs.version.outputs.version }}/server/help/whats-new.md).
 
             ## Downloads
             | Platform | File |
@@ -568,7 +498,6 @@ jobs:
             | Linux arm64 (Raspberry Pi 4/5 64-bit, ARM servers) | `vibe-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
             | Android phones / tablets (sideload; updates itself) | `vibe-android-phone-${{ needs.version.outputs.version }}.apk` (when attached) |
             | Android TV / Google TV / Fire TV (sideload; updates itself) | `vibe-android-tv-${{ needs.version.outputs.version }}.apk` (when attached) |
-            | iPhone / iPad via AltStore / SideStore (add the source `vibe-altstore.json`) | `vibe-ios-${{ needs.version.outputs.version }}.ipa` |
             | LG webOS (developer mode / Homebrew Channel) | `vibe-webos-${{ needs.version.outputs.version }}.ipk`, repository manifest `vibe-webos.manifest.json` |
             | Docker / NAS (amd64, arm64) | `docker pull ghcr.io/${{ github.repository_owner }}/vibe:${{ needs.version.outputs.version }}` (lower-case the owner; `…/kinora` is still published too) |
 
@@ -581,9 +510,7 @@ jobs:
             release/*.zip
             release/*.tar.gz
             release/*.apk
-            release/*.ipa
             release/*.ipk
-            release/vibe-altstore.json
             release/vibe-webos.manifest.json
             release/vibe-webos-icon.png
             release/SHA256SUMS.txt
@@ -682,7 +609,7 @@ jobs:
           tags: ${{ env.TAGS }}
           labels: |
             org.opencontainers.image.title=Vibe
-            org.opencontainers.image.description=Self-hosted media server with IPTV, live TV, DVR and server-driven branding
+            org.opencontainers.image.description=Self-hosted media server for your own films, shows, music and photos.
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}

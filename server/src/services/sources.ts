@@ -11,7 +11,7 @@ const log = logger('sources');
 
 /**
  * Bring your own sources: plugins add catalogs (rows of titles), stream providers (streams for a movie or episode)
- * and resolvers (magnet / NZB / debrid link → a playable URL). Vibe itself ships none and stays a library server.
+ * and resolvers (a plugin's own stream reference → a playable URL). Vibe itself ships none and stays a library server.
  *
  * Rules the server enforces for every plugin:
  *  - only users the admin allowed (`allowExternalSources`), never Kids profiles;
@@ -28,7 +28,7 @@ export interface ProviderStream {
   description?: string | null;
   /** A direct http(s) URL… */
   url?: string;
-  /** …or something a resolver turns into one (magnet:, an info hash, an NZB URL, a debrid file id). */
+  /** …or something a resolver turns into one (an id or link only that plugin understands). */
   resolve?: { kind: string; value: string; fileIdx?: number };
   headers?: Record<string, string>;
   quality?: SourceStream['quality'];
@@ -61,7 +61,7 @@ export interface Resolver {
   id: string;
   name: string;
   allowPrivateUrls?: boolean;
-  /** Which `resolve.kind` values it handles (e.g. ["magnet", "infohash"]). */
+  /** Which `resolve.kind` values it handles (e.g. ["library-file-id"]). */
   kinds: string[];
   resolve(input: { kind: string; value: string; fileIdx?: number }): Promise<{ url: string; headers?: Record<string, string> } | null>;
 }
@@ -179,7 +179,7 @@ function take(userId: string, token: string): Held {
 
 /* ------------------------------- rate limits ------------------------------- */
 
-/** Resolving can add torrents to the admin's debrid account and a speed test downloads 8 MB: both are rationed. */
+/** Resolving can call a plugin's paid or rate-limited service and a speed test downloads 8 MB: both are rationed. */
 const LIMITS = { resolve: { n: 30, windowMs: 10 * 60000 }, speedtest: { n: 6, windowMs: 10 * 60000 } } as const;
 const usage = new Map<string, number[]>();
 export function takeBudget(userId: string, kind: keyof typeof LIMITS) {
@@ -321,8 +321,8 @@ export async function resolveToken(user: User, token: string): Promise<ResolvedS
   if (pending) return pending;
   const input = h.stream.resolve!;
   const r = [...resolvers.values()].find((x) => x.kinds.includes(input.kind));
-  if (!r) throw new HttpError(409, 'No resolver plugin can open this stream (install one, e.g. a debrid plugin)', 'no_resolver');
-  // Every resolver run is rationed, whichever route asked for it (it can add torrents to the admin's debrid account).
+  if (!r) throw new HttpError(409, 'No installed plugin can open this stream', 'no_resolver');
+  // Every resolver run is rationed, whichever route asked for it (it can call a plugin's paid or rate-limited service).
   takeBudget(user.id, 'resolve');
   const run = runResolver(h, r, input).finally(() => resolving.delete(token));
   resolving.set(token, run);

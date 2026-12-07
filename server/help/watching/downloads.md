@@ -36,4 +36,4 @@ On a title's page, the download button saves the file to your computer. For vide
 ## Tips
 
 - Download on Wi-Fi: originals can be tens of gigabytes.
-- Live TV channels and titles streamed from an IPTV provider can't be downloaded.
+- Live TV channels, and titles streamed from a Live TV source rather than stored on the server, can't be downloaded.

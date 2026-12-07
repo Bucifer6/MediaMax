@@ -105,9 +105,9 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Watch together with clock-offset sync, waiting for buffering members and gentle drift correction | ✅ | 🟡 | ❌ | ✅ |
 | External players get the subtitle files and go on to the next episode | ❌ | 🟡 | ❌ | ✅ |
 | Bring-your-own-sources plugin API (stream / catalog / resolver providers) with per-user permission, server-side proxy and SSRF guard | ❌ | Plugin | ❌ | ✅ |
-| Example source plugins: Stremio add-ons (catalogs, streams, subtitles), debrid resolver (Real-Debrid, TorBox, Premiumize), Jellyfin / Emby / Plex copies | ❌ | Plugin | ❌ | ✅ |
+| Example source plugin: copies on your own Jellyfin / Emby / Plex server in the stream picker | ❌ | Plugin | ❌ | ✅ |
 | Android TV / Google TV home screen "Play Next" row (Continue watching + Next up, opening the player) | ✅ | ✅ | ✅ | ✅ |
-| Sideloaded Android apps update themselves (stable / beta); AltStore / SideStore source for iPhone; webOS Homebrew Channel manifest | ❌ | ❌ | ❌ | ✅ |
+| Android apps from GitHub releases update themselves (stable / beta); webOS Homebrew Channel manifest | ❌ | ❌ | ❌ | ✅ |
 | New-episode alerts on phones (local, from the server's calendar; no push service) | 🟡 | ❌ | ✅ | ✅ |
 | Season × episode ratings grid, studio / network logos linking to Discover, rating-badge posters (RPDB / Top Posters) | ❌ | ❌ | ❌ | ✅ |
 | Skip recaps, previews and ad breaks (comskip / `.edl` markers) | 🟡 | 🟡 (plugins) | 🟡 | ✅ |
@@ -131,7 +131,10 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Automatic subtitles as a last resort: speech-to-text (whisper.cpp or an OpenAI-compatible API) at night, low priority, resumable; LLM translation cue by cue (Romanian diacritics), labelled "Auto-generated (AI)" | ❌ | ❌ | ❌ | ✅ |
 | Converted downloads (device-friendly MP4 at 1080p/720p/480p) | Pass | ✅ | Premiere | ✅ |
 
-## Live TV & IPTV
+## Live TV & tuners
+
+Live TV comes from your own tuners and receivers, or from M3U / Xtream-compatible sources of a TV service you subscribe to.
+
 | Feature | Plex | Jellyfin | Emby | Vibe |
 |---|:-:|:-:|:-:|:-:|
 | HDHomeRun tuners | ✅ | ✅ | ✅ | ✅ |
@@ -150,8 +153,8 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Guide matching page: search every guide, now/next preview, accept all, per-channel time shift | 🟡 | 🟡 | 🟡 | ✅ |
 | Guide quality report (coverage, days ahead, errors) and "missing guide" badges | ❌ | ❌ | ❌ | ✅ |
 | Multiview (up to four live channels at once) | ❌ | ❌ | ❌ | ✅ (web) |
-| **Xtream Codes** login (live + VOD + series + EPG) | ❌ | Plugin | Plugin | ✅ native |
-| Xtream VOD & series as real libraries (resume, search, watched) | ❌ | ❌ | ❌ | ✅ |
+| Xtream-compatible provider sources (live channels, on-demand titles, guide) | ❌ | Plugin | Plugin | ✅ |
+| A provider's on-demand titles as real libraries (resume, search, watched) | ❌ | ❌ | ❌ | ✅ |
 | Catch-up / timeshift (Xtream `tv_archive`, M3U `catchup-source`) | ❌ | ❌ | 🟡 | ✅ |
 | Streaming XMLTV parser (huge guides, gzip) | — | ✅ | ✅ | ✅ |
 | Guide grid, now/next, favourites, category hiding | ✅ | ✅ | ✅ | ✅ |

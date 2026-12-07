@@ -67,7 +67,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   });
 
   /**
-   * Resolve a stream (debrid, magnet…) and get the URL the player loads. Always checks the home-network-only switch and
+   * Resolve a plugin's stream reference and get the URL the player loads. Always checks the home-network-only switch and
    * the stream limit, like playing a library item. With `session: true` (current web and app players) it also starts a
    * play session for the stream (services/sourceSessions.ts): it counts towards the account's stream limit and shows as
    * now playing until the player stops it (POST /sources/heartbeat with state "stopped") or stops reporting, when it is

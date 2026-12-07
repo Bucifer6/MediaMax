@@ -10,5 +10,6 @@
   "androidPackage": "uk.burdujeni82.kinora",
   "idPrefix": "uk.burdujeni82",
   "privacyUrl": "https://vibems.uk/privacy/",
-  "supportUrl": "https://vibems.uk/support/"
+  "supportUrl": "https://vibems.uk/support/",
+  "creditsUrl": "https://vibems.uk/credits/"
 }

@@ -3,7 +3,7 @@ title: Instalar las apps e iniciar sesión en una TV
 summary: Usa {{product}} en un navegador, en teléfonos, en TV Samsung y LG, Android TV, Fire TV y Apple TV, e inicia sesión con un código.
 section: getting-started
 audience: everyone
-keywords: app, aplicación, instalar, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, código, vincular, iniciar sesión con código, dirección del servidor, carplay, android auto, televisor
+keywords: app, aplicación, instalar, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, código, vincular, iniciar sesión con código, dirección del servidor, televisor
 related: tv-navigation, remote-buttons, account-security
 order: 5
 ---
@@ -14,7 +14,7 @@ Abre la dirección del servidor en cualquier navegador moderno (Chrome, Edge, Fi
 
 ## Teléfonos y tabletas (iOS, Android) {#phones-and-tablets-ios-android}
 
-Instala la app que te indique tu administrador, ábrela, escribe la dirección del servidor (por ejemplo `https://media.example.com`) e inicia sesión. La app también tiene **Descargas** para ver sin conexión, Chromecast y AirPlay, y CarPlay y Android Auto para la música.
+Instala la app que te indique tu administrador, ábrela, escribe la dirección del servidor (por ejemplo `https://media.example.com`) e inicia sesión. La app también tiene **Descargas** para ver sin conexión, Chromecast y AirPlay.
 
 ## TV {#tvs}
 

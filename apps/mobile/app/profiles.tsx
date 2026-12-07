@@ -115,6 +115,9 @@ export default function ProfilesScreen() {
     api.profileSettings().then((s) => setCanAdd(s.enabled && (list?.length ?? 0) < s.maxPerAccount)).catch(() => setCanAdd(false));
   }, [api, isOwner, list?.length]);
 
+  // Only while there is somewhere to go back to: otherwise tvOS Menu (and Android Back) keep their system behaviour
+  // on the first screen, leaving the app.
+  const inProfile = !!list?.some((p) => p.current);
   useBackHandler(() => {
     if (managing) {
       setManaging(false);
@@ -127,12 +130,12 @@ export default function ProfilesScreen() {
       return true;
     }
     // Opened from Settings (already in a profile): Back returns to the app instead of closing it.
-    if (list?.some((p) => p.current)) {
+    if (inProfile) {
       void completeProfilePick();
       return true;
     }
     return false;
-  });
+  }, managing || !!pinFor || inProfile);
 
   const enter = async (p: AccountProfile, pinValue?: string) => {
     if (!api) return;

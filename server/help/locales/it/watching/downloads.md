@@ -36,4 +36,4 @@ Nella pagina di un titolo, il pulsante di download salva il file sul computer. P
 ## Consigli {#tips}
 
 - Scarica tramite Wi-Fi: gli originali possono pesare decine di gigabyte.
-- I canali della TV in diretta e i titoli trasmessi da un provider IPTV non si possono scaricare.
+- I canali della TV in diretta e i titoli trasmessi da una sorgente TV in diretta, invece che salvati sul server, non si possono scaricare.

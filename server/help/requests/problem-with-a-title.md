@@ -3,6 +3,7 @@ title: Telling your admin about a problem with a title
 summary: Flag broken video, wrong audio, bad subtitles or other problems with a title.
 section: requests
 audience: everyone
+features: requests
 keywords: report issue, issue, problem, broken, wrong, video, audio, subtitles, other, fix, resolved, reopen
 related: requesting, why-transcoding, missing-items
 order: 2

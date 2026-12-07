@@ -36,4 +36,4 @@ Pe pagina unui titlu, butonul de descărcare salvează fișierul pe calculatorul
 ## Sfaturi {#tips}
 
 - Descarcă prin Wi-Fi: originalele pot avea zeci de gigabytes.
-- Canalele TV live și titlurile transmise de la un furnizor IPTV nu pot fi descărcate.
+- Canalele TV live și titlurile transmise de la o sursă TV live, nu salvate pe server, nu pot fi descărcate.

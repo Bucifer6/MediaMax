@@ -3,6 +3,7 @@ title: Live TV and the TV guide
 summary: Watch live channels, change channel, use the guide, catch-up and favourites.
 section: watching
 audience: everyone
+features: liveTv
 keywords: live tv, channel, guide, epg, programme, catch-up, timeshift, watch from start, favourites, iptv, captions, zap, channel number
 related: recordings, multiview, live-tv-problems, remote-buttons
 order: 14

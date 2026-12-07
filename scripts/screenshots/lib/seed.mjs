@@ -152,7 +152,7 @@ export async function seedServer({ base, media, data, mockBase, avatars, log }) 
 
   // Live TV
   log('Adding the Live TV provider…');
-  await admin.post('/livetv/sources', { name: 'Demo IPTV', type: 'xtream', url: mockBase, username: XTREAM_USER, password: XTREAM_PASS, proxyStreams: true, importVod: false, importSeries: false });
+  await admin.post('/livetv/sources', { name: 'Demo TV', type: 'xtream', url: mockBase, username: XTREAM_USER, password: XTREAM_PASS, proxyStreams: true, importVod: false, importSeries: false });
   const channels = await waitFor(async () => {
     const r = await admin.get('/livetv/channels?limit=100');
     return r.items?.length >= 10 ? r.items : null;

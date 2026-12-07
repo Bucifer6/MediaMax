@@ -3,7 +3,7 @@ title: Installare le app e accedere su una TV
 summary: Usa {{product}} in un browser, sui telefoni, sulle TV Samsung e LG, su Android TV, Fire TV e Apple TV, e accedi con un codice.
 section: getting-started
 audience: everyone
-keywords: app, installare, installazione, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, codice di collegamento, accedi con codice, indirizzo del server, carplay, android auto
+keywords: app, installare, installazione, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, codice di collegamento, accedi con codice, indirizzo del server
 related: tv-navigation, remote-buttons, account-security
 order: 5
 ---
@@ -14,7 +14,7 @@ Apri l'indirizzo del server in qualsiasi browser moderno (Chrome, Edge, Firefox,
 
 ## Telefoni e tablet (iOS, Android) {#phones-and-tablets-ios-android}
 
-Installa l'app che ti indica il tuo amministratore, aprila, digita l'indirizzo del server (per esempio `https://media.example.com`) e accedi. L'app offre anche i **Download** offline, Chromecast e AirPlay, e CarPlay e Android Auto per la musica.
+Installa l'app che ti indica il tuo amministratore, aprila, digita l'indirizzo del server (per esempio `https://media.example.com`) e accedi. L'app offre anche i **Download** offline, Chromecast e AirPlay.
 
 ## TV {#tvs}
 

@@ -3,7 +3,7 @@ title: Installer les applications et se connecter sur une TV
 summary: Utilisez {{product}} dans un navigateur, sur téléphone, sur les TV Samsung et LG, Android TV, Fire TV et Apple TV, et connectez-vous avec un code.
 section: getting-started
 audience: everyone
-keywords: application, app, installer, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, code d’association, se connecter avec un code, adresse du serveur, carplay, android auto
+keywords: application, app, installer, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, code d’association, se connecter avec un code, adresse du serveur
 related: tv-navigation, remote-buttons, account-security
 order: 5
 ---
@@ -14,7 +14,7 @@ Ouvrez l’adresse du serveur dans n’importe quel navigateur récent (Chrome, 
 
 ## Téléphones et tablettes (iOS, Android) {#phones-and-tablets-ios-android}
 
-Installez l’application que votre administrateur vous indique, ouvrez-la, saisissez l’adresse du serveur (par exemple `https://media.example.com`), puis connectez-vous. L’application propose aussi les **Téléchargements** hors ligne, Chromecast et AirPlay, ainsi que CarPlay et Android Auto pour la musique.
+Installez l’application que votre administrateur vous indique, ouvrez-la, saisissez l’adresse du serveur (par exemple `https://media.example.com`), puis connectez-vous. L’application propose aussi les **Téléchargements** hors ligne, Chromecast et AirPlay.
 
 ## TV {#tvs}
 

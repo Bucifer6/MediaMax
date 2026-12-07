@@ -41,13 +41,14 @@ to `bucifer6.github.io`, all **DNS only** (grey cloud) so GitHub can issue the H
 `server.vibems.uk` is separate and untouched. (Before this, `vibems.uk` and `www` were proxied `A` records to
 `185.217.124.37`.)
 
-Still to do once, in GitHub:
+GitHub Pages is set up (source: GitHub Actions, custom domain `vibems.uk`, HTTPS enforced). Optional but
+recommended: verify the domain under your GitHub profile → Settings → Pages, so nobody else can claim it.
 
-1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Merge to `main`; the **Website** workflow publishes the site (or run it from the Actions tab).
-3. Back in **Settings → Pages**, enter `vibems.uk` as the custom domain, wait for the DNS check, then tick
-   **Enforce HTTPS**. Optional but recommended: verify the domain under your GitHub profile → Settings → Pages, so
-   nobody else can claim it.
+## Before submitting the apps
+
+Replace `[Your legal name]` in `_src/pages/privacy.html` ("Who we are") with the developer name on your App Store and
+Google Play accounts, then run `python3 website/_src/build.py` and commit. Google Play and UK data-protection law
+expect the policy to name the developer.
 
 ## Email
 

@@ -6,7 +6,7 @@
   <img alt="Vibe: your media, your vibe." src="branding/vibe/wordmark-tagline-light.svg" width="460">
 </picture>
 
-**Your own home cinema: one self-hosted server for movies, TV, music, audiobooks, podcasts, photos, live TV and IPTV, with apps that wear *your* brand.**
+**Your own home cinema: one self-hosted server for movies, TV, music, audiobooks, podcasts, photos and live TV from your own tuners and TV sources, with apps that wear *your* brand.**
 
 [![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-D97757?logo=anthropic&logoColor=white)](https://claude.com/claude-code)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2362FA.svg)](LICENSE)
@@ -37,7 +37,7 @@ V cut through it, in a sunset-to-evening gradient; the interface stays quiet so 
 For the exact names you will still see in file paths, service tools and integrations, see
 [Rebranding and compatibility names](docs/REBRANDING.md). Do not rename an existing data folder or database by hand.
 
-Vibe brings together the features people love in **Plex, Jellyfin and Emby** and the polish of the big streaming services. It adds first-class **Xtream Codes IPTV** and **TV tuners**, a beat-matching **DJ mode** with an optional **AI DJ**, built-in **requests** and **profiles**, **Home Assistant** and **Play to** support, and a **one-command secure deployment** that fits next to the reverse proxy you already run. Every client (web, iOS, Android, Apple TV, Android TV, Fire TV, Samsung and LG TVs) takes its logo, colours, fonts, home layout and features from your server, applied live with no app rebuild.
+Vibe plays the media you own, from films and series to your **music collection** with a beat-matching **DJ mode** and an optional **AI DJ**, plus **photos**, audiobooks and podcasts, with the polish of a premium streaming service. It has 26 **themes**, built-in **requests** and **profiles**, **live TV and DVR** from your own tuners, **Home Assistant** and **Play to** support, and a **one-command secure deployment** that fits next to the reverse proxy you already run. Every client (web, iOS, Android, Apple TV, Android TV, Fire TV, Samsung and LG TVs) takes its logo, colours, fonts, home layout and features from your server, applied live with no app rebuild.
 
 > [!NOTE]
 > **This entire project, from the server and web app to the mobile and TV apps, deployment kit, docs and tests, was designed and written by [Claude Code](https://claude.com/claude-code)**, Anthropic's agentic coding tool, working from a short brief. See [Built with Claude Code](#built-with-claude-code).
@@ -71,9 +71,9 @@ Vibe brings together the features people love in **Plex, Jellyfin and Emby** and
 </td></tr>
 <tr><td valign="top">
 
-**📺 Live TV, IPTV & tuners**
-- **Xtream Codes**, M3U and HDHomeRun, with VOD and series as real libraries
-- **TVHeadend, SAT>IP and Enigma2** receivers, limited to the device's tuner count ([docs/TUNERS.md](docs/TUNERS.md))
+**📺 Live TV & tuners**
+- **HDHomeRun**, **TVHeadend, SAT>IP and Enigma2** receivers, limited to the device's tuner count ([docs/TUNERS.md](docs/TUNERS.md))
+- M3U playlists and Xtream-compatible portals from a TV provider you subscribe to, with on-demand titles as real libraries
 - TV guide from XMLTV, Schedules Direct, HDHomeRun and community guides, with **fuzzy channel matching** and a review page ([docs/EPG.md](docs/EPG.md))
 - Catch-up and timeshift, plus tuner sharing (one upstream connection per channel)
 - **Multiview**: up to four channels at once
@@ -123,13 +123,14 @@ Vibe brings together the features people love in **Plex, Jellyfin and Emby** and
 **🧩 Integrations, admin & branding**
 - *arr hub (several Radarr/Sonarr/Lidarr/Readarr/Bazarr instances) with a **downloads dashboard** and instant imports
 - Trakt, OpenSubtitles, Bazarr, DLNA server, webhooks, notification agents (Discord, Telegram, ntfy, email…), Prometheus metrics
+- **Import from Plex, Jellyfin or Emby**: users, watch history, resume points, favourites and playlists ([docs/FEATURES.md](docs/FEATURES.md#migrating-from-emby-jellyfin-or-plex))
 - Plugin system, backups and restore, UPnP port mapping, scheduled tasks, activity log
 - **Branding studio** and 26 themes; every app re-skins live from the server. The Vibe **brand kit** (logo, app icons, splash and store art) lives in [`branding/vibe`](branding/vibe/README.md)
 
 </td></tr>
 </table>
 
-The full comparison with Plex, Jellyfin and Emby is in **[docs/FEATURES.md](docs/FEATURES.md)**.
+The full feature list is in **[docs/FEATURES.md](docs/FEATURES.md)**.
 
 ## Screenshots
 
@@ -266,7 +267,7 @@ Kinora and MediaMax before), so existing configurations keep working; when more 
 |---|---|
 | **Web** (any browser) | ✅ Served by the server; responsive down to phones |
 | **Samsung (Tizen), LG (webOS) & Hisense (VIDAA)** | ✅ Wrapper apps in [`tv/`](tv) that load the web app in TV mode (VIDAA: 🧪 hosted web app, not yet tested on a set): D-pad navigation, remote keys, and Vibe's own hls.js/MSE player and subtitle renderer instead of the TV's ([tv/README.md](tv/README.md)) |
-| **iOS / iPadOS, Android** | 🧪 Built from [`apps/mobile`](apps/mobile) with Expo. Compiled in CI ([Native apps](https://github.com/Bucifer6/MediaMax/actions/workflows/apps.yml)); store release needs your developer accounts |
+| **iOS / iPadOS, Android** | 🧪 Built from [`apps/mobile`](apps/mobile) with Expo. Compiled in CI ([Native apps](https://github.com/Bucifer6/MediaMax/actions/workflows/apps.yml)). The iPhone / iPad app will be on the App Store; store release of a white-label build needs your own developer accounts |
 | **Apple TV, Android TV, Fire TV** | 🧪 Same codebase, TV builds compiled in CI; installable Android TV/Fire TV APKs are produced on every change |
 | **Roku** | 🧪 Native BrightScript/SceneGraph channel in [`apps/roku`](apps/roku): link-code sign-in, profiles, home rows, libraries, search, Live TV, direct play / HLS with a device profile read from the Roku at runtime. Passes BrighterScript's static checks; not yet run on a Roku ([apps/roku/README.md](apps/roku/README.md)) |
 | **CarPlay, Android Auto** | 🧪 Native module in the mobile app: browse, search, ±15/30 s for audiobooks, podcasts and long mixes, speed, Assistant voice commands, opt-in Siri "Play … in Vibe"; CarPlay needs Apple's audio entitlement |
@@ -281,12 +282,12 @@ Kinora and MediaMax before), so existing configurations keep working; when more 
 | **Help Centre** | Built into every server: open **Help** in the sidebar (`/help`). Articles live in [`server/help`](server/help); see [docs/HELP.md](docs/HELP.md) to edit them |
 | [docs/INSTALL.md](docs/INSTALL.md) | Install on Docker, NAS, Windows and Linux; NAS disk spin-down; upgrades, backups, hardware transcoding; Play to devices |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | One-command secure deployment and the admin **Network** page: no proxy by default, Caddy/Nginx, your own proxy, built-in HTTPS, CrowdSec, fail2ban, Cloudflare Tunnel, Tailscale |
-| [docs/FEATURES.md](docs/FEATURES.md) | Feature-by-feature comparison with Plex, Jellyfin, Emby and Overseerr/Jellyseerr |
+| [docs/FEATURES.md](docs/FEATURES.md) | The full feature list, and importing from Plex, Jellyfin or Emby |
 | [docs/PLAYBACK.md](docs/PLAYBACK.md) | Subtitles (formats, styling, sync) and automatic quality (bandwidth detection, adaptive streaming) |
 | [docs/HDR.md](docs/HDR.md) | HDR10, HDR10+, HLG and Dolby Vision: detection, per-device decisions, real Dolby Vision over HLS |
 | [docs/AUDIO.md](docs/AUDIO.md) | Dolby Atmos, DTS:X, passthrough, fallbacks, downmix, night mode, dialogue boost, lip-sync |
 | [docs/KARAOKE.md](docs/KARAOKE.md) | Lyrics, word-by-word karaoke, AI vocal separation and visualisers |
-| [docs/TUNERS.md](docs/TUNERS.md) | TVHeadend, SAT>IP and Enigma2 tuners |
+| [docs/TUNERS.md](docs/TUNERS.md) | HDHomeRun, TVHeadend, SAT>IP and Enigma2 tuners |
 | [docs/EPG.md](docs/EPG.md) | TV guide sources and channel matching |
 | [docs/METADATA.md](docs/METADATA.md) | TMDB and the built-in metadata providers (TheTVDB, fanart.tv, MusicBrainz…) |
 | [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) | Home Assistant: MQTT discovery sensors, webhook preset, REST now-playing, automation YAML |
@@ -299,16 +300,16 @@ Kinora and MediaMax before), so existing configurations keep working; when more 
 | [branding/vibe/README.md](branding/vibe/README.md) | The Vibe brand kit: logo, colours, app icons and store art |
 
 <details>
-<summary><b>Adding IPTV</b></summary>
+<summary><b>Live TV sources</b></summary>
 
-Go to **Admin → Live TV sources → Add source → Xtream Codes**, enter the portal URL, username and password, and press **Test**. You'll see the account status, expiry and channel/VOD/series counts. On save, Vibe:
+Go to **Admin → Live TV sources → Add source** and pick the kind of source:
 
-1. imports live channels and categories and loads the provider's guide (add more guide sources, and check how channels were matched, under **Admin → TV guide**);
-2. creates **"<name> Movies"** and **"<name> Series"** libraries from the VOD catalogue, which browse, search, resume and play like local media;
-3. restreams through the server (hiding your credentials), shares one upstream connection per channel, and warns before you exceed the provider's connection limit;
-4. enables **catch-up** on channels that support it.
+- **HDHomeRun**, **SAT>IP**, **TVHeadend** and **Enigma2** tuners and receivers on your network (HDHomeRun and SAT>IP devices can be discovered automatically), limited to each device's tuner count ([docs/TUNERS.md](docs/TUNERS.md)).
+- **M3U playlist** (`url-tvg`, `tvg-*`, `catchup-source`) or an **Xtream-compatible portal** for a TV service you subscribe to: enter the URL and your account details, and press **Test** to see the account status and channel counts.
 
-M3U playlists (`url-tvg`, `tvg-*`, `catchup-source`), HDHomeRun, TVHeadend, SAT>IP and Enigma2 work too ([docs/TUNERS.md](docs/TUNERS.md)).
+On save, Vibe imports the channels and categories and loads the source's guide (add more guide sources, and check how channels were matched, under **Admin → TV guide**). It streams through the server so your account details stay private, shares one upstream connection per channel, warns before you go over the source's connection limit, and turns on **catch-up** for channels that support it. Where a provider's portal includes on-demand titles, they appear as their own libraries.
+
+Only add sources you are entitled to watch.
 
 </details>
 
@@ -354,7 +355,7 @@ Vibe speaks the **Subsonic / OpenSubsonic API** at `http://<server>:8484/rest`. 
 - Use the [deploy kit](docs/DEPLOY.md), your own reverse proxy (pick *Behind my reverse proxy* in **Admin → Network** so only your proxy's `X-Forwarded-For` is believed) or **built-in HTTPS**, and set **Public URL** in settings.
 - Failed sign-ins are written to a security log that fail2ban and CrowdSec read. Accounts lock for 15 minutes after 5 failures, whatever the client IP.
 - Administrators always need a password; passwordless profiles are for non-admin, non-SSO accounts only.
-- Content from IPTV playlists and podcast feeds is treated as untrusted: only network URLs are accepted, images must be raster images, and user-added feeds can't reach private addresses.
+- Content from live TV playlists and podcast feeds is treated as untrusted: only network URLs are accepted, images must be raster images, and user-added feeds can't reach private addresses.
 - API keys for AI and integration services are write-only in the admin UI.
 - The web app ships a content security policy; server-side fetches of user-supplied URLs pin the address they checked, so DNS rebinding can't reach your LAN; changing your password signs out your other devices; "allow remote streaming" off is enforced on every media endpoint.
 - Play to streams use signed, per-item links that only work from your local network while playback runs.
@@ -385,7 +386,7 @@ docs/          Install, deploy, API, features, playback, HDR, audio, tuners, plu
 npm test
 ```
 
-That runs the server unit tests: parsing, playback decisions, IPTV/XMLTV, DSP for DJ mode, recommendations, security, and more; `npm test -w web` runs the web app's tests. CI also builds the web app, type-checks and compiles the native apps, builds the Docker image and a standalone binary, and runs a browser smoke test over every page (`node scripts/e2e-smoke.cjs`). `node scripts/e2e-journeys.mjs` walks through what people actually do (first run, admin, viewer, TV remote, phone, kids profile, errors) in a real browser against a real server, with local stand-ins for TMDB, Radarr, Sonarr, ListenBrainz and an IPTV provider.
+That runs the server unit tests: parsing, playback decisions, live TV/XMLTV, DSP for DJ mode, recommendations, security, and more; `npm test -w web` runs the web app's tests. CI also builds the web app, type-checks and compiles the native apps, builds the Docker image and a standalone binary, and runs a browser smoke test over every page (`node scripts/e2e-smoke.cjs`). `node scripts/e2e-journeys.mjs` walks through what people actually do (first run, admin, viewer, TV remote, phone, kids profile, errors) in a real browser against a real server, with local stand-ins for TMDB, Radarr, Sonarr, ListenBrainz and a live TV source.
 
 To refresh the screenshots above:
 
@@ -393,11 +394,11 @@ To refresh the screenshots above:
 npm run screenshots
 ```
 
-It generates fictional demo media and artwork (including a Dolby Vision film and word-timed lyrics), boots a throwaway server against local mocks (IPTV provider, TMDB, Radarr/Sonarr, an MQTT broker, Kodi and DLNA devices), and captures every screen. It needs FFmpeg with libx265 and Playwright's Chromium; no internet connection is required.
+It generates fictional demo media and artwork (including a Dolby Vision film and word-timed lyrics), boots a throwaway server against local mocks (live TV source, TMDB, Radarr/Sonarr, an MQTT broker, Kodi and DLNA devices), and captures every screen. It needs FFmpeg with libx265 and Playwright's Chromium; no internet connection is required.
 
 ## Built with Claude Code
 
-Vibe was built end to end by **[Claude Code](https://claude.com/claude-code)**, Anthropic's agentic coding tool. It started from a short brief: *"build a media server that combines Plex, Jellyfin and Emby with Xtream IPTV, apps for phones and TVs, all customisable from the server."*
+Vibe was built end to end by **[Claude Code](https://claude.com/claude-code)**, Anthropic's agentic coding tool. It started from a short brief: *"build a self-hosted media server for your own films, shows, music and photos, with apps for phones and TVs, all customisable from the server."*
 
 Claude Code designed the architecture and wrote the server, web app, mobile, TV and car apps, deployment kit, tests and documentation. It worked through the usual engineering loop: building features, running unit tests, end-to-end browser tests and real tools (FFmpeg, CrowdSec, fail2ban, Caddy, Nginx), reading CI logs and fixing what failed. For larger pieces it ran several agents in parallel, each on a separate part of the codebase. Every change went through pull requests with CI before merging.
 
@@ -407,6 +408,6 @@ The project's owner steered the direction with feature requests; the code is Cla
 
 Vibe is open source under the [MIT License](LICENSE). You're free to use, modify and redistribute it, including publishing your own branded builds of the apps, as long as the licence notice is kept.
 
-Third-party services you connect (TMDB, Trakt, Last.fm, OpenSubtitles, IPTV providers, Schedules Direct, AI providers) have their own terms; make sure your use of them complies. FFmpeg is used as a separate program and is licensed under the LGPL/GPL. Bundled and downloadable third-party components (onnxruntime-web, the optional HT-Demucs model) and code adapted from OpenDJ are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party services you connect (TMDB, Trakt, Last.fm, OpenSubtitles, TV providers, Schedules Direct, AI providers) have their own terms; make sure your use of them complies. FFmpeg is used as a separate program and is licensed under the LGPL/GPL. Bundled and downloadable third-party components (onnxruntime-web, the optional HT-Demucs model) and code adapted from OpenDJ are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <div align="center"><sub>Made with <a href="https://claude.com/claude-code">Claude Code</a></sub></div>

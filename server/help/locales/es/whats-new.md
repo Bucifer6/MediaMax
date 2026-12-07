@@ -1,6 +1,6 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 0.9.31
+version: 0.9.32
 ---
 
 **Imagen**
@@ -37,13 +37,13 @@ version: 0.9.31
 - **Ordena tus canales**: cada perfil puede poner los canales de TV en directo en su propio orden (**TV en directo → Ordenar**); la lista de canales, la guía y las filas de TV en directo de Inicio lo siguen en todos los dispositivos.
 - **Etiquetas de contenido explícito en la música**: las canciones y los álbumes marcados como explícitos muestran una insignia **E** en la aplicación, el minirreproductor, la pantalla de bloqueo, CarPlay y Android Auto. Vibe lo lee de las etiquetas de los archivos y de Deezer.
 - **Deezer para las imágenes y los datos de la música**: gratis y sin clave, añade fotos de artistas, portadas grandes, géneros, sellos y fechas de lanzamiento. Está activado por defecto (**Administración → Metadatos**); el primer escaneo tras actualizar vuelve a leer las etiquetas de la música.
-- **La radio en el minirreproductor**: las emisoras de radio de un HDHomeRun o de una lista M3U suenan en el minirreproductor de música como una canción, y aparecen en CarPlay y Android Auto (**Música → Radio**). Los teléfonos y tabletas necesitan la actualización de la aplicación para CarPlay y Android Auto.
+- **La radio en el minirreproductor**: las emisoras de radio de un HDHomeRun o de una lista de reproducción suenan en el minirreproductor de música como una canción, y aparecen en CarPlay y Android Auto (**Música → Radio**). Los teléfonos y tabletas necesitan la actualización de la aplicación para CarPlay y Android Auto.
 - **Los perfiles infantiles omiten la música explícita**: las canciones marcadas como explícitas se ocultan en los perfiles infantiles y nunca suenan, en álbumes, listas, mezclas y radio. Cualquier perfil puede activar o desactivar **Omitir música explícita** en sus ajustes de perfil, y los administradores eligen el valor predeterminado para los nuevos perfiles infantiles (**Administración → Usuarios → Ajustes de perfiles**).
 - Los workers remotos solo ejecutan los comandos que necesita una transcodificación: su comprobación de comandos se ha endurecido dos veces (actualiza también los workers, no solo el servidor), y el mapeo de tonos con libplacebo ya funciona en ellos.
 - Un worker que se reconecta tras un corte de red ya no deja sus películas atascadas; continúan en la siguiente entrada.
 - Con varias GPU, el paso de una entrada a otra sigue reproduciéndose en todos los dispositivos (nunca se envía HEVC en un formato que el reproductor no pueda leer), y el HEVC en la GPU de un worker remoto se ofrece a los dispositivos que pueden reproducirlo.
 - El filtro de palabrotas ya no oculta palabras normales ("curve", el rumano "arse").
-- Las películas IPTV (Xtream) en MKV o TS se reproducen con imagen y duración completa: se comprueban una vez en la primera reproducción en lugar de tomarse por audio.
+- Las películas de las fuentes de TV en vivo en MKV o TS se reproducen con imagen y duración completa: se comprueban una vez en la primera reproducción en lugar de tomarse por audio.
 - Los archivos de subtítulos con codificaciones antiguas (Windows-1252, ISO-8859) conservan sus líneas con acentos.
 - El filtro de palabrotas y la sustitución de palabras también se aplican en Cast y en el Vibe player de la app.
 - Una película en pausa ya no hace que el servidor siga codificando hasta el final; cambiar la calidad empieza donde estás; una reproducción detenida responde al momento en lugar de tras 45 segundos.
@@ -51,7 +51,7 @@ version: 0.9.31
 - Renombrar o mover la carpeta de una película o serie conserva el estado de visto, los puntos de reanudación, los favoritos, Mi lista y las colecciones de todos.
 - Escaneos de biblioteca: los episodios con nombres de escena ("S01E05.720p") reciben sus títulos reales, las películas sin año en una carpeta compartida son películas separadas, una serie llamada "Extras" o una carpeta "Shorts" de películas ya no se ocultan, y una serie repartida en dos carpetas de biblioteca es una sola serie.
 - El filtro Visto y el orden Última reproducción funcionan con las series; Aleatorio ya no repite títulos al desplazarte; las colecciones cuentan solo lo que cada perfil puede ver.
-- TV en vivo: una respuesta vacía de un proveedor ya no borra la lista de canales (con tus números y nombres) ni las películas IPTV; aparecen los nuevos episodios de series de Xtream; los programas sin hora de fin se quedan en la guía.
+- TV en vivo: una respuesta vacía de un proveedor ya no borra la lista de canales (con tus números y nombres) ni sus películas; aparecen los nuevos episodios de series de esas fuentes; los programas sin hora de fin se quedan en la guía.
 - Grabaciones: una emisión que se corta a mitad se reanuda y se une en lugar de guardarse incompleta; el mismo programa en dos canales se graba en dos archivos; las reglas de series de un canal concreto encuentran todas sus emisiones.
 - Los álbumes recopilatorios siguen siendo un solo álbum; los títulos de los pódcasts muestran sus apóstrofos.
 - **Español, Français e Italiano**: la interfaz ahora también está en español, francés e italiano (**Ajustes → Pantalla → Idioma**), y el rumano se puede elegir como idioma preferido de subtítulos y audio.

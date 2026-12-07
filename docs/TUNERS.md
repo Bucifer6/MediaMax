@@ -1,6 +1,6 @@
 # TV tuners and set-top boxes
 
-Besides IPTV (Xtream Codes, M3U) and HDHomeRun, Vibe can use your own broadcast hardware as a Live TV source:
+Besides HDHomeRun network tuners and M3U or Xtream-compatible provider sources, Vibe can use your own broadcast hardware as a Live TV source:
 
 | Source | Hardware / software | Channels from | Guide from | Streams |
 |---|---|---|---|---|

@@ -59,7 +59,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/admin/security', labelKey: 'settings.security', icon: 'shield-outline', group: 'System', keywords: 'ban ip failed logins fail2ban' },
   { href: '/admin/updates', labelKey: 'admin.updates.updates', icon: 'cloud-download-outline', group: 'System', keywords: 'upgrade new version release github install' },
   { href: '/admin/backups', labelKey: 'admin.backups.backups', icon: 'layers-outline', group: 'System', keywords: 'restore export' },
-  { href: '/admin/plugins', labelKey: 'admin.plugins.plugins', icon: 'extension-puzzle-outline', group: 'System', keywords: 'extensions repositories' },
+  // Store builds leave plugins out (see src/storeBuild.ts).
+  ...(STORE_BUILD ? [] : [{ href: '/admin/plugins', labelKey: 'admin.plugins.plugins', icon: 'extension-puzzle-outline', group: 'System', keywords: 'extensions repositories' } satisfies AdminSection]),
   { href: '/admin/smarthome', labelKey: 'admin.smartHome.smartHome', icon: 'home-outline', group: 'System', keywords: 'home assistant mqtt webhooks' },
 ];
 

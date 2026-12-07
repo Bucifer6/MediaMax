@@ -3,6 +3,7 @@ title: Live TV won't play
 summary: Channels that don't start, freeze, show "Channel unavailable" or have no guide.
 section: troubleshooting
 audience: everyone
+features: liveTv
 keywords: live tv, channel unavailable, not playing, black screen, freezing, iptv, xtream, connections, guide missing, no information, epg, tuner, retry as hls
 related: live-tv, admin-live-tv, admin-tv-guide
 order: 8

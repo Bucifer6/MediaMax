@@ -117,6 +117,16 @@ their own licences; FFmpeg is run as a separate program (LGPL/GPL).
   GPL-3.0 as a whole (Vibe's own MIT code is GPL-compatible; its source is this repository). Build without it with
   `VIBE_FFMPEG=0` (then DTS / TrueHD are transcoded by the server, as before).
 
+## libmpv for Android (`dev.jdtech.mpv:libmpv` 1.1.0, in the Android / Android TV apps)
+
+- What: the mpv playback engine (with its FFmpeg and libass), offered by the Android player as an alternative engine
+  for formats and subtitles the built-in player can't handle.
+- Where: native libraries in the Android APKs; added by `apps/mobile/modules/mediamax-player/android/build.gradle`.
+- Source: github.com/jarnedemeulemeester/libmpv-android (packaging), github.com/mpv-player/mpv, ffmpeg.org, github.com/libass/libass.
+- Licence: **GPL-3.0-or-later** as built, so Android APKs that include it are distributed under the GPL-3.0 as a whole,
+  as with the FFmpeg decoder above (Vibe's own MIT code is GPL-compatible; its source is this repository). Build
+  without it with `VIBE_MPV=0`.
+
 ## Outfit and Figtree typefaces (bundled in the web app and the mobile / TV apps)
 
 - What: the Vibe type pairing: Outfit (display) and Figtree (UI and body).

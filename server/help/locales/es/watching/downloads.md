@@ -36,4 +36,4 @@ En la página de un título, el botón de descarga guarda el archivo en tu orden
 ## Consejos {#tips}
 
 - Descarga con wifi: los originales pueden ocupar decenas de gigabytes.
-- Los canales de TV en directo y los títulos que se transmiten desde un proveedor de IPTV no se pueden descargar.
+- Los canales de TV en directo y los títulos que se transmiten desde una fuente de TV en directo, en lugar de estar guardados en el servidor, no se pueden descargar.

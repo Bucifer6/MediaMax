@@ -18,7 +18,7 @@ Si tienes la canción en tu biblioteca de música, **En tu biblioteca** te lleva
 
 ## Usar el micrófono {#microphone}
 
-Algunos títulos no se pueden escuchar directamente (por ejemplo, las emisiones IPTV sin archivo local), o no hay coincidencia. En el navegador de un teléfono, toca **Usar micrófono** y acerca el teléfono a los altavoces durante unos 10 segundos. La primera vez, el navegador te pide permiso para usar el micrófono; la grabación solo se usa para la búsqueda y no se guarda.
+Algunos títulos no se pueden escuchar directamente (por ejemplo, los títulos que llegan desde una fuente de TV en directo, sin archivo local), o no hay coincidencia. En el navegador de un teléfono, toca **Usar micrófono** y acerca el teléfono a los altavoces durante unos 10 segundos. La primera vez, el navegador te pide permiso para usar el micrófono; la grabación solo se usa para la búsqueda y no se guarda.
 
 La app del teléfono solo identifica a partir del archivo.
 

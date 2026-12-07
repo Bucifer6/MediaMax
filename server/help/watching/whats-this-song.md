@@ -18,7 +18,7 @@ If you have the song in your music library, **In your library** takes you straig
 
 ## Using the microphone {#microphone}
 
-Some titles can't be listened to directly (for example IPTV streams with no local file), or there's no match. In a phone browser, tap **Use microphone** and hold the phone near the speakers for about 10 seconds. Your browser asks for microphone permission the first time; the recording is only used for the lookup and isn't kept.
+Some titles can't be listened to directly (for example titles streamed from a Live TV source, with no local file), or there's no match. In a phone browser, tap **Use microphone** and hold the phone near the speakers for about 10 seconds. Your browser asks for microphone permission the first time; the recording is only used for the lookup and isn't kept.
 
 The phone app identifies from the file only.
 
