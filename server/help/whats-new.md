@@ -1,6 +1,6 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 0.9.31
+version: 0.9.32
 ---
 
 **Picture**
