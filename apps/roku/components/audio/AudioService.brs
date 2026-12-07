@@ -140,12 +140,16 @@ sub onPlaybackInfo(event as object)
     info = res.data
     m.sessionId = getOr(info, "sessionId", "")
     m.durationMs = toInt(getOr(info, "durationMs", 0))
+    m.streamStartMs = toInt(getOr(info, "streamStartMs", 0))
     m.top.durationMs = m.durationMs
     content = CreateObject("roSGNode", "ContentNode")
     content.url = absUrl(info.url)
     content.streamFormat = audioFormatFor(info)
     content.title = getOr(info, "title", "")
-    m.pendingSeekMs = toInt(getOr(info, "startMs", res.context.startMs))
+    startMs = toInt(getOr(info, "startMs", res.context.startMs))
+    m.pendingSeekMs = startMs - m.streamStartMs
+    if m.pendingSeekMs < 0 then m.pendingSeekMs = 0
+    if startMs > 0 then m.lastPositionMs = startMs
     m.audio.content = content
     m.audio.control = "play"
     m.progressTimer.control = "start"
@@ -223,7 +227,9 @@ end sub
 
 sub onAudioPosition()
     if not m.started then return
-    p = Int(m.audio.position * 1000)
+    base = 0
+    if m.streamStartMs <> invalid then base = m.streamStartMs
+    p = base + Int(m.audio.position * 1000)
     if p > 0
         m.lastPositionMs = p
         m.top.positionMs = p

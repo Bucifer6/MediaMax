@@ -35,9 +35,10 @@ internal class ExoEngine(context: Context, private val listener: EngineListener)
   override val view: View get() = playerView
 
   private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setUserAgent("Vibe")
+  private val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(context, http)
   private val player: ExoPlayer = ExoPlayer.Builder(context)
     .setRenderersFactory(DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
-    .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+    .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource))
     .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
     .build()
 

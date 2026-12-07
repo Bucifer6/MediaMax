@@ -40,7 +40,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     sentLanguage.current = syncCarLanguage(car, locale, sentLanguage.current);
   }, [car, locale]);
 
-  const { api, status } = useSession();
+  const { api, status, needsProfilePick } = useSession();
   const caps = useCapabilities();
   const music = useMusic();
   const musicRef = useRef(music);
@@ -51,6 +51,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
       new CarTree({
         api,
         status,
+        needsProfilePick,
         musicEnabled: caps.music,
         liveTvEnabled: caps.liveTv,
         player: () => {
@@ -58,15 +59,17 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           return { currentId: m.current?.id ?? null, queue: m.queue, index: m.index };
         },
       }),
-    [api, status, caps.music, caps.liveTv],
+    [api, status, needsProfilePick, caps.music, caps.liveTv],
   );
   const treeRef = useRef(tree);
   treeRef.current = tree;
   const statusRef = useRef(status);
   statusRef.current = status;
-  /** A voice request that arrived while the session was still being restored (cold start). */
+  /** Requests that arrived while the session was still being restored (cold start). */
   const pendingSearch = useRef<CarPlayFromSearch | null>(null);
+  const pendingPlay = useRef<string | null>(null);
   const playFromSearchRef = useRef<(e: CarPlayFromSearch) => void>(() => undefined);
+  const playMediaIdRef = useRef<(mediaId: string) => void>(() => undefined);
 
   // The native side waits for this before asking for the browse tree.
   useEffect(() => {
@@ -98,7 +101,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
       const m = musicRef.current;
       switch (name) {
         case 'play':
-          if (!m.current) play(() => treeRef.current.resolveSearchPlay(''));
+          if (!m.current) playFromSearchRef.current({ query: '' });
           else if (!m.playing) m.toggle();
           break;
         case 'pause':
@@ -149,6 +152,14 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
       play(() => treeRef.current.resolveSearchPlay(query, hints));
     };
 
+    playMediaIdRef.current = (mediaId: string) => {
+      if (statusRef.current === 'booting') {
+        pendingPlay.current = mediaId;
+        return;
+      }
+      play(() => treeRef.current.resolvePlay(mediaId));
+    };
+
     const subs = [
       car.addListener('onGetChildren', ({ requestId, parentId }) => {
         treeRef.current.children(parentId).then(
@@ -162,7 +173,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           (e: unknown) => car.resolveChildren(requestId, null, errorMessage(e)),
         );
       }),
-      car.addListener('onPlay', ({ mediaId }) => play(() => treeRef.current.resolvePlay(mediaId))),
+      car.addListener('onPlay', ({ mediaId }) => playMediaIdRef.current(mediaId)),
       car.addListener('onPlayFromSearch', (e) => playFromSearchRef.current(e)),
       car.addListener('onCommand', ({ command: name, value }) => command(name, value)),
     ];
@@ -170,10 +181,16 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   }, [car]);
 
   useEffect(() => {
-    if (status === 'booting' || !pendingSearch.current) return;
-    const e = pendingSearch.current;
-    pendingSearch.current = null;
-    playFromSearchRef.current(e);
+    if (status === 'booting') return;
+    if (pendingSearch.current) {
+      const e = pendingSearch.current;
+      pendingSearch.current = null;
+      playFromSearchRef.current(e);
+    } else if (pendingPlay.current) {
+      const id = pendingPlay.current;
+      pendingPlay.current = null;
+      playMediaIdRef.current(id);
+    }
   }, [status, tree]);
 
   // Mirror the player into the car. Positions are extrapolated natively while playing, so only

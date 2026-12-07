@@ -32,7 +32,13 @@ final class CarPlayController: NSObject {
   private var observingNowPlaying = false
   /// A Siri "play …" request that arrived before JS was ready (cold launch by Siri).
   private var pendingPlayFromSearch: [String: Any?]?
-  private let images = NSCache<NSString, UIImage>()
+  private let images: NSCache<NSString, UIImage> = {
+    let c = NSCache<NSString, UIImage>()
+    c.countLimit = 150
+    c.totalCostLimit = 30 * 1024 * 1024
+    return c
+  }()
+  private var searchTask: Task<Void, Never>?
 
   // MARK: - Scene life cycle
 
@@ -279,13 +285,14 @@ final class CarPlayController: NSObject {
       return
     }
     if node.browsable {
-      guard controller.templates.count < Self.maxDepth else {
+      // Reserve depth 5 for CPNowPlayingTemplate so tapping a playable item inside a leaf list never exceeds Apple's 5-template limit.
+      guard controller.templates.count < Self.maxDepth - 1 else {
         completion()
         return
       }
       // CarPlay shows a spinner on the row until `completion` runs.
       request("onGetChildren", ["parentId": node.id]) { [weak self] result in
-        guard let self, let controller = self.interfaceController else {
+        guard let self, let controller = self.interfaceController, controller.templates.count < Self.maxDepth - 1 else {
           completion()
           return
         }
@@ -309,6 +316,10 @@ final class CarPlayController: NSObject {
     if controller.templates.contains(where: { $0 === template }) {
       // e.g. a row of the Up Next list, which sits on top of Now Playing.
       controller.pop(to: template, animated: true, completion: nil)
+    } else if controller.templates.count >= Self.maxDepth {
+      controller.popToRootTemplate(animated: false) { _, _ in
+        controller.pushTemplate(template, animated: true, completion: nil)
+      }
     } else {
       controller.pushTemplate(template, animated: true, completion: nil)
     }
@@ -393,11 +404,15 @@ final class CarPlayController: NSObject {
       apply(cached)
       return
     }
-    Task { @MainActor [weak self] in
-      guard let result = try? await URLSession.shared.data(from: url),
-            let image = UIImage(data: result.0) else { return }
-      self?.images.setObject(image, forKey: key)
-      apply(image)
+    Task { [weak self] in
+      guard let result = try? await URLSession.shared.data(from: url) else { return }
+      // Decode UIImage off the main actor to avoid frame drops while scrolling/loading 50-row lists.
+      let decoded: UIImage? = await Task.detached(priority: .utility) { UIImage(data: result.0) }.value
+      guard let image = decoded else { return }
+      await MainActor.run {
+        self?.images.setObject(image, forKey: key, cost: result.0.count)
+        apply(image)
+      }
     }
   }
 }
@@ -413,7 +428,15 @@ extension CarPlayController: CPNowPlayingTemplateObserver {
       let list = CPListTemplate(title: CarText.upNext, sections: [])
       list.userInfo = ["parentId": Self.queueId]
       self.apply(result, to: list, parentId: Self.queueId)
-      controller.pushTemplate(list, animated: true, completion: nil)
+      if controller.templates.count >= Self.maxDepth {
+        controller.popToRootTemplate(animated: false) { _, _ in
+          controller.pushTemplate(CPNowPlayingTemplate.shared, animated: false) { _, _ in
+            controller.pushTemplate(list, animated: true, completion: nil)
+          }
+        }
+      } else {
+        controller.pushTemplate(list, animated: true, completion: nil)
+      }
     }
   }
 }
@@ -426,17 +449,22 @@ extension CarPlayController: CPSearchTemplateDelegate {
     updatedSearchText searchText: String,
     completionHandler: @escaping ([CPListItem]) -> Void
   ) {
+    searchTask?.cancel()
     let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard query.count >= 2 else {
       completionHandler([])
       return
     }
-    request("onSearch", ["query": query]) { [weak self] result in
-      guard let self, case .success(let nodes) = result else {
-        completionHandler([])
-        return
+    searchTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 250_000_000)
+      guard !Task.isCancelled, let self else { return }
+      self.request("onSearch", ["query": query]) { [weak self] result in
+        guard !Task.isCancelled, let self, case .success(let nodes) = result else {
+          completionHandler([])
+          return
+        }
+        completionHandler(nodes.prefix(CPListTemplate.maximumItemCount).map { self.makeItem($0, selectable: false) })
       }
-      completionHandler(nodes.prefix(CPListTemplate.maximumItemCount).map { self.makeItem($0, selectable: false) })
     }
   }
 

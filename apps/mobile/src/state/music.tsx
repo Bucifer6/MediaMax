@@ -723,8 +723,12 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!s && cur && spokenRef.current && positionMs > 0) downloadsRef.current.updateLocalPosition(cur.id, positionMs);
       if (!api || !s) return;
       const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: cur?.id };
-      api.sessionProgress(s.sessionId, body).catch(() => undefined);
-      if (state === 'stopped') api.stopSession(s.sessionId).catch(() => undefined);
+      lastReportAtRef.current = Date.now();
+      const req = api.sessionProgress(s.sessionId, body).catch(() => undefined);
+      if (state === 'stopped') {
+        const sid = s.sessionId;
+        void req.finally(() => api.stopSession(sid).catch(() => undefined));
+      }
     },
     [api, livePlayer],
   );
@@ -1177,12 +1181,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const driveRef = useRef(drive);
   driveRef.current = drive;
 
-  // Player status updates drive Automix too: they keep coming in the background, where Android pauses JS timers.
+  // Player status updates drive Automix and background progress reporting (Android pauses JS setInterval
+  // while the screen is off / driving on Android Auto, whereas native playbackStatusUpdate keeps firing).
+  const lastReportAtRef = useRef(0);
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const playingRef = useRef(false);
   useEffect(() => {
     const subs = [playerA, playerB].map((p) =>
       p.addListener('playbackStatusUpdate', () => {
         driveRef.current();
         hostStepRef.current();
+        if (playingRef.current && Date.now() - lastReportAtRef.current >= 10_000) {
+          reportRef.current('playing');
+        }
       }),
     );
     return () => subs.forEach((s) => s.remove());
@@ -1380,6 +1392,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       void deactivateKeepAwake('vibe-music').catch(() => undefined);
     };
   }, [keepAwake]);
+  playingRef.current = playing;
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(() => report('playing'), 10000);
@@ -2226,6 +2239,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         seekAny(ms);
       },
       jumpTo: (i, startMs) => {
+        if (!Number.isInteger(i) || i < 0 || i >= queue.length) return;
         hostInterrupt();
         abortBlend();
         const target = queue[i];

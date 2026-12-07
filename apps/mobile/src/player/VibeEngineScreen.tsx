@@ -100,10 +100,11 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
       const pi = infoRef.current;
       infoRef.current = null;
       if (pi) {
-        if (posRef.current > 0) {
-          api.sessionProgress(pi.sessionId, { positionMs: Math.round(posRef.current), durationMs: pi.durationMs ?? undefined, state: 'stopped', sessionId: pi.sessionId, itemId }).catch(() => undefined);
-        }
-        api.stopSession(pi.sessionId).catch(() => undefined);
+        const sid = pi.sessionId;
+        const flush = posRef.current > 0
+          ? api.sessionProgress(sid, { positionMs: Math.round(posRef.current), durationMs: pi.durationMs ?? undefined, state: 'stopped', sessionId: sid, itemId }).catch(() => undefined)
+          : Promise.resolve();
+        void flush.finally(() => api.stopSession(sid).catch(() => undefined));
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -275,7 +276,7 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
           posRef.current = rawMs + offset;
           setPos(rawMs + offset);
           if (e.nativeEvent.durationMs) {
-            durRef.current = e.nativeEvent.durationMs + offset;
+            durRef.current = info.durationMs || e.nativeEvent.durationMs + offset;
             setDur(durRef.current);
           }
         }}

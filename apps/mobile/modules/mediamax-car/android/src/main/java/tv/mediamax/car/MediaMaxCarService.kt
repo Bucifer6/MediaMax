@@ -186,6 +186,12 @@ class MediaMaxCarService : MediaLibraryService() {
   fun onNowPlayingChanged() {
     val state = CarBridge.nowPlaying
     player.update(state, ArtworkProvider.contentUri(this, state?.artworkUrl))
+    val err = state?.error
+    if (!err.isNullOrBlank()) {
+      session?.setPlaybackException(PlaybackException(err, null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED, Bundle.EMPTY))
+    } else if (CarBridge.jsReady) {
+      session?.setPlaybackException(null)
+    }
     val key = buttonsKey(state)
     if (key != buttonsKey) {
       buttonsKey = key
@@ -328,11 +334,13 @@ class MediaMaxCarService : MediaLibraryService() {
     }
 
   private fun <T> slicePage(list: List<T>, page: Int, pageSize: Int): List<T> {
+    if (page < 0) return emptyList()
     if (pageSize <= 0 || pageSize == Int.MAX_VALUE) return list
     val from = page.toLong() * pageSize
     if (from >= list.size) return emptyList()
     val start = from.toInt()
-    return list.subList(start, minOf(list.size, start + pageSize))
+    val end = minOf(list.size.toLong(), from + pageSize).toInt()
+    return list.subList(start, end)
   }
 
   /** "Play this item" / "play from search" from Android Auto (also covers Assistant voice requests). */
@@ -524,7 +532,15 @@ class MediaMaxCarService : MediaLibraryService() {
       startIndex: Int,
       startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-      handlePlayRequest(mediaItems)
+      if (!canBrowse(controller)) {
+        CarControllers.logRefused(controller)
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET))
+      }
+      if (!CarBridge.jsReady) {
+        mediaSession.setPlaybackException(notReadyException())
+      } else {
+        handlePlayRequest(mediaItems)
+      }
       return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs))
     }
 
@@ -533,7 +549,15 @@ class MediaMaxCarService : MediaLibraryService() {
       controller: MediaSession.ControllerInfo,
       mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> {
-      handlePlayRequest(mediaItems)
+      if (!canBrowse(controller)) {
+        CarControllers.logRefused(controller)
+        return Futures.immediateFuture(mutableListOf())
+      }
+      if (!CarBridge.jsReady) {
+        mediaSession.setPlaybackException(notReadyException())
+      } else {
+        handlePlayRequest(mediaItems)
+      }
       return Futures.immediateFuture(mediaItems)
     }
 

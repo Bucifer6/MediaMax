@@ -73,16 +73,31 @@ function urlEncode(s as string) as string
     return CreateObject("roUrlTransfer").Escape(s)
 end function
 
-' Normalise a typed server address: add http://, the default port and strip trailing slashes / "/web" paths.
+' Normalise a typed server address: public domains default to https://, home/LAN hosts default to http://...:8484.
 function normalizeServerUrl(input as string) as string
     s = input.Trim()
     if s = "" then return ""
     lower = LCase(s)
-    if Left(lower, 7) <> "http://" and Left(lower, 8) <> "https://" then s = "http://" + s
+    hasScheme = (Left(lower, 7) = "http://" or Left(lower, 8) = "https://")
+    if not hasScheme
+        hostOnly = s
+        sl = Instr(1, hostOnly, "/")
+        if sl > 0 then hostOnly = Left(hostOnly, sl - 1)
+        co = Instr(1, hostOnly, ":")
+        if co > 0 then hostOnly = Left(hostOnly, co - 1)
+        hl = LCase(hostOnly)
+        isIp = (CreateObject("roRegex", "^\d{1,3}(\.\d{1,3}){3}$", "").IsMatch(hl))
+        isLocal = (isIp or Instr(1, hl, ".") = 0 or Right(hl, 6) = ".local" or Right(hl, 4) = ".lan" or Right(hl, 5) = ".home" or Right(hl, 9) = ".internal")
+        if isLocal
+            s = "http://" + s
+        else
+            s = "https://" + s
+        end if
+    end if
     while Right(s, 1) = "/"
         s = Left(s, Len(s) - 1)
     end while
-    ' Add :8484 when no port was typed (host only).
+    ' Add :8484 when no port was typed on a plain http:// local address.
     schemeEnd = Instr(1, s, "://") + 3
     rest = Mid(s, schemeEnd)
     slash = Instr(1, rest, "/")

@@ -51,6 +51,8 @@ const LIMIT = {
 export interface CarTreeEnv {
   api: MediaMaxClient | null;
   status: SessionStatus;
+  /** True while the account is waiting on the profile picker / PIN gate. */
+  needsProfilePick?: boolean;
   /** Server `features.music`. */
   musicEnabled: boolean;
   /** Live TV is on and this profile may watch it (radio stations come from Live TV). */
@@ -155,10 +157,10 @@ export class CarTree {
   }
 
   private async root(): Promise<CarNode[]> {
-    const { status, api } = this.env;
+    const { status, api, needsProfilePick } = this.env;
     if (status === 'booting') throw new Error(tr('app.car.connecting'));
     if (status === 'offline') return [message('offline', tr('app.car.cantReach'), tr('app.car.checkConnection'))];
-    if (status !== 'signed-in' || !api) return [message('signin', tr('app.car.signIn'), tr('app.car.chooseServer'))];
+    if (status !== 'signed-in' || !api || needsProfilePick) return [message('signin', tr('app.car.signIn'), tr('app.car.chooseServer'))];
     const has = await this.sections();
     const tabs: CarNode[] = [];
     if (has.music || has.books || has.podcasts) tabs.push({ id: 'tab:home', title: tr('nav.home'), icon: 'house.fill', browsable: true, playable: false, mediaType: 'folder' });
@@ -284,7 +286,7 @@ export class CarTree {
   private queue(): CarNode[] {
     const { queue, index } = this.env.player();
     return queue.slice(index, index + LIMIT.queue).map((t, i) => ({
-      id: `q:${index + i}`,
+      id: `q:${index + i}:${t.id}`,
       title: t.title,
       subtitle: t.grandparentTitle ?? t.parentTitle ?? null,
       artworkUrl: this.art(t),
@@ -345,7 +347,17 @@ export class CarTree {
   /** Resolves a playable node id to a queue. */
   async resolvePlay(mediaId: string): Promise<PlayRequest> {
     const [kind, rest] = split(mediaId);
-    if (kind === 'q') return { kind: 'jump', index: Number(rest) || 0 };
+    if (kind === 'q') {
+      const [idxStr, itemId] = split(rest);
+      const { queue } = this.env.player();
+      if (itemId) {
+        const byId = queue.findIndex((t) => t.id === itemId);
+        if (byId >= 0) return { kind: 'jump', index: byId };
+      }
+      const idx = Number(idxStr);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= queue.length) return { kind: 'none' };
+      return { kind: 'jump', index: idx };
+    }
     const api = this.requireApi();
     switch (kind) {
       case 'music': {
@@ -506,8 +518,8 @@ export class CarTree {
   }
 
   private requireApi(): MediaMaxClient {
-    const { api, status } = this.env;
-    if (!api || status !== 'signed-in') throw new Error(status === 'offline' ? tr('app.car.cantReach') : tr('app.car.signInToBrowse'));
+    const { api, status, needsProfilePick } = this.env;
+    if (!api || status !== 'signed-in' || needsProfilePick) throw new Error(status === 'offline' ? tr('app.car.cantReach') : tr('app.car.signInToBrowse'));
     return api;
   }
 }

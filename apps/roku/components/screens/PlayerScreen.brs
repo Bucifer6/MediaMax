@@ -238,7 +238,7 @@ sub onVideoState()
 end sub
 
 sub onPosition()
-    if m.info = invalid or isLive() then return
+    if not m.started or m.info = invalid or isLive() then return
     p = positionMs()
     if p > 0 then m.lastPositionMs = p
     updateMarkers(p)
@@ -282,6 +282,7 @@ sub onProgressAck(event as object)
         fatal(i18n("roku.stoppedByServer", "Playback was stopped by the server."))
     else if res.status = 401
         m.sessionId = ""
+        m.scene.signedOut = true
         fatal(i18n("roku.signedOut", "You've been signed out."))
     end if
 end sub
@@ -364,7 +365,11 @@ sub fatal(text as string)
 end sub
 
 sub onFatalClosed()
-    if m.scene.dialog <> invalid then m.scene.dialog.close = true
+    if m.scene.dialog <> invalid
+        m.scene.dialog.unobserveField("buttonSelected")
+        m.scene.dialog.unobserveField("wasClosed")
+        m.scene.dialog.close = true
+    end if
     if not m.exited
         m.exited = true
         goBack()
@@ -442,7 +447,9 @@ sub onSkipSelected()
 end sub
 
 sub seekToMs(ms as integer)
-    m.video.seek = (ms - m.streamStartMs) / 1000
+    target = (ms - m.streamStartMs) / 1000
+    if target < 0 then target = 0
+    m.video.seek = target
 end sub
 
 ' ------------------------------------------------------------------ up next / autoplay

@@ -207,7 +207,9 @@ export default function SettingsScreen() {
             <AppUpdateRows />
             <SettingRow label={tr('admin.devices.device')} value={device?.deviceName} chevron={false} />
             <SettingRow icon="help-circle-outline" label={tr('nav.help')} value={tr('app.settings.guidesAndTroubleshooting')} onPress={openHelp} />
-            {branding?.supportUrl ? <SettingRow icon="help-buoy-outline" label={tr('nav.contactSupport')} onPress={() => Linking.openURL(branding.supportUrl!)} /> : null}
+            {branding?.supportUrl && /^(https?:\/\/|mailto:)/i.test(branding.supportUrl) ? (
+              <SettingRow icon="help-buoy-outline" label={tr('nav.contactSupport')} onPress={() => void Linking.openURL(branding.supportUrl!).catch(() => undefined)} />
+            ) : null}
           </SettingSection>
           {branding?.footerText ? (
             <T variant="small" tone="muted" center style={{ marginTop: t.space.sm }}>

@@ -113,9 +113,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await setJSON(SERVERS_KEY, list);
   }, []);
 
+  const activateGenRef = useRef(0);
+
   /** Load a server: cached branding first (instant themed splash), then live data. */
   const activate = useCallback(
     async (srv: SavedServer, dev: DeviceInfo, opts: { quiet?: boolean } = {}) => {
+      const gen = ++activateGenRef.current;
       // Quiet (offline reconnect attempts): keep the error text and don't swap in equal objects, or every attempt
       // would re-render the whole app (theme, providers) and flicker the error.
       if (!opts.quiet) setError(null);
@@ -125,6 +128,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         secureGet(tokenKey(srv.id)),
         setJSON(LAST_SERVER_KEY, srv.id),
       ]);
+      if (gen !== activateGenRef.current) return;
       // Server and token change in the same render: the api client must never pair the new server's URL with the
       // previous server's token (or the reverse).
       setServer(srv);
@@ -132,29 +136,39 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (cachedBranding) setBranding((prev) => sameJSON(prev, cachedBranding));
       const anon = new MediaMaxClient({ baseUrl: srv.url, token: storedToken, device: dev });
       try {
-        const [sys, brand] = await Promise.all([anon.systemInfo(), anon.branding()]);
-        setInfo(sys);
-        setBranding(brand);
-        void setJSON(brandingKey(srv.id), brand);
+        // Fire systemInfo, branding and (when a token exists) me() in parallel to save a full RTT on cold start.
+        const [sysRes, brandRes, meRes] = await Promise.allSettled([
+          anon.systemInfo(),
+          anon.branding(),
+          storedToken ? anon.me() : Promise.resolve(null),
+        ]);
+        if (gen !== activateGenRef.current) return;
+        if (sysRes.status === 'rejected') throw sysRes.reason;
+        if (brandRes.status === 'rejected') throw brandRes.reason;
+        setInfo(sysRes.value);
+        setBranding((prev) => sameJSON(prev, brandRes.value));
+        void setJSON(brandingKey(srv.id), brandRes.value);
         if (!storedToken) {
           setUser(null);
           setStatus('signed-out');
           return;
         }
-        try {
-          const me = await anon.me();
-          setUser(me);
-          void setJSON(userKey(srv.id), me);
+        if (meRes.status === 'fulfilled' && meRes.value) {
+          setUser(meRes.value);
+          void setJSON(userKey(srv.id), meRes.value);
           setStatus('signed-in');
-        } catch (e) {
+        } else if (meRes.status === 'rejected') {
+          const e = meRes.reason;
           if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
             await secureRemove(tokenKey(srv.id));
+            if (gen !== activateGenRef.current) return;
             setToken(null);
             setUser(null);
             setStatus('signed-out');
           } else throw e;
         }
       } catch (e) {
+        if (gen !== activateGenRef.current) return;
         // Server unreachable: offline mode if we were signed in before (downloads still work).
         if (storedToken && cachedUser) {
           setUser((prev) => sameJSON(prev, cachedUser));
@@ -172,10 +186,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const dev = await getDeviceInfo();
+      const [dev, initialList, lastId] = await Promise.all([
+        getDeviceInfo(),
+        getJSON<SavedServer[]>(SERVERS_KEY, []),
+        getJSON<string | null>(LAST_SERVER_KEY, null),
+      ]);
       if (!alive) return;
       setDevice(dev);
-      let list = await getJSON<SavedServer[]>(SERVERS_KEY, []);
+      let list = initialList;
       // White-label builds can bake in a server URL.
       if (!list.length && extra.defaultServerUrl) {
         try {
@@ -187,8 +205,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           /* fall through to connect screen */
         }
       }
+      if (!alive) return;
       setServers(list);
-      const lastId = await getJSON<string | null>(LAST_SERVER_KEY, null);
       const srv = list.find((s) => s.id === lastId) ?? list[0];
       if (!srv) {
         setStatus('no-server');
@@ -205,7 +223,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!api || !server) return;
     try {
       const b = await api.branding();
-      setBranding(b);
+      setBranding((prev) => sameJSON(prev, b));
       void setJSON(brandingKey(server.id), b);
     } catch {
       /* keep the old branding */
