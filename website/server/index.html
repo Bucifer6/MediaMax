@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up a Vibe server · Vibe</title>
+  <meta name="description" content="Install the free Vibe server on Windows, macOS, Linux, Docker or a NAS, add your media folders, and connect the Vibe apps.">
+  <link rel="canonical" href="https://vibems.uk/server/">
+  <meta name="theme-color" content="#0c0c10">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Vibe">
+  <meta property="og:title" content="Set up a Vibe server · Vibe">
+  <meta property="og:description" content="Install the free Vibe server on Windows, macOS, Linux, Docker or a NAS, add your media folders, and connect the Vibe apps.">
+  <meta property="og:url" content="https://vibems.uk/server/">
+  <meta property="og:image" content="https://vibems.uk/assets/brand/og-image.png">
+  <link rel="preload" href="/assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Vibe home"><img src="/assets/brand/wordmark-dark.svg" alt="Vibe" width="80" height="30"></a>
+      <nav class="site-nav" aria-label="Main">
+        <a class="nav-hide" href="/#how-it-works">How it works</a>
+        <a class="nav-hide" href="/#devices">Devices</a>
+        <a href="/support/">Support</a>
+        <a class="nav-cta" href="/#get-the-app">Get the app</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <div class="doc-inner">
+        <h1>Set up a Vibe server</h1>
+        <p class="intro">The Vibe apps play media from a Vibe server: free software that runs on a computer or NAS at home and organises your folders into a library. Setting one up takes about ten minutes.</p>
+
+        <h2>What you need</h2>
+        <ul>
+          <li>A computer that's usually on: a Windows PC, a Mac, a Linux machine, a NAS (Synology, QNAP, Unraid, TrueNAS) or a Raspberry Pi 4 or newer.</li>
+          <li>Your media in folders on that computer or a network drive: your home videos, ripped DVDs and Blu-rays, music, audiobooks and photos.</li>
+        </ul>
+
+        <h2>Install</h2>
+
+        <h3>Windows</h3>
+        <p>Download the installer (<code>vibe-…-windows-x64-setup.exe</code>) from the <a href="https://github.com/Bucifer6/MediaMax/releases/latest">latest release</a>, run it, and choose to start Vibe with Windows. It opens in your browser when it's ready.</p>
+
+        <h3>Docker (Linux, NAS, macOS)</h3>
+        <p>One command, replacing <code>/srv/media</code> with your media folder:</p>
+        <p><code>docker run -d --name vibe --restart unless-stopped -p 8484:8484 -v /srv/vibe/config:/config -v /srv/media:/media:ro ghcr.io/bucifer6/vibe:latest</code></p>
+        <p>Then open <code>http://&lt;computer's address&gt;:8484</code> in a browser.</p>
+
+        <h3>NAS and other systems</h3>
+        <p>Step-by-step guides for Synology, QNAP, Unraid, TrueNAS, OpenMediaVault, Linux and Raspberry Pi are in the <a href="https://github.com/Bucifer6/MediaMax/blob/main/docs/INSTALL.md">install guide</a>.</p>
+
+        <h2>First run</h2>
+        <ol>
+          <li>Create your admin account in the browser.</li>
+          <li>Add a library for each kind of media, and point it at the folder that holds it. Vibe fetches artwork, descriptions and cast details.</li>
+          <li>Invite the people you live with from Admin, Users, or add profiles for them.</li>
+        </ol>
+
+        <h2>Connect the apps</h2>
+        <p>Open Vibe on your phone, tablet or TV and enter the server's address, for example <code>192.168.1.20:8484</code>. On a TV you can sign in with a code instead of typing a password. To watch away from home, set up remote access under Admin, Network.</p>
+
+        <p>Need a hand? <a href="/support/">See support</a> or email <a href="mailto:support@vibems.uk">support@vibems.uk</a>.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <img src="/assets/brand/mark.svg" alt="" width="28" height="28">
+        <span>© 2026 Vibe</span>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/server/">Set up a server</a>
+        <a href="/support/">Support</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="mailto:support@vibems.uk">support@vibems.uk</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

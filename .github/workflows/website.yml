@@ -1,0 +1,38 @@
+name: Website
+
+# Publishes website/ to GitHub Pages at https://vibems.uk.
+# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions",
+# then set the custom domain to vibems.uk (see website/README.md for the DNS records).
+on:
+  push:
+    branches: [main]
+    paths: ['website/**', '.github/workflows/website.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      # The document pages are generated from website/_src; check they are up to date.
+      - run: python3 website/_src/build.py && git diff --exit-code -- website
+      # Publish everything except the page sources and the README.
+      - run: rsync -a --exclude '_src' --exclude 'README.md' website/ _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

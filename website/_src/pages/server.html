@@ -1,0 +1,36 @@
+Set up a Vibe server · Vibe
+Install the free Vibe server on Windows, macOS, Linux, Docker or a NAS, add your media folders, and connect the Vibe apps.
+/server/
+<h1>Set up a Vibe server</h1>
+<p class="intro">The Vibe apps play media from a Vibe server: free software that runs on a computer or NAS at home and organises your folders into a library. Setting one up takes about ten minutes.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>A computer that's usually on: a Windows PC, a Mac, a Linux machine, a NAS (Synology, QNAP, Unraid, TrueNAS) or a Raspberry Pi 4 or newer.</li>
+  <li>Your media in folders on that computer or a network drive: your home videos, ripped DVDs and Blu-rays, music, audiobooks and photos.</li>
+</ul>
+
+<h2>Install</h2>
+
+<h3>Windows</h3>
+<p>Download the installer (<code>vibe-…-windows-x64-setup.exe</code>) from the <a href="https://github.com/Bucifer6/MediaMax/releases/latest">latest release</a>, run it, and choose to start Vibe with Windows. It opens in your browser when it's ready.</p>
+
+<h3>Docker (Linux, NAS, macOS)</h3>
+<p>One command, replacing <code>/srv/media</code> with your media folder:</p>
+<p><code>docker run -d --name vibe --restart unless-stopped -p 8484:8484 -v /srv/vibe/config:/config -v /srv/media:/media:ro ghcr.io/bucifer6/vibe:latest</code></p>
+<p>Then open <code>http://&lt;computer's address&gt;:8484</code> in a browser.</p>
+
+<h3>NAS and other systems</h3>
+<p>Step-by-step guides for Synology, QNAP, Unraid, TrueNAS, OpenMediaVault, Linux and Raspberry Pi are in the <a href="https://github.com/Bucifer6/MediaMax/blob/main/docs/INSTALL.md">install guide</a>.</p>
+
+<h2>First run</h2>
+<ol>
+  <li>Create your admin account in the browser.</li>
+  <li>Add a library for each kind of media, and point it at the folder that holds it. Vibe fetches artwork, descriptions and cast details.</li>
+  <li>Invite the people you live with from Admin, Users, or add profiles for them.</li>
+</ol>
+
+<h2>Connect the apps</h2>
+<p>Open Vibe on your phone, tablet or TV and enter the server's address, for example <code>192.168.1.20:8484</code>. On a TV you can sign in with a code instead of typing a password. To watch away from home, set up remote access under Admin, Network.</p>
+
+<p>Need a hand? <a href="/support/">See support</a> or email <a href="mailto:support@vibems.uk">support@vibems.uk</a>.</p>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support · Vibe</title>
+  <meta name="description" content="Get help with the Vibe apps: connecting to your server, playback, downloads and TVs. Email support@vibems.uk.">
+  <link rel="canonical" href="https://vibems.uk/support/">
+  <meta name="theme-color" content="#0c0c10">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Vibe">
+  <meta property="og:title" content="Support · Vibe">
+  <meta property="og:description" content="Get help with the Vibe apps: connecting to your server, playback, downloads and TVs. Email support@vibems.uk.">
+  <meta property="og:url" content="https://vibems.uk/support/">
+  <meta property="og:image" content="https://vibems.uk/assets/brand/og-image.png">
+  <link rel="preload" href="/assets/fonts/outfit-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Vibe home"><img src="/assets/brand/wordmark-dark.svg" alt="Vibe" width="80" height="30"></a>
+      <nav class="site-nav" aria-label="Main">
+        <a class="nav-hide" href="/#how-it-works">How it works</a>
+        <a class="nav-hide" href="/#devices">Devices</a>
+        <a href="/support/" aria-current="page">Support</a>
+        <a class="nav-cta" href="/#get-the-app">Get the app</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <div class="doc-inner">
+        <h1>Support</h1>
+        <p class="intro">Stuck? Most problems come down to the connection between the app and your Vibe server. The answers below cover the common ones. If they don't help, email us and we'll reply within two working days.</p>
+        <div class="contact-line">
+          <a class="button" href="mailto:support@vibems.uk">Email support@vibems.uk</a>
+          <a class="button secondary" href="/server/">Set up a server</a>
+        </div>
+
+        <h2>Connecting</h2>
+
+        <h3>The app can't find my server</h3>
+        <ul>
+          <li>Check the server is running: open its address in a browser on the same computer, for example <code>http://localhost:8484</code>.</li>
+          <li>Make sure your phone or TV is on the same Wi-Fi as the server, not on mobile data or a guest network.</li>
+          <li>Type the full address, including the port, for example <code>192.168.1.20:8484</code>. The server shows its address on its start page and under Admin, Network.</li>
+          <li>On iPhone and iPad, allow <strong>Local Network</strong> for Vibe in Settings, Privacy &amp; Security, Local Network.</li>
+          <li>Check the computer's firewall lets other devices reach the port.</li>
+        </ul>
+
+        <h3>It works at home but not when I'm out</h3>
+        <p>The server has to be reachable from the internet. The person who runs it can set this up under Admin, Network, which offers built-in HTTPS with a free certificate, or the reverse proxy or tunnel they already use. Then use the server's internet address (for example <code>https://media.example.com</code>) in the app.</p>
+
+        <h3>Signing in on a TV</h3>
+        <p>Choose <strong>Sign in with a code</strong> on the TV. On your phone or computer, open your server in a browser, go to the link page it shows, and enter the code. The TV signs in by itself.</p>
+
+        <h2>Playback</h2>
+
+        <h3>A video buffers or stutters</h3>
+        <ul>
+          <li>Lower the quality from the player's settings, or set it to Auto so it adapts to your connection.</li>
+          <li>If the server is converting the video, it needs a fast enough processor or graphics chip. The player's stats overlay shows whether it's playing the file directly or converting it.</li>
+          <li>On Wi-Fi, move closer to the router or use a wired connection for the TV.</li>
+        </ul>
+
+        <h3>No sound, or the wrong audio track</h3>
+        <p>Pick the audio track from the player's audio menu. If your TV or soundbar can't decode a format, the server sends a compatible version; turn off passthrough in the app's settings if you hear nothing.</p>
+
+        <h3>Subtitles are out of sync</h3>
+        <p>Open the subtitle menu during playback and adjust the timing. You can also change the size, colour and background there.</p>
+
+        <h2>Downloads</h2>
+        <p>Downloads need the server owner to allow them for your account. Downloaded films and music play without a connection; progress syncs back to the server next time you're online. Remove downloads from the Downloads screen to free space.</p>
+
+        <h2>Your account</h2>
+        <p>Your account lives on your Vibe server, not with us. To change your password, reset it or delete your account, ask the person who runs the server, or, if that's you, go to Admin, Users. We can't see or change accounts on anyone's server.</p>
+
+        <h2>Reporting a problem</h2>
+        <p>When you email, tell us:</p>
+        <ul>
+          <li>the device and its software version (for example iPhone 15, iOS 26.1)</li>
+          <li>the app version, from Settings, About in the app</li>
+          <li>the server version, from the server's Admin page</li>
+          <li>what you did, what you expected, and what happened instead</li>
+        </ul>
+        <p>Server owners can also look in the Help Centre built into every Vibe server (the Help item in its sidebar).</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="foot-brand">
+        <img src="/assets/brand/mark.svg" alt="" width="28" height="28">
+        <span>© 2026 Vibe</span>
+      </div>
+      <nav aria-label="Footer">
+        <a href="/server/">Set up a server</a>
+        <a href="/support/">Support</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/terms/">Terms</a>
+        <a href="mailto:support@vibems.uk">support@vibems.uk</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
