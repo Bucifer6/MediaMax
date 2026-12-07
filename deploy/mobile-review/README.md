@@ -11,14 +11,20 @@ You need Docker Compose v2, Python 3 and Caddy on the VPS.
 1. From the repository root run `sh deploy/mobile-review/start.sh`. It builds this checkout into an isolated container on loopback port 18484, then:
    - generates a 20-second H.264/AAC playback clip;
    - downloads the four openly licensed works and checks each one;
-   - creates film and music libraries and scans them;
-   - turns off Live TV, IPTV, recordings, requests and the support link;
-   - creates three accounts and checks that both viewers can see everything.
+   - makes a poster, a backdrop and a description (with the licence) for each film;
+   - creates the Films and Music libraries and scans them;
+   - turns off Live TV, recordings, requests and the support link, so their screens and Help articles don't appear;
+   - creates three accounts, turns off problem reports for the two viewers, and checks that both can see everything.
 
    Running it again keeps the passwords and media.
 2. Add the `test.vibems.uk` block from `Caddyfile.example` to the VPS's Caddy configuration, then validate and reload it. Caddy gets the certificate itself. If Caddy runs in a container, put it on a shared Docker network with this service and use `review:8484` as the upstream.
-3. Run `python3 deploy/mobile-review/check-public.py` as the same user. It checks the public certificate, both viewer logins, and a seek-sized byte range on one film and one track.
-4. From a phone on mobile data, open the app, enter `https://test.vibems.uk`, sign in as each viewer and play **Big Buck Bunny** and **Carefree**. Try pause, seek and resume.
+3. Keep the review accounts working. Reviewers can delete the account (Apple checks that this works), change its password or turn on two-factor sign-in, which would lock out the next reviewer. Re-running `provision.py` repairs all of that without touching media, so schedule it hourly as the same user (`crontab -e`, with your checkout's path):
+
+   ```
+   17 * * * * cd /opt/vibe-review/MediaMax && python3 deploy/mobile-review/provision.py >> ~/.local/state/vibe-mobile-review/provision.log 2>&1
+   ```
+4. Run `python3 deploy/mobile-review/check-public.py` as the same user. It checks the public certificate, both viewer logins, and a seek-sized byte range on one film and one track.
+5. From a phone on mobile data, open the app, enter `https://test.vibems.uk`, sign in as each viewer and play **Big Buck Bunny** and **Carefree**. Try pause, seek and resume.
 
 ## Accounts
 

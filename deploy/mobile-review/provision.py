@@ -5,11 +5,16 @@ from pathlib import Path
 import secrets
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 API = "http://127.0.0.1:18484/api/v1"
 STATE = Path.home() / ".local/state/vibe-mobile-review"
 ACCOUNTS = ("review-owner", "iphone-review", "android-review")
+LIBRARIES = (("Films", "movies", "/review-media", "Review films"),
+             ("Music", "music", "/review-music", "Review music"))
+# Viewer accounts: no admin rights, Live TV, recordings or problem reports. Applied on every run.
+VIEWER = {"isAdmin": False, "allowDvr": False, "allowLiveTv": False, "requestPermissions": {"reportIssues": False}}
 
 
 def request(path, body=None, token=None, method=None):
@@ -49,24 +54,34 @@ def main():
     else:
         admin = request("/auth/login", owner)["token"]
     try:
-        # Nothing a store reviewer could read as a piracy tool: no Live TV or IPTV, recordings, requests
-        # (Discover lists commercial titles) or support link. See docs/PUBLISHING.md, "The demo server for reviewers".
+        # The review server is a plain home library: Live TV, IPTV films, recordings, requests and the server's
+        # support link are off, and Home doesn't open with the "listen more to unlock" Made for you explainer.
+        branding = request("/branding", token=admin)
+        rows = [{**row, "enabled": False} if row.get("type") == "madeforyou" else row for row in branding.get("homeRows", [])]
         request("/branding", {"features": {"liveTv": False, "iptvVod": False, "dvr": False, "requests": False},
-                              "supportUrl": ""}, admin, method="PUT")
+                              "supportUrl": "", "homeRows": rows}, admin, method="PUT")
         libraries = {item["name"]: item for item in request("/libraries", token=admin)}
-        for name, kind, path in (("Review films", "movies", "/review-media"),
-                                 ("Review music", "music", "/review-music")):
-            library = libraries.get(name)
+        for name, kind, path, old_name in LIBRARIES:
+            library = libraries.get(name) or libraries.get(old_name)
             if library is None:
                 library = request("/libraries", {"name": name, "type": kind,
                                   "paths": [path], "fetchMetadata": False}, admin)
-            request("/libraries/" + library["id"] + "/scan", {}, admin)
-        users = {user["username"] for user in request("/users", token=admin)}
+            elif library["name"] != name:
+                request("/libraries/" + library["id"], {"name": name}, admin, method="PATCH")
+            # Picks up the posters and NFO files library.mjs writes next to the films.
+            request("/libraries/" + library["id"] + "/scan", {"refreshMetadata": True}, admin)
+        users = {user["username"]: user for user in request("/users", token=admin)}
         for name in ACCOUNTS[1:]:
-            if name not in users:
-                request("/users", {**accounts[name], "isAdmin": False, "allowDvr": False,
-                                    "allowLiveTv": False}, admin)
-            viewer = request("/auth/login", accounts[name])["token"]
+            user = users.get(name) or request("/users", {**accounts[name], **VIEWER}, admin)
+            # Reviewers can delete the account, change its password or turn on two-factor sign-in, which would lock
+            # out the next reviewer: missing accounts are created again above, and the rest is repaired here.
+            request("/users/" + user["id"], {**VIEWER, "disabled": False}, admin, method="PATCH")
+            try:
+                viewer = request("/auth/login", accounts[name])["token"]
+            except HTTPError:
+                request("/users/" + user["id"] + "/2fa", {}, admin, method="DELETE")
+                request("/users/" + user["id"], {"password": accounts[name]["password"]}, admin, method="PATCH")
+                viewer = request("/auth/login", accounts[name])["token"]
             try:
                 user = request("/auth/me", token=viewer)
                 if user["username"] != name or user["isAdmin"]:
