@@ -603,7 +603,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         p.pause();
         p.volume = 0;
         // Streamed from the Vibe server with the app's auth, like every other stream.
-        p.replace({ uri: a.withAuthQuery(url), headers: a.headers(false) });
+        p.replace({ uri: a.withAuthQuery(url), headers: a.headersFor(url) });
       } catch {
         return done(null);
       }
@@ -1349,7 +1349,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (session.current?.sessionId === mine) session.current = null;
         return;
       }
-      player.replace({ uri, headers: api.headers(false) });
+      player.replace({ uri, headers: api.headersFor(uri) });
       try {
         player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
       } catch {

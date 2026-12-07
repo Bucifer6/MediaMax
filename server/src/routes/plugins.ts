@@ -46,7 +46,7 @@ export default async function pluginRoutes(app: FastifyInstance) {
   /* --------------------------- plugin namespace --------------------- */
   // Admin page assets (sandboxed: plugin pages can't script the main app's origin storage).
   app.get<{ Params: { id: string; '*': string } }>('/plugins/:id/ui/*', async (req, reply) => {
-    requireAdmin(req);
+    requireAdmin(req, { mediaUrl: true });
     const file = plugins.pluginUiFile(req.params.id, req.params['*'] || 'index.html');
     if (!file) throw notFound();
     const ext = file.slice(file.lastIndexOf('.')).toLowerCase();

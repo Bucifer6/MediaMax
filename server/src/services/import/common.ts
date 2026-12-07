@@ -72,6 +72,12 @@ export function saveImportConfig(s: ImportSource, patch: Partial<ImportConfig>, 
 export interface Conn { source: ImportSource; url: string; apiKey: string; publicOnly?: boolean }
 
 /** fetch for a source server: admin's own servers may live on the LAN; user-given ones are public-only. */
+/**
+ * Largest reply read from a media server or plex.tv (after decompression): the URL can be anyone's server, and a
+ * small compressed reply must not be able to inflate into gigabytes in memory.
+ */
+export const IMPORT_MAX_BODY = 64 * 1024 * 1024;
+
 export function sourceFetch(c: Pick<Conn, 'publicOnly'>, url: string, init: RequestInit): Promise<Response> {
   return safeFetch(url, init, 5, { allowPrivate: !c.publicOnly });
 }

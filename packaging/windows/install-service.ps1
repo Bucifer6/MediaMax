@@ -237,6 +237,23 @@ if ($source -ine $target) {
 $exe = Join-Path $target 'vibe.exe'
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 
+# The service runs as SYSTEM (or an administrator account), loads plugins and its database from the data folder and
+# runs vibe.exe and update-vibe.ps1 from the install folder: other local users must not be able to write either. Tray
+# mode let every user modify the data folder, and ProgramData (or a folder like C:\Vibe) lets them create files, so
+# reset the owner and access: SYSTEM and Administrators in full, users read-only on the program, nothing on the data.
+# A service account gets Modify on the data folder below. A data folder chosen with -DataDir is left as it is.
+$system = '*S-1-5-18'; $admins = '*S-1-5-32-544'; $users = '*S-1-5-32-545'; $authUsers = '*S-1-5-11'
+if (-not $CustomData) {
+  & icacls $DataDir /setowner $admins /T /C /Q | Out-Null
+  & icacls $DataDir /inheritance:r /grant:r "${system}:(OI)(CI)F" "${admins}:(OI)(CI)F" /T /C /Q | Out-Null
+  & icacls $DataDir /remove:g $users $authUsers '*S-1-3-0' /T /C /Q | Out-Null
+}
+if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
+  & icacls $target /setowner $admins /T /C /Q | Out-Null
+  & icacls $target /inheritance:r /grant:r "${system}:(OI)(CI)F" "${admins}:(OI)(CI)F" "${users}:(OI)(CI)RX" /T /C /Q | Out-Null
+  & icacls $target /remove:g $authUsers '*S-1-3-0' /T /C /Q | Out-Null
+}
+
 # 2. Port (only stored when it differs from the default, so a plain install changes no environment).
 Clear-PortVariables
 if ($Port -ne 8484) {

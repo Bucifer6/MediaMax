@@ -191,8 +191,15 @@ export function soapResponse(service: string, action: string, values: Record<str
 }
 
 export function soapArg(xml: string, name: string): string {
-  const m = xml.match(new RegExp(`<(?:\\w+:)?${name}[^>]*>([\\s\\S]*?)</(?:\\w+:)?${name}>`));
-  return m ? m[1].trim() : '';
+  // The first <name …> and the first </name> after it, each found in one pass: a single lazy regex re-scans to the end
+  // of the body for every unclosed <name>, which a body full of them (no login needed on the LAN) turns quadratic.
+  const open = new RegExp(`<(?:\\w+:)?${name}(?:\\s[^<>]*)?>`).exec(xml);
+  if (!open) return '';
+  const start = open.index + open[0].length;
+  const close = new RegExp(`</(?:\\w+:)?${name}>`, 'g');
+  close.lastIndex = start;
+  const end = close.exec(xml);
+  return end ? xml.slice(start, end.index).trim() : '';
 }
 
 export const systemUpdateId = () => db.get<{ n: number }>("SELECT COUNT(*) + COALESCE(SUM(LENGTH(updated_at)), 0) % 100000 n FROM items")?.n ?? 1;

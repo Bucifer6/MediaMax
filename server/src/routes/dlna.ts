@@ -30,7 +30,8 @@ function guard(req: FastifyRequest) {
 const xml = (reply: FastifyReply, body: string) => reply.type('text/xml; charset="utf-8"').header('Cache-Control', 'no-cache').send(body);
 
 export default async function dlnaRoutes(app: FastifyInstance) {
-  app.addContentTypeParser(['text/xml', 'application/xml', 'application/soap+xml'], { parseAs: 'string' }, (_req, body, done) => done(null, body));
+  // SOAP requests are a few hundred bytes: no reason to accept the server-wide upload limit from anyone on the LAN.
+  app.addContentTypeParser(['text/xml', 'application/xml', 'application/soap+xml'], { parseAs: 'string', bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
 
   app.get('/dlna/description.xml', async (req, reply) => {
     guard(req);

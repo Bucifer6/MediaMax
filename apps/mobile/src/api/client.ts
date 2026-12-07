@@ -285,6 +285,19 @@ export class MediaMaxClient {
     return h;
   }
 
+  /**
+   * Request headers for a media URL handed to a native player or fetch: the session headers only when the URL is on
+   * this server. A live channel may play straight from its provider (a source with "proxy streams" off), and players
+   * send these headers on every playlist and segment request: never hand the provider or its CDN our token.
+   */
+  headersFor(pathOrUrl: string): Record<string, string> | undefined {
+    try {
+      return new URL(this.absolute(pathOrUrl)).origin === new URL(this.baseUrl).origin ? this.headers(false) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Make a server-relative path absolute. Leaves absolute URLs untouched. */
   absolute(pathOrUrl: string): string {
     if (/^[a-z]+:\/\//i.test(pathOrUrl)) return pathOrUrl;

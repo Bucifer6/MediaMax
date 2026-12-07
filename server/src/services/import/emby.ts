@@ -1,9 +1,10 @@
 import type { ImportLibraryMapping, ImportTestResult } from '@mediamax/shared';
 import { logger } from '../../util/log.js';
+import { textLimited } from '../../util/net.js';
 import {
   type Conn, type Driver, type Entry, type Haul, type HistoryEntry, type MappedUser, type Matcher, type QuickCounts, type Query, type Session,
   type SourceUser, type SrcFolder, type SrcItem, type SrcList, type SrcMeta, type SrcSeries, type UserData, type Want, type Progress,
-  allPages, emptyHaul, folderKey, isoOrNull, libraryAccess, qs, ratingForAge, safeUsername, SOURCE_LABEL, sourceFetch, unreachable, UpstreamError,
+  allPages, emptyHaul, folderKey, IMPORT_MAX_BODY, isoOrNull, libraryAccess, qs, ratingForAge, safeUsername, SOURCE_LABEL, sourceFetch, unreachable, UpstreamError,
 } from './common.js';
 
 /**
@@ -73,7 +74,7 @@ export class EmbyClient {
     } catch (e) {
       throw unreachable(e, this.label, `${this.flavor}_unreachable`);
     }
-    const text = await res.text();
+    const text = await textLimited(res, IMPORT_MAX_BODY);
     if (res.status === 401 || res.status === 403) throw new UpstreamError(`${this.label} rejected the API key`, `${this.flavor}_unauthorized`, res.status);
     if (!res.ok) throw new UpstreamError(`${this.label} answered HTTP ${res.status} for ${path}`, code, res.status);
     try {
@@ -452,7 +453,7 @@ export async function embySignIn(flavor: Flavor, base: Pick<Conn, 'url' | 'publi
   } catch (e) {
     throw unreachable(e, label, `${flavor}_unreachable`);
   }
-  const text = await res.text();
+  const text = await textLimited(res, IMPORT_MAX_BODY);
   if (res.status === 401 || res.status === 403) throw new UpstreamError(`${label} did not accept that username and password`, `${flavor}_sign_in_failed`, res.status);
   if (!res.ok) throw new UpstreamError(`${label} answered HTTP ${res.status} when signing in (check the address${flavor === 'emby' ? '; some setups need /emby at the end' : ''})`, `${flavor}_error`, res.status);
   let body: { AccessToken?: string; User?: EmbyUser } | null = null;

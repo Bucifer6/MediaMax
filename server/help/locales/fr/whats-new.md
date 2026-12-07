@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.0
+version: 1.0.1
 ---
+
+**Correctifs de sécurité de la 1.0.1**
+
+- **Associer une TV ou un téléphone avec un code** affiche maintenant l’appareil qui le demande et s’il est sur le réseau de votre domicile avant que vous approuviez, pour qu’un code reçu dans un lien ne puisse pas connecter discrètement l’appareil de quelqu’un d’autre à votre compte.
+- **Changer ou réinitialiser un mot de passe supprime aussi le code PIN** : définissez-en un nouveau ensuite dans **Réglages → Sécurité** si vous en utilisez un.
+- **Des limites plus strictes pour les liens et les clés API** : un lien média (le `token=` dans l’adresse d’un flux) ne sert qu’à lire, et modifier l’authentification unique, l’écran de connexion ou l’accès à distance demande un administrateur connecté sur un appareil, pas une clé API.
+- Les applications téléphone et TV n’envoient plus votre connexion à un fournisseur IPTV quand une chaîne en direct est lue directement chez lui, et les importations, les fichiers de podcasts et les requêtes DLNA sont vérifiés plus strictement.
 
 **Image**
 

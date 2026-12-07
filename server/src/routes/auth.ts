@@ -126,6 +126,11 @@ export default async function authRoutes(app: FastifyInstance) {
     noCache(reply);
     return auth.pollLinkCode(req.query.pollToken);
   });
+  app.get<{ Querystring: { code?: string } }>('/auth/link/preview', async (req, reply) => {
+    noCache(reply);
+    requireDeviceSession(req);
+    return auth.previewLinkCode(String(req.query.code ?? ''), remoteAddr(req));
+  });
   app.post<{ Body: { code: string } }>('/auth/link/approve', async (req) => auth.approveLinkCode(requireDeviceSession(req), req.body?.code, remoteAddr(req) ?? undefined));
 
   app.post('/auth/logout', async (req) => {
@@ -138,6 +143,8 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get('/auth/url-token', async (req, reply) => {
     noCache(reply);
     const a = requireUser(req);
+    // Only a real session or key may mint URL tokens: one URL token renewing itself would never expire.
+    if (a.viaUrlToken) throw forbidden('Sign in on a device to do this');
     return { token: a.token, expiresAt: new Date(Date.now() + auth.API_URL_TOKEN_TTL_MS).toISOString() };
   });
 
@@ -253,7 +260,7 @@ export default async function authRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string }; Body: UpdateUserRequest }>('/users/:id', async (req) => {
     const b = req.body ?? {};
     // Sign-in credentials, admin rights and the account's name: never from an API key (other edits are fine).
-    const credential = ['password', 'pin', 'isAdmin', 'username', 'disabled'].some((k) => (b as Record<string, unknown>)[k] !== undefined);
+    const credential = ['password', 'pin', 'isAdmin', 'username', 'disabled', 'showOnSignIn'].some((k) => (b as Record<string, unknown>)[k] !== undefined);
     return auth.updateUser(req.params.id, b, (credential ? requireAdminDevice(req) : requireAdmin(req)).user.id);
   });
   app.delete<{ Params: { id: string } }>('/users/:id', async (req) => {

@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.0
+version: 1.0.1
 ---
+
+**Remedieri de securitate în 1.0.1**
+
+- **Asocierea unui televizor sau telefon cu un cod** arată acum ce dispozitiv cere și dacă este în rețeaua ta de acasă înainte să aprobi, ca un cod primit de la altcineva într-un link să nu poată conecta pe ascuns dispozitivul lor la contul tău.
+- **Schimbarea sau resetarea parolei șterge și PIN-ul**: setează un PIN nou după aceea în **Setări → Securitate** dacă folosești unul.
+- **Limite mai stricte pentru linkuri și chei API**: un link media (`token=` din adresa unui stream) poate doar să redea, iar schimbarea autentificării unice, a ecranului de conectare sau a accesului de la distanță cere un administrator conectat pe un dispozitiv, nu o cheie API.
+- Aplicațiile de telefon și TV nu mai trimit datele tale de conectare unui furnizor IPTV când un canal live este redat direct de la el, iar importurile, fișierele podcast și cererile DLNA sunt verificate mai strict.
 
 **Imagine**
 

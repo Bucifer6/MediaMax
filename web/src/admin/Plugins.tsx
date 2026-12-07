@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { useSearchParams } from 'react-router-dom';
 import type { PluginCatalogEntry, PluginInfo, PluginManifest, PluginSetting, PluginStatus } from '@mediamax/shared';
 import { api } from '../api/endpoints';
+import { safeExternalUrl } from '../api/client';
 import { useToast } from '../state/toast';
 import { useAsync, type AsyncState } from '../hooks';
 import { Badge, EmptyState, ErrorState, Field, Modal, Skeleton, Spinner, Switch, Tabs, useConfirm } from '../components/ui';
@@ -469,7 +470,7 @@ function CatalogTab({ installed, onInstalled, onRepos }: { installed: PluginInfo
                   {current && <span><Icon name="checkCircle" size={13} /> {tr('admin.plugins.installedVCurrent', { current })}</span>}
                   {latest?.minServerVersion && <span>{tr('admin.plugins.needsServerMinserverversion', { minServerVersion: latest.minServerVersion })}</span>}
                   <span title={e.repository} className="plugin-repo"><Icon name="globe" size={13} /> {hostOf(e.repository)}</span>
-                  {e.homepage && <Ext href={e.homepage}>{tr('admin.plugins.homepageAmpCapabilities')}</Ext>}
+                  {safeExternalUrl(e.homepage) && <Ext href={safeExternalUrl(e.homepage)!}>{tr('admin.plugins.homepageAmpCapabilities')}</Ext>}
                 </div>
                 {latest?.changelog && state !== 'current' && <p className="muted plugin-changelog"><strong>{tr('admin.plugins.whatsNew')}</strong> {latest.changelog}</p>}
                 <div className="plugin-foot">

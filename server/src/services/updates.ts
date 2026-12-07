@@ -276,7 +276,16 @@ export async function downloadVerified(picked: { setup: Asset; sums: Asset }, di
     fs.rmSync(dest, { force: true });
     throw new HttpError(502, 'Checksum mismatch: the downloaded setup program does not match SHA256SUMS.txt. Nothing was installed.', 'checksum');
   }
+  verified.set(dest, expected);
   return dest;
+}
+
+/** Checksums of the setup programs downloadVerified accepted, checked again on disk right before setup runs. */
+const verified = new Map<string, string>();
+async function sha256File(file: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
 }
 
 /** Installed as the background service (SYSTEM, or a Windows account chosen in setup), as setup records it. */
@@ -358,6 +367,12 @@ async function startUpdaterTask(version: string) {
 
 /** Start the downloaded setup program so that it outlives this process. */
 async function launchSetup(setup: string) {
+  // The file on disk must still be the one that was checked (nothing swapped it since the download).
+  const expected = verified.get(setup);
+  if (!expected || (await sha256File(setup)) !== expected) {
+    fs.rmSync(setup, { force: true });
+    throw new HttpError(502, 'The downloaded setup program changed after it was checked. Nothing was installed.', 'checksum');
+  }
   const sys = sysRoot();
   const args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG';
   if (serviceMode || (await isServiceMode())) {
@@ -457,7 +472,10 @@ export async function installUpdate(actor: { id: string; displayName: string } |
       state = 'downloading';
       progress = 0;
       publish();
-      const dest = await downloadVerified(picked);
+      // In service mode setup runs as SYSTEM: download it into the install folder's updates\ (setup creates it; only
+      // administrators can write there), never the data folder, where other local users may be able to create files.
+      const svc = serviceMode || (await isServiceMode());
+      const dest = await downloadVerified(picked, svc ? path.join(path.dirname(process.execPath), 'updates') : undefined);
       state = 'installing';
       progress = null;
       publish();

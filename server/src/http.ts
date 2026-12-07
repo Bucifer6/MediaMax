@@ -84,9 +84,17 @@ export function requireAdminDevice(req: FastifyRequest): AuthContext {
   return a;
 }
 
-export function requireAdmin(req: FastifyRequest): AuthContext {
+/**
+ * Administrator access. A media-URL token (`?token=mmd_…`, `mmu_…`) is enough to stream, not to run the server: it
+ * leaks through Cast receivers, external players, proxy logs and browser history, so it reaches an admin route only
+ * where the route opts in with `mediaUrl` (a file the browser opens by URL: a backup download, a plugin's admin page).
+ */
+export function requireAdmin(req: FastifyRequest, opts: { mediaUrl?: boolean } = {}): AuthContext {
   const a = requireUser(req);
   if (!a.user.isAdmin) throw forbidden('Administrator access required');
+  if (a.viaUrlToken && !(opts.mediaUrl && (req.method === 'GET' || req.method === 'HEAD'))) {
+    throw new HttpError(403, 'Sign in on a device to do this', 'api_key_not_allowed');
+  }
   return a;
 }
 

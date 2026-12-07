@@ -212,9 +212,10 @@ function mediaToken(): string | null {
 export function withToken(url: string): string {
   const token = mediaToken();
   if (!token || /[?&]token=/.test(url)) return url;
-  if (typeof window !== 'undefined' && /^https?:\/\//i.test(url)) {
+  // Resolved the way the browser will (protocol-relative `//host`, backslashes, `http:host`…), not by its spelling.
+  if (typeof window !== 'undefined') {
     try {
-      if (new URL(url).origin !== window.location.origin) return url;
+      if (new URL(url, window.location.href).origin !== window.location.origin) return url;
     } catch {
       return url;
     }

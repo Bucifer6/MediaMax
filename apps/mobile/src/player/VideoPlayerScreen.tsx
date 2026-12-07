@@ -494,7 +494,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
         player.replace({
           uri,
           contentType: pi?.isHls ? 'hls' : 'auto',
-          headers: offlineUri ? undefined : api.headers(false),
+          headers: offlineUri ? undefined : api.headersFor(uri),
           metadata: { title: pi?.title ?? offlineItem?.title, artist: pi?.subtitle ?? undefined, artwork },
         });
         if (!opts.paused) player.play();
@@ -806,7 +806,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     const base = api.withAuthQuery(sub.track.url);
     const url = `${base}${base.includes('?') ? '&' : '?'}partial=1`;
     const round = () => {
-      fetch(url, { headers: api.headers(false) })
+      fetch(url, { headers: api.headersFor(url) })
         .then(async (r) => {
           // An error reply (404, 401, a failed conversion…) is not a subtitle file: never parse its body as VTT.
           if (!r.ok) throw new Error(`HTTP ${r.status}`);

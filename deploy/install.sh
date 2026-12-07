@@ -30,6 +30,7 @@ unset _k
 
 INSTALLER_VERSION="1.0.0"
 REPO_RAW_DEFAULT="https://raw.githubusercontent.com/Bucifer6/MediaMax"
+REPO_API_DEFAULT="https://api.github.com/repos/Bucifer6/MediaMax"
 
 # ------------------------------------------------------------------------------------------------ output
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -76,7 +77,7 @@ Options (each can also be given as the environment variable in brackets; the ori
   --firewall-bouncer      also install the CrowdSec firewall bouncer on this host (nginx/none/existing)
   --auto-upgrade          add a weekly cron job running install.sh --upgrade
   --image IMAGE           Vibe image (KINORA_IMAGE, default ghcr.io/bucifer6/vibe:latest)
-  --ref REF               git branch/tag the deploy files come from (KINORA_REF, default main)
+  --ref REF               git tag/branch the deploy files come from (MEDIAMAX_REF, default: the latest release)
   --staging               use Let's Encrypt's staging CA (testing; certificates are not trusted)
   --no-start              write the files only; don't pull or start anything
   --no-pull               don't pull images (use what is already on this machine)
@@ -331,12 +332,24 @@ script_dir() {
   local s="${BASH_SOURCE[0]:-}"
   [ -n "$s" ] && [ -f "$s" ] && (cd "$(dirname "$s")" && pwd)
 }
+# The newest published release's tag (vX.Y.Z), from GitHub's API.
+latest_release_tag() {
+  local tag
+  tag="$(curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' "$REPO_API_DEFAULT/releases/latest" 2>/dev/null \
+    | sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+  case "$tag" in v[0-9]*) printf '%s' "$tag" ;; *) return 1 ;; esac
+}
+
 # Deploy files come from the checkout next to this script, or from GitHub when the script was piped in
-# (or runs from the install folder, e.g. --upgrade), at the branch/tag in MEDIAMAX_REF (default main).
+# (or runs from the install folder, e.g. --upgrade), at the tag/branch in MEDIAMAX_REF. The default, "latest",
+# follows published releases: the weekly upgrade runs as root, so it never takes unreleased code from a branch.
+# Older installers stored "main" as the default; it now means "latest" too (MEDIAMAX_REF=refs/heads/main keeps the
+# development branch).
 fetch_sources() {
   local here rel
-  REF="${OPT_REF:-$(env_get MEDIAMAX_REF)}"; REF="${REF:-main}"
-  REPO_RAW="${MEDIAMAX_REPO_RAW:-$REPO_RAW_DEFAULT/$REF}"
+  REF_SETTING="${OPT_REF:-$(env_get MEDIAMAX_REF)}"
+  case "$REF_SETTING" in ''|main|latest) REF_SETTING=latest ;; esac
+  REF="$REF_SETTING"
   here="$(script_dir || true)"
   if [ -n "$here" ] && [ -f "$here/caddy/Caddyfile" ] && [ -f "$here/crowdsec/acquis.yaml" ] && [ "$here" != "$DIR" ]; then
     SRC="$here"
@@ -344,6 +357,10 @@ fetch_sources() {
     return
   fi
   command -v curl >/dev/null 2>&1 || die "curl is needed to download the deploy files"
+  if [ "$REF" = latest ] && [ -z "${MEDIAMAX_REPO_RAW:-}" ]; then
+    REF="$(latest_release_tag)" || die "could not look up the latest Vibe release on GitHub (try again, or set MEDIAMAX_REF to a release tag)"
+  fi
+  REPO_RAW="${MEDIAMAX_REPO_RAW:-$REPO_RAW_DEFAULT/$REF}"
   SRC="$(mktemp -d)"
   trap 'rm -rf "$SRC"' EXIT
   info "Downloading deploy files from $REPO_RAW/deploy"
@@ -736,7 +753,7 @@ write_env() {
     say "COMPOSE_PROJECT_NAME=mediamax"
     say "COMPOSE_PROFILES=$(env_quote "$PROFILES")"
     say "MEDIAMAX_IMAGE=$(env_quote "$IMAGE")"
-    say "MEDIAMAX_REF=$(env_quote "${REF:-main}")"
+    say "MEDIAMAX_REF=$(env_quote "${REF_SETTING:-latest}")"
     say "MEDIAMAX_DOMAIN=$(env_quote "$DOMAIN")"
     say "ACME_EMAIL=$(env_quote "$EMAIL")"
     say "LE_STAGING=$(env_quote "${LE_STAGING:-}")"
@@ -1174,10 +1191,13 @@ install_files() {
   if [ ! -d "$DIR/config" ]; then mkdir -p "$DIR/config/logs"; chown -R "$PUID:$PGID" "$DIR/config"; fi
   if [ ! -d "$DIR/recordings" ]; then mkdir -p "$DIR/recordings"; chown "$PUID:$PGID" "$DIR/recordings"; fi
   # The security log exists from the start, so fail2ban and CrowdSec have a file to watch.
-  if [ ! -f "$DIR/config/logs/security.log" ]; then
+  # $DIR/config belongs to the container's user: never follow a link planted there while running as root.
+  if [ -L "$DIR/config/logs" ] || [ -L "$DIR/config/logs/security.log" ]; then
+    warn "$DIR/config/logs or its security.log is a symbolic link; leaving it alone"
+  elif [ ! -f "$DIR/config/logs/security.log" ]; then
     mkdir -p "$DIR/config/logs"
     touch "$DIR/config/logs/security.log"
-    chown "$(stat -c %u:%g "$DIR/config")" "$DIR/config/logs" "$DIR/config/logs/security.log"
+    chown -h "$(stat -c %u:%g "$DIR/config")" "$DIR/config/logs" "$DIR/config/logs/security.log"
   fi
   [ -f "$DIR/mediamax.env" ] || cat >"$DIR/mediamax.env" <<'EOF'
 # Extra settings for the Vibe container (KEY=value, one per line), for example:

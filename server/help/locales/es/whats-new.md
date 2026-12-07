@@ -1,7 +1,14 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.0
+version: 1.0.1
 ---
+
+**Correcciones de seguridad en 1.0.1**
+
+- **Vincular una TV o un teléfono con un código** ahora muestra qué dispositivo lo pide y si está en la red de tu casa antes de aprobarlo, para que un código que alguien te envíe en un enlace no pueda iniciar sesión en tu cuenta sin que lo notes.
+- **Cambiar o restablecer una contraseña también quita el PIN**: crea un PIN nuevo después en **Ajustes → Seguridad** si usas uno.
+- **Límites más estrictos para enlaces y claves API**: un enlace de contenido (el `token=` en la dirección de una transmisión) solo sirve para reproducir, y cambiar el inicio de sesión único, la pantalla de inicio de sesión o el acceso remoto requiere un administrador conectado en un dispositivo, no una clave API.
+- Las apps de teléfono y TV ya no envían tu inicio de sesión a un proveedor IPTV cuando un canal en directo se reproduce directamente desde él, y las importaciones, el audio de podcasts y las peticiones DLNA se comprueban con más rigor.
 
 **Imagen**
 
