@@ -63,8 +63,8 @@ Vibe is a client for a server the user runs, so reviewers can't test it without 
 beside your own server with openly licensed films and music, one viewer account per store, and the settings below.
 DNS for `test.vibems.uk` is in place. What it is configured with:
 
-- **Content:** public-domain and Creative Commons films, music and photos only (Blender Open Movies, Internet Archive
-  public-domain films, Free Music Archive), with their own posters and NFO files so titles, descriptions and artwork
+- **Content:** public-domain and Creative Commons films and music only (Blender Open Movies, Internet Archive
+  public-domain films, Kevin MacLeod's music from incompetech.com), with their own posters and NFO files so titles, descriptions and artwork
   come from the files rather than from online metadata. No posters of commercial films, anywhere.
 - **Reviewer accounts:** normal users, **not administrators**, with no 2FA and no PIN: `iphone-review` for Apple and
   `android-review` for Google and Amazon. Put the matching username and password in each store's review notes.
