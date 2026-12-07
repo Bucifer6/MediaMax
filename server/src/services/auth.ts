@@ -495,6 +495,28 @@ export function deleteUser(id: string, actorId: string) {
   const cur = getUserRow(id);
   if (id === actorId) throw badRequest('You cannot delete yourself');
   if (cur.is_admin && adminCount() <= 1) throw badRequest('Cannot delete the last administrator');
+  removeAccount(id);
+}
+
+/**
+ * Settings → Delete my account (required by the App Store and Google Play for apps that let people sign up).
+ * The account's owner confirms with their password; an account without one (single sign-on) types its username.
+ * A profile is removed by its account owner (Settings → Profiles), and the last administrator can't leave the
+ * server without anyone to run it.
+ */
+export async function deleteOwnAccount(id: string, confirm: { password?: string; username?: string }) {
+  const cur = getUserRow(id);
+  if (cur.parent_user_id) throw badRequest('Profiles are removed by the account owner, in Settings, Profiles.');
+  if (cur.is_admin && adminCount() <= 1) throw badRequest('You are the only administrator. Make someone else an administrator first, or uninstall the server to remove everything.');
+  if (cur.password_hash) {
+    if (!confirm.password || !(await verifySecret(confirm.password, cur.password_hash))) throw badRequest('That password is not correct.');
+  } else if ((confirm.username ?? '').trim().toLowerCase() !== String(cur.username).toLowerCase()) {
+    throw badRequest('Type your username to confirm.');
+  }
+  removeAccount(id);
+}
+
+function removeAccount(id: string) {
   // Deleting an account deletes its profiles (also enforced by the foreign key).
   db.tx(() => {
     // Series rules and still-scheduled recordings of the account and its profiles (finished recordings stay).

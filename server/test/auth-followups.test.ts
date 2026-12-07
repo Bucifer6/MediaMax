@@ -186,3 +186,39 @@ test('API keys: media URLs carry a signed, expiring token, never the key itself'
   r = await app.inject({ method: 'GET', url: `/api/v1/auth/me?token=${encodeURIComponent(ctx.token)}` });
   assert.equal(r.statusCode, 401);
 });
+
+test('Delete my account: needs the password, removes the account and its profiles, keeps the last admin', async () => {
+  const u = await auth.createUser({ username: 'leaver', password: 'pass1234' });
+  const tok = auth.issueToken(u.id, DEV).token;
+  const kid = await profiles.createProfile(u, u.id, { displayName: 'Kid' });
+  // Wrong or missing password: refused, nothing removed.
+  assert.equal((await call(tok, 'POST', '/auth/me/delete', { password: 'nope' })).statusCode, 400);
+  assert.equal((await call(tok, 'POST', '/auth/me/delete', {})).statusCode, 400);
+  assert.ok(db.get('SELECT id FROM users WHERE id = ?', u.id));
+  // An API key can't delete the account.
+  const key = auth.createApiKey(u.id, 'script').key;
+  const viaKey = await app.inject({ method: 'POST', url: '/api/v1/auth/me/delete', headers: { 'x-api-key': key }, payload: { password: 'pass1234' } });
+  assert.equal(viaKey.statusCode, 403);
+  // The right password deletes the account, its profiles and its sign-ins.
+  const res = await call(tok, 'POST', '/auth/me/delete', { password: 'pass1234' });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(db.get('SELECT id FROM users WHERE id = ?', u.id), undefined);
+  assert.equal(db.get('SELECT id FROM users WHERE id = ?', kid.id), undefined);
+  assert.equal(auth.authenticate(tok), null);
+  // The only administrator can't delete themselves.
+  const onlyAdmin = await call(adminTok, 'POST', '/auth/me/delete', { password: 'pass1234' });
+  assert.equal(onlyAdmin.statusCode, 400);
+  assert.match(JSON.parse(onlyAdmin.body).message ?? onlyAdmin.body, /only administrator/);
+});
+
+test('Delete my account: a profile is refused; an account without a password confirms with its username', async () => {
+  const owner = await auth.createUser({ username: 'ssouser', password: 'pass1234' });
+  const p = await profiles.createProfile(owner, owner.id, { displayName: 'Teen' });
+  const ptok = auth.issueToken(p.id, DEV).token;
+  assert.equal((await call(ptok, 'POST', '/auth/me/delete', { password: 'pass1234' })).statusCode, 403);
+  db.run('UPDATE users SET password_hash = NULL WHERE id = ?', owner.id);
+  const otok = auth.issueToken(owner.id, DEV).token;
+  assert.equal((await call(otok, 'POST', '/auth/me/delete', { username: 'someone' })).statusCode, 400);
+  assert.equal((await call(otok, 'POST', '/auth/me/delete', { username: 'SSOuser' })).statusCode, 200);
+  assert.equal(db.get('SELECT id FROM users WHERE id = ?', owner.id), undefined);
+});

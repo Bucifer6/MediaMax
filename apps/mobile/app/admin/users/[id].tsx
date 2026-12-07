@@ -16,6 +16,7 @@ import { ActionRow, AdminPage, confirmAction, MultiSelectField, notify, NumberFi
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 type Form = CreateUserRequest & { disabled?: boolean; requestPermissions: RequestPermissions; requestQuotas: RequestQuotas | null };
 
@@ -178,7 +179,7 @@ export default function AdminUserEdit() {
     }
   };
 
-  const libOptions = (libs.data ?? []).map((l) => ({ value: l.id, label: isIptvLibrary(l.type) ? `${l.name} (IPTV)` : l.name }));
+  const libOptions = (libs.data ?? []).map((l) => ({ value: l.id, label: isIptvLibrary(l.type) && !STORE_BUILD ? `${l.name} (IPTV)` : l.name }));
   const profiles = (users.data ?? []).filter((u) => u.parentUserId === id);
   const title = isNew ? tr('admin.users.addUser') : tr('admin.guideAdmin.edit', { value: initial ? initial.displayName || initial.username : '' });
 
@@ -246,7 +247,7 @@ export default function AdminUserEdit() {
             <SwitchField label={tr('admin.users.administrator')} hint={tr('admin.users.fullAccessToServer')} value={!!f.isAdmin} disabled={isSelf} onChange={(v) => set('isAdmin', v)} />
             <SwitchField label={tr('nav.liveTv')} value={!!f.allowLiveTv} onChange={(v) => set('allowLiveTv', v)} />
             <SwitchField label={tr('admin.users.dvrRecording')} value={!!f.allowDvr} onChange={(v) => set('allowDvr', v)} />
-            <SwitchField label={tr('admin.users.externalSources')} hint={tr('admin.users.streamsAndCatalogsFrom')} value={!!f.allowExternalSources} onChange={(v) => set('allowExternalSources', v)} />
+            {!STORE_BUILD ? <SwitchField label={tr('admin.users.externalSources')} hint={tr('admin.users.streamsAndCatalogsFrom')} value={!!f.allowExternalSources} onChange={(v) => set('allowExternalSources', v)} /> : null}
             <SwitchField label={tr('admin.users.allowTranscoding')} hint={tr('admin.users.whenOffOnlyDirect')} value={!!f.allowTranscode} onChange={(v) => set('allowTranscode', v)} />
             <SwitchField label={tr('settings.downloads')} value={!!f.allowDownloads} onChange={(v) => set('allowDownloads', v)} />
             <SwitchField label={tr('admin.users.allowStreamingOutsideThe')} hint={tr('admin.users.whenOffPlaybackOnly')} value={!!f.allowRemote} onChange={(v) => set('allowRemote', v)} />

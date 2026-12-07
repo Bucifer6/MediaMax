@@ -3,6 +3,7 @@ import type { EpgSourceKind, LiveSourceType, XtreamAccountInfo } from '@/api/typ
 import type { IconName } from '@/components/Icon';
 import { formatDate } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 export interface SourceTypeInfo {
   value: LiveSourceType;
@@ -11,7 +12,7 @@ export interface SourceTypeInfo {
   icon: IconName;
 }
 
-export const SOURCE_TYPES = (): SourceTypeInfo[] => [
+const ALL_SOURCE_TYPES = (): SourceTypeInfo[] => [
   { value: 'xtream', label: tr('web.sourceForm.xtreamCodes'), hint: tr('web.sourceForm.liveVodSeries'), icon: 'flash-outline' },
   { value: 'm3u', label: tr('web.sourceForm.m3uPlaylist'), hint: tr('web.sourceForm.anyIptvPlaylist'), icon: 'list-outline' },
   { value: 'hdhomerun', label: tr('admin.guideAdmin.hdhomerun'), hint: tr('web.sourceForm.antennaCableTuner'), icon: 'radio-outline' },
@@ -19,7 +20,10 @@ export const SOURCE_TYPES = (): SourceTypeInfo[] => [
   { value: 'satip', label: tr('web.sourceForm.satIp'), hint: tr('web.sourceForm.octopusFritzBoxCable'), icon: 'globe-outline' },
   { value: 'enigma2', label: tr('web.sourceForm.enigma2'), hint: tr('web.sourceForm.vuDreamboxOpenwebif'), icon: 'tv-outline' },
 ];
-export const sourceTypeInfo = (type: LiveSourceType): SourceTypeInfo => SOURCE_TYPES().find((x) => x.value === type) ?? SOURCE_TYPES()[1]!;
+/** The types offered when adding a source. Store builds offer tuners and receivers only (see src/storeBuild.ts). */
+export const SOURCE_TYPES = (): SourceTypeInfo[] => (STORE_BUILD ? ALL_SOURCE_TYPES().filter((x) => x.value !== 'xtream' && x.value !== 'm3u') : ALL_SOURCE_TYPES());
+/** Any existing source, whatever its type. */
+export const sourceTypeInfo = (type: LiveSourceType): SourceTypeInfo => ALL_SOURCE_TYPES().find((x) => x.value === type) ?? ALL_SOURCE_TYPES()[1]!;
 
 export function sourceUrlLabel(type: LiveSourceType): string {
   switch (type) {

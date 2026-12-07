@@ -40,6 +40,22 @@ interface BrandFile {
    * Needs the Siri capability on the App ID; also enabled by KINORA_SIRI=1 (or MEDIAMAX_SIRI=1). See README › Siri.
    */
   siri?: boolean;
+  /**
+   * iOS: CarPlay (com.apple.developer.carplay-audio entitlement and the CarPlay scene). Off unless set: Apple must
+   * grant the CarPlay audio entitlement to the team first, and a build that asks for it without the grant can't be
+   * signed for TestFlight or the App Store. Also enabled by KINORA_CARPLAY=1. See README › CarPlay & Android Auto.
+   */
+  carplay?: boolean;
+  /**
+   * Android: Android Auto (the car media service and automotive_app_desc). On for sideloaded builds; off for store
+   * builds (EXPO_PUBLIC_VIBE_STORE=1) unless set, because Google Play then requires the Android Auto opt-in and a
+   * car-quality review. KINORA_ANDROID_AUTO=1 / =0 overrides both.
+   */
+  androidAuto?: boolean;
+  /** The app's privacy policy and support pages, linked from the connect screen and Settings › About. A white-label
+   *  build links only to its own: the defaults (vibems.uk) are for the Vibe app. */
+  privacyUrl?: string;
+  supportUrl?: string;
 }
 
 interface Defaults {
@@ -49,6 +65,8 @@ interface Defaults {
   legacySchemes: string[];
   bundleId: string;
   androidPackage: string;
+  privacyUrl: string;
+  supportUrl: string;
 }
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'defaults.json'), 'utf8')) as Defaults;
 
@@ -56,6 +74,8 @@ const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'de
 const env = (name: string): string | undefined => process.env[`KINORA_${name}`] ?? process.env[`MEDIAMAX_${name}`];
 
 const isTV = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
+/** App Store / Google Play / Amazon builds (every EAS store profile sets it): see src/storeBuild.ts. */
+const storeBuild = process.env.EXPO_PUBLIC_VIBE_STORE === '1';
 const brandName = env('BRAND');
 const brandDir = brandName ? path.join(__dirname, 'branding', brandName) : null;
 
@@ -163,9 +183,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // UIRequiresFullScreen=false when it is unset, so iPad multitasking, iPhone Duo and resizable windows all work.
       infoPlist: {
         UIBackgroundModes: ['audio'],
-        // Self-hosted servers are frequently plain http on the LAN.
-        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true },
-        NSLocalNetworkUsageDescription: `${appName} connects to your media server on the local network.`,
+        // Self-hosted servers are frequently plain http on the LAN: allow that (local IPs and .local names) and keep
+        // HTTPS for everything else. NSAllowsArbitraryLoads is left out on purpose: iOS ignores it whenever
+        // NSAllowsLocalNetworking is present, and App Review asks for a justification when it's there.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+        NSLocalNetworkUsageDescription: `${appName} connects to your media server and to TVs for casting on your local network.`,
         ITSAppUsesNonExemptEncryption: false,
       },
     },
@@ -183,6 +205,22 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // Predictive back (Android 14+; on by default for targetSdk 36). React Native routes Back through the
       // OnBackPressedDispatcher, so BackHandler / useBackHandler (player, TV, Downloads) keep working with it on.
       predictiveBackGestureEnabled: true,
+      // Permissions libraries add that Vibe doesn't use, kept out so the Play Console needs no declarations for them:
+      // WRITE_SETTINGS (expo-brightness; the player only dims its own window), microphone and camera (expo-audio and
+      // expo-image-picker), photo/video/audio media access (the picker uses the system photo picker), overlays and
+      // location.
+      blockedPermissions: [
+        'android.permission.WRITE_SETTINGS',
+        'android.permission.RECORD_AUDIO',
+        'android.permission.CAMERA',
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.READ_MEDIA_VIDEO',
+        'android.permission.READ_MEDIA_AUDIO',
+        'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+        'android.permission.ACCESS_FINE_LOCATION',
+        'android.permission.ACCESS_COARSE_LOCATION',
+      ],
       permissions: [
         'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK',
         // Android TV home screen "Play Next" row (WatchNext.kt).
@@ -193,11 +231,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       ['expo-router', { root: './app' }],
       ['expo-video', { supportsBackgroundPlayback: true, supportsPictureInPicture: !isTV }],
-      ['expo-audio', { microphonePermission: false, enableBackgroundPlayback: true }],
-      'expo-secure-store',
+      // The app never records or uses the camera, but expo-audio and expo-image-picker contain those APIs, and App Store
+      // Connect rejects a build whose binary references them without a purpose string (ITMS-90683). The strings are
+      // never shown (the app never asks); on Android the permissions stay out (recordAudioAndroid, blockedPermissions).
+      ['expo-audio', { microphonePermission: `${appName} doesn't use the microphone or record audio.`, recordAudioAndroid: false, enableBackgroundPlayback: true }],
+      // No Face ID: the app stores its sign-in token in the keychain without biometrics.
+      ['expo-secure-store', { faceIDPermission: false }],
       'expo-font',
       // Profile picture upload (phones only; the pod is skipped on tvOS).
-      ['expo-image-picker', { photosPermission: `${appName} uses your photos to set your profile picture.`, cameraPermission: false, microphonePermission: false }],
+      ['expo-image-picker', { photosPermission: `${appName} uses the photos you choose as profile pictures, or as logos and artwork if you manage the server.`, cameraPermission: `${appName} doesn't use the camera.`, microphonePermission: `${appName} doesn't use the microphone or record audio.` }],
       [
         'expo-splash-screen',
         {
@@ -223,7 +265,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // from Android autolinking; the iOS pod is iOS-only, so tvOS skips it. See README › CarPlay & Android Auto.
       // Siri media intents are opt-in (`siri` in brand.json or KINORA_SIRI=1): the entitlement needs
       // the Siri capability on the App ID. Simulator CI builds are unsigned, so either way compiles.
-      ['./plugins/withMediaMaxCar', { isTV, siri: !isTV && (brand.siri === true || env('SIRI') === '1') }],
+      // CarPlay is opt-in (`carplay` in brand.json or KINORA_CARPLAY=1) until Apple grants the entitlement; Android
+      // Auto is left out of store builds unless asked for (`androidAuto` / KINORA_ANDROID_AUTO=1).
+      [
+        './plugins/withMediaMaxCar',
+        {
+          isTV,
+          siri: !isTV && (brand.siri === true || env('SIRI') === '1'),
+          carplay: !isTV && (brand.carplay === true || env('CARPLAY') === '1'),
+          androidAuto: !isTV && (env('ANDROID_AUTO') !== undefined ? env('ANDROID_AUTO') === '1' : brand.androidAuto ?? !storeBuild),
+        },
+      ],
       // Android TV icon: our own plugin (drawable-nodpi), not config-tv's androidTVIcon (see plugins/withTVIcon.js).
       ['./plugins/withTVIcon', { isTV, icon: tvIcon }],
       // Default Android ABIs without 32-bit x86 (libmpv's prebuilt .so files are ~50 MB per ABI); see the plugin.
@@ -247,6 +299,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       defaultServerUrl: brand.serverUrl ?? env('SERVER_URL') ?? null,
       lockServer: brand.lockServer ?? env('LOCK_SERVER') === '1',
       fallbackPrimaryColor: brand.primaryColor ?? '#D23A72',
+      privacyUrl: brand.privacyUrl ?? (brandName ? null : DEFAULTS.privacyUrl),
+      supportUrl: brand.supportUrl ?? (brandName ? null : DEFAULTS.supportUrl),
       ...(brand.easProjectId ? { eas: { projectId: brand.easProjectId } } : {}),
     },
   };

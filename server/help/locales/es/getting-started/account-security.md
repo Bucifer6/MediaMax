@@ -35,3 +35,9 @@ Al iniciar sesión se te pedirá el código. Si el reloj de tu teléfono no est�
 ## Demasiadas contraseñas incorrectas {#too-many-wrong-passwords}
 
 Tras 5 contraseñas incorrectas seguidas, la cuenta se bloquea durante 15 minutos, sea cual sea el dispositivo desde el que se hicieron los intentos. Consulta [No puedo iniciar sesión o mi cuenta está bloqueada](help:login-problems).
+
+## Eliminar tu cuenta {#deleting-your-account}
+
+**Ajustes → Seguridad → Eliminar mi cuenta** (en las apps del móvil y la tableta: **Ajustes → Seguridad de la cuenta**) elimina tu cuenta de este servidor, con sus perfiles, historial, listas, playlists, valoraciones y ajustes. Escribe tu contraseña para confirmar; si entras con inicio de sesión único, escribe tu nombre de usuario. No se puede deshacer.
+
+El único administrador no puede eliminar su propia cuenta: haz administrador a otra persona primero. Los perfiles los elimina la cuenta a la que pertenecen, en **Ajustes → Perfiles**. Los administradores pueden eliminar cualquier cuenta en **Administración → Usuarios**.

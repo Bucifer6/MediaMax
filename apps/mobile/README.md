@@ -152,7 +152,14 @@ Phones and tablets can cast to a Chromecast or Google TV with [`react-native-goo
 
 ## CarPlay & Android Auto
 
-The phone apps show up in **Apple CarPlay** and **Android Auto** as audio apps. Both platforms only allow audio in this category, so the car gets music, audiobooks and podcasts; video and live TV stay on the phone.
+The phone apps show up in **Apple CarPlay** and **Android Auto** as audio apps.
+
+**Which builds include them.** CarPlay is **off unless asked for** (`"carplay": true` in the brand file, or
+`KINORA_CARPLAY=1`): Apple has to grant the `com.apple.developer.carplay-audio` entitlement to your team first, and a
+build that asks for it without the grant can't be signed for TestFlight or the App Store. Android Auto is on in
+sideloaded builds and **off in store builds** (`EXPO_PUBLIC_VIBE_STORE=1`), because Google Play then requires the
+Android Auto opt-in and a car quality review; `"androidAuto": true` or `KINORA_ANDROID_AUTO=1` turns it on (`=0` off).
+Without them the module is still compiled in, but inert. Both platforms only allow audio in this category, so the car gets music, audiobooks and podcasts; video and live TV stay on the phone.
 
 > **Needs a development build or an EAS build**, like Chromecast. The car integration is a local native module plus a config plugin, so it does not exist in **Expo Go**, and TV builds leave it out. Where the module is missing, the JS side does nothing.
 

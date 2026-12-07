@@ -12,13 +12,14 @@ import { useApi } from '@/state/session';
 import { getJSON, setJSON } from '@/api/storage';
 import { compareVersions, versionCodeOf } from '@/utils/versions';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 const CHANNEL_KEY = 'mm.app.updateChannel';
 /**
  * Store builds (Google Play / Amazon) and every EAS build set EXPO_PUBLIC_VIBE_STORE=1 at build time: they update
  * through the store, and an EAS-signed app could never install the GitHub release APKs (another signing key).
  */
-const fromStore = () => process.env.EXPO_PUBLIC_VIBE_STORE === '1';
+const fromStore = () => STORE_BUILD;
 /** The GitHub repository whose releases carry the APKs (a fork's release workflow sets its own). */
 const UPDATE_REPO = process.env.EXPO_PUBLIC_VIBE_UPDATE_REPO || 'Bucifer6/MediaMax';
 

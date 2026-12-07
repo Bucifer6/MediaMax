@@ -35,3 +35,9 @@ When you sign in you'll be asked for the code. If your phone's clock is wrong, c
 ## Too many wrong passwords
 
 After 5 wrong passwords in a row the account is locked for 15 minutes, whichever device the attempts came from. See [Can't sign in or locked out](help:login-problems).
+
+## Deleting your account
+
+**Settings → Security → Delete my account** (in the phone and tablet apps: **Settings → Account security**) deletes your account from this server, with its profiles, watch history, lists, playlists, ratings and settings. Enter your password to confirm; if you sign in with single sign-on, type your username instead. It can't be undone.
+
+The only administrator can't delete their own account: make someone else an administrator first. Profiles are removed by the account they belong to, in **Settings → Profiles**. Admins can delete any account in **Admin → Users**.

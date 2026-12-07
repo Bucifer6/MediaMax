@@ -12,6 +12,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 export function MoreSources({ item }: { item: Item }) {
   const t = useTheme();
@@ -19,7 +20,7 @@ export function MoreSources({ item }: { item: Item }) {
   const { info, user } = useSession();
   const [streams, setStreams] = useState<SourceStream[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const allowed = !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+  const allowed = !STORE_BUILD && !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
   if (!allowed || (item.type !== 'movie' && item.type !== 'episode')) return null;
   const load = async () => {
     setNote(null);

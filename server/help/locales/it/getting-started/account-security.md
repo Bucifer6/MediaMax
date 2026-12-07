@@ -35,3 +35,9 @@ Quando accedi ti verrà chiesto il codice. Se l'orologio del telefono è sbaglia
 ## Troppe password sbagliate {#too-many-wrong-passwords}
 
 Dopo 5 password sbagliate di fila l'account viene bloccato per 15 minuti, da qualunque dispositivo provengano i tentativi. Vedi [Non riesco ad accedere o sono bloccato](help:login-problems).
+
+## Eliminare il tuo account {#deleting-your-account}
+
+**Impostazioni → Sicurezza → Elimina il mio account** (nelle app per telefono e tablet: **Impostazioni → Sicurezza dell’account**) elimina il tuo account da questo server, con profili, cronologia, liste, playlist, valutazioni e impostazioni. Inserisci la password per confermare; se accedi con il single sign-on, scrivi il tuo nome utente. L’operazione non si può annullare.
+
+L’unico amministratore non può eliminare il proprio account: prima rendi amministratore qualcun altro. I profili li elimina l’account a cui appartengono, in **Impostazioni → Profili**. Gli amministratori possono eliminare qualsiasi account in **Amministrazione → Utenti**.

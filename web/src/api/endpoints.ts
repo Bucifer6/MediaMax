@@ -66,6 +66,7 @@ export const api = {
     logout: () => request<Ok>('POST', '/auth/logout', { body: {}, silent401: true }),
     me: () => request<User>('GET', '/auth/me', { silent401: true }),
     updateMe: (body: UpdateMeRequest) => http.patch<User>('/auth/me', body),
+    deleteMe: (confirm: { password?: string; username?: string }) => http.post<{ ok: true }>('/auth/me/delete', confirm),
     uploadAvatar: (file: File) => upload<User>('/auth/me/avatar', file),
     deleteAvatar: () => http.del<User>('/auth/me/avatar'),
     devices: (all = false) => http.get<Device[]>('/auth/devices', all ? { all: true } : undefined),

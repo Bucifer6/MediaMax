@@ -3,8 +3,12 @@
   "appName": "Vibe",
   "slug": "kinora",
   "scheme": "kinora",
-  "legacySchemes": ["mediamax"],
+  "legacySchemes": [
+    "mediamax"
+  ],
   "bundleId": "uk.burdujeni82.kinora",
   "androidPackage": "uk.burdujeni82.kinora",
-  "idPrefix": "uk.burdujeni82"
+  "idPrefix": "uk.burdujeni82",
+  "privacyUrl": "https://vibems.uk/privacy/",
+  "supportUrl": "https://vibems.uk/support/"
 }

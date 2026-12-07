@@ -1,0 +1,5 @@
+# Add to the VPS's existing Caddy configuration once start.sh has succeeded.
+# vibems.uk itself is served by GitHub Pages (website/), not from this server.
+test.vibems.uk {
+    reverse_proxy 127.0.0.1:18484
+}

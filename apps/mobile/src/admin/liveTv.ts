@@ -1,5 +1,6 @@
 /** Pure helpers of the Live TV admin screens (sources, categories, guide matching). No React, no i18n. */
 import type { CreateLiveSourceRequest, LiveSource, LiveSourceOptions, LiveSourceType } from '@/api/types';
+import { STORE_BUILD } from '@/storeBuild';
 
 /** Hardware tuners and set-top boxes: always restreamed, device info instead of an IPTV account. */
 export const TUNER_TYPES: LiveSourceType[] = ['tvheadend', 'satip', 'enigma2'];
@@ -50,7 +51,7 @@ export interface SourceDraft {
 export function sourceDraft(initial?: LiveSource | null): SourceDraft {
   return {
     name: initial?.name ?? '',
-    type: initial?.type ?? 'xtream',
+    type: initial?.type ?? (STORE_BUILD ? 'hdhomerun' : 'xtream'),
     url: initial?.url ?? '',
     username: initial?.username ?? '',
     // The stored password is never sent back; blank keeps it.

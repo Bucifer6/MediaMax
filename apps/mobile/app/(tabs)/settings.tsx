@@ -20,6 +20,7 @@ import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
 import { webBrowser } from '@/utils/browser';
+import { openAppLink, PRIVACY_URL, SUPPORT_URL } from '@/appLinks';
 import { deviceLocale, LOCALES, t as tr } from '@/i18n';
 
 type ImagePickerModule = typeof import('expo-image-picker');
@@ -205,6 +206,12 @@ export default function SettingsScreen() {
             <SettingRow label={tr('admin.security.address')} value={server?.url} chevron={false} />
             <SettingRow label={tr('admin.arrSettings.app')} value={`${Constants.expoConfig?.name ?? 'Vibe'} ${appVersion()} · ${device?.platform ?? Platform.OS}`} chevron={false} />
             <AppUpdateRows />
+            {PRIVACY_URL && !t.isTV ? (
+              <SettingRow icon="document-text-outline" label={tr('app.settings.privacyPolicy')} onPress={() => openAppLink(tr('app.settings.privacyPolicy'), PRIVACY_URL)} />
+            ) : null}
+            {SUPPORT_URL && !t.isTV ? (
+              <SettingRow icon="chatbubble-ellipses-outline" label={tr('app.settings.appSupport')} onPress={() => openAppLink(tr('app.settings.appSupport'), SUPPORT_URL)} />
+            ) : null}
             <SettingRow label={tr('admin.devices.device')} value={device?.deviceName} chevron={false} />
             <SettingRow icon="help-circle-outline" label={tr('nav.help')} value={tr('app.settings.guidesAndTroubleshooting')} onPress={openHelp} />
             {branding?.supportUrl && /^(https?:\/\/|mailto:)/i.test(branding.supportUrl) ? (

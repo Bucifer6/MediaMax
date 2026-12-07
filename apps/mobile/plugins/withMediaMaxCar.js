@@ -1,10 +1,11 @@
 // @ts-check
 /**
  * Expo config plugin for CarPlay (iOS), Siri and Android Auto, backed by the local Expo module in
- * modules/mediamax-car. Used from app.config.ts as ['./plugins/withMediaMaxCar', { isTV, siri }].
+ * modules/mediamax-car. Used from app.config.ts as ['./plugins/withMediaMaxCar', { isTV, siri, carplay, androidAuto }].
  *
  * iOS (phones only):
- *   - entitlement com.apple.developer.carplay-audio (Apple must grant it to the team first, see README)
+ *   - `carplay: true` only (KINORA_CARPLAY=1): entitlement com.apple.developer.carplay-audio (Apple must grant it
+ *     to the team first, see README; without the grant a build asking for it can't be signed for the App Store)
  *   - UIApplicationSceneManifest: a CarPlay template scene (MediaMaxCarSceneDelegate) and the phone
  *     scene switched to MediaMaxPhoneSceneDelegate (an ExpoAppSceneDelegate subclass that can adopt the
  *     React Native window after a CarPlay-first launch)
@@ -15,7 +16,7 @@
  *     "Play … in Vibe". Off by default: the entitlement needs the Siri capability on the App ID
  *     (a paid Apple developer account), see README › Siri.
  *
- * Android (phones only):
+ * Android (phones only; `androidAuto: false` leaves all of this out, as store builds do by default):
  *   - the Media3 MediaLibraryService (tv.mediamax.car.MediaMaxCarService) with the
  *     MediaLibraryService and legacy MediaBrowserService intent filters
  *   - the artwork ContentProvider (Android Auto only loads content:// artwork)
@@ -46,7 +47,7 @@ const PROVIDER_CLASS = 'tv.mediamax.car.ArtworkProvider';
 const AUTOMOTIVE_META = 'com.google.android.gms.car.application';
 const AUTOMOTIVE_XML = 'automotive_app_desc';
 
-/** @typedef {import('expo/config-plugins').ConfigPlugin<{ isTV?: boolean; siri?: boolean } | void>} Plugin */
+/** @typedef {import('expo/config-plugins').ConfigPlugin<{ isTV?: boolean; siri?: boolean; carplay?: boolean; androidAuto?: boolean } | void>} Plugin */
 
 // ----------------------------------------------------------------------------- iOS
 
@@ -256,9 +257,11 @@ const withTvExclusion = (config) =>
 /** @type {Plugin} */
 const withMediaMaxCar = (config, props) => {
   if (props && props.isTV) return withTvExclusion(config);
-  config = withCarPlay(config);
+  // CarPlay defaults off (needs Apple's grant); Android Auto defaults on, and app.config.ts turns it off for
+  // store builds. Siri's AppDelegate handler is always compiled in (inert without its Info.plist keys).
+  if (props && props.carplay) config = withCarPlay(config);
   config = withSiri(config, { enabled: !!(props && props.siri) });
-  config = withAndroidAuto(config);
+  if (!props || props.androidAuto !== false) config = withAndroidAuto(config);
   return config;
 };
 
