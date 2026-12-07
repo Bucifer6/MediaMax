@@ -51,37 +51,41 @@ top shelf, Roku focus icons and splash screens are written straight into each ap
 
 Vibe is a client for a server the user runs, so reviewers can't test it without one. Prepare once, reuse everywhere:
 
-- **A demo server** reachable from the internet over HTTPS, with **legal, freely redistributable content only** (public-domain films, Creative Commons shorts such as Blender Open Movies) and no IPTV channels. Reviewers reject apps when they see commercial films or live TV they think is unlicensed.
+- **A demo server** reachable from the internet over HTTPS, with **legal, freely redistributable content only** (public-domain films, Creative Commons shorts such as Blender Open Movies) and Live TV turned off, since there are no openly licensed channels to show on it.
 - **A reviewer account** on it (username + password), no 2FA, plus a link code flow that works.
 - **Review notes** explaining: the app connects to the user's own Vibe server; enter `https://test.vibems.uk` and the credentials; content on the demo server is openly licensed (credits at https://vibems.uk/credits/).
-- **Content policy wording**: the app doesn't provide content; users stream their own media. Don't mention IPTV, Xtream or "free channels" anywhere in listings or screenshots — this is the most common reason media-server apps get rejected or pulled.
+- **Listing wording**: describe the app as a client for the user's own media server. It doesn't provide content; users play their own media. Listings and screenshots show the openly licensed demo library and don't name third-party TV services or channel providers.
 - **Screenshots** from the demo server (no copyrighted posters). The screenshot pipeline (`npm run screenshots`) already builds a fictional demo library; it can render store sizes.
 
 ### The demo server for reviewers
 
 `deploy/mobile-review/` sets one up at `https://test.vibems.uk` with one command (see its README): an isolated container
-beside your own server, openly licensed films and music, one viewer account per store, and the features below already
-turned off. DNS for `test.vibems.uk` is in place. What it does, if you build one by hand instead:
+beside your own server with openly licensed films and music, one viewer account per store, and the settings below.
+DNS for `test.vibems.uk` is in place. What it is configured with:
 
 - **Content:** public-domain and Creative Commons films, music and photos only (Blender Open Movies, Internet Archive
-  public-domain films, Free Music Archive). No posters of commercial films, anywhere.
-- **Reviewer account:** a normal user, **not an administrator** (admin screens mention Live TV sources), no 2FA, no
-  PIN. Put the username and password in each store's review notes.
-- **Turn off** on the demo server: Live TV and its sources, external sources / source plugins, requests and issues,
-  Discover (it shows commercial titles from TMDB), and any donation or support link in Branding (`supportUrl`).
-- **Help Centre:** the built-in articles about Live TV mention IPTV; with Live TV off they aren't linked from the app,
-  but remove `server/help/troubleshooting/live-tv-problems.md`, `watching/live-tv.md` and `watching/multiview.md` from
-  the demo server's copy to be sure.
+  public-domain films, Free Music Archive), with their own posters and NFO files so titles, descriptions and artwork
+  come from the files rather than from online metadata. No posters of commercial films, anywhere.
+- **Reviewer accounts:** normal users, **not administrators**, with no 2FA and no PIN: `iphone-review` for Apple and
+  `android-review` for Google and Amazon. Put the matching username and password in each store's review notes.
+- **Features off:** Live TV and DVR, external sources / source plugins, requests, problem reports (`reportIssues`),
+  Discover (it lists titles from TMDB that aren't on the server), and the support link in Branding (`supportUrl`).
+- **Help Centre:** articles are shown according to the server's feature flags, so with Live TV off its articles are
+  hidden automatically. Nothing needs to be removed from the server's copy of the help.
+- **Self-repair:** the provisioning step runs every hour. It re-applies the settings above and recreates either review
+  account if it is missing, with the same password. Apple's reviewers may test **Delete my account**; the next hourly
+  run brings the account back, so the credentials in the review notes keep working.
 - **HTTPS** with a real certificate, on `test.vibems.uk` (Caddy in front, as in `deploy/mobile-review/Caddyfile.example`).
 
-What store builds change by themselves (`EXPO_PUBLIC_VIBE_STORE=1`, set by every store profile in `eas.json`; see
-`apps/mobile/src/storeBuild.ts`): no in-app APK updater, no "More sources" button or its settings, no IPTV
-provider or playlist types when adding a Live TV source in Admin, and no Android Auto service unless
-`KINORA_ANDROID_AUTO=1`. Sideloaded builds keep all of it.
+What store builds include and leave out (`EXPO_PUBLIC_VIBE_STORE=1`, set by every store profile in `eas.json`; see
+`apps/mobile/src/storeBuild.ts`): store builds play from the user's own server and include tuner and receiver Live TV
+sources. They leave out the in-app APK updater (stores update apps themselves), source plugins and external sources,
+adding provider accounts or playlists as Live TV sources in Admin, and the Android Auto service unless
+`KINORA_ANDROID_AUTO=1`. Sources an administrator already added keep working, and the web app manages them.
 
 ### Review notes (paste into each store, edit the address and account)
 
-> Vibe is a client for a media server the user runs at home (like Plex or Jellyfin). It doesn't provide any content:
+> Vibe is a client for a media server the user runs at home. It doesn't provide any content:
 > users play their own videos, music and photos from their own server.
 > To review: on first launch enter `https://test.vibems.uk`, then sign in as `iphone-review` (App Store) or
 > `android-review` (Google Play, Amazon) / `<password>`. The demo server only holds openly licensed media; credits and
@@ -166,9 +170,10 @@ VIDAA publishes third-party apps through its partner programme; apply via the VI
 
 Free account at developer.roku.com. Enable developer mode on a Roku, sideload `apps/roku/dist/Vibe.zip` to test, then package it on the device (Roku signs packages on-device) and publish as a **public** channel, or as a **beta/non-certified** channel shared by access code if you only want your own users (no certification needed, up to 20 testers, expires after 120 days).
 
-## Sideloading outside the stores (GitHub releases)
+## Packages on GitHub releases
 
-Every tagged release can carry apps for people who don't use a store:
+The iPhone / iPad and Apple TV apps are distributed only through the App Store; releases don't attach an iOS build.
+Every tagged release can carry these packages for devices without a store listing yet:
 
 - **Android phones and Android TV / Fire TV** (`vibe-android-phone-<v>.apk`, `vibe-android-tv-<v>.apk`). Installed apps
   check `GET /apps/latest` on their Vibe server and offer **Settings → About → Update** (stable or beta channel per
@@ -177,9 +182,6 @@ Every tagged release can carry apps for people who don't use a store:
   `ANDROID_KEYSTORE_BASE64` (`base64 -w0 release.keystore`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
   `ANDROID_KEY_PASSWORD`. Keep the keystore safe: losing it means users must uninstall to update.
   Store builds (Google Play / Amazon) are built with `EXPO_PUBLIC_VIBE_STORE=1` and never show the in-app update.
-- **iPhone / iPad via AltStore or SideStore**: `vibe-ios-<v>.ipa` is unsigned (AltStore / SideStore sign it on the
-  device with the viewer's own Apple ID) and `vibe-altstore.json` is the source to add in AltStore / SideStore
-  (`https://github.com/<owner>/<repo>/releases/latest/download/vibe-altstore.json`).
 - **LG webOS (developer mode)**: `vibe-webos-<v>.ipk` and `vibe-webos.manifest.json`, the Homebrew Channel package
   manifest. Install with `ares-install`, or list the manifest URL in a Homebrew Channel repository.
 

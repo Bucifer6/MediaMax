@@ -130,7 +130,7 @@ export interface SourceQuery {
 
 /**
  * A stream you offer. Give a direct http(s) `url`, or `resolve` for something a resolver plugin turns into one
- * (`kind`: "infohash" | "magnet" | your own). Vibe never hands your URL or headers to clients: they get an opaque token
+ * (`kind`: a name you choose, e.g. "library-file-id"). Vibe never hands your URL or headers to clients: they get an opaque token
  * and play through the server, which adds your headers and (unless your provider sets allowPrivateUrls) refuses
  * private / LAN addresses, re-checking every redirect.
  */
@@ -144,7 +144,7 @@ export interface SourceStream {
   hdr?: string[];
   audio?: string[];
   sizeBytes?: number | null;
-  /** Ready to play now (e.g. a debrid cache hit). Direct URLs count as ready. */
+  /** Ready to play now, without a resolver step. Direct URLs count as ready. */
   cached?: boolean;
   bingeGroup?: string | null;
   /** https subtitle files that belong to this stream. */

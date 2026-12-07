@@ -135,7 +135,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Bring your own sources (`server/src/services/sources.ts`, `routes/sources.ts`, `plugins.ts` ctx.sources)
 - Does: plugin stream / catalog / resolver providers; per-user tokens; the play proxy; speed test; keyword auto-play.
 - Key files: `services/sources.ts` (registry, permission, tokens, sorting), `routes/sources.ts` (API + proxy),
-  `plugins/sdk/index.d.ts` (contract), examples `plugins/examples/{stremio-addons,debrid-sources,external-mediaserver}`.
+  `plugins/sdk/index.d.ts` (contract), example `plugins/examples/external-mediaserver`.
   Web: `components/Sources.tsx` (picker, Discover rows, `/watch/source` player); mobile: `screens/detail/Sources.tsx`, `app/source-player.tsx`.
 - Owns data: `users.allow_external_sources`; tokens are in memory (lost on restart, 6 h TTL).
 - Watch out: never return a provider's URL or headers to a client. Remote URLs must go through `safeFetch`; only providers
@@ -204,8 +204,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Android TV Play Next: `apps/mobile/modules/mediamax-media/.../WatchNext.kt` (androidx.tvprovider) ← `src/player/watchNext.ts`
   (+ pure `watchNextEntries.ts`), called from the TV/phone Home screen after each Home load.
 - App updates: server `services/updates.ts latestAppBuild` + `GET /apps/latest` (routes/system.ts); app `components/AppUpdate.tsx`.
-- Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `ios-ipa` (unsigned, AltStore source via
-  `scripts/altstore-source.mjs`), `webos` (`tv/webos-version.mjs`, `tv/webosbrew-manifest.mjs`).
+- Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `webos` (`tv/webos-version.mjs`,
+  `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
