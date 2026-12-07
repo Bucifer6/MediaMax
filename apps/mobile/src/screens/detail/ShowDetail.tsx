@@ -102,7 +102,8 @@ export function ShowDetail({ show, initialSeasonId, onUserData }: { show: Item; 
   useEffect(() => {
     if (nextUp.data) void prepareVideo(api, nextUp.data, user?.preferences);
   }, [api, nextUp.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const play = next ? () => playItem(next.id, { startMs: nextResumable ? nextPos : 0 }) : undefined;
+  // Omit startMs so the server resumes from the authoritative DB position rather than a stale cached value.
+  const play = next ? () => playItem(next.id) : undefined;
 
   const seasonChips = seasonList.length > 1 ? (
     <FocusGuide style={{ flexGrow: 0, flexShrink: 0 }}>

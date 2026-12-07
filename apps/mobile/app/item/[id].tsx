@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import type { Item, UserItemData } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { Screen } from '@/components/Screen';
@@ -19,9 +19,17 @@ export default function ItemScreen() {
   // Seasons render inside their show with that season selected.
   const parentShow = useQuery(item?.type === 'season' && item.parentId ? `item:${item.parentId}` : null, (api) => api.item(item!.parentId!));
 
-  const { setData } = q;
+  const { setData, refresh } = q;
   const setUserData = useCallback((ud: UserItemData) => setData((prev) => (prev ? { ...prev, userData: ud } : prev)), [setData]);
   useEffect(() => on('userdata', (e) => e.itemId === id && setUserData(e.userData)), [id, setUserData]);
+  // Refresh resume position / progress when returning from the player (skip the initial mount fetch).
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) void refresh();
+      focusedOnce.current = true;
+    }, [refresh]),
+  );
 
   // A track / audiobook part / podcast episode opens its album, book or show.
   useEffect(() => {

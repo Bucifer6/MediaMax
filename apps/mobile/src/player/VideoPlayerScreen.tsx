@@ -571,6 +571,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
     if (castingRef.current) return;
     const ms = currentTime * 1000 + offsetRef.current;
+    // Don't let an initial 0s timeUpdate before the resume seek settles clobber posRef back to 0.
+    const pending = pendingStartRef.current;
+    if (pending != null) {
+      if (Math.abs(ms - pending) <= 2500) pendingStartRef.current = null;
+      else if (currentTime < 1) return;
+    }
     // The old stream keeps playing until a coalesced reload runs: keep showing where the user seeked to.
     if (seekReload.current?.pending() == null) setPos(ms);
     setBuffered(bufferedPosition > 0 ? bufferedPosition * 1000 + offsetRef.current : 0);
@@ -594,9 +600,13 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       setError(null);
       // ExoPlayer / AVPlayer may ignore a seek issued during sourceLoad before readyToPlay: retry if still pending.
       const start = pendingStartRef.current;
-      if (start != null && start - offsetRef.current > 500) {
-        pendingStartRef.current = null;
-        player.currentTime = (start - offsetRef.current) / 1000;
+      if (start != null) {
+        const localS = (start - offsetRef.current) / 1000;
+        if (localS > 0.5 && Math.abs(player.currentTime - localS) > 1.5) {
+          player.currentTime = localS;
+        } else {
+          pendingStartRef.current = null;
+        }
       }
     }
   });
@@ -607,17 +617,20 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     setError(null);
     setEmbeddedSubs(availableSubtitleTracks);
     const start = pendingStartRef.current;
-    pendingStartRef.current = null;
     const pi = infoRef.current;
     const streamMs = duration * 1000;
-    if (isLive && !catchup) return;
+    if (isLive && !catchup) {
+      pendingStartRef.current = null;
+      return;
+    }
     if (catchup || !pi) {
       if (isFinite(streamMs) && streamMs > 0) setDur(streamMs);
       if (start && start > 500) player.currentTime = start / 1000;
+      else pendingStartRef.current = null;
       if (!catchup) syncAfterLoad(start ?? 0);
       return;
     }
-    // Work out whether the stream starts at 0 or at startMs (a transcode started mid-file).
+    // Work out whether the stream starts at 0 or at startMs (a transcode/remux started mid-file).
     const full = pi.durationMs ?? 0;
     let offset = 0;
     if (pi.streamStartMs !== undefined) offset = pi.streamStartMs;
@@ -627,7 +640,12 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
     }
     offsetRef.current = offset;
     setDur(full || (isFinite(streamMs) ? streamMs + offset : 0));
-    if (start && start - offset > 500) player.currentTime = (start - offset) / 1000;
+    if (start && start - offset > 500) {
+      // Leave pendingStartRef armed so readyToPlay can retry if ExoPlayer/AVPlayer drops this early seek.
+      player.currentTime = (start - offset) / 1000;
+    } else {
+      pendingStartRef.current = null;
+    }
     syncAfterLoad(start ?? 0);
   });
   const onEnded = () => {
@@ -928,7 +946,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       }
       const streamS = (target - offsetRef.current) / 1000;
       const streamDur = player.duration;
-      if (pi && pi.method === 'transcode' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
+      if (pi && pi.method !== 'direct' && (streamS < 0 || (isFinite(streamDur) && streamDur > 0 && streamS > streamDur - 1))) {
         // Outside what the server has transcoded: restart the transcode there, once the taps / presses stop.
         reloadAt.current = (ms) => void load(ms, { audio: audioIndex });
         if (!seekReload.current) seekReload.current = createSeekCoalescer((ms) => reloadAt.current?.(ms));

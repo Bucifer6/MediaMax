@@ -14,7 +14,6 @@ import { Icon } from './components/Icon';
 import { BrandLogo } from './components/BrandLogo';
 import { PRODUCT_NAME } from './brand/product';
 import { Home } from './pages/Home';
-import { NotFound } from './pages/NotFound';
 import { ShortcutsHost } from './components/Shortcuts';
 import { RemoteHost } from './remote/RemoteHost';
 import './livetv/reminders'; // arms programme-reminder timers app-wide so they survive a reload
@@ -44,6 +43,7 @@ function lazyPage<T extends { default: React.ComponentType<any> }>(load: () => P
 // Home is in the main chunk (it is the first screen); everything else is a route chunk. utils/prefetch.ts warms the
 // likely next ones (detail, library, search, the player) when the browser is idle or a play button is focused.
 const Login = lazyPage(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const NotFound = lazyPage(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
 const SetupWizard = lazyPage(() => import('./pages/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const LibraryPage = lazyPage(() => import('./pages/Library').then((m) => ({ default: m.LibraryPage })));
 const ItemPage = lazyPage(() => import('./pages/ItemDetail').then((m) => ({ default: m.ItemPage })));

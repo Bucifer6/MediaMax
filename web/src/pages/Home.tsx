@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HomeResponse, HomeRow, ItemSort } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -12,14 +12,16 @@ import { CardSkeleton, ChannelCard, LandscapeCard, PosterCard, RankedCard, Upcom
 import { Button, EmptyState, ErrorState } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { DecideLinks } from '../components/decide/DecideBar';
-import { CustomizeHome } from '../components/CustomizeHome';
 import '../styles/screens-browse.css';
 import { rowTitle, t } from '../i18n';
 import { prefetchCommonPagesWhenIdle } from '../utils/prefetch';
 import { orderHomeRows } from '../utils/homeRows';
 import { placeYourDj } from '../player/yourDj';
 import { YOUR_DJ_ROW_ID, YourDjCard, useYourDjAvailable } from '../components/YourDjCard';
-import { MadeForYouRow } from '../components/MadeForYou';
+
+// Loaded only when needed (never shown on TV Home).
+const CustomizeHome = lazy(() => import('../components/CustomizeHome').then((m) => ({ default: m.CustomizeHome })));
+const MadeForYouRow = lazy(() => import('../components/MadeForYou').then((m) => ({ default: m.MadeForYouRow })));
 
 function rowLink(row: HomeRow): string | undefined {
   const l = row.link;
@@ -58,7 +60,13 @@ function HomeRowView({ row }: { row: HomeRow }) {
       </Row>
     );
   }
-  if (row.type === 'madeforyou') return <MadeForYouRow title={rowTitle(row)} id={row.id} items={row.items} newReleases={row.newReleases} locked={row.locked} />;
+  if (row.type === 'madeforyou') {
+    return (
+      <Suspense fallback={null}>
+        <MadeForYouRow title={rowTitle(row)} id={row.id} items={row.items} newReleases={row.newReleases} locked={row.locked} />
+      </Suspense>
+    );
+  }
   if (!row.items.length) return null;
   if (row.type === 'top10') {
     return (
@@ -221,7 +229,11 @@ export function Home() {
         ))}
         {djAt >= rest.length && <YourDjCard />}
       </div>
-      {!tv && <CustomizeHome open={customizing} onClose={() => setCustomizing(false)} rows={arrangeable} onSaved={home.reload} />}
+      {!tv && customizing && (
+        <Suspense fallback={null}>
+          <CustomizeHome open={customizing} onClose={() => setCustomizing(false)} rows={arrangeable} onSaved={home.reload} />
+        </Suspense>
+      )}
     </div>
   );
 }

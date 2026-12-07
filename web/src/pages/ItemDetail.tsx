@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import '../styles/ai.css';
+import '../styles/audio.css';
 import type { ExtraType, Item, MediaSource, UserItemData, UserPreferences } from '@mediamax/shared';
 import { DEFAULT_PREFERENCES } from '../theme/defaults';
 import { pickAudio, pickSubtitle } from '../player/playerPrefs';

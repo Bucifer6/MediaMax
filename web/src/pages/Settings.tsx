@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import '../styles/audio.css';
 import { switchTvWrapperServer, wrapperStepsBack } from '../tv/wrapperHome';
 import { DeviceCapabilitiesCard } from '../components/DeviceCapabilities';
 import { AudioSettingsCard } from '../components/AudioSettings';

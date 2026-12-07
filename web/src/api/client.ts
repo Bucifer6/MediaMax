@@ -175,7 +175,9 @@ export function mediaUrl(url: string | null | undefined, width?: number): string
   if (!url) return undefined;
   if (!width || /^(data:|blob:)/.test(url)) return url;
   if (!url.startsWith('/api/')) return url;
-  return url + (url.includes('?') ? '&' : '?') + 'w=' + Math.round(width * Math.min(window.devicePixelRatio || 1, 2));
+  // On 4K TVs (DPR 2), doubling requested widths transfers and decodes 4x pixels on a TV GPU for sofa viewing; cap at 1x.
+  const dpr = typeof document !== 'undefined' && document.documentElement.classList.contains('tv') ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  return url + (url.includes('?') ? '&' : '?') + 'w=' + Math.round(width * dpr);
 }
 
 /**

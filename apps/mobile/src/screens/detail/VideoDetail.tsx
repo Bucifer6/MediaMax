@@ -50,7 +50,9 @@ export function VideoDetail({ item, onUserData }: { item: Item; onUserData: (ud:
   const p = progressFraction(item);
   const pos = item.userData.positionMs ?? 0;
   const resumable = pos > 0 && p < 0.95 && (pos > 30000 || p > 0.01);
-  const play = () => playItem(item.id, { startMs: resumable ? item.userData.positionMs : 0, mediaId, ...tracks });
+  // Omit startMs on normal Play/Resume so the server always resumes from the authoritative DB position
+  // (never overriding it with a stale cached 0); explicit "Start Over" passes restart: true.
+  const play = () => playItem(item.id, { mediaId, ...tracks });
   const restart = resumable ? () => playItem(item.id, { restart: true, mediaId, ...tracks }) : undefined;
 
   const showLink =

@@ -31,7 +31,7 @@ function precompress(): Plugin {
     },
   };
 }
-import { serviceWorker } from './sw/plugin';
+import { serviceWorker } from './sw/plugin.ts';
 
 const target = process.env.MEDIAMAX_SERVER ?? 'http://localhost:8484';
 

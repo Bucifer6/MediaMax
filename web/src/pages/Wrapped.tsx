@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import '../styles/stats.css';
 import type { StatsTopEntry, UserStats } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';

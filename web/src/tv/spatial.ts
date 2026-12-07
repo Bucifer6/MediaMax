@@ -265,9 +265,39 @@ function near(root: ParentNode, top: number, bottom: number): Gathered {
   if (start.parentElement?.closest(HIDDEN)) return out;
   const listSpan = (el: Element): [number, number] | null => {
     // <body> holds portals, toasts and overlays rather than a list.
-    if (el === document.body || el === document.documentElement || !inVisualOrder(el)) return null;
+    if (el === document.body || el === document.documentElement) return null;
+    const st = getComputedStyle(el);
+    const horizontalRow = (st.display === 'flex' || st.display === 'inline-flex') && st.flexDirection === 'row' && st.flexWrap === 'nowrap';
+    if (!horizontalRow && !inVisualOrder(el)) return null;
     const kids = el.children;
     const n = kids.length;
+    if (horizontalRow) {
+      // Horizontal shelf (.row-scroller): skip the whole row if outside the vertical band; otherwise binary-search
+      // horizontally so off-screen cards in long shelves aren't measured on every D-pad press (keep ±1 neighbour).
+      const er = el.getBoundingClientRect();
+      if (er.bottom < top || er.top > bottom) return [0, 0];
+      const vLeft = -SLACK;
+      const vRight = window.innerWidth + SLACK;
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        const r = kids[m].getBoundingClientRect();
+        if (!r.width && !r.height) return null;
+        if (r.right < vLeft) lo = m + 1;
+        else hi = m;
+      }
+      const from = Math.max(0, lo - 1);
+      hi = n;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        const r = kids[m].getBoundingClientRect();
+        if (!r.width && !r.height) return null;
+        if (r.left <= vRight) lo = m + 1;
+        else hi = m;
+      }
+      return [from, Math.min(n, lo + 1)];
+    }
     const rects: (DOMRect | null)[] = [];
     // A child with no box (display:none / contents) or out of the flow (absolute / fixed) says nothing about where its
     // neighbours are (null): the list is then searched child by child instead.
