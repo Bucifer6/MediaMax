@@ -9,7 +9,7 @@ How the Vibe apps handle your information: no ads, no tracking, and nothing sent
   <ul>
     <li>The apps don't collect, sell or share any personal information with us or with anyone else.</li>
     <li>There are no ads, no analytics and no tracking in the apps.</li>
-    <li>The app sends what it needs to work only to the Vibe server you connect it to. That server belongs to you, or to whoever invited you, not to us.</li>
+    <li>The app sends what it needs to work to the Vibe server you connect it to. That server belongs to you, or to whoever invited you, not to us. The few exceptions, such as casting to a TV, are listed below.</li>
   </ul>
 </div>
 
@@ -34,7 +34,9 @@ How the Vibe apps handle your information: no ads, no tracking, and nothing sent
   <li>your username and password when you sign in</li>
   <li>your device's name and type</li>
   <li>what you play, and how far through it you are</li>
-  <li>your ratings, favourites, lists and profile choices</li>
+  <li>your searches, ratings, favourites, lists and profile choices</li>
+  <li>anything you add yourself, such as a profile picture, a request for a film or a comment on a problem report</li>
+  <li>sign-in details for services you link from the app's settings, such as Last.fm, ListenBrainz or Trakt</li>
   <li>the network address your device connects from</li>
 </ul>
 <p>The person who runs that server can see this information, as with any home media server. Questions about how they use it are for them.</p>
@@ -43,15 +45,20 @@ How the Vibe apps handle your information: no ads, no tracking, and nothing sent
 <p><strong>Nothing from the app.</strong> The app has no analytics, crash reporting or advertising code, and doesn't contact any server of ours.</p>
 <p>If you email us, we use your email address and message only to reply, and we delete the conversation once it's resolved, or within 12 months at the latest.</p>
 
-<h2>Services the server may use</h2>
-<p>A server owner can turn on features that use outside services, such as artwork and film details, subtitle search, scrobbling to Last.fm or Trakt, or single sign-on. Those requests come from the server, not from the app, and only when the owner sets them up.</p>
-<p>If your server supports casting, the app can use your phone's built-in casting (Google Cast or AirPlay) to send a film to a TV on your network. That works through Google's and Apple's own system services.</p>
+<h2>When the app talks to someone other than your server</h2>
+<p>Most outside services a server uses, such as film details, artwork, subtitles and lyrics, are contacted by the server, not by the app. The app itself only reaches outside your server in these cases:</p>
+<ul>
+  <li><strong>Casting.</strong> When you send something to a Chromecast or Google TV, the app uses Google's Cast software, and the TV is given a link to play the item from your server. Google handles that under its own <a href="https://policies.google.com/privacy">privacy policy</a>. AirPlay works the same way through Apple.</li>
+  <li><strong>Single sign-on.</strong> If your server owner set up sign-in with another account (for example a company or Google account), the app opens that provider's sign-in page.</li>
+  <li><strong>Trailers.</strong> If you choose to watch a trailer that's hosted on YouTube, it opens on YouTube.</li>
+  <li><strong>Artwork and fonts your server points to.</strong> If your server owner uses pictures or a custom font hosted elsewhere, the app loads them from there.</li>
+</ul>
 
 <h2>Permissions the app asks for</h2>
 <ul>
   <li><strong>Local network</strong>, to connect to your Vibe server and to TVs on your Wi-Fi.</li>
-  <li><strong>Photos</strong>, only if you choose a picture for your profile. Only the picture you pick is sent, to your server.</li>
-  <li><strong>Notifications</strong>, if you want alerts from your server, such as when a download finishes or a new episode arrives. They're shown by the app on your device; we don't run a notification service.</li>
+  <li><strong>Photos</strong>, only when you choose a picture, for example for your profile, or a logo if you manage the server. Only the picture you pick is sent, to your server.</li>
+  <li><strong>Notifications</strong>, if you want reminders such as a new episode arriving. The app schedules them on your device; there's no push service and nothing is sent to us.</li>
   <li><strong>Siri</strong> (iPhone and iPad), only if you turn on "Play … in Vibe" voice commands.</li>
 </ul>
 <p>The app doesn't use your microphone, camera, contacts or location. Each permission above is optional, and you can change your mind at any time in your device's settings.</p>
@@ -59,7 +66,7 @@ How the Vibe apps handle your information: no ads, no tracking, and nothing sent
 <h2>Deleting your data</h2>
 <ul>
   <li><strong>On your device:</strong> sign out in the app's settings, then uninstall the app.</li>
-  <li><strong>On a Vibe server:</strong> your account belongs to that server, not to us. If you run it, delete the account under Admin, Users. If someone else runs it, ask them to delete it.</li>
+  <li><strong>On a Vibe server:</strong> your account, history and anything you uploaded belong to that server, not to us. If you run it, delete the account under Admin, Users. If someone else runs it, ask them to delete it; deleting an account removes its watch history, lists and settings from that server.</li>
   <li><strong>With us:</strong> we hold no account or data about you from the app. To delete an email conversation, write to <a href="mailto:privacy@vibems.uk">privacy@vibems.uk</a>.</li>
 </ul>
 

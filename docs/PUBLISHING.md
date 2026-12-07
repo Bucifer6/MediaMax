@@ -35,8 +35,9 @@ Publisher: an individual (your legal name shows as the developer). Accounts you 
 
    Apple and Google tie the id to the listing for good, so don't change these after the first upload. A white-label
    build gets its own ids (`npm run brand -- <server> <brand> --bundle-id com.example.media`).
-3. **A privacy policy URL.** Every store requires one. The draft is in `docs/PRIVACY.md`; host it on your own domain (e.g. `https://burdujeni82.uk/privacy`) or GitHub Pages.
-4. **A support URL and contact email** (shown publicly). A dedicated address is better than your personal one.
+3. **A privacy policy URL.** Every store requires one: `https://vibems.uk/privacy/` (source in `website/`).
+4. **A support URL and contact email** (shown publicly): `https://vibems.uk/support/` and `support@vibems.uk`.
+   Marketing / website URL: `https://vibems.uk/`. See [`website/README.md`](../website/README.md) for hosting and email setup.
 
 ## Store art
 
