@@ -37,13 +37,13 @@ version: 0.9.31
 - **Arrange your channels**: each profile can put Live TV channels in its own order (**Live TV → Arrange**); the channel list, the guide and Home's Live TV rows follow it on every device.
 - **Explicit tags for music**: songs and albums marked explicit show an **E** badge in the app, the mini player, the lock screen, CarPlay and Android Auto. Vibe reads it from the files' tags and from Deezer.
 - **Deezer for music artwork and details**: free and without a key, it adds artist photos, large album covers, genres, labels and release dates. It is on by default (**Admin → Metadata**); the first scan after updating reads music tags again.
-- **Radio in the mini player**: radio stations from an HDHomeRun or an M3U playlist play in the music mini player like a song, and are listed in CarPlay and Android Auto (**Music → Radio**). Phones and tablets need the app update for CarPlay and Android Auto.
+- **Radio in the mini player**: radio stations from an HDHomeRun or a playlist play in the music mini player like a song, and are listed in CarPlay and Android Auto (**Music → Radio**). Phones and tablets need the app update for CarPlay and Android Auto.
 - **Kids profiles skip explicit music**: songs marked explicit are hidden from kids profiles and never play, in albums, playlists, mixes and radio. Any profile can turn **Skip explicit music** on or off in its profile settings, and admins choose the default for new kids profiles (**Admin → Users → Profile settings**).
 - Remote workers only run the commands a transcode needs: their command check was tightened twice (update the workers too, not just the server), and libplacebo tone-mapping now works on them.
 - A worker that reconnects after a network blip no longer leaves its films stuck; they carry on on the next entry.
 - With several GPUs, a fallback from one entry to another keeps playing on every device (HEVC is never sent in a format the player can't read), and HEVC on a remote worker's GPU is offered to devices that can play it.
 - The swear-word filter no longer hides ordinary words ("curve", Romanian "arse").
-- IPTV (Xtream) films in MKV or TS play with their picture and full length: they are checked once on first play instead of being taken for audio.
+- Films from Live TV sources in MKV or TS play with their picture and full length: they are checked once on first play instead of being taken for audio.
 - Subtitle files in older encodings (Windows-1252, ISO-8859) keep their accented lines.
 - The swear-word filter and word replacements also apply on Cast and in the app's Vibe player.
 - A paused film no longer keeps the server encoding to the end; switching quality starts where you are; a stopped stream answers at once instead of after 45 seconds.
@@ -51,7 +51,7 @@ version: 0.9.31
 - Renaming or moving a film or show folder keeps everyone's watched state, resume points, favourites, My List and collections.
 - Library scans: scene-named episodes ("S01E05.720p") get their real titles, year-less films in a shared folder are separate films, a show called "Extras" or a "Shorts" folder of films are no longer hidden, and a show split across two library folders is one show.
 - The Watched filter and Last played sort work for shows; Random no longer repeats titles while scrolling; collections count only what each profile may see.
-- Live TV: a provider's empty reply no longer wipes the channel list (with your numbers and names) or the IPTV films; new Xtream series episodes appear; programmes without an end time stay in the guide.
+- Live TV: a provider's empty reply no longer wipes the channel list (with your numbers and names) or its films; new series episodes from those sources appear; programmes without an end time stay in the guide.
 - Recordings: a stream that drops mid-way is resumed and joined instead of being saved short; the same programme on two channels records to two files; channel-specific series rules find all their airings.
 - Compilation albums stay one album; podcast titles show their apostrophes.
 - **Español, Français and Italiano**: the interface is now also in Spanish, French and Italian (**Settings → Display → Language**), and Romanian can be picked as the preferred subtitle and audio language.

@@ -37,13 +37,13 @@ version: 0.9.31
 - **Aranjează-ți canalele**: fiecare profil poate pune canalele TV live în ordinea sa (**TV live → Aranjează**); lista de canale, ghidul și rândurile TV live din ecranul principal o urmează pe toate dispozitivele.
 - **Etichete pentru muzica explicită**: melodiile și albumele marcate explicit afișează o insignă **E** în aplicație, în mini-player, pe ecranul de blocare, în CarPlay și Android Auto. Vibe o citește din etichetele fișierelor și de pe Deezer.
 - **Deezer pentru imagini și informații muzicale**: gratuit și fără cheie, adaugă fotografii ale artiștilor, coperți mari, genuri, case de discuri și date de lansare. Este pornit implicit (**Administrare → Metadate**); prima scanare după actualizare recitește etichetele muzicii.
-- **Radio în mini-player**: posturile de radio de pe un HDHomeRun sau dintr-o listă M3U se aud în mini-playerul de muzică precum o melodie și apar în CarPlay și Android Auto (**Muzică → Radio**). Telefoanele și tabletele au nevoie de actualizarea aplicației pentru CarPlay și Android Auto.
+- **Radio în mini-player**: posturile de radio de pe un HDHomeRun sau dintr-un playlist se aud în mini-playerul de muzică precum o melodie și apar în CarPlay și Android Auto (**Muzică → Radio**). Telefoanele și tabletele au nevoie de actualizarea aplicației pentru CarPlay și Android Auto.
 - **Profilurile pentru copii omit muzica explicită**: melodiile marcate explicit sunt ascunse în profilurile pentru copii și nu se redau niciodată, în albume, playlisturi, mixuri și radio. Orice profil poate porni sau opri **Omite muzica explicită** în setările profilului, iar administratorii aleg valoarea implicită pentru profilurile noi pentru copii (**Administrare → Utilizatori → Setări profiluri**).
 - Workerii la distanță rulează doar comenzile de care are nevoie o transcodare: verificarea comenzilor a fost înăsprită de două ori (actualizează și workerii, nu doar serverul), iar tone mapping-ul cu libplacebo funcționează acum pe ei.
 - Un worker care se reconectează după o scurtă întrerupere a rețelei nu-și mai lasă filmele blocate; ele continuă pe următoarea intrare.
 - Cu mai multe GPU-uri, trecerea de la o intrare la alta continuă redarea pe orice dispozitiv (HEVC nu e trimis niciodată într-un format pe care playerul nu-l poate citi), iar HEVC pe GPU-ul unui worker la distanță e oferit dispozitivelor care îl pot reda.
 - Filtrul de înjurături nu mai ascunde cuvinte obișnuite ("curve", "arse" din română).
-- Filmele IPTV (Xtream) în MKV sau TS rulează cu imagine și pe toată durata: sunt verificate o dată la prima redare, în loc să fie luate drept audio.
+- Filmele din sursele TV live în MKV sau TS rulează cu imagine și pe toată durata: sunt verificate o dată la prima redare, în loc să fie luate drept audio.
 - Fișierele de subtitrări în codificări mai vechi (Windows-1252, ISO-8859) își păstrează rândurile cu diacritice.
 - Filtrul de înjurături și înlocuirile de cuvinte se aplică și pe Cast și în Vibe player din aplicație.
 - Un film pus pe pauză nu mai ține serverul ocupat cu codarea până la final; schimbarea calității pornește de unde ești; un stream oprit răspunde imediat, nu după 45 de secunde.
@@ -51,7 +51,7 @@ version: 0.9.31
 - Redenumirea sau mutarea folderului unui film sau serial păstrează pentru toți starea de vizionare, punctele de reluare, favoritele, Lista mea și colecțiile.
 - Scanări de bibliotecă: episoadele cu nume în stil scene ("S01E05.720p") primesc titlurile reale, filmele fără an dintr-un folder comun sunt filme separate, un serial numit "Extras" sau un folder de filme "Shorts" nu mai sunt ascunse, iar un serial împărțit între două foldere de bibliotecă e un singur serial.
 - Filtrul Vizionat și sortarea Redat ultima dată funcționează pentru seriale; Aleatoriu nu mai repetă titluri la derulare; colecțiile numără doar ce poate vedea fiecare profil.
-- TV live: un răspuns gol de la un furnizor nu mai șterge lista de canale (cu numerele și numele tale) sau filmele IPTV; apar episoadele noi ale serialelor Xtream; emisiunile fără oră de final rămân în ghid.
+- TV live: un răspuns gol de la un furnizor nu mai șterge lista de canale (cu numerele și numele tale) sau filmele sale; apar episoadele noi ale serialelor din acele surse; emisiunile fără oră de final rămân în ghid.
 - Înregistrări: un stream care se întrerupe pe parcurs e reluat și lipit, în loc să fie salvat incomplet; aceeași emisiune pe două canale se înregistrează în două fișiere; regulile de serial pentru un anumit canal găsesc toate difuzările.
 - Albumele compilație rămân un singur album; titlurile podcasturilor își afișează apostrofurile.
 - **Español, Français și Italiano**: interfața e acum și în spaniolă, franceză și italiană (**Setări → Afișare → Limbă**), iar româna poate fi aleasă ca limbă preferată pentru subtitrări și audio.

@@ -35,6 +35,6 @@ Vous pouvez utiliser des applications de musique Subsonic comme Symfonium, Feish
 
 ## En voiture {#in-the-car}
 
-Les applications pour téléphone prennent en charge CarPlay et Android Auto pour la musique, les livres audio et les podcasts.
+Si votre version de l’application pour téléphone inclut CarPlay ou Android Auto, la musique, les livres audio et les podcasts sont aussi disponibles dans la voiture.
 
 Vous voulez que {{product}} choisisse et mixe les chansons ? Voir [Le mode DJ et le DJ IA](help:dj-mode).

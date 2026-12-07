@@ -3,7 +3,7 @@ title: Installing the apps and signing in on a TV
 summary: Use {{product}} in a browser, on phones, Samsung and LG TVs, Android TV, Fire TV and Apple TV, and sign in with a code.
 section: getting-started
 audience: everyone
-keywords: app, install, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, link code, sign in with code, server address, carplay, android auto
+keywords: app, install, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, link code, sign in with code, server address
 related: tv-navigation, remote-buttons, account-security
 order: 5
 ---
@@ -14,7 +14,7 @@ Open the server's address in any modern browser (Chrome, Edge, Firefox, Safari).
 
 ## Phones and tablets (iOS, Android)
 
-Install the app your admin points you to, open it, type the server address (for example `https://media.example.com`), then sign in. The app also has offline **Downloads**, Chromecast and AirPlay, and CarPlay and Android Auto for music.
+Install the app your admin points you to, open it, type the server address (for example `https://media.example.com`), then sign in. The app also has offline **Downloads**, Chromecast and AirPlay.
 
 ## TVs
 

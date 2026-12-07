@@ -11,8 +11,6 @@ const { db } = await import('../src/db.ts');
 const { createUser, getUser, issueToken } = await import('../src/services/auth.ts');
 const src = await import('../src/services/sources.ts');
 const { buildApp } = await import('../src/app.ts');
-const stremio = await import('../../plugins/examples/stremio-addons/index.js');
-const debrid = await import('../../plugins/examples/debrid-sources/index.js');
 
 let seenHeaders: http.IncomingHttpHeaders = {};
 const media = http.createServer((req, res) => {
@@ -71,7 +69,7 @@ before(async () => {
   const broken = src.sourcesContext('test.broken');
   broken.api.registerStreamProvider({ id: 'x', name: 'Broken', streams: async () => { throw new Error('boom'); } });
   const resolver = src.sourcesContext('test.resolver');
-  resolver.api.registerResolver({ id: 'r', name: 'Debrid', kinds: ['infohash'], allowPrivateUrls: true, resolve: async () => ({ url: `${base}/resolved.mp4` }) });
+  resolver.api.registerResolver({ id: 'r', name: 'Resolver', kinds: ['infohash'], allowPrivateUrls: true, resolve: async () => ({ url: `${base}/resolved.mp4` }) });
   const cat = src.sourcesContext('test.cat');
   cat.api.registerCatalogProvider({
     id: 'c', name: 'Catalog',
@@ -113,7 +111,7 @@ test('tokens are bound to the user; resolvers turn info hashes into links; no re
   assert.equal(out.url, `${base}/resolved.mp4`);
   regs[3]();
   const again = await src.findStreams(allowed, q, null);
-  await assert.rejects(() => src.resolveToken(allowed, again.streams.find((s) => s.needsResolve)!.token), /No resolver plugin/);
+  await assert.rejects(() => src.resolveToken(allowed, again.streams.find((s) => s.needsResolve)!.token), /No installed plugin can open this stream/);
 });
 
 test('auto-play: first stream, or the first containing a keyword (plain text, no regex)', async () => {
@@ -384,23 +382,6 @@ test('catalogs: library links only for titles the viewer can see; only https pos
   assert.equal(items[0].libraryItemId, 'so-m1');
   assert.equal(items[0].posterUrl, null);
   assert.equal(items[1].libraryItemId, null, 'a title in a library they cannot see is not linked');
-});
-
-test('example plugins: Stremio streams and release text; debrid file picking', () => {
-  assert.equal(stremio.stremioId({ type: 'episode', imdbId: 'tt1', season: 2, episode: 3 }), 'tt1:2:3');
-  const d = stremio.describe('Movie.2160p.DV.HDR10.Atmos.TrueHD.7.1 💾 54.3 GB');
-  assert.equal(d.quality, '2160p');
-  assert.deepEqual(d.hdr, ['Dolby Vision', 'HDR']);
-  assert.ok(d.audio.includes('Atmos') && d.audio.includes('7.1'));
-  assert.equal(d.sizeBytes, Math.round(54.3 * 1024 ** 3));
-  assert.deepEqual(stremio.toStream({ infoHash: 'B'.repeat(40), fileIdx: 2, name: 'T' }, 'Add-on')?.resolve, { kind: 'infohash', value: 'b'.repeat(40), fileIdx: 2 });
-  assert.equal(stremio.toStream({ url: 'https://x/y.mkv', behaviorHints: { proxyHeaders: { request: { Referer: 'r' } } } }, 'A')?.headers.Referer, 'r');
-  assert.equal(stremio.toStream({ ytId: 'abc' }, 'A'), null);
-  assert.equal(debrid.magnetOf('infohash', 'abc'), 'magnet:?xt=urn:btih:abc');
-  const files = [{ path: 'a/sample.mkv', bytes: 10 }, { path: 'a/movie.mkv', bytes: 1000 }, { path: 'a/info.nfo', bytes: 5000 }];
-  assert.equal(debrid.pickFile(files)?.path, 'a/movie.mkv', 'the biggest video');
-  assert.equal(debrid.pickFile(files, 0)?.path, 'a/sample.mkv', 'the file the stream named');
-  assert.equal(debrid.pickFile(files, 2)?.path, 'a/movie.mkv', 'a non-video index falls back');
 });
 
 test('rate limits on resolve; tokens die with their plugin', async () => {

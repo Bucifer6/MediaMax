@@ -3,6 +3,7 @@ title: "Multiview: up to four channels at once"
 summary: Watch up to four live channels side by side, for sport or news.
 section: watching
 audience: everyone
+features: liveTv
 keywords: multiview, multi view, four channels, split screen, sport, picture in picture, grid
 related: live-tv, remote-buttons
 order: 16

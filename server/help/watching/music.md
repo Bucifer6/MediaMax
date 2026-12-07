@@ -35,6 +35,6 @@ You can use Subsonic music apps such as Symfonium, Feishin, play:Sub, Amperfy or
 
 ## In the car
 
-The phone apps support CarPlay and Android Auto for music, audiobooks and podcasts.
+If your version of the phone app includes CarPlay or Android Auto, music, audiobooks and podcasts are available in the car too.
 
 Want {{product}} to choose and mix the songs? See [DJ mode and the AI DJ](help:dj-mode).

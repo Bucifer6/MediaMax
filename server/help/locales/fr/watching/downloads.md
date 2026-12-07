@@ -36,4 +36,4 @@ Sur la page d’un titre, le bouton de téléchargement enregistre le fichier su
 ## Astuces {#tips}
 
 - Téléchargez en Wi-Fi : les originaux peuvent peser des dizaines de gigaoctets.
-- Les chaînes de TV en direct et les titres diffusés depuis un fournisseur IPTV ne peuvent pas être téléchargés.
+- Les chaînes de TV en direct et les titres diffusés depuis une source de TV en direct, plutôt qu’enregistrés sur le serveur, ne peuvent pas être téléchargés.

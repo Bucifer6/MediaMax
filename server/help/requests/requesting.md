@@ -3,6 +3,7 @@ title: Requesting movies, shows, music and books
 summary: Ask for titles that aren't on the server yet, understand request statuses and your quota.
 section: requests
 audience: everyone
+features: requests
 keywords: request, discover, ask, add, missing, quota, limit, pending, approved, declined, processing, available, failed, 4k, seasons, watchlist
 related: problem-with-a-title, my-list
 order: 1

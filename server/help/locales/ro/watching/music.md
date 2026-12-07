@@ -35,6 +35,6 @@ Poți folosi aplicații de muzică Subsonic, ca Symfonium, Feishin, play:Sub, Am
 
 ## În mașină {#in-the-car}
 
-Aplicațiile de telefon suportă CarPlay și Android Auto pentru muzică, cărți audio și podcasturi.
+Dacă versiunea ta a aplicației de telefon include CarPlay sau Android Auto, ai muzica, cărțile audio și podcasturile și în mașină.
 
 Vrei ca {{product}} să aleagă și să mixeze piesele? Vezi [Modul DJ și AI DJ](help:dj-mode).

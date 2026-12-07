@@ -3,7 +3,7 @@ title: Instalarea aplicațiilor și conectarea pe un TV
 summary: Folosește {{product}} în browser, pe telefoane, televizoare Samsung și LG, Android TV, Fire TV și Apple TV, și conectează-te cu un cod.
 section: getting-started
 audience: everyone
-keywords: aplicație, app, instalare, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, cod de asociere, conectare cu cod, adresa serverului, carplay, android auto, televizor
+keywords: aplicație, app, instalare, iphone, ipad, android, samsung, tizen, lg, webos, android tv, fire tv, apple tv, cod de asociere, conectare cu cod, adresa serverului, televizor
 related: tv-navigation, remote-buttons, account-security
 order: 5
 ---
@@ -14,7 +14,7 @@ Deschide adresa serverului în orice browser modern (Chrome, Edge, Firefox, Safa
 
 ## Telefoane și tablete (iOS, Android) {#phones-and-tablets-ios-android}
 
-Instalează aplicația recomandată de administrator, deschide-o, scrie adresa serverului (de exemplu `https://media.example.com`), apoi conectează-te. Aplicația are și **Descărcări** offline, Chromecast și AirPlay, plus CarPlay și Android Auto pentru muzică.
+Instalează aplicația recomandată de administrator, deschide-o, scrie adresa serverului (de exemplu `https://media.example.com`), apoi conectează-te. Aplicația are și **Descărcări** offline, Chromecast și AirPlay.
 
 ## Televizoare {#tvs}
 

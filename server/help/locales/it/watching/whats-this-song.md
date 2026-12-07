@@ -18,7 +18,7 @@ Se hai il brano nella tua libreria musicale, **Nella tua libreria** ti porta dir
 
 ## Usare il microfono {#microphone}
 
-Alcuni titoli non si possono ascoltare direttamente (per esempio gli stream IPTV senza un file locale), oppure non c'è corrispondenza. In un browser sul telefono, tocca **Usa il microfono** e tieni il telefono vicino agli altoparlanti per circa 10 secondi. La prima volta il browser chiede il permesso di usare il microfono; la registrazione viene usata solo per la ricerca e non viene conservata.
+Alcuni titoli non si possono ascoltare direttamente (per esempio i titoli trasmessi da una sorgente TV in diretta, senza un file locale), oppure non c'è corrispondenza. In un browser sul telefono, tocca **Usa il microfono** e tieni il telefono vicino agli altoparlanti per circa 10 secondi. La prima volta il browser chiede il permesso di usare il microfono; la registrazione viene usata solo per la ricerca e non viene conservata.
 
 L'app per telefono riconosce i brani solo dal file.
 

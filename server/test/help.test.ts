@@ -154,6 +154,27 @@ test('search: admin-only articles never reach other users', () => {
   assert.equal(adminHits[0].slug, 'admin-transcoding');
 });
 
+test('articles about a feature the server turned off are hidden from everyone but admins', () => {
+  const slugs = (admin: boolean) => help.helpIndex(admin, 'Vibe').sections.flatMap((s) => s.articles.map((a) => a.slug));
+  assert.ok(slugs(false).includes('live-tv') && slugs(false).includes('requesting'));
+  updateBranding({ features: { liveTv: false, dvr: false, requests: false } as never });
+  try {
+    for (const slug of ['live-tv', 'recordings', 'multiview', 'live-tv-problems', 'requesting', 'problem-with-a-title']) {
+      assert.ok(!slugs(false).includes(slug), `${slug} listed`);
+      assert.equal(help.helpArticle(slug, false, 'Vibe'), null, `${slug} readable`);
+      assert.ok(slugs(true).includes(slug), `${slug} hidden from admins`);
+    }
+    for (const r of help.helpSearch('iptv xtream live tv channel', false, 'Vibe').results) {
+      assert.ok(!['live-tv', 'recordings', 'multiview', 'live-tv-problems'].includes(r.slug), `search finds ${r.slug}`);
+      assert.ok(!/iptv|xtream/i.test(r.snippet + r.title), `${r.slug} mentions IPTV`);
+    }
+    assert.ok(!help.helpArticle('remote-buttons', false, 'Vibe')!.related.some((r) => r.slug === 'live-tv'), 'related links a hidden article');
+    assert.ok(!help.helpIndex(false, 'Vibe').sections.some((s) => s.id === 'requests'), 'empty section listed');
+  } finally {
+    updateBranding({ features: { liveTv: true, dvr: true, requests: true } as never });
+  }
+});
+
 test('editDistance', () => {
   assert.equal(help.editDistance('subtitles', 'subtitels'), 1);
   assert.equal(help.editDistance('kitten', 'sitting', 3), 3);
