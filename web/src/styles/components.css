@@ -572,3 +572,10 @@
 .eq-db { font-size: var(--t-xs); font-variant-numeric: tabular-nums; color: var(--text-2); }
 .eq-hz { font-size: var(--t-xs); color: var(--text-3); }
 .eq-off .eq-bands, .eq-off .eq-head { opacity: 0.55; }
+
+/* Broadcast server messages (components/ServerMessages.tsx); kept here so admin.css can be lazy-loaded. */
+.server-messages { position: fixed; z-index: 2600; top: 24px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; width: min(92vw, 460px); pointer-events: none; }
+.server-message { pointer-events: auto; cursor: pointer; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--radius); background: var(--c-glass-strong, rgba(20, 20, 24, 0.92)); color: var(--c-text, #fff); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid var(--c-line); box-shadow: var(--shadow-lg); animation: toastIn 0.3s var(--ease) both; }
+.server-message strong { display: block; margin-bottom: 2px; }
+.server-message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.server-message.tone-warning > .icon { color: var(--c-warning, #f5a524); }

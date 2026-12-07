@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import '../styles/player.css';
 import type { Item, SourceCatalogRow, SourceStream, SourceStreamsResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { withToken, errorMessage } from '../api/client';

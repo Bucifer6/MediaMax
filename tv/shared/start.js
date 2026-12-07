@@ -72,10 +72,10 @@
       // Hosted over HTTPS (the VIDAA store app) and the server is plain http: the browser blocks the check request as
       // mixed content, so go straight there.
       if (location.protocol === 'https:' && /^http:/i.test(url)) { open(url); return; }
-      err.textContent = quiet ? '' : 'Connecting to ' + url + '…';
+      err.textContent = 'Connecting to ' + url + '…';
       var x = new XMLHttpRequest();
       x.open('GET', url + '/api/v1/system/info');
-      x.timeout = 8000;
+      x.timeout = 4000;
       x.onload = function () {
         if (x.status === 200) open(url);
         else { notVibe = notVibe || (url + ' answered, but it is not a Vibe server (HTTP ' + x.status + ').'); next(n + 1); }

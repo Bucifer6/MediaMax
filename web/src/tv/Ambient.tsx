@@ -91,7 +91,7 @@ export function AmbientMode() {
   return (
     <div className="ambient" aria-hidden="true">
       <div key={cur.id} className="ambient-slide">
-        <Img src={cur.backdropUrl} width={1920} alt="" />
+        <Img src={cur.backdropUrl} width={1280} alt="" />
       </div>
       <div className="ambient-caption">
         {cur.logoUrl ? <Img src={cur.logoUrl} width={480} alt="" className="ambient-logo" /> : <strong>{cur.title}</strong>}

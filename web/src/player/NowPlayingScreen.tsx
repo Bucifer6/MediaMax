@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import '../styles/karaoke.css';
 import type { DjTransitionPreference, Item, NowPlayingView, VisualizerStyle } from '@mediamax/shared';
 import { useMusic } from './music';
 import { isStation } from './station';

@@ -506,21 +506,23 @@ export function withCredits(items: Item[]): Item[] {
 }
 
 export function getItem(user: User, id: string, withMedia = true): Item {
-  const items = selectItems(user, 'i.id = ?', [id]);
-  if (!items.length) throw notFound('Item not found');
-  const item = items[0];
-  item.people = parseJson<Person[]>(db.get<{ people: string | null }>('SELECT people FROM items WHERE id = ?', id)?.people, []);
+  const a = accessClause(user, 'i');
+  const raw = db.get(`${SELECT()} WHERE i.id = ? AND ${a.sql}`, ...userParams(user), id, ...a.params);
+  if (!raw) throw notFound('Item not found');
+  const [row] = visibleChildCounts(user, [raw]);
+  const item = rowToItem(row);
+  item.people = parseJson<Person[]>(row.people, []);
   if (item.type === 'track') withCredits([item]);
   if (item.smart && smartHooks.evaluate) item.childCount = smartHooks.evaluate(user, item.smart, 1, 0).total;
   if (withMedia) {
-    item.media = db.all('SELECT * FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC', id).map(mediaRowToSource);
-    const row = db.get('SELECT markers, locked_fields FROM items WHERE id = ?', id);
-    item.markers = parseJson<Marker[]>(row?.markers, []);
-    item.lockedFields = parseJson<string[]>(row?.locked_fields, []);
-    const ch = db.get<{ chapters: string }>("SELECT chapters FROM media WHERE item_id = ? AND chapters != '[]' LIMIT 1", id);
-    if (ch) item.chapters = parseJson<Chapter[]>(ch.chapters, []);
+    const mediaRows = db.all('SELECT * FROM media WHERE item_id = ? ORDER BY COALESCE(width,0) DESC', id);
+    item.media = mediaRows.map(mediaRowToSource);
+    item.markers = parseJson<Marker[]>(row.markers, []);
+    item.lockedFields = parseJson<string[]>(row.locked_fields, []);
+    const chRow = mediaRows.find((m) => m.chapters && m.chapters !== '[]');
+    if (chRow) item.chapters = parseJson<Chapter[]>(chRow.chapters, []);
     // Built-in metadata providers: Audnexus chapters (audiobooks), fanart.tv/TheAudioDB extra art, artist facts.
-    const pm = parseJson<{ chapters?: Chapter[]; art?: Record<string, string>; artistInfo?: Item['artistInfo'] }>(db.get<{ provider_meta: string }>('SELECT provider_meta FROM items WHERE id = ?', id)?.provider_meta, {});
+    const pm = parseJson<{ chapters?: Chapter[]; art?: Record<string, string>; artistInfo?: Item['artistInfo'] }>(row.provider_meta, {});
     if (!item.chapters?.length && pm.chapters?.length && item.type === 'audiobook') item.chapters = pm.chapters;
     if (pm.art && Object.keys(pm.art).length) item.extraArt = { clearArtUrl: imageUrl(pm.art.clearart), discArtUrl: imageUrl(pm.art.discart), bannerUrl: imageUrl(pm.art.banner) };
     if (pm.artistInfo && item.type === 'artist') item.artistInfo = pm.artistInfo;
@@ -994,9 +996,8 @@ export function nextUp(user: User, limit = 20): Item[] {
   return rowsByIds(user, ids).map(rowToItem);
 }
 
-function recentlyAdded(user: User, libraryId: string | null, limit: number): Item[] {
-  const lib = libraryId ? db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId) : null;
-  const t = lib?.type;
+function recentlyAdded(user: User, libraryId: string | null, limit: number, libraryType?: string): Item[] {
+  const t = libraryType ?? (libraryId ? db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libraryId)?.type : undefined);
   if (t === 'podcasts') return selectItems(user, `i.type = 'podcastepisode' AND i.library_id = ?`, [libraryId], `ORDER BY COALESCE(i.release_date, i.added_at) DESC LIMIT ${limit}`);
   const types = t === 'shows' || t === 'iptv-shows' ? "('show')" : t === 'music' ? "('album')" : t === 'audiobooks' ? "('audiobook')" : t === 'photos' ? "('photo')" : t === 'videos' ? "('video')" : t ? "('movie')" : "('movie','show','album')";
   if (t === 'shows') {
@@ -1188,7 +1189,7 @@ function buildHomeRows(user: User, view: HomeView = 'full'): HomeRow[] {
           const ordered = db.all<{ id: string; name: string; type: string }>(`SELECT id, name, type FROM libraries ORDER BY sort_order, name`).filter((l) => libs.includes(l.id) && (!tv || TV_LIBRARY_TYPES.has(l.type)));
           for (const l of ordered) {
             if (hidden.has(`${cfg.id}:${l.id}`)) continue;
-            const items = recentlyAdded(user, l.id, limit);
+            const items = recentlyAdded(user, l.id, limit, l.type);
             if (!items.length) continue;
             const own = !!(cfg.title && cfg.libraryId);
             rows.push({

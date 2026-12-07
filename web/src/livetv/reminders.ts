@@ -79,8 +79,20 @@ function check() {
   }
 }
 
+let timer = 0;
+function syncTimer() {
+  if (typeof window === 'undefined') return;
+  if (mem.length > 0 && !timer) {
+    timer = window.setInterval(check, 15000);
+  } else if (mem.length === 0 && timer) {
+    window.clearInterval(timer);
+    timer = 0;
+  }
+}
+
 if (typeof window !== 'undefined') {
-  window.setInterval(check, 15000);
+  syncTimer();
+  listeners.add(syncTimer);
   window.addEventListener('storage', (e) => {
     if (e.key === KEY) {
       mem = read();

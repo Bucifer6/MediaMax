@@ -206,6 +206,10 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
   const track = shown ?? loadedRef.current;
   // A new subtitle starts from where we are (the native view keeps the position too; this covers a full reload).
   const startRef = useRef<number | null>(null);
+  const seekSettledRef = useRef(false);
+  useEffect(() => {
+    seekSettledRef.current = false;
+  }, [info?.sessionId]);
   const source = useMemo(() => {
     if (!info) return null;
     const offset = info.streamStartMs ?? 0;
@@ -261,8 +265,15 @@ export function VibeEngineScreen({ itemId, startMs, mediaId, audio, sub }: { ite
         autoSwitch
         paused={paused}
         onStatus={(e) => {
-          posRef.current = e.nativeEvent.positionMs + offset;
-          setPos(e.nativeEvent.positionMs + offset);
+          const rawMs = e.nativeEvent.positionMs;
+          const expectedLocal = startRef.current ?? 0;
+          // Ignore early 0ms status events emitted by mpv/ExoPlayer before the initial startMs seek settles.
+          if (!seekSettledRef.current && expectedLocal > 1000) {
+            if (rawMs < 500) return;
+            if (Math.abs(rawMs - expectedLocal) <= 5000) seekSettledRef.current = true;
+          }
+          posRef.current = rawMs + offset;
+          setPos(rawMs + offset);
           if (e.nativeEvent.durationMs) {
             durRef.current = e.nativeEvent.durationMs + offset;
             setDur(durRef.current);

@@ -652,6 +652,8 @@ interface SpawnedJob {
   /** Session the adaptive manager reports rendition switches to (set once the session exists). */
   holder: { s: PlaySession | null };
   startSegment: number;
+  /** Media position (ms) that HLS timeline 0 corresponds to (non-zero for mid-file remuxes). */
+  streamStartMs: number;
 }
 
 function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob {
@@ -668,12 +670,16 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
         broadcastSessions();
       },
     });
-    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment };
+    return { job: abr.activeJob as TranscodeJob, abr, holder, startSegment, streamStartMs: 0 };
   }
-  const job = new TranscodeJob(id, opts);
+  const isRemuxResume = plan.decision.method === 'remux' && startMs > 0;
+  // Remux writes a growing EVENT playlist starting from ffmpeg's startSec. Seeking to 0s and letting the player jump
+  // to startMs fails because the EVENT playlist only has ~4-8 s at start; start ffmpeg at startMs and report streamStartMs.
+  const jobOpts = isRemuxResume ? { ...opts, startSec: startMs / 1000 } : opts;
+  const job = new TranscodeJob(id, jobOpts);
   const startSegment = plan.decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / job.segmentSeconds) : 0;
   job.start(startSegment);
-  return { job, abr: null, holder, startSegment };
+  return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0 };
 }
 
 /* ------------------------------ warm-up ----------------------------- */
@@ -823,9 +829,21 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   // Fresh item (resume position, next up) even when the decision came from the cache.
   const item = getItem(ctx.user, itemId, true);
   const { media, decision, rawSubs, effectiveBurn, isAudioOnly, isLocal, caps, preview } = plan;
-  // A warm job prepared for exactly this request is adopted; any other warm job of this device is no longer wanted.
+  const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
+  // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
   // (Muted trailer previews run beside playback and leave the device's warm job alone.)
-  const warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
+  let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, plan.key);
+  if (warm) {
+    const segSec = getSettings().transcoding.segmentSeconds;
+    const expectedSeg = decision.method === 'transcode' && startMs > 0 ? Math.floor(startMs / 1000 / segSec) : 0;
+    const warmMatch = decision.method === 'remux'
+      ? Math.abs((warm.job.spawned.streamStartMs ?? 0) - startMs) < 5000
+      : warm.startSegment === expectedSeg;
+    if (!warmMatch) {
+      warm.job.stop();
+      warm = null;
+    }
+  }
   if (decision.method === 'transcode') {
     // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count.
     const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
@@ -835,7 +853,6 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
       throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
     }
   }
-  const startMs = Math.max(0, req.startMs ?? item.userData.positionMs ?? 0);
   const next = item.type === 'episode' || item.type === 'track' ? nextItem(ctx.user, itemId) : null;
   // Crowd segments (IntroDB / AniSkip) fill the types the file has no marker for. The lookup runs alongside the
   // encoder start and is awaited only for the reply: an await here, between the capacity check above and
@@ -864,6 +881,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   let mimeType: string;
   let isHls = false;
   const responseStart = startMs;
+  let streamStartMs = 0;
   let abr: RenditionManager | null = null;
   let renditions: HlsRendition[] | undefined;
   let startRendition: number | null = null;
@@ -874,6 +892,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
   } else {
     const sp = warm ? warm.job.spawned : spawnJob(plan, startMs);
     warm?.job.release();
+    streamStartMs = sp.streamStartMs;
     const job = sp.job;
     abr = sp.abr;
     try {
@@ -919,7 +938,7 @@ export async function startPlayback(ctx: AuthContext, itemId: string, req: Playb
     mimeType,
     isHls,
     startMs: responseStart,
-    streamStartMs: 0,
+    streamStartMs,
     durationMs: media.durationMs || item.durationMs,
     audioStreams: media.audioStreams,
     subtitles: effectiveBurn ? [] : subs.tracks,

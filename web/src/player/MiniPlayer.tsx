@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import '../styles/karaoke.css';
 import type { Chapter, Item, Renderer } from '@mediamax/shared';
 import { useMusic, type SleepTimer } from './music';
 import { isStation } from './station';

@@ -154,6 +154,7 @@ internal class MpvEngine(context: Context, private val listener: EngineListener,
   override fun load(source: PlayerSource) {
     ended = false
     buffering = true
+    if (source.startMs > 0L) position = source.startMs / 1000.0
     if (attached) start(source) else pending = source
     report()
   }

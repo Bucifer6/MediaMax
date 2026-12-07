@@ -14,12 +14,12 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin, ResolvedConfig } from 'vite';
 // Plain JS shared with the worker (types in core.d.ts; unit-tested in web/test/sw.test.ts).
 import { precacheList } from './core.js';
-import { LOCALES } from '../src/i18n/core';
-import { en } from '../src/i18n/locales/en';
-import { es } from '../src/i18n/locales/es';
-import { fr } from '../src/i18n/locales/fr';
-import { it } from '../src/i18n/locales/it';
-import { ro } from '../src/i18n/locales/ro';
+import { LOCALES } from '../src/i18n/core.ts';
+import { en } from '../src/i18n/locales/en.ts';
+import { es } from '../src/i18n/locales/es.ts';
+import { fr } from '../src/i18n/locales/fr.ts';
+import { it } from '../src/i18n/locales/it.ts';
+import { ro } from '../src/i18n/locales/ro.ts';
 
 /** The offline page's text in every interface language (web.offline.* from the app's catalogues), English filling gaps. */
 function offlineStrings(): Record<string, Record<string, string>> {

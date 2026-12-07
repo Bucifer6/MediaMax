@@ -6,7 +6,6 @@ import { Icon } from './Icon';
 import { PageLoader } from './ui';
 import { isStockName } from './BrandLogo';
 import { PRODUCT_NAME } from '../brand/product';
-import { MiniPlayer } from '../player/MiniPlayer';
 import { RendererBar } from '../player/RendererBar';
 import { useMusic } from '../player/music';
 import { AmbientMode } from '../tv/Ambient';
@@ -26,8 +25,9 @@ import { useLibraryOrder, useSidebarCollapsed, useSidebarGroups } from './shell/
 import type { PaletteContext } from './CommandPalette';
 import { t as tr } from '../i18n';
 
-// The command palette is only downloaded the first time it's opened.
+// The command palette and music mini-player are only downloaded when first needed.
 const CommandPalette = lazy(() => import('./CommandPalette'));
+const MiniPlayer = lazy(() => import('../player/MiniPlayer').then((m) => ({ default: m.MiniPlayer })));
 
 // UserMenu lives in shell/TopBar.tsx; re-exported for existing imports.
 export { UserMenu } from './shell/TopBar';
@@ -60,7 +60,10 @@ function usePendingRequests(enabled: boolean): number {
 function useOpenIssues(enabled: boolean): number {
   const [n, setN] = useState(0);
   useEffect(() => {
-    if (!enabled) return setN(0);
+    if (!enabled) {
+      setN(0);
+      return;
+    }
     let alive = true;
     const load = () => {
       seerrApi.issueCount().then((r) => alive && setN(r.open)).catch(() => undefined);
@@ -138,7 +141,7 @@ export function Layout() {
   const dvr = features.dvr && (user?.allowDvr ?? true);
   const manager = canManageRequests(user);
   const pending = usePendingRequests(manager && features.requests);
-  const openIssues = useOpenIssues(!!user);
+  const openIssues = useOpenIssues(!!user && features.requests);
   // Kids profiles without any request permission don't see Discover / Requests.
   const kidsNoRequests = !!user?.isKids && !!user.requestPermissions && (['movie', 'show', 'music', 'book'] as const).every((k) => user.requestPermissions![k] === 'none');
   const showRequests = (features.requests && !kidsNoRequests) || pending > 0;
@@ -181,7 +184,11 @@ export function Layout() {
       </div>
       <PeekLayer />
       <AmbientMode />
-      <MiniPlayer />
+      {music.current && (
+        <Suspense fallback={null}>
+          <MiniPlayer />
+        </Suspense>
+      )}
       <RendererBar />
       <nav className="bottom-nav tabbar" aria-label={tr('web.layout.quickNavigation')}>
         <NavLink to="/" end className="bn-item">

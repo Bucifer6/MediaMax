@@ -1,5 +1,8 @@
 import type React from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import '../styles/admin.css';
+import '../styles/stats.css';
+import '../styles/ai.css';
 import { Icon } from '../components/Icon';
 import { ADMIN_NAV as NAV } from './nav';
 import { Overview } from './Overview';

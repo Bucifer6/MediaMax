@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import '../styles/player.css';
+import '../styles/audio.css';
 import { RecapCard } from '../components/RecapCard';
 import type { AudioComforts, Item, Marker, PlaybackInfo, PlaybackRequest, Renderer, SubtitleStyle, TrickplayInfo } from '@mediamax/shared';
 import { api } from '../api/endpoints';
@@ -539,11 +541,12 @@ export default function VideoPlayer() {
         return;
       }
       attached.current = me;
-      // If loadedmetadata already fired synchronously during attachStream, apply the initial resume seek now.
+      // If loadedmetadata already fired synchronously during attachStream, try applying the initial resume seek now
+      // (leave pendingSeek armed until onMeta/canplay confirms the element actually seeked).
       if (v.readyState >= HTMLMediaElement.HAVE_METADATA && pendingSeek.current != null) {
         const local = (pendingSeek.current - offsetRef.current) / 1000;
-        pendingSeek.current = null;
-        if (local > 0.5 && Math.abs(v.currentTime - local) > 0.5) v.currentTime = local;
+        if (local <= 0.5 || Math.abs(v.currentTime - local) <= 1.5) pendingSeek.current = null;
+        else if (v.seekable.length > 0) v.currentTime = local;
       }
       v.playbackRate = rateRef.current;
       await v.play().catch(() => setPaused(true));
@@ -917,19 +920,33 @@ export default function VideoPlayer() {
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    const onMeta = () => {
+    const applyPendingSeek = () => {
       const curInfo = infoRef.current;
       if (!curInfo) return;
-      const target = pendingSeek.current;
-      pendingSeek.current = null;
       // Stream time 0 corresponds to media position `streamStartMs` (0 for full-timeline streams).
       offsetRef.current = curInfo.streamStartMs ?? 0;
-      if (target != null) {
-        const local = (target - offsetRef.current) / 1000;
-        if (local > 0.5 && Math.abs(v.currentTime - local) > 0.5) v.currentTime = local;
+      const target = pendingSeek.current;
+      if (target == null) return;
+      const local = (target - offsetRef.current) / 1000;
+      if (local <= 0.5 || Math.abs(v.currentTime - local) <= 1.5) {
+        pendingSeek.current = null;
+        return;
+      }
+      // Some TV/WebKit browsers ignore currentTime writes at loadedmetadata before seekable ranges exist;
+      // keep pendingSeek armed so loadeddata/canplay can retry until the seek actually lands.
+      if (v.seekable.length > 0 || v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        v.currentTime = local;
       }
     };
+    const onSeeked = () => {
+      const target = pendingSeek.current;
+      if (target == null) return;
+      const local = (target - offsetRef.current) / 1000;
+      if (Math.abs(v.currentTime - local) <= 2) pendingSeek.current = null;
+    };
     const onTime = () => {
+      // While waiting for the initial resume seek to land, don't clobber positionMs back to 0.
+      if (pendingSeek.current != null && offsetRef.current + v.currentTime * 1000 < 1000) return;
       setPositionMs(offsetRef.current + v.currentTime * 1000);
       if (v.buffered.length) setBufferedMs(offsetRef.current + v.buffered.end(v.buffered.length - 1) * 1000);
     };
@@ -951,24 +968,32 @@ export default function VideoPlayer() {
       setEnded(true);
       report('stopped');
     };
-    v.addEventListener('loadedmetadata', onMeta);
+    const onCanPlay = () => {
+      applyPendingSeek();
+      onPlaying();
+    };
+    v.addEventListener('loadedmetadata', applyPendingSeek);
+    v.addEventListener('loadeddata', applyPendingSeek);
+    v.addEventListener('seeked', onSeeked);
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('progress', onTime);
     v.addEventListener('play', onPlay);
     v.addEventListener('pause', onPause);
     v.addEventListener('waiting', onWaiting);
     v.addEventListener('playing', onPlaying);
-    v.addEventListener('canplay', onPlaying);
+    v.addEventListener('canplay', onCanPlay);
     v.addEventListener('ended', onEnded);
     return () => {
-      v.removeEventListener('loadedmetadata', onMeta);
+      v.removeEventListener('loadedmetadata', applyPendingSeek);
+      v.removeEventListener('loadeddata', applyPendingSeek);
+      v.removeEventListener('seeked', onSeeked);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('progress', onTime);
       v.removeEventListener('play', onPlay);
       v.removeEventListener('pause', onPause);
       v.removeEventListener('waiting', onWaiting);
       v.removeEventListener('playing', onPlaying);
-      v.removeEventListener('canplay', onPlaying);
+      v.removeEventListener('canplay', onCanPlay);
       v.removeEventListener('ended', onEnded);
     };
   }, [info, durationMs, report]);

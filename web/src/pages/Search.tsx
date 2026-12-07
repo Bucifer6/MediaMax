@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import '../styles/ai.css';
 import type { DiscoverResult, Item, MediaRequest, RequestOptions, SearchResponse } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { arrApi } from '../api/arr';
