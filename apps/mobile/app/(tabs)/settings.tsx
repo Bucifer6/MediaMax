@@ -205,6 +205,8 @@ export default function SettingsScreen() {
             <SettingRow label={tr('admin.security.address')} value={server?.url} chevron={false} />
             <SettingRow label={tr('admin.arrSettings.app')} value={`${Constants.expoConfig?.name ?? 'Vibe'} ${appVersion()} · ${device?.platform ?? Platform.OS}`} chevron={false} />
             <AppUpdateRows />
+            {!t.isTV && <SettingRow label="Privacy policy" onPress={() => void Linking.openURL('https://vibems.uk/privacy/').catch(() => Alert.alert('Privacy policy', 'https://vibems.uk/privacy/'))} />}
+            {!t.isTV && <SettingRow label="Report a Vibe issue" onPress={() => void Linking.openURL('https://github.com/Bucifer6/MediaMax/issues').catch(() => Alert.alert('Vibe support', 'https://vibems.uk/#help'))} />
             <SettingRow label={tr('admin.devices.device')} value={device?.deviceName} chevron={false} />
             <SettingRow icon="help-circle-outline" label={tr('nav.help')} value={tr('app.settings.guidesAndTroubleshooting')} onPress={openHelp} />
             {branding?.supportUrl && /^(https?:\/\/|mailto:)/i.test(branding.supportUrl) ? (
