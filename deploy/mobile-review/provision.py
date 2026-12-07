@@ -49,12 +49,14 @@ def main():
     else:
         admin = request("/auth/login", owner)["token"]
     try:
-        library = next((item for item in request("/libraries", token=admin)
-                        if item["name"] == "Review films"), None)
-        if library is None:
-            library = request("/libraries", {"name": "Review films", "type": "movies",
-                              "paths": ["/review-media"], "fetchMetadata": False}, admin)
-        request("/libraries/" + library["id"] + "/scan", {}, admin)
+        libraries = {item["name"]: item for item in request("/libraries", token=admin)}
+        for name, kind, path in (("Review films", "movies", "/review-media"),
+                                 ("Review music", "music", "/review-music")):
+            library = libraries.get(name)
+            if library is None:
+                library = request("/libraries", {"name": name, "type": kind,
+                                  "paths": [path], "fetchMetadata": False}, admin)
+            request("/libraries/" + library["id"] + "/scan", {}, admin)
         users = {user["username"] for user in request("/users", token=admin)}
         for name in ACCOUNTS[1:]:
             if name not in users:
@@ -66,17 +68,19 @@ def main():
                 if user["username"] != name or user["isAdmin"]:
                     raise RuntimeError("Unexpected permissions for " + name)
                 for attempt in range(60):
-                    movies = request("/items?type=movie&limit=50", token=viewer)["items"]
-                    if any("vibe playback" in movie["title"].lower() for movie in movies):
+                    items = request("/items?type=movie,track&limit=100", token=viewer)["items"]
+                    titles = {item["title"].casefold() for item in items}
+                    required = {"vibe playback", "big buck bunny", "sintel", "carefree", "monkeys spinning monkeys"}
+                    if required <= titles:
                         break
                     time.sleep(1)
                 else:
-                    raise RuntimeError("Test film missing for " + name)
+                    raise RuntimeError("Incomplete evaluation catalogue for " + name)
             finally:
                 request("/auth/logout", {}, viewer)
     finally:
         request("/auth/logout", {}, admin)
-    print("Both viewer logins and film listings verified. Credentials:", STATE / "accounts.json")
+    print("Both viewer logins and film and music listings verified. Credentials:", STATE / "accounts.json")
 
 
 if __name__ == "__main__":
