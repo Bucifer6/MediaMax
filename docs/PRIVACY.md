@@ -4,7 +4,7 @@ Updated 7 December 2026.
 
 ## Who operates your server
 
-Vibe is a self-hosted media player maintained in the Bucifer6/MediaMax GitHub project. When you connect to a personal, family or organisation server, its operator controls the accounts, library, access logs and retention settings. The Vibe maintainer operates the separate test.vibems.uk evaluation server.
+Vibe is a self-hosted media player published by I Nagi and maintained in the Bucifer6/MediaMax GitHub project. When you connect to a personal, family or organisation server, its operator controls the accounts, library, access logs and retention settings. The Vibe maintainer operates the separate test.vibems.uk evaluation server.
 
 ## On your device
 
