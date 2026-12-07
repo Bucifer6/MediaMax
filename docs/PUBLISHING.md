@@ -35,7 +35,7 @@ Publisher: an individual (your legal name shows as the developer). Accounts you 
 
    Apple and Google tie the id to the listing for good, so don't change these after the first upload. A white-label
    build gets its own ids (`npm run brand -- <server> <brand> --bundle-id com.example.media`).
-3. Enter `https://vibems.uk/privacy/` for privacy and `https://vibems.uk/#help` for support after verifying both load without sign-in. The support page routes software issues to GitHub. Google Play also needs a monitored public contact email, which may be a dedicated support alias.
+3. Enter `https://vibems.uk/privacy/` for privacy and `https://vibems.uk/#help` for support after verifying both load without sign-in. The support page routes software issues to GitHub. Use `support@vibems.uk` as the public support email. Verify delivery before submitting the listing.
 
 ## Store art
 
