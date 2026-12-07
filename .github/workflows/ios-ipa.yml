@@ -5,6 +5,9 @@ name: iPhone IPA (sideload)
 # Entitlements Apple must grant (CarPlay, Siri) are not in an unsigned build, so those features stay off.
 on:
   workflow_dispatch:
+  push:
+    branches: ['ci/ios-ipa-sideload']
+    paths: ['.github/workflows/ios-ipa.yml']
 
 permissions:
   contents: read
