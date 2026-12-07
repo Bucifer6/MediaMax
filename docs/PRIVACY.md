@@ -1,36 +1,27 @@
-# Vibe apps — Privacy policy
+# Vibe privacy policy
 
-_Last updated: [date of publication]_
+Updated 7 December 2026.
 
-Vibe apps (for iPhone, iPad, Apple TV, Android, Android TV, Fire TV, Samsung, LG, Hisense VIDAA and Roku) are clients for a Vibe media server that **you or someone you know runs**. This policy explains what the apps do with your information.
+## Who operates your server
 
-## The short version
+Vibe is a self-hosted media player maintained in the Bucifer6/MediaMax GitHub project. When you connect to a personal, family or organisation server, its operator controls the accounts, library, access logs and retention settings. The Vibe maintainer operates the separate test.vibems.uk evaluation server.
 
-- The apps do **not** collect, sell or share any personal information with the app's developer or with third parties.
-- There are **no ads, analytics or tracking** in the apps.
-- Everything you do in the app is sent **only to the Vibe server you connect to**, which is run by its owner, not by us.
+## On your device
 
-## What the apps store on your device
+The app remembers server addresses, device and player preferences, and a sign-in token. If you download media, copies are stored on the device for offline playback. Remove downloads in the app or clear its local data. Signing out ends access under that session. Removing the app does not delete records held by a server.
 
-- The address of the server you connect to.
-- A sign-in token for that server (not your password).
-- Your app settings (e.g. subtitle style, playback quality).
-- Downloaded media for offline viewing, if you use downloads.
+## When you connect
 
-You can remove all of this by signing out and uninstalling the app.
-
-## What is sent to your Vibe server
-
-To work, the app sends the server you choose: your sign-in details, your device name and type, what you play and your playback position, your ratings, favourites and lists, and the network address your device connects from. The server's owner can see this information (for example on the server's dashboard), as with any self-hosted media server. Their own privacy practices apply to it; contact them with questions about it.
+The selected server receives your network address, account sign-in information, a device identifier, device and app details, library requests and playback progress. It stores account preferences, favourites and ratings you choose to save. Selecting a profile picture sends that image to the server. These functions let the server authenticate your device, control access, deliver media and resume playback. Use an HTTPS address when connecting over the internet. Self-hosted installations can also accept HTTP on a local network.
 
 ## Optional services
 
-If the server owner enables features that use outside services (for example Trakt, Last.fm, OpenSubtitles or sign-in with an identity provider), those requests are made **by the server**, not by the app, and only with the server owner's or your consent where applicable.
+When you enable casting, your chosen receiver needs access to playback information and the stream. Server operators can configure external services for metadata, subtitles, identity or listening history. The data sent depends on the service and feature enabled. Contact your operator for details of their configuration.
 
-## Children
+## Evaluation server and retention
 
-The apps are not directed at children under 13. Server owners can create restricted profiles with parental ratings.
+The Vibe maintainer uses the test server's account, device, connection and playback records to operate and troubleshoot app evaluation. The supplied accounts are shared review accounts. Use the provided media and leave personal photos and private libraries off this server. Playback and account records can persist across sessions until the operator removes them or retires the review database. Stopping the test service preserves its database. Independent server operators determine their own retention and backup periods.
 
-## Contact
+## Enquiries and deletion
 
-[Your name] — [support email address]
+For data on a self-hosted server, contact its operator to request access, correction or deletion. For the Vibe evaluation server, reply privately to your testing invitation or use the developer contact supplied in your store review correspondence or app listing. Include the platform and approximate test time to help identify the activity. For public software issues, use https://github.com/Bucifer6/MediaMax/issues. Keep passwords, IP addresses, private logs and other personal information out of GitHub issues.
