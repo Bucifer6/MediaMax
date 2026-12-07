@@ -11,3 +11,7 @@ On the VPS, use a checkout of this revision with Docker Compose v2, Python 3 and
 To suspend testing, remove the test virtual host and run `docker compose -f deploy/mobile-review/compose.yaml stop`. This preserves the database, media and credentials.
 
 In both stores' private review notes, link to `https://vibems.uk/#credits` for the rights-holder pages and licences. Keep the credits accessible for the lifetime of the demo. Check playback over mobile data and retain the original film end credits and audio tags when creating review material. Public store screenshots should show cleared artwork and the actual mobile build.
+
+After enabling HTTPS, run `python3 deploy/mobile-review/check-public.py` as the provisioning user. This reads only the viewer credentials for requests, validates the public certificate and checks a seek-sized byte range on one film and one track. A successful API check still needs a native playback test over mobile data.
+
+For store screenshots, open the actual shipping iPhone build and Android build against the review library. On iPhone use the device screenshot controls, or on a Mac with the corresponding simulator build use `xcrun simctl io booted screenshot iphone-library.png`. On a connected Android test device use `adb shell screencap -p /sdcard/vibe-library.png` followed by `adb pull /sdcard/vibe-library.png android-library.png`. Repeat for film playback and the music player, using a distinct filename for each view. Inspect each image for correct artwork, account details and notifications before upload.
