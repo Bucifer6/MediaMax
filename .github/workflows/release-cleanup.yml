@@ -1,14 +1,20 @@
 # One-off tidy-up of the published releases, run by hand (Actions → Clean up releases → Run workflow):
-#  - deletes the unsigned iPhone/iPad .ipa and the AltStore source (vibe-altstore.json) from every release: the iOS
-#    apps ship only through the App Store;
-#  - rewrites each release's notes to match the current template: no AltStore row, the short early-preview line, and
-#    no list generated from pull request titles (a link to the in-app release notes instead).
-# Downloads for Windows, Linux, Android, webOS and Docker are left as they are. Safe to run more than once.
+#  - deletes every release except the latest one (GitHub's "Latest" release), so the releases page shows a single
+#    current download;
+#  - on the latest release, deletes any unsigned iPhone/iPad .ipa or AltStore source (the iOS apps ship only through
+#    the App Store) and rewrites the notes to the current template (no AltStore row, the short early-preview line, no
+#    list generated from pull request titles).
+# Git tags are kept unless "Also delete their git tags" is ticked, so the code of every version stays on GitHub.
+# Safe to run more than once.
 name: Clean up releases
 
 on:
   workflow_dispatch:
     inputs:
+      delete_tags:
+        description: Also delete their git tags
+        type: boolean
+        default: false
       dry_run:
         description: Only list what would change
         type: boolean
@@ -21,22 +27,24 @@ jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Delete iOS sideload files and rewrite release notes
+      - name: Keep only the latest release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DRY_RUN: ${{ inputs.dry_run }}
+          DELETE_TAGS: ${{ inputs.delete_tags }}
         shell: python
         run: |
           import json, os, re, subprocess
 
-          repo, dry = os.environ["REPO"], os.environ["DRY_RUN"] == "true"
+          repo = os.environ["REPO"]
+          dry, delete_tags = os.environ["DRY_RUN"] == "true", os.environ["DELETE_TAGS"] == "true"
 
           def api(*args):
               out = subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
               return json.loads(out) if out.strip() else None
 
-          def clean(body, tag):
+          def clean(body):
               lines = []
               for line in body.splitlines():
                   if line.startswith("## What's Changed") or line.startswith("## New Contributors") or line.startswith("**Full Changelog**"):
@@ -47,13 +55,14 @@ jobs:
                       line = "> **Early preview (0.x).** Please report problems in Issues."
                   lines.append(line)
               text = "\n".join(lines).rstrip()
-              # No link to the tag's copy of the in-app notes: older copies predate the current wording.
               if "**What's new:**" not in text:
                   text += "\n\n**What's new:** in the app, open **Help → What's new**."
               return text + "\n"
 
-          releases = []
-          page = 1
+          latest = api(f"repos/{repo}/releases/latest")
+          print(f"Keeping {latest['tag_name']} ({latest['name']})")
+
+          releases, page = [], 1
           while True:
               batch = api(f"repos/{repo}/releases?per_page=100&page={page}")
               releases += batch
@@ -61,17 +70,26 @@ jobs:
                   break
               page += 1
 
+          removed = 0
           for r in releases:
-              tag = r["tag_name"]
-              for a in r["assets"]:
-                  if re.search(r"\.ipa$|altstore", a["name"], re.I):
-                      print(f"{tag}: delete {a['name']}")
-                      if not dry:
-                          api("-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}")
-              body = r.get("body") or ""
-              new = clean(body, tag)
-              if new != body:
-                  print(f"{tag}: rewrite notes ({len(body)} -> {len(new)} characters)")
+              if r["id"] == latest["id"]:
+                  continue
+              print(f"Delete release {r['tag_name']}" + (" and its tag" if delete_tags else ""))
+              removed += 1
+              if not dry:
+                  api("-X", "DELETE", f"repos/{repo}/releases/{r['id']}")
+                  if delete_tags:
+                      api("-X", "DELETE", f"repos/{repo}/git/refs/tags/{r['tag_name']}")
+
+          for a in latest["assets"]:
+              if re.search(r"\.ipa$|altstore", a["name"], re.I):
+                  print(f"{latest['tag_name']}: delete {a['name']}")
                   if not dry:
-                      api("-X", "PATCH", f"repos/{repo}/releases/{r['id']}", "-f", f"body={new}")
-          print(f"Checked {len(releases)} releases" + (" (dry run: nothing changed)" if dry else ""))
+                      api("-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}")
+          body = latest.get("body") or ""
+          if clean(body) != body:
+              print(f"{latest['tag_name']}: rewrite notes")
+              if not dry:
+                  api("-X", "PATCH", f"repos/{repo}/releases/{latest['id']}", "-f", f"body={clean(body)}")
+
+          print(f"{removed} releases removed, {latest['tag_name']} kept" + (" (dry run: nothing changed)" if dry else ""))
