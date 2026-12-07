@@ -12,7 +12,7 @@ import type {
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
 import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
-import type { LinkCodeResponse, LinkPollResponse } from '@mediamax/shared';
+import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
@@ -59,6 +59,7 @@ export const api = {
     profiles: () => http.get<PublicProfile[]>('/auth/profiles'),
     profileLogin: (userId: string, pin?: string, totpCode?: string) =>
       request<AuthResponse>('POST', '/auth/profile-login', { body: { ...deviceInfo(), userId, pin, totpCode } satisfies PinLoginRequest, silent401: true }),
+    previewLink: (code: string) => http.get<LinkPreview>(`/auth/link/preview?code=${encodeURIComponent(code)}`),
     approveLink: (code: string) => http.post<{ ok: true; deviceName: string }>('/auth/link/approve', { code }),
     /** TV sign-in with a code: ask for one (this device's details go with it), then poll until a signed-in device approves it. */
     linkRequest: () => request<LinkCodeResponse>('POST', '/auth/link/request', { body: deviceInfo(), silent401: true }),

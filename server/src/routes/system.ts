@@ -25,6 +25,8 @@ import { recentLogLines } from '../util/log.js';
 import { badRequest, forbidden } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 
+const ACCESS_SETTINGS = ['oidc', 'signInScreen', 'allowPasswordlessProfiles', 'remoteAccess', 'dlna', 'plugins'] as const;
+
 export default async function systemRoutes(app: FastifyInstance) {
   app.get('/system/info', async (_req, reply): Promise<SystemInfo> => {
     noCache(reply);
@@ -119,7 +121,11 @@ export default async function systemRoutes(app: FastifyInstance) {
     return publicSettings();
   });
   app.put<{ Body: Partial<ServerSettings> }>('/settings', async (req) => {
-    const a = requireAdmin(req);
+    // Settings that decide who can sign in or reach the server (SSO can create administrators, passwordless profiles,
+    // the sign-in screen, port forwarding, DLNA's user, plugin sources) need an administrator on a real device, like
+    // the account settings: a leaked API key or media-URL token must not be able to mint itself an admin account.
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const a = ACCESS_SETTINGS.some((k) => body[k] !== undefined) ? requireAdminDevice(req) : requireAdmin(req);
     const s = updateSettings(req.body ?? {});
     syncDlna();
     if (req.body?.remoteAccess) void remote.refreshMapping();
@@ -140,7 +146,7 @@ export default async function systemRoutes(app: FastifyInstance) {
   });
   app.post('/admin/backups', async (req) => backup.createBackup('manual', requireAdmin(req).user));
   app.get<{ Params: { id: string } }>('/admin/backups/:id/download', async (req, reply) => {
-    requireAdmin(req);
+    requireAdmin(req, { mediaUrl: true });
     const p = backup.backupPath(req.params.id);
     reply.header('Content-Type', 'application/gzip').header('Content-Disposition', `attachment; filename="${req.params.id}"`);
     return fs.createReadStream(p);

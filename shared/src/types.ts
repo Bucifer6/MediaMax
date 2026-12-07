@@ -351,6 +351,17 @@ export interface PublicProfile {
 }
 
 export interface LinkCodeRequest extends DeviceInfo {}
+/** GET /auth/link/preview?code=: the device a link code would sign in, shown before approving it. */
+export interface LinkPreview {
+  deviceName: string;
+  platform: Platform;
+  /** The device asked for the code from the home network (a private address). */
+  homeNetwork: boolean;
+  /** The device asked from the same address as the person approving. */
+  sameNetwork: boolean;
+  requestedAt: string;
+}
+
 export interface LinkCodeResponse {
   /** Short code shown on the TV, e.g. "K7PQ". */
   code: string;

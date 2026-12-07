@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.0
+version: 1.0.1
 ---
+
+**Security fixes in 1.0.1**
+
+- **Linking a TV or phone with a code** now shows which device is asking and whether it is on your home network before you approve it, so a code someone sends you in a link can’t quietly sign their device in to your account.
+- **Changing or resetting a password also removes the PIN**: set a new PIN afterwards in **Settings → Security** if you use one.
+- **Tighter limits on links and API keys**: a media link (the `token=` in a stream’s address) can only play media, and changing single sign-on, the sign-in screen or remote access needs an administrator signed in on a device, not an API key.
+- The phone and TV apps no longer send your sign-in to an IPTV provider when a live channel plays straight from it, and imports, podcast media and DLNA requests are checked more strictly.
 
 **Picture**
 

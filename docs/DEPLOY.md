@@ -506,7 +506,7 @@ Version pinning: add `MEDIAMAX_IMAGE=ghcr.io/bucifer6/vibe:0.5.1` (and if you li
 sudo /opt/vibe/install.sh --upgrade
 ```
 
-pulls new images, refreshes the deploy files from the same branch or tag (`MEDIAMAX_REF`), rebuilds Caddy with the
+pulls new images, refreshes the deploy files from the latest release (or the tag in `MEDIAMAX_REF`), rebuilds Caddy with the
 CrowdSec module, restarts what changed and waits for `/health`. To do this weekly, answer yes to the auto-upgrade
 question (or pass `--auto-upgrade`); it writes `/etc/cron.d/mediamax-upgrade`:
 

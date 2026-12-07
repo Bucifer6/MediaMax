@@ -1,7 +1,7 @@
 import { securityEvent } from '../util/securityLog.js';
 import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
-import type {
+import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
   AudioComforts, AutoSkipPrefs, MusicEq, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
@@ -443,6 +443,8 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   // An empty password removes it (passwordless sign-in, see passwordlessAllowed), which administrators never get.
   const adminAfter = patch.is_admin !== undefined ? !!patch.is_admin : !!cur.is_admin;
   if (req.password !== undefined && !req.password && adminAfter && !cur.oidc_sub) throw badRequest('Administrators must keep a password');
+  // A password reset is account recovery: a PIN someone else set must not keep working (unless one is set with it).
+  if (patch.password_hash !== undefined && req.pin === undefined) Object.assign(patch, { pin_hash: null, pin_length: null });
   db.update('users', id, patch);
   // Library access and rating caps bound what music a person (and, through the owner, their profiles) may hear.
   if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined) invalidateAllowed();
@@ -550,6 +552,9 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     if (req.password && req.password.length < 8) throw badRequest('Password must be at least 8 characters');
     if (!req.password && cur.is_admin && !cur.oidc_sub) throw badRequest('Administrators must keep a password');
     patch.password_hash = hashes.password_hash ?? null;
+    // The PIN is a sign-in secret too (sign-in screen, profile switch): one planted from a stolen session must not
+    // outlive the password change that is meant to end it. A PIN sent with the new password is kept.
+    if (req.pin === undefined) Object.assign(patch, { pin_hash: null, pin_length: null });
   }
   if (req.pin !== undefined) {
     if (req.pin) validatePin(req.pin);
@@ -599,7 +604,7 @@ export interface AuthContext {
    * long-lived session token or an API key, but a signed token that expires and dies with the session.
    */
   token: string;
-  /** Signed in with such a URL token: enough to stream, never to change credentials (requireDeviceSession). */
+  /** Signed in with such a URL token: enough to stream, never to change credentials or run the server (http.ts). */
   viaUrlToken?: boolean;
 }
 
@@ -921,7 +926,8 @@ function authenticateApiUrlToken(token: string): AuthContext | null {
   if (!m) return null;
   const expected = Buffer.from(urlTokenSig(`${m[1]}.${m[2]}`));
   if (!crypto.timingSafeEqual(expected, Buffer.from(m[3])) || parseInt(m[2], 36) * 1000 < Date.now()) return null;
-  return apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', m[1]));
+  const ctx = apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', m[1]));
+  return ctx && { ...ctx, viaUrlToken: true };
 }
 
 /**
@@ -1062,6 +1068,23 @@ export function pollLinkCode(pollToken: string): LinkPollResponse {
     return { status: 'linked', token: l!.result.token, user: l!.result.user };
   }
   return { status: 'pending' };
+}
+
+/**
+ * What is about to be signed in, shown before approving: a code can arrive in a link someone else sent (/link?code=),
+ * so the approver sees the device and where it asked from instead of approving blind.
+ */
+export function previewLinkCode(code: string, remoteAddr?: string | null): LinkPreview {
+  const c = String(code ?? '').trim().toUpperCase();
+  const l = [...links.values()].find((x) => x.code === c && x.expiresAt > Date.now() && !x.result);
+  if (!l) throw notFound('That code is invalid or has expired');
+  return {
+    deviceName: l.device.deviceName,
+    platform: l.device.platform,
+    homeNetwork: isLocalAddress(l.ip),
+    sameNetwork: !!l.ip && l.ip === (remoteAddr ?? null),
+    requestedAt: new Date(l.expiresAt - 10 * 60000).toISOString(),
+  };
 }
 
 export function approveLinkCode(ctx: AuthContext, code: string, remoteAddr?: string) {

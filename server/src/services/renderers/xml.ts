@@ -45,9 +45,15 @@ export function parseHms(s: string | null | undefined): number | null {
 
 /** First element named `name` (any namespace prefix); returns its raw (still escaped) inner text. */
 export function xmlTag(xml: string, name: string): string | null {
-  const m = xml.match(new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`));
-  if (m) return m[1].trim();
-  return new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^>]*)?/>`).test(xml) ? '' : null;
+  // Opening tag, then the first closing tag after it: linear, unlike one lazy regex over a reply full of unclosed tags.
+  const open = new RegExp(`<(?:[\\w-]+:)?${name}(?:\\s[^<>]*)?(/?)>`).exec(xml);
+  if (!open) return null;
+  if (open[1]) return '';
+  const start = open.index + open[0].length;
+  const close = new RegExp(`</(?:[\\w-]+:)?${name}>`, 'g');
+  close.lastIndex = start;
+  const end = close.exec(xml);
+  return end ? xml.slice(start, end.index).trim() : null;
 }
 
 export const xmlText = (xml: string, name: string) => {

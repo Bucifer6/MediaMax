@@ -194,7 +194,7 @@ function Tile({ channel, width, height, running, audio, preferred, onFocus, onPr
         const pi = await api.playChannel(channel.id, { forceHls: true, multiview: true });
         if (cancelled) return void api.stopSession(pi.sessionId).catch(() => undefined);
         sessionId = pi.sessionId;
-        player.replace({ uri: api.absolute(pi.url), contentType: pi.isHls ? 'hls' : 'auto', headers: api.headers(false) });
+        player.replace({ uri: api.absolute(pi.url), contentType: pi.isHls ? 'hls' : 'auto', headers: api.headersFor(pi.url) });
         player.muted = !audioRef.current;
         player.play();
         // The server reaps silent sessions.

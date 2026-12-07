@@ -63,7 +63,7 @@ export function FocusTrailer({ item, sound, style }: { item: Item | null; sound:
         // Focus moved on while the session started: end just that session (the player may be the next title's).
         if (cancelled) return void api.stopSession(pi.sessionId).catch(() => undefined);
         session.current = pi.sessionId;
-        player.replace({ uri: api.absolute(pi.url), contentType: pi.isHls ? 'hls' : 'auto', headers: api.headers(false) });
+        player.replace({ uri: api.absolute(pi.url), contentType: pi.isHls ? 'hls' : 'auto', headers: api.headersFor(pi.url) });
         player.play();
       } catch {
         if (!cancelled) stop();

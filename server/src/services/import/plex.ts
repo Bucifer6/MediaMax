@@ -1,12 +1,12 @@
 import { XMLParser } from 'fast-xml-parser';
 import type { ImportLibraryMapping, ImportTestResult } from '@mediamax/shared';
-import { safeFetch } from '../../util/net.js';
+import { safeFetch, textLimited } from '../../util/net.js';
 import { logger } from '../../util/log.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
 import {
   type Conn, type Driver, type Entry, type Haul, type HistoryEntry, type MappedUser, type Match, type Matcher, type Progress, type QuickCounts,
   type Query, type Session, type SourceUser, type SrcFolder, type SrcItem, type SrcList, type SrcMeta, type SrcSeries, type Want,
-  allPages, emptyHaul, isoOrNull, libraryAccess, pool, qs, safeUsername, sourceFetch, unreachable, UpstreamError,
+  allPages, emptyHaul, IMPORT_MAX_BODY, isoOrNull, libraryAccess, pool, qs, safeUsername, sourceFetch, unreachable, UpstreamError,
 } from './common.js';
 
 /**
@@ -64,7 +64,7 @@ async function pms<T>(url: string, token: string, path: string, query: Query = {
   } catch (e) {
     throw unreachable(e, 'Plex', 'plex_unreachable');
   }
-  const text = await res.text();
+  const text = await textLimited(res, IMPORT_MAX_BODY);
   if (res.status === 401 || res.status === 403) throw new UpstreamError('Plex rejected the token', 'plex_unauthorized', res.status);
   if (!res.ok) throw new UpstreamError(`Plex answered HTTP ${res.status} for ${path}`, 'plex_error', res.status);
   try {
@@ -98,7 +98,7 @@ async function plexTv(path: string, token: string, format: 'xml' | 'json'): Prom
   } catch (e) {
     throw unreachable(e, 'plex.tv', 'plex_tv_unreachable');
   }
-  const text = await res.text();
+  const text = await textLimited(res, IMPORT_MAX_BODY);
   if (res.status === 401 || res.status === 403) throw new UpstreamError('plex.tv rejected the token (use the server owner\'s token)', 'plex_tv_unauthorized', res.status);
   if (!res.ok) throw new UpstreamError(`plex.tv answered HTTP ${res.status} for ${path.replace(/\/servers\/[^/]+\//, '/servers/…/')}`, 'plex_tv_error', res.status);
   try {
@@ -520,7 +520,7 @@ async function plexTvJson(path: string, init: RequestInit): Promise<any> {
   } catch (e) {
     throw unreachable(e, 'plex.tv', 'plex_tv_unreachable');
   }
-  const text = await res.text();
+  const text = await textLimited(res, IMPORT_MAX_BODY);
   if (res.status === 401 || res.status === 403) throw new UpstreamError('plex.tv did not accept the sign-in', 'plex_tv_unauthorized', res.status);
   if (res.status === 404) return null;
   if (!res.ok) throw new UpstreamError(`plex.tv answered HTTP ${res.status}`, 'plex_tv_error', res.status);

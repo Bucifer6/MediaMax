@@ -37,19 +37,22 @@ function id3Length(buf: Uint8Array): number {
  * manifest anywhere FFmpeg's probe would see it.
  */
 export function isPlainMedia(head: Uint8Array): boolean {
-  const off = id3Length(head);
+  let off = id3Length(head);
+  // After an ID3 tag the audio must still start like audio: FFmpeg skips the tag and probes whatever follows, so a tag
+  // in front of a text format (SDP, IMF…) would otherwise pass. Some encoders leave zero padding after the tag.
+  if (off > 0) while (off < head.length && off < 64 * 1024 + id3Length(head) && head[off] === 0) off++;
   if (off >= head.length) return false;
   const b = head.subarray(off);
   const plain =
-    (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0) || // MPEG audio / ADTS frame
-    (off > 0 && b.length > 0) || // MP3 with an ID3 tag (the frames follow)
+    (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0) || // MPEG audio / ADTS frame (also after an ID3 tag)
     ascii(b, 4, 'ftyp') || ascii(b, 0, 'OggS') || ascii(b, 0, 'fLaC') || ascii(b, 0, 'RIFF') || ascii(b, 0, 'FORM') ||
     (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) || // EBML (Matroska / WebM)
     (b[0] === 0x30 && b[1] === 0x26 && b[2] === 0xb2 && b[3] === 0x75) || // ASF
     (b[0] === 0x47 && b.length > 188 && b[188] === 0x47); // MPEG-TS
   if (!plain) return false;
   const text = Buffer.from(head.buffer, head.byteOffset, head.byteLength).toString('latin1').toLowerCase();
-  return !text.includes('<mpd') && !text.includes('#extm3u') && !text.includes('ffconcat');
+  // Manifests and session descriptions that make FFmpeg open other URLs, files or network ports.
+  return !['<mpd', '#extm3u', 'ffconcat', 'c=in ip', '<compositionplaylist', '<assetmap'].some((m) => text.includes(m));
 }
 
 /** How much of a file to read for `isPlainMedia` (FFmpeg's probe buffer tops out at 1 MiB). */

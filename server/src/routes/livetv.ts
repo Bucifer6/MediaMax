@@ -32,7 +32,7 @@ export default async function liveRoutes(app: FastifyInstance) {
     return live.tunerRecordings(req.params.id);
   });
   app.get<{ Params: { id: string; rec: string } }>('/livetv/sources/:id/recordings/:rec/file', async (req, reply) => {
-    requireAdmin(req);
+    requireAdmin(req, { mediaUrl: true });
     const ctrl = new AbortController();
     req.raw.on('close', () => ctrl.abort());
     const res = await live.openTunerRecording(req.params.id, req.params.rec, ctrl.signal, req.headers.range);

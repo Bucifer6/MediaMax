@@ -422,7 +422,7 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     if (hostLoadedUrl.current === uri) return;
     try {
       hostPlayerRef.current.pause();
-      hostPlayerRef.current.replace({ uri, headers: a.headers(false) });
+      hostPlayerRef.current.replace({ uri, headers: a.headersFor(uri) });
       hostLoadedUrl.current = uri;
     } catch {
       hostLoadedUrl.current = null;

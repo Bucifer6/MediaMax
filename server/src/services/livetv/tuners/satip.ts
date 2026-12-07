@@ -36,7 +36,12 @@ export function parseSatipCap(cap: string | null | undefined): { total: number; 
 
 /** Tiny tag reader for UPnP device descriptions (no XML dependency). */
 export function xmlTag(xml: string, tag: string): string | null {
-  const m = xml.match(new RegExp(`<(?:[\\w-]+:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${tag}>`, 'i'));
+  // Opening tag, then the first closing tag after it (linear; see renderers/xml.ts).
+  const open = new RegExp(`<(?:[\\w-]+:)?${tag}(?:\\s[^<>]*)?>`, 'i').exec(xml);
+  const close = open ? new RegExp(`</(?:[\\w-]+:)?${tag}>`, 'gi') : null;
+  if (close) close.lastIndex = open!.index + open![0].length;
+  const end = close?.exec(xml);
+  const m = open && end ? [null, xml.slice(open.index + open[0].length, end.index)] as const : null;
   return m ? m[1].trim().replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>') : null;
 }
 

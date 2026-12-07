@@ -1,7 +1,14 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.0
+version: 1.0.1
 ---
+
+**Correzioni di sicurezza nella 1.0.1**
+
+- **Collegare una TV o un telefono con un codice** ora mostra quale dispositivo lo chiede e se è sulla rete di casa prima che tu approvi, così un codice ricevuto in un link non può far accedere di nascosto il dispositivo di qualcun altro al tuo account.
+- **Cambiare o reimpostare una password rimuove anche il PIN**: impostane uno nuovo dopo in **Impostazioni → Sicurezza** se lo usi.
+- **Limiti più stretti per link e chiavi API**: un link multimediale (il `token=` nell’indirizzo di uno stream) serve solo a riprodurre, e cambiare l’accesso unico, la schermata di accesso o l’accesso remoto richiede un amministratore collegato da un dispositivo, non una chiave API.
+- Le app per telefono e TV non inviano più il tuo accesso a un fornitore IPTV quando un canale in diretta viene riprodotto direttamente da lui, e importazioni, audio dei podcast e richieste DLNA vengono controllati più rigorosamente.
 
 **Immagine**
 
