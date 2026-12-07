@@ -72,6 +72,7 @@ interface Defaults {
   creditsUrl: string;
 }
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'defaults.json'), 'utf8')) as Defaults;
+const PKG = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as { version?: string };
 
 /** KINORA_<name> wins over the original MEDIAMAX_<name>. */
 const env = (name: string): string | undefined => process.env[`KINORA_${name}`] ?? process.env[`MEDIAMAX_${name}`];
@@ -169,19 +170,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...Object.fromEntries(Object.entries(layers).filter(([, v]) => v)),
   };
 
+  const resolvedVersion = appVersion ?? brand.version ?? PKG.version ?? '1.0.0';
+  // Release builds pass VIBE_APP_VERSION; CI test builds pass VIBE_BUILD_NUMBER; local Xcode/Gradle store builds
+  // derive the monotonic build code from package.json (e.g. 1.0.0 -> 1000099).
+  const resolvedBuildCode =
+    versionCodeOf(releaseVersion) ?? (Number(process.env.VIBE_BUILD_NUMBER) || versionCodeOf(brand.version ?? PKG.version));
+
   return {
     ...config,
     name: appName,
     slug: brand.slug ?? DEFAULTS.slug,
     scheme: schemes,
-    // Release builds pass the release's version (VIBE_APP_VERSION); in-app updates compare against it.
-    version: appVersion ?? brand.version ?? '0.1.0',
+    version: resolvedVersion,
     orientation: isTV ? 'landscape' : 'default',
     icon,
     userInterfaceStyle: 'automatic',
     backgroundColor: splashBg,
     ios: {
-      ...(releaseVersion ? { buildNumber: String(versionCodeOf(releaseVersion)) } : {}),
+      ...(resolvedBuildCode ? { buildNumber: String(resolvedBuildCode) } : {}),
       bundleIdentifier: bundleId,
       supportsTablet: true,
       // No `requireFullScreen`: it is deprecated on iOS 27 (resizing is the default) and Expo already writes
@@ -223,9 +229,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: androidPackage,
-      // CI test builds (no release version) count up with the workflow run, so each one installs as a newer version:
-      // the Fire TV launcher only redraws a sideloaded app's tile when the version changes. Release codes start at 80099.
-      versionCode: versionCodeOf(releaseVersion) ?? (Number(process.env.VIBE_BUILD_NUMBER) || undefined),
+      // CI test builds (no release version) count up with VIBE_BUILD_NUMBER; release and local store builds use the
+      // monotonic code from the version (e.g. 1.0.0 → 1000099).
+      versionCode: resolvedBuildCode,
       adaptiveIcon: {
         backgroundColor: splashBg,
         foregroundImage: asset('android-icon-foreground.png', './assets/android-icon-foreground.png'),
@@ -237,8 +243,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       predictiveBackGestureEnabled: true,
       // Permissions libraries add that Vibe doesn't use, kept out so the Play Console needs no declarations for them:
       // WRITE_SETTINGS (expo-brightness; the player only dims its own window), microphone and camera (expo-audio and
-      // expo-image-picker), photo/video/audio media access (the picker uses the system photo picker), overlays and
-      // location.
+      // expo-image-picker), photo/video/audio media access (the picker uses the system photo picker), legacy external
+      // storage (expo-file-system; Vibe only writes to app-private Paths.document and reads picked files via SAF),
+      // Google Play Advertising ID (can arrive transitively via Play Services), overlays and location.
       blockedPermissions: [
         'android.permission.WRITE_SETTINGS',
         'android.permission.RECORD_AUDIO',
@@ -248,8 +255,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'android.permission.READ_MEDIA_VIDEO',
         'android.permission.READ_MEDIA_AUDIO',
         'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.ACCESS_FINE_LOCATION',
         'android.permission.ACCESS_COARSE_LOCATION',
+        'com.google.android.gms.permission.AD_ID',
       ],
       permissions: [
         'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK',

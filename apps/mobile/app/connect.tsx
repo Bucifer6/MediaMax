@@ -70,7 +70,7 @@ export default function ConnectScreen() {
             <T tone="muted" center>
               {tr('app.connect.enterTheAddressOf')}{' '}
               <T tone="default" weight="700">
-                192.168.1.20:8096
+                192.168.1.20:8484
               </T>{' '}
               {tr('app.common.or')}{' '}
               <T tone="default" weight="700">
