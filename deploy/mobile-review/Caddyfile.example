@@ -1,0 +1,9 @@
+# Add to the existing host Caddy configuration after provisioning and verifying the accounts.
+vibems.uk {
+    root * /srv/vibems-site
+    encode zstd gzip
+    file_server
+}
+test.vibems.uk {
+    reverse_proxy 127.0.0.1:18484
+}
