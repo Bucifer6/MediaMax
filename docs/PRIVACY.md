@@ -24,4 +24,4 @@ The Vibe maintainer uses the test server's account, device, connection and playb
 
 ## Enquiries and deletion
 
-For data on a self-hosted server, contact its operator to request access, correction or deletion. For the Vibe evaluation server, reply privately to your testing invitation or use the developer contact supplied in your store review correspondence or app listing. Include the platform and approximate test time to help identify the activity. For public software issues, use https://github.com/Bucifer6/MediaMax/issues. Keep passwords, IP addresses, private logs and other personal information out of GitHub issues.
+For data on a self-hosted server, contact its operator to request access, correction or deletion. For the Vibe evaluation server, email support@vibems.uk. Include the platform and approximate test time to help identify the activity. For public software issues, use https://github.com/Bucifer6/MediaMax/issues. Keep passwords, IP addresses, private logs and other personal information out of GitHub issues.
