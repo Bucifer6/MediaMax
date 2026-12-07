@@ -44,11 +44,11 @@ to `bucifer6.github.io`, all **DNS only** (grey cloud) so GitHub can issue the H
 GitHub Pages is set up (source: GitHub Actions, custom domain `vibems.uk`, HTTPS enforced). Optional but
 recommended: verify the domain under your GitHub profile → Settings → Pages, so nobody else can claim it.
 
-## Before submitting the apps
+## Developer name
 
-Replace `[Your legal name]` in `_src/pages/privacy.html` ("Who we are") with the developer name on your App Store and
-Google Play accounts, then run `python3 website/_src/build.py` and commit. Google Play and UK data-protection law
-expect the policy to name the developer.
+The privacy policy ("Who we are") names the developer as **Ionut Nagi**. It must match the developer/seller name on the
+App Store and Google Play listings: if that changes (for example, publishing as a company), update
+`_src/pages/privacy.html` and run `python3 website/_src/build.py`.
 
 ## Email
 
