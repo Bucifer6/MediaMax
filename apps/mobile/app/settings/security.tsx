@@ -1,7 +1,8 @@
 /**
  * Settings → Account security (web Settings → Security): password, profile PIN, two-step sign-in (authenticator
- * app), API keys and how to use Vibe with Subsonic music apps. Phones have no clipboard module, so secrets are
- * selectable text with a Share button (the system share sheet has Copy).
+ * app), API keys, how to use Vibe with Subsonic music apps, and Delete my account (the App Store and Google Play
+ * require it for apps that let people sign up). Phones have no clipboard module, so secrets are selectable text with
+ * a Share button (the system share sheet has Copy).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, Share, View } from 'react-native';
@@ -360,6 +361,59 @@ function SubsonicCard() {
   );
 }
 
+function DeleteAccountCard() {
+  const t = useTheme();
+  const api = useApi();
+  const { user, branding, signOut } = useSession();
+  const [open, setOpen] = useState(false);
+  const [secret, setSecret] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!user) return null;
+  // Accounts signed in through single sign-on have no password: they confirm by typing their username.
+  const byPassword = !!user.hasPassword;
+  const confirmDelete = () =>
+    Alert.alert(tr('settings.deleteAccountSure'), tr('settings.deleteAccountIntro', { server: branding?.serverName || 'Vibe' }), [
+      { text: tr('player.cancel'), style: 'cancel' },
+      {
+        text: tr('settings.deleteAccountButton'),
+        style: 'destructive',
+        onPress: () => {
+          setBusy(true);
+          setError(null);
+          api
+            .deleteMe(byPassword ? { password: secret } : { username: secret.trim() })
+            .then(async () => {
+              Alert.alert(tr('settings.deleteAccountDone'));
+              await signOut();
+            })
+            .catch((e) => setError(msg(e)))
+            .finally(() => setBusy(false));
+        },
+      },
+    ]);
+  return (
+    <Panel title={tr('settings.deleteAccount')} subtitle={tr('settings.deleteAccountIntro', { server: branding?.serverName || 'Vibe' })}>
+      {open ? (
+        <View style={{ gap: t.space.sm }}>
+          {byPassword ? (
+            <Input label={tr('settings.deleteAccountPassword')} value={secret} onChangeText={setSecret} secureTextEntry autoComplete="current-password" textContentType="password" />
+          ) : (
+            <Input label={tr('settings.deleteAccountUsername')} value={secret} onChangeText={setSecret} autoCapitalize="none" autoCorrect={false} placeholder={user.username} />
+          )}
+          <ErrorLine text={error} />
+          <View style={{ flexDirection: 'row', gap: t.space.sm, flexWrap: 'wrap' }}>
+            <Button label={tr('settings.deleteAccountButton')} variant="danger" icon="trash-outline" onPress={confirmDelete} loading={busy} disabled={!secret.trim()} />
+            <Button label={tr('player.cancel')} variant="ghost" onPress={() => { setOpen(false); setSecret(''); setError(null); }} />
+          </View>
+        </View>
+      ) : (
+        <Button label={tr('settings.deleteAccount')} variant="secondary" icon="trash-outline" onPress={() => setOpen(true)} />
+      )}
+    </Panel>
+  );
+}
+
 export default function SecurityScreen() {
   const t = useTheme();
   const bottom = useStackBottomSpace(t.space.xxl);
@@ -376,6 +430,7 @@ export default function SecurityScreen() {
           {!profile ? <TwoFactorCard /> : null}
           {!profile ? <ApiKeysCard /> : null}
           {!profile && info?.features.music !== false ? <SubsonicCard /> : null}
+          {!profile ? <DeleteAccountCard /> : null}
         </View>
       </ScrollView>
     </Screen>

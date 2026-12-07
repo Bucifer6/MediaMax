@@ -152,6 +152,15 @@ export default async function authRoutes(app: FastifyInstance) {
     if ((ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) && (req.body?.password !== undefined || req.body?.pin !== undefined)) requireDeviceSession(req);
     return auth.updateMe(ctx.user.id, req.body ?? {}, ctx.deviceRowId);
   });
+  // Delete my account: a signed-in device (not an API key or media-URL token) and the password, or the username
+  // for an account without one. Ends the account's streams and every device's sign-in with it.
+  app.post<{ Body: { password?: string; username?: string } }>('/auth/me/delete', async (req) => {
+    const { user } = requireDeviceSession(req);
+    await auth.deleteOwnAccount(user.id, { password: req.body?.password, username: req.body?.username });
+    stopUserSessions(user.id);
+    logActivity('user.delete', `${user.username} deleted their account`, { userId: user.id, userName: user.displayName });
+    return { ok: true };
+  });
   app.post('/auth/me/avatar', async (req) => {
     const { user } = requireUser(req);
     return auth.setAvatar(user.id, await saveAvatar(req, user.id));

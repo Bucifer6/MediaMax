@@ -301,3 +301,57 @@ export function SubsonicCard() {
     </div>
   );
 }
+
+/* ---------------- Delete my account ---------------- */
+// Required by the App Store and Google Play for apps that let people sign up; the web page is the deletion link
+// the store listings point to as well. Profiles are removed by their account owner, so they don't see this.
+export function DeleteAccountCard() {
+  const { user, branding, logout } = useApp();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [open, setOpen] = useState(false);
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!user || user.parentUserId) return null;
+  const byPassword = !!user.hasPassword;
+  const intro = tr('settings.deleteAccountIntro', { server: branding.serverName || 'Vibe' });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!secret.trim()) return;
+    if (!(await confirm({ title: tr('settings.deleteAccountSure'), message: intro, confirmLabel: tr('settings.deleteAccountButton'), danger: true }))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.auth.deleteMe(byPassword ? { password: secret } : { username: secret.trim() });
+      toast.success(tr('settings.deleteAccountDone'));
+      await logout();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="settings-card" onSubmit={submit}>
+      <h2>{tr('settings.deleteAccount')}</h2>
+      <p className="muted">{intro}</p>
+      {open ? (
+        <>
+          <Field label={byPassword ? tr('settings.deleteAccountPassword') : tr('settings.deleteAccountUsername')}>
+            {byPassword
+              ? <input className="input" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="current-password" autoFocus />
+              : <input className="input" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={user.username} autoCapitalize="none" autoComplete="off" autoFocus />}
+          </Field>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => { setOpen(false); setSecret(''); setError(null); }}>{tr('player.cancel')}</button>
+            <button className="btn btn-danger" disabled={busy || !secret.trim()}>{busy ? <Spinner /> : <Icon name="trash" size={14} />} {tr('settings.deleteAccountButton')}</button>
+          </div>
+        </>
+      ) : (
+        <div className="form-actions"><button type="button" className="btn" onClick={() => setOpen(true)}><Icon name="trash" size={14} /> {tr('settings.deleteAccount')}</button></div>
+      )}
+    </form>
+  );
+}

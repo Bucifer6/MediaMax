@@ -24,7 +24,7 @@ import { DEFAULT_SUBTITLE_STYLE, RESET_SUBTITLE_STYLE, SUBTITLE_FIELD_LABELS, SU
 import { deviceNameLabel, platformLabel, relativeTime } from '../utils/format';
 import { LinkDeviceForm } from './LinkDevice';
 import { HistoryImportCard } from './HistoryImport';
-import { ApiKeysCard, SubsonicCard, TwoFactorCard } from './SecuritySettings';
+import { ApiKeysCard, DeleteAccountCard, SubsonicCard, TwoFactorCard } from './SecuritySettings';
 import { DownloadRulesSettings } from './DownloadRules';
 import { PreviewSetting, ThemeMediaSettings } from './BrowsingSettings';
 import { SectionNav, type SectionNavGroup } from '../components/SectionNav';
@@ -178,6 +178,7 @@ function Security() {
       <TwoFactorCard />
       <ApiKeysCard />
       <SubsonicCard />
+      <DeleteAccountCard />
     </>
   );
 }
@@ -1121,7 +1122,7 @@ export default function SettingsPage() {
   const account: Section[] = [
     { to: 'profile', get label() { return tr('settings.profile'); }, icon: 'user', keywords: 'name display picture avatar photo', get subtitle() { return tr('settings.yourNameAndPicture'); } },
     { to: 'profiles', get label() { return tr('settings.profiles'); }, icon: 'users', keywords: 'kids family household pin parental who watching', get subtitle() { return tr('settings.everyoneWhoWatchesOn'); } },
-    ...(profileSession ? [] : [{ to: 'security', get label() { return tr('settings.security'); }, icon: 'lock' as IconName, keywords: 'password pin two factor 2fa totp api keys subsonic token', get subtitle() { return tr('settings.passwordProfilePinTwo'); } }]),
+    ...(profileSession ? [] : [{ to: 'security', get label() { return tr('settings.security'); }, icon: 'lock' as IconName, keywords: 'password pin two factor 2fa totp api keys subsonic token delete account', get subtitle() { return tr('settings.passwordProfilePinTwo'); } }]),
     { to: 'devices', get label() { return tr('settings.devices'); }, icon: 'device', keywords: 'signed in sessions sign out phone tv browser', get title() { return tr('settings.signedInDevices'); }, get subtitle() { return tr('settings.everywhereYoureSignedIn'); } },
     ...(features.linkCodes && !profileSession ? [{ to: 'link', get label() { return tr('settings.linkADevice'); }, icon: 'link' as IconName, keywords: 'code tv sign in pair', get subtitle() { return tr('settings.signInOnA'); } }] : []),
   ];

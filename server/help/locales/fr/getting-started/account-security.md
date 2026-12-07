@@ -35,3 +35,9 @@ Lors de la connexion, le code vous sera demandé. Si l’horloge de votre télé
 ## Trop de mots de passe erronés {#too-many-wrong-passwords}
 
 Après 5 mots de passe erronés d’affilée, le compte est bloqué pendant 15 minutes, quel que soit l’appareil d’où viennent les tentatives. Consultez [Impossible de se connecter ou compte bloqué](help:login-problems).
+
+## Supprimer votre compte {#deleting-your-account}
+
+**Réglages → Sécurité → Supprimer mon compte** (dans les apps pour téléphone et tablette : **Réglages → Sécurité du compte**) supprime votre compte de ce serveur, avec ses profils, son historique, ses listes, playlists, notes et réglages. Saisissez votre mot de passe pour confirmer ; si vous vous connectez avec l’authentification unique, saisissez votre nom d’utilisateur. Cette action est définitive.
+
+Le seul administrateur ne peut pas supprimer son propre compte : nommez d’abord quelqu’un d’autre administrateur. Les profils sont supprimés par le compte auquel ils appartiennent, dans **Réglages → Profils**. Les administrateurs peuvent supprimer n’importe quel compte dans **Administration → Utilisateurs**.

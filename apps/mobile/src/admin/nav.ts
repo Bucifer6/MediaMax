@@ -4,6 +4,7 @@
  */
 import type { IconName } from '@/components/Icon';
 import { t as tr, type MessageKey } from '@/i18n';
+import { STORE_BUILD } from '@/storeBuild';
 
 export type AdminGroup = 'Server' | 'Media' | 'People' | 'Live TV' | 'Playback' | 'Look & feel' | 'System';
 
@@ -42,7 +43,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/admin/invites', labelKey: 'admin.users.invites', icon: 'link-outline', group: 'People', keywords: 'invite link sign up' },
   { href: '/admin/devices', labelKey: 'settings.devices', icon: 'phone-portrait-outline', group: 'People', keywords: 'sessions clients sign out' },
 
-  { href: '/admin/livetv', labelKey: 'admin.liveSources.liveTvSources', icon: 'radio-outline', group: 'Live TV', keywords: 'iptv m3u xtream hdhomerun tuner' },
+  { href: '/admin/livetv', labelKey: 'admin.liveSources.liveTvSources', icon: 'radio-outline', group: 'Live TV', keywords: STORE_BUILD ? 'hdhomerun tuner' : 'iptv m3u xtream hdhomerun tuner' },
   { href: '/admin/channels', labelKey: 'admin.overview.channels', icon: 'tv-outline', group: 'Live TV', keywords: 'numbers logos' },
   { href: '/admin/guide', labelKey: 'admin.guideAdmin.tvGuide', icon: 'grid-outline', group: 'Live TV', keywords: 'epg xmltv schedules' },
 

@@ -35,3 +35,9 @@ La autentificare ți se va cere codul. Dacă ceasul telefonului e greșit, codur
 ## Prea multe parole greșite {#too-many-wrong-passwords}
 
 După 5 parole greșite la rând, contul e blocat timp de 15 minute, indiferent de pe ce dispozitiv au venit încercările. Vezi [Nu mă pot conecta sau am fost blocat](help:login-problems).
+
+## Ștergerea contului {#deleting-your-account}
+
+**Setări → Securitate → Șterge-mi contul** (în aplicațiile pentru telefon și tabletă: **Setări → Securitatea contului**) șterge contul tău de pe acest server, cu profilurile, istoricul, listele, playlisturile, notele și setările lui. Introdu parola pentru confirmare; dacă te conectezi prin autentificare unică, scrie numele de utilizator. Acțiunea nu poate fi anulată.
+
+Singurul administrator nu își poate șterge propriul cont: fă mai întâi pe altcineva administrator. Profilurile sunt șterse de contul căruia îi aparțin, în **Setări → Profiluri**. Administratorii pot șterge orice cont în **Administrare → Utilizatori**.

@@ -20,6 +20,9 @@
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1",
         "resourceClass": "m-medium"
+      },
+      "env": {
+        "EXPO_PUBLIC_VIBE_STORE": "1"
       }
     },
     "ios-simulator": {
@@ -58,7 +61,8 @@
       "platform": "ios",
       "autoIncrement": true,
       "env": {
-        "EXPO_TV": "1"
+        "EXPO_TV": "1",
+        "EXPO_PUBLIC_VIBE_STORE": "1"
       },
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1",

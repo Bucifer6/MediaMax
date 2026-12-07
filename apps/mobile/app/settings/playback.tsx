@@ -27,6 +27,7 @@ import { shouldAutoSkip, type SkipType } from '@/player/playerPrefs';
 import { router } from 'expo-router';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
+import { STORE_BUILD } from '@/storeBuild';
 
 const ENGINE_LABEL = { get auto() { return tr('settings.automatic'); }, exo: 'ExoPlayer', mpv: 'mpv' } as const;
 const HWDEC_LABEL = { get 'auto-safe'() { return tr('app.playback.automaticSafe'); }, get 'hw-copy'() { return tr('app.playback.hardwareCopy'); }, get 'hw-direct'() { return tr('app.playback.hardwareDirect'); }, get sw() { return tr('app.playback.software'); } } as const;
@@ -175,7 +176,7 @@ export default function PlaybackSettings() {
   // "Auto" adapts to the connection (the player's own Auto); a fixed cap turns it off.
   const autoQ = p.maxBitrate == null && p.autoQuality !== false;
   const qualityLabel = autoQ ? tr('player.auto') : (QUALITY_OPTIONS.find((q) => q.kbps === p.maxBitrate)?.label ?? `${p.maxBitrate} kbps`);
-  const sourcesAllowed = !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
+  const sourcesAllowed = !STORE_BUILD && !!info?.externalSources && !!user && !user.isKids && (!!user.allowExternalSources || user.isAdmin);
   const deviceId = deviceInfoSync()?.deviceId ?? null;
   const lipSync = (deviceId && p.audioDevices?.[deviceId]?.delayMs) || 0;
   const langOptions = (sel: string | null, original = false) => [

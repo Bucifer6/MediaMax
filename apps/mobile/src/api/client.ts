@@ -469,6 +469,10 @@ export class MediaMaxClient {
   updateMe(body: UpdateMeRequest) {
     return this.patch<User>('/auth/me', body);
   }
+  /** Settings → Account security → Delete my account. Confirm with the password, or the username without one. */
+  deleteMe(confirm: { password?: string; username?: string }) {
+    return this.post<{ ok: true }>('/auth/me/delete', confirm);
+  }
   /** Upload a new avatar (multipart field `file`). `uri` is a local file URI, e.g. from expo-image-picker. */
   async uploadAvatar(file: { uri: string; name: string; type: string }): Promise<User> {
     const form = new FormData();
