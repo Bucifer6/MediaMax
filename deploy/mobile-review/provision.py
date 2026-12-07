@@ -1,0 +1,86 @@
+"""Provision and verify a Vibe review instance via its loopback API."""
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import time
+from urllib.request import Request, urlopen
+
+API = "http://127.0.0.1:18484/api/v1"
+STATE = Path.home() / ".local/state/vibe-mobile-review"
+ACCOUNTS = ("review-owner", "iphone-review", "android-review")
+
+
+def request(path, body=None, token=None):
+    headers = {"Content-Type": "application/json", "X-Kinora-Device-Id": "review-provisioner"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None if body is None else json.dumps(body).encode()
+    with urlopen(Request(API + path, data=data, headers=headers), timeout=15) as response:
+        return json.load(response)
+
+
+def credentials():
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = STATE / "accounts.json"
+    if not path.exists():
+        accounts = {name: {"username": name, "password": secrets.token_urlsafe(24)} for name in ACCOUNTS}
+        temporary = STATE / secrets.token_hex(16)
+        with temporary.open("x") as file:
+            json.dump(accounts, file)
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            pass
+        finally:
+            temporary.unlink()
+    return json.loads(path.read_text())
+
+
+def main():
+    os.umask(0o077)
+    accounts = credentials()
+    owner = accounts[ACCOUNTS[0]]
+    if request("/system/info")["setupRequired"]:
+        admin = request("/setup", {**owner, "serverName": "Vibe Mobile Review"})["token"]
+    else:
+        admin = request("/auth/login", owner)["token"]
+    try:
+        library = next((item for item in request("/libraries", token=admin)
+                        if item["name"] == "Review films"), None)
+        if library is None:
+            library = request("/libraries", {"name": "Review films", "type": "movies",
+                              "paths": ["/review-media"], "fetchMetadata": False}, admin)
+        request("/libraries/" + library["id"] + "/scan", {}, admin)
+        users = {user["username"] for user in request("/users", token=admin)}
+        for name in ACCOUNTS[1:]:
+            if name not in users:
+                request("/users", {**accounts[name], "isAdmin": False, "allowDvr": False,
+                                    "allowLiveTv": False}, admin)
+            viewer = request("/auth/login", accounts[name])["token"]
+            try:
+                user = request("/auth/me", token=viewer)
+                if user["username"] != name or user["isAdmin"]:
+                    raise RuntimeError("Unexpected permissions for " + name)
+                for attempt in range(60):
+                    movies = request("/items?type=movie&limit=50", token=viewer)["items"]
+                    if any("vibe playback" in movie["title"].lower() for movie in movies):
+                        break
+                    time.sleep(1)
+                else:
+                    raise RuntimeError("Test film missing for " + name)
+            finally:
+                request("/auth/logout", {}, viewer)
+    finally:
+        request("/auth/logout", {}, admin)
+    print("Both viewer logins and film listings verified. Credentials:", STATE / "accounts.json")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        sys.exit("Provisioning failed: " + str(error))
