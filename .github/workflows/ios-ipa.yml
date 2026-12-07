@@ -1,0 +1,54 @@
+name: iPhone IPA (sideload)
+
+# Builds an unsigned iPhone/iPad .ipa for sideloading with AltStore / SideStore (they re-sign it with
+# your own Apple ID on install). Run it by hand: Actions › "iPhone IPA (sideload)" › Run workflow.
+# Entitlements Apple must grant (CarPlay, Siri) are not in an unsigned build, so those features stay off.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    name: iPhone / iPad IPA
+    runs-on: macos-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_TV: '0'
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate the native project (and install pods)
+        run: npx expo prebuild --platform ios --clean
+      - name: Build for devices (unsigned)
+        run: |
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          set -o pipefail
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+      - name: Package the .ipa
+        run: |
+          app=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "Built $app"
+          mkdir -p Payload && cp -R "$app" Payload/
+          zip -qry Vibe.ipa Payload
+          ls -la Vibe.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vibe-ios-ipa
+          path: apps/mobile/Vibe.ipa
+          retention-days: 30
