@@ -35,8 +35,7 @@ Publisher: an individual (your legal name shows as the developer). Accounts you 
 
    Apple and Google tie the id to the listing for good, so don't change these after the first upload. A white-label
    build gets its own ids (`npm run brand -- <server> <brand> --bundle-id com.example.media`).
-3. **A privacy policy URL.** Every store requires one. The draft is in `docs/PRIVACY.md`; host it on your own domain (e.g. `https://burdujeni82.uk/privacy`) or GitHub Pages.
-4. **A support URL and contact email** (shown publicly). A dedicated address is better than your personal one.
+3. Enter `https://vibems.uk/privacy/` for privacy and `https://vibems.uk/#help` for support after verifying both load without sign-in. The support page routes software issues to GitHub. Google Play also needs a monitored public contact email, which may be a dedicated support alias.
 
 ## Store art
 
@@ -48,20 +47,20 @@ top shelf, Roku focus icons and splash screens are written straight into each ap
 
 ## What every store review needs
 
-Vibe is a client for a server the user runs, so reviewers can't test it without one. Prepare once, reuse everywhere:
+**Public listing copy.** Vibe is a personal media player for your Vibe server. Browse your film and music libraries, stream to your phone and resume playback where you left off. Connect to a server you run or one whose owner has given you access.
 
-- **A demo server** reachable from the internet over HTTPS, with **legal, freely redistributable content only** (public-domain films, Creative Commons shorts such as Blender Open Movies) and no IPTV channels. Reviewers reject apps when they see commercial films or live TV they think is unlicensed.
-- **A reviewer account** on it (username + password), no 2FA, plus a link code flow that works.
-- **Review notes** explaining: the app connects to the user's own Vibe server; enter `https://demo.<your-domain>` and the credentials; content on the demo server is public domain.
-- **Content policy wording**: the app doesn't provide content; users stream their own media. Don't mention IPTV, Xtream or "free channels" anywhere in listings or screenshots — this is the most common reason media-server apps get rejected or pulled.
-- **Screenshots** from the demo server (no copyrighted posters). The screenshot pipeline (`npm run screenshots`) already builds a fictional demo library; it can render store sizes.
+**Private review notes.** Enter https://test.vibems.uk and use the credentials supplied in the store's private app-access fields. Open Review films and play Big Buck Bunny, then open Review music and play Carefree. The developer operates this evaluation server. The rights holders and Creative Commons licences are listed at https://vibems.uk/#credits.
+
+Use iphone-review for Apple and android-review for Google. Obtain each password from the deployed instance. Run the public playback check documented in deploy/mobile-review/README.md before submitting, then exercise sign-in, seek and resume in each actual store build over mobile data. Explain any additional advertised features and provide access to evaluate them. Describe IPTV as an operator-configured source if included in the listing. Keep claims about offline copies specific to authorised media.
+
+Capture separate iPhone and Android screenshots from their actual release builds: library, film playback and music playback. Use the cleared evaluation titles and original in-app artwork. Exclude credentials, account settings and personal data. Existing web gallery images are for the website. See the capture commands in the deployment guide.
 
 ## Apple (App Store: iPhone, iPad, Apple TV)
 
-1. In App Store Connect create the app with your final name and bundle id. Category: *Entertainment*. Age rating questionnaire: unrestricted web access = No; user-generated content = No.
-2. **App Privacy** ("nutrition label"): *Data Not Collected* — the app sends data only to the user's own server, which you don't operate. (If crash reporting is ever added, update this.)
-3. **Export compliance**: already declared (`ITSAppUsesNonExemptEncryption: false`, HTTPS only).
-4. **App Transport Security**: the app allows plain-HTTP connections for home servers on the LAN. In review notes say: "Users connect to self-hosted media servers on their home network, which commonly use http:// on local addresses." Jellyfin, Plex and Infuse are accepted on the same basis.
+1. In App Store Connect create the app with your final name and bundle id. Category: *Entertainment*. Answer the age-rating questionnaire for the actual build and accessible features.
+2. **App Privacy.** Review the hosted evaluation server and all included SDKs. Assess account and device identifiers, playback interactions, optional profile images and any diagnostics under Apple's definitions. Set purposes and account linkage for each applicable type. Confirm the answers against the signed build and enabled integrations.
+3. **Export compliance**: already declared (`ITSAppUsesNonExemptEncryption: false`, check the encryption declaration for the signed build).
+4. **App Transport Security**: the app allows plain-HTTP connections for home servers on the LAN. In review notes say: "Users connect to self-hosted media servers on their home network, which commonly use http:// on local addresses."
 5. Build and submit with EAS (from `apps/mobile`):
    ```bash
    npx eas-cli build --profile ios --platform ios
@@ -75,7 +74,7 @@ Vibe is a client for a server the user runs, so reviewers can't test it without 
 ## Google Play (phone, tablet, Android TV)
 
 1. Personal developer accounts created after Nov 2023 must run a **closed test with at least 12 testers for 14 consecutive days** before production access. Start this immediately with your own users — it's the longest step.
-2. Create the app, complete the **Data safety** form (no data collected or shared), content rating (IARC questionnaire), target audience (not for children), and "App access" with the demo server + reviewer account.
+2. Create the app, complete the **Data safety** form using the same data-flow inventory, including the developer-operated test server and third-party SDKs. Assess collection, sharing, purposes, optionality, deletion and encryption in transit, including supported HTTP connections. Complete the content rating (IARC questionnaire), target audience (not for children), and "App access" with the demo server + reviewer account.
 3. Build and upload:
    ```bash
    npx eas-cli build --profile android --platform android
@@ -124,7 +123,7 @@ Every tagged release can carry apps for people who don't use a store:
 
 ## Suggested order
 
-1. Today: fix the name and identifiers, host the privacy policy, set up the demo server with public-domain content.
+1. Today: fix the name and identifiers, host the privacy policy, set up the demo server with the credited evaluation catalogue.
 2. Apple TestFlight + Google Play closed test (starts the 14-day clock) — your users can use both while reviews run.
 3. Apply for Amazon, Samsung, LG, VIDAA and Roku accounts in parallel (approvals take days to weeks).
 4. Public App Store + Play submissions once TestFlight feedback is in; then Fire TV, then the TV stores as accounts are approved.
