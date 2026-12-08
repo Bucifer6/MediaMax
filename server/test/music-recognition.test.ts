@@ -357,3 +357,52 @@ test('Play as mix: a Christmas album or an ordinary album is played whole', () =
 test('Play as mix: a Christmas genre source keeps its carols', () => {
   assert.ok(orderTracks(viewer, { source: { type: 'genre', id: 'Holiday' }, limit: 50 }).ids.includes('pop-summer-holiday-tag'));
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Your DJ keeps a current style: a listener who plays Rock in the evening (and a little Jazz in the morning).
+const { startSession, moreSession, switchSession, requestSession, getSession, suggestions } = await import('../src/services/dj/session.ts');
+const djRock = await createUser({ username: 'dj-rock', password: 'pass1234' });
+{
+  const DAY_MS = 86400000;
+  const today = new Date();
+  // 40 plays of 20 Rock tracks (2 each) spread over the last 30 days, at 18:00–20:00 local time.
+  for (let k = 0; k < 40; k++) {
+    const d = new Date(today.getTime() - (1 + (k % 28)) * DAY_MS);
+    d.setHours(18 + (k % 3), 10, 0, 0);
+    const id = `rock${Math.floor(k / 20)}-al0-t${Math.floor(k / 2) % 10}`;
+    db.insert('play_history', { user_id: djRock.id, item_id: id, started_at: d.toISOString(), duration_ms: 180000, source: null });
+  }
+  // 5 plays of Jazz, in the morning.
+  for (let k = 0; k < 5; k++) {
+    const d = new Date(today.getTime() - (2 + k) * DAY_MS);
+    d.setHours(9, 0, 0, 0);
+    db.insert('play_history', { user_id: djRock.id, item_id: `jazz0-al0-t${k}`, started_at: d.toISOString(), duration_ms: 180000, source: null });
+  }
+}
+
+test('Your DJ: a session stays in its family over many batches', async () => {
+  const s = await startSession(djRock, { hour: 19 });
+  const seen = [...s.items.map((i) => i.id)];
+  let cur = s;
+  for (let b = 0; b < 6; b++) { cur = await moreSession(djRock, getSession(djRock, s.id)!, { history: seen, hour: 19 }); seen.push(...cur.items.map((i) => i.id)); }
+  assert.ok(seen.every((id) => ['Rock', 'Metal', 'Punk', 'Blues', 'Folk'].includes(fam(id)!)), seen.map(fam).join());
+  assert.ok(!seen.some((id) => getFeatureMap().byId(id)!.christmas));
+});
+test('Your DJ: a restarted session keeps the style of the history it is given', async () => {
+  const jazz = ['jazz0-al0-t0', 'jazz0-al0-t1', 'jazz1-al0-t0', 'jazz1-al0-t1'];
+  const s = await startSession(djRock, { hour: 19, history: jazz });
+  assert.ok(s.items.every((i) => ['Jazz', 'Blues', 'R&B & Soul', 'Easy Listening'].includes(fam(i.id)!)));
+});
+test('Your DJ: switch it up changes family and says so', async () => {
+  const s = await startSession(djRock, { hour: 19 });
+  const sw = await switchSession(djRock, getSession(djRock, s.id)!, { history: s.items.map((i) => i.id), hour: 19 });
+  assert.ok(sw.items.length >= 4 && sw.items.every((i) => fam(i.id) !== 'Rock'));
+  assert.match(sw.segment.reason, /^Moving into /);
+});
+test('Your DJ: "Christmas music" request and the seasonal chip', async () => {
+  const s = await startSession(djRock, { hour: 19 });
+  const r = await requestSession(djRock, getSession(djRock, s.id)!, { text: 'Christmas music', hour: 19 });
+  assert.ok('items' in r && r.items.every((i) => getFeatureMap().byId(i.id)!.christmas));
+  assert.ok(suggestions(djRock, 19, new Date(2026, 11, 10).getTime()).includes('Christmas music'));
+  assert.ok(!suggestions(djRock, 19, new Date(2026, 6, 10).getTime()).includes('Christmas music'));
+});

@@ -6273,6 +6273,8 @@ export interface DjSessionStartRequest {
   presetId?: string;
   /** Listener's local hour (0–23), for greetings and chips. */
   hour?: number;
+  /** Restarting an expired session: what it played, oldest first (the new session keeps their style). Optional. */
+  history?: string[];
 }
 /** POST /dj/session/:id/more and /switch */
 export interface DjSessionNextRequest {

@@ -5,9 +5,13 @@
  * only after a cooldown (default 7 days) and artists are spread out; skips and loves steer it. Plays started from a
  * Your DJ batch are flagged in play history so they never count as "you play this a lot". Everything stays inside
  * the listener's DJ rules and the admin's enforced restrictions. Sessions live in memory (6 h idle TTL).
+ *
+ * A session keeps a current style (a style profile, started from what the listener plays at this hour or from the
+ * history a restarting client sends): every segment is narrowed to the closest styles, the profile moves a little with
+ * each batch (so it drifts to related styles), and it changes family only on "switch it up" or a request.
  */
 import crypto from 'node:crypto';
-import type { DjSegment, DjSegmentKind, DjSession, TrackAnalysis, User } from '@mediamax/shared';
+import type { DjRules, DjSegment, DjSegmentKind, DjSession, TrackAnalysis, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { accessClause, itemsByIds } from '../items.js';
 import { getSettings } from '../settings.js';
@@ -19,6 +23,11 @@ import { effectiveRules, rulesWhere, type EffectiveRules } from './rules.js';
 import { findSeed, libraryGenres, parsePrompt, parsePromptRules, type ParsedPrompt } from './ai.js';
 import { REAL_PLAY } from '../facts.js';
 import { makeBreak, yourDjCommentary } from './host/breaks.js';
+import { getFeatureMap, type FeatureMap } from '../music/featureMap.js';
+import { allowedTracks } from '../music/allowed.js';
+import { familyRelation, resolveStyle, type Family } from '../music/genres.js';
+import { inChristmasSeason } from '../music/occasion.js';
+import { blendProfiles, ladderLevel, narrowByLadder, profileOf, topFamily, type LadderLevel, type StyleProfile } from '../music/similarity.js';
 
 const log = logger('your-dj');
 const TTL = 6 * 3600000;
@@ -44,6 +53,10 @@ interface Sess {
   params: string[];
   /** First item of each segment → the segment (for the segment intro break). */
   starts: Map<string, DjSegment>;
+  /** The current style: segments are narrowed to it and it moves a little with every batch. */
+  profile: StyleProfile;
+  /** The family last announced ("Moving into …"). */
+  family: Family | null;
 }
 
 const sessions = new Map<string, Sess>();
@@ -88,6 +101,8 @@ interface Ctx {
   hour: number;
   /** Cooldown relaxation (small libraries): every segment kind is tried at a level before relaxing further. */
   relax?: number;
+  /** The session's current style (genre segments only try genres of its family or a related one). */
+  profile?: StyleProfile;
 }
 
 /** Base WHERE on alias i: playable tracks the user may see, within the rules, not in history, not cooling down, not often skipped. */
@@ -122,7 +137,7 @@ function query(ctx: Ctx, select: (w: string, p: Param[]) => Row[]): Row[] {
   return select(b.where.join(' AND '), b.params);
 }
 
-const ago = (d: number) => new Date(Date.now() - d * DAY).toISOString();
+const ago = (d: number, now = Date.now()) => new Date(now - d * DAY).toISOString();
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthYear = (iso: string) => {
   const d = new Date(iso);
@@ -135,12 +150,14 @@ interface Built {
   reason: (r: Row) => string;
 }
 
-const LIMIT = 60;
+/** Rows a builder query returns: filtered to the session's style (and no carols unless it is Christmas), then cut to SEGMENT_KEEP. */
+const SEGMENT_POOL = 400;
+const SEGMENT_KEEP = 60;
 
 function onRepeat(ctx: Ctx): Built | null {
   const rows = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, COUNT(h.id) n FROM items i JOIN play_history h ON h.item_id = i.id AND h.user_id = ? AND h.started_at > ? AND ${REAL_PLAY}
-     WHERE ${w} GROUP BY i.id HAVING COUNT(h.id) >= 2 ORDER BY n DESC, RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ago(30), ...p));
+     WHERE ${w} GROUP BY i.id HAVING COUNT(h.id) >= 2 ORDER BY n DESC, RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ago(30), ...p));
   if (rows.length < 4) return null;
   return { segment: { kind: 'on-repeat', title: 'On repeat', reason: "Songs you've had on lately" }, rows, reason: (r) => `You've played this ${r.n} times this month` };
 }
@@ -149,14 +166,14 @@ function throwbacks(ctx: Ctx): Built | null {
   // Heavy plays in a past period, not played (by you) for 4+ months.
   const rows = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, COUNT(h.id) n, MAX(h.started_at) d FROM items i JOIN play_history h ON h.item_id = i.id AND h.user_id = ? AND ${REAL_PLAY}
-     WHERE ${w} GROUP BY i.id HAVING COUNT(h.id) >= 3 AND MAX(h.started_at) < ? ORDER BY n DESC, RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ...p, ago(120)));
+     WHERE ${w} GROUP BY i.id HAVING COUNT(h.id) >= 3 AND MAX(h.started_at) < ? ORDER BY n DESC, RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p, ago(120)));
   if (rows.length >= 4) {
     return { segment: { kind: 'throwbacks', title: 'Throwbacks', reason: 'Songs you had on repeat a while ago' }, rows, reason: (r) => (r.d ? `Big for you around ${monthYear(r.d)}` : 'One you used to play a lot') };
   }
   // Libraries without much history yet: play counts from user data (imports, other apps).
   const ud = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, ud.play_count n, ud.last_played_at d FROM items i JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?
-     WHERE ${w} AND ud.play_count >= 3 AND (ud.last_played_at IS NULL OR ud.last_played_at < ?) ORDER BY ud.play_count DESC, RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ...p, ago(120)));
+     WHERE ${w} AND ud.play_count >= 3 AND (ud.last_played_at IS NULL OR ud.last_played_at < ?) ORDER BY ud.play_count DESC, RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p, ago(120)));
   if (ud.length < 4) return null;
   return { segment: { kind: 'throwbacks', title: 'Throwbacks', reason: 'Old favourites you haven\'t played for months' }, rows: ud, reason: (r) => (r.d ? `Last played ${monthYear(r.d)}` : 'One you used to play a lot') };
 }
@@ -165,7 +182,7 @@ function forgotten(ctx: Ctx): Built | null {
   const rows = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, ud.rating n, (SELECT MAX(h.started_at) FROM play_history h WHERE h.user_id = ? AND h.item_id = i.id AND ${REAL_PLAY}) d
      FROM items i JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?
-     WHERE ${w} AND (ud.favorite = 1 OR ud.rating >= 8) AND (ud.last_played_at IS NULL OR ud.last_played_at < ?) ORDER BY RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ctx.user.id, ...p, ago(60)));
+     WHERE ${w} AND (ud.favorite = 1 OR ud.rating >= 8) AND (ud.last_played_at IS NULL OR ud.last_played_at < ?) ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ctx.user.id, ...p, ago(60)));
   if (rows.length < 4) return null;
   return { segment: { kind: 'forgotten', title: 'Forgotten favourites', reason: "Songs you love but haven't played in a while" }, rows, reason: (r) => (r.d ? `A favourite you haven't played since ${monthYear(r.d)}` : 'One of your favourites') };
 }
@@ -176,11 +193,11 @@ function rare(ctx: Ctx): Built | null {
     `SELECT i.id, i.grandparent_id artist_id, COALESCE(ud.play_count, 0) n FROM items i LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?
      WHERE ${w} AND COALESCE(ud.play_count, 0) <= 1 AND i.grandparent_id IN (
        SELECT t.grandparent_id FROM play_history h JOIN items t ON t.id = h.item_id WHERE h.user_id = ? AND ${REAL_PLAY} AND t.grandparent_id IS NOT NULL GROUP BY t.grandparent_id HAVING COUNT(*) >= 3)
-     ORDER BY RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ...p, ctx.user.id));
+     ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p, ctx.user.id));
   if (rows.length >= 4) return { segment: { kind: 'rare', title: 'Deep cuts', reason: 'Rarely played songs from artists you love' }, rows, reason: (r) => (r.n ? 'You\'ve only played this once' : 'You haven\'t played this one yet') };
   const any = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, COALESCE(ud.play_count, 0) n FROM items i LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?
-     WHERE ${w} AND COALESCE(ud.play_count, 0) <= 1 ORDER BY RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ...p));
+     WHERE ${w} AND COALESCE(ud.play_count, 0) <= 1 ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p));
   if (any.length < 4) return null;
   return { segment: { kind: 'rare', title: 'Rarely played', reason: 'Songs from your library you hardly ever hear' }, rows: any, reason: (r) => (r.n ? 'You\'ve only played this once' : 'You haven\'t played this one yet') };
 }
@@ -188,7 +205,7 @@ function rare(ctx: Ctx): Built | null {
 function recent(ctx: Ctx): Built | null {
   const rows = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, CAST((julianday('now') - julianday(i.added_at)) AS INTEGER) n FROM items i LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ?
-     WHERE ${w} AND i.added_at > ? ORDER BY COALESCE(ud.play_count, 0) ASC, i.added_at DESC LIMIT ${LIMIT}`, ctx.user.id, ...p, ago(45)));
+     WHERE ${w} AND i.added_at > ? ORDER BY COALESCE(ud.play_count, 0) ASC, i.added_at DESC LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p, ago(45)));
   if (rows.length < 4) return null;
   return { segment: { kind: 'recent', title: 'Recently added', reason: 'Fresh in your library' }, rows, reason: (r) => (r.n != null && r.n <= 1 ? 'Added today' : `Added ${r.n} days ago`) };
 }
@@ -201,14 +218,26 @@ function topGenres(ctx: Ctx): string[] {
   return rows.map((r) => r.g).filter(Boolean);
 }
 
+/** Family of a genre tag ("Rock, Pop" → the first part that has one), as the feature map reads tags. */
+function genreFamily(tag: string): Family | null {
+  for (const part of tag.split(/[/,;]/)) if (part.trim()) {
+    const f = resolveStyle(part).family;
+    if (f) return f;
+  }
+  return null;
+}
+
 function genre(ctx: Ctx, used: Set<string>): Built | null {
   const lib = libraryGenres(ctx.user);
   const names = new Map(lib.map((g) => [g.toLowerCase(), g]));
+  // Only genres of the session's family or a related one.
+  const top = ctx.profile ? topFamily(ctx.profile) : null;
+  const fits = (g: string) => !top || familyRelation(genreFamily(g), top) !== 'none';
   const order = [...topGenres(ctx).filter((g) => names.has(g)), ...lib.map((g) => g.toLowerCase()).sort(() => Math.random() - 0.5)];
-  for (const g of [...new Set(order)].filter((x) => !used.has(`genre:${x}`)).slice(0, 6)) {
+  for (const g of [...new Set(order)].filter((x) => !used.has(`genre:${x}`) && fits(x)).slice(0, 6)) {
     const rows = query(ctx, (w, p) => db.all<Row>(
       `SELECT i.id, i.grandparent_id artist_id FROM items i WHERE ${w} AND (EXISTS (SELECT 1 FROM json_each(i.genres) j WHERE LOWER(j.value) = ?)
-        OR (COALESCE(i.genres, '[]') = '[]' AND EXISTS (SELECT 1 FROM items ga, json_each(ga.genres) j WHERE ga.id = i.parent_id AND LOWER(j.value) = ?))) ORDER BY RANDOM() LIMIT ${LIMIT}`, ...p, g, g));
+        OR (COALESCE(i.genres, '[]') = '[]' AND EXISTS (SELECT 1 FROM items ga, json_each(ga.genres) j WHERE ga.id = i.parent_id AND LOWER(j.value) = ?))) ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ...p, g, g));
     if (rows.length >= 4) {
       const name = names.get(g) ?? g;
       return { segment: { kind: 'genre', title: name, reason: `Because you like ${name}`, param: g }, rows, reason: () => `${name} from your library` };
@@ -223,7 +252,7 @@ function decade(ctx: Ctx, used: Set<string>): Built | null {
     `SELECT (${yr} / 10) * 10 dec, COUNT(*) n FROM play_history h JOIN items i ON i.id = h.item_id WHERE h.user_id = ? AND ${REAL_PLAY} AND ${yr} > 1900 GROUP BY dec ORDER BY n DESC LIMIT 4`, ctx.user.id).map((r) => r.dec);
   const libDecs = db.all<{ dec: number }>(`SELECT DISTINCT (${yr} / 10) * 10 dec FROM items i WHERE i.type = 'track' AND ${yr} > 1900 LIMIT 20`).map((r) => r.dec).sort(() => Math.random() - 0.5);
   for (const d of [...new Set([...fav, ...libDecs])].filter((x) => !used.has(`decade:${x}`)).slice(0, 5)) {
-    const rows = query(ctx, (w, p) => db.all<Row>(`SELECT i.id, i.grandparent_id artist_id, ${yr} n FROM items i WHERE ${w} AND ${yr} BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ${LIMIT}`, ...p, d, d + 9));
+    const rows = query(ctx, (w, p) => db.all<Row>(`SELECT i.id, i.grandparent_id artist_id, ${yr} n FROM items i WHERE ${w} AND ${yr} BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ...p, d, d + 9));
     if (rows.length >= 4) return { segment: { kind: 'decade', title: `Back to the ${d}s`, reason: `A trip to the ${d}s`, param: String(d) }, rows, reason: (r) => (r.n ? `From ${r.n}` : `From the ${d}s`) };
   }
   return null;
@@ -241,14 +270,14 @@ function mood(ctx: Ctx): Built | null {
   if (all.length < 8) return null;
   const pct = (q: number) => all[Math.min(all.length - 1, Math.max(0, Math.round(q * (all.length - 1))))];
   const rows = query(ctx, (w, p) => db.all<Row>(
-    `SELECT i.id, i.grandparent_id artist_id FROM items i JOIN track_analysis ta ON ta.item_id = i.id WHERE ${w} AND ta.energy BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ${LIMIT}`, ...p, pct(m.lo), pct(m.hi)));
+    `SELECT i.id, i.grandparent_id artist_id FROM items i JOIN track_analysis ta ON ta.item_id = i.id WHERE ${w} AND ta.energy BETWEEN ? AND ? ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`, ...p, pct(m.lo), pct(m.hi)));
   if (rows.length < 4) return null;
   return { segment: { kind: 'mood', title: m.title, reason: m.reason, param: m.title }, rows, reason: () => m.reason };
 }
 
 /** Last resort inside the rules: anything playable. */
 function anything(ctx: Ctx): Built | null {
-  const rows = query(ctx, (w, p) => db.all<Row>(`SELECT i.id, i.grandparent_id artist_id FROM items i LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ? WHERE ${w} ORDER BY COALESCE(ud.favorite, 0) DESC, RANDOM() LIMIT ${LIMIT}`, ctx.user.id, ...p));
+  const rows = query(ctx, (w, p) => db.all<Row>(`SELECT i.id, i.grandparent_id artist_id FROM items i LEFT JOIN user_data ud ON ud.item_id = i.id AND ud.user_id = ? WHERE ${w} ORDER BY COALESCE(ud.favorite, 0) DESC, RANDOM() LIMIT ${SEGMENT_POOL}`, ctx.user.id, ...p));
   if (!rows.length) return null;
   return { segment: { kind: 'mood', title: 'From your library', reason: 'A mix from your library' }, rows, reason: () => 'From your library' };
 }
@@ -267,6 +296,115 @@ function build(kind: DjSegmentKind, ctx: Ctx, used: Set<string>): Built | null {
     case 'mood': return mood(ctx);
     default: return null;
   }
+}
+
+/**
+ * A builder's pool narrowed to the session's style: carols out unless the session is in a Christmas mood, then the
+ * closest ladder level with at least 4 tracks. A pool that only reaches "anything" (level 3) skips the builder when
+ * the session has a style, so the rotation tries the next kind; `anyLevel` (the last resort) still takes it, and keeps
+ * its carols rather than play nothing. Decade and rarely-played titles name the family reached.
+ */
+function near(map: FeatureMap, built: Built | null, p: StyleProfile, anyLevel = false): Built | null {
+  if (!built) return null;
+  let rows = p.christmas >= 0.5 ? built.rows : built.rows.filter((r) => !map.byId(r.id)?.christmas);
+  if (!rows.length && anyLevel) rows = built.rows;
+  const top = topFamily(p);
+  const levelOf = (r: Row): LadderLevel => {
+    const t = map.byId(r.id);
+    if (!t) return 3;
+    const l = ladderLevel(map, p, t);
+    // A track whose own family is neither the session's nor a neighbour stays on the last rung even when one of its
+    // tags matches (a "Hip-Hop/Rap, Rock, Pop" track in a Rock set), so one cross-tagged song can't open the door.
+    return l < 3 && top && t.family && familyRelation(t.family, top) === 'none' ? 3 : l;
+  };
+  const narrowed = narrowByLadder(rows, levelOf, 4);
+  if (narrowed.level === 3 && p.styles.size && !anyLevel) return null;
+  rows = narrowed.items.slice(0, SEGMENT_KEEP);
+  if (rows.length < (anyLevel ? 1 : 4)) return null;
+  let segment = built.segment;
+  const reached = narrowed.level < 3 ? topFamily(profileOf(map, rows.map((r) => r.id))) : null;
+  if (reached && (segment.kind === 'decade' || segment.kind === 'rare')) segment = { ...segment, title: `${segment.title}: ${reached}` };
+  return { ...built, segment, rows };
+}
+
+function buildNear(kind: DjSegmentKind, ctx: Ctx, used: Set<string>, p: StyleProfile): Built | null {
+  return near(getFeatureMap(), build(kind, ctx, used), p);
+}
+
+/* ------------------------------ styles ------------------------------ */
+
+/** A family's own styles, weighted by how many of the given tracks carry them. */
+function familyProfile(map: FeatureMap, allowed: Uint8Array, family: Family): StyleProfile {
+  const styles = new Map<number, number>();
+  let sum = 0;
+  for (let i = 0; i < map.size && i < allowed.length; i++) {
+    if (!allowed[i]) continue;
+    const t = map.at(i);
+    if (t.family !== family || t.christmas) continue;
+    for (const s of t.styles) if (map.styleFamily(s) === family) { styles.set(s, (styles.get(s) ?? 0) + 1); sum++; }
+  }
+  for (const [k, v] of styles) styles.set(k, v / sum);
+  return { styles, families: new Map([[family, 1]]), z: null, christmas: 0, artistIds: new Set() };
+}
+
+/** Allowed tracks per family (carols left out: a switch into "Pop" that is all carols would play nothing). */
+function familySizes(map: FeatureMap, allowed: Uint8Array): Map<Family, number> {
+  const out = new Map<Family, number>();
+  for (let i = 0; i < map.size && i < allowed.length; i++) {
+    const t = map.at(i);
+    if (allowed[i] && t.family && !t.christmas) out.set(t.family, (out.get(t.family) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** Track ids of the listener's real plays since `since`, newest first (one per play, so a play count weighs). */
+function playsSince(user: User, since: string): { id: string; at: string }[] {
+  return db.all<{ id: string; at: string }>(
+    `SELECT h.item_id id, h.started_at at FROM play_history h WHERE h.user_id = ? AND h.started_at > ? AND ${REAL_PLAY} ORDER BY h.started_at DESC LIMIT 5000`, user.id, since);
+}
+
+/**
+ * Where a new session starts: what the listener played in the last 30 days within two hours of this hour of the day;
+ * with fewer than 10 such plays, the last 90 days at any hour; with none, the largest family they may hear. Only
+ * tracks within `rules` (their preset) count, so a Jazz preset starts in Jazz.
+ */
+export function startingProfile(user: User, hour: number, now = Date.now(), rules: DjRules[] = []): StyleProfile {
+  const allowed = allowedTracks(user, { rules });
+  const map = getFeatureMap(); // after allowedTracks, which may reload it
+  const ok = (id: string) => {
+    const t = map.byId(id);
+    return !!t && !!allowed[t.idx];
+  };
+  let ids = playsSince(user, ago(30, now)).filter((r) => {
+    const d = Math.abs(new Date(r.at).getHours() - hour);
+    return Math.min(d, 24 - d) <= 2 && ok(r.id);
+  }).map((r) => r.id);
+  if (ids.length < 10) ids = playsSince(user, ago(90, now)).map((r) => r.id).filter(ok);
+  const p = profileOf(map, ids);
+  if (p.styles.size) return p;
+  const largest = [...familySizes(map, allowed)].sort((a, b) => b[1] - a[1])[0];
+  return largest ? familyProfile(map, allowed, largest[0]) : p;
+}
+
+/**
+ * "Switch it up": the listener's next most played family (90 days) that is not the current one and has at least 20
+ * tracks they may hear, else a random such family of the library; null when there is none.
+ */
+function switchFamily(user: User, s: Sess): { family: Family; profile: StyleProfile } | null {
+  const rules = effectiveRules(user, s.rules);
+  const allowed = allowedTracks(user, { rules: rules.sets.filter((r) => r !== rules.enforced) });
+  const map = getFeatureMap();
+  const sizes = familySizes(map, allowed);
+  const current = topFamily(s.profile) ?? s.family;
+  const ok = (f: Family) => f !== current && (sizes.get(f) ?? 0) >= 20;
+  const played = new Map<Family, number>();
+  for (const r of playsSince(user, ago(90))) {
+    const f = map.byId(r.id)?.family;
+    if (f) played.set(f, (played.get(f) ?? 0) + 1);
+  }
+  const family = [...played].sort((a, b) => b[1] - a[1]).map(([f]) => f).find(ok)
+    ?? [...sizes.keys()].filter(ok).sort(() => Math.random() - 0.5)[0];
+  return family ? { family, profile: familyProfile(map, allowed, family) } : null;
 }
 
 /* ------------------------------ batches ------------------------------ */
@@ -330,12 +468,17 @@ async function respond(user: User, s: Sess, seg: Segment, ids: string[], reasons
 }
 
 function ctxFor(user: User, s: Sess, history: string[], hour: number): Ctx {
-  return { user, rules: effectiveRules(user, s.rules), history: new Set([...history, ...s.served]), cooldownDays: getSettings().ai?.djTrackCooldownDays ?? 7, hour };
+  return { user, rules: effectiveRules(user, s.rules), history: new Set([...history, ...s.served]), cooldownDays: getSettings().ai?.djTrackCooldownDays ?? 7, hour, profile: s.profile };
 }
 
-/** Build the next segment, trying kinds in order (`avoid` = kinds not to use). */
-async function nextSegment(user: User, s: Sess, history: string[], hour: number, opts: { avoid?: DjSegmentKind[]; prefer?: DjSegmentKind[] } = {}): Promise<DjSession> {
+/**
+ * Build the next segment in the session's style, trying kinds in order (`avoid` = kinds not to use; `reason` = the
+ * segment's reason, for a switch). After the batch the style moves a little towards it; reaching another family is
+ * announced ("Moving into Blues").
+ */
+async function nextSegment(user: User, s: Sess, history: string[], hour: number, opts: { avoid?: DjSegmentKind[]; prefer?: DjSegmentKind[]; reason?: string } = {}): Promise<DjSession> {
   const ctx = ctxFor(user, s, history, hour);
+  const p = s.profile;
   const usedParams = new Set(s.params);
   const recent = s.kinds.slice(-3);
   const order = [...(opts.prefer ?? []), ...ROTATION.filter((k) => !recent.includes(k)), ...ROTATION.filter((k) => recent.includes(k))]
@@ -345,29 +488,35 @@ async function nextSegment(user: User, s: Sess, history: string[], hour: number,
   // Every kind with the full cooldown first; only then relax it (small libraries), never the rules.
   for (const relax of [0, 1, 2]) {
     ctx.relax = relax;
-    for (const k of order) if ((built = build(k, ctx, usedParams))) break;
+    for (const k of order) if ((built = buildNear(k, ctx, usedParams, p))) break;
     if (built) break;
   }
   if (!built && opts.avoid?.length) {
     // Nothing else fits: stay with what works rather than go outside the rules.
     for (const relax of [0, 2]) {
       ctx.relax = relax;
-      for (const k of opts.avoid) if ((built = build(k, ctx, usedParams))) break;
+      for (const k of opts.avoid) if ((built = buildNear(k, ctx, usedParams, p))) break;
       if (built) break;
     }
     if (built) note = 'Not much else fits your DJ rules right now, so here\'s more of the same.';
   }
-  if (!built) for (const relax of [0, 2]) if (!built) built = anything({ ...ctx, relax });
+  if (!built) for (const relax of [0, 2]) if (!built) built = near(getFeatureMap(), anything({ ...ctx, relax }), p, true);
   if (!built) {
     const seg: Segment = { id: crypto.randomUUID(), kind: 'mood', title: 'Your DJ', reason: 'Nothing to play', batches: 1 };
     s.segment = seg;
     return respond(user, s, seg, [], {}, hour, history, ctx.rules.sets.length ? 'Nothing in your library matches your DJ rules right now.' : 'There is no music in your library yet.');
   }
-  const seg: Segment = { ...built.segment, id: crypto.randomUUID(), batches: 1 };
+  const seg: Segment = { ...built.segment, ...(opts.reason ? { reason: opts.reason } : {}), id: crypto.randomUUID(), batches: 1 };
   s.segment = seg;
   s.kinds.push(seg.kind);
   if (seg.param) s.params.push(`${seg.kind}:${seg.param}`);
   const ids = pickBatch(user, built, [...history], ctx.rules);
+  s.profile = blendProfiles(s.profile, profileOf(getFeatureMap(), ids), 0.85);
+  const family = topFamily(s.profile);
+  if (family && family !== s.family) {
+    seg.reason = `Moving into ${family}`;
+    s.family = family;
+  }
   const reasons: Record<string, string> = {};
   const rowById = new Map(built.rows.map((r) => [r.id, r]));
   for (const id of ids) reasons[id] = built.reason(rowById.get(id) ?? { id, artist_id: null });
@@ -379,11 +528,26 @@ async function nextSegment(user: User, s: Sess, history: string[], hour: number,
 
 const cleanHistory = (h: unknown): string[] => (Array.isArray(h) ? h.filter((x): x is string => typeof x === 'string' && x.length <= 100).slice(-2000) : []);
 
-export async function startSession(user: User, body: { rules?: unknown; presetId?: unknown; hour?: unknown } = {}): Promise<DjSession> {
+/**
+ * A new session. A client restarting an expired one sends what it played (`history`): with at least 3 known tracks
+ * the new session carries on in their style; otherwise it starts from the listener's own plays at this hour.
+ */
+export async function startSession(user: User, body: { rules?: unknown; presetId?: unknown; hour?: unknown; history?: unknown } = {}): Promise<DjSession> {
   sweep();
-  const s: Sess = { id: crypto.randomUUID(), userId: user.id, rules: { rules: body.rules, presetId: body.presetId }, touched: Date.now(), segment: null as unknown as Segment, kinds: [], served: new Set(), params: [], starts: new Map() };
+  const history = cleanHistory(body.history);
+  const hour = hourOf(body.hour);
+  const rules = { rules: body.rules, presetId: body.presetId };
+  const map = getFeatureMap();
+  const known = history.filter((id) => map.byId(id)).slice(-10);
+  const fromHistory = known.length >= 3 ? profileOf(map, known) : null;
+  const eff = effectiveRules(user, rules);
+  const profile = fromHistory?.styles.size ? fromHistory : startingProfile(user, hour, Date.now(), eff.sets.filter((r) => r !== eff.enforced));
+  const s: Sess = {
+    id: crypto.randomUUID(), userId: user.id, rules, touched: Date.now(), segment: null as unknown as Segment, kinds: [], served: new Set(), params: [], starts: new Map(),
+    profile, family: topFamily(profile),
+  };
   sessions.set(s.id, s);
-  return nextSegment(user, s, [], hourOf(body.hour), { prefer: ['on-repeat', 'forgotten'] });
+  return nextSegment(user, s, history, hour, { prefer: ['on-repeat', 'forgotten'] });
 }
 
 /** More: another batch of a request segment (up to 3), else the next segment in rotation. */
@@ -401,9 +565,14 @@ export async function moreSession(user: User, s: Sess, body: { history?: unknown
   return nextSegment(user, s, history, hour);
 }
 
-/** "Switch it up": always a different segment kind than the current one. */
+/** "Switch it up": another family (see switchFamily), and always a different segment kind than the current one. */
 export async function switchSession(user: User, s: Sess, body: { history?: unknown; hour?: unknown } = {}): Promise<DjSession> {
-  return nextSegment(user, s, cleanHistory(body.history), hourOf(body.hour), { avoid: s.segment ? [s.segment.kind] : [] });
+  const next = switchFamily(user, s);
+  if (next) {
+    s.profile = next.profile;
+    s.family = next.family;
+  }
+  return nextSegment(user, s, cleanHistory(body.history), hourOf(body.hour), { avoid: s.segment ? [s.segment.kind] : [], reason: next ? `Moving into ${next.family}` : undefined });
 }
 
 async function requestBatch(user: User, s: Sess, parsed: ParsedPrompt, history: string[], hour: number): Promise<{ ids: string[]; reasons: Record<string, string> } | null> {
@@ -420,6 +589,9 @@ async function requestBatch(user: User, s: Sess, parsed: ParsedPrompt, history: 
     const mix = buildMix(user, { ...req, ...anchor, ...(seedId ? { seedItemId: seedId } : {}), history: seedId ? [] : history.slice(-200), count: n + Math.min(30, used.size) }, ctx.rules);
     const ids = mix.tracks.map((t) => t.item.id).filter((id) => !used.has(id)).slice(0, n);
     if (!ids.length) return null;
+    // The request sets the style the session carries on in (the request itself is the announcement).
+    s.profile = profileOf(getFeatureMap(), ids);
+    s.family = topFamily(s.profile) ?? s.family;
     const label = parsed.summary && parsed.summary !== 'A mix from your library' ? `You asked for ${parsed.summary.toLowerCase()}` : 'You asked for this';
     return { ids, reasons: Object.fromEntries(ids.map((id) => [id, label])) };
   } catch {
@@ -451,8 +623,8 @@ export async function requestSession(user: User, s: Sess, body: { text?: unknown
   return respond(user, s, seg, r.ids, r.reasons, hour, history, null);
 }
 
-/** Three request chips from the listener's history and the time of day. */
-export function suggestions(user: User, hourIn?: unknown): string[] {
+/** Three request chips from the listener's history and the time of day ("Christmas music" first in the season). */
+export function suggestions(user: User, hourIn?: unknown, now = Date.now()): string[] {
   const hour = hourOf(hourIn);
   const chips: string[] = [];
   const ctx = { user } as Ctx;
@@ -462,10 +634,11 @@ export function suggestions(user: User, hourIn?: unknown): string[] {
   const yr = "COALESCE(i.year, (SELECT ya.year FROM items ya WHERE ya.id = i.parent_id))";
   const dec = db.get<{ dec: number }>(`SELECT (${yr} / 10) * 10 dec, COUNT(*) n FROM play_history h JOIN items i ON i.id = h.item_id WHERE h.user_id = ? AND ${REAL_PLAY} AND ${yr} > 1900 GROUP BY dec ORDER BY n DESC LIMIT 1`, user.id);
   if (dec?.dec) chips.push(`${dec.dec}s throwbacks`);
-  const art = db.get<{ t: string }>(`SELECT ar.title t FROM play_history h JOIN items i ON i.id = h.item_id JOIN items ar ON ar.id = i.grandparent_id WHERE h.user_id = ? AND ${REAL_PLAY} AND h.started_at > ? GROUP BY ar.id ORDER BY COUNT(*) DESC LIMIT 1`, user.id, ago(60));
+  const art = db.get<{ t: string }>(`SELECT ar.title t FROM play_history h JOIN items i ON i.id = h.item_id JOIN items ar ON ar.id = i.grandparent_id WHERE h.user_id = ? AND ${REAL_PLAY} AND h.started_at > ? GROUP BY ar.id ORDER BY COUNT(*) DESC LIMIT 1`, user.id, ago(60, now));
   if (art?.t) chips.push(`Something like ${art.t}`);
   const time = hour < 5 || hour >= 22 ? 'Late-night chill' : hour < 11 ? 'Easy morning' : hour < 14 ? 'Upbeat lunch break' : hour < 18 ? 'Focus music' : 'Evening wind-down';
   chips.unshift(time);
+  if (inChristmasSeason(new Date(now))) chips.unshift('Christmas music');
   // Fill from the library when there is little history.
   const extra = [...lib.values()].sort(() => Math.random() - 0.5);
   while (chips.length < 3 && extra.length) chips.push(`Some ${extra.shift()}`);

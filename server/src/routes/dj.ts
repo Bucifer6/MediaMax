@@ -191,6 +191,7 @@ export default async function djRoutes(app: FastifyInstance) {
   app.post<{ Body: DjSessionStartRequest }>('/dj/session', async (req) => {
     const { user } = requireUser(req);
     aiOn();
+    checkHistory(req.body?.history);
     return startSession(user, req.body ?? {});
   });
 

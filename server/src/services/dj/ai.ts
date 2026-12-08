@@ -13,6 +13,7 @@ import { accessClause, notifyUserData } from '../items.js';
 import { getAnalysis } from './analysis.js';
 import { extractJson, llmAvailable, llmChat as sharedChat, openaiUrl, type ChatOptions } from '../ai/llm.js';
 import { syncLiked } from '../music/liked.js';
+import { isChristmasTag } from '../music/genres.js';
 
 /* ------------------------------ LLM client ------------------------------ */
 
@@ -169,7 +170,10 @@ export function parsePromptRules(prompt: string, genres: string[]): ParsedPrompt
   const seedName = seed?.[1]?.trim().replace(/^(?:the music of|some)\s+/i, '');
   if (seedName) bits.push(`like ${seedName}`);
   if (curve !== 'steady' && !bits.some((b) => ['chill', 'party', 'workout'].includes(b))) bits.push(curve);
-  return { request: req, continuous, summary: bits.join(' · ') || 'A mix from your library', by: 'rules', seedName };
+  // Christmas ("Christmas music", "some xmas songs", "colinde"): the occasion, which plays Christmas music.
+  const christmas = isChristmasTag(prompt) || prompt.split(/[^\p{L}\p{N}'’]+/u).some((w) => w && isChristmasTag(w));
+  if (christmas) req.occasion = 'christmas';
+  return { request: req, continuous, summary: christmas ? 'Christmas music' : bits.join(' · ') || 'A mix from your library', by: 'rules', seedName };
 }
 
 const PARSE_SYSTEM = `You turn a listener's request into settings for an automatic DJ mix. Reply with ONE JSON object only, no prose.
