@@ -72,8 +72,10 @@ beforeEach(() => {
 /* -------------------------------------- tests -------------------------------------- */
 
 test('stores normalised scores for linked artists only', async () => {
+  artist('as-namesake', 'Not In The Library', R('7')); // same name as a labs artist, but another MusicBrainz artist
   const n = await refreshArtistSimilarity(() => undefined);
-  assert.equal(labHits().length, 2, 'the seed and the MBID-only artist are asked about; the one without an MBID is not');
+  assert.equal(labHits().length, 3, 'the artists with an MBID are asked about; the one without is not');
+  assert.ok(!rows().some((r) => r.artist_id === 'as-namesake' || r.similar_id === 'as-namesake'), 'a name match with a different MBID is not linked');
   assert.equal(n, 1, 'one artist got links (the other has no similar artists in the library)');
   const seedRows = rows().filter((r) => r.artist_id === 'as-seed');
   assert.deepEqual(seedRows, [

@@ -578,12 +578,12 @@ class MixClock {
 
 /**
  * Ladder level of a candidate against p (memoised per style: a track is as close as its closest style); a track
- * without styles by a similar artist (`affinity`) is on the related level.
+ * without styles by one of p's artists or a similar artist (`affinity`) is on the related level.
  */
 function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, number>): (c: Cand) => LadderLevel {
   const memo = new Map<number, LadderLevel>();
   return (c) => {
-    if (!c.styles.length) return ladderLevel(map, p, c, c.artistId ? affinity?.get(c.artistId) : undefined);
+    if (!c.styles.length) return ladderLevel(map, p, c, c.artistId ? (p.artistIds.has(c.artistId) ? 1 : affinity?.get(c.artistId)) : undefined);
     if (!p.styles.size) return 3;
     let best: LadderLevel = 3;
     for (const s of c.styles) {

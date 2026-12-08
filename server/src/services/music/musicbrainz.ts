@@ -281,14 +281,18 @@ export async function similarArtists(mbid: string): Promise<RelatedArtist[]> {
   return (await similarArtistScores(mbid)).map((x) => ({ name: x.name, mbid: x.mbid, itemId: null, posterUrl: null, detail: null }));
 }
 
-/** Link related artists to library artists the viewer can see (by MBID, else exact name); a null user: any library artist. */
+/**
+ * Link related artists to library artists the viewer can see (by MBID, else exact name, but not to an artist known by
+ * another MBID); a null user: any library artist.
+ */
 export function linkToLibrary(user: User | null, list: RelatedArtist[]): RelatedArtist[] {
   if (!list.length) return list;
   const a = user ? accessClause(user) : { sql: '1', params: [] };
+  const mb = "json_extract(i.external_ids, '$.musicbrainzArtist')";
   return list.map((r) => {
     const row = db.get<{ id: string; poster: string | null }>(
-      `SELECT i.id, i.poster FROM items i WHERE i.type = 'artist' AND ${a.sql} AND (json_extract(i.external_ids, '$.musicbrainzArtist') = ? OR i.title = ? COLLATE NOCASE)
-       ORDER BY CASE WHEN json_extract(i.external_ids, '$.musicbrainzArtist') = ? THEN 0 ELSE 1 END LIMIT 1`, ...a.params, r.mbid ?? '', r.name, r.mbid ?? '');
+      `SELECT i.id, i.poster FROM items i WHERE i.type = 'artist' AND ${a.sql} AND (${mb} = ? OR (i.title = ? COLLATE NOCASE AND COALESCE(${mb}, '') = ''))
+       ORDER BY CASE WHEN ${mb} = ? THEN 0 ELSE 1 END LIMIT 1`, ...a.params, r.mbid ?? '', r.name, r.mbid ?? '');
     return row ? { ...r, itemId: row.id, posterUrl: imageUrl(row.poster) } : r;
   });
 }

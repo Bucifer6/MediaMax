@@ -781,3 +781,23 @@ test("a similar artist's untagged track is preferred over an unrelated untagged 
   assert.equal(ladderLevel(m, p, m.byId('sim-b')!, affinity.get('sim-b-ar')), 2);
   assert.equal(ladderLevel(m, p, m.byId('sim-c')!, affinity.get('sim-c-ar')), 3);
 });
+
+test("an untagged radio from artist A keeps A's own songs next to a similar artist's", () => {
+  const lib = 'mr-similar-untagged';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', lib, lib, 'music', '[]', NOW_ISO);
+  const songs = (artist: string, n: number) => {
+    db.insert('items', { id: artist, library_id: lib, type: 'artist', title: artist, sort_title: artist, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: `${artist}-al`, library_id: lib, type: 'album', title: `${artist}-al`, sort_title: `${artist}-al`, parent_id: artist, genres: '[]', added_at: NOW_ISO, updated_at: NOW_ISO });
+    for (let i = 0; i < n; i++) {
+      const id = `${artist}-t${i}`;
+      db.insert('items', { id, library_id: lib, type: 'track', title: id, sort_title: id, parent_id: `${artist}-al`, grandparent_id: artist, genres: '[]', duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+      db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+    }
+  };
+  songs('usa', 5);
+  songs('usb', 20); // enough for the ladder's related level on their own (min 8) all through the radio
+  refreshFeatureMap();
+  db.run('INSERT INTO artist_similarity (artist_id, similar_id, score) VALUES (?, ?, ?), (?, ?, ?)', 'usa', 'usb', 0.9, 'usb', 'usa', 0.9);
+  const mix = buildMix(viewer, { libraryId: lib, seedItemId: 'usa-t0', count: 8 });
+  assert.ok(ids(mix).some((id) => id.startsWith('usa-') && id !== 'usa-t0'), ids(mix).join());
+});
