@@ -12,9 +12,10 @@ const TTL_HOURS = 24 * 30;
 const LB_BATCH = 25;
 
 function cleanTags(list: unknown, nameKey = 'name'): RecordingTag[] {
-  if (!Array.isArray(list)) return [];
+  // Last.fm sends a lone tag as an object rather than a one-element array.
+  const items: any[] = Array.isArray(list) ? list : list && typeof list === 'object' ? [list] : [];
   const out: RecordingTag[] = [];
-  for (const t of list) {
+  for (const t of items) {
     const name = typeof t?.[nameKey] === 'string' ? t[nameKey].trim() : '';
     const count = Number(t?.count);
     if (name && Number.isFinite(count) && count > 0) out.push({ name, count });
@@ -42,7 +43,7 @@ export async function mbFindRecording(q: { artist: string; title: string; durati
   const data = await mbGet('/recording', { query: `recording:${quote(q.title)} AND artist:${quote(q.artist)}`, limit: 10 }, TTL_HOURS);
   const wantArtist = norm(q.artist);
   for (const r of data?.recordings ?? []) {
-    if (!r?.id || Number(r.score) < 95) continue;
+    if (!r?.id || !(Number(r.score) >= 95)) continue; // a missing score is not a confident match
     if (titleSimilarity(String(r.title ?? ''), q.title) < 0.9) continue;
     const credits: any[] = Array.isArray(r['artist-credit']) ? r['artist-credit'] : [];
     if (!credits.some((c) => norm(c?.name ?? c?.artist?.name) === wantArtist)) continue;
@@ -68,11 +69,15 @@ export async function lbRecordingTags(mbids: string[]): Promise<Map<string, Reco
   return out;
 }
 
-/** Last.fm top tags of a track; "track not found" (error 6) is an empty result, any other Last.fm error throws. */
+/**
+ * Last.fm top tags of a track; "track not found" (error 6) is an empty result, any other Last.fm error throws.
+ * Not cached: Last.fm sends errors with HTTP 200, which the response cache would keep for 30 days, and the tags are
+ * stored in track_genres anyway (rechecked every 90 days).
+ */
 export async function lastfmTrackTags(q: { artist: string; title: string; mbid?: string | null; apiKey: string }): Promise<RecordingTag[]> {
   const r = await providerFetch('lastfm', url(baseUrl('lastfm'), '/2.0/', {
     method: 'track.gettoptags', artist: q.artist, track: q.title, mbid: q.mbid, autocorrect: 1, api_key: q.apiKey, format: 'json',
-  }), { ttlHours: TTL_HOURS });
+  }), { ttlHours: 0 });
   const d = r.data;
   if (!d) return [];
   if (d.error) {

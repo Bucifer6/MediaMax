@@ -13,6 +13,7 @@ const rt = await import('../src/services/music/recordingTags.ts');
 const hits: { path: string; url: URL }[] = [];
 let server: http.Server;
 let mbSearch: unknown = { recordings: [] };
+let lfFlaky = 0;
 const M = (n: string) => `${n.repeat(8)}-0000-4000-8000-000000000000`;
 
 before(async () => {
@@ -32,7 +33,10 @@ before(async () => {
       return send(200, Object.fromEntries(ids.map((id) => [id, { tag: { recording: [{ tag: 'rock', count: 4 }, { tag: 'zero', count: 0 }], artist: [{ tag: 'nope', count: 9 }] } }])));
     }
     if (u.pathname === '/lf/2.0/') {
-      if (u.searchParams.get('track') === 'Missing') return send(200, { error: 6, message: 'Track not found' });
+      const track = u.searchParams.get('track');
+      if (track === 'Missing') return send(200, { error: 6, message: 'Track not found' });
+      if (track === 'Flaky' && lfFlaky-- > 0) return send(200, { error: 11, message: 'Service Offline' });
+      if (track === 'Single') return send(200, { toptags: { tag: { name: 'soul', count: 100 } } });
       return send(200, { toptags: { tag: [{ name: 'pop', count: 100 }, { name: 'zero', count: 0 }] } });
     }
     send(404);
@@ -93,4 +97,22 @@ test('lastfmTrackTags returns [] for error 6 and tags otherwise', async () => {
   const q = hits.at(-1)!.url.searchParams;
   assert.equal(q.get('api_key'), 'secret');
   assert.equal(q.get('autocorrect'), '1');
+});
+
+test('mbFindRecording rejects a result without a score', async () => {
+  const { score: _drop, ...noScore } = rec({ id: M('c') });
+  mbSearch = { recordings: [noScore] };
+  assert.equal(await rt.mbFindRecording({ artist: 'Beyonce', title: 'Song', durationMs: 200000 }), null);
+});
+
+test('lastfmTrackTags: a Last.fm error is not cached, so the next call asks again', async () => {
+  lfFlaky = 1;
+  await assert.rejects(() => rt.lastfmTrackTags({ artist: 'A', title: 'Flaky', apiKey: 'k' }), /error 11/);
+  hits.length = 0;
+  assert.deepEqual(await rt.lastfmTrackTags({ artist: 'A', title: 'Flaky', apiKey: 'k' }), [{ name: 'pop', count: 100 }]);
+  assert.equal(hits.filter((h) => h.path === '/lf/2.0/').length, 1, 'the second call reached Last.fm');
+});
+
+test('lastfmTrackTags reads a single tag sent as an object', async () => {
+  assert.deepEqual(await rt.lastfmTrackTags({ artist: 'A', title: 'Single', apiKey: 'k' }), [{ name: 'soul', count: 100 }]);
 });
