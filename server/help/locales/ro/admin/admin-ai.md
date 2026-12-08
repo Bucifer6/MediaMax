@@ -28,6 +28,13 @@ AI DJ: modelul DJ pe care îl aveai a fost mutat aici automat).
 Ce primește un serviciu găzduit: cererile către DJ cu titlurile pieselor, întrebările din Întreabă, descrierile
 episoadelor rezumate și replicile de subtitrare care se traduc. Nimic altceva din biblioteca ta.
 
+**Fiecare persoană decide.** Un serviciu de pe acest computer sau din rețeaua locală (Ollama, Piper, un server propriu)
+este folosit pentru toată lumea. Unul găzduit este folosit pentru cineva doar după ce a permis: aplicațiile de telefon
+și TV întreabă înainte de primul Întreabă, DJ AI sau rezumat, numind fiecare serviciu găzduit, iar oricine își poate
+schimba răspunsul în **Setări → Servicii AI** din aplicație. Până când cineva răspunde într-o aplicație, cererile sale din
+aplicații folosesc doar serviciile locale sau comportamentul de bază al fiecărei funcții. Aplicația web folosește în
+continuare toate serviciile pentru cei care nu au răspuns.
+
 La **Funcții** poți porni sau opri, una câte una, Întreabă, rezumatele, subtitrările automate și folosirea modelului de
 către DJ.
 

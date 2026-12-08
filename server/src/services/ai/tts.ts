@@ -14,6 +14,7 @@ import { getSettings } from '../settings.js';
 import { checkResponse, ProviderError, runChain } from './chain.js';
 import { openaiUrl, trimTrailingSlashes } from './llm.js';
 import { warnIgnoredProgramSetting } from '../../util/programSettings.js';
+import { allowedProviders } from './hosted.js';
 
 export const voiceDir = () => {
   const d = path.join(config.cacheDir, 'dj-voice');
@@ -127,7 +128,8 @@ export interface Voice {
  * no server voice is set up or every voice failed: the apps then speak it themselves. Never throws.
  */
 export async function speakChain(text: string, opts: { feature?: string; providers?: AiTtsProvider[]; force?: boolean } = {}): Promise<Voice | null> {
-  const chain = opts.providers ?? ttsProviders();
+  // Within a request whose user hasn't allowed hosted AI, only local voices (hosted.ts); the apps then speak it themselves.
+  const chain = opts.providers ?? allowedProviders(ttsProviders());
   if (!chain.length || !text.trim()) return null;
   const dir = voiceDir();
   // A clip already rendered by any voice in the chain (in order) costs nothing.

@@ -10,6 +10,7 @@ import { getSettings } from '../settings.js';
 import { DEFAULT_AI } from './settings.js';
 import { logger } from '../../util/log.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { allowedProviders, hostedAllowed, isLocalEndpoint } from './hosted.js';
 
 export { trimTrailingSlashes };
 
@@ -24,9 +25,12 @@ export function openaiUrl(base: string, pathPart: string): string {
   return /\/(v\d[a-z0-9]*|openai)$/i.test(b) ? `${b}/${pathPart}` : `${b}/v1/${pathPart}`;
 }
 
-/** Chain providers that can be called (enabled, with a URL where the kind needs one, and a model). */
+/**
+ * Chain providers that can be called (enabled, with a URL where the kind needs one, and a model). Within a request whose
+ * user hasn't allowed hosted AI (hosted.ts), only providers on this machine or the local network.
+ */
 export function llmProviders(): AiLlmProvider[] {
-  return (aiSettings().llmProviders ?? []).filter((p) => p.enabled && p.model && (p.url || p.kind === 'anthropic' || p.kind === 'gemini'));
+  return allowedProviders((aiSettings().llmProviders ?? []).filter((p) => p.enabled && p.model && (p.url || p.kind === 'anthropic' || p.kind === 'gemini')));
 }
 
 /** A model is set up (at least one enabled provider in the chain). */
@@ -163,6 +167,8 @@ export function extractJson(text: string): Record<string, unknown> | null {
 export async function llmEmbed(texts: string[], model: string | null): Promise<Float32Array[] | null> {
   const cfg = aiSettings().llm;
   if (cfg.provider === 'none' || !cfg.url || !model || !texts.length) return null;
+  // A hosted embedding API would receive the text (an Ask question): only with the user's permission (hosted.ts).
+  if (!isLocalEndpoint(cfg.url) && !hostedAllowed()) return null;
   const base = trimTrailingSlashes(cfg.url);
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`;

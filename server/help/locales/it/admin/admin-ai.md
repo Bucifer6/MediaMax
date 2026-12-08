@@ -28,6 +28,13 @@ configurava nel DJ IA: il modello del DJ che avevi è stato spostato qui automat
 Cosa riceve un servizio in hosting: le richieste al DJ con i titoli dei brani, le domande a Chiedi, le descrizioni degli
 episodi da riassumere e le righe dei sottotitoli da tradurre. Nient'altro della tua libreria.
 
+**Decide ogni persona.** Un servizio su questo computer o sulla rete locale (Ollama, Piper, un server self-hosted) viene
+usato per tutti. Uno ospitato viene usato per qualcuno solo dopo il suo consenso: le app per telefono e TV lo chiedono
+prima del primo uso di Chiedi, del DJ con IA o di un riassunto, indicando ogni servizio ospitato, e chiunque può cambiare
+risposta in **Impostazioni → Servizi di IA** nell’app. Finché qualcuno non risponde in un’app, le sue richieste dalle app
+usano solo i servizi locali o il comportamento di base di ogni funzione. L’app web continua a usare tutti i servizi per
+chi non ha risposto.
+
 In **Funzionalità** puoi attivare o disattivare uno per uno Chiedi, i riassunti, i sottotitoli automatici e l'uso del
 modello da parte del DJ.
 

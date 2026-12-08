@@ -5,6 +5,8 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { account } from '@/api/account';
+import { aiFeatures, setAiConsent } from '@/api/ai';
+import { recipientsText } from '@/ai/consentGate';
 import { appVersion } from '@/api/device';
 import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
@@ -51,6 +53,9 @@ export default function SettingsScreen() {
   const viewer = !!user && !user.isAdmin;
   const trakt = useQuery(viewer ? 'trakt:available' : null, (a) => a.trakt(), { staleMs: 300000 });
   const simkl = useQuery(viewer && !t.isTV ? 'simkl:available' : null, (a) => account(a).simkl(), { staleMs: 300000 });
+  // Hosted AI services this server uses for Ask, the AI DJ and recaps, and whether this person allowed them.
+  const ai = useQuery(user ? 'ai:features' : null, (a) => aiFeatures(a), { staleMs: 60000 });
+  const hostedAi = ai.data?.hosted?.length ? ai.data : null;
   const showTrakt = !viewer || !!trakt.data?.available || (!!trakt.error && !trakt.data);
   const showSimkl = !viewer || !!simkl.data?.available || (!!simkl.error && !simkl.data);
   const downloads = useDownloads();
@@ -186,6 +191,19 @@ export default function SettingsScreen() {
             {caps.music && !t.isTV ? <SettingRow icon="headset-outline" label="ListenBrainz" value={tr('app.settings.scrobbleYourMusic')} onPress={() => router.push('/settings/listenbrainz' as never)} /> : null}
           </SettingSection>
 
+          {hostedAi && api ? (
+            <SettingSection title={tr('app.aiConsent.section')}>
+              <SettingRow
+                icon="sparkles-outline"
+                label={tr('app.aiConsent.setting')}
+                toggle={hostedAi.consent === true}
+                onToggle={(v) => void setAiConsent(api, v).then((f) => ai.setData(() => f)).catch(() => Alert.alert(tr('app.aiConsent.saveFailed')))}
+              />
+              <T variant="small" tone="muted" style={{ paddingHorizontal: t.space.md, paddingVertical: t.space.sm }}>
+                {tr('app.aiConsent.settingHint', { services: recipientsText(hostedAi.hosted) })}
+              </T>
+            </SettingSection>
+          ) : null}
           {episodeAlertsSupported && api ? (
             <SettingSection title={tr('admin.serverSettings.notifications')}>
               <SettingRow icon="notifications-outline" label={tr('app.settings.newEpisodeAlerts')} toggle={alerts} onToggle={(v) => void setEpisodeAlerts(v, api).then(setAlerts)} />

@@ -27,6 +27,12 @@ existing DJ model was moved here automatically).
 What a hosted service receives: DJ requests with song titles, Ask questions, the descriptions of the episodes being
 recapped, and subtitle lines being translated. Nothing else from your library.
 
+**Each person decides.** A service on this computer or the local network (Ollama, Piper, a self-hosted server) is
+used for everyone. A hosted one is used for someone only after they allowed it: the phone and TV apps ask before the
+first Ask, AI DJ or recap, naming each hosted service, and anyone can change their answer in the app's **Settings → AI
+services**. Until someone answers in an app, their requests from the apps use only the local services, or each
+feature's built-in behaviour. The web app keeps using every service for people who haven't answered.
+
 Under **Features** you can switch Ask, recaps, automatic subtitles and the DJ's use of the model on or off one by one.
 
 ## Automatic subtitles

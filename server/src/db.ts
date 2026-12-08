@@ -743,6 +743,9 @@ const MIGRATIONS: string[] = [
   ALTER TABLE items ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0;
   UPDATE items SET explicit = ${EXPLICIT_SQL} WHERE type = 'track';
   `,
+  /* Permission to send what this person types or plays to hosted AI services (services/ai/hosted.ts): NULL not asked. */ `
+  ALTER TABLE users ADD COLUMN ai_consent INTEGER;
+  `,
 ];
 
 function migrate(db: Database) {

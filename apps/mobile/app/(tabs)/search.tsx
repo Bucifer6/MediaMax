@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native';
 import { getJSON, setJSON } from '@/api/storage';
 import type { Channel, Item, Program, SearchResponse } from '@/api/types';
+import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { ChannelRow, ItemRow, RowHeader } from '@/components/Row';
 import { Focusable } from '@/components/Focusable';
@@ -55,11 +56,12 @@ export default function SearchScreen() {
   useEffect(() => {
     aiFeatures(api).then((f) => setAskOn(f.ask)).catch(() => setAskOn(false));
   }, [api]);
-  useEffect(() => {
-    if (!asking) return;
-    const timer = setTimeout(() => setAskQ(q.trim()), 800);
-    return () => clearTimeout(timer);
-  }, [q, asking]);
+  // Ask sends a question only on an explicit action (the keyboard's search key, the Ask button, the Ask chip or an
+  // example), never while typing: the server may pass it on to a hosted AI service (src/ai/consentGate.ts).
+  const submitAsk = () => {
+    Keyboard.dismiss();
+    setAskQ(q.trim());
+  };
 
   useEffect(() => {
     getJSON<string[]>(RECENT_KEY, []).then(setRecent);
@@ -118,16 +120,19 @@ export default function SearchScreen() {
       <View style={{ paddingHorizontal: t.space.gutter, paddingVertical: t.space.sm, gap: t.space.sm }}>
         {!t.isTV ? <T variant="title">{tr('nav.search')}</T> : null}
         <Input value={q} onChangeText={(v) => { setFocusResults(false); setQ(v); }} placeholder={asking ? tr('app.search.askAFunnyFilm') : tr('web.search.moviesShowsMusicChannels')} icon={asking ? 'sparkles-outline' : 'search'} autoCorrect={asking} autoCapitalize={asking ? 'sentences' : 'none'} returnKeyType="search" onSubmitEditing={() => {
-          Keyboard.dismiss();
-          if (asking) setAskQ(q.trim());
+          if (asking) submitAsk();
+          else Keyboard.dismiss();
         }} clearButtonMode="while-editing" hasTVPreferredFocus />
         {askOn ? (
-          <View style={{ flexDirection: 'row', gap: t.space.sm }}>
+          <View style={{ flexDirection: 'row', gap: t.space.sm, alignItems: 'center' }}>
             <Chip label={tr('nav.search')} icon="search" selected={!asking} onPress={() => setAsking(false)} />
             <Chip label={tr('admin.aiSettings.ask')} icon="sparkles-outline" selected={asking} onPress={() => {
               setAsking(true);
               setAskQ(q.trim());
             }} />
+            {asking && q.trim().length > 1 && q.trim() !== askQ ? (
+              <Button label={tr('admin.aiSettings.ask')} icon="arrow-forward" size="sm" onPress={submitAsk} accessibilityLabel={tr('app.search.askThis')} />
+            ) : null}
           </View>
         ) : null}
       </View>

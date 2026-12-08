@@ -14,6 +14,7 @@ import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
 import { logger } from './util/log.js';
 import { trackRequests } from './util/watchdog.js';
 import { authHook } from './http.js';
+import { aiRequestContext } from './services/ai/hosted.js';
 import { dbPerf } from './db.js';
 import systemRoutes from './routes/system.js';
 import brandingRoutes from './routes/branding.js';
@@ -151,6 +152,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     });
   }
   trackRequests(app);
+  // Before authHook: every AI call while handling the request knows whose it is (services/ai/hosted.ts).
+  app.addHook('onRequest', aiRequestContext);
   app.addHook('onRequest', authHook);
   app.addHook('onSend', async (req, reply, payload) => compressPayload(req, reply, payload));
   app.addHook('onSend', async (_req, reply) => {

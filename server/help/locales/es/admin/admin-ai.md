@@ -27,6 +27,13 @@ configuraba en el DJ con IA: tu modelo del DJ se ha trasladado aquí automática
 Lo que recibe un servicio alojado: las peticiones al DJ con títulos de canciones, las preguntas de Preguntar, las descripciones de los episodios que se
 resumen y las líneas de subtítulos que se traducen. Nada más de tu biblioteca.
 
+**Cada persona decide.** Un servicio en este ordenador o en la red local (Ollama, Piper, un servidor propio) se usa para
+todos. Uno alojado se usa para alguien solo después de que lo haya permitido: las apps de teléfono y TV preguntan antes
+de la primera pregunta a Preguntar, el DJ con IA o un resumen, nombrando cada servicio alojado, y cualquiera puede cambiar
+su respuesta en **Ajustes → Servicios de IA** de la app. Hasta que alguien responde en una app, sus peticiones desde las
+apps usan solo los servicios locales o el comportamiento básico de cada función. La app web sigue usando todos los
+servicios para quien no ha respondido.
+
 En **Funciones** puedes activar o desactivar una a una Preguntar, los resúmenes, los subtítulos automáticos y el uso del modelo por parte del DJ.
 
 ## Subtítulos automáticos {#automatic-subtitles}
