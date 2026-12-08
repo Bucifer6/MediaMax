@@ -754,3 +754,30 @@ test('a "Christmas" play rule follows an admin occasion override (the Christmas 
   const back = play();
   assert.ok(!back.includes('xt-rock8') && back.includes('xt-tag0'), back.join());
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Similar artists (ListenBrainz) guide the picker for songs without styles.
+const { artistAffinity, refreshArtistSimilarity } = await import('../src/services/music/artistSimilarity.ts');
+const { similarityScore } = await import('../src/services/dj/mix.ts');
+type ScoreCtx = import('../src/services/dj/mix.ts').ScoreCtx;
+type Cand = import('../src/services/dj/mix.ts').Cand;
+
+test("a similar artist's untagged track is preferred over an unrelated untagged one", async () => {
+  ownLibrary('mr-similar', [{ id: 'sim-b' }, { id: 'sim-c' }]); // untagged, unanalysed, each by its own artist
+  db.run('INSERT INTO artist_similarity (artist_id, similar_id, score) VALUES (?, ?, ?), (?, ?, ?)', 'rock0', 'sim-b-ar', 0.9, 'sim-b-ar', 'rock0', 0.9);
+  await refreshArtistSimilarity(() => undefined); // radios above cached rock0's (empty) affinity; a refresh clears it
+  const m = getFeatureMap();
+  const p = profileOf(m, ['rock0-al0-t0']); // a Rock seed by artist rock0
+  assert.ok(p.styles.size && p.artistIds.has('rock0'));
+  const affinity = artistAffinity(p.artistIds);
+  const ctx: ScoreCtx = { map: m, harmonic: true, z: new Map(), skips: { tracks: new Map(), artists: new Map() }, preferFavorites: false, artistAffinity: affinity };
+  const cand = (id: string): Cand => {
+    const t = m.byId(id)!;
+    assert.equal(t.styles.length, 0, `${id} is untagged`);
+    return { id, artistId: t.artistId, albumId: t.albumId, genres: [], durationMs: 180000, favorite: false, rating: null, year: null, styles: [], christmas: false, f: null };
+  };
+  const b = cand('sim-b'), c = cand('sim-c');
+  assert.ok(similarityScore(ctx, p, b, null) > similarityScore(ctx, p, c, null));
+  assert.equal(ladderLevel(m, p, m.byId('sim-b')!, affinity.get('sim-b-ar')), 2);
+  assert.equal(ladderLevel(m, p, m.byId('sim-c')!, affinity.get('sim-c-ar')), 3);
+});

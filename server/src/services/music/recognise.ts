@@ -5,6 +5,7 @@ import { logger } from '../../util/log.js';
 import { getMetadataSettings } from '../metadata/config.js';
 import { getSettings } from '../settings.js';
 import { identifyUnidentified } from './acoustid.js';
+import { refreshArtistSimilarity } from './artistSimilarity.js';
 import { invalidate } from './featureMap.js';
 import { lastfmTrackTags, lbRecordingTags, mbFindRecording, mbRecordingTags, type RecordingTag } from './recordingTags.js';
 import { getMusicSettings } from './settings.js';
@@ -162,7 +163,7 @@ async function tagTracks(sources: Source[], limit: number, progress: (p: number)
 }
 
 /**
- * The "Recognise music" run: identification (0-30 %), per-song tags (30-85 %) and similar artists (85-100 %, not yet).
+ * The "Recognise music" run: identification (0-30 %), per-song tags (30-85 %) and similar artists (85-100 %).
  * Does nothing, and makes no network call, when recognition is off; each step only uses the services the admin enabled.
  */
 export async function recogniseMusic(progress: (p: number) => void = () => undefined, opts: { limit?: number } = {}): Promise<RecogniseResult> {
@@ -181,8 +182,11 @@ export async function recogniseMusic(progress: (p: number) => void = () => undef
   if (sources.length) await tagTracks(sources, limit, progress, result);
   progress(85);
 
+  result.artists = await refreshArtistSimilarity((p) => progress(85 + p * 0.15), undefined, result); // gated like MusicBrainz
   progress(100);
-  if (result.identified || result.tagged || result.errors) log.info(`Recognise music: identified ${result.identified}, tagged ${result.tagged}, ${result.errors} error(s)`);
+  if (result.identified || result.tagged || result.artists || result.errors) {
+    log.info(`Recognise music: identified ${result.identified}, tagged ${result.tagged}, linked ${result.artists} artist(s), ${result.errors} error(s)`);
+  }
   return result;
 }
 

@@ -112,8 +112,13 @@ export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: Pick<TrackF
 /** 0 shares a style, 1 same family, 2 related family, 3 anything. */
 export type LadderLevel = 0 | 1 | 2 | 3;
 
-export function ladderLevel(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'>): LadderLevel {
-  if (!p.styles.size || !t.styles.length) return 3;
+/**
+ * How close a track is to the profile on the ladder. A track with no styles is on level 3, or on level 2 (related) when
+ * its artist's `affinity` to the profile's artists (similar artists, 0-1) is at least 0.5.
+ */
+export function ladderLevel(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'>, affinity?: number): LadderLevel {
+  if (!t.styles.length) return (affinity ?? 0) >= 0.5 ? 2 : 3;
+  if (!p.styles.size) return 3;
   if (t.styles.some((s) => (p.styles.get(s) ?? 0) > 0)) return 0;
   let level: LadderLevel = 3;
   for (const s of t.styles) {
