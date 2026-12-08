@@ -236,7 +236,7 @@ jobs:
       - name: Smoke test setup program (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           $ErrorActionPreference = 'Stop'
           Remove-Item Env:\MEDIAMAX_PORT -ErrorAction SilentlyContinue
@@ -249,6 +249,86 @@ jobs:
             $p = Start-Process $setup -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $extra) -PassThru
             if (-not $p.WaitForExit(300000)) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) timed out" }
             if ($p.ExitCode) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) exited with $($p.ExitCode)" }
+            Select-String -LiteralPath $log -Pattern 'tray-data-access: ' | ForEach-Object { $_.Line }
+          }
+          # As the "Vibe updater" task runs it: as SYSTEM, with /FROMUPDATER=1.
+          function InstallAsSystem([string[]]$extra, [string]$name) {
+            $log = Join-Path $env:RUNNER_TEMP "setup-$name.log"
+            $argLine = (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"", '/FROMUPDATER=1') + $extra) -join ' '
+            $action = New-ScheduledTaskAction -Execute $setup -Argument $argLine
+            $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            Register-ScheduledTask -TaskName 'VibeSetupTest' -Action $action -Principal $principal -Force | Out-Null
+            Start-ScheduledTask -TaskName 'VibeSetupTest'
+            Start-Sleep 3
+            for ($i = 0; $i -lt 300 -and (Get-ScheduledTask -TaskName 'VibeSetupTest').State -eq 'Running'; $i++) { Start-Sleep 1 }
+            $code = (Get-ScheduledTaskInfo -TaskName 'VibeSetupTest').LastTaskResult
+            Unregister-ScheduledTask -TaskName 'VibeSetupTest' -Confirm:$false
+            if ($code) { Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 40; throw "setup as SYSTEM ($name) exited with $code" }
+            Select-String -LiteralPath $log -Pattern 'tray-data-access: ' | ForEach-Object { $_.Line }
+          }
+          function StopTray {
+            & (Join-Path $app 'VibeTray.exe') --quit
+            for ($i = 0; $i -lt 20 -and (Get-Process vibe, VibeTray -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+            Get-Process vibe, VibeTray -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+
+          # Who may open the data folder: exactly SYSTEM, Administrators and $sids, on the folder (no access inherited
+          # from ProgramData) and on everything inside it (inherited from the folder).
+          $data = Join-Path $env:ProgramData 'Vibe'
+          $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $sidType = [Security.Principal.SecurityIdentifier]
+          function AllowedSids($acl) {
+            (@($acl.GetAccessRules($true, $true, $sidType) | Where-Object { $_.AccessControlType -eq 'Allow' } |
+              ForEach-Object { $_.IdentityReference.Value }) | Sort-Object -Unique) -join ','
+          }
+          function AssertDataAccess([string]$step, [string[]]$sids) {
+            $want = (@('S-1-5-18', 'S-1-5-32-544') + $sids | Sort-Object -Unique) -join ','
+            $root = Get-Acl -LiteralPath $data
+            $root.Access | Format-Table IdentityReference, FileSystemRights, InheritanceFlags, IsInherited -AutoSize | Out-String | Write-Host
+            if (-not $root.AreAccessRulesProtected) { throw "${step}: the data folder still inherits access from ProgramData" }
+            if ((AllowedSids $root) -ne $want) { throw "${step}: the data folder allows $(AllowedSids $root), expected $want" }
+            foreach ($r in $root.GetAccessRules($true, $false, $sidType)) {
+              if ($sids -contains $r.IdentityReference.Value -and ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ChangePermissions)) {
+                throw "${step}: $($r.IdentityReference) may change the data folder's permissions"
+              }
+            }
+            $n = 0
+            foreach ($item in Get-ChildItem -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue) {
+              $acl = Get-Acl -LiteralPath $item.FullName -ErrorAction SilentlyContinue
+              if (-not $acl) { continue }
+              $n++
+              if ($acl.AreAccessRulesProtected) { throw "${step}: $($item.FullName) does not inherit from the data folder" }
+              if ((AllowedSids $acl) -ne $want) { throw "${step}: $($item.FullName) allows $(AllowedSids $acl), expected $want" }
+            }
+            Write-Host "${step}: data folder and $n items inside allow only $want"
+          }
+          function TrayUser { (Get-ItemProperty 'HKLM:\SOFTWARE\Vibe' -Name TrayUser -ErrorAction SilentlyContinue).TrayUser }
+
+          # Another Windows user of the PC (not an administrator): what it can do with the data folder, through a
+          # scheduled task that runs as that user. Returns "read|noread,write|nowrite".
+          $otherPw = 'Vo!7' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          net user vibeother $otherPw /add
+          if ($LASTEXITCODE) { throw 'could not create the second test account' }
+          $other = (New-Object Security.Principal.NTAccount "$env:COMPUTERNAME\vibeother").Translate($sidType).Value
+          function Probe([string]$step) {
+            $out = 'C:\Users\Public\vibe-probe.txt'
+            Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+            $probeCode = @"
+          `$r = @()
+          try { [IO.File]::Open('$data\vibe.db', 'Open', 'Read', 'ReadWrite, Delete').Close(); `$r += 'read' } catch { `$r += 'noread' }
+          try { [IO.File]::WriteAllText('$data\probe.txt', 'x'); [IO.File]::Delete('$data\probe.txt'); `$r += 'write' } catch { `$r += 'nowrite' }
+          Set-Content -LiteralPath '$out' -Value (`$r -join ',')
+          "@
+            $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probeCode))
+            $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $enc"
+            Register-ScheduledTask -TaskName 'VibeProbe' -Action $action -User "$env:COMPUTERNAME\vibeother" -Password $otherPw -Force | Out-Null
+            Start-ScheduledTask -TaskName 'VibeProbe'
+            for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath $out); $i++) { Start-Sleep 1 }
+            Unregister-ScheduledTask -TaskName 'VibeProbe' -Confirm:$false
+            if (-not (Test-Path -LiteralPath $out)) { throw "${step}: the check as vibeother did not run" }
+            $r = (Get-Content -Raw -LiteralPath $out).Trim()
+            Write-Host "${step}: another Windows user: $r"
+            return $r
           }
           function WaitUp([int]$port) {
             for ($i = 0; $i -lt 45; $i++) {
@@ -270,6 +350,41 @@ jobs:
           if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'tray mode must not register the task' }
           if (-not (Test-Path "$env:ProgramData\Vibe\vibe.db")) { throw 'database not created' }
           Set-Content "$env:RUNNER_TEMP\server-id.txt" $info.id
+          if ((TrayUser) -ne $me) { throw "TrayUser is '$(TrayUser)', expected this user ($me)" }
+          AssertDataAccess 'fresh tray install' @($me)
+          if ((Probe 'fresh tray install') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder' }
+
+          # 1b. Upgrade of a tray install made by setup 1.0.1 or older: BUILTIN\Users had Modify on the data folder
+          #     (on top of what it inherits from ProgramData) and no TrayUser was stored.
+          & icacls.exe $data /reset /T /C /Q | Out-Null
+          & icacls.exe $data /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
+          Remove-ItemProperty 'HKLM:\SOFTWARE\Vibe' -Name TrayUser
+          if ((Probe 'old tray ACL') -ne 'read,write') { throw 'the old tray ACL should let another user in (test setup broken)' }
+          Install @() 'tray-upgrade'
+          WaitUp 8484 | Out-Null
+          if ((TrayUser) -ne $me) { throw "upgrade: TrayUser is '$(TrayUser)', expected $me" }
+          AssertDataAccess 'upgrade from the old tray ACL' @($me)
+          if ((Probe 'upgrade from the old tray ACL') -ne 'noread,nowrite') { throw 'the upgrade kept the BUILTIN\Users grant' }
+
+          # 1c. Update through the "Vibe updater" task (setup as SYSTEM): keeps the stored tray account, here another
+          #     (non-administrator) user, who then can use the data folder.
+          StopTray
+          Set-ItemProperty 'HKLM:\SOFTWARE\Vibe' -Name TrayUser -Value $other
+          InstallAsSystem @() 'updater-stored'
+          if ((TrayUser) -ne $other) { throw "updater: TrayUser is '$(TrayUser)', expected $other" }
+          AssertDataAccess 'update as SYSTEM, stored account' @($other)
+          if ((Probe 'update as SYSTEM, stored account') -ne 'read,write') { throw 'the tray account cannot use the data folder' }
+
+          # 1d. Same, first update from 1.0.1 (no TrayUser yet): the account the running server runs as.
+          Remove-ItemProperty 'HKLM:\SOFTWARE\Vibe' -Name TrayUser
+          Start-Process (Join-Path $app 'VibeTray.exe')
+          WaitUp 8484 | Out-Null
+          InstallAsSystem @() 'updater-running'
+          if ((TrayUser) -ne $me) { throw "updater: TrayUser is '$(TrayUser)', expected the server's account $me" }
+          AssertDataAccess 'update as SYSTEM, running server' @($me)
+          if (Get-Process VibeTray -ErrorAction SilentlyContinue) { throw 'setup as SYSTEM must not start the tray app' }
+          Start-Process (Join-Path $app 'VibeTray.exe')
+          WaitUp 8484 | Out-Null
 
           # 2. Upgrade in place to "background service" mode on another port.
           Install @('/TASKS="service"', '/PORT=18486') 'service'
@@ -282,6 +397,19 @@ jobs:
           if ((Get-ItemProperty 'HKLM:\SOFTWARE\Vibe').ServiceMode -ne 1) { throw 'service mode not recorded' }
           if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vibe -ErrorAction SilentlyContinue) { throw 'sign-in start left on' }
           if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18486)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          if (TrayUser) { throw 'TrayUser left behind in service mode' }
+          AssertDataAccess 'tray to service' @()
+          if ((Probe 'tray to service') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder' }
+
+          # 2b. And back to "tray app" mode: the tray app runs the server as this user again.
+          Install @('/TASKS="tray,tray\autostart"') 'service-to-tray'
+          WaitUp 18486 | Out-Null
+          if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'service task left behind' }
+          if (-not (Get-Process VibeTray -ErrorAction SilentlyContinue)) { throw 'tray app not running' }
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\Vibe').ServiceMode -ne 0) { throw 'tray mode not recorded' }
+          if ((TrayUser) -ne $me) { throw "service to tray: TrayUser is '$(TrayUser)', expected $me" }
+          AssertDataAccess 'service to tray' @($me)
+          if ((Probe 'service to tray') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder' }
 
           # 3. Uninstall (silent: keeps the data). unins000.exe hands over to a temp copy, so wait for the folder to go.
           (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
@@ -318,14 +446,16 @@ jobs:
           if (Test-Path (Join-Path $app 'kinora.exe')) { throw 'kinora.exe left behind' }
           if (Test-Path 'HKLM:\SOFTWARE\Kinora') { throw 'SOFTWARE\Kinora left behind' }
           if ((Get-ItemProperty 'HKLM:\SOFTWARE\Vibe').UpdateRepo -ne 'Bucifer6/MediaMax') { throw 'UpdateRepo not moved' }
+          AssertDataAccess 'upgrade from the Kinora names' @($me)
           $machineEnv = Get-ItemProperty $envKey
           if ($machineEnv.KINORA_PORT -or $machineEnv.VIBE_PORT -ne '18487') { throw 'port not moved to VIBE_PORT' }
           if (Get-NetFirewallRule -DisplayName 'Kinora*' -ErrorAction SilentlyContinue) { throw 'old firewall rules left behind' }
           if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18487)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
           (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
           for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
+          net user vibeother /delete | Out-Null
           Write-Host 'Setup program: upgrade from the Kinora names passed.'
-          Write-Host 'Setup program: install, upgrade to service and uninstall all passed.'
+          Write-Host 'Setup program: install, upgrade to service and back, data folder access, and uninstall all passed.'
 
       - uses: actions/upload-artifact@v7
         with:

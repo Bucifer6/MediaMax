@@ -11,12 +11,17 @@
 //
 // When Vibe is installed as a background service (the "Vibe" scheduled task, running as SYSTEM), the tray
 // app never starts a second server: it only shows the status and opens the web app.
+//
+// In tray app mode only the Windows account that ran setup (HKLM\SOFTWARE\Vibe TrayUser) may open the data folder.
+// Started by another account of the PC, the tray app shows the status of a server that runs, and otherwise says
+// which account runs Vibe instead of starting a server that could not open its database.
 using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -145,6 +150,7 @@ namespace Vibe.Tray
         bool openWhenReady;
         bool lastUp;
         bool announced;
+        bool notOursShown;
         int quickExits;
         DateTime startedAt;
         readonly object consoleLock = new object();
@@ -242,6 +248,18 @@ namespace Vibe.Tray
         {
             if (stopping || (server != null && !server.HasExited)) return;
             if (ServiceInstalled() || Healthy()) return; // someone else runs it
+            if (!CanWriteDataDir())
+            {
+                if (!notOursShown)
+                {
+                    notOursShown = true;
+                    string owner = TrayAccountName();
+                    icon.ShowBalloonTip(20000, "Vibe runs for another Windows account",
+                        "Vibe is set up for " + (owner != null ? owner : "another Windows account") + ". Sign in as that " +
+                        "account to start it, or run Vibe setup again while signed in as you.", ToolTipIcon.Warning);
+                }
+                return;
+            }
             string exe = Path.Combine(Settings.AppDir, "vibe.exe");
             if (!File.Exists(exe))
             {
@@ -286,6 +304,36 @@ namespace Vibe.Tray
             }
         }
 
+        /// <summary>False when this Windows account may not write the data folder (setup gave it to another account).</summary>
+        static bool CanWriteDataDir()
+        {
+            string dir = Settings.DataDir;
+            try
+            {
+                if (!Directory.Exists(dir)) return true; // the server creates it
+                string probe = Path.Combine(dir, ".tray-" + Process.GetCurrentProcess().Id + ".tmp");
+                using (new FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+                return true;
+            }
+            catch (UnauthorizedAccessException) { return false; }
+            catch { return true; } // anything else: let the server start and report it
+        }
+
+        /// <summary>The account setup gave the data folder to (DOMAIN\user), or null.</summary>
+        static string TrayAccountName()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Vibe"))
+                {
+                    string sid = k == null ? null : k.GetValue("TrayUser") as string;
+                    if (String.IsNullOrEmpty(sid)) return null;
+                    return new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value;
+                }
+            }
+            catch { return null; }
+        }
+
         /// <summary>Appends a timestamped line to logs\server-console.log (rotated at 5 MB). Never throws.</summary>
         void ConsoleLog(string line)
         {
@@ -326,7 +374,7 @@ namespace Vibe.Tray
         {
             bool up = Healthy();
             if (!up && server == null && quickExits < 5) EnsureServer();
-            string status = up ? "Running on port " + Settings.Port : (server != null ? "Starting..." : "Not running");
+            string status = up ? "Running on port " + Settings.Port : (server != null ? "Starting..." : notOursShown ? "Not running (set up for another account)" : "Not running");
             if (ServiceInstalled()) status += " (service)";
             statusItem.Text = status;
             string tip = "Vibe - " + status;

@@ -31,6 +31,11 @@ Baza de date este `vibe.db` din folderul de date. Actualizarea unei instalări f
 `C:\ProgramData\Kinora` (sau `\MediaMax`) în `C:\ProgramData\Vibe` și redenumește `mediamax.db` în `vibe.db`
 automat; nu e nevoie să redenumești sau să muți nimic de mână. Copiile de rezervă făcute înainte de redenumire se restaurează normal.
 
+Pe Windows doar SYSTEM, administratorii și contul sub care rulează {{product}} pot deschide folderul de date: cu aplicația
+din zona de notificare, contul Windows care a rulat instalarea; cu serviciul în fundal, SYSTEM sau contul lui de serviciu.
+Ceilalți utilizatori Windows ai PC-ului nu pot citi acolo baza de date sau copiile ei; folosește **Descarcă** ca să păstrezi
+o copie în altă parte.
+
 ## Restaurarea {#restoring}
 
 1. În **Administrare → Copii de rezervă**, alege **Restaurează** la o copie de rezervă sau **Restaurează din fișier** ca să încarci una.

@@ -13,7 +13,9 @@
 ;     for a headless home server;
 ;   - opens the port in Windows Firewall, adds Start menu (and optionally desktop) shortcuts, and an
 ;     uninstaller in Settings > Apps that keeps the library data unless asked to delete it.
-; Data lives in %ProgramData%\Vibe in both modes.
+; Data lives in %ProgramData%\Vibe in both modes. Only SYSTEM, Administrators and the account Vibe runs as may open it:
+; in tray mode the Windows user who ran setup (tray-data-access.ps1, stored as HKLM\SOFTWARE\Vibe TrayUser), in service
+; mode the service account (install-service.ps1). Other Windows users of the PC have no access to the data folder.
 ;
 ; Upgrading an install from before the rename to Vibe (kinora.exe, the "Kinora" task, SOFTWARE\Kinora,
 ; %ProgramData%\Kinora or \MediaMax, KINORA_PORT): with Vibe stopped, setup moves the registry settings to
@@ -108,6 +110,8 @@ Type: filesandordirs; Name: "{app}\updates"
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion
+; Run from setup's temp folder only (ExtractTemporaryFile): sets who may open the data folder in tray app mode.
+Source: "tray-data-access.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\Vibe"; Filename: "{app}\VibeTray.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Start Vibe and open it in your browser"
@@ -138,6 +142,8 @@ var
   AccountPage: TInputQueryWizardPage;
   ServiceWasInstalled: Boolean;
   TasksPagePrepared: Boolean;
+  // The account the running tray app's server ran as when setup started (SID), if any.
+  ServerOwnerSid: String;
 
 function PowerShell: String;
 begin
@@ -363,8 +369,32 @@ begin
   DeleteFile(ExpandConstant('{app}\kinora.exe'));
 end;
 
+function TrayAccessScript(const Args: String; const ResultFile: String): String;
+var
+  Code, I: Integer;
+  Lines: TArrayOfString;
+  S: AnsiString;
+begin
+  Result := '';
+  DeleteFile(ResultFile);
+  Code := RunHidden(PowerShell, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\tray-data-access.ps1') +
+    '" ' + Args + ' -ResultFile "' + ResultFile + '"');
+  if LoadStringsFromFile(ResultFile + '.log', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do Log('tray-data-access: ' + Lines[I]);
+  if Code <> 0 then Result := '!'
+  else if LoadStringFromFile(ResultFile, S) then Result := Trim(String(S));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  // Tray app mode: note which account runs Vibe now, before stopping it. The "Vibe updater" task runs setup as SYSTEM,
+  // so this is how an update finds the tray account when no earlier setup stored it.
+  ExtractTemporaryFile('tray-data-access.ps1');
+  if not WizardIsTaskSelected('service') then
+  begin
+    ServerOwnerSid := TrayAccessScript('-FindServerOwner -AppDir "' + ExpandConstant('{app}') + '"', ExpandConstant('{tmp}\server-owner.txt'));
+    if ServerOwnerSid = '!' then ServerOwnerSid := '';
+  end;
   StopVibe(ExpandConstant('{app}'));
   MigrateLegacyNames;
   Result := '';
@@ -386,7 +416,7 @@ end;
 
 procedure SetupTrayMode(const Port: String);
 var
-  Dir, Profiles, Exe, Grant: String;
+  Dir, Profiles, Exe, Args, Stored, Sid: String;
 begin
   // Coming from service mode: remove the boot-time task (the script leaves {app} alone when run from it).
   if TaskExists then
@@ -395,13 +425,30 @@ begin
   RegDeleteValue(HKLM, VibeKey, 'ServiceUser');
   SetPortVariable(Port);
 
-  // The server now runs as the signed-in user: let users write the data folder (it may have been created by
-  // SYSTEM in service mode, or by this elevated setup).
-  Dir := DataDir;
+  // The server now runs as the signed-in user: that account (the one who started setup; from the "Vibe updater" task,
+  // the one stored here before, else the one the server ran as) gets Modify on the data folder, SYSTEM and
+  // Administrators full control, nobody else anything. Older setups let every user of the PC (BUILTIN\Users) modify
+  // it, so any of them could read the password hashes and keys in vibe.db or plant a plugin: that entry is removed.
+  Dir := RemoveBackslashUnlessRoot(DataDir);
   ForceDirectories(Dir);
-  Grant := '"' + Dir + '" /grant *S-1-5-32-545:(OI)(CI)M /Q';
-  if ServiceWasInstalled then Grant := Grant + ' /T /C';
-  RunHidden(ExpandConstant('{sys}\icacls.exe'), Grant);
+  Args := '-DataDir "' + Dir + '"';
+  if CustomDataDir <> '' then Args := Args + ' -CustomDataDir';
+  if FromUpdater then Args := Args + ' -FromUpdater';
+  if RegQueryStringValue(HKLM, VibeKey, 'TrayUser', Stored) and (Stored <> '') then Args := Args + ' -StoredSid "' + Stored + '"';
+  if ServerOwnerSid <> '' then Args := Args + ' -ServerSid "' + ServerOwnerSid + '"';
+  Sid := TrayAccessScript(Args, ExpandConstant('{tmp}\tray-user.txt'));
+  if (Sid <> '') and (Sid <> '!') then
+    RegWriteStringValue(HKLM, VibeKey, 'TrayUser', Sid)
+  else if Sid = '!' then
+    SuppressibleMsgBox('Vibe was installed, but setting who may open its data folder (' + Dir + ') failed. ' +
+      'See the setup log, or run setup again.', mbError, MB_OK, IDOK)
+  else
+  begin
+    RegDeleteValue(HKLM, VibeKey, 'TrayUser');
+    SuppressibleMsgBox('Vibe was installed, but setup could not tell which Windows account will run the tray app, so ' +
+      'only administrators can open its data folder (' + Dir + ') and Vibe will not start. Run setup again while ' +
+      'signed in to the Windows account that should run Vibe, or install it as a background service.', mbError, MB_OK, IDOK);
+  end;
 
   // Firewall: same rule names as install-service.ps1, so either one can remove them.
   Exe := ExpandConstant('{app}\vibe.exe');
@@ -454,6 +501,8 @@ begin
   else
   begin
     RegWriteDWordValue(HKLM, VibeKey, 'ServiceMode', 1);
+    // install-service.ps1 took the data folder back from the tray app's account.
+    RegDeleteValue(HKLM, VibeKey, 'TrayUser');
     if Pos(' -System', Args) > 0 then RegDeleteValue(HKLM, VibeKey, 'ServiceUser')
     else if Pos(' -User ', Args) > 0 then RegWriteStringValue(HKLM, VibeKey, 'ServiceUser', User);
   end;
