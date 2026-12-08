@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.3
+version: 1.0.4
 ---
+
+**Detectarea fișierelor noi în 1.0.4**
+
+- **Filmele și episoadele noi de pe o partajare în rețea apar în câteva minute**: folderele de pe căi `\\server\partajare` și mount-uri de rețea pe Linux sunt verificate implicit la 15 minute (înainte la 6 ore), iar intervalul poate coborî până la 5 în **Administrare → Stocare → Interoghează la fiecare (minute)**. O valoare salvată anterior se păstrează, așa că micșoreaz-o acolo dacă este încă 360.
+- **Fiecare verificare scanează doar folderele care s-au schimbat**, nu toată biblioteca, așa că nu încetinește ce se redă.
+- **Un folder de bibliotecă ce nu putea fi accesat la pornirea serverului** (NAS adormit sau offline, disc încă nemontat) este încercat din nou la câteva minute și scanat când revine. Înainte, nu era urmărit până la următoarea repornire.
 
 **Confidențialitate și securitate în 1.0.3**
 
