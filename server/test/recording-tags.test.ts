@@ -1,5 +1,5 @@
 // Recording tag lookups: MusicBrainz, ListenBrainz and Last.fm clients against local mocks.
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MEDIAMAX_DATA ??= path.join(os.tmpdir(), `mediamax-rt-${process.pid}`);
-const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
+const { setProviderHttpOptions, clearCache } = await import('../src/services/metadata/http.ts');
 const rt = await import('../src/services/music/recordingTags.ts');
 
 const hits: { path: string; url: URL }[] = [];
@@ -42,6 +42,7 @@ before(async () => {
   for (const [id, p] of Object.entries({ musicbrainz: '/mb', listenbrainz: '/lb', lastfm: '/lf' })) setProviderHttpOptions(id, { base: base + p, minIntervalMs: 0 });
 });
 after(() => { server.close(); });
+beforeEach(() => clearCache('musicbrainz'));
 
 test('mbRecordingTags merges genres and tags', async () => {
   const r = await rt.mbRecordingTags(M('1'));
@@ -62,9 +63,11 @@ test('mbFindRecording rejects a cover by another artist', async () => {
 
 test('mbFindRecording rejects a long live version', async () => {
   mbSearch = { recordings: [rec({ length: 245000 })] };
-  assert.equal(await rt.mbFindRecording({ artist: 'Beyonce', title: 'Song live', durationMs: 200000 }), null);
-  mbSearch = { recordings: [rec({ length: 245000 })] };
   assert.equal(await rt.mbFindRecording({ artist: 'Beyonce', title: 'Song', durationMs: 200000 }), null);
+  // control: same artist and title, within 7 s, reaches the same checks and is accepted (fresh cache, same URL)
+  clearCache('musicbrainz');
+  mbSearch = { recordings: [rec({ length: 206000 })] };
+  assert.equal(await rt.mbFindRecording({ artist: 'Beyonce', title: 'Song', durationMs: 200000 }), M('a'));
 });
 
 test('mbFindRecording accepts the matching recording', async () => {
