@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.2
+version: 1.0.3
 ---
+
+**Confidentialité et sécurité dans la 1.0.3**
+
+- **Les services d’IA hébergés ont besoin de votre accord** : quand votre serveur utilise un service d’IA hébergé (comme OpenAI ou ElevenLabs) pour Demander, le DJ IA ou les résumés, les applications téléphone et TV vous demandent avant qu’il reçoive vos questions, vos demandes au DJ et les titres que vous lisez. Changez votre réponse à tout moment dans **Réglages → Services d’IA**. L’IA qui tourne sur le serveur ou sur le réseau de votre domicile fonctionne comme avant.
+- **Demander envoie votre question quand vous appuyez sur rechercher ou Demander**, pas pendant que vous tapez encore.
+- **Les serveurs sur Internet doivent utiliser HTTPS** dans les applications téléphone et TV. Sur le réseau de votre domicile, l’application demande avant de se connecter sans chiffrement.
 
 **Correctif de sécurité de la 1.0.2**
 

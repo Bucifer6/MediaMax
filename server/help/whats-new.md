@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.2
+version: 1.0.3
 ---
+
+**Privacy and security in 1.0.3**
+
+- **Hosted AI services need your permission**: when your server uses a hosted AI service (such as OpenAI or ElevenLabs) for Ask, the AI DJ or recaps, the phone and TV apps ask before it receives your questions, DJ requests and the titles you play. Change your answer any time in **Settings → AI services**. AI that runs on the server or your home network works as before.
+- **Ask sends your question when you press search or Ask**, not while you're still typing.
+- **Servers on the internet need HTTPS** in the phone and TV apps. On your home network, the app asks before it connects without encryption.
 
 **Security fix in 1.0.2**
 

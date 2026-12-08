@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.2
+version: 1.0.3
 ---
+
+**Privacidad y seguridad en 1.0.3**
+
+- **Los servicios de IA alojados necesitan tu permiso**: cuando tu servidor usa un servicio de IA alojado (como OpenAI o ElevenLabs) para Preguntar, el DJ con IA o los resúmenes, las apps de teléfono y TV te preguntan antes de que reciba tus preguntas, tus peticiones al DJ y los títulos que reproduces. Cambia tu respuesta cuando quieras en **Ajustes → Servicios de IA**. La IA que funciona en el servidor o en la red de tu casa sigue como antes.
+- **Preguntar envía tu pregunta cuando pulsas buscar o Preguntar**, no mientras aún escribes.
+- **Los servidores en internet necesitan HTTPS** en las apps de teléfono y TV. En la red de tu casa, la app pregunta antes de conectarse sin cifrado.
 
 **Corrección de seguridad en 1.0.2**
 
