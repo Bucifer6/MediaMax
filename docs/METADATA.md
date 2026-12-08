@@ -236,8 +236,8 @@ styles) of the songs where it is missing. Nothing leaves the server.
   **trusted** and the prediction's confidence is 0.8 or more does it weigh 0.8, which outranks album and artist genres but
   never a song's own tags, online tags or an admin's choice.
 - **Trust**: measured on up to 2,000 held-out songs with their own or online tags; trusted when predictions with
-  confidence 0.8 or more are right at least 85 % of the time over at least 50 such songs. That held-out hit rate is the
-  "Learner accuracy" shown in the admin page.
+  confidence 0.8 or more are right at least 85 % of the time over at least 50 such songs. The "Learner accuracy" shown in the admin
+  page is different: the overall held-out accuracy over every prediction, so a trusted learner can show a lower number.
 - **Christmas**: a learned Christmas share counts at probability 0.8 or more, with at least 20 Christmas examples. It
   applies only to songs without useful tags and without a track or album override, and never makes an album Christmas.
 - **When it runs**: it retrains fully when the learner or sound version changes, the number of examples changes by 2 % or
