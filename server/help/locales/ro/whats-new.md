@@ -1,14 +1,26 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
 
-**Melodii recunoscute după cum sună în 1.0.6**
+**Melodii recunoscute după cum sună în 1.0.7**
 
 - **Radioul și mixurile potrivesc melodiile după cum sună**: fiecare melodie este acum măsurată mult mai bogat (timbru, ritm, armonie, voce și dinamică), iar radioul, Fără sfârșit, Redă ca mix, DJ-ul tău și Similare o folosesc ca să găsească melodii care sună cu adevărat la fel.
 - **Melodiile cu genuri lipsă sau doar cu genul albumului primesc un stil învățat din melodiile care au etichete**, ca să ajungă în tipul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă, iar etichetele care diferă de cele ale albumului, etichetele online și tot ce editezi au mereu prioritate.
 - **Totul se întâmplă pe serverul tău**: nu se trimite nimic nicăieri.
 - **Prima analiză de după actualizare îți măsoară melodiile existente în fundal**, câteva mii la fiecare rulare, așa că o bibliotecă mare are nevoie de mai multe rulări. **Administratorii** o pot urmări în **Administrare → Setări server → Metadate → Identificare muzică**.
+
+**Automix mai lin în 1.0.6**
+
+- **Schimbul de bas e mai lin** în Automix din playerul web și în mixurile DJ. Cele două linii de bas se încrucișează pe o măsură sau două, în loc să se schimbe dintr-odată. Basul piesei care iese rămâne și ușor sub cel nou, în loc să fie tăiat.
+- **Setarea Secunde de tranziție funcționează acum în aplicațiile de telefon și TV** când Automix e oprit. Înainte o ignorau.
+- **Crossfade-urile se potrivesc pieselor.** Când două piese nu pot fi sincronizate pe beat, Automix face un crossfade de aproximativ 6 secunde dacă seamănă. Dacă diferă ca tonalitate, energie, tempo sau volum, crossfade-ul durează 2–4 secunde.
+- **Automix păstrează piesele întregi.**
+  - Sare cel mult 10 secunde din introducerea piesei următoare.
+  - Lasă neredate cel mult 20 de secunde din piesa curentă.
+  - Piesa curentă cântă cel puțin jumătate din durată (sau 30 de secunde) înainte de mix.
+  - După mix se aud cel puțin 10 secunde din piesa următoare.
+- **Aplicațiile de telefon și TV** pot schimba doar volumul, așa că Automix-ul lor folosește acum crossfade-uri scurte și curate, în loc să imite efecte de egalizator. Două linii de bas complete nu mai cântă mult timp împreună.
 
 **Melodii recunoscute după sunet și după nume în 1.0.5**
 

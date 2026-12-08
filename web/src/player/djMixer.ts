@@ -29,6 +29,35 @@ export const OPEN_LP = 22000;
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
+/**
+ * Smooth bass swap (after OpenDJ 0.7.2): instead of trading the low bands in one move, both decks' lows cross along
+ * half a cosine over SWAP_FRACTION of the transition (at least one beat, at most 4 bars, never over half of it),
+ * centred on the swap point, between unity and SWAP_CUT_DB. The cut is deep but not a kill, so a little sub stays
+ * under the other track; at the centre each deck's lows sit 12 dB down. A width of 0 is the old hard swap.
+ */
+export const SWAP_FRACTION = 0.125;
+export const SWAP_CUT_DB = -24;
+const dbGain = (db: number) => Math.pow(10, db / 20);
+
+/** Width (0–1 of the transition) of the smooth bass swap for a transition of `crossfadeMs` with beats of `beatMs`. */
+export function swapWidth(crossfadeMs: number, beatMs: number | null | undefined): number {
+  const L = Math.max(1, crossfadeMs);
+  if (!beatMs || beatMs <= 0) return Math.min(0.5, SWAP_FRACTION);
+  const lo = Math.min(0.5, beatMs / L);
+  const hi = Math.min(0.5, (16 * beatMs) / L);
+  return Math.max(lo, Math.min(Math.max(lo, hi), SWAP_FRACTION));
+}
+
+/** Low-band gains (0–1) of both decks at progress k of a bass swap centred on `centre` over `width`. */
+export function swapLows(k: number, centre: number, width: number): { outLow: number; inLow: number } {
+  if (!(width > 0)) return k < centre ? { outLow: 1, inLow: 0 } : { outLow: 0, inLow: 1 };
+  const w = Math.min(1, width);
+  const c = Math.max(w / 2, Math.min(1 - w / 2, centre));
+  const x = (k - (c - w / 2)) / w;
+  const p = x <= 0 ? 0 : x >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * x);
+  return { outLow: dbGain(SWAP_CUT_DB * p), inLow: dbGain(SWAP_CUT_DB * (1 - p)) };
+}
+
 /** Where (0–1 of the transition) the echo-out cuts the outgoing track's dry signal. */
 export const ECHO_CUT = 0.75;
 /** Echo delay in beats (dotted eighth) and feedback. */
@@ -37,9 +66,10 @@ export const ECHO_FEEDBACK = 0.55;
 
 /**
  * Mixer settings at transition progress k (0–1).
- * kSwap = bass-swap point (0–1, bassSwap only); kCut = echo-out cut point (echo only).
+ * kSwap = bass-swap point (0–1, bassSwap only); kCut = echo-out cut point (echo only); width = the smooth bass
+ * swap's width (0–1 of the transition, 0 = the hard swap).
  */
-export function levelsAt(fx: DjTransitionFx, k: number, kSwap = 0.5, kCut = ECHO_CUT): MixLevels {
+export function levelsAt(fx: DjTransitionFx, k: number, kSwap = 0.5, kCut = ECHO_CUT, width = SWAP_FRACTION): MixLevels {
   k = clamp01(k);
   const base: MixLevels = { outGain: Math.cos((k * Math.PI) / 2), inGain: Math.sin((k * Math.PI) / 2), outLow: 1, inLow: 1, outHp: OPEN_HP, inLp: OPEN_LP, echoSend: 0 };
   switch (fx) {
@@ -51,8 +81,7 @@ export function levelsAt(fx: DjTransitionFx, k: number, kSwap = 0.5, kCut = ECHO
         ...base,
         inGain: Math.sin((clamp01(k / s) * Math.PI) / 2),
         outGain: k < s ? 1 : Math.cos((clamp01((k - s) / (1 - s)) * Math.PI) / 2),
-        outLow: k < s ? 1 : 0,
-        inLow: k < s ? 0 : 1,
+        ...swapLows(k, s, width),
       };
     }
     case 'filter': {
@@ -92,16 +121,16 @@ export function transitionPoints(tr: Pick<DjTransition, 'fx' | 'swapAtMs' | 'cro
     const beat = tr.beatMs / (rate || 1);
     kCut = Math.max(0.3, Math.min(0.95, (Math.round((L * ECHO_CUT) / beat) * beat) / L));
   }
-  return { kSwap, kCut };
+  return { kSwap, kCut, swapWidth: swapWidth(L, tr.beatMs) };
 }
 
 /** Sampled automation curves for every control (for AudioParam.setValueCurveAtTime). ~20 ms resolution. */
-export function automationCurves(fx: DjTransitionFx, durSec: number, kSwap: number, kCut: number) {
+export function automationCurves(fx: DjTransitionFx, durSec: number, kSwap: number, kCut: number, width = SWAP_FRACTION) {
   const n = Math.max(64, Math.min(4096, Math.ceil(durSec / 0.02) + 1));
   const keys: (keyof MixLevels)[] = ['outGain', 'inGain', 'outLow', 'inLow', 'outHp', 'inLp', 'echoSend'];
   const out = Object.fromEntries(keys.map((k) => [k, new Float32Array(n)])) as Record<keyof MixLevels, Float32Array>;
   for (let i = 0; i < n; i++) {
-    const l = levelsAt(fx, i / (n - 1), kSwap, kCut);
+    const l = levelsAt(fx, i / (n - 1), kSwap, kCut, width);
     for (const k of keys) out[k][i] = l[k];
   }
   return out;

@@ -59,7 +59,7 @@ import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  planAutomix, prepareBlend, sanitizePlan, type MixDeck,
+  crossfadePlan, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { useDownloads } from './downloads';
@@ -418,8 +418,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const altRef = useRef<{ itemId: string; path: string } | null>(null);
   const [altSource, setAltSourceState] = useState<string | null>(null);
 
-  /** Automix runs on the phone's own players (not while casting). */
-  const automixLocal = automixOn && !castOn;
+  /** The Crossfade setting (seconds, 0 = off): plays while Automix is off, on the same two players. */
+  const crossfadeSec = Math.max(0, Math.min(12, Number(user?.preferences.musicCrossfadeSec) || 0));
+  const fadeOnly = !automixOn && crossfadeSec > 0;
+  /** Automix (or the plain crossfade) runs on the phone's own players (not while casting). */
+  const automixLocal = (automixOn || fadeOnly) && !castOn;
   const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession });
   stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession };
 
@@ -952,7 +955,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** The plan for the move from the current track to the next: tr = null means a gapless join. */
   const planRef = useRef<{ key: string; ready: boolean; tr: DjTransition | null } | null>(null);
   const serverPlansRef = useRef(true);
-  const planKey = (a: Item, b: Item) => `${a.id}>${b.id}>${stRef.current.mixStyle}>${stRef.current.shuffle ? 1 : 0}`;
+  const planKey = (a: Item, b: Item) => `${a.id}>${b.id}>${stRef.current.mixStyle}>${stRef.current.shuffle ? 1 : 0}>${fadeOnly ? crossfadeSec : 'mix'}`;
   const nextIdx = nextQueueIndex(queue.length, index, repeat);
   const nextItem = nextIdx >= 0 ? queue[nextIdx] ?? null : null;
   useEffect(() => {
@@ -966,26 +969,28 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (planRef.current?.key === key) return;
     planRef.current = { key, ready: false, tr: null };
     const style = mixStyle;
+    const fadeSec = fadeOnly ? crossfadeSec : 0;
     void (async () => {
       const [aa, ab] = await Promise.all([analysisFor(a.id), analysisFor(b.id)]);
       let tr: DjTransition | null = null;
-      if (!isGaplessJoin(a, b, aa, ab, shuffle)) {
+      if (fadeSec) tr = crossfadePlan(a, aa, b, ab, fadeSec, shuffle);
+      else if (!isGaplessJoin(a, b, aa, ab, shuffle)) {
         // The server's planner (same per-pair logic as advanced DJ mixes); the local one if that isn't available.
         if (serverPlansRef.current) {
           tr = await api
-            .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100 })
+            .djTransitions({ pairs: [{ from: a.id, to: b.id }], transitions: style, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, capabilities: PHONE_CAPS })
             .then((r) => r.transitions[0] ?? null)
             .catch((e: { status?: number }) => {
               if (e?.status === 404) serverPlansRef.current = false;
               return null;
             });
         }
-        tr = sanitizePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style);
+        tr = sanitizePlan(tr ?? planAutomix(a, aa, b, ab, style), a, aa, b, ab, style, AUTOMIX_MAX_STRETCH, PHONE_CAPS);
       }
       if (planRef.current?.key === key) planRef.current = { key, ready: true, tr };
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, nextItem?.id, automixLocal, mixStyle, shuffle, repeat, api]);
+  }, [current?.id, nextItem?.id, automixLocal, mixStyle, shuffle, repeat, api, fadeOnly, crossfadeSec]);
 
   /** Start the planned blend into the prepared standby player. */
   const startBlend = useCallback(

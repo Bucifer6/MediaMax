@@ -1,14 +1,26 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
 
-**Canciones reconocidas por cómo suenan en 1.0.6**
+**Canciones reconocidas por cómo suenan en 1.0.7**
 
 - **La radio y las mezclas emparejan canciones por cómo suenan**: cada canción se mide ahora de forma mucho más rica (timbre, ritmo, armonía, voz y dinámica), y la radio, Sin fin, Reproducir como mezcla, Tu DJ y Similares la usan para encontrar canciones que de verdad suenan parecido.
 - **Las canciones sin géneros o solo con el género del álbum reciben un estilo aprendido de las canciones que sí tienen etiquetas**, para que acaben en el tipo de música adecuado. Los géneros que ves en tu biblioteca no cambian, y las etiquetas que difieren de las del álbum, las etiquetas en línea y todo lo que edites siempre ganan.
 - **Todo ocurre en tu servidor**: no se envía nada a ningún sitio.
 - **El primer análisis tras la actualización mide tus canciones existentes en segundo plano**, unos pocos miles por ejecución, así que una biblioteca grande necesita varias ejecuciones. Los **administradores** pueden seguirlo en **Administración → Ajustes del servidor → Metadatos → Identificación de música**.
+
+**Automix más suave en 1.0.6**
+
+- **Los cambios de bajos son más suaves** en el Automix del reproductor web y en las mezclas del DJ. Las dos líneas de bajo se cruzan durante uno o dos compases, en lugar de cambiar de golpe. Además, el bajo saliente queda suavemente por debajo del nuevo en lugar de cortarse.
+- **El ajuste Fundido ahora funciona en las apps de móvil y TV** cuando Automix está desactivado. Antes lo ignoraban.
+- **Los fundidos se adaptan a las canciones.** Cuando dos canciones no se pueden sincronizar al ritmo, Automix funde durante unos 6 segundos si se parecen. Si difieren en tonalidad, energía, tempo o volumen, el fundido dura 2–4 segundos.
+- **Automix respeta las canciones.**
+  - Se salta como mucho 10 segundos de la intro de la siguiente canción.
+  - Deja sin sonar como mucho 20 segundos de la canción actual.
+  - La canción actual suena al menos la mitad (o 30 segundos) antes de la mezcla.
+  - Después de la mezcla suenan al menos 10 segundos de la siguiente canción.
+- **Las apps de móvil y TV** solo pueden cambiar el volumen, así que su Automix ahora usa fundidos cortos y limpios en lugar de imitar efectos de ecualizador. Ya no suenan dos líneas de bajo completas a la vez durante mucho tiempo.
 
 **Canciones reconocidas por su sonido y por su nombre en 1.0.5**
 

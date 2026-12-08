@@ -1047,10 +1047,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       to.el.currentTime = (wantIn - to.offsetMs) / 1000;
     }
     const durMs = Math.max(200, Math.min(tr.crossfadeMs / rates.outRate, leftWall));
-    const { kSwap, kCut } = transitionPoints(tr, rates.outRate);
+    const { kSwap, kCut, swapWidth } = transitionPoints(tr, rates.outRate);
     out.resume();
     out.setReplayGain(to.id, deckGain(to));
-    out.blend(from.id, to.id, tr.fx ?? 'none', durMs / 1000, kSwap, kCut, echoDelaySec(tr.beatMs, rates.outRate));
+    out.blend(from.id, to.id, tr.fx ?? 'none', durMs / 1000, kSwap, kCut, echoDelaySec(tr.beatMs, rates.outRate), swapWidth);
     handoverRef.current = { timer: null, fromDeck: from.id };
     const label = automixLabel(tr);
     const b = { from, to, n, into, label, tr, inRate: rates.inRate, outRate: rates.outRate, token: to.token, durMs, startedAt: performance.now(), timers: [] as number[] };

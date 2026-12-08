@@ -1,14 +1,26 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
 
-**Brani riconosciuti da come suonano nella 1.0.6**
+**Brani riconosciuti da come suonano nella 1.0.7**
 
 - **Radio e mix abbinano i brani in base a come suonano**: ogni brano viene ora misurato in modo molto più ricco (timbro, ritmo, armonia, voce e dinamica), e radio, Infinito, Riproduci come mix, Il tuo DJ e Altri simili lo usano per trovare brani che suonano davvero simili.
 - **I brani senza generi o con il solo genere dell'album ricevono uno stile appreso dai brani che hanno i tag**, così finiscono nel tipo di musica giusto. I generi mostrati nella tua libreria non cambiano, e i tag diversi da quelli dell'album, i tag online e tutto ciò che modifichi vincono sempre.
 - **Tutto avviene sul tuo server**: non viene inviato nulla da nessuna parte.
 - **La prima analisi dopo l'aggiornamento misura in background i brani già presenti**, qualche migliaio per esecuzione, quindi una libreria grande richiede più esecuzioni. Gli **amministratori** possono seguirla in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale**.
+
+**Automix più morbido nella 1.0.6**
+
+- **Gli scambi di bassi sono più morbidi** nell'Automix del player web e nei mix del DJ. Le due linee di basso si incrociano nell'arco di una o due battute invece di cambiare di colpo. Il basso in uscita resta anche leggermente sotto quello nuovo invece di sparire.
+- **L'impostazione Dissolvenza incrociata ora funziona nelle app per telefono e TV** quando Automix è spento. Prima la ignoravano.
+- **Le dissolvenze si adattano ai brani.** Quando due brani non si possono sincronizzare a tempo, Automix fa una dissolvenza di circa 6 secondi se si somigliano. Se differiscono per tonalità, energia, tempo o volume, la dissolvenza dura 2–4 secondi.
+- **Automix rispetta i brani.**
+  - Salta al massimo 10 secondi dell'intro del brano successivo.
+  - Lascia non suonati al massimo 20 secondi del brano in corso.
+  - Il brano in corso suona almeno metà della sua durata (o 30 secondi) prima del mix.
+  - Dopo il mix suonano almeno 10 secondi del brano successivo.
+- **Le app per telefono e TV** possono cambiare solo il volume, quindi il loro Automix ora usa dissolvenze brevi e pulite invece di imitare effetti di equalizzazione. Due linee di basso piene non suonano più insieme a lungo.
 
 **Brani riconosciuti dal suono e dal nome nella 1.0.5**
 

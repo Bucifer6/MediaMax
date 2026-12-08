@@ -279,7 +279,7 @@ export class MusicOutput {
    * in the player only clean up afterwards). Returns the blend's start on the audio clock (s), or null when it
    * fell back to a plain equal-power volume fade (no Web Audio).
    */
-  blend(from: 0 | 1, to: 0 | 1, fx: DjTransitionFx, durSec: number, kSwap: number, kCut: number, echoDelaySec: number | null): number | null {
+  blend(from: 0 | 1, to: 0 | 1, fx: DjTransitionFx, durSec: number, kSwap: number, kCut: number, echoDelaySec: number | null, swapWidth?: number): number | null {
     const ctx = this.ctx;
     const gf = this.gains[from];
     const gt = this.gains[to];
@@ -295,7 +295,7 @@ export class MusicOutput {
     this.fade[to] = 1;
     const t0 = ctx.currentTime + 0.01;
     scheduleTransition(ctx, { outGain: gf.gain, inGain: gt.gain, out: this.strips[from], in: this.strips[to], echo: this.echo }, useFx ? fx : 'none', t0, durSec, kSwap, kCut, {
-      scale: { outGain: this.rg[from], inGain: this.rg[to] }, echoDelaySec,
+      scale: { outGain: this.rg[from], inGain: this.rg[to] }, echoDelaySec, swapWidth,
     });
     this.blending = { from, to, t0, dur: durSec };
     return t0;

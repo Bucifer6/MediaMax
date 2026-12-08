@@ -1,14 +1,26 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
 
-**Des morceaux reconnus à leur son dans la 1.0.6**
+**Des morceaux reconnus à leur son dans la 1.0.7**
 
 - **La radio et les mix associent les morceaux selon leur son** : chaque morceau est désormais mesuré de façon bien plus riche (timbre, rythme, harmonie, voix et dynamique), et la radio, Sans fin, Lire en mix, Votre DJ et Titres similaires s’en servent pour trouver des morceaux qui sonnent vraiment pareil.
 - **Les morceaux sans genre ou avec seulement le genre de l’album reçoivent un style appris à partir des morceaux qui ont des tags**, pour tomber dans le bon type de musique. Les genres affichés dans votre bibliothèque ne changent pas, et les tags qui diffèrent de ceux de l’album, les tags en ligne et tout ce que vous modifiez l’emportent toujours.
 - **Tout se passe sur votre serveur** : rien n’est envoyé nulle part.
 - **La première analyse après la mise à jour mesure vos morceaux existants en arrière-plan**, quelques milliers par exécution, donc une grande bibliothèque demande plusieurs exécutions. Les **administrateurs** peuvent la suivre dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale**.
+
+**Un Automix plus doux dans la 1.0.6**
+
+- **Les échanges de basses sont plus doux** dans l'Automix du lecteur web et dans les mixes du DJ. Les deux lignes de basse se croisent sur une ou deux mesures au lieu de basculer d'un coup. La basse sortante reste aussi légèrement sous la nouvelle au lieu d'être coupée.
+- **Le réglage Fondu enchaîné fonctionne désormais dans les applis mobile et TV** quand Automix est désactivé. Avant, elles l'ignoraient.
+- **Les fondus s'adaptent aux morceaux.** Quand deux morceaux ne peuvent pas être calés sur le tempo, Automix fait un fondu d'environ 6 secondes s'ils se ressemblent. S'ils diffèrent par la tonalité, l'énergie, le tempo ou le volume, le fondu dure 2 à 4 secondes.
+- **Automix respecte les morceaux.**
+  - Il saute au plus 10 secondes de l'intro du morceau suivant.
+  - Il laisse au plus 20 secondes du morceau en cours non jouées.
+  - Le morceau en cours joue au moins la moitié de sa durée (ou 30 secondes) avant le mix.
+  - Au moins 10 secondes du morceau suivant jouent après le mix.
+- **Les applis mobile et TV** ne peuvent changer que le volume : leur Automix utilise donc désormais des fondus courts et nets au lieu d'imiter des effets d'égaliseur. Deux lignes de basse complètes ne jouent plus longtemps ensemble.
 
 **Des morceaux reconnus au son et par leur nom dans la 1.0.5**
 

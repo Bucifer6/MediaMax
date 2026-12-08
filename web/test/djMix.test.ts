@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KeyLockShifter, resample, stretch } from '../src/player/djWsola';
-import { automationCurves, glideMs, incomingRate, levelsAt, OPEN_HP, OPEN_LP, resolveKeyLock, transitionLabel, transitionPoints } from '../src/player/djMixer';
+import { automationCurves, ECHO_CUT, glideMs, incomingRate, levelsAt, OPEN_HP, OPEN_LP, resolveKeyLock, SWAP_CUT_DB, SWAP_FRACTION, swapLows, swapWidth, transitionLabel, transitionPoints } from '../src/player/djMixer';
 
 const SR = 44100;
 const tone = (hz: number, secs: number) => {
@@ -79,14 +79,29 @@ test('mixer levels per style', () => {
   // Plain crossfade: equal power.
   const m = levelsAt('none', 0.5);
   assert.ok(Math.abs(m.inGain ** 2 + m.outGain ** 2 - 1) < 1e-9);
-  // Bass swap: lows change over exactly at the swap point, never both basslines at once.
+  // Hard bass swap (width 0): lows change over exactly at the swap point, never both basslines at once.
   for (const k of [0, 0.2, 0.49, 0.51, 0.8, 1]) {
-    const l = levelsAt('bassSwap', k, 0.5);
+    const l = levelsAt('bassSwap', k, 0.5, ECHO_CUT, 0);
     assert.equal(l.inLow + l.outLow, 1, `k=${k}`);
   }
-  assert.equal(levelsAt('bassSwap', 0.49, 0.5).outLow, 1);
-  assert.equal(levelsAt('bassSwap', 0.51, 0.5).inLow, 1);
+  assert.equal(levelsAt('bassSwap', 0.49, 0.5, ECHO_CUT, 0).outLow, 1);
+  assert.equal(levelsAt('bassSwap', 0.51, 0.5, ECHO_CUT, 0).inLow, 1);
   assert.equal(levelsAt('bassSwap', 1, 0.5).outGain < 1e-9, true);
+  // Smooth bass swap (the default): the lows cross along a cosine over 1/8 of the transition, -24 dB at the ends
+  // (a deep cut, not a kill), -12 dB each at the swap point, monotonic, and settled outside the window.
+  const db = (g: number) => 20 * Math.log10(g);
+  const mid = levelsAt('bassSwap', 0.5, 0.5);
+  assert.ok(Math.abs(db(mid.inLow) + 12) < 1e-9 && Math.abs(db(mid.outLow) + 12) < 1e-9);
+  assert.equal(levelsAt('bassSwap', 0.5 - SWAP_FRACTION / 2 - 0.01, 0.5).outLow, 1);
+  assert.ok(Math.abs(db(levelsAt('bassSwap', 0.2, 0.5).inLow) - SWAP_CUT_DB) < 1e-9);
+  assert.equal(levelsAt('bassSwap', 0.5 + SWAP_FRACTION / 2 + 0.01, 0.5).inLow, 1);
+  assert.ok(Math.abs(db(levelsAt('bassSwap', 0.9, 0.5).outLow) - SWAP_CUT_DB) < 1e-9);
+  let prev = levelsAt('bassSwap', 0, 0.5);
+  for (let k = 0.01; k <= 1; k += 0.01) {
+    const l = levelsAt('bassSwap', k, 0.5);
+    assert.ok(l.inLow >= prev.inLow - 1e-12 && l.outLow <= prev.outLow + 1e-12, `monotonic at ${k}`);
+    prev = l;
+  }
   // Filter fade: HPF rises on the outgoing track, LPF opens on the incoming one, both open at rest.
   assert.equal(levelsAt('filter', 0).outHp, OPEN_HP);
   assert.ok(levelsAt('filter', 0.5).outHp > 200);
@@ -104,6 +119,20 @@ test('mixer levels per style', () => {
   assert.ok(c.inLow.length >= 1500, '~20 ms resolution');
   assert.equal(c.outLow[0], 1);
   assert.equal(c.inLow[c.inLow.length - 1], 1);
+});
+
+test('smooth swap width: an eighth of the transition, one beat to four bars, at most half', () => {
+  assert.equal(swapWidth(30000, 500), SWAP_FRACTION); // 60 beats: 7.5 beats wide
+  assert.equal(swapWidth(2000, 500), 0.25); // 4 beats: at least one beat wide
+  assert.equal(swapWidth(1000, 500), 0.5); // never over half
+  assert.equal(swapWidth(120000, 500), 8000 / 120000); // 240 beats: at most 16 beats (4 bars)
+  assert.equal(swapWidth(30000, null), SWAP_FRACTION);
+  assert.equal(transitionPoints({ fx: 'bassSwap', swapAtMs: 15000, crossfadeMs: 30000, beatMs: 500 }).swapWidth, SWAP_FRACTION);
+  // the window stays inside the transition when the swap point is near an edge
+  const early = swapLows(0, 0.02, 0.2);
+  assert.ok(Math.abs(early.outLow - 1) < 1e-12);
+  const c = automationCurves('bassSwap', 30, 0.5, 0.75, 0);
+  assert.equal(c.inLow[0], 0, 'width 0: the hard swap kills the incoming lows');
 });
 
 test('transition points, labels, key lock choice, tempo helpers', () => {

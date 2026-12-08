@@ -53,6 +53,6 @@ database optimise · notification agents (Discord ✅ via plugin; Telegram, emai
 - **PGS subtitles** can only be burned in, and ASS is flattened to WebVTT.
 - **Downloads** are one item at a time, on phones only.
 - **SyncPlay** has no buffering wait or drift correction.
-- **Audiobooks** lack a sleep timer, bookmarks and series. **Music** lacks gapless, crossfade and loudness.
+- **Audiobooks** lack a sleep timer, bookmarks and series.
 - **Metadata** comes from TMDB only (plugins can now add more).
 - **DLNA** is serve-only.

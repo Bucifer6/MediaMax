@@ -3195,6 +3195,8 @@ export interface DjTransition {
   beatMs?: number | null;
   /** Why this transition was chosen (short, for the UI). */
   reason?: string;
+  /** What the player could not render and was dropped from the plan (reducePlan): 'tempo', 'eq', 'filter', 'echo'. */
+  reduced?: string[];
 }
 
 export interface DjMixTrack {
@@ -3229,6 +3231,11 @@ export interface DjTransitionsRequest {
   transitions?: DjTransitionPreference;
   /** Largest tempo change in percent (clamped to 1–16, default 8). */
   maxStretchPct?: number;
+  /**
+   * What the client's player can render (unset = everything). The plans come back reduced to it (`reduced` on each
+   * transition): e.g. a volume-only phone player sends { eq: false, filter: false, echo: false }.
+   */
+  capabilities?: { tempo?: boolean; eq?: boolean; filter?: boolean; echo?: boolean };
 }
 
 export interface DjTransitionsResponse {

@@ -1,14 +1,26 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
 
-**Songs recognised by how they sound in 1.0.6**
+**Songs recognised by how they sound in 1.0.7**
 
 - **Radio and mixes match songs by how they sound**: each song is now measured much more richly (timbre, rhythm, harmony, voice and dynamics), and radio, Endless, Play as mix, Your DJ and More like this use it to find songs that really sound alike.
 - **Songs with missing or album-only genres get a style learned from the songs that do have tags**, so they land in the right kind of music. The genres shown in your library don't change, and tags that differ from the album's, online tags and anything you edit always win.
 - **It all happens on your server**: nothing is sent anywhere.
 - **The first analysis after the update measures your existing songs in the background**, a few thousand per run, so a large library takes a few runs. **Admins** can follow it in **Admin → Server settings → Metadata → Music identification**.
+
+**Smoother Automix in 1.0.6**
+
+- **Bass swaps are smoother** in the web player's Automix and in DJ mixes. The two basslines now cross over a bar or two instead of switching all at once. The outgoing bass also stays faintly under the new one instead of cutting out.
+- **The Crossfade setting now works in the phone and TV apps** when Automix is off. Before, they ignored it.
+- **Crossfades fit the songs.** When two songs can't be beat-matched, Automix crossfades for about 6 seconds between similar songs. Songs that differ in key, energy, tempo or loudness get 2–4 seconds.
+- **Automix keeps songs whole.**
+  - It skips at most 10 seconds of the next song's intro.
+  - It leaves at most 20 seconds of the current song unplayed.
+  - The current song plays at least half its length (or 30 seconds) before the mix starts.
+  - At least 10 seconds of the next song plays after the mix.
+- **The phone and TV apps** can only change volume, so their Automix now uses short, clean crossfades instead of imitating EQ effects. Two full basslines no longer play together for long.
 
 **Songs recognised by sound and by name in 1.0.5**
 
