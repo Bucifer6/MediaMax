@@ -214,6 +214,27 @@ Your DJ segments (owner, 2026-12-08), after the review found that the segments m
    `providerFetch` and the admin's provider settings, like existing metadata lookups. No per-person consent is
    needed because nothing about a person is sent. The privacy policy and admin help say what is looked up where.
 
+### Knowing what kind of song it is when the tags are wrong (owner, 2026-12-08)
+
+The owner added this goal: the server should understand what kind of song each one is even when its metadata is
+missing or inaccurate. Stage 1b does this in four ways:
+
+1. **Identity comes from the sound.** Any track without a MusicBrainz recording id is fingerprinted when
+   auto-identify is on, not only untagged tracks. The fingerprint names the recording even when the file's artist or
+   title tags are wrong. Tagged tracks get only the id; their titles are left alone.
+2. **Per-song evidence outvotes inherited labels.** A song's styles are a weighted vote over every source. A genre
+   that a track only inherits from its album or artist, such as a compilation tagged "Rock" throughout, is outvoted
+   when the recording's own MusicBrainz, ListenBrainz and Last.fm tags agree on something else. A track tag that
+   differs from its album's is always kept. Genres the admin locked are final.
+3. **Noise is ignored.** Online tags count only when they map to the genre vocabulary. Opinion and trivia tags
+   ("seen live", "favourites", "british") are dropped.
+4. **Similar artists fill gaps.** A song with no usable genre still ranks close to its seed when its artist is
+   similar to the seed's artist.
+
+Stage 2 finishes the job for songs that nobody online knows: the learner predicts their style from the sound.
+*Claude's call, to confirm in the stage 2 plan:* a high-confidence learned style may outrank genres a track only
+inherits from its album or artist, but never the track's own differing tag or an admin choice.
+
 ### Christmas music (stage 1, improved by stage 2)
 
 1. **Recognition** sets `occasion = 'christmas'` on a track (new column or table; *Claude's call:* a generic
