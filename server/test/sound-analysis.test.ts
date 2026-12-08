@@ -209,3 +209,19 @@ test('songs that failed only because their duration was unknown are tried again 
   assert.equal(analysed('snd-known'), 1);
   db.run("DELETE FROM items WHERE id IN ('snd-u0', 'snd-unull', 'snd-known')");
 });
+
+test('a song deleted while it is being decoded is skipped without an error', { skip }, async () => {
+  addTrack('snd-del', makeFile('del.wav'));
+  const p = analyseTrack('snd-del', { withSound: true });
+  db.run('DELETE FROM items WHERE id = ?', 'snd-del'); // while FFmpeg decodes
+  assert.equal(await p, null);
+  assert.equal(rows('snd-del').length, 0);
+  assert.equal(db.all('SELECT 1 FROM track_analysis WHERE item_id = ?', 'snd-del').length, 0);
+  // A deletion during a failing analysis (undecodable file) is skipped too.
+  fs.writeFileSync(path.join(tmp, 'junk.wav'), Buffer.alloc(5000, 7));
+  addTrack('snd-del2', path.join(tmp, 'junk.wav'));
+  const p2 = analyseTrack('snd-del2', { withSound: true });
+  db.run('DELETE FROM items WHERE id = ?', 'snd-del2');
+  assert.equal(await p2, null);
+  assert.equal(db.all('SELECT 1 FROM track_analysis WHERE item_id = ?', 'snd-del2').length, 0);
+});

@@ -226,8 +226,17 @@ export function beatModelCounts(): { refined: number; analyzed: number } {
   return { refined: r?.refined ?? 0, analyzed: r?.analyzed ?? 0 };
 }
 
+/** Run a write for a track only if it still exists (a rescan may delete it during the decode): false when it is gone. */
+function whileExists(itemId: string, write: () => void): boolean {
+  return db.tx(() => {
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', itemId)) return false;
+    write();
+    return true;
+  });
+}
+
 /**
- * Analyse one track (by item id) and store the result. useModel: also run the Beat This! model when it is on (the
+ * Analyse one track (by item id) and store the result. A track deleted meanwhile is skipped (null). useModel: also run the Beat This! model when it is on (the
  * background runs do; requests that wait for the result don't). withSound (the background run only) also measures the
  * sound from the same decode; on-demand analyses leave it to the next background run (soundAll), so a request never
  * waits for it.
@@ -245,12 +254,13 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     await new Promise((r) => setImmediate(r)); // let pending requests run before the (synchronous) DSP
     // 0 or missing = unknown (piped or streamed files): analysePcm then uses the decoded length.
     const a = analysePcm(pcm, m.duration_ms && m.duration_ms > 0 ? m.duration_ms : undefined, beats);
-    db.run(
+    const stored = whileExists(itemId, () => db.run(
       `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       itemId, m.mtime, ANALYSIS_VERSION, a.bpm, a.bpmConfidence, a.beatOffsetMs, a.key, a.camelot, a.energy, a.loudnessDb, a.cueInMs, a.cueOutMs, a.introEndMs, a.outroStartMs, a.durationMs, nowIso(), a.timbre ? JSON.stringify(a.timbre) : null,
       a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs, a.beatModel,
-    );
+    ));
+    if (!stored) return null;
     invalidateFeatures([itemId]);
     if (withSound) {
       // The sound is measured from the PCM already decoded, after a yield so the two DSP passes are separate
@@ -264,10 +274,11 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     }
     return getAnalysis(itemId);
   } catch (e) {
-    db.run(
+    const stored = whileExists(itemId, () => db.run(
       "INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, analyzed_at, error) VALUES (?, ?, ?, ?, ?)",
       itemId, m.mtime, ANALYSIS_VERSION, nowIso(), (e as Error).message.slice(0, 300),
-    );
+    ));
+    if (!stored) return null;
     invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
     if (withSound) saveSound(itemId, m.mtime, null, (e as Error).message);
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
