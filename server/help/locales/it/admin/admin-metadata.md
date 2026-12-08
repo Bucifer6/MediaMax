@@ -33,7 +33,8 @@ I provider vengono interrogati dall'alto verso il basso e riempiono solo i campi
 
 Il **Riconoscimento dei brani** mantiene radio, mix, **Il tuo DJ** e **Fatto per te** nel genere di musica giusto. Si trova in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale** ed è attivo per impostazione predefinita. Ogni 12 ore, o quando premi **Riconosci ora**, cerca i brani online:
 
-- **MusicBrainz** e **ListenBrainz**: i generi e i tag di ogni brano, tramite il suo id di registrazione MusicBrainz o, se manca, con una ricerca rigorosa per artista e titolo, più gli artisti simili. Solo finché il provider MusicBrainz è attivo.
+- **MusicBrainz**: i generi e i tag di ogni brano, tramite il suo id di registrazione MusicBrainz o, se manca, con una ricerca rigorosa per artista e titolo. Solo finché il provider MusicBrainz è attivo.
+- **ListenBrainz**: i tag dei brani che hanno già un id di registrazione MusicBrainz nella tua libreria (un brano trovato solo con la ricerca su MusicBrainz non ne riceve), più gli artisti simili. Solo finché il provider MusicBrainz è attivo.
 - **Last.fm**: i tag principali di ogni brano, per artista e titolo. Solo quando è impostata una chiave API Last.fm in **Amministrazione → Impostazioni del server → Last.fm**.
 - **AcoustID**: i brani senza id di registrazione MusicBrainz vengono prima identificati dal suono, solo quando AcoustID ha una chiave e **Identifica automaticamente le tracce senza tag** è attivo. Un brano che ha già i tag artista e titolo riceve solo l'id (per abbinamenti con punteggio 0,9 o superiore) e mantiene il suo titolo; i brani senza tag vengono identificati come prima.
 

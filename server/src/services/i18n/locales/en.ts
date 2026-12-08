@@ -3089,7 +3089,7 @@ export const en = {
   'admin.musicIdentification.applicationApiKey': 'Application API key',
   'admin.musicIdentification.acoustidApiKey': 'AcoustID API key',
   'admin.musicIdentification.identifyUntaggedTracksAutomatically': 'Identify untagged tracks automatically',
-  'admin.musicIdentification.afterEachMusicScan': 'After each music scan and daily: tracks with no MusicBrainz id and no artist or title tag. With song recognition on, every other track without a MusicBrainz id is identified too, but only its id is stored: titles change only for untagged tracks.',
+  'admin.musicIdentification.afterEachMusicScan': 'After each music scan and daily: tracks with no MusicBrainz id and no artist or title tag. Song recognition’s 12-hourly run also identifies every other track without a MusicBrainz id, storing only the id: titles change only for untagged tracks.',
   'admin.musicIdentification.applyMatchesAutomaticallyFrom': 'Apply matches automatically from score',
   'admin.musicIdentification.0AlwaysAskFix': '0 = always ask (Fix match → Identify by sound). 0.9 or higher is a safe automatic threshold.',
   'admin.musicIdentification.singles': 'Singles',

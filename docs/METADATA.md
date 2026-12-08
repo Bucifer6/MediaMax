@@ -198,9 +198,9 @@ Endless, Play as mix, Your DJ and Made for you can place songs whose files have 
    * **MusicBrainz** (while the MusicBrainz provider is on): the recording's genres and tags by recording MBID; a track
      without one is first matched by a strict artist + title search (score ≥ 95, same artist credit, title and length
      agree).
-   * **ListenBrainz** (while the MusicBrainz provider is on): recording-level tags, 25 recording MBIDs per request.
-   * **Last.fm** (only with an API key in Server settings → Last.fm): `track.getTopTags` by artist and title (and the
-     recording MBID when there is one).
+   * **ListenBrainz** (while the MusicBrainz provider is on): recording-level tags, 25 recording MBIDs per request, only for
+     tracks with a stored recording MBID (a track matched only by the MusicBrainz search gets none).
+   * **Last.fm** (only with an API key in Server settings → Last.fm): `track.getTopTags` by artist and title.
 3. **Similar artists** (while the MusicBrainz provider is on): the ListenBrainz labs similar artists of each library artist
    with an artist MBID, linked to library artists and stored in `artist_similarity`; rechecked weekly.
 
@@ -253,7 +253,7 @@ fill only empty fields, so running both is harmless. You can uninstall them once
 * AcoustID gets fingerprints and durations (3 requests/second); the ListenBrainz labs API gets artist MBIDs. ListenBrainz
   gets a user's own listens and feedback only after that user connects their token.
 * Song recognition sends only song identities: fingerprints and durations to AcoustID, recording MBIDs and artist + title
-  searches to MusicBrainz (1/s), recording MBIDs to ListenBrainz (2/s), artist + title (and the recording MBID) to Last.fm
+  searches to MusicBrainz (1/s), recording MBIDs to ListenBrainz (2/s), artist + title to Last.fm
   (4/s, with the server's API key), artist MBIDs to the ListenBrainz labs API. Never anything about a user: no history,
   likes or user ids. At most one request per service is in flight, and the task runs as a heavy background task so it
   never holds up playback. MusicBrainz and ListenBrainz run only while the MusicBrainz provider is on, Last.fm only with an

@@ -33,7 +33,8 @@ Furnizorii rulează de sus în jos și completează doar câmpurile goale și ne
 
 **Recunoașterea melodiilor** ține radioul, mixurile, **DJ-ul tău** și **Făcute pentru tine** în felul potrivit de muzică. Se află în **Administrare → Setări server → Metadate → Identificarea muzicii** și este activată implicit. La fiecare 12 ore, sau când apeși **Recunoaște acum**, caută melodiile online:
 
-- **MusicBrainz** și **ListenBrainz**: genurile și etichetele fiecărei melodii, după id-ul de înregistrare MusicBrainz sau, dacă lipsește, printr-o căutare strictă după artist și titlu, plus artiștii similari. Doar cât timp furnizorul MusicBrainz este activat.
+- **MusicBrainz**: genurile și etichetele fiecărei melodii, după id-ul de înregistrare MusicBrainz sau, dacă lipsește, printr-o căutare strictă după artist și titlu. Doar cât timp furnizorul MusicBrainz este activat.
+- **ListenBrainz**: etichetele melodiilor care au deja un id de înregistrare MusicBrainz în biblioteca ta (o melodie găsită doar prin căutarea MusicBrainz nu primește niciuna), plus artiștii similari. Doar cât timp furnizorul MusicBrainz este activat.
 - **Last.fm**: etichetele principale ale fiecărei melodii, după artist și titlu. Doar când este setată o cheie API Last.fm în **Administrare → Setări server → Last.fm**.
 - **AcoustID**: melodiile fără id de înregistrare MusicBrainz sunt mai întâi identificate după sunet, doar când AcoustID are o cheie și **Identifică automat piesele fără etichete** este activat. O melodie care are deja etichete de artist și titlu primește doar id-ul (pentru potriviri cu scorul de cel puțin 0,9) și își păstrează titlul; melodiile fără etichete sunt identificate ca înainte.
 

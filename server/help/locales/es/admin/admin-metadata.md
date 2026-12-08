@@ -33,7 +33,8 @@ Los proveedores se ejecutan de arriba abajo y solo rellenan los campos vacíos y
 
 El **Reconocimiento de canciones** mantiene la radio, las mezclas, **Tu DJ** y **Hecho para ti** en el tipo de música adecuado. Está en **Administración → Ajustes del servidor → Metadatos → Identificación de música** y viene activado de forma predeterminada. Cada 12 horas, o cuando pulsas **Reconocer ahora**, busca las canciones en internet:
 
-- **MusicBrainz** y **ListenBrainz**: los géneros y etiquetas de cada canción, por su id de grabación de MusicBrainz o, si no lo tiene, con una búsqueda estricta por artista y título, además de los artistas similares. Solo mientras el proveedor MusicBrainz está activado.
+- **MusicBrainz**: los géneros y etiquetas de cada canción, por su id de grabación de MusicBrainz o, si no lo tiene, con una búsqueda estricta por artista y título. Solo mientras el proveedor MusicBrainz está activado.
+- **ListenBrainz**: las etiquetas de las canciones que ya tienen un id de grabación de MusicBrainz en tu biblioteca (una canción encontrada solo con la búsqueda de MusicBrainz no recibe ninguna), además de los artistas similares. Solo mientras el proveedor MusicBrainz está activado.
 - **Last.fm**: las etiquetas principales de cada canción, por artista y título. Solo cuando hay una clave de API de Last.fm en **Administración → Ajustes del servidor → Last.fm**.
 - **AcoustID**: las canciones sin id de grabación de MusicBrainz se identifican antes por su sonido, solo cuando AcoustID tiene clave e **Identificar automáticamente las pistas sin etiquetas** está activado. Una canción que ya tiene etiquetas de artista y título solo recibe el id (con coincidencias de 0,9 o más) y conserva su título; las canciones sin etiquetas se identifican como antes.
 

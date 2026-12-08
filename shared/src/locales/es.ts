@@ -2959,7 +2959,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.applicationApiKey': 'Clave de API de la aplicación',
   'admin.musicIdentification.acoustidApiKey': 'Clave de API de AcoustID',
   'admin.musicIdentification.identifyUntaggedTracksAutomatically': 'Identificar automáticamente las pistas sin etiquetas',
-  'admin.musicIdentification.afterEachMusicScan': 'Después de cada escaneo de música y a diario: pistas sin id de MusicBrainz y sin etiqueta de artista o título. Con el reconocimiento de canciones activado, también se identifican las demás pistas sin id de MusicBrainz, pero solo se guarda su id: los títulos solo cambian en las pistas sin etiquetas.',
+  'admin.musicIdentification.afterEachMusicScan': 'Después de cada escaneo de música y a diario: pistas sin id de MusicBrainz y sin etiqueta de artista o título. La pasada del reconocimiento de canciones cada 12 horas también identifica las demás pistas sin id de MusicBrainz y solo guarda su id: los títulos solo cambian en las pistas sin etiquetas.',
   'admin.musicIdentification.applyMatchesAutomaticallyFrom': 'Aplicar coincidencias automáticamente a partir de la puntuación',
   'admin.musicIdentification.0AlwaysAskFix': '0 = preguntar siempre (Corregir coincidencia → Identificar por sonido). 0.9 o más es un umbral automático seguro.',
   'admin.musicIdentification.singles': 'Sencillos',

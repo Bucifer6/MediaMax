@@ -33,7 +33,8 @@ Providers run from top to bottom and only fill empty, unlocked fields. **Test** 
 
 **Song recognition** keeps radio, mixes, **Your DJ** and **Made for you** in the right kind of music. It is in **Admin → Server settings → Metadata → Music identification** and is on by default. Every 12 hours, or when you press **Recognise now**, it looks songs up online:
 
-- **MusicBrainz** and **ListenBrainz**: each song's genres and tags, by its MusicBrainz recording id or, without one, a strict artist and title search, plus similar artists. Only while the MusicBrainz provider is on.
+- **MusicBrainz**: each song's genres and tags, by its MusicBrainz recording id or, without one, a strict artist and title search. Only while the MusicBrainz provider is on.
+- **ListenBrainz**: the tags of songs that already have a MusicBrainz recording id in your library (a song found only by the MusicBrainz search gets none), plus similar artists. Only while the MusicBrainz provider is on.
 - **Last.fm**: each song's top tags, by artist and title. Only when a Last.fm API key is set in **Admin → Server settings → Last.fm**.
 - **AcoustID**: songs without a MusicBrainz recording id are first identified by sound, only when AcoustID has a key and **Identify untagged tracks automatically** is on. A song that already has artist and title tags only gets the id (for matches scoring 0.9 or more) and keeps its title; untagged songs are identified as before.
 

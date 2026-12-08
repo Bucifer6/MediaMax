@@ -6,7 +6,7 @@ version: 1.0.4
 **Brani riconosciuti dal suono e dal nome**
 
 - **Radio, mix e Il tuo DJ conoscono meglio i tuoi brani**: i generi di ogni brano e gli artisti simili vengono cercati su MusicBrainz, ListenBrainz e, se il server ha una chiave Last.fm, su Last.fm, così anche i brani con tag di genere assenti o vaghi finiscono nel genere di musica giusto. I generi mostrati nella libreria non cambiano.
-- **Più brani vengono identificati dal suono**: con una chiave AcoustID e l'identificazione automatica attiva, viene identificato ogni brano senza id MusicBrainz, non solo quelli senza tag. I brani che hanno già un titolo lo mantengono.
+- **Più brani vengono identificati dal suono**: con una chiave AcoustID e l'identificazione automatica attiva, viene identificato ogni brano senza id MusicBrainz, non solo quelli senza tag. I brani con i tag artista e titolo mantengono il loro titolo.
 - **Viene inviata solo l'identità dei brani**: impronte audio, id MusicBrainz, artista e titolo. Niente su di te o su cosa ascolti.
 - **Gli amministratori** possono disattivarlo, vederne l'avanzamento o avviarlo subito in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale**.
 

@@ -6,7 +6,7 @@ version: 1.0.4
 **Canciones reconocidas por su sonido y por su nombre**
 
 - **La radio, las mezclas y Tu DJ conocen mejor tus canciones**: los géneros de cada canción y los artistas similares se buscan en MusicBrainz, ListenBrainz y, si el servidor tiene una clave de Last.fm, en Last.fm, así que las canciones con etiquetas de género vagas o ausentes también acaban en el tipo de música adecuado. Los géneros que muestra tu biblioteca no cambian.
-- **Se identifican más canciones por su sonido**: con una clave de AcoustID y la identificación automática activada, se identifica cada canción sin id de MusicBrainz, no solo las que no tienen etiquetas. Las canciones que ya tienen título lo conservan.
+- **Se identifican más canciones por su sonido**: con una clave de AcoustID y la identificación automática activada, se identifica cada canción sin id de MusicBrainz, no solo las que no tienen etiquetas. Las canciones con etiquetas de artista y título conservan su título.
 - **Solo se envía la identidad de las canciones**: huellas acústicas, ids de MusicBrainz, artista y título. Nada sobre ti ni sobre lo que escuchas.
 - **Los administradores** pueden desactivarlo, ver su progreso o ejecutarlo ahora en **Administración → Ajustes del servidor → Metadatos → Identificación de música**.
 

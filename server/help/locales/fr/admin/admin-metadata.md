@@ -33,7 +33,8 @@ Les fournisseurs s’exécutent de haut en bas et ne remplissent que les champs 
 
 La **Reconnaissance des morceaux** garde la radio, les mix, **Votre DJ** et **Fait pour vous** dans le bon type de musique. Elle se trouve dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale** et elle est activée par défaut. Toutes les 12 heures, ou quand vous appuyez sur **Reconnaître maintenant**, elle recherche les morceaux en ligne :
 
-- **MusicBrainz** et **ListenBrainz** : les genres et tags de chaque morceau, par son identifiant d’enregistrement MusicBrainz ou, à défaut, par une recherche stricte sur l’artiste et le titre, ainsi que les artistes similaires. Seulement tant que le fournisseur MusicBrainz est activé.
+- **MusicBrainz** : les genres et tags de chaque morceau, par son identifiant d’enregistrement MusicBrainz ou, à défaut, par une recherche stricte sur l’artiste et le titre. Seulement tant que le fournisseur MusicBrainz est activé.
+- **ListenBrainz** : les tags des morceaux qui ont déjà un identifiant d’enregistrement MusicBrainz dans votre bibliothèque (un morceau trouvé seulement par la recherche MusicBrainz n’en reçoit pas), ainsi que les artistes similaires. Seulement tant que le fournisseur MusicBrainz est activé.
 - **Last.fm** : les tags principaux de chaque morceau, par artiste et titre. Seulement quand une clé API Last.fm est définie dans **Administration → Paramètres du serveur → Last.fm**.
 - **AcoustID** : les morceaux sans identifiant d’enregistrement MusicBrainz sont d’abord identifiés par le son, seulement quand AcoustID a une clé et que **Identifier automatiquement les pistes sans tags** est activé. Un morceau qui a déjà des tags d’artiste et de titre reçoit seulement l’identifiant (pour les correspondances de 0,9 ou plus) et garde son titre ; les morceaux sans tags sont identifiés comme avant.
 

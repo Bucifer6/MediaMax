@@ -3033,7 +3033,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.applicationApiKey': 'Cheie API a aplicației',
   'admin.musicIdentification.acoustidApiKey': 'Cheie API AcoustID',
   'admin.musicIdentification.identifyUntaggedTracksAutomatically': 'Identifică automat piesele fără etichete',
-  'admin.musicIdentification.afterEachMusicScan': 'După fiecare scanare muzicală și zilnic: piesele fără id MusicBrainz și fără etichetă de artist sau titlu. Cu recunoașterea melodiilor activată sunt identificate și celelalte piese fără id MusicBrainz, dar se salvează doar id-ul lor: titlurile se schimbă doar la piesele fără etichete.',
+  'admin.musicIdentification.afterEachMusicScan': 'După fiecare scanare muzicală și zilnic: piesele fără id MusicBrainz și fără etichetă de artist sau titlu. Rularea recunoașterii melodiilor, la fiecare 12 ore, identifică și celelalte piese fără id MusicBrainz, salvând doar id-ul lor: titlurile se schimbă doar la piesele fără etichete.',
   'admin.musicIdentification.applyMatchesAutomaticallyFrom': 'Aplică automat potrivirile de la scorul',
   'admin.musicIdentification.0AlwaysAskFix': '0 = întreabă mereu (Corectează potrivirea → Identifică după sunet). 0,9 sau mai mult este un prag automat sigur.',
   'admin.musicIdentification.singles': 'Single-uri',

@@ -6,7 +6,7 @@ version: 1.0.4
 **Songs recognised by sound and by name**
 
 - **Radio, mixes and Your DJ know your songs better**: each song's genres and similar artists are looked up on MusicBrainz, ListenBrainz and, when the server has a Last.fm key, Last.fm, so songs with missing or vague genre tags still land in the right kind of music. The genres shown in your library don't change.
-- **More songs are identified by sound**: with an AcoustID key and automatic identification on, every song without a MusicBrainz id is identified, not only untagged ones. Songs that already have a title keep it.
+- **More songs are identified by sound**: with an AcoustID key and automatic identification on, every song without a MusicBrainz id is identified, not only untagged ones. Songs with artist and title tags keep their title.
 - **Only song identities are sent**: sound fingerprints, MusicBrainz ids, artist and title. Nothing about you or what you play.
 - **Admins** can turn it off, see its progress or run it now in **Admin → Server settings → Metadata → Music identification**.
 

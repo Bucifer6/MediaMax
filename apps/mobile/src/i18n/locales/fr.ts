@@ -2920,7 +2920,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.applicationApiKey': 'Clé API de l’application',
   'admin.musicIdentification.acoustidApiKey': 'Clé API AcoustID',
   'admin.musicIdentification.identifyUntaggedTracksAutomatically': 'Identifier automatiquement les pistes sans tags',
-  'admin.musicIdentification.afterEachMusicScan': 'Après chaque analyse musicale et chaque jour : pistes sans identifiant MusicBrainz ni tag d’artiste ou de titre. Avec la reconnaissance des morceaux activée, les autres pistes sans identifiant MusicBrainz sont aussi identifiées, mais seul leur identifiant est enregistré : les titres ne changent que pour les pistes sans tags.',
+  'admin.musicIdentification.afterEachMusicScan': 'Après chaque analyse musicale et chaque jour : pistes sans identifiant MusicBrainz ni tag d’artiste ou de titre. Le passage de la reconnaissance des morceaux toutes les 12 heures identifie aussi les autres pistes sans identifiant MusicBrainz, en n’enregistrant que leur identifiant : les titres ne changent que pour les pistes sans tags.',
   'admin.musicIdentification.applyMatchesAutomaticallyFrom': 'Appliquer automatiquement les correspondances à partir du score',
   'admin.musicIdentification.0AlwaysAskFix': '0 = toujours demander (Corriger la correspondance → Identifier par le son). 0.9 ou plus est un seuil automatique sûr.',
   'admin.musicIdentification.liveAlbums': 'Albums live',
