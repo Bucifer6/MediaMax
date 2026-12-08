@@ -212,7 +212,8 @@ export async function parsePrompt(user: User, prompt: string): Promise<ParsedPro
   if (['steady', 'build', 'peak', 'wave', 'chill'].includes(String(j.curve))) req.curve = j.curve as DjEnergyCurve;
   if (j.preferFavorites === true) req.preferFavorites = true;
   // Anything the model left out falls back to what the rules found.
-  // A Christmas request keeps no Christmas genre the model picked (the occasion says it, and hands over when they run out).
+  // A Christmas request whose genres are only Christmas tags keeps none of them (the occasion says it, and hands over
+  // when the carols run out).
   const merged: DjMixRequest = withoutChristmasGenres({ ...rules.request, ...Object.fromEntries(Object.entries(req).filter(([, v]) => v !== undefined)) });
   const summary = typeof j.summary === 'string' && j.summary.length <= 120 ? j.summary : rules.summary;
   const seedName = typeof j.seed === 'string' && j.seed.trim() ? j.seed.trim().slice(0, 100) : rules.seedName;
