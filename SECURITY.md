@@ -24,3 +24,16 @@ deployment files (`deploy/`, `packaging/`, `docker/`, `nas/`) and the release wo
 Out of scope: problems that need the attacker to already be an administrator of the server, denial of service by
 flooding, issues in third-party services (Trakt, OpenSubtitles, Subs.ro, Plex, IPTV providers), and missing hardening
 on a server that its owner exposed to the internet without the recommended reverse proxy (see `docs/DEPLOY.md`).
+
+## Verifying downloads
+
+Every file attached to a release, and the Docker image, carries a signed build provenance attestation (Sigstore,
+made by the release workflow). With the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify vibe-1.2.3-windows-x64-setup.exe -R Bucifer6/MediaMax
+gh attestation verify oci://ghcr.io/bucifer6/vibe:1.2.3 -R Bucifer6/MediaMax
+```
+
+This proves the file was built by this repository's release workflow, from the commit it names. `SHA256SUMS.txt`
+lists every file's checksum; it is attested too. Releases up to 1.0.0 have none.
