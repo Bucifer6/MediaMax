@@ -95,13 +95,14 @@ export interface TransitionTargets {
 /**
  * Schedule a whole transition on the audio clock, starting at `t0` (context time) and lasting `durSec`.
  * `scale` multiplies a control's curve (e.g. the deck gains carry a ReplayGain factor).
- * `echoDelaySec` = the echo-out delay (beat-synced); only used by the echo style.
+ * `echoDelaySec` = the echo-out delay (beat-synced); only used by the echo style. `swapWidth` = the smooth bass
+ * swap's width (transitionPoints; 0 = the hard swap).
  */
 export function scheduleTransition(
   ctx: BaseAudioContext, tg: TransitionTargets, fx: DjTransitionFx, t0: number, durSec: number, kSwap: number, kCut: number,
-  opts: { scale?: Partial<Record<keyof MixLevels, number>>; echoDelaySec?: number | null } = {},
+  opts: { scale?: Partial<Record<keyof MixLevels, number>>; echoDelaySec?: number | null; swapWidth?: number } = {},
 ) {
-  const curves = automationCurves(fx, durSec, kSwap, kCut);
+  const curves = automationCurves(fx, durSec, kSwap, kCut, opts.swapWidth);
   const params: Partial<Record<keyof MixLevels, AudioParam | null | undefined>> = {
     outGain: tg.outGain, inGain: tg.inGain,
     outLow: tg.out?.low.gain, inLow: tg.in?.low.gain,

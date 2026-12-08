@@ -6,6 +6,7 @@ import {
   automixAction, automixApplies, automixLabel, BlendRunner, camelotMatch, fixedFade, foldTempo, fxGains, glideRate, isGaplessJoin, matchRates,
   nextBarMs, nextQueueIndex, pausedFromOutside, phaseNudge, trackEndLoadsNext, pickFx, planAutomix, prepareBlend, sanitizePlan, transitionPoints,
   AUTOMIX_ARM_MS, AUTOMIX_LATE_FADE_MS, AUTOMIX_PRELOAD_LEAD_MS,
+  applyMusicRules, crossfadePlan, fadeLengthMs, fadeSimilarity, reducePlan, PHONE_CAPS, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
 } from '../src/player/automix.ts';
 
 const item = (id, extra = {}) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null, ...extra });
@@ -306,4 +307,76 @@ test('sleep timer "end of this track": the next track loads (paused) only when s
   assert.equal(trackEndLoadsNext(3, 2, 'all'), true);
   assert.equal(trackEndLoadsNext(1, 0, 'one'), true, 'Repeat One reloads the track (paused), so the timer really stops it');
   assert.equal(trackEndLoadsNext(0, 0, 'all'), false);
+});
+
+/* ------------------------------------------- music-player rules ------------------------------------------- */
+
+test('crossfade length follows how alike the tracks are: 6 / 4 / 2 s at auto', () => {
+  const aa = ana('a', 124);
+  assert.equal(fadeLengthMs(aa, ana('b', 124), 'auto'), 6000);
+  assert.equal(fadeLengthMs(aa, ana('b', 124, { camelot: '3B', energy: 0.95 }), 'auto'), 4000);
+  assert.equal(fadeLengthMs(aa, ana('b', 90, { camelot: '3B', energy: 0.1, loudnessDb: -20 }), 'auto'), 2000);
+  assert.equal(fadeLengthMs(null, ana('b', 124), 'smooth'), 8000, 'not analysed: the style length');
+  assert.ok(fadeSimilarity(aa, ana('b', 124)) === 1);
+  assert.equal(fixedFade(item('a'), aa, item('b'), ana('b', 90, { camelot: '3B', energy: 0.1, loudnessDb: -20 })).crossfadeMs, 2000);
+});
+
+test('music-player rules: intro skip ≤ 10 s, outro cut ≤ 20 s, minimum bodies, whole bars for blends', () => {
+  const a = item('a');
+  const b = item('b');
+  const aa = ana('a', 120);
+  const ab = ana('b', 120, { cueInMs: 0 });
+  const bar = 2000;
+  // a blend that skips 40 s of intro and leaves 60 s of the outgoing track unplayed
+  const tr = { mixOutMs: 150000, mixInMs: 40000, crossfadeMs: 16 * bar, tempoRatio: 1, style: 'blend', keyMatch: 'perfect', bpmDelta: 0, fx: 'bassSwap', swapAtMs: 8 * bar, beatMs: 500 };
+  const r = applyMusicRules(tr, a, aa, b, ab);
+  assert.ok(r.mixInMs <= MAX_INTRO_SKIP_MS && (40000 - r.mixInMs) % bar === 0, `intro skip ${r.mixInMs}`);
+  assert.ok(238000 - (r.mixOutMs + r.crossfadeMs) <= MAX_OUTRO_CUT_MS, `outro cut ${238000 - (r.mixOutMs + r.crossfadeMs)}`);
+  assert.equal((r.mixOutMs - 150000) % bar, 0, 'moved by whole bars');
+  assert.ok(r.mixOutMs + r.crossfadeMs <= 240000);
+  // too early: the outgoing track plays at least half of it / 30 s first
+  const early = applyMusicRules({ ...tr, mixOutMs: 10000, mixInMs: 0 }, a, aa, b, ab);
+  assert.ok(early.mixOutMs >= 30000, `out body ${early.mixOutMs}`);
+  // a short incoming track keeps 10 s after the blend
+  const shortB = item('b', { durationMs: 40000 });
+  const sb = applyMusicRules({ ...tr, mixOutMs: 200000, mixInMs: 0 }, a, aa, shortB, ana('b', 120, { cueInMs: 0, durationMs: 40000 }));
+  assert.ok(sb.mixInMs + sb.crossfadeMs <= 40000 - MIN_IN_BODY_MS, `in body ${sb.crossfadeMs}`);
+  assert.equal(sb.crossfadeMs % bar, 0);
+  // a fade moves freely
+  const f = applyMusicRules({ ...tr, style: 'fade', fx: 'none', mixInMs: 30000, swapAtMs: undefined, crossfadeMs: 6000 }, a, aa, b, ab);
+  assert.equal(f.mixInMs, MAX_INTRO_SKIP_MS);
+  assert.equal(f.mixOutMs, 238000 - 6000 - MAX_OUTRO_CUT_MS);
+  // a plan that already follows the rules is unchanged
+  const ok = { ...tr, mixOutMs: 206000, mixInMs: 0 };
+  assert.deepEqual(applyMusicRules(ok, a, aa, b, ab), ok);
+  assert.ok(MIN_OUT_BODY_MS === 30000);
+});
+
+test('reduced plans: what a player cannot render is dropped and listed', () => {
+  const blend = { mixOutMs: 200000, mixInMs: 0, crossfadeMs: 32000, tempoRatio: 1.03, style: 'blend', keyMatch: 'perfect', bpmDelta: 3, fx: 'bassSwap', swapAtMs: 16000, beatMs: 500 };
+  assert.equal(reducePlan(blend, null), blend);
+  assert.equal(reducePlan(blend, { tempo: true, eq: true }), blend);
+  const vol = reducePlan(blend, { eq: false, filter: false, echo: false });
+  assert.deepEqual([vol.fx, vol.crossfadeMs, vol.swapAtMs, vol.reduced], ['none', 8000, undefined, ['eq']]);
+  const noTempo = reducePlan(blend, { tempo: false });
+  assert.deepEqual([noTempo.style, noTempo.tempoRatio, noTempo.crossfadeMs, noTempo.reduced], ['fade', 1, 8000, ['tempo']]);
+  assert.equal(reducePlan({ ...blend, fx: 'echo', crossfadeMs: 4000 }, { echo: false }).crossfadeMs, 3000);
+  assert.equal(reducePlan({ ...blend, fx: 'filter' }, { filter: false }).crossfadeMs, 32000);
+  // sanitizePlan applies both
+  const s = sanitizePlan(blend, item('a'), ana('a', 120), item('b'), ana('b', 123.6, { cueInMs: 0 }), 'auto', 0.06, { eq: false });
+  assert.deepEqual(s.reduced, ['eq']);
+});
+
+test('the Crossfade setting plays on the phone while Automix is off (it used to be ignored)', () => {
+  const a = item('a');
+  const b = item('b');
+  const tr = crossfadePlan(a, ana('a', 120), b, ana('b', 120), 5, false);
+  assert.deepEqual([tr.style, tr.fx, tr.crossfadeMs, tr.mixOutMs, tr.mixInMs, tr.tempoRatio], ['fade', 'none', 5000, 238000 - 5000, 120, 1]);
+  assert.equal(crossfadePlan(a, null, b, null, 0, false), null, '0 s: off');
+  assert.equal(crossfadePlan(item('a', { parentId: 'al' }), null, item('b', { parentId: 'al' }), null, 5, false), null, 'an album in order stays gapless');
+  assert.ok(crossfadePlan(item('a', { parentId: 'al' }), null, item('b', { parentId: 'al' }), null, 5, true), 'shuffled: fades');
+  assert.equal(crossfadePlan(item('s', { durationMs: 9000 }), null, b, null, 12, false).crossfadeMs, 3000, 'a third of the shorter track');
+  assert.equal(crossfadePlan(a, null, { ...b, type: 'episode' }, null, 5, false), null, 'music only');
+  // the phone renders volume and tempo only
+  assert.deepEqual(PHONE_CAPS, { tempo: true, eq: false, filter: false, echo: false });
 });

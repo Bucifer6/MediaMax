@@ -88,7 +88,8 @@ export function fixedFade(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackA
   const durB = ab?.durationMs || b.durationMs || 0;
   const end = aa?.cues?.endMs ?? aa?.cueOutMs;
   const cueOut = end && end > 0 ? Math.min(end, durA || Infinity) : durA;
-  let len = FIXED_FADE_MS[style];
+  // the style's length for alike tracks, shorter for different ones (fadeLengthMs)
+  let len = fadeLengthMs(aa, ab, style);
   // Never more than a third of either track.
   if (durA > 0) len = Math.min(len, durA / 3);
   if (durB > 0) len = Math.min(len, durB / 3);
@@ -163,16 +164,141 @@ export function planAutomix(
 
 /**
  * Make a plan (server's or local) safe for the player: Automix never stretches past its own limit (it then
- * becomes a plain crossfade), and the crossfade fits before the end of the outgoing track.
+ * becomes a plain crossfade), the music-player rules hold (applyMusicRules), the plan is reduced to what the player
+ * can render (`caps`, reducePlan), and the crossfade fits before the end of the outgoing track.
  */
-export function sanitizePlan(tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference, maxStretch = AUTOMIX_MAX_STRETCH): DjTransition {
-  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return fixedFade(a, aa, b, ab, style);
+export function sanitizePlan(
+  tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference, maxStretch = AUTOMIX_MAX_STRETCH,
+  caps: PlayerCapabilities | null = null,
+): DjTransition {
+  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return reducePlan(applyMusicRules(fixedFade(a, aa, b, ab, style), a, aa, b, ab), caps);
+  tr = reducePlan(applyMusicRules(tr, a, aa, b, ab), caps);
   const durA = aa?.durationMs || a.durationMs || 0;
   if (durA > 0 && tr.mixOutMs + tr.crossfadeMs > durA + 50) {
     const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
     return { ...tr, crossfadeMs: len, swapAtMs: tr.swapAtMs != null ? Math.min(tr.swapAtMs, len / 2) : undefined };
   }
   return tr;
+}
+
+/* ------------------------------------------------------------------------------------------------------------ */
+/* Music-player rules (after the music-player mode of Crate's Smart Mix): a music player keeps the songs whole.   */
+/* ------------------------------------------------------------------------------------------------------------ */
+
+/** At most this much of the incoming track's intro (after its leading silence) is skipped. */
+export const MAX_INTRO_SKIP_MS = 10000;
+/** At most this much of the outgoing track (before its trailing silence) is left unplayed after the transition. */
+export const MAX_OUTRO_CUT_MS = 20000;
+/** The outgoing track plays at least min(half of it, this long) before the transition starts. */
+export const MIN_OUT_BODY_MS = 30000;
+/** At least this much of the incoming track plays after the transition. */
+export const MIN_IN_BODY_MS = 10000;
+
+/**
+ * How alike two analysed tracks are for a plain crossfade, 0–1 (null when either is not analysed): key relation,
+ * energy, tempo and loudness. Alike tracks get the style's full crossfade, others a shorter one.
+ */
+export function fadeSimilarity(aa: TrackAnalysis | null, ab: TrackAnalysis | null): number | null {
+  if (!aa || !ab) return null;
+  const parts: number[] = [];
+  const key = camelotMatch(aa.camelot, ab.camelot);
+  if (key !== 'unknown') parts.push(key === 'perfect' ? 1 : key === 'compatible' ? 0.8 : key === 'energy' ? 0.5 : 0);
+  if (Number.isFinite(aa.energy) && Number.isFinite(ab.energy)) parts.push(1 - Math.min(1, Math.abs(ab.energy - aa.energy) / 0.4));
+  if (aa.bpm && ab.bpm) parts.push(1 - Math.min(1, Math.max(0, Math.abs(foldTempo(aa.bpm, ab.bpm) - 1) - 0.03) / 0.12));
+  if (aa.loudnessDb != null && ab.loudnessDb != null) parts.push(1 - Math.min(1, Math.max(0, Math.abs(ab.loudnessDb - aa.loudnessDb) - 2) / 8));
+  return parts.length ? parts.reduce((s, x) => s + x, 0) / parts.length : null;
+}
+
+/** Plain crossfade length (ms) for a pair: the style's length when alike, two thirds of it when somewhat, a third when not (auto: 6 / 4 / 2 s). */
+export function fadeLengthMs(aa: TrackAnalysis | null, ab: TrackAnalysis | null, style: DjTransitionPreference = 'auto'): number {
+  const base = FIXED_FADE_MS[style];
+  const s = fadeSimilarity(aa, ab);
+  if (s == null) return base;
+  return Math.round(base * (s >= 0.65 ? 1 : s >= 0.4 ? 2 / 3 : 1 / 3));
+}
+
+/**
+ * Apply the music-player rules to a plan (moves are whole bars of a beat-matched blend, so it stays on the grid):
+ * the incoming intro skip is at most MAX_INTRO_SKIP_MS, the outgoing outro cut at most MAX_OUTRO_CUT_MS, the
+ * outgoing track has played min(half, MIN_OUT_BODY_MS) first, and MIN_IN_BODY_MS of the incoming one is left after.
+ */
+export function applyMusicRules(tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null): DjTransition {
+  const out = { ...tr };
+  const durA = aa?.durationMs || a.durationMs || 0;
+  const durB = ab?.durationMs || b.durationMs || 0;
+  const blend = out.style === 'blend';
+  const barA = blend && out.beatMs ? out.beatMs * 4 : 0;
+  const barB = blend && ab?.bpm ? 240000 / ab.bpm : 0;
+  const ratio = blend ? out.tempoRatio || 1 : 1;
+  // intro skip
+  const cueIn = Math.max(0, ab?.cueInMs ?? 0);
+  if (out.mixInMs - cueIn > MAX_INTRO_SKIP_MS) {
+    const over = out.mixInMs - cueIn - MAX_INTRO_SKIP_MS;
+    out.mixInMs = barB ? out.mixInMs - Math.ceil(over / barB - 1e-9) * barB : cueIn + MAX_INTRO_SKIP_MS;
+    if (out.mixInMs < cueIn - 1) out.mixInMs = cueIn;
+    out.inPhrase = null;
+  }
+  // outro cut and the outgoing body
+  if (durA > 0) {
+    const endA = Math.min(durA, aa?.cues?.endMs ?? aa?.cueOutMs ?? durA) || durA;
+    const latest = durA - out.crossfadeMs;
+    const minStart = (aa?.cueInMs ?? 0) + Math.min(durA / 2, MIN_OUT_BODY_MS);
+    const later = (target: number) => {
+      if (target <= out.mixOutMs) return;
+      const want = barA ? out.mixOutMs + Math.ceil((target - out.mixOutMs) / barA - 1e-9) * barA : target;
+      const fit = barA ? out.mixOutMs + Math.floor((latest - out.mixOutMs) / barA + 1e-9) * barA : latest;
+      const next = Math.min(want, fit);
+      if (next > out.mixOutMs) { out.mixOutMs = next; out.phraseAligned = false; out.outPhrase = null; }
+    };
+    later(endA - out.crossfadeMs - MAX_OUTRO_CUT_MS);
+    later(minStart);
+  }
+  // the incoming body
+  if (durB > 0 && out.mixInMs + out.crossfadeMs * ratio > durB - MIN_IN_BODY_MS) {
+    let len = Math.max(0, (durB - MIN_IN_BODY_MS - out.mixInMs) / ratio);
+    if (barA) len = Math.floor(len / barA + 1e-9) * barA;
+    if (len < (barA || 1000)) len = Math.max(0, Math.min(out.crossfadeMs, (durB - out.mixInMs) / ratio / 3));
+    if (len < out.crossfadeMs) {
+      out.crossfadeMs = Math.round(len);
+      if (out.swapAtMs != null) out.swapAtMs = Math.min(out.swapAtMs, Math.round(len / 2));
+    }
+  }
+  out.mixOutMs = Math.round(Math.max(0, out.mixOutMs));
+  out.mixInMs = Math.round(Math.max(0, out.mixInMs));
+  return out;
+}
+
+/** What a player can render: tempo changes, the EQ bass swap, the filter sweeps, the echo. Unset = yes. */
+export interface PlayerCapabilities {
+  tempo?: boolean;
+  eq?: boolean;
+  filter?: boolean;
+  echo?: boolean;
+}
+
+/**
+ * The plan a player with `caps` can play: a blend it cannot tempo-match becomes a crossfade of at most 8 s (beats
+ * that drift apart for half a minute flam); an effect it cannot render becomes a plain crossfade (a bass swap
+ * played on volume alone would bring the new bassline in at full under the old one, so it is kept to 4 bars), echo
+ * of at most 3 s. `reduced` lists what was dropped.
+ */
+export function reducePlan(tr: DjTransition, caps: PlayerCapabilities | null | undefined): DjTransition {
+  if (!caps) return tr;
+  const reduced: string[] = [];
+  let out = tr;
+  if (caps.tempo === false && out.style === 'blend' && Math.abs((out.tempoRatio || 1) - 1) > 0.005) {
+    out = { ...out, style: 'fade', tempoRatio: 1, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined };
+    reduced.push('tempo');
+  }
+  const fx = out.fx ?? 'none';
+  const lacks = (fx === 'bassSwap' && caps.eq === false) || (fx === 'filter' && caps.filter === false) || (fx === 'echo' && caps.echo === false);
+  if (lacks) {
+    // a plain fade of two full basslines: kept to 4 bars (8 s without a beat)
+    const len = fx === 'echo' ? Math.min(out.crossfadeMs, 3000) : fx === 'bassSwap' ? Math.min(out.crossfadeMs, out.beatMs ? out.beatMs * 16 : 8000) : out.crossfadeMs;
+    out = { ...out, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.round(len) };
+    reduced.push(fx === 'bassSwap' ? 'eq' : fx);
+  }
+  return reduced.length ? { ...out, reduced: [...(tr.reduced ?? []), ...reduced] } : tr;
 }
 
 /** Wall-clock length of a transition (the plan is in the outgoing track's own time). */

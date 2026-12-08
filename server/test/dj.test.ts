@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { estimateTempo, onsetEnvelope, chroma, estimateKey, keyCompatibility, loudness, mixPoints } from '../src/services/dj/dsp.ts';
-import { planTransition, tempoDistance, curveTarget } from '../src/services/dj/mix.ts';
+import { planTransition, tempoDistance, curveTarget, reducePlan, playerCapabilities } from '../src/services/dj/mix.ts';
 import type { TrackAnalysis } from '@mediamax/shared';
 
 const RATE = 11025;
@@ -95,4 +95,18 @@ test('energy curves', () => {
   assert.ok(curveTarget('build', 1, 0.5) > curveTarget('build', 0, 0.5));
   assert.ok(curveTarget('peak', 0.7, 0.5) > curveTarget('peak', 1, 0.5));
   assert.equal(curveTarget('steady', 0.3, 0.42), 0.42);
+});
+
+test('client capabilities: junk ignored, plans reduced to what the player renders', () => {
+  assert.equal(playerCapabilities(null), null);
+  assert.equal(playerCapabilities([true]), null);
+  assert.equal(playerCapabilities({ eq: 'no' }), null);
+  assert.deepEqual(playerCapabilities({ eq: false, filter: false, echo: false, junk: 1 }), { eq: false, filter: false, echo: false });
+  const blend = { mixOutMs: 200000, mixInMs: 0, crossfadeMs: 32000, tempoRatio: 1.03, style: 'blend' as const, keyMatch: 'perfect' as const, bpmDelta: 3, fx: 'bassSwap' as const, swapAtMs: 16000, beatMs: 500 };
+  assert.equal(reducePlan(blend, null), blend);
+  assert.equal(reducePlan(null, { eq: false }), null);
+  const r = reducePlan(blend, { eq: false });
+  assert.deepEqual([r.fx, r.crossfadeMs, r.swapAtMs, r.reduced], ['none', 8000, undefined, ['eq']]);
+  const t = reducePlan(blend, { tempo: false, eq: false });
+  assert.deepEqual([t.style, t.tempoRatio, t.fx, t.reduced], ['fade', 1, 'none', ['tempo', 'eq']]);
 });
