@@ -6045,6 +6045,32 @@ export interface OfflineSyncResult {
 export type AiLlmKind = 'ollama' | 'openai' | 'anthropic' | 'gemini';
 
 /** One language model in the ordered fallback chain (Admin → AI). */
+/** A hosted AI service that may receive what someone types or plays (Ask, AI DJ, the DJ's voice, recaps). */
+export interface AiHostedRecipient {
+  /** The name the admin gave it in Admin → AI (e.g. "OpenAI"). */
+  name: string;
+  /** Where the data goes (e.g. "api.openai.com"). */
+  host: string;
+}
+
+/** GET /ai/features: what the apps should show, and whether this person allowed hosted AI services. */
+export interface AiFeatures {
+  ask: boolean;
+  recaps: boolean;
+  /** A language model is used for Ask / recaps in this request (hosted ones only with permission). */
+  askUsesModel: boolean;
+  recapsUseModel: boolean;
+  /** Hosted services the server could send this person's questions, DJ requests and titles to. Empty: all local. */
+  hosted: AiHostedRecipient[];
+  /** This person's answer: true allowed, false declined, null not asked yet (the apps ask before using AI). */
+  consent: boolean | null;
+}
+
+/** PUT /ai/consent */
+export interface AiConsentRequest {
+  allow: boolean;
+}
+
 export interface AiLlmProvider {
   /** Stable id (letters, digits, - and _). */
   id: string;

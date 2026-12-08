@@ -16,6 +16,7 @@ import { RealtimeSocket } from '@/api/ws';
 import { ALL_FEATURES } from '@/theme/defaults';
 import { emit } from '@/utils/events';
 import { t as tr } from '@/i18n';
+import { newAiConsentGate } from '@/ai/consent';
 
 export interface SavedServer {
   /** SystemInfo.id */
@@ -44,7 +45,7 @@ interface SessionValue {
   features: FeatureFlags;
   lockServer: boolean;
   error: string | null;
-  addServer: (input: string) => Promise<SavedServer>;
+  addServer: (input: string, opts?: { allowHttp?: boolean }) => Promise<SavedServer>;
   selectServer: (id: string) => Promise<void>;
   removeServer: (id: string) => Promise<void>;
   completeLogin: (auth: AuthResponse) => Promise<void>;
@@ -105,7 +106,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const api = useMemo(() => {
     if (!server || !device) return null;
-    return new MediaMaxClient({ baseUrl: server.url, token, device, onUnauthorized: (tok) => handleUnauthorizedRef.current(tok) });
+    // A fresh permission check for hosted AI services per signed-in session (src/ai/consentGate.ts).
+    return new MediaMaxClient({ baseUrl: server.url, token, device, onUnauthorized: (tok) => handleUnauthorizedRef.current(tok), beforeAi: newAiConsentGate() });
   }, [server, device, token]);
 
   const persistServers = useCallback(async (list: SavedServer[]) => {
@@ -340,9 +342,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [refreshBranding]);
 
   const addServer = useCallback(
-    async (input: string) => {
+    async (input: string, opts: { allowHttp?: boolean } = {}) => {
       const dev = device ?? (await getDeviceInfo());
-      const { baseUrl, info: sys } = await probeServer(input);
+      const { baseUrl, info: sys } = await probeServer(input, opts);
       const now = new Date().toISOString();
       const existing = serversRef.current.find((s) => s.id === sys.id);
       const srv: SavedServer = existing

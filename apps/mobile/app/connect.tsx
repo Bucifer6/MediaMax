@@ -1,7 +1,8 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
+import { ApiError } from '@/api/client';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
@@ -16,6 +17,16 @@ import { useTheme } from '@/theme';
 import { t as tr } from '@/i18n';
 import { openAppLink, PRIVACY_URL } from '@/appLinks';
 
+/** "This server has no secure connection: connect over plain HTTP on your local network?" */
+function confirmPlainHttp(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(tr('app.connect.plainHttpTitle'), `${message}\n\n${tr('app.connect.plainHttpWarning')}`, [
+      { text: tr('player.cancel'), style: 'cancel', onPress: () => resolve(false) },
+      { text: tr('app.connect.connectAnyway'), onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
+
 export default function ConnectScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -29,11 +40,17 @@ export default function ConnectScreen() {
     setBusy(true);
     setError(null);
     try {
-      await addServer(url);
+      try {
+        await addServer(url);
+      } catch (e) {
+        // A server on the local network without HTTPS: connecting over plain HTTP is the person's choice.
+        if (!(e instanceof ApiError && e.code === 'needs_http') || !(await confirmPlainHttp(e.message))) throw e;
+        await addServer(url, { allowHttp: true });
+      }
       setUrl('');
       router.replace('/login');
     } catch (e) {
-      setError(e instanceof Error ? e.message : tr('app.connect.couldNotConnect'));
+      setError(e instanceof ApiError && e.code === 'needs_http' ? null : e instanceof Error ? e.message : tr('app.connect.couldNotConnect'));
     } finally {
       setBusy(false);
     }

@@ -28,6 +28,14 @@ configurait dans le DJ IA : votre modèle DJ existant a été déplacé ici auto
 Ce qu’un service hébergé reçoit : les requêtes du DJ avec des titres de chansons, les questions posées à Demander, les
 descriptions des épisodes résumés et les lignes de sous-titres à traduire. Rien d’autre de votre bibliothèque.
 
+**Chacun décide.** Un service sur cet ordinateur ou sur le réseau local (Ollama, Piper, un serveur auto-hébergé) est
+utilisé pour tout le monde. Un service hébergé n’est utilisé pour quelqu’un qu’après son accord : les applications
+téléphone et TV le demandent avant la première utilisation de Demander, du DJ IA ou d’un résumé, en nommant chaque service
+hébergé, et chacun peut changer sa réponse dans **Réglages → Services d’IA** de l’application. Tant que quelqu’un n’a pas
+répondu dans une application, ses requêtes depuis les applications n’utilisent que les services locaux, ou le
+fonctionnement de base de chaque fonction. L’application web continue d’utiliser tous les services pour ceux qui n’ont
+pas répondu.
+
 Sous **Fonctionnalités**, vous pouvez activer ou désactiver une à une Demander, les résumés, les sous-titres automatiques
 et l’utilisation du modèle par le DJ.
 

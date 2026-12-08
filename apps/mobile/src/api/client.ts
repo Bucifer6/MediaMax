@@ -160,13 +160,46 @@ export function buildQuery(q?: Query): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** Normalise what a user typed ("media.local:8096", "https://x/api/v1/") into candidate base URLs. */
-export function candidateBaseUrls(input: string): string[] {
+/** The host of a URL ("http://[fd00::1]:8484/x" -> "fd00::1"), lower-case; '' when there is none. */
+export function hostOf(url: string): string {
+  const m = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)/i.exec(url);
+  return m ? m[1].replace(/^\[|\]$/g, '').toLowerCase() : '';
+}
+
+/**
+ * A host on the local network, where plain HTTP may be used: loopback, private, link-local and CGNAT addresses
+ * (Tailscale's 100.64.0.0/10, encrypted by WireGuard), localhost, single-label names and local-only domains (.local,
+ * .lan, .home.arpa, .internal, and Tailscale's .ts.net).
+ */
+export function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase();
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (v4) {
+    const a = Number(v4[1]);
+    const b = Number(v4[2]);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (h.includes(':')) return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  if (h === 'localhost' || !h.includes('.')) return !!h;
+  return /\.(local|lan|home\.arpa|internal|localdomain|localhost|ts\.net)$/.test(h);
+}
+
+/**
+ * Normalise what a user typed ("media.local:8096", "https://x/api/v1/") into the base URLs to try, in order. A server on
+ * the internet is only reached over HTTPS: `http://` to a public address is refused. On the local network HTTPS is
+ * tried first, and plain HTTP only when the person chose it: typed `http://`, or `allowHttp` after they agreed to
+ * connect without encryption (probeServer's `needs_http`).
+ */
+export function candidateBaseUrls(input: string, opts: { allowHttp?: boolean } = {}): string[] {
   let s = input.trim().replace(/\/+$/, '');
   s = s.replace(/\/api\/v1$/i, '');
-  if (/^https?:\/\//i.test(s)) return [s];
-  // Bare host: prefer https, fall back to http (LAN servers rarely have TLS).
-  return [`https://${s}`, `http://${s}`];
+  if (/^https:\/\//i.test(s)) return [s];
+  if (/^http:\/\//i.test(s)) {
+    if (!isLocalHost(hostOf(s))) throw new ApiError(0, 'https_required', tr('app.connect.httpsRequired'));
+    return [s];
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
+  return opts.allowHttp && isLocalHost(hostOf(`http://${s}`)) ? [`https://${s}`, `http://${s}`] : [`https://${s}`];
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -209,10 +242,14 @@ export function isNetworkError(e: unknown): boolean {
   return e instanceof ApiError && e.code === 'network';
 }
 
-/** Validate a server by calling /system/info. Returns the working base URL. */
-export async function probeServer(input: string): Promise<{ baseUrl: string; info: SystemInfo }> {
+/**
+ * Validate a server by calling /system/info. Returns the working base URL. When a local server answered no HTTPS and
+ * plain HTTP wasn't allowed, throws `needs_http`: the connect screen asks, then calls again with `allowHttp`.
+ */
+export async function probeServer(input: string, opts: { allowHttp?: boolean } = {}): Promise<{ baseUrl: string; info: SystemInfo }> {
   let lastErr: unknown = null;
-  for (const base of candidateBaseUrls(input)) {
+  const candidates = candidateBaseUrls(input, opts);
+  for (const base of candidates) {
     try {
       const res = await fetchWithTimeout(`${base}${API_PREFIX}/system/info`, { headers: { Accept: 'application/json' } }, 7000);
       if (!res.ok) throw new ApiError(res.status, 'http', tr('app.connect.serverAnswered', { status: res.status }));
@@ -222,6 +259,10 @@ export async function probeServer(input: string): Promise<{ baseUrl: string; inf
     } catch (e) {
       lastErr = e;
     }
+  }
+  // A bare local address that has no HTTPS: plain HTTP is the person's choice, never a silent fallback.
+  if (!opts.allowHttp && candidates.length === 1 && candidates[0].startsWith('https://') && !/^https:\/\//i.test(input.trim()) && isLocalHost(hostOf(candidates[0]))) {
+    throw new ApiError(0, 'needs_http', tr('app.connect.noSecureConnection', { host: hostOf(candidates[0]) }));
   }
   if (lastErr instanceof ApiError) throw lastErr;
   throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
@@ -233,6 +274,23 @@ export interface ClientOptions {
   device: DeviceInfo;
   /** A request was refused as not signed in; `token` is the token that request used. */
   onUnauthorized?: (token: string | null) => void;
+  /**
+   * Runs before any request that can reach the server's AI services (isAiRequest): the app asks the person whether
+   * hosted AI services may receive their data (src/ai/consentGate.ts). Never throws; the server enforces the answer.
+   */
+  beforeAi?: (client: MediaMaxClient) => Promise<void>;
+}
+
+/**
+ * Requests whose handling can call the server's AI services: Ask, recaps, and the AI DJ with its voice (a DJ mix only
+ * when it carries a spoken request). Automix planning, DJ rules, feedback and status never do.
+ */
+export function isAiRequest(method: string, path: string, body?: unknown): boolean {
+  const p = path.split('?')[0];
+  if (p === '/ask' || /^\/items\/[^/]+\/recap$/.test(p)) return true;
+  if (p === '/dj/host' || p === '/dj/break' || p === '/dj/session' || p.startsWith('/dj/session/')) return true;
+  if (p === '/dj/mix' && method === 'POST') return !!(body && typeof body === 'object' && (body as { prompt?: unknown }).prompt);
+  return false;
 }
 
 export interface RequestOptions {
@@ -257,16 +315,18 @@ export class MediaMaxClient {
   readonly token: string | null;
   readonly device: DeviceInfo;
   private onUnauthorized?: (token: string | null) => void;
+  private beforeAi?: (client: MediaMaxClient) => Promise<void>;
 
   constructor(opts: ClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
     this.token = opts.token;
     this.device = opts.device;
     this.onUnauthorized = opts.onUnauthorized;
+    this.beforeAi = opts.beforeAi;
   }
 
   withToken(token: string | null): MediaMaxClient {
-    return new MediaMaxClient({ baseUrl: this.baseUrl, token, device: this.device, onUnauthorized: this.onUnauthorized });
+    return new MediaMaxClient({ baseUrl: this.baseUrl, token, device: this.device, onUnauthorized: this.onUnauthorized, beforeAi: this.beforeAi });
   }
 
   /** Headers for any request, including native players/downloaders. */
@@ -361,6 +421,7 @@ export class MediaMaxClient {
   }
 
   async request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+    if (this.beforeAi && isAiRequest(method, path, opts.body)) await this.beforeAi(this);
     const url = `${this.baseUrl}${API_PREFIX}${path}${buildQuery(opts.query)}`;
     const init: RequestInit = { method, headers: this.headers(opts.body !== undefined), signal: opts.signal };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { AiHealthResponse, AiLlmProvider, AiTtsProvider, AiProviderTestRequest, AiProviderTestResponse, AiStatus, AskRequest, AskResponse, RecapResponse, WhisperModelSize } from '@mediamax/shared';
+import type { AiConsentRequest, AiFeatures, AiHealthResponse, AiLlmProvider, AiTtsProvider, AiProviderTestRequest, AiProviderTestResponse, AiStatus, AskRequest, AskResponse, RecapResponse, WhisperModelSize } from '@mediamax/shared';
 import { requireAdmin, requireUser } from '../http.js';
 import { badRequest, forbidden } from '../util/errors.js';
 import { aiSettings, featureEnabled, llmAvailable, llmChat, llmConfigured, llmUsage } from '../services/ai/llm.js';
@@ -13,7 +13,8 @@ import { reqT } from '../services/translate.js';
 import { runTask } from '../services/tasks.js';
 import { chatOnce } from '../services/ai/llm.js';
 import { fallbackEvents, providerHealth, runChain } from '../services/ai/chain.js';
-import { speakChain } from '../services/ai/tts.js';
+import { speakChain, ttsProviders } from '../services/ai/tts.js';
+import { getAiConsent, hostedRecipients, setAiConsent } from '../services/ai/hosted.js';
 import { getSettings } from '../services/settings.js';
 import { logger } from '../util/log.js';
 
@@ -139,10 +140,24 @@ export default async function aiRoutes(app: FastifyInstance) {
 
   /* ------------------------------ users ------------------------------ */
 
-  // What the apps should show: Ask, recaps, and whether a model makes them smarter.
-  app.get('/ai/features', async (req) => {
-    requireUser(req);
-    return { ask: featureEnabled('ask'), recaps: featureEnabled('recaps'), askUsesModel: llmAvailable('ask'), recapsUseModel: llmAvailable('recaps') };
+  // What the apps should show: Ask, recaps, whether a model makes them smarter, and the hosted AI services that would
+  // receive this person's questions and titles (the apps ask before using them: services/ai/hosted.ts).
+  const features = (userId: string): AiFeatures => ({
+    ask: featureEnabled('ask'),
+    recaps: featureEnabled('recaps'),
+    askUsesModel: llmAvailable('ask'),
+    recapsUseModel: llmAvailable('recaps'),
+    hosted: hostedRecipients(aiSettings(), ttsProviders()),
+    consent: getAiConsent(userId),
+  });
+  app.get('/ai/features', async (req): Promise<AiFeatures> => features(requireUser(req).user.id));
+
+  // The person's answer to "send to these AI services?", from the apps' prompt or Settings. Applies on every device.
+  app.put<{ Body: AiConsentRequest }>('/ai/consent', async (req): Promise<AiFeatures> => {
+    const { user } = requireUser(req);
+    if (typeof req.body?.allow !== 'boolean') throw badRequest('allow must be true or false');
+    setAiConsent(user.id, req.body.allow);
+    return features(user.id);
   });
 
   app.post<{ Body: AskRequest }>('/ask', async (req): Promise<AskResponse> => {
