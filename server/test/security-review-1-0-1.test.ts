@@ -68,8 +68,14 @@ test('settings that decide who can sign in need an administrator on a device, no
   const scan = await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: { 'x-api-key': key }, payload: { scanIntervalMinutes: 60 } });
   assert.equal(scan.statusCode, 200);
   const { token } = issueToken(admin.id, { deviceId: 'rv-oidc-dev', deviceName: 'Browser', platform: 'web' });
-  const dev = await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: bearer(token), payload: { oidc: { enabled: false } } });
+  const dev = await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: bearer(token), payload: { oidc: { enabled: false }, serverName: '<img src=x onerror=alert(1)>' } });
   assert.equal(dev.statusCode, 200);
+  // Text an admin typed comes back as JSON data, never as an HTML page (CodeQL js/reflected-xss).
+  assert.match(String(dev.headers['content-type']), /^application\/json/);
+  assert.equal(dev.json().serverName, '<img src=x onerror=alert(1)>');
+  const read = await app.inject({ method: 'GET', url: '/api/v1/settings', headers: bearer(token) });
+  assert.match(String(read.headers['content-type']), /^application\/json/);
+  assert.equal(read.json().serverName, '<img src=x onerror=alert(1)>');
 });
 
 test('a password change or reset removes the PIN; showing a user on the sign-in screen is a credential change', async () => {
