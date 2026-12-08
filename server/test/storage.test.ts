@@ -269,8 +269,8 @@ test('scheduler integration: deferral outside the window, piggyback run for the 
   assert.equal(storage._queue().isDeferred('hdr-formats'), false);
 
   // Settings are validated.
-  const s = storage.saveStorageSettings({ windowStart: '25:00', pollIntervalMinutes: 5, watchMode: 'bogus' as any });
-  assert.equal(s.pollIntervalMinutes, 60);
+  const s = storage.saveStorageSettings({ windowStart: '25:00', pollIntervalMinutes: 2, watchMode: 'bogus' as any });
+  assert.equal(s.pollIntervalMinutes, 5, 'polled at most every 5 minutes');
   assert.equal(s.watchMode, 'auto', 'unknown modes fall back to the default');
   assert.notEqual(s.windowStart, '25:00');
   storage.saveStorageSettings({ diskFriendly: false });

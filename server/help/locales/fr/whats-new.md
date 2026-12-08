@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.3
+version: 1.0.4
 ---
+
+**Détection des nouveaux médias dans la 1.0.4**
+
+- **Les nouveaux films et épisodes d’un partage réseau apparaissent en quelques minutes** : les dossiers sur des chemins `\\serveur\partage` et des montages réseau sous Linux sont vérifiés toutes les 15 minutes par défaut (6 heures auparavant), et vous pouvez descendre jusqu’à 5 dans **Administration → Stockage → Interroger toutes les (minutes)**. Une valeur enregistrée auparavant est conservée : baissez-la à cet endroit si elle est encore à 360.
+- **Chaque vérification n’analyse que les dossiers modifiés**, pas toute la bibliothèque, et ne ralentit donc pas la lecture en cours.
+- **Un dossier de bibliothèque inaccessible au démarrage du serveur** (NAS en veille ou hors ligne, disque pas encore monté) est réessayé toutes les quelques minutes, puis analysé dès qu’il revient. Avant, il n’était plus surveillé jusqu’au redémarrage suivant.
 
 **Confidentialité et sécurité dans la 1.0.3**
 

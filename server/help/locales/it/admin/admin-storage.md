@@ -20,7 +20,7 @@ La cartella dei dati (database, cache delle immagini, miniature, anteprime di sc
 
 ## 2. Rilevare i nuovi file {#2-detecting-new-files}
 
-**Rileva nuovi file** usa le notifiche di modifica, che non risvegliano mai un disco in sospensione. Scegli il polling solo per le condivisioni di rete le cui modifiche non vengono segnalate, e mantieni l'intervallo lungo (**Polling ogni (minuti)**, almeno 60).
+**Rileva nuovi file** è su **Automatico** per impostazione predefinita: le cartelle sui dischi locali usano le notifiche di modifica, che non risvegliano mai un disco in sospensione; le cartelle sulle condivisioni di rete (percorsi `\\server\condivisione` e mount di rete su Linux) vengono controllate ogni **Polling ogni (minuti)** (15 se non lo cambi, almeno 5). Ogni controllo legge solo le date delle cartelle e analizza solo le cartelle modificate, quindi i nuovi film ed episodi su una condivisione compaiono entro quel tempo. Se i dischi del NAS vanno in sospensione, un intervallo più lungo (o la modalità rispettosa dei dischi) li lascia riposare. Una cartella della libreria non raggiungibile all'avvio di Vibe (condivisione offline, unità non ancora montata) viene riprovata ogni pochi minuti e analizzata quando torna disponibile.
 
 ## 3. Modalità rispettosa dei dischi {#3-disk-friendly-mode}
 

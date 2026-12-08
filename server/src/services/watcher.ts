@@ -4,8 +4,8 @@ import { db } from '../db.js';
 import { parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { scanLibrary } from './scanner.js';
-import { DirWatcher, folderSignature } from './storage/dirwatch.js';
-import { getStorageSettings, noteDiskAwake, stateForKey, diskKeyForPath } from './storage/storage.js';
+import { DirWatcher, folderSignatures } from './storage/dirwatch.js';
+import { getStorageSettings, noteDiskAwake, stateForKey, diskKeyForPath, MIN_POLL_MINUTES } from './storage/storage.js';
 import { inWindow } from './storage/window.js';
 import { isNetworkPath } from './storage/mounts.js';
 import type { StorageLibraryInfo, StorageSettings } from '@mediamax/shared';
@@ -13,7 +13,9 @@ import type { StorageLibraryInfo, StorageSettings } from '@mediamax/shared';
 const log = logger('watcher');
 
 type PathMode = StorageLibraryInfo['watch']['mode'];
-interface LibWatch { key: string; mode: PathMode; watchers: DirWatcher[]; directories: number; error: string | null }
+/** A native watcher on one library folder, and when it was started (a failed one is started again after retryMs). */
+interface FolderWatch { w: DirWatcher; since: number }
+interface LibWatch { key: string; mode: PathMode; folders: Map<string, FolderWatch> }
 
 /**
  * How one library folder is watched. Auto: native on local disks, polling on network shares, where native watching
@@ -28,11 +30,15 @@ const watched = new Map<string, LibWatch>();
 const timers = new Map<string, NodeJS.Timeout>();
 /** Changed top-level entries per library since its last watcher scan (with their root); null = scan it all. */
 const pending = new Map<string, Map<string, { root: string; maybeFile: boolean }> | null>();
-const signatures = new Map<string, string>();
+/** Poll signatures per library folder: one per top-level folder (and the folder itself), see folderSignatures. */
+const signatures = new Map<string, Map<string, string>>();
 let pollTimer: NodeJS.Timeout | null = null;
 let pollEvery = 0;
-/** Debounce for watcher scans (copies settle meanwhile); more changed folders than MAX_PATHS → a full scan. */
-export const watchTiming = { settleMs: 30000 };
+/**
+ * Debounce for watcher scans (copies settle meanwhile); more changed folders than MAX_PATHS → a full scan.
+ * retryMs: how soon a library folder that couldn't be watched (share offline, drive not mounted) is tried again.
+ */
+export const watchTiming = { settleMs: 30000, retryMs: 5 * 60000 };
 const MAX_PATHS = 50;
 
 /**
@@ -98,14 +104,33 @@ async function scanPaths(units: Map<string, { root: string; maybeFile: boolean }
   return out.size > MAX_PATHS ? null : [...out];
 }
 
-/** Watch library folders (inotify on directories only) and trigger a debounced rescan on changes; start polling if any folder needs it. */
+/** Start the native watcher of one library folder. `again`: it couldn't be watched before, so changes were missed. */
+function watchFolder(lib: { id: string; name: string }, p: string, again: boolean): FolderWatch {
+  const w = new DirWatcher(p, (rel) => changed(lib.id, lib.name, p, rel));
+  // The folder walk is asynchronous (a big library has tens of thousands of folders); counts fill in as it ends.
+  void w.start().then((r) => {
+    if (w.failed) log.debug(`Cannot watch ${p}: ${r.error} (tried again every ${Math.round(watchTiming.retryMs / 60000)} min; scheduled scans still apply)`);
+    else if (r.error) log.debug(`Cannot fully watch ${p}: ${r.error} (scheduled scans still apply)`);
+    if (again && !w.failed) {
+      // Back after being unreachable: whatever was added meanwhile was never reported, so scan the library.
+      log.info(`Watching "${lib.name}" again (${p})`);
+      changed(lib.id, lib.name, p);
+    }
+  });
+  return { w, since: Date.now() };
+}
+
+/**
+ * Watch library folders (inotify on directories only) and trigger a debounced rescan on changes; start polling if any
+ * folder needs it. Runs every minute: a folder that couldn't be watched is tried again after watchTiming.retryMs.
+ */
 export function syncWatchers() {
   const mode = getStorageSettings().watchMode;
-  const libs = db.all("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
+  const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
   const wanted = new Map(libs.map((l) => [l.id, `${mode}|${l.paths}`]));
   for (const [id, w] of watched) {
     if (wanted.get(id) !== w.key) {
-      w.watchers.forEach((x) => x.close());
+      for (const f of w.folders.values()) f.w.close();
       watched.delete(id);
     }
   }
@@ -114,22 +139,20 @@ export function syncWatchers() {
     const paths = parseJson<string[]>(lib.paths, []);
     const modes = paths.map((p) => pathWatchMode(mode, p));
     if (modes.includes('poll')) anyPolled = true;
-    if (watched.has(lib.id)) continue;
+    const existing = watched.get(lib.id);
+    if (existing) {
+      for (const [p, f] of existing.folders) {
+        if (!f.w.failed || Date.now() - f.since < watchTiming.retryMs) continue;
+        f.w.close();
+        existing.folders.set(p, watchFolder(lib, p, true));
+      }
+      continue;
+    }
     // A library with folders on both kinds of disk shows as native (its folder count); its shares are still polled.
     const libMode = modes.includes('native') ? 'native' : pathWatchMode(mode, paths[0] ?? '');
-    const entry: LibWatch = { key: `${mode}|${lib.paths}`, mode: libMode, watchers: [], directories: 0, error: null };
+    const entry: LibWatch = { key: `${mode}|${lib.paths}`, mode: libMode, folders: new Map() };
     paths.forEach((p, i) => {
-      if (modes[i] !== 'native') return;
-      const w = new DirWatcher(p, (rel) => changed(lib.id, lib.name, p, rel));
-      entry.watchers.push(w);
-      // The folder walk is asynchronous (a big library has tens of thousands of folders); counts fill in as it ends.
-      void w.start().then((r) => {
-        entry.directories += r.directories;
-        if (r.error) {
-          entry.error = r.error;
-          log.debug(`Cannot fully watch ${p}: ${r.error} (scheduled scans still apply)`);
-        }
-      });
+      if (modes[i] === 'native') entry.folders.set(p, watchFolder(lib, p, false));
     });
     watched.set(lib.id, entry);
   }
@@ -139,7 +162,7 @@ export function syncWatchers() {
 /** Polling (poll mode, or network shares in auto mode): compare folder timestamps every N minutes. */
 function syncPolling(needed: boolean) {
   const s = getStorageSettings();
-  const every = needed ? Math.max(60, s.pollIntervalMinutes) : 0;
+  const every = needed ? Math.max(MIN_POLL_MINUTES, s.pollIntervalMinutes) : 0;
   if (every === pollEvery) return;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
@@ -153,38 +176,58 @@ function syncPolling(needed: boolean) {
   void pollOnce();
 }
 
+/** The folders whose poll signature differs between two polls of a library folder (new and removed ones included). */
+function changedFolders(prev: Map<string, string>, next: Map<string, string>): string[] {
+  const out: string[] = [];
+  for (const [unit, sig] of next) if (prev.get(unit) !== sig) out.push(unit);
+  for (const unit of prev.keys()) if (!next.has(unit)) out.push(unit);
+  return out;
+}
+
+/**
+ * One poll of the polled library folders: libraries with changes get a scan of just the changed top-level folders
+ * (a full scan when there are more than MAX_PATHS). Returns how many libraries had changes.
+ */
 export async function pollOnce(): Promise<number> {
   const s = getStorageSettings();
-  let triggered = 0;
-  const libs = db.all("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
+  const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
   // Every root is read at once: one share that is asleep or slow (each gets a time limit) mustn't hold up the others.
-  // Results are then handled in library order, as before.
   // Auto mode polls only network shares (local folders have native watchers).
   const roots = libs.flatMap((lib) => parseJson<string[]>(lib.paths, []).map((p) => ({ lib, p })))
     .filter(({ p }) => s.watchMode !== 'auto' || pathWatchMode('auto', p) === 'poll');
   const sigs = await Promise.all(roots.map(async ({ p }) => {
     // Disk-friendly: only poll inside the window or when the disk is known to be awake.
     if (s.diskFriendly && !inWindow(new Date(), s.windowStart, s.windowEnd) && (await stateForKey(diskKeyForPath(p))) !== 'active') return null;
-    return folderSignature(p);
+    return folderSignatures(p);
   }));
+  // Changed folders per library, in library order (null: too many, scan it all).
+  const found = new Map<string, { name: string; paths: string[] | null }>();
   roots.forEach(({ lib, p }, i) => {
     const sig = sigs[i];
     if (sig == null) return;
     const k = `${lib.id}|${p}`;
     const prev = signatures.get(k);
     signatures.set(k, sig);
-    if (prev !== undefined && prev !== sig) {
-      triggered++;
-      log.info(`Folder changes found in "${lib.name}" (poll), scanning`);
-      void scanLibrary(lib.id);
-    }
+    if (!prev) return;
+    const units = changedFolders(prev, sig);
+    if (!units.length) return;
+    const f = found.get(lib.id) ?? { name: lib.name, paths: [] };
+    f.paths = f.paths && f.paths.length + units.length <= MAX_PATHS ? [...f.paths, ...units] : null;
+    found.set(lib.id, f);
   });
-  return triggered;
+  for (const [libId, f] of found) {
+    log.info(`Folder changes found in "${f.name}" (poll), scanning${f.paths ? ` ${f.paths.length} folder(s)` : ''}`);
+    void scanLibrary(libId, f.paths ? { paths: f.paths } : {});
+  }
+  return found.size;
 }
 
 export function watchInfo(libId: string): StorageLibraryInfo['watch'] {
   const w = watched.get(libId);
-  if (w) return { mode: w.mode, directories: w.directories, error: w.error };
+  if (w) {
+    const folders = [...w.folders.values()].map((f) => f.w.result());
+    return { mode: w.mode, directories: folders.reduce((n, r) => n + r.directories, 0), error: folders.find((r) => r.error)?.error ?? null };
+  }
   const mode = getStorageSettings().watchMode;
   return { mode: mode === 'auto' ? 'native' : mode, directories: 0, error: null };
 }

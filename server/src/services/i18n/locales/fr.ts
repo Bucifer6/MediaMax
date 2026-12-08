@@ -2154,7 +2154,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.storage.detectNewFiles': 'Détecter les nouveaux fichiers',
   'admin.storage.nativeUsesInotifyFsevents': 'Automatique surveille nativement les dossiers locaux et interroge les partages réseau (chemins \\\\serveur\\partage et montages réseau sous Linux) ; les lecteurs réseau avec une lettre comptent comme locaux. Le mode natif n’interroge jamais.',
   'admin.storage.pollEveryMinutes': 'Interroger toutes les (minutes)',
-  'admin.storage.atLeast60Polling': 'Au moins 60. L’interrogation lit le contenu des dossiers, ce qui réveille les disques.',
+  'admin.storage.atLeast5Polling': 'Au moins 5. Chaque interrogation lit les dates des dossiers du partage (ce qui peut réveiller ses disques) et n’analyse que les dossiers modifiés.',
   'admin.storage.diskFriendlyMode': 'Mode respectueux des disques',
   'admin.storage.automaticLocalDisksNative': 'Automatique : natif pour les disques locaux, interrogation pour les partages réseau (recommandé)',
   'admin.storage.nativeFileChangeNotifications': 'Notifications natives de modification de fichiers',

@@ -2250,7 +2250,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.storage.detectNewFiles': 'Detectează fișiere noi',
   'admin.storage.nativeUsesInotifyFsevents': 'Automat urmărește nativ folderele locale și interoghează partajările de rețea (căi \\\\server\\partajare și montări de rețea pe Linux); literele de unitate mapate contează ca locale. Nativ nu interoghează niciodată.',
   'admin.storage.pollEveryMinutes': 'Interoghează la fiecare (minute)',
-  'admin.storage.atLeast60Polling': 'Cel puțin 60. Interogarea citește listele folderelor, ceea ce trezește discurile.',
+  'admin.storage.atLeast5Polling': 'Cel puțin 5. Fiecare interogare citește datele folderelor de pe partajare (ceea ce poate trezi discurile) și scanează doar folderele care s-au schimbat.',
   'admin.storage.diskFriendlyMode': 'Mod prietenos cu discurile',
   'admin.storage.automaticLocalDisksNative': 'Automat: nativ pentru discuri locale, interogare pentru partajări de rețea (recomandat)',
   'admin.storage.nativeFileChangeNotifications': 'Notificări native de schimbare a fișierelor',

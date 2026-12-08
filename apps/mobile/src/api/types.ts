@@ -4082,7 +4082,7 @@ export interface StorageSettings {
    * native = inotify/FSEvents (no polling); poll = check folder timestamps every pollIntervalMinutes; off = scheduled scans only.
    */
   watchMode: 'auto' | 'native' | 'poll' | 'off';
-  /** Poll interval for poll mode, and for network shares in auto mode (minimum 60). */
+  /** Poll interval for poll mode, and for network shares in auto mode (default 15, minimum 5). */
   pollIntervalMinutes: number;
 }
 

@@ -2144,7 +2144,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.storage.detectNewFiles': 'Rileva nuovi file',
   'admin.storage.nativeUsesInotifyFsevents': 'Automatico monitora in modo nativo le cartelle locali ed esegue il polling delle condivisioni di rete (percorsi \\\\server\\condivisione e mount di rete su Linux); le lettere di unità mappate contano come locali. La modalità nativa non esegue mai il polling.',
   'admin.storage.pollEveryMinutes': 'Polling ogni (minuti)',
-  'admin.storage.atLeast60Polling': 'Almeno 60. Il polling legge l\'elenco delle cartelle, il che risveglia i dischi.',
+  'admin.storage.atLeast5Polling': 'Almeno 5. Ogni polling legge le date delle cartelle della condivisione (il che può risvegliare i dischi) e analizza solo le cartelle modificate.',
   'admin.storage.diskFriendlyMode': 'Modalità rispettosa dei dischi',
   'admin.storage.automaticLocalDisksNative': 'Automatico: nativo per i dischi locali, polling per le condivisioni di rete (consigliato)',
   'admin.storage.nativeFileChangeNotifications': 'Notifiche native di modifica dei file',

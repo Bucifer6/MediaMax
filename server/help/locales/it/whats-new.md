@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.3
+version: 1.0.4
 ---
+
+**Rilevamento dei nuovi contenuti nella 1.0.4**
+
+- **I nuovi film ed episodi su una condivisione di rete compaiono in pochi minuti**: le cartelle su percorsi `\\server\condivisione` e mount di rete su Linux vengono controllate ogni 15 minuti per impostazione predefinita (prima ogni 6 ore), e puoi scendere fino a 5 in **Amministrazione → Archiviazione → Polling ogni (minuti)**. Un valore salvato in precedenza viene mantenuto, quindi abbassalo lì se è ancora 360.
+- **Ogni controllo analizza solo le cartelle modificate**, non l'intera libreria, quindi non rallenta ciò che è in riproduzione.
+- **Una cartella della libreria non raggiungibile all'avvio del server** (NAS in sospensione o offline, unità non ancora montata) viene riprovata ogni pochi minuti e analizzata quando torna disponibile. Prima non veniva più monitorata fino al riavvio successivo.
 
 **Privacy e sicurezza nella 1.0.3**
 

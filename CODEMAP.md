@@ -91,8 +91,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: native watching of Windows SMB shares reported bursts that started scans during playback and blocked the
   server; that is why auto polls shares. `StorageLibraryInfo.watch.mode` is the effective mode (never `auto`).
 - Watch out: `mounts()` is Linux-only, so Windows mapped drive letters and macOS `/Volumes` shares count as local
-  (native). Disk-friendly mode also gates polling of shares to the window. Polling takes its first signatures when
-  the timer starts (boot, mode switch); a change between two polls of a share rescans its whole library.
+  (native). Disk-friendly mode also gates polling of shares to the window. Polling (default every 15 min, at least 5)
+  takes its first signatures when the timer starts (boot, mode switch); signatures are per top-level folder
+  (`folderSignatures`), so a poll scans only the folders whose timestamps changed (plus the root's own files).
+- Watch out: a native watcher whose folder couldn't be reached at start (`DirWatcher.failed`) is started again by the
+  every-minute `syncWatchers` after `watchTiming.retryMs` (5 min), then the library is scanned. Test: `watcher-detect.test.ts`.
 
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).

@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.3
+version: 1.0.4
 ---
+
+**Detecting new media in 1.0.4**
+
+- **New films and episodes on a network share show up within minutes**: folders on `\\server\share` paths and Linux network mounts are checked every 15 minutes by default (it was 6 hours), and you can go as low as 5 in **Admin → Storage → Poll every (minutes)**. A value you saved before is kept, so lower it there if it's still 360.
+- **Each check scans only the folders that changed**, not the whole library, so it doesn't slow down whatever is playing.
+- **A library folder that couldn't be reached when the server started** (NAS asleep or offline, drive not mounted yet) is tried again every few minutes and scanned once it's back. Before, it wasn't watched until the next restart.
 
 **Privacy and security in 1.0.3**
 

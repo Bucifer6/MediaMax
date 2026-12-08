@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.3
+version: 1.0.4
 ---
+
+**Detección de contenido nuevo en 1.0.4**
+
+- **Las películas y episodios nuevos de un recurso compartido de red aparecen en minutos**: las carpetas en rutas `\\servidor\recurso` y montajes de red en Linux se comprueban cada 15 minutos de forma predeterminada (antes cada 6 horas), y puedes bajarlo hasta 5 en **Administración → Almacenamiento → Sondear cada (minutos)**. Un valor guardado antes se mantiene, así que bájalo ahí si sigue en 360.
+- **Cada comprobación analiza solo las carpetas que cambiaron**, no toda la biblioteca, así que no ralentiza lo que se está reproduciendo.
+- **Una carpeta de biblioteca a la que no se podía acceder al arrancar el servidor** (NAS dormido o desconectado, unidad aún sin montar) se vuelve a intentar cada pocos minutos y se analiza cuando vuelve. Antes no se vigilaba hasta el siguiente reinicio.
 
 **Privacidad y seguridad en 1.0.3**
 
