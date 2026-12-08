@@ -3,7 +3,7 @@ title: Fournisseurs de métadonnées et correction des correspondances
 summary: Configurez TMDB et les autres fournisseurs de métadonnées, choisissez les sources d’illustrations et corrigez les mauvaises correspondances.
 section: admin
 audience: admin
-keywords: métadonnées, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, audnexus, omdb, lrclib, open library, google books, illustrations, affiches, posters, corriger la correspondance, fix match, mauvaise correspondance, modifier les métadonnées, verrouiller, actualiser les métadonnées, ordre des épisodes
+keywords: métadonnées, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, acoustid, listenbrainz, last.fm, reconnaissance des morceaux, reconnaître la musique, audnexus, omdb, lrclib, open library, google books, illustrations, affiches, posters, corriger la correspondance, fix match, mauvaise correspondance, modifier les métadonnées, verrouiller, actualiser les métadonnées, ordre des épisodes
 related: admin-libraries, missing-items
 order: 10
 ---
@@ -18,6 +18,9 @@ order: 10
 | fanart.tv | Logos, clear art, arrière-plans | Obligatoire (gratuite) |
 | TheAudioDB | Biographies et illustrations des artistes | Obligatoire |
 | MusicBrainz | Identifiants d’artistes et d’albums, genres | Aucune |
+| AcoustID | Identifie les morceaux par le son (**Identification musicale**, en bas de la page) | Obligatoire (gratuite) |
+| ListenBrainz | Tags des morceaux et artistes similaires pour la reconnaissance des morceaux, tant que MusicBrainz est activé | Aucune |
+| Last.fm (tags) | Tags des morceaux pour la reconnaissance des morceaux | La clé API Last.fm dans **Administration → Paramètres du serveur → Last.fm** |
 | Audnexus, Open Library, Google Books | Livres audio, chapitres | Aucune (facultative pour Google Books) |
 | LRCLIB | Paroles synchronisées | Aucune |
 | OMDb | Notes IMDb, Rotten Tomatoes et Metacritic | Obligatoire |
@@ -25,6 +28,21 @@ order: 10
 Les fournisseurs s’exécutent de haut en bas et ne remplissent que les champs vides et non verrouillés. **Tester** vérifie une clé. Une fois enregistrées, les clés sont en écriture seule. Les fournisseurs sans clé sont activés par défaut.
 
 **Source d’illustrations préférée** détermine, pour chaque type, quel fournisseur peut remplacer les illustrations téléchargées. Les fichiers d’illustrations locaux et les illustrations que vous avez importées ou verrouillées ne sont jamais remplacés.
+
+## Reconnaissance des morceaux {#song-recognition}
+
+La **Reconnaissance des morceaux** garde la radio, les mix, **Votre DJ** et **Fait pour vous** dans le bon type de musique. Elle se trouve dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale** et elle est activée par défaut. Toutes les 12 heures, ou quand vous appuyez sur **Reconnaître maintenant**, elle recherche les morceaux en ligne :
+
+- **MusicBrainz** : les genres et tags de chaque morceau, par son identifiant d’enregistrement MusicBrainz ou, à défaut, par une recherche stricte sur l’artiste et le titre. Seulement tant que le fournisseur MusicBrainz est activé.
+- **ListenBrainz** : les tags des morceaux qui ont déjà un identifiant d’enregistrement MusicBrainz dans votre bibliothèque (un morceau trouvé seulement par la recherche MusicBrainz n’en reçoit pas), ainsi que les artistes similaires. Seulement tant que le fournisseur MusicBrainz est activé.
+- **Last.fm** : les tags principaux de chaque morceau, par artiste et titre. Seulement quand une clé API Last.fm est définie dans **Administration → Paramètres du serveur → Last.fm**.
+- **AcoustID** : les morceaux sans identifiant d’enregistrement MusicBrainz sont d’abord identifiés par le son, seulement quand AcoustID a une clé et que **Identifier automatiquement les pistes sans tags** est activé. Un morceau qui a déjà des tags d’artiste et de titre reçoit seulement l’identifiant (pour les correspondances de 0,9 ou plus) et garde son titre ; les morceaux sans tags sont identifiés comme avant.
+
+Seule l’identité des morceaux est envoyée : empreintes acoustiques, identifiants MusicBrainz, artiste et titre. Rien sur vos utilisateurs, ce qu’ils écoutent ou ce qu’ils aiment.
+
+Les genres affichés dans votre bibliothèque ne changent jamais et les fichiers ne sont jamais modifiés : ce qui est trouvé guide seulement la radio, les mix, Votre DJ et Fait pour vous. Si vous avez modifié les genres d’un morceau dans **Modifier les métadonnées**, ce qui les verrouille, seuls ces genres comptent pour ce morceau et les tags de Noël trouvés en ligne sont ignorés pour lui ; marquez-le vous-même avec **Musique de Noël** dans la fenêtre de modification.
+
+Les compteurs indiquent vos pistes, combien sont identifiées, combien ont leurs propres genres venant de ces services et combien d’artistes sont liés à des artistes similaires. Désactiver **Reconnaître les morceaux en ligne** arrête toutes ces recherches. La tâche **Identifier les morceaux sans tags** et l’identification après chaque analyse suivent seulement **Identifier automatiquement les pistes sans tags**, pas cet interrupteur.
 
 ## Corriger une mauvaise correspondance {#fixing-a-wrong-match}
 

@@ -15,6 +15,13 @@ version: 1.0.6
   - După mix se aud cel puțin 10 secunde din piesa următoare.
 - **Aplicațiile de telefon și TV** pot schimba doar volumul, așa că Automix-ul lor folosește acum crossfade-uri scurte și curate, în loc să imite efecte de egalizator. Două linii de bas complete nu mai cântă mult timp împreună.
 
+**Melodii recunoscute după sunet și după nume în 1.0.5**
+
+- **Radioul, mixurile și DJ-ul tău îți cunosc mai bine melodiile**: genurile fiecărei melodii și artiștii similari sunt căutați pe MusicBrainz, ListenBrainz și, când serverul are o cheie Last.fm, pe Last.fm, așa că și melodiile cu etichete de gen lipsă sau vagi ajung în felul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă.
+- **Mai multe melodii sunt identificate după sunet**: cu o cheie AcoustID și identificarea automată activată, este identificată fiecare melodie fără id MusicBrainz, nu doar cele fără etichete. Melodiile cu etichete de artist și titlu își păstrează titlul.
+- **Se trimite doar identitatea melodiilor**: amprente audio, id-uri MusicBrainz, artist și titlu. Nimic despre tine sau despre ce asculți.
+- **Administratorii** o pot dezactiva, îi pot vedea progresul sau o pot porni imediat din **Administrare → Setări server → Metadate → Identificarea muzicii**.
+
 **Muzică ce rămâne în stil în 1.0.5**
 
 - **Radioul, Endless și DJ-ul tău rămân în felul de muzică de la care ai pornit**: un radio de rock nu mai sare la dance sau drum and bass. Se extind la stiluri apropiate doar când biblioteca ta are prea puține piese de acel fel, iar **Schimbă ritmul** din DJ-ul tău schimbă stilul intenționat.

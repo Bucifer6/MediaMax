@@ -4971,6 +4971,20 @@ export interface MusicSettings {
   };
   /** Release types left out of "Missing from your library". */
   missingHide: { singles: boolean; eps: boolean; compilations: boolean; live: boolean; other: boolean };
+  /** "Recognise music": identify songs and look up each song's genres and similar artists online (default on). */
+  recognition: { enabled: boolean };
+}
+
+/** How far song recognition has got. */
+export interface RecognitionStatus {
+  /** Tracks with a media file. */
+  tracks: number;
+  /** Of those, tracks with a MusicBrainz recording id. */
+  identified: number;
+  /** Of those, tracks with genre tags of their own from MusicBrainz, ListenBrainz or Last.fm. */
+  withSongGenres: number;
+  /** Library artists linked to similar library artists. */
+  artistsLinked: number;
 }
 
 export interface MusicSettingsResponse {
@@ -4978,6 +4992,8 @@ export interface MusicSettingsResponse {
   fingerprinter: { available: boolean; tool: 'fpcalc' | 'ffmpeg' | null; detail: string };
   /** Tracks without an MBID and without artist/title tags. */
   untagged: number;
+  /** Song recognition progress (newer servers). */
+  recognition?: RecognitionStatus;
 }
 
 /* ------------------------------------------------------------------ */

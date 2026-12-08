@@ -26,6 +26,7 @@ const DEFAULT_BASE: Record<string, string> = {
   coverart: 'https://coverartarchive.org',
   listenbrainz: 'https://api.listenbrainz.org',
   listenbrainzLabs: 'https://labs.api.listenbrainz.org',
+  lastfm: 'https://ws.audioscrobbler.com',
   acoustid: 'https://api.acoustid.org',
   introdb: 'https://api.introdb.app',
   aniskip: 'https://api.aniskip.com/v2',
@@ -49,6 +50,7 @@ const ENV: Record<string, string> = {
   coverart: 'MEDIAMAX_COVERART_API_BASE',
   listenbrainz: 'MEDIAMAX_LISTENBRAINZ_API_BASE',
   listenbrainzLabs: 'MEDIAMAX_LISTENBRAINZ_LABS_BASE',
+  lastfm: 'MEDIAMAX_LASTFM_API_BASE',
   acoustid: 'MEDIAMAX_ACOUSTID_API_BASE',
   introdb: 'MEDIAMAX_INTRODB_API_BASE',
   aniskip: 'MEDIAMAX_ANISKIP_API_BASE',
@@ -69,7 +71,9 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   omdb: 100, // plus the 1,000 requests/day cap below
   musicbrainz: 1100, // MusicBrainz: max 1 request/second per client
   coverart: 250,
+  listenbrainz: 500,
   listenbrainzLabs: 500,
+  lastfm: 250,
   acoustid: 334, // AcoustID: max 3 requests/second
   deezer: 110, // Deezer: 50 requests per 5 seconds
 };

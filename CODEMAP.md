@@ -194,7 +194,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
   `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
   `dj/session.ts` (Your DJ: current style, "Switch it up", Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
-- Evaluate: `MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <name>] [--seeds 20]` prints per-seed
+- Song recognition: `recognise.ts` (`recognise-music` task: AcoustID identification of tracks without a recording MBID,
+  then per-song tags from `recordingTags.ts` (MusicBrainz, ListenBrainz, Last.fm) into `track_genres`, `recognitionStatus()`),
+  `artistSimilarity.ts` (ListenBrainz labs similar artists → `artist_similarity`), `trackGenres.ts` (`resolveTrackStyles`
+  blends own / album / artist / online tags; locked genres are exclusive). Settings: `MusicSettings.recognition`, shown and
+  run from `web/src/admin/MusicIdentification.tsx` via `GET/PUT /admin/music` and `POST /tasks/recognise-music/run`.
+  Test: `server/test/recognise-music.test.ts`.
+- Evaluate: `MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <name>] [--seeds 20]` prints which source
+  decides each track's family (own, online, album, artist, none) without and with online tags, then per-seed
   same-family shares and Christmas picks; exits non-zero when a non-Christmas seed picks a carol. Test: `server/test/music-recognition.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 

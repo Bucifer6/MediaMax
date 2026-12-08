@@ -6,6 +6,7 @@ import { getKv, setKv, SECRET_MASK } from '../settings.js';
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   acoustid: { apiKey: process.env.ACOUSTID_API_KEY ?? null, autoIdentify: false, autoApplyScore: 0 },
   missingHide: { singles: true, eps: false, compilations: true, live: true, other: true },
+  recognition: { enabled: true },
 };
 
 let cache: MusicSettings | null = null;
@@ -16,6 +17,7 @@ export function getMusicSettings(): MusicSettings {
   cache = {
     acoustid: { ...DEFAULT_MUSIC_SETTINGS.acoustid, ...(s.acoustid ?? {}) },
     missingHide: { ...DEFAULT_MUSIC_SETTINGS.missingHide, ...(s.missingHide ?? {}) },
+    recognition: { ...DEFAULT_MUSIC_SETTINGS.recognition, ...(s.recognition ?? {}) },
   };
   return cache;
 }
@@ -30,6 +32,7 @@ export function updateMusicSettings(patch: Partial<MusicSettings>): MusicSetting
   const key = a.apiKey === undefined || a.apiKey === SECRET_MASK ? cur.acoustid.apiKey : typeof a.apiKey === 'string' && a.apiKey.trim() ? a.apiKey.trim().slice(0, 100) : null;
   const score = a.autoApplyScore === undefined ? cur.acoustid.autoApplyScore : Math.max(0, Math.min(1, Number(a.autoApplyScore) || 0));
   const h: Partial<MusicSettings['missingHide']> = patch.missingHide ?? {};
+  const rec: Partial<MusicSettings['recognition']> = patch.recognition ?? {};
   const next: MusicSettings = {
     acoustid: { apiKey: key, autoIdentify: a.autoIdentify === undefined ? cur.acoustid.autoIdentify : !!a.autoIdentify, autoApplyScore: score },
     missingHide: {
@@ -39,6 +42,7 @@ export function updateMusicSettings(patch: Partial<MusicSettings>): MusicSetting
       live: h.live === undefined ? cur.missingHide.live : !!h.live,
       other: h.other === undefined ? cur.missingHide.other : !!h.other,
     },
+    recognition: { enabled: rec.enabled === undefined ? cur.recognition.enabled : !!rec.enabled },
   };
   setKv('music', next);
   cache = next;

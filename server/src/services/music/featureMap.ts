@@ -1,7 +1,8 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
-import { resolveStyle, type Family } from './genres.js';
+import { resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
+import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type SourceTags } from './trackGenres.js';
 
 const log = logger('music');
 
@@ -16,9 +17,14 @@ export interface TrackFeatures {
   year: number | null;
   /** Interned lower-case genre ids (the track's own tags, else its album's). */
   genres: number[];
-  /** Interned canonical style ids (resolveStyle of the track's genres, else its album's; compound tags are split on / , ;). */
+  /**
+   * Interned canonical style ids, heaviest first: resolveTrackStyles over the track's own tags (else its album's), its
+   * artist's genres and its online recording tags (only its own tags when the admin locked its genres).
+   */
   styles: number[];
-  /** Family of the first style that has one. */
+  /** Each style's share of the track, parallel to `styles`; sums to 1 (empty when `styles` is). */
+  styleWeights: number[];
+  /** Family of the heaviest style that has one. */
   family: Family | null;
   /** Christmas music: final flag after the admin overrides and the album rule. */
   christmas: boolean;
@@ -35,6 +41,8 @@ interface Row {
   album_id: string | null;
   genres: string | null;
   album_genres: string | null;
+  artist_genres: string | null;
+  locked_fields: string | null;
   title: string;
   album_title: string | null;
   occasion: string | null;
@@ -47,10 +55,11 @@ interface Row {
   timbre: string | null;
 }
 
-const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, i.title, al.title album_title,
-    i.occasion, al.occasion album_occasion, i.duration_ms,
+const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
+    i.locked_fields, i.title, al.title album_title, i.occasion, al.occasion album_occasion, i.duration_ms,
     COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre
-  FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
+  FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
+  LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
   WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
 
 /** A partial reload touching more than this share of the map is done as a full rebuild instead. */
@@ -66,12 +75,35 @@ function parseGenres(s: string | null): string[] {
   }
 }
 
+const sameSet = (a: string[], b: string[]) => {
+  const x = new Set(a.map((g) => g.trim().toLowerCase())), y = new Set(b.map((g) => g.trim().toLowerCase()));
+  return x.size === y.size && [...x].every((g) => y.has(g));
+};
+const tagsOf = (names: string[]) => names.map((name) => ({ name }));
+
+/**
+ * The tag sources of one track for resolveTrackStyles. Own tags that only repeat the album's count as album evidence
+ * (compilations and albums tagged in one go), except when the admin locked them; the album fills in for untagged tracks.
+ */
+function sourcesOf(own: string[], album: string[], artist: string[], online: SourceTags[] | undefined, locked: boolean): SourceTags[] {
+  const out: SourceTags[] = [];
+  if (own.length) out.push({ source: locked || !sameSet(own, album) ? 'own' : 'album', tags: tagsOf(own) });
+  else if (album.length) out.push({ source: 'album', tags: tagsOf(album) });
+  if (artist.length) out.push({ source: 'artist', tags: tagsOf(artist) });
+  if (online) out.push(...online);
+  return out;
+}
+
+function resolveRow(r: Row, online: SourceTags[] | undefined) {
+  const ownGenres = parseGenres(r.genres);
+  const albumGenres = parseGenres(r.album_genres);
+  // A locked but empty genre list carries no information: such a track resolves as if unlocked.
+  const locked = ownGenres.length > 0 && parseGenres(r.locked_fields).includes('genres');
+  return { ownGenres, albumGenres, resolved: resolveTrackStyles({ sources: sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked), locked }) };
+}
+
 function override(v: string | null): OccasionOverride {
   return v === 'christmas' || v === 'none' ? v : null;
-}
-/** Genre tags may hold several styles in one string ("Rock, Pop", "Hip-Hop/Rap"). */
-function splitTag(g: string): string[] {
-  return g.split(/[/,;]/).map((x) => x.trim()).filter(Boolean);
 }
 
 /** What the map keeps about a track to decide Christmas without re-reading the database. */
@@ -133,8 +165,7 @@ export class FeatureMap {
     this.styleIds = new Map(prev.styleIds);
   }
 
-  private internStyle(raw: string): number {
-    const { style, family } = resolveStyle(raw);
+  private internStyle({ style, family }: StyleInfo): number {
     const k = style.toLowerCase();
     let id = this.styleIds.get(k);
     if (id === undefined) {
@@ -191,31 +222,38 @@ export class FeatureMap {
     return true;
   }
 
-  private toFeatures(r: Row, idx: number): TrackFeatures {
-    const ownGenres = parseGenres(r.genres);
-    // A track's own genre tags win; the album's genres are only a fallback for untagged tracks.
-    const names = ownGenres.length ? ownGenres : parseGenres(r.album_genres);
-    const styles = [...new Set(names.flatMap(splitTag).map((g) => this.internStyle(g)))];
-    const family = styles.map((s) => this.styleFamilies[s]).find((f) => f) ?? null;
-    // Provisional Christmas flag from the track's own override and tags; applyAlbumOccasions() adds the album's verdict.
+  private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
+    const { ownGenres, albumGenres, resolved } = resolveRow(r, online);
+    // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
+    const names = ownGenres.length ? ownGenres : albumGenres;
+    // Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights, heaviest first again.
+    const weightOf = new Map<number, number>();
+    for (const s of resolved.styles) {
+      const id = this.internStyle(s);
+      weightOf.set(id, (weightOf.get(id) ?? 0) + s.weight);
+    }
+    const merged = [...weightOf].sort((a, b) => b[1] - a[1]);
+    const styles = merged.map(([id]) => id);
+    const styleWeights = merged.map(([, w]) => w);
+    // Provisional Christmas flag from the track's own override, tags and recording tags; applyAlbumOccasions() adds the album's verdict.
     const ov = override(r.occasion);
-    const own = ov === 'christmas' || (ov !== 'none' && christmasByText({ title: r.title, genres: ownGenres }));
+    const own = ov === 'christmas' || (ov !== 'none' && (christmasByText({ title: r.title, genres: ownGenres }) || resolved.christmas));
     this.occ.set(r.id, { albumId: r.album_id, override: ov, own });
     if (r.album_id) {
       let a = this.albums.get(r.album_id);
       if (!a) this.albums.set(r.album_id, (a = { override: null, byText: false, tracks: new Set() }));
       a.override = override(r.album_occasion);
-      a.byText = christmasByText({ title: r.album_title, genres: parseGenres(r.album_genres) });
+      a.byText = christmasByText({ title: r.album_title, genres: albumGenres });
       a.tracks.add(r.id);
     }
     return {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
-      genres: [...new Set(names.map((g) => this.intern(g)))], styles, family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
+      genres: [...new Set(names.map((g) => this.intern(g)))], styles, styleWeights, family: resolved.family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
     };
   }
 
-  private put(r: Row, idx: number): TrackFeatures {
-    const t = this.toFeatures(r, idx);
+  private put(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
+    const t = this.toFeatures(r, idx, online);
     t.hasTimbre = this.setTimbre(idx, r.timbre);
     return t;
   }
@@ -253,10 +291,10 @@ export class FeatureMap {
     this.albums = new Map();
     const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)")?.n ?? 0;
     this.ensureCap(total + 16);
-    for (const r of db.iterate<Row>(SQL)) {
+    for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL))) { // online tags read per chunk of songs
       const idx = this.tracks.length;
       this.ensureCap(idx + 1);
-      const t = this.put(r, idx);
+      const t = this.put(r, idx, online);
       this.tracks.push(t);
       this.ids.set(t.id, t);
     }
@@ -271,6 +309,7 @@ export class FeatureMap {
       const chunk = ids.slice(i, i + 500);
       for (const r of db.all<Row>(`${SQL} AND i.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) found.set(r.id, r);
     }
+    const online = loadTrackGenres([...found.keys()]);
     const touched = new Set<string>();
     for (const id of ids) {
       const r = found.get(id);
@@ -285,7 +324,7 @@ export class FeatureMap {
       if (r) {
         const idx = old ? old.idx : this.tracks.length;
         this.ensureCap(idx + 1);
-        const t = this.put(r, idx);
+        const t = this.put(r, idx, online.get(id));
         this.tracks[idx] = t;
         this.ids.set(id, t);
       } else if (old) {
@@ -384,4 +423,18 @@ export async function warmFeatureMap(): Promise<void> {
   } catch (e) {
     log.warn(`Feature map build failed (retried on first use): ${(e as Error).message}`);
   }
+}
+
+export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'none';
+/**
+ * For the evaluation script: how many tracks get their family from which source; MusicBrainz, Last.fm and ListenBrainz
+ * count as 'online'. `withOnline` false resolves as if no online tags were stored. Reads the database, not the map.
+ */
+export function familySourceCounts(withOnline: boolean): Record<FamilySourceGroup, number> {
+  const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, none: 0 };
+  for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL), withOnline)) {
+    const s = resolveRow(r, online).resolved.familySource;
+    out[s === 'own' || s === 'album' || s === 'artist' ? s : s ? 'online' : 'none']++;
+  }
+  return out;
 }

@@ -106,6 +106,11 @@ for (const family of FAMILY_ORDER) for (const style of STYLES[family]) {
 const ALIAS_MAP = new Map<string, string>();
 for (const [alias, style] of Object.entries(ALIASES)) ALIAS_MAP.set(norm(alias), norm(style));
 
+/** Genre tags may hold several styles in one string ("Rock, Pop", "Hip-Hop/Rap"). */
+export function splitTag(g: string): string[] {
+  return g.split(/[/,;]/).map((x) => x.trim()).filter(Boolean);
+}
+
 /** Resolve raw tag text to a canonical style and family. Unknown text is kept (trimmed) with no family. */
 export function resolveStyle(raw: string): StyleInfo {
   const key = norm(raw);
