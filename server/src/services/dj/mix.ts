@@ -446,9 +446,9 @@ export interface ScoreCtx {
   map: FeatureMap;
   harmonic: boolean;
   /** Unit-length z-scored timbre vectors by track id (cosine similarity = dot product); empty below 5 tracks. */
-  z: Map<string, Float64Array>;
+  z: VecIndex;
   /** The same for the sound vectors (stage 2); empty below 5 tracks. */
-  sound: Map<string, Float64Array>;
+  sound: VecIndex;
   skips: { tracks: Map<string, number>; artists: Map<string, number> };
   preferFavorites: boolean;
   /** Tie-break randomness (default Math.random); a seeded one makes the order reproducible. */
@@ -457,36 +457,68 @@ export interface ScoreCtx {
   artistAffinity?: Map<string, number>;
 }
 
-/** z-score every vector `vec` gives against the candidates' statistics once, so each comparison is a dot product. */
-function zIndex(cands: Cand[], vec: (c: Cand) => ArrayLike<number> | null | undefined): Map<string, Float64Array> {
-  const out = new Map<string, Float64Array>();
-  const vecs = new Map<Cand, ArrayLike<number>>();
+/** Unit-length z-scored vectors by track id (cosine similarity = dot product). */
+export interface VecIndex {
+  get(id: string): Float64Array | undefined;
+}
+const EMPTY_INDEX: VecIndex = { get: () => undefined };
+
+/**
+ * z-score every vector `vec` gives against the candidates' statistics (one pass), so each comparison is a dot
+ * product. A track's normalised vector is only built the first time it is asked for (most candidates are never scored).
+ */
+function zIndex(cands: Cand[], vec: (c: Cand) => ArrayLike<number> | null | undefined): VecIndex {
+  let dims = 0;
+  const raw = new Map<string, ArrayLike<number>>();
   for (const c of cands) {
     const v = vec(c);
-    if (v?.length) vecs.set(c, v);
+    if (!v?.length) continue;
+    if (!dims) dims = v.length;
+    if (v.length === dims) raw.set(c.id, v);
   }
-  const dims = vecs.values().next().value?.length ?? 0;
-  const withV = dims ? cands.filter((c) => vecs.get(c)?.length === dims) : [];
-  if (withV.length < 5) return out;
-  const mean = new Float64Array(dims);
-  const std = new Float64Array(dims);
-  for (const c of withV) for (let i = 0; i < dims; i++) mean[i] += vecs.get(c)![i] / withV.length;
-  for (const c of withV) for (let i = 0; i < dims; i++) std[i] += (vecs.get(c)![i] - mean[i]) ** 2 / withV.length;
-  for (let i = 0; i < dims; i++) std[i] = Math.sqrt(std[i]) || 1;
-  for (const c of withV) {
-    const v = new Float64Array(dims);
-    let n = 0;
+  if (raw.size < 5) return EMPTY_INDEX;
+  const n = raw.size;
+  const sum = new Float64Array(dims);
+  const sq = new Float64Array(dims);
+  for (const v of raw.values()) {
     for (let i = 0; i < dims; i++) {
-      v[i] = (vecs.get(c)![i] - mean[i]) / std[i];
-      n += v[i] * v[i];
-    }
-    if (n > 0) {
-      n = Math.sqrt(n);
-      for (let i = 0; i < dims; i++) v[i] /= n;
-      out.set(c.id, v);
+      const x = v[i];
+      sum[i] += x;
+      sq[i] += x * x;
     }
   }
-  return out;
+  const mean = new Float64Array(dims);
+  const inv = new Float64Array(dims);
+  for (let i = 0; i < dims; i++) {
+    mean[i] = sum[i] / n;
+    inv[i] = 1 / (Math.sqrt(Math.max(0, sq[i] / n - mean[i] * mean[i])) || 1);
+  }
+  const done = new Map<string, Float64Array | null>();
+  return {
+    get(id) {
+      let out = done.get(id);
+      if (out === undefined) {
+        out = null;
+        const v = raw.get(id);
+        if (v) {
+          const z = new Float64Array(dims);
+          let len = 0;
+          for (let i = 0; i < dims; i++) {
+            const x = (v[i] - mean[i]) * inv[i];
+            z[i] = x;
+            len += x * x;
+          }
+          if (len > 0) {
+            len = Math.sqrt(len);
+            for (let i = 0; i < dims; i++) z[i] /= len;
+            out = z;
+          }
+        }
+        done.set(id, out);
+      }
+      return out ?? undefined;
+    },
+  };
 }
 const timbreOf = (c: Cand) => c.f?.timbre;
 const soundOf = (c: Cand) => c.sound;
