@@ -632,8 +632,13 @@ test('a "Christmas music" request in a library with a literal Christmas genre: c
   for (let run = 0; run < 3; run++) check(ids(buildMix(viewer, { ...parsed.request, prompt: undefined, libraryId: 'mr-xmas-literal', count: 10 })));
   // What the LLM path can return (a library genre named Christmas next to the occasion): buildMix drops it too.
   check(ids(buildMix(viewer, { genres: ['Christmas'], occasion: 'christmas', libraryId: 'mr-xmas-literal', count: 10 })));
-  // Other listed genres stay: Christmas Rock means Rock, Christmas songs among it first.
-  assert.ok(ids(buildMix(viewer, { genres: ['Christmas', 'Rock'], occasion: 'christmas', libraryId: 'mr-xmas-literal', count: 10 })).every((id) => id.startsWith('xl-rock')));
+  // With other genres listed the Christmas genre stays (it is "Rock OR any Christmas song", not a hard filter): a
+  // Christmas-occasion request for Christmas and Rock plays the carols first, then the Rock songs.
+  for (let run = 0; run < 3; run++) check(ids(buildMix(viewer, { genres: ['Christmas', 'Rock'], occasion: 'christmas', libraryId: 'mr-xmas-literal', count: 10 })));
+  const rock = parsePromptRules('Christmas rock please', ['Christmas', 'Rock']);
+  assert.equal(rock.request.occasion, 'christmas');
+  assert.deepEqual(rock.request.genres, ['Christmas', 'Rock']);
+  check(ids(buildMix(viewer, { ...rock.request, prompt: undefined, libraryId: 'mr-xmas-literal', count: 10 })));
   // A plain genre filter of Christmas (no occasion) still filters (R8).
   const plain = ids(buildMix(viewer, { genres: ['Christmas'], libraryId: 'mr-xmas-literal', count: 10 }));
   assert.ok(plain.length === 4 && plain.every((id) => id.startsWith('xl-carol')), plain.join());
@@ -713,4 +718,21 @@ test('an enforced "Christmas" restriction filters a shared playlist\'s songs by 
   } finally {
     setEnforced(kid.id, {});
   }
+});
+test('a "Christmas" play rule follows an admin occasion override (the Christmas id list refreshes)', async () => {
+  const u = await createUser({ username: 'xt-override', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  const rules = effectiveRules(u, { rules: { includeGenres: ['Christmas'] } });
+  const play = () => orderTracks(u, { itemIds: xtAll, limit: 50 }, rules).ids;
+  assert.ok(!play().includes('xt-rock8'));
+  try {
+    updateItem('xt-rock8', { occasion: 'christmas' });
+    updateItem('xt-tag0', { occasion: 'none' });
+    const got = play();
+    assert.ok(got.includes('xt-rock8') && !got.includes('xt-tag0') && got.length === 8, got.join());
+  } finally {
+    updateItem('xt-rock8', { occasion: null });
+    updateItem('xt-tag0', { occasion: null });
+  }
+  const back = play();
+  assert.ok(!back.includes('xt-rock8') && back.includes('xt-tag0'), back.join());
 });

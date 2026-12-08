@@ -302,7 +302,7 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
  * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
  */
 export function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules): Cand[] {
-  // With the Christmas occasion a Christmas genre is dropped (the occasion asks for it and hands over; see buildMix).
+  // With the Christmas occasion, genres that are all Christmas tags are dropped (the occasion asks for it and hands over; see buildMix).
   const req = withoutChristmasGenres(request);
   // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
   // calls it: the list's other genres or any Christmas song. It still filters when nothing else is listed (only
@@ -628,7 +628,8 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
 export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRules = effectiveRules(user, request)): DjMix {
   // "Christmas music" in a library with a genre called Christmas (or Holiday) comes as that genre plus the occasion; the
   // genre alone would be a hard filter (carols only), so the occasion's hand-over to other music once they run out
-  // would never come. The occasion already says Christmas: drop Christmas genres, keep the others.
+  // would never come. The occasion already says Christmas: drop such a list. With another genre listed it stays
+  // ("Christmas, Rock" is Rock or any Christmas song, so the carols still come first).
   const req = withoutChristmasGenres(request);
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'steady';
   const artistGap = Math.max(0, Math.min(20, req.artistGap ?? 3));
