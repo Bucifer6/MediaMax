@@ -84,7 +84,7 @@ How the resolver works:
 
 - [ ] **Step 1: Write the failing tests** in `server/test/track-genres.test.ts`:
   - `online junk tags are dropped`: `resolveTrackStyles({ sources: [{ source: 'lastfm', tags: [{ name: 'seen live', count: 100 }, { name: 'british', count: 80 }] }, { source: 'album', tags: [{ name: 'Rock' }] }] })` gives styles `['Rock']` and family `'Rock'`.
-  - `recording tags outvote an inherited album genre`: sources `album: ['Rock']`, `musicbrainz: [{house,5}]`, `lastfm: [{house,100},{deep house,40}]`. The family is `'Electronic'`, the first style is `'House'`, and `'Rock'` is dropped, because it is under 0.25 × the top weight.
+  - `recording tags outvote an inherited album genre`: sources `album: ['Rock']`, `musicbrainz: [{house,5}]`, `lastfm: [{house,100},{deep house,40}]`. The family is `'Electronic'`, the first style is `'House'`, and `'Rock'` (if kept) has weight < 0.25. The arithmetic: House is 0.8 + 0.5 = 1.3, Deep House 0.2 and Rock 0.45, so Rock normalises to about 0.23.
   - `own tag is always kept`: sources `own: ['Rock']`, `musicbrainz: [{house,9}]`, `lastfm: [{house,100}]`, `listenbrainz: [{house,3}]`. `'Rock'` is among the styles, and the family is `'Electronic'`.
   - `locked genres are exclusive`: the same input with `locked: true` gives styles `['Rock']` only.
   - `christmas from recording tags but not from artist`: `musicbrainz: [{christmas,3},{pop,2}]` gives `christmas === true`. `artist: ['Christmas', 'Pop']` alone gives `christmas === false`.
