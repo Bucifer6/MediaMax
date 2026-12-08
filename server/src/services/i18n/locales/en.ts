@@ -6083,6 +6083,8 @@ export const en = {
   'server.task.backup.description': 'Snapshot the database, branding, artwork, avatars, plugins and subtitles (Admin → Backups).',
   'server.task.identify-untagged.name': 'Identify untagged tracks',
   'server.task.identify-untagged.description': 'Fingerprint music files without MusicBrainz ids or artist/title tags and look them up on AcoustID (needs an AcoustID key and fpcalc). Files are never modified.',
+  'server.task.recognise-music.name': 'Recognise music',
+  'server.task.recognise-music.description': 'Identifies songs and looks up each song\'s genres and similar artists online, so radio and mixes stay in style.',
   'server.task.tracking-sync.name': 'Sync Trakt and SIMKL',
   'server.task.tracking-sync.description': 'Pull watched history, resume points, watchlists and ratings from connected Trakt and SIMKL accounts.',
   'server.task.mdblist-ratings.name': 'Fetch MDBList ratings',

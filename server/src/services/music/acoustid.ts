@@ -134,8 +134,11 @@ export async function identifyTrack(itemId: string): Promise<IdentifyResponse> {
   }
 }
 
-/** Apply a chosen match: title, credits, recording MBID and AcoustID id — in the database only. */
-export function applyIdentification(itemId: string, c: Pick<AcoustIdCandidate, 'recordingMbid' | 'acoustid' | 'title' | 'artists' | 'score'>) {
+/**
+ * Apply a chosen match: title, credits, recording MBID and AcoustID id — in the database only. `idsOnly` (tracks with
+ * their own artist/title tags) stores the ids and the identification note but leaves the title and credits alone.
+ */
+export function applyIdentification(itemId: string, c: Pick<AcoustIdCandidate, 'recordingMbid' | 'acoustid' | 'title' | 'artists' | 'score'>, opts: { idsOnly?: boolean } = {}) {
   const row = db.get<Row>('SELECT * FROM items WHERE id = ?', itemId);
   if (!row || row.type !== 'track') throw notFound('Track not found');
   if (c.recordingMbid && !isMbid(c.recordingMbid)) throw badRequest('Invalid recording id');
@@ -148,12 +151,12 @@ export function applyIdentification(itemId: string, c: Pick<AcoustIdCandidate, '
   const pm = parseJson<Record<string, unknown>>(row.provider_meta, {});
   const patch: Row = {
     external_ids: JSON.stringify(ids), updated_at: nowIso(), metadata_fetched_at: row.metadata_fetched_at ?? nowIso(),
-    provider_meta: JSON.stringify({ ...pm, identified: { title: c.title, artist: artistString || null, score: c.score, at: nowIso() }, ...(artists.length ? { credits: artists } : {}) }),
+    provider_meta: JSON.stringify({ ...pm, identified: { title: c.title, artist: artistString || null, score: c.score, at: nowIso() }, ...(artists.length && !opts.idsOnly ? { credits: artists } : {}) }),
   };
-  if (c.title && !locked.has('title')) patch.title = String(c.title).slice(0, 500);
+  if (c.title && !locked.has('title') && !opts.idsOnly) patch.title = String(c.title).slice(0, 500);
   db.update('items', itemId, patch);
   db.run("UPDATE acoustid_results SET status = 'applied', applied_at = ? WHERE item_id = ?", nowIso(), itemId);
-  rebuildCredits(row.library_id, [itemId]);
+  if (!opts.idsOnly) rebuildCredits(row.library_id, [itemId]);
 }
 
 /** Tracks with no recording MBID and no usable artist/title tags, not yet identified. */
@@ -163,6 +166,14 @@ export const UNTAGGED_WHERE = `i.type = 'track' AND json_extract(i.external_ids,
 
 export const countUntagged = () => db.get<{ n: number }>(`SELECT COUNT(*) n FROM items i WHERE ${UNTAGGED_WHERE}`)!.n;
 
+/** Tracks with no recording MBID, tagged or not, not yet identified. */
+export const UNIDENTIFIED_WHERE = `i.type = 'track' AND json_extract(i.external_ids, '$.musicbrainzRecording') IS NULL
+  AND json_extract(i.provider_meta, '$.identified') IS NULL`;
+
+/** Not looked up yet, or a failed / empty lookup more than 30 days ago. */
+const RETRY_WHERE = "(r.item_id IS NULL OR (r.status IN ('nomatch','error') AND r.checked_at < ?))";
+const retryBefore = () => new Date(Date.now() - 30 * 86400_000).toISOString();
+
 /**
  * Identify untagged tracks (admin task, and after scans when enabled). Matches at or above the admin's
  * auto-apply score are applied; others wait for confirmation in the track's Fix match dialog.
@@ -170,7 +181,7 @@ export const countUntagged = () => db.get<{ n: number }>(`SELECT COUNT(*) n FROM
 export async function identifyUntagged(progress: (p: number) => void = () => undefined, limit = 500): Promise<{ checked: number; applied: number }> {
   if (await unavailableReason()) return { checked: 0, applied: 0 };
   const rows = db.all<{ id: string }>(`SELECT i.id FROM items i LEFT JOIN acoustid_results r ON r.item_id = i.id WHERE ${UNTAGGED_WHERE}
-    AND (r.item_id IS NULL OR (r.status IN ('nomatch','error') AND r.checked_at < ?)) ORDER BY i.added_at DESC LIMIT ?`, new Date(Date.now() - 30 * 86400_000).toISOString(), limit);
+    AND ${RETRY_WHERE} ORDER BY i.added_at DESC LIMIT ?`, retryBefore(), limit);
   const auto = getMusicSettings().acoustid.autoApplyScore;
   let applied = 0;
   for (let i = 0; i < rows.length; i++) {
@@ -179,6 +190,42 @@ export async function identifyUntagged(progress: (p: number) => void = () => und
       const best = r.candidates[0];
       if (auto > 0 && best && best.score >= auto && best.recordingMbid && best.title) {
         applyIdentification(rows[i].id, best);
+        applied++;
+      }
+    } catch (e) {
+      log.debug(`identify ${rows[i].id}: ${(e as Error).message}`);
+    }
+    progress(((i + 1) / rows.length) * 100);
+  }
+  return { checked: rows.length, applied };
+}
+
+/** Tagged tracks get a match applied (ids only) at this score or above. */
+const TAGGED_APPLY_SCORE = 0.9;
+
+/**
+ * Identify every track without a recording MBID (the "Recognise music" task). Untagged tracks follow the admin's
+ * auto-apply score and get their title and credits as in identifyUntagged; tracks with their own artist/title tags
+ * get only the recording id, from a match scoring at least 0.9.
+ */
+export async function identifyUnidentified(progress: (p: number) => void = () => undefined, limit = 500): Promise<{ checked: number; applied: number }> {
+  if (await unavailableReason()) return { checked: 0, applied: 0 };
+  const rows = db.all<{ id: string; untagged: number }>(`SELECT i.id, (${UNTAGGED_WHERE}) untagged FROM items i LEFT JOIN acoustid_results r ON r.item_id = i.id
+    WHERE ${UNIDENTIFIED_WHERE} AND ${RETRY_WHERE} AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND m.path IS NOT NULL)
+    ORDER BY i.added_at DESC LIMIT ?`, retryBefore(), limit);
+  const auto = getMusicSettings().acoustid.autoApplyScore;
+  let applied = 0;
+  for (let i = 0; i < rows.length; i++) {
+    try {
+      const r = await identifyTrack(rows[i].id);
+      const best = r.candidates[0];
+      if (rows[i].untagged) {
+        if (auto > 0 && best && best.score >= auto && best.recordingMbid && best.title) {
+          applyIdentification(rows[i].id, best);
+          applied++;
+        }
+      } else if (best && best.score >= TAGGED_APPLY_SCORE && best.recordingMbid) {
+        applyIdentification(rows[i].id, best, { idsOnly: true });
         applied++;
       }
     } catch (e) {

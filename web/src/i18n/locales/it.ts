@@ -5741,6 +5741,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'server.task.backup.description': 'Crea uno snapshot di database, branding, immagini, avatar, plugin e sottotitoli (Amministrazione → Backup).',
   'server.task.identify-untagged.name': 'Identifica i brani senza tag',
   'server.task.identify-untagged.description': 'Calcola l\'impronta dei file musicali senza ID MusicBrainz o tag artista/titolo e li cerca su AcoustID (richiede una chiave AcoustID e fpcalc). I file non vengono mai modificati.',
+  'server.task.recognise-music.name': 'Riconosci la musica',
+  'server.task.recognise-music.description': 'Identifica i brani e cerca online i generi di ogni brano e gli artisti simili, così radio e mix restano nello stile.',
   'server.task.tracking-sync.name': 'Sincronizza Trakt e SIMKL',
   'server.task.tracking-sync.description': 'Importa cronologia di visione, punti di ripresa, watchlist e valutazioni dagli account Trakt e SIMKL collegati.',
   'server.task.mdblist-ratings.name': 'Recupera le valutazioni MDBList',

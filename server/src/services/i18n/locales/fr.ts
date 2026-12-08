@@ -5763,6 +5763,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.task.backup.description': 'Créer un instantané de la base de données, de l’habillage, des illustrations, des avatars, des plugins et des sous-titres (Admin → Sauvegardes).',
   'server.task.identify-untagged.name': 'Identifier les morceaux sans tags',
   'server.task.identify-untagged.description': 'Calculer l’empreinte des fichiers musicaux sans ID MusicBrainz ni tags artiste/titre et les rechercher sur AcoustID (nécessite une clé AcoustID et fpcalc). Les fichiers ne sont jamais modifiés.',
+  'server.task.recognise-music.name': 'Reconnaître la musique',
+  'server.task.recognise-music.description': 'Identifie les morceaux et recherche en ligne les genres de chaque morceau et les artistes similaires, pour que la radio et les mix gardent leur style.',
   'server.task.tracking-sync.name': 'Synchroniser Trakt et SIMKL',
   'server.task.tracking-sync.description': 'Récupérer l’historique de visionnage, les points de reprise, les watchlists et les notes des comptes Trakt et SIMKL associés.',
   'server.task.mdblist-ratings.name': 'Récupérer les notes MDBList',

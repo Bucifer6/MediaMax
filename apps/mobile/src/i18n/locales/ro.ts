@@ -5936,6 +5936,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.task.backup.description': 'Salvează baza de date, identitatea vizuală, imaginile, avatarurile, pluginurile și subtitrările (Admin → Copii de siguranță).',
   'server.task.identify-untagged.name': 'Identifică piesele fără etichete',
   'server.task.identify-untagged.description': 'Analizează amprenta fișierelor muzicale fără id-uri MusicBrainz sau fără etichete de artist/titlu și le caută pe AcoustID (necesită o cheie AcoustID și fpcalc). Fișierele nu sunt modificate niciodată.',
+  'server.task.recognise-music.name': 'Recunoaște muzica',
+  'server.task.recognise-music.description': 'Identifică melodiile și caută online genurile fiecărei melodii și artiștii similari, ca radioul și mixurile să rămână în stil.',
   'server.task.tracking-sync.name': 'Sincronizează Trakt și SIMKL',
   'server.task.tracking-sync.description': 'Preia istoricul vizionărilor, punctele de reluare, listele de urmărit și evaluările din conturile Trakt și SIMKL conectate.',
   'server.task.mdblist-ratings.name': 'Preia evaluările MDBList',
