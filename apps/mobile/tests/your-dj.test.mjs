@@ -131,7 +131,7 @@ test('endless: an expired session (404) quietly starts a new one with the same r
   const api = fakeApi({ djSessionMore: async () => { throw gone; } });
   const r = await moreOrRestart(api, 'old', ['a'], 'p1', 20);
   assert.equal(r.id, 's2');
-  assert.deepEqual(api.calls, [['session', { presetId: 'p1', hour: 20 }]]);
+  assert.deepEqual(api.calls, [['session', { presetId: 'p1', hour: 20, history: ['a'] }]]); // restarts from the style of recent listening
   const forbidden = Object.assign(new Error('off'), { status: 403 });
   await assert.rejects(moreOrRestart(fakeApi({ djSessionMore: async () => { throw forbidden; } }), 'x', [], undefined), (e) => e.status === 403);
   const ok = fakeApi();
