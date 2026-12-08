@@ -14,6 +14,7 @@ function norm(raw: string): string {
     .replace(/['’`]n['’`]/g, ' and ')
     .replace(/[-_]/g, ' ')
     .replace(/\sn\s/g, ' and ')
+    .replace(/['’‘`]/g, ' ')
     .replace(/\s+/g, ' ').trim();
 }
 
@@ -67,7 +68,7 @@ const ALIASES: Record<string, string> = {
   'classical music': 'Classical', 'classic': 'Classical', 'soul music': 'Soul', 'funk soul': 'Funk Soul',
   'country music': 'Country', 'folk music': 'Folk', 'reggae music': 'Reggae', 'latino': 'Latin', 'latin music': 'Latin',
   'ost': 'Soundtrack', 'soundtracks': 'Soundtrack', 'ost soundtrack': 'Soundtrack', 'original soundtrack': 'Soundtrack',
-  'childrens': "Children's Music", 'childrens music': "Children's Music", 'kids music': 'Kids Music',
+  'childrens': "Children's Music", "children's": "Children's Music", 'childrens music': "Children's Music", 'kids music': 'Kids Music',
   'k pop': 'K Pop', 'kpop': 'K Pop', 'j pop': 'J Pop', 'jpop': 'J Pop', 'synth pop': 'Synthpop', 'synthpop': 'Synthpop',
   'trip hop': 'Trip Hop', 'triphop': 'Trip Hop', 'lo fi': 'Chillout', 'chill out': 'Chillout',
   'pop music': 'Pop', 'rock music': 'Rock', 'metal music': 'Metal', 'punk music': 'Punk', 'jazz music': 'Jazz',
@@ -86,7 +87,7 @@ const ALIASES: Record<string, string> = {
   'carte audio': 'Audiobook', 'audiolibro': 'Audiobook', 'muzica jazz': 'Jazz', 'musica jazz': 'Jazz', 'musique jazz': 'Jazz',
   'muzica rock': 'Rock', 'musica rock': 'Rock', 'musique rock': 'Rock', 'rock clasico': 'Classic Rock', 'rock classique': 'Classic Rock', 'rock classico': 'Classic Rock',
   'rock clasic': 'Classic Rock', 'muzica pop': 'Pop', 'musica pop': 'Pop', 'musique pop': 'Pop', 'variete': 'Pop', 'variete francaise': 'Pop',
-  'musica leggera': 'Pop', 'muzica usoara': 'Pop', 'musica ligera': 'Pop', 'heavy metal clasic': 'Heavy Metal',
+  'musica leggera': 'Light Music', 'muzica usoara': 'Light Music', 'musica ligera': 'Light Music', 'heavy metal clasic': 'Heavy Metal',
   'muzica country': 'Country', 'musica country': 'Country', 'musique country': 'Country', 'muzica blues': 'Blues', 'musica blues': 'Blues',
   'musique blues': 'Blues', 'musica reggae': 'Reggae', 'muzica reggae': 'Reggae', 'musica latina': 'Latin', 'muzica latina': 'Latin',
   'musique latine': 'Latin', 'musica del mundo': 'World', 'muzica din lumea intreaga': 'World', 'musique du monde': 'World', 'musica del mondo': 'World',

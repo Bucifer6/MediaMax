@@ -56,7 +56,9 @@ test('vocabulary: localised tags (ro, es, fr, it) resolve to the canonical style
     ['Música cristiana', 'Christian', 'Religious'], ['Musique chrétienne', 'Christian', 'Religious'],
     ['Livre audio', 'Audiobook', 'Spoken Word'], ['Audiolibro', 'Audiobook', 'Spoken Word'], ['Carte audio', 'Audiobook', 'Spoken Word'],
     ['Musica jazz', 'Jazz', 'Jazz'], ['Música latina', 'Latin', 'Latin'], ['Musique du monde', 'World', 'World'], ['Musica del mondo', 'World', 'World'],
-    ['Rock clásico', 'Classic Rock', 'Rock'], ['Rock classique', 'Classic Rock', 'Rock'], ['Musica leggera', 'Pop', 'Pop'], ['Variété', 'Pop', 'Pop'],
+    ['Rock clásico', 'Classic Rock', 'Rock'], ['Rock classique', 'Classic Rock', 'Rock'], ['Musica leggera', 'Light Music', 'Easy Listening'], ['Música ligera', 'Light Music', 'Easy Listening'], ['Muzică ușoară', 'Light Music', 'Easy Listening'],
+    ["Musique d'ambiance", 'Ambient', 'Electronic'], ["Musique d’ascenseur", 'Easy Listening', 'Easy Listening'], ["Musica d'atmosfera", 'Easy Listening', 'Easy Listening'],
+    ["Children's", "Children's Music", 'Children'], ['Children’s Music', "Children's Music", 'Children'], ["Rock 'n' Roll", 'Rock and Roll', 'Rock'], ['Variété', 'Pop', 'Pop'],
   ];
   for (const [raw, style, family] of cases) assert.deepEqual(resolveStyle(raw), { style, family }, raw);
 });
