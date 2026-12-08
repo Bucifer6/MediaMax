@@ -592,7 +592,7 @@ async function requestBatch(user: User, s: Sess, parsed: ParsedPrompt, history: 
     // The request sets the style the session carries on in (the request itself is the announcement).
     s.profile = profileOf(getFeatureMap(), ids);
     s.family = topFamily(s.profile) ?? s.family;
-    const label = parsed.summary && parsed.summary !== 'A mix from your library' ? `You asked for ${parsed.summary.toLowerCase()}` : 'You asked for this';
+    const label = parsed.summary && parsed.summary !== 'A mix from your library' ? `You asked for ${parsed.summary.toLowerCase().replace(/\bchristmas\b/g, 'Christmas')}` : 'You asked for this';
     return { ids, reasons: Object.fromEntries(ids.map((id) => [id, label])) };
   } catch {
     return null; // nothing matches (within the rules)

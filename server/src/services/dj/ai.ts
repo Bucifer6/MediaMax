@@ -13,7 +13,7 @@ import { accessClause, notifyUserData } from '../items.js';
 import { getAnalysis } from './analysis.js';
 import { extractJson, llmAvailable, llmChat as sharedChat, openaiUrl, type ChatOptions } from '../ai/llm.js';
 import { syncLiked } from '../music/liked.js';
-import { isChristmasTag } from '../music/genres.js';
+import { christmasRequested } from '../music/occasion.js';
 
 /* ------------------------------ LLM client ------------------------------ */
 
@@ -170,8 +170,10 @@ export function parsePromptRules(prompt: string, genres: string[]): ParsedPrompt
   const seedName = seed?.[1]?.trim().replace(/^(?:the music of|some)\s+/i, '');
   if (seedName) bits.push(`like ${seedName}`);
   if (curve !== 'steady' && !bits.some((b) => ['chill', 'party', 'workout'].includes(b))) bits.push(curve);
-  // Christmas ("Christmas music", "some xmas songs", "colinde"): the occasion, which plays Christmas music.
-  const christmas = isChristmasTag(prompt) || prompt.split(/[^\p{L}\p{N}'’]+/u).some((w) => w && isChristmasTag(w));
+  // Christmas ("Christmas music", "xmas", "carols please", "colinde"): the occasion, which plays Christmas music. A seed
+  // name ("like Noel Gallagher") never counts.
+  const start = seed?.[1] ? seed.index + seed[0].indexOf(seed[1]) : -1;
+  const christmas = christmasRequested(start < 0 ? prompt : `${prompt.slice(0, start)} ${prompt.slice(start + seed![1].length)}`);
   if (christmas) req.occasion = 'christmas';
   return { request: req, continuous, summary: christmas ? 'Christmas music' : bits.join(' · ') || 'A mix from your library', by: 'rules', seedName };
 }

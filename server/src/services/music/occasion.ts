@@ -12,7 +12,25 @@ const KEYWORDS: [string, ...string[]][] = [['christmas'], ['xmas'], ['noël'], [
 function fold(s: string): string {
   return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
-const PATTERNS = KEYWORDS.map(([k, ...suf]) => new RegExp(`(^| )${fold(k)}(${['', ...suf].join('|')})( |$)`));
+const pattern = ([k, ...suf]: [string, ...string[]]) => new RegExp(`(^| )${fold(k)}(${['', ...suf].join('|')})( |$)`);
+const PATTERNS = KEYWORDS.map(pattern);
+
+// A listener's request: the same keywords (whole words) and "carols", except that a bare "Noël" or "holiday" (a name,
+// a summer holiday) only counts next to a music word: "holiday music", "musique de Noël", "Noël songs".
+const MUSIC = 'music|songs?|playlist|mix|musique|chansons?|canzoni|musica|canciones|muzica|cantece';
+const LINK = '(?: (?:de|du|des|of|for|the|di|da|del|della|pentru|la|le|les))?(?: (?:de|du|des|of|for|the|di|da|del|della|pentru|la|le|les))?';
+const REQUEST_PATTERNS = [
+  ...KEYWORDS.filter(([k]) => k !== 'noël').map(pattern),
+  pattern(['carol', 's']),
+  new RegExp(`(^| )(noel|holidays?)${LINK} (${MUSIC})( |$)`),
+  new RegExp(`(^| )(${MUSIC})${LINK} (noel|holidays?)( |$)`),
+];
+
+/** True when a typed request asks for Christmas music ("Christmas music", "xmas", "carols please", "holiday music", "colinde"). */
+export function christmasRequested(text: string): boolean {
+  const f = fold(text);
+  return !!f && REQUEST_PATTERNS.some((p) => p.test(f));
+}
 
 function titleHit(s: string | null | undefined): boolean {
   if (!s) return false;

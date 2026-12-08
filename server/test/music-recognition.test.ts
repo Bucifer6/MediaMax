@@ -391,6 +391,7 @@ test('Your DJ: a session stays in its family over many batches', async () => {
 test('Your DJ: a restarted session keeps the style of the history it is given', async () => {
   const jazz = ['jazz0-al0-t0', 'jazz0-al0-t1', 'jazz1-al0-t0', 'jazz1-al0-t1'];
   const s = await startSession(djRock, { hour: 19, history: jazz });
+  assert.ok(s.items.length >= 4);
   assert.ok(s.items.every((i) => ['Jazz', 'Blues', 'R&B & Soul', 'Easy Listening'].includes(fam(i.id)!)));
 });
 test('Your DJ: switch it up changes family and says so', async () => {
@@ -405,4 +406,19 @@ test('Your DJ: "Christmas music" request and the seasonal chip', async () => {
   assert.ok('items' in r && r.items.every((i) => getFeatureMap().byId(i.id)!.christmas));
   assert.ok(suggestions(djRock, 19, new Date(2026, 11, 10).getTime()).includes('Christmas music'));
   assert.ok(!suggestions(djRock, 19, new Date(2026, 6, 10).getTime()).includes('Christmas music'));
+});
+test('Your DJ requests: Christmas only for explicit Christmas words, never inside a seed name', async () => {
+  const { parsePromptRules } = await import('../src/services/dj/ai.ts');
+  const occ = (text: string) => parsePromptRules(text, ['Rock', 'Holiday']).request.occasion;
+  for (const text of ['something like Noel Gallagher', 'Noelle', 'music for my summer holiday', 'carolina reaper rock'])
+    assert.equal(occ(text), undefined, text);
+  for (const text of ['Christmas music', 'xmas', 'carols please', 'holiday music', 'musique de Noël', 'colinde', 'Christmas', 'Weihnachten'])
+    assert.equal(occ(text), 'christmas', text);
+  assert.equal(parsePromptRules('something like Noel Gallagher', []).summary, 'like Noel Gallagher');
+  assert.equal(parsePromptRules('Christmas music', []).summary, 'Christmas music');
+});
+test('Your DJ: a Christmas request says "You asked for Christmas music"', async () => {
+  const s = await startSession(djRock, { hour: 19 });
+  const r = await requestSession(djRock, getSession(djRock, s.id)!, { text: 'xmas songs', hour: 19 });
+  assert.ok('items' in r && r.items.length && Object.values(r.reasons).every((x) => x === 'You asked for Christmas music'), JSON.stringify('reasons' in r && r.reasons));
 });
