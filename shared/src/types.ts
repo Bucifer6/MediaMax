@@ -6457,7 +6457,7 @@ export interface Marker {
 }
 
 /** Playlists the server maintains for a listener (Liked Songs, Made for you, New on server). */
-export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server';
+export type GeneratedKind = 'liked' | 'daily-mix-1' | 'daily-mix-2' | 'daily-mix-3' | 'daily-mix-4' | 'discover-weekly' | 'on-repeat' | 'new-on-server' | 'christmas-mix';
 
 /** Made-for-you playlists a listener can't have yet because they haven't listened enough. */
 export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';

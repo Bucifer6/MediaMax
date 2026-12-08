@@ -422,3 +422,50 @@ test('Your DJ: a Christmas request says "You asked for Christmas music"', async 
   const r = await requestSession(djRock, getSession(djRock, s.id)!, { text: 'xmas songs', hour: 19 });
   assert.ok('items' in r && r.items.length && Object.values(r.reasons).every((x) => x === 'You asked for Christmas music'), JSON.stringify('reasons' in r && r.reasons));
 });
+
+/* ------------------------------ Made for you ------------------------------ */
+
+const { allowedTracks } = await import('../src/services/music/allowed.ts');
+const { listeningProfile } = await import('../src/services/music/profile.ts');
+const { dailyMixes, discoverWeekly, christmasMix } = await import('../src/services/music/madeForYou.ts');
+const { publishGenerated, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+
+const MFY_NOW = new Date(2026, 11, 10, 12).getTime();
+const mfy = await createUser({ username: 'mfy-x', password: 'pass1234' });
+const mfyPlay = (id: string, times = 1) => {
+  for (let i = 0; i < times; i++) db.insert('play_history', { user_id: mfy.id, item_id: id, started_at: new Date(MFY_NOW - (1 + i) * 3600000).toISOString(), duration_ms: 180000, source: null });
+};
+for (const a of ['rock0', 'rock1', 'rock2']) for (let t = 0; t < 4; t++) mfyPlay(`${a}-al0-t${t}`, 2);
+for (let t = 0; t < 7; t++) mfyPlay(`pop-summer-t${t}`);
+const likedCarols = ['xmas-al1-t4', 'pop-summer-last-christmas'];
+for (const id of ['xmas-al0-t0', 'xmas-al0-t1', 'xmas-al0-t2']) mfyPlay(id, 3);
+for (const id of likedCarols) db.run('INSERT INTO user_data (user_id, item_id, favorite, favorited_at) VALUES (?, ?, 1, ?)', mfy.id, id, new Date(MFY_NOW).toISOString());
+const mfyCtx = () => ({ user: mfy, allowed: allowedTracks(mfy), map: getFeatureMap(), now: MFY_NOW });
+const mfyP = () => listeningProfile(mfy.id, MFY_NOW);
+
+test('Made for you: Daily Mix and Discover Weekly never include Christmas songs', () => {
+  const p = mfyP(), ctx = mfyCtx();
+  const mixes = dailyMixes(p, ctx);
+  const dw = discoverWeekly(p, ctx, []);
+  assert.ok(mixes.length > 0 && dw.length > 0, `${mixes.length} mixes, ${dw.length} discover`);
+  const all = [...mixes.flatMap((m) => m.trackIds), ...dw];
+  assert.ok(!all.some((id) => getFeatureMap().byId(id)!.christmas));
+});
+test('Made for you: the Christmas mix exists only in season, liked carols first', () => {
+  const p = mfyP(), ctx = mfyCtx();
+  assert.deepEqual(christmasMix(p, { ...ctx, now: new Date(2026, 6, 1).getTime() }), []);
+  const x = christmasMix(p, { ...ctx, now: new Date(2026, 11, 10).getTime() });
+  assert.ok(x.length >= 15 && x.every((id) => getFeatureMap().byId(id)!.christmas));
+  assert.equal(new Set(x).size, x.length);
+  assert.deepEqual(new Set(x.slice(0, 2)), new Set(likedCarols));
+});
+test('publish: out of season the Christmas mix is removed', async () => {
+  const x = christmasMix(mfyP(), mfyCtx());
+  assert.ok(x.length >= 15);
+  const id = publishGenerated(mfy.id, 'christmas-mix', x);
+  const found = () => db.get("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'christmas-mix'", mfy.id);
+  assert.ok(id && found());
+  db.run("DELETE FROM settings WHERE key LIKE ?", `mfy:${mfy.id}:%`);
+  await refreshMadeForYou(() => {}, new Date(2026, 6, 10, 12).getTime());
+  assert.equal(found(), undefined);
+});

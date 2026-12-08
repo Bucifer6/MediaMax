@@ -1,6 +1,6 @@
 /**
  * Made for you, stored and refreshed. Each person's generated playlists (Daily Mix 1–4, Discover Weekly, On Repeat,
- * New on <server>) are ordinary playlist rows owned by them with `items.generated = <kind>`: private, read-only
+ * New on <server>, and the Christmas Mix in season) are ordinary playlist rows owned by them with `items.generated = <kind>`: private, read-only
  * (assertWritablePlaylist / assertNotGenerated) and replaced in place, so links, downloads and smart-download rules
  * keep pointing at the same id. Titles are stored in English and shown through translation keys (items.ts
  * generatedTitle); the overview ("A, B, C and more") is written in the owner's language.
@@ -30,7 +30,7 @@ import { translator, userT } from '../translate.js';
 import { allowedTracks } from './allowed.js';
 import { getFeatureMap } from './featureMap.js';
 import { listeningProfile, type ListeningProfile } from './profile.js';
-import { dailyMixes, dayKey, discoverWeekly, newOnServer, onRepeat, playedTrackIds, type MadeForYouCtx } from './madeForYou.js';
+import { dailyMixes, dayKey, christmasMix, discoverWeekly, newOnServer, onRepeat, playedTrackIds, type MadeForYouCtx } from './madeForYou.js';
 import { rebuildLiked } from './liked.js';
 import { refreshNewReleases } from './newReleases.js';
 
@@ -51,6 +51,7 @@ function englishTitle(kind: GeneratedKind): string {
   if (mix) return en('music.made.dailyMix', { n: mix[1] });
   if (kind === 'discover-weekly') return en('music.made.discoverWeekly');
   if (kind === 'on-repeat') return en('music.made.onRepeat');
+  if (kind === 'christmas-mix') return en('music.made.christmasMix');
   return en('music.made.newOnServer', { server: getBranding().serverName });
 }
 
@@ -184,13 +185,14 @@ function dropUnusedCover(imageId: string): void {
 
 /* ------------------------------ schedule ------------------------------ */
 
-export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'new-on-server' | 'new-releases';
+export type MadeForYouStep = 'daily-mix' | 'on-repeat' | 'liked' | 'discover-weekly' | 'new-on-server' | 'new-releases' | 'christmas-mix';
 
 /** weekday: null = every day, else 0 (Sunday) … 6; a missed day is caught up at the next run. */
 const STEPS: { step: MadeForYouStep; weekday: number | null }[] = [
   { step: 'liked', weekday: null },
   { step: 'on-repeat', weekday: null },
   { step: 'daily-mix', weekday: null },
+  { step: 'christmas-mix', weekday: null }, // published in season only; out of season the empty list removes it
   { step: 'discover-weekly', weekday: 1 },
   { step: 'new-on-server', weekday: 5 },
   { step: 'new-releases', weekday: 5 }, // run for everyone at once after the pass (onFriday), marked done per person
@@ -270,6 +272,9 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
         const cover = m ? await mixCover(m.artistIds) : null;
         publishGenerated(userId, `daily-mix-${n}` as GeneratedKind, m?.trackIds ?? [], { artistIds: m?.artistIds, cover });
       }
+    } else if (step === 'christmas-mix') {
+      const { p, ctx } = gen();
+      publishGenerated(userId, 'christmas-mix', christmasMix(p, ctx), {});
     } else if (step === 'discover-weekly') {
       const { p, ctx } = gen();
       const current = db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'discover-weekly'", userId)?.id;

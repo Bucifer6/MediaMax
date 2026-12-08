@@ -240,6 +240,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'music.made.dailyMix': 'Mix zilnic {n}',
   'music.made.discoverWeekly': 'Descoperiri săptămânale',
   'music.made.onRepeat': 'Pe repeat',
+  'music.made.christmasMix': 'Mix de Crăciun',
   'music.made.newOnServer': 'Nou pe {server}',
   'music.made.artists': '{artists} și alții',
   'music.made.unlockTitle': 'Mai multe mixuri pe măsură ce asculți',

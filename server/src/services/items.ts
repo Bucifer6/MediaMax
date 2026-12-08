@@ -213,6 +213,7 @@ const GENERATED_TITLE_KEYS: Record<string, string> = {
   liked: 'music.liked.title',
   'discover-weekly': 'music.made.discoverWeekly',
   'on-repeat': 'music.made.onRepeat',
+  'christmas-mix': 'music.made.christmasMix',
   'new-on-server': 'music.made.newOnServer',
 };
 

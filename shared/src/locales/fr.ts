@@ -225,6 +225,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'music.made.dailyMix': 'Mix quotidien {n}',
   'music.made.discoverWeekly': 'Découvertes de la semaine',
   'music.made.onRepeat': 'En boucle',
+  'music.made.christmasMix': 'Mix de Noël',
   'music.made.newOnServer': 'Nouveautés sur {server}',
   'music.made.artists': '{artists} et plus',
   'music.made.unlockTitle': 'Plus de mix à mesure que vous écoutez',

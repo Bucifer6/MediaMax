@@ -1,5 +1,5 @@
 /**
- * Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly and New on <server>. Each is a function of the
+ * Made-for-you generators: On Repeat, Daily Mix 1–4, Discover Weekly, New on <server> and (in season) the Christmas Mix. Each is a function of the
  * person's listening profile and a context (who, which tracks they may hear, the feature map, the time) returning
  * ordered track ids; an empty list means "don't publish". The few facts the profile does not carry (30-day play
  * counts, songs ever played, when songs were added) come from the small query helpers at the bottom.
@@ -13,6 +13,7 @@ import { db } from '../../db.js';
 import { orderTracks } from '../dj/mix.js';
 import { getEnforced } from '../dj/rules.js';
 import type { FeatureMap, TrackFeatures } from './featureMap.js';
+import { inChristmasSeason } from './occasion.js';
 import type { ListeningProfile } from './profile.js';
 
 export interface MadeForYouCtx {
@@ -48,6 +49,8 @@ const DW_PER_ARTIST = 2;
 const DW_PER_ALBUM = 1;
 const DW_MAX_REPEAT = Math.floor(DW_SIZE * 0.3);
 const DW_NEW_DAYS = 7;
+
+const XMAS_SIZE = 50;
 
 const NEW_WINDOWS = [7, 14, 30];
 const NEW_ENOUGH = 20;
@@ -321,7 +324,8 @@ export function dailyMixes(p: ListeningProfile, ctx: MadeForYouCtx): { trackIds:
   const { map, allowed } = ctx;
   const artistPlays = new Map<string, number>();
   for (const [id, e] of p.plays) {
-    const a = map.byId(id)?.artistId;
+    const t = map.byId(id);
+    const a = t && !t.christmas ? t.artistId : null; // carols never make an artist a Daily Mix favourite
     if (a) artistPlays.set(a, (artistPlays.get(a) ?? 0) + e.count);
   }
   let qualifying = 0;
@@ -331,8 +335,9 @@ export function dailyMixes(p: ListeningProfile, ctx: MadeForYouCtx): { trackIds:
   const byArtist = new Map<string, number[]>();
   for (let i = 0; i < map.size; i++) {
     if (!allowed[i]) continue;
-    const a = map.at(i).artistId;
-    if (!a) continue;
+    const t = map.at(i);
+    if (t.christmas || !t.artistId) continue;
+    const a = t.artistId;
     const l = byArtist.get(a);
     if (l) l.push(i);
     else byArtist.set(a, [i]);
@@ -401,7 +406,7 @@ function similarSongs(p: ListeningProfile, ctx: MadeForYouCtx, members: ArtistPr
   for (let i = 0; i < map.size; i++) {
     if (!allowed[i]) continue;
     const t = map.at(i);
-    if (!t.artistId || memberIds.has(t.artistId) || played.has(t.id) || p.liked.has(t.id) || p.skipped.has(t.id) || used.has(t.id)) continue;
+    if (t.christmas || !t.artistId || memberIds.has(t.artistId) || played.has(t.id) || p.liked.has(t.id) || p.skipped.has(t.id) || used.has(t.id)) continue;
     const g = genreOf(t);
     if (gw.size && g === 0) continue; // must share a genre with the group
     const tim = centroid ? map.timbre(i) : null;
@@ -450,7 +455,7 @@ export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek
   for (let i = 0; i < map.size; i++) {
     if (!allowed[i]) continue;
     const t = map.at(i);
-    if (played.has(t.id) || p.plays.has(t.id) || p.liked.has(t.id) || p.skipped.has(t.id) || fresh.has(t.id)) continue;
+    if (t.christmas || played.has(t.id) || p.plays.has(t.id) || p.liked.has(t.id) || p.skipped.has(t.id) || fresh.has(t.id)) continue;
     const g = genreOf(t);
     const tim = p.centroid ? map.timbre(i) : null;
     const cs = p.centroid && tim ? dot(p.centroid, tim) : null;
@@ -476,6 +481,52 @@ export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek
     out.push(t.id);
   }
   return out.length >= MIN_DISCOVER ? out : [];
+}
+
+/* ----------------------------- Christmas Mix ----------------------------- */
+
+/**
+ * In season (1 Dec – 6 Jan), up to 50 Christmas songs: the ones the person liked, then the ones they played, then other
+ * allowed carols nearest to the sound of those two groups (by album, then artist, when none has a sound), in DJ flow
+ * order after the liked ones. Empty out of season or with fewer than 15 songs.
+ */
+export function christmasMix(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
+  if (!inChristmasSeason(new Date(ctx.now))) return [];
+  const { map, allowed } = ctx;
+  const liked: string[] = [];
+  const playedIds: string[] = [];
+  const other: TrackFeatures[] = [];
+  for (let i = 0; i < map.size; i++) {
+    const t = map.at(i);
+    if (!allowed[i] || !t.christmas) continue;
+    if (p.liked.has(t.id)) liked.push(t.id);
+    else if (p.plays.has(t.id)) playedIds.push(t.id);
+    else other.push(t);
+  }
+  const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  liked.sort(byId);
+  playedIds.sort((a, b) => p.plays.get(b)!.weight - p.plays.get(a)!.weight || byId(a, b));
+  let centroid: Float32Array | null = null;
+  for (const id of [...liked, ...playedIds]) {
+    const tim = map.timbre(map.byId(id)!.idx);
+    if (!tim) continue;
+    centroid ??= new Float32Array(tim.length);
+    for (let d = 0; d < tim.length; d++) centroid[d] += tim[d];
+  }
+  if (centroid) centroid = normalise(centroid);
+  const score = (t: TrackFeatures) => {
+    const tim = centroid ? map.timbre(t.idx) : null;
+    return centroid && tim ? dot(centroid, tim) : -1;
+  };
+  const rest = other
+    .map((t) => ({ t, s: score(t) }))
+    .sort((a, b) => b.s - a.s || byId(a.t.albumId ?? '', b.t.albumId ?? '') || byId(a.t.artistId ?? '', b.t.artistId ?? '') || byId(a.t.id, b.t.id))
+    .map((x) => x.t.id);
+  const picked = [...liked, ...playedIds, ...rest].slice(0, XMAS_SIZE);
+  if (picked.length < MIN_MIX) return [];
+  // Liked songs lead (the flow ordering regroups by style); the rest follow in DJ order.
+  const lead = picked.slice(0, liked.length);
+  return [...lead, ...flow(ctx, picked.slice(lead.length), rngFor(ctx, 'christmas-mix'))];
 }
 
 /* ---------------------------- New on <server> ---------------------------- */

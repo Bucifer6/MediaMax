@@ -200,7 +200,7 @@ test('generated playlists are read-only and private', async () => {
 
 test('due rules by weekday', async () => {
   const u = await newUser();
-  const all = ['daily-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server', 'new-releases'];
+  const all = ['daily-mix', 'christmas-mix', 'on-repeat', 'liked', 'discover-weekly', 'new-on-server', 'new-releases'];
   const mark = (now: number) => {
     for (const s of dueSteps(u.id, now)) setKv(`mfy:${u.id}:${s}`, dueDay(now));
   };
@@ -213,17 +213,17 @@ test('due rules by weekday', async () => {
   mark(at(3, 12)); // Thursday
   assert.deepEqual(dueSteps(u.id, at(3, 23)), [], 'same day: nothing');
   assert.deepEqual(dueSteps(u.id, at(4, 3, 59)), [], 'Friday before 04:00 still counts as Thursday');
-  assert.deepEqual(dueSteps(u.id, at(4, 4, 1)).sort(), ['daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Friday after 04:00');
+  assert.deepEqual(dueSteps(u.id, at(4, 4, 1)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Friday after 04:00');
   mark(at(4, 4, 1));
   assert.deepEqual(dueSteps(u.id, at(4, 18)), []);
-  assert.deepEqual(dueSteps(u.id, at(5, 5)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Saturday: daily only');
+  assert.deepEqual(dueSteps(u.id, at(5, 5)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Saturday: daily only');
   mark(at(5, 5));
-  assert.deepEqual(dueSteps(u.id, at(7, 2)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Monday 02:00 is still Sunday');
-  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['daily-mix', 'discover-weekly', 'liked', 'on-repeat'], 'Monday after 04:00');
+  assert.deepEqual(dueSteps(u.id, at(7, 2)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Monday 02:00 is still Sunday');
+  assert.deepEqual(dueSteps(u.id, at(7, 4, 30)).sort(), ['christmas-mix', 'daily-mix', 'discover-weekly', 'liked', 'on-repeat'], 'Monday after 04:00');
   mark(at(7, 4, 30));
-  assert.deepEqual(dueSteps(u.id, at(8, 9)).sort(), ['daily-mix', 'liked', 'on-repeat'], 'Tuesday: daily only');
+  assert.deepEqual(dueSteps(u.id, at(8, 9)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'on-repeat'], 'Tuesday: daily only');
   // A missed Friday (server off) is caught up on the next run.
-  assert.deepEqual(dueSteps(u.id, at(12, 9)).sort(), ['daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Saturday after a missed Friday');
+  assert.deepEqual(dueSteps(u.id, at(12, 9)).sort(), ['christmas-mix', 'daily-mix', 'liked', 'new-on-server', 'new-releases', 'on-repeat'], 'Saturday after a missed Friday');
   assert.equal(getKv(`mfy:${u.id}:discover-weekly`, null), '2026-12-07');
 });
 

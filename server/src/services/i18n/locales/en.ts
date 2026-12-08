@@ -238,6 +238,7 @@ export const en = {
   'music.made.dailyMix': 'Daily Mix {n}',
   'music.made.discoverWeekly': 'Discover Weekly',
   'music.made.onRepeat': 'On Repeat',
+  'music.made.christmasMix': 'Christmas Mix',
   'music.made.newOnServer': 'New on {server}',
   'music.made.artists': '{artists} and more',
   'music.made.unlockTitle': 'More mixes as you listen',
