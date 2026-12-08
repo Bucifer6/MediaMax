@@ -43,6 +43,14 @@ test('locked genres are exclusive', () => {
   assert.deepEqual(names(resolveTrackStyles({ sources: own, locked: true })), ['Rock']);
 });
 
+test('familySource names the source that weighs most in the deciding style', () => {
+  assert.equal(resolveTrackStyles({ sources: own }).familySource, 'musicbrainz');
+  assert.equal(resolveTrackStyles({ sources: own, locked: true }).familySource, 'own');
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'album', tags: t('Rock') }, { source: 'artist', tags: t('Rock') }] }).familySource, 'album');
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'album', tags: t('Rock') }, { source: 'artist', tags: t('House', 'Techno') }] }).familySource, 'album');
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'own', tags: t('Weird Unknown Style') }] }).familySource, null);
+});
+
 test('christmas from recording tags but not from artist', () => {
   assert.equal(resolveTrackStyles({ sources: [{ source: 'musicbrainz', tags: [{ name: 'christmas', count: 3 }, { name: 'pop', count: 2 }] }] }).christmas, true);
   assert.equal(resolveTrackStyles({ sources: [{ source: 'artist', tags: t('Christmas', 'Pop') }] }).christmas, false);

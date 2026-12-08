@@ -17,7 +17,9 @@ const { updateMusicSettings } = await import('../src/services/music/settings.ts'
 const { setProviderHttpOptions, clearCache } = await import('../src/services/metadata/http.ts');
 const { updateMetadataSettings } = await import('../src/services/metadata/config.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
-const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { familySourceCounts, getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+const { buildApp } = await import('../src/app.ts');
 
 /* --------------------------------- mock services -------------------------------- */
 
@@ -239,4 +241,30 @@ test('identification is skipped when autoIdentify is false', async () => {
   updateMusicSettings({ acoustid: { apiKey: 'acoustid-key', autoIdentify: false, autoApplyScore: 0 } });
   await recogniseMusic(() => undefined);
   assert.equal(hitsFor('/acoustid/v2/lookup').length, 0);
+});
+
+test('GET /admin/music reports recognition status and PUT toggles it', async () => {
+  track('t-route', { mbid: R('1') });
+  const admin = await createUser({ username: 'rec-admin', password: 'pass1234', isAdmin: true });
+  const headers = { authorization: `Bearer ${issueToken(admin.id, { deviceId: 'rec-d', deviceName: 't', platform: 'web' }).token}` };
+  const app = await buildApp();
+  try {
+    const put = await app.inject({ method: 'PUT', url: '/api/v1/admin/music', headers, payload: { recognition: { enabled: false } } });
+    assert.equal(put.statusCode, 200);
+    const got = (await app.inject({ method: 'GET', url: '/api/v1/admin/music', headers })).json();
+    assert.equal(got.settings.recognition.enabled, false);
+    assert.equal(typeof got.recognition.tracks, 'number');
+    assert.equal(got.recognition.tracks, 1);
+    assert.equal(got.recognition.identified, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test('familySourceCounts: a track with no local genres gets its family from online tags', async () => {
+  track('t-cover', { mbid: R('1') });
+  assert.deepEqual(familySourceCounts(true), { own: 0, online: 0, album: 0, artist: 0, none: 1 });
+  await recogniseMusic(() => undefined);
+  assert.deepEqual(familySourceCounts(false), { own: 0, online: 0, album: 0, artist: 0, none: 1 });
+  assert.deepEqual(familySourceCounts(true), { own: 0, online: 1, album: 0, artist: 0, none: 0 });
 });

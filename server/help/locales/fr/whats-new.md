@@ -3,6 +3,13 @@ title: Nouveautés de {{product}} {{version}}
 version: 1.0.4
 ---
 
+**Des morceaux reconnus au son et par leur nom**
+
+- **La radio, les mix et Votre DJ connaissent mieux vos morceaux** : les genres de chaque morceau et les artistes similaires sont recherchés sur MusicBrainz, ListenBrainz et, si le serveur a une clé Last.fm, sur Last.fm, si bien que les morceaux aux tags de genre absents ou vagues tombent eux aussi dans le bon type de musique. Les genres affichés dans votre bibliothèque ne changent pas.
+- **Davantage de morceaux sont identifiés par le son** : avec une clé AcoustID et l’identification automatique activée, chaque morceau sans identifiant MusicBrainz est identifié, pas seulement ceux sans tags. Les morceaux qui ont déjà un titre le gardent.
+- **Seule l’identité des morceaux est envoyée** : empreintes acoustiques, identifiants MusicBrainz, artiste et titre. Rien sur vous ni sur ce que vous écoutez.
+- **Les administrateurs** peuvent la désactiver, suivre sa progression ou la lancer tout de suite dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale**.
+
 **Une musique qui reste dans son style**
 
 - **La radio, Endless et Votre DJ restent dans le type de musique du départ** : une radio rock ne saute plus vers la dance ou la drum and bass. Ils ne s’élargissent à des styles proches que lorsque votre bibliothèque a trop peu de morceaux de ce type, et **Changer d’ambiance** dans Votre DJ change de style volontairement.

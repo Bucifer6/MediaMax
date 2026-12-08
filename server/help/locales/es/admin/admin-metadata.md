@@ -3,7 +3,7 @@ title: Proveedores de metadatos y Corregir coincidencia
 summary: Configura TMDB y los demás proveedores de metadatos, elige las fuentes de ilustraciones y corrige las coincidencias erróneas.
 section: admin
 audience: admin
-keywords: metadatos, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, audnexus, omdb, lrclib, open library, google books, ilustraciones, artwork, pósteres, carteles, corregir coincidencia, fix match, coincidencia errónea, editar metadatos, bloquear, actualizar metadatos, orden de episodios
+keywords: metadatos, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, acoustid, listenbrainz, last.fm, reconocimiento de canciones, reconocer música, audnexus, omdb, lrclib, open library, google books, ilustraciones, artwork, pósteres, carteles, corregir coincidencia, fix match, coincidencia errónea, editar metadatos, bloquear, actualizar metadatos, orden de episodios
 related: admin-libraries, missing-items
 order: 10
 ---
@@ -18,6 +18,9 @@ order: 10
 | fanart.tv | Logotipos, clear art, fondos | Obligatoria (gratuita) |
 | TheAudioDB | Biografías e ilustraciones de artistas | Obligatoria |
 | MusicBrainz | Identificadores de artistas y álbumes, géneros | Ninguna |
+| AcoustID | Identifica canciones por su sonido (**Identificación de música**, al final de la página) | Obligatoria (gratuita) |
+| ListenBrainz | Etiquetas de canciones y artistas similares para el reconocimiento de canciones, mientras MusicBrainz está activado | Ninguna |
+| Last.fm (etiquetas) | Etiquetas de canciones para el reconocimiento de canciones | La clave de API de Last.fm en **Administración → Ajustes del servidor → Last.fm** |
 | Audnexus, Open Library, Google Books | Audiolibros, capítulos | Ninguna (opcional para Google Books) |
 | LRCLIB | Letras sincronizadas | Ninguna |
 | OMDb | Valoraciones de IMDb, Rotten Tomatoes y Metacritic | Obligatoria |
@@ -25,6 +28,20 @@ order: 10
 Los proveedores se ejecutan de arriba abajo y solo rellenan los campos vacíos y no bloqueados. **Probar** comprueba una clave. Una vez guardadas, las claves no se pueden volver a leer. Los proveedores que no necesitan clave están activados de forma predeterminada.
 
 **Fuente de ilustraciones preferida** elige qué proveedor puede sustituir las ilustraciones descargadas de cada tipo. Los archivos de ilustraciones locales y las ilustraciones que hayas subido o bloqueado nunca se sustituyen.
+
+## Reconocimiento de canciones {#song-recognition}
+
+El **Reconocimiento de canciones** mantiene la radio, las mezclas, **Tu DJ** y **Hecho para ti** en el tipo de música adecuado. Está en **Administración → Ajustes del servidor → Metadatos → Identificación de música** y viene activado de forma predeterminada. Cada 12 horas, o cuando pulsas **Reconocer ahora**, busca las canciones en internet:
+
+- **MusicBrainz** y **ListenBrainz**: los géneros y etiquetas de cada canción, por su id de grabación de MusicBrainz o, si no lo tiene, con una búsqueda estricta por artista y título, además de los artistas similares. Solo mientras el proveedor MusicBrainz está activado.
+- **Last.fm**: las etiquetas principales de cada canción, por artista y título. Solo cuando hay una clave de API de Last.fm en **Administración → Ajustes del servidor → Last.fm**.
+- **AcoustID**: las canciones sin id de grabación de MusicBrainz se identifican antes por su sonido, solo cuando AcoustID tiene clave e **Identificar automáticamente las pistas sin etiquetas** está activado. Una canción que ya tiene etiquetas de artista y título solo recibe el id (con coincidencias de 0,9 o más) y conserva su título; las canciones sin etiquetas se identifican como antes.
+
+Solo se envía la identidad de las canciones: huellas acústicas, ids de MusicBrainz, artista y título. Nada sobre tus usuarios, lo que escuchan o lo que les gusta.
+
+Los géneros que muestra tu biblioteca nunca cambian y los archivos nunca se modifican: lo que se encuentra solo guía la radio, las mezclas, Tu DJ y Hecho para ti. Si editaste los géneros de una canción en **Editar metadatos**, lo que los bloquea, solo cuentan esos géneros para esa canción y se ignoran para ella las etiquetas navideñas de internet; márcala tú con **Música navideña** en el diálogo de edición.
+
+Los contadores muestran tus pistas, cuántas están identificadas, cuántas tienen géneros propios de estos servicios y cuántos artistas están enlazados con artistas similares. Al desactivar **Reconocer canciones en internet** se detienen todas estas búsquedas. La tarea **Identificar pistas sin etiquetar** y la identificación tras cada escaneo solo siguen a **Identificar automáticamente las pistas sin etiquetas**, no a este interruptor.
 
 ## Corregir una coincidencia errónea {#fixing-a-wrong-match}
 

@@ -7,6 +7,8 @@ export interface SourceTags { source: GenreSource; tags: { name: string; count?:
 export interface ResolvedStyles {
   styles: { style: string; family: Family | null; weight: number }[];
   family: Family | null;
+  /** The source that weighs most in the style that decided `family` (null when there is no family). */
+  familySource: GenreSource | null;
   christmas: boolean;
 }
 
@@ -23,7 +25,7 @@ const MIN_RELATIVE = 0.25;
 /** Blend per-source tags into weighted canonical styles for one song. */
 export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean }): ResolvedStyles {
   const sources = input.locked ? input.sources.filter((s) => s.source === 'own') : input.sources;
-  const weights = new Map<string, { family: Family | null; weight: number; own: boolean }>();
+  const weights = new Map<string, { family: Family | null; weight: number; own: boolean; by: Map<GenreSource, number> }>();
   let christmas = false;
 
   for (const { source, tags } of sources) {
@@ -46,7 +48,9 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
       const share = SOURCE_WEIGHT[source] * (useCounts ? p.count! : 1) / total;
       const cur = weights.get(p.style);
       if (cur) { cur.weight += share; cur.own ||= source === 'own'; }
-      else weights.set(p.style, { family: p.family, weight: share, own: source === 'own' });
+      else weights.set(p.style, { family: p.family, weight: share, own: source === 'own', by: new Map() });
+      const by = weights.get(p.style)!.by;
+      by.set(source, (by.get(source) ?? 0) + share);
     }
   }
 
@@ -55,7 +59,9 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
   const kept = all.filter((s, i) => s.own || (i < MAX_STYLES && s.weight >= MIN_RELATIVE * top));
   const sum = kept.reduce((a, s) => a + s.weight, 0);
   const styles = kept.map((s) => ({ style: s.style, family: s.family, weight: s.weight / sum }));
-  return { styles, family: styles.find((s) => s.family)?.family ?? null, christmas };
+  const decider = kept.find((s) => s.family);
+  const familySource = decider ? [...decider.by].reduce((a, b) => (b[1] > a[1] ? b : a))[0] : null;
+  return { styles, family: decider?.family ?? null, familySource, christmas };
 }
 
 /** Replace one online source's raw tags for a song. Does nothing when the song no longer exists. */

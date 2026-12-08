@@ -3,7 +3,7 @@ title: Provider di metadati e Correggi abbinamento
 summary: Configura TMDB e gli altri provider di metadati, scegli le fonti delle immagini e correggi gli abbinamenti sbagliati.
 section: admin
 audience: admin
-keywords: metadati, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, audnexus, omdb, lrclib, open library, google books, artwork, immagini, locandine, poster, correggi abbinamento, fix match, abbinamento sbagliato, modifica metadati, blocca, lock, aggiorna metadati, ordine degli episodi
+keywords: metadati, metadata, tmdb, thetvdb, fanart.tv, theaudiodb, musicbrainz, acoustid, listenbrainz, last.fm, riconoscimento dei brani, riconosci la musica, audnexus, omdb, lrclib, open library, google books, artwork, immagini, locandine, poster, correggi abbinamento, fix match, abbinamento sbagliato, modifica metadati, blocca, lock, aggiorna metadati, ordine degli episodi
 related: admin-libraries, missing-items
 order: 10
 ---
@@ -18,6 +18,9 @@ order: 10
 | fanart.tv | Loghi, clear art, sfondi | Obbligatoria (gratuita) |
 | TheAudioDB | Biografie e immagini degli artisti | Obbligatoria |
 | MusicBrainz | Id di artisti e album, generi | Nessuna |
+| AcoustID | Identifica i brani dal suono (**Identificazione musicale**, in fondo alla pagina) | Obbligatoria (gratuita) |
+| ListenBrainz | Tag dei brani e artisti simili per il riconoscimento dei brani, finché MusicBrainz è attivo | Nessuna |
+| Last.fm (tag) | Tag dei brani per il riconoscimento dei brani | La chiave API Last.fm in **Amministrazione → Impostazioni del server → Last.fm** |
 | Audnexus, Open Library, Google Books | Audiolibri, capitoli | Nessuna (Google Books facoltativa) |
 | LRCLIB | Testi sincronizzati | Nessuna |
 | OMDb | Valutazioni di IMDb, Rotten Tomatoes e Metacritic | Obbligatoria |
@@ -25,6 +28,20 @@ order: 10
 I provider vengono interrogati dall'alto verso il basso e riempiono solo i campi vuoti e non bloccati. **Prova** verifica una chiave. Una volta salvate, le chiavi non si possono più leggere, solo sovrascrivere. I provider che non richiedono una chiave sono attivi per impostazione predefinita.
 
 **Sorgente artwork preferita** sceglie quale provider può sostituire le immagini scaricate, per ciascun tipo. I file di immagini locali e le immagini che hai caricato o bloccato non vengono mai sostituiti.
+
+## Riconoscimento dei brani {#song-recognition}
+
+Il **Riconoscimento dei brani** mantiene radio, mix, **Il tuo DJ** e **Fatto per te** nel genere di musica giusto. Si trova in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale** ed è attivo per impostazione predefinita. Ogni 12 ore, o quando premi **Riconosci ora**, cerca i brani online:
+
+- **MusicBrainz** e **ListenBrainz**: i generi e i tag di ogni brano, tramite il suo id di registrazione MusicBrainz o, se manca, con una ricerca rigorosa per artista e titolo, più gli artisti simili. Solo finché il provider MusicBrainz è attivo.
+- **Last.fm**: i tag principali di ogni brano, per artista e titolo. Solo quando è impostata una chiave API Last.fm in **Amministrazione → Impostazioni del server → Last.fm**.
+- **AcoustID**: i brani senza id di registrazione MusicBrainz vengono prima identificati dal suono, solo quando AcoustID ha una chiave e **Identifica automaticamente le tracce senza tag** è attivo. Un brano che ha già i tag artista e titolo riceve solo l'id (per abbinamenti con punteggio 0,9 o superiore) e mantiene il suo titolo; i brani senza tag vengono identificati come prima.
+
+Viene inviata solo l'identità dei brani: impronte audio, id MusicBrainz, artista e titolo. Niente sui tuoi utenti, su cosa ascoltano o su cosa gli piace.
+
+I generi mostrati nella libreria non cambiano mai e i file non vengono mai modificati: ciò che viene trovato guida solo radio, mix, Il tuo DJ e Fatto per te. Se hai modificato i generi di un brano in **Modifica metadati**, cosa che li blocca, per quel brano contano solo quei generi e i tag natalizi trovati online vengono ignorati; segnalalo tu con **Musica natalizia** nella finestra di modifica.
+
+I contatori mostrano le tue tracce, quante sono identificate, quante hanno generi propri da questi servizi e quanti artisti sono collegati ad artisti simili. Disattivando **Riconosci i brani online** si fermano tutte queste ricerche. L'attività **Identifica i brani senza tag** e l'identificazione dopo ogni scansione seguono solo **Identifica automaticamente le tracce senza tag**, non questo interruttore.
 
 ## Correggere un abbinamento sbagliato {#fixing-a-wrong-match}
 

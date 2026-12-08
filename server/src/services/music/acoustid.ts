@@ -7,6 +7,7 @@ import { logger } from '../../util/log.js';
 import { badRequest, notFound } from '../../util/errors.js';
 import { baseUrl, providerFetch, url } from '../metadata/http.js';
 import { rebuildCredits } from './credits.js';
+import { recognitionStatus } from './recognise.js';
 import { getMusicSettings, publicMusicSettings } from './settings.js';
 import { isMbid } from './tags.js';
 
@@ -245,5 +246,5 @@ export async function autoIdentifyAfterScan() {
 
 export async function musicSettingsState(): Promise<MusicSettingsResponse> {
   const f = await detectFingerprinter();
-  return { settings: publicMusicSettings(), fingerprinter: { available: f.available, tool: f.tool, detail: f.detail }, untagged: countUntagged() };
+  return { settings: publicMusicSettings(), fingerprinter: { available: f.available, tool: f.tool, detail: f.detail }, untagged: countUntagged(), recognition: recognitionStatus() };
 }

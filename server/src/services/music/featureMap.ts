@@ -94,6 +94,14 @@ function sourcesOf(own: string[], album: string[], artist: string[], online: Sou
   return out;
 }
 
+function resolveRow(r: Row, online: SourceTags[] | undefined) {
+  const ownGenres = parseGenres(r.genres);
+  const albumGenres = parseGenres(r.album_genres);
+  // A locked but empty genre list carries no information: such a track resolves as if unlocked.
+  const locked = ownGenres.length > 0 && parseGenres(r.locked_fields).includes('genres');
+  return { ownGenres, albumGenres, resolved: resolveTrackStyles({ sources: sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked), locked }) };
+}
+
 function override(v: string | null): OccasionOverride {
   return v === 'christmas' || v === 'none' ? v : null;
 }
@@ -215,13 +223,9 @@ export class FeatureMap {
   }
 
   private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
-    const ownGenres = parseGenres(r.genres);
-    const albumGenres = parseGenres(r.album_genres);
+    const { ownGenres, albumGenres, resolved } = resolveRow(r, online);
     // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
     const names = ownGenres.length ? ownGenres : albumGenres;
-    // A locked but empty genre list carries no information: such a track resolves as if unlocked.
-    const locked = ownGenres.length > 0 && parseGenres(r.locked_fields).includes('genres');
-    const resolved = resolveTrackStyles({ sources: sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked), locked });
     // Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights, heaviest first again.
     const weightOf = new Map<number, number>();
     for (const s of resolved.styles) {
@@ -420,4 +424,19 @@ export async function warmFeatureMap(): Promise<void> {
   } catch (e) {
     log.warn(`Feature map build failed (retried on first use): ${(e as Error).message}`);
   }
+}
+
+export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'none';
+/**
+ * For the evaluation script: how many tracks get their family from which source; MusicBrainz, Last.fm and ListenBrainz
+ * count as 'online'. `withOnline` false resolves as if no online tags were stored. Reads the database, not the map.
+ */
+export function familySourceCounts(withOnline: boolean): Record<FamilySourceGroup, number> {
+  const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, none: 0 };
+  const online = withOnline ? loadTrackGenres() : new Map<string, SourceTags[]>();
+  for (const r of db.iterate<Row>(SQL)) {
+    const s = resolveRow(r, online.get(r.id)).resolved.familySource;
+    out[s === 'own' || s === 'album' || s === 'artist' ? s : s ? 'online' : 'none']++;
+  }
+  return out;
 }
