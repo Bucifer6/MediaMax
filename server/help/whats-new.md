@@ -3,6 +3,13 @@ title: What's new in {{product}} {{version}}
 version: 1.0.4
 ---
 
+**Music that stays in style**
+
+- **Radio, Endless and Your DJ stay in the kind of music you started from**: a rock radio no longer jumps to dance or drum and bass. They only widen to close styles when your library has too few songs of that kind, and **Switch it up** in Your DJ changes style on purpose.
+- **Christmas songs play only when you ask for them**: not in radio, Endless, Daily Mixes, Discover Weekly or Play as mix of a whole library, folder, artist or genre. Ask the DJ for *"Christmas music"*, start a radio from a carol, or play an album or playlist. From 1 December to 6 January a **Christmas Mix** appears in **Made for you**.
+- **Play as mix** plays in runs of the same style.
+- **Admins** can correct a mistake with **Christmas music** in the edit dialog of an album or song.
+
 **Detecting new media in 1.0.4**
 
 - **New films and episodes on a network share show up within minutes**: folders on `\\server\share` paths and Linux network mounts are checked every 15 minutes by default (it was 6 hours), and you can go as low as 5 in **Admin → Storage → Poll every (minutes)**. A value you saved before is kept, so lower it there if it's still 360.

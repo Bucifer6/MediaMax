@@ -188,6 +188,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
   `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 
+### Music recognition (`server/src/services/music/`, `dj/`)
+- Does: radio, Endless, Play as mix, Your DJ and Made for you stay in one kind of music and keep Christmas songs for when they are asked for.
+- Key files: `genres.ts` (canonical style vocabulary, families, related families), `occasion.ts` (Christmas recognition from title and tags,
+  album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
+  `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
+  `dj/session.ts` (Your DJ: current style, "Switch it up", Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
+- Evaluate: `MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <name>] [--seeds 20]` prints per-seed
+  same-family shares and Christmas picks; exits non-zero when a non-Christmas seed picks a carol. Test: `server/test/music-recognition.test.ts`.
+- Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
+
 ### Mobile/TV app (`apps/mobile/`)
 - Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay; speed / fit / rotation lock / episodes sheet / pause
   overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,

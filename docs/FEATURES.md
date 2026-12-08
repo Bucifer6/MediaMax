@@ -35,6 +35,8 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Subsonic/OpenSubsonic API (Symfonium, Feishin, play:Sub…) | ❌ | Plugin | ❌ | ✅ |
 | ReplayGain / R128 loudness levelling (track & album) | ✅ (Plexamp) | 🟡 | 🟡 | ✅ |
 | DJ mode: BPM/key/energy analysis, automatic beat-matched crossfades, harmonic auto-playlists, non-stop mixes | 🟡 (Plexamp sweet fades) | ❌ | ❌ | ✅ |
+| Radio, Endless and Your DJ stay in the style you started from (genre vocabulary with families, related styles only when a style runs thin), "Switch it up" changes family, beat-matching only inside the similar group; Play as mix plays sources in style runs | ❌ | ❌ | ❌ | ✅ |
+| Christmas songs recognised from title, tags and album, played only when asked for (typed request, occasion, in-season chip) or when the radio started from a carol; seasonal Christmas Mix (1 Dec – 6 Jan); admin "Christmas music" override per album or track | ❌ | ❌ | ❌ | ✅ |
 | DJ phrase detection (intro/verse/build/drop/breakdown/outro on 8/16/32-bar lines); mixes start on phrase boundaries (outro → intro) | ❌ | ❌ | ❌ | ✅ |
 | DJ transition styles: EQ bass swap, filter fade, echo-out, blend/fade/cut — chosen per pair, with an auto/smooth/energetic/minimal preference | ❌ | ❌ | ❌ | ✅ (full effects on web; volume-shaped on phone/TV) |
 | DJ tempo matching with key lock (±8 % default, half/double time aware), glide back over N bars or stay | 🟡 (Plexamp sweet fades, no beat-matching) | ❌ | ❌ | ✅ (browser time-stretch or WSOLA AudioWorklet) |

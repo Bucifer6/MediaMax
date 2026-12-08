@@ -49,6 +49,8 @@ Si escuchas poca música, algunas playlists todavía no se crean. En ese caso, l
 
 Un administrador puede ocultar la fila **Hecho para ti** en **Administración → Estudio de marca → Filas de inicio**.
 
+Los Daily Mix y Discover Weekly nunca incluyen canciones navideñas. Del 1 de diciembre al 6 de enero también aparece un **Christmas Mix** en **Hecho para ti**, con canciones navideñas que conoces y te gustan; se quita después del 6 de enero.
+
 ## Nuevos lanzamientos {#new-releases}
 
 Cuando hay algo nuevo, una tarjeta **Nuevos lanzamientos** en **Hecho para ti** abre una lista de álbumes, EP y sencillos publicados en las últimas cuatro semanas por artistas que escuchas (al menos 3 reproducciones o un Me gusta en los últimos seis meses) y que el servidor aún no tiene. La lista viene de MusicBrainz y se actualiza los viernes.

@@ -34,6 +34,12 @@ Choose **Or set it up yourself** to pick:
 
 A small dot on **DJ** in the sidebar shows a mix is playing while you browse.
 
+## Your DJ stays in style {#staying-in-style}
+
+**Your DJ** keeps a current style and moves away from it gradually, so a session goes from rock to blues rather than to drum and bass. When it moves to another kind of music, it tells you, for example *"Moving into Blues"*. Press **Switch it up** to change to another kind of music on purpose.
+
+Type *"Christmas music"* to get Christmas songs; they are not played otherwise. From 1 December to 6 January a **Christmas music** suggestion appears among the ideas. If a session expires and the app starts it again, the DJ continues in the same style.
+
 ## Why are some songs never chosen?
 
 The DJ needs to analyse each song once (tempo, key, energy). New songs are analysed in the background; press **Analyse now** on the DJ page if many are waiting.

@@ -49,6 +49,8 @@ If you only play a little music, some playlists aren't made yet. The **Made for 
 
 An admin can hide the **Made for you** row in **Admin → Branding studio → Home rows**.
 
+Daily Mixes and Discover Weekly never include Christmas songs. From 1 December to 6 January, a **Christmas Mix** also appears in **Made for you**, with Christmas songs you know and love; it is removed after 6 January.
+
 ## New releases {#new-releases}
 
 When there is something new, a **New releases** card in **Made for you** opens a list of new albums, EPs and singles from the last four weeks by artists you listen to (played at least 3 times or liked in the last six months) that the server doesn't have yet. The list comes from MusicBrainz and is refreshed on Fridays.

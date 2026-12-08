@@ -18,9 +18,23 @@ Open a music library, pick an album, artist or playlist and press **Play** (or *
 
 ## Radio
 
-A radio station keeps playing songs similar to the one you started from, chosen from your whole music library.
+A radio station keeps playing songs of the same kind of music as the one you started from. It stays in that style (rock stays rock) and only widens to close styles when your library has too few songs of that kind. Radio and Endless remember where they started, so a long session doesn't drift away. In DJ mix mode the songs are also matched by tempo and key, but only among songs that already fit the style.
+
+**Play as mix** plays an album, playlist, folder, artist, genre or your whole library in runs of the same style, so a mixed source doesn't jump from rock to drum and bass and back.
 
 To like songs, share playlists and get playlists made for you, see [Liked Songs, shared playlists and Made for you](help:made-for-you).
+
+## Christmas music {#christmas-music}
+
+{{product}} recognises Christmas songs from their title and tags, and an album counts as Christmas music when at least half of its songs are. These songs are kept out of radio, Endless, Play as mix of broad sources (your library, a folder, an artist, a genre that isn't Christmas) and your Daily Mixes and Discover Weekly. They play when:
+
+- you start a radio from a Christmas song,
+- you ask for Christmas music (for example *"Christmas music"* to the DJ, or a genre such as Xmas),
+- you play an album or playlist that contains them.
+
+From 1 December to 6 January the DJ also offers a **Christmas music** suggestion, and a **Christmas Mix** appears in **Made for you**.
+
+Admins can correct a mistake: edit an album or a song and change **Christmas music** to *Automatic*, *Christmas music* or *Not Christmas music*.
 
 ## Crossfade and gapless
 

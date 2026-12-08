@@ -3,6 +3,13 @@ title: Nouveautés de {{product}} {{version}}
 version: 1.0.4
 ---
 
+**Une musique qui reste dans son style**
+
+- **La radio, Endless et Your DJ restent dans le type de musique du départ** : une radio rock ne saute plus vers la dance ou la drum and bass. Ils ne s’élargissent à des styles proches que lorsque votre bibliothèque a trop peu de morceaux de ce type, et **Switch it up** dans Your DJ change de style volontairement.
+- **Les chansons de Noël ne sont jouées que si vous les demandez** : pas dans la radio, Endless, les Daily Mix, Discover Weekly ni Lire en mix d’une bibliothèque entière, d’un dossier, d’un artiste ou d’un genre. Demandez *« Christmas music »* au DJ, lancez une radio à partir d’un chant de Noël, ou lisez un album ou une playlist. Du 1er décembre au 6 janvier, un **Christmas Mix** apparaît dans **Fait pour vous**.
+- **Lire en mix** joue par séries du même style.
+- **Les administrateurs** peuvent corriger une erreur avec **Christmas music** dans la fenêtre de modification d’un album ou d’un morceau.
+
 **Détection des nouveaux médias dans la 1.0.4**
 
 - **Les nouveaux films et épisodes d’un partage réseau apparaissent en quelques minutes** : les dossiers sur des chemins `\\serveur\partage` et des montages réseau sous Linux sont vérifiés toutes les 15 minutes par défaut (6 heures auparavant), et vous pouvez descendre jusqu’à 5 dans **Administration → Stockage → Interroger toutes les (minutes)**. Une valeur enregistrée auparavant est conservée : baissez-la à cet endroit si elle est encore à 360.

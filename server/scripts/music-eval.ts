@@ -1,0 +1,92 @@
+// Evaluate radio / mix picks: how well they stay in the seed's kind of music, and that Christmas songs stay out.
+//
+// Usage (use a COPY of a data folder: opening the database runs migrations, and the feature map is rebuilt):
+//   MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <username>] [--seeds 20]
+//
+// Picks --seeds random analysed, non-Christmas tracks that have a family (seeded PRNG, so a run repeats), and for each
+// seed and each mode (radio, mix) builds 50 tracks with buildMix. Prints the seed, its family, the share of picks in the
+// same family, the share in the same or a related family, and the number of Christmas picks. Ends with the averages and
+// exits non-zero when any non-Christmas seed produced a Christmas pick.
+import { db } from '../src/db.js';
+import { getUser, listUsers } from '../src/services/auth.js';
+import { getFeatureMap } from '../src/services/music/featureMap.js';
+import { familyRelation } from '../src/services/music/genres.js';
+import { buildMix } from '../src/services/dj/mix.js';
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+const seedCount = Math.max(1, Number(arg('seeds') ?? 20) || 20);
+
+/** Small seeded PRNG (mulberry32) so the same data gives the same seeds. */
+function mulberry32(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const username = arg('user');
+const users = listUsers();
+const found = username ? users.find((u) => u.username.toLowerCase() === username.toLowerCase()) : users.find((u) => u.isAdmin) ?? users[0];
+if (!found) {
+  console.error(username ? `No user "${username}"` : 'No users in this data folder');
+  process.exit(2);
+}
+const user = getUser(found.id);
+
+const map = getFeatureMap();
+const pool = [];
+for (let i = 0; i < map.size; i++) {
+  const t = map.at(i);
+  if (t.energy != null && !t.christmas && t.family) pool.push(t);
+}
+pool.sort((a, b) => (a.id < b.id ? -1 : 1));
+if (!pool.length) {
+  console.error('No analysed, non-Christmas tracks with a family to use as seeds');
+  process.exit(2);
+}
+const rnd = mulberry32(20261208);
+for (let i = pool.length - 1; i > 0; i--) {
+  const j = Math.floor(rnd() * (i + 1));
+  [pool[i], pool[j]] = [pool[j], pool[i]];
+}
+const seeds = pool.slice(0, seedCount);
+
+const pct = (x: number) => (x * 100).toFixed(0).padStart(3) + '%';
+const sums: Record<string, { same: number; rel: number; xmas: number; n: number }> = { radio: { same: 0, rel: 0, xmas: 0, n: 0 }, mix: { same: 0, rel: 0, xmas: 0, n: 0 } };
+let xmasSeeds = 0;
+console.log(`user ${user.username}, ${map.size} tracks in the map, ${pool.length} eligible seeds, ${seeds.length} used\n`);
+console.log('mode   seed                                          family          same  +rel  xmas  picks');
+for (const seed of seeds) {
+  const title = db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', seed.id)?.title ?? seed.id;
+  for (const mode of ['radio', 'mix'] as const) {
+    let ids: string[] = [];
+    try {
+      ids = buildMix(user, { seedItemId: seed.id, count: 50, mode }).tracks.map((t) => t.item.id);
+    } catch (e) {
+      console.log(`${mode.padEnd(6)} ${title.slice(0, 44).padEnd(45)} ${String(seed.family).padEnd(15)} error: ${(e as Error).message}`);
+      continue;
+    }
+    const picks = ids.map((id) => map.byId(id)).filter((t) => !!t);
+    const n = picks.length || 1;
+    const same = picks.filter((t) => t!.family === seed.family).length / n;
+    const rel = picks.filter((t) => ['same', 'related'].includes(familyRelation(seed.family, t!.family))).length / n;
+    const xmas = picks.filter((t) => t!.christmas).length;
+    if (xmas) xmasSeeds++;
+    const s = sums[mode];
+    s.same += same; s.rel += rel; s.xmas += xmas; s.n++;
+    console.log(`${mode.padEnd(6)} ${title.slice(0, 44).padEnd(45)} ${String(seed.family).padEnd(15)} ${pct(same)}  ${pct(rel)}  ${String(xmas).padStart(4)}  ${picks.length}`);
+  }
+}
+console.log('');
+for (const mode of ['radio', 'mix']) {
+  const s = sums[mode];
+  const n = s.n || 1;
+  console.log(`${mode.padEnd(6)} average same-family share ${(s.same / n).toFixed(3)}, same-or-related ${(s.rel / n).toFixed(3)}, Christmas picks ${s.xmas} (${s.n} runs)`);
+}
+console.log(xmasSeeds ? `FAIL: ${xmasSeeds} run(s) from a non-Christmas seed picked Christmas songs` : 'OK: no Christmas picks from non-Christmas seeds');
+process.exit(xmasSeeds ? 1 : 0);

@@ -49,6 +49,8 @@ Dacă asculți puțină muzică, unele playlisturi nu sunt create încă. Rându
 
 Un administrator poate ascunde rândul **Făcute pentru tine** din **Administrare → Studio de branding → Rânduri pe ecranul principal**.
 
+Daily Mix și Discover Weekly nu includ niciodată piese de Crăciun. Între 1 decembrie și 6 ianuarie, în **Făcute pentru tine** apare și un **Christmas Mix**, cu piese de Crăciun pe care le cunoști și le iubești; după 6 ianuarie este eliminat.
+
 ## Lansări noi {#new-releases}
 
 Când apare ceva nou, cardul **Lansări noi** din **Făcute pentru tine** deschide o listă cu albume, EP-uri și single-uri apărute în ultimele patru săptămâni la artiștii pe care îi asculți (cel puțin 3 ascultări sau o apreciere în ultimele șase luni) și pe care serverul nu le are încă. Lista vine de la MusicBrainz și se reîmprospătează vinerea.

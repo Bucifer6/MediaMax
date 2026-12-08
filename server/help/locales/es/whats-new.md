@@ -3,6 +3,13 @@ title: Novedades de {{product}} {{version}}
 version: 1.0.4
 ---
 
+**Música que se mantiene en su estilo**
+
+- **La radio, Endless y Your DJ se quedan en el tipo de música con el que empezaste**: una radio de rock ya no salta a dance o drum and bass. Solo se amplían a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo, y **Switch it up** en Your DJ cambia de estilo a propósito.
+- **Las canciones navideñas suenan solo cuando las pides**: no en la radio, Endless, Daily Mix, Discover Weekly ni en Reproducir como mezcla de una biblioteca entera, una carpeta, un artista o un género. Pide al DJ *«Christmas music»*, empieza una radio desde un villancico o reproduce un álbum o una playlist. Del 1 de diciembre al 6 de enero aparece un **Christmas Mix** en **Hecho para ti**.
+- **Reproducir como mezcla** reproduce en tandas del mismo estilo.
+- **Los administradores** pueden corregir un error con **Christmas music** en el diálogo de edición de un álbum o una canción.
+
 **Detección de contenido nuevo en 1.0.4**
 
 - **Las películas y episodios nuevos de un recurso compartido de red aparecen en minutos**: las carpetas en rutas `\\servidor\recurso` y montajes de red en Linux se comprueban cada 15 minutos de forma predeterminada (antes cada 6 horas), y puedes bajarlo hasta 5 en **Administración → Almacenamiento → Sondear cada (minutos)**. Un valor guardado antes se mantiene, así que bájalo ahí si sigue en 360.

@@ -34,6 +34,12 @@ Elige **O configúrala tú mismo** para escoger:
 
 Un pequeño punto en **DJ** en la barra lateral indica que hay una mezcla sonando mientras navegas.
 
+## Tu DJ se mantiene en el estilo {#staying-in-style}
+
+**Your DJ** tiene un estilo actual y se aleja de él poco a poco, así que una sesión va del rock al blues y no al drum and bass. Cuando pasa a otro tipo de música, te lo dice, por ejemplo *«Moving into Blues»*. Pulsa **Switch it up** para cambiar a propósito a otro tipo de música.
+
+Escribe *«Christmas music»* para recibir canciones navideñas; si no, no suenan. Del 1 de diciembre al 6 de enero aparece la sugerencia **Christmas music** entre las ideas. Si una sesión caduca y la app la reinicia, el DJ continúa en el mismo estilo.
+
 ## ¿Por qué algunas canciones nunca se eligen? {#why-are-some-songs-never-chosen}
 
 El DJ necesita analizar cada canción una vez (tempo, tonalidad, energía). Las canciones nuevas se analizan en segundo plano; pulsa **Analizar ahora** en la página del DJ si hay muchas esperando.

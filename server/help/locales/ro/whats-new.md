@@ -3,6 +3,13 @@ title: Ce e nou în {{product}} {{version}}
 version: 1.0.4
 ---
 
+**Muzică ce rămâne în stil**
+
+- **Radioul, Endless și Your DJ rămân în felul de muzică de la care ai pornit**: un radio de rock nu mai sare la dance sau drum and bass. Se extind la stiluri apropiate doar când biblioteca ta are prea puține piese de acel fel, iar **Switch it up** din Your DJ schimbă stilul intenționat.
+- **Piesele de Crăciun se aud doar când le ceri**: nu în radio, Endless, Daily Mix, Discover Weekly sau Redă ca mix pentru o bibliotecă întreagă, un folder, un artist sau un gen. Cere-i DJ-ului *„Christmas music”*, pornește un radio de la o colindă sau redă un album ori un playlist. Între 1 decembrie și 6 ianuarie apare un **Christmas Mix** în **Făcute pentru tine**.
+- **Redă ca mix** redă în serii de același stil.
+- **Administratorii** pot corecta o greșeală cu **Christmas music** în fereastra de editare a unui album sau a unei piese.
+
 **Detectarea fișierelor noi în 1.0.4**
 
 - **Filmele și episoadele noi de pe o partajare în rețea apar în câteva minute**: folderele de pe căi `\\server\partajare` și mount-uri de rețea pe Linux sunt verificate implicit la 15 minute (înainte la 6 ore), iar intervalul poate coborî până la 5 în **Administrare → Stocare → Interoghează la fiecare (minute)**. O valoare salvată anterior se păstrează, așa că micșoreaz-o acolo dacă este încă 360.

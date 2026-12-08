@@ -18,9 +18,23 @@ Abre una biblioteca de música, elige un álbum, un artista o una lista de repro
 
 ## Radio {#radio}
 
-Una emisora de radio sigue reproduciendo canciones parecidas a la que elegiste para empezar, sacadas de toda tu biblioteca de música.
+Una radio sigue poniendo canciones del mismo tipo de música que aquella con la que empezaste. Se mantiene en ese estilo (el rock sigue siendo rock) y solo se amplía a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo. La radio y Endless recuerdan dónde empezaron, así que una sesión larga no se desvía. En el modo de mezcla DJ las canciones también se ajustan por tempo y tonalidad, pero solo entre las que ya encajan con el estilo.
+
+**Reproducir como mezcla** reproduce un álbum, una playlist, una carpeta, un artista, un género o toda tu biblioteca en tandas del mismo estilo, para que una fuente variada no salte del rock al drum and bass y vuelva.
 
 Para marcar canciones con Me gusta, compartir playlists y recibir playlists hechas para ti, consulta [Canciones que te gustan, playlists compartidas y Hecho para ti](help:made-for-you).
+
+## Música navideña {#christmas-music}
+
+{{product}} reconoce las canciones navideñas por su título y sus etiquetas, y un álbum cuenta como música navideña cuando al menos la mitad de sus canciones lo son. Estas canciones quedan fuera de la radio, de Endless, de Reproducir como mezcla con fuentes amplias (tu biblioteca, una carpeta, un artista, un género que no es navideño) y de tus Daily Mix y Discover Weekly. Suenan cuando:
+
+- empiezas una radio desde una canción navideña,
+- pides música navideña (por ejemplo *«Christmas music»* al DJ, o un género como Xmas),
+- reproduces un álbum o una playlist que las contiene.
+
+Del 1 de diciembre al 6 de enero el DJ también ofrece la sugerencia **Christmas music** y aparece un **Christmas Mix** en **Hecho para ti**.
+
+Los administradores pueden corregir un error: editan un álbum o una canción y cambian **Christmas music** a *Automatic*, *Christmas music* o *Not Christmas music*.
 
 ## Fundido cruzado y reproducción sin pausas {#crossfade-and-gapless}
 

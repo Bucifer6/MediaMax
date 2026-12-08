@@ -18,9 +18,23 @@ Deschide o bibliotecă de muzică, alege un album, un artist sau un playlist și
 
 ## Radio {#radio}
 
-Un post de radio redă mereu piese asemănătoare cu cea de la care ai pornit, alese din toată biblioteca ta de muzică.
+Un post de radio continuă să pună piese din același fel de muzică ca cea de la care ai pornit. Rămâne în acel stil (rockul rămâne rock) și se extinde la stiluri apropiate doar când biblioteca ta are prea puține piese de acel fel. Radioul și Endless își amintesc de unde au pornit, așa că o sesiune lungă nu se îndepărtează. În modul de mix DJ, piesele sunt potrivite și după tempo și tonalitate, dar numai dintre piesele care se potrivesc deja stilului.
+
+**Redă ca mix** redă un album, un playlist, un folder, un artist, un gen sau toată biblioteca în serii de același stil, ca o sursă amestecată să nu sară de la rock la drum and bass și înapoi.
 
 Pentru aprecieri, playlisturi partajate și playlisturi făcute pentru tine, vezi [Melodii apreciate, playlisturi partajate și Făcute pentru tine](help:made-for-you).
+
+## Muzică de Crăciun {#christmas-music}
+
+{{product}} recunoaște colindele și melodiile de Crăciun după titlu și etichete, iar un album se consideră muzică de Crăciun când cel puțin jumătate din piesele lui sunt. Aceste piese nu apar în radio, Endless, Redă ca mix pentru surse largi (biblioteca, un folder, un artist, un gen care nu e de Crăciun) și nici în Daily Mix și Discover Weekly. Se aud când:
+
+- pornești un radio de la o piesă de Crăciun,
+- ceri muzică de Crăciun (de exemplu *„Christmas music”* către DJ sau un gen precum Xmas),
+- redai un album sau un playlist care le conține.
+
+Între 1 decembrie și 6 ianuarie, DJ-ul oferă și sugestia **Christmas music**, iar în **Făcute pentru tine** apare un **Christmas Mix**.
+
+Administratorii pot corecta o greșeală: editează un album sau o piesă și schimbă **Christmas music** pe *Automatic*, *Christmas music* sau *Not Christmas music*.
 
 ## Crossfade și redare fără pauze {#crossfade-and-gapless}
 
