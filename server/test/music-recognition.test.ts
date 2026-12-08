@@ -67,3 +67,114 @@ test('vocabulary: Christmas tags in five languages', () => {
     assert.ok(isChristmasTag(t), t);
   for (const t of ['Rock', 'Holiday House', 'Christian']) assert.ok(!isChristmasTag(t), t);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fixture library shared by the feature-map / picker sections below (ids: `${artist}-al${n}-t${n}`).
+const { db } = await import('../src/db.ts');
+const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+const { updateItem } = await import('../src/services/items.ts');
+const { inChristmasSeason, christmasByText } = await import('../src/services/music/occasion.ts');
+
+const NOW_ISO = new Date(2026, 5, 1).toISOString();
+const MR_LIB = 'mr-lib';
+db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', MR_LIB, 'Music', 'music', '[]', NOW_ISO);
+
+const TIMBRE: Record<string, number[]> = { Rock: [1, 0.1, 0, 0], House: [0, 0, 1, 0.1], dnb: [0, 0.1, 0.2, 1], Jazz: [0, 1, 0.1, 0], Pop: [0.5, 0.5, 0.5, 0.1] };
+const BPM: Record<string, number> = { Rock: 120, House: 122, dnb: 174, Jazz: 95, Pop: 110 };
+const ENERGY: Record<string, number> = { Rock: 0.6, House: 0.65, dnb: 0.8, Jazz: 0.3, Pop: 0.6 };
+let seq = 0;
+function track(id: string, artist: string, album: string, genre: string, opts: { title?: string; albumTitle?: string; albumGenre?: string; unanalysed?: boolean; trackGenres?: string[] } = {}) {
+  if (!db.get('SELECT 1 FROM items WHERE id = ?', artist)) db.insert('items', { id: artist, library_id: MR_LIB, type: 'artist', title: artist, sort_title: artist, added_at: NOW_ISO, updated_at: NOW_ISO });
+  if (!db.get('SELECT 1 FROM items WHERE id = ?', album))
+    db.insert('items', { id: album, library_id: MR_LIB, type: 'album', title: opts.albumTitle ?? album, sort_title: album, parent_id: artist, genres: JSON.stringify([opts.albumGenre ?? genre]), added_at: NOW_ISO, updated_at: NOW_ISO });
+  db.insert('items', { id, library_id: MR_LIB, type: 'track', title: opts.title ?? id, sort_title: id, parent_id: album, grandparent_id: artist, genres: JSON.stringify(opts.trackGenres ?? [genre]), duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+  db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+  if (!opts.unanalysed) {
+    const base = TIMBRE[genre] ?? TIMBRE.Pop, k = seq++;
+    db.insert('track_analysis', { item_id: id, version: 1, analyzed_at: NOW_ISO, timbre: JSON.stringify(base.map((v, i) => v + 0.05 * Math.sin(k * 7 + i * 3))), bpm: BPM[genre] ?? 110, energy: ENERGY[genre] ?? 0.6, camelot: '8B' });
+  }
+}
+function genreLibrary(prefix: string, genre: string, tag: string, artists: number, albums: number, tracks: number, albumTitle: string, unanalysed?: (a: number, al: number) => boolean) {
+  for (let a = 0; a < artists; a++) for (let al = 0; al < albums; al++) for (let t = 0; t < tracks; t++)
+    track(`${prefix}${a}-al${al}-t${t}`, `${prefix}${a}`, `${prefix}${a}-al${al}`, genre, { trackGenres: [tag], albumGenre: tag, albumTitle: `${albumTitle} ${a}.${al}`, unanalysed: unanalysed?.(a, al) });
+}
+genreLibrary('rock', 'Rock', 'Rock', 3, 2, 10, 'Rock Album');
+genreLibrary('house', 'House', 'House', 3, 2, 10, 'House Album', (a, al) => a === 2 && al === 1); // 10 unanalysed
+genreLibrary('dnb', 'dnb', 'dnb', 2, 1, 15, 'Drum and Bass Album');
+genreLibrary('jazz', 'Jazz', 'Jazz', 2, 1, 10, 'Jazz Album');
+// Christmas albums: nothing in the title of a track says so except a few carols; the album title and "Pop" album genre.
+for (let al = 0; al < 2; al++) for (let t = 0; t < 10; t++)
+  track(`xmas-al${al}-t${t}`, 'xmas', `xmas-al${al}`, 'Pop', { albumTitle: al ? 'A Very Merry Christmas II' : 'A Very Merry Christmas', title: ['Jingle Bells', 'Silent Night'][t] ?? `Track ${t}`, unanalysed: true });
+// An ordinary pop album with one carol by title and one by genre tag.
+for (let t = 0; t < 7; t++) track(`pop-summer-t${t}`, 'pop-artist', 'pop-summer', 'Pop', { albumTitle: 'Summer Hits' });
+track('pop-summer-last-christmas', 'pop-artist', 'pop-summer', 'Pop', { title: 'Last Christmas' });
+track('pop-summer-holiday-tag', 'pop-artist', 'pop-summer', 'Pop', { trackGenres: ['Holiday'] });
+// A rock track that looks like a carol but is not (override 'none').
+track('rock-xmas-island', 'rock1', 'rock1-al0', 'Rock', { title: 'Christmas Island Blues' });
+db.run("UPDATE items SET occasion = 'none' WHERE id = 'rock-xmas-island'");
+track('mix-t0', 'mix', 'mix-al0', 'Pop', { trackGenres: ['Hip-Hop/Rap', 'Rock, Pop ; '] });
+refreshFeatureMap();
+
+test('Christmas: album rule, single carols, overrides', () => {
+  const m = getFeatureMap();
+  assert.ok(m.byId('xmas-al0-t3')!.christmas);                       // album title says Christmas
+  assert.ok(m.byId('xmas-al1-t9')!.christmas);
+  assert.ok(m.byId('pop-summer-last-christmas')!.christmas);          // title alone
+  assert.ok(m.byId('pop-summer-holiday-tag')!.christmas);             // genre tag alone
+  assert.ok(!m.byId('pop-summer-t0')!.christmas);                     // one carol on an ordinary album: album stays ordinary
+  assert.ok(!m.byId('rock-xmas-island')!.christmas);                  // override 'none' wins
+  assert.ok(!m.byId('rock0-al0-t0')!.christmas);
+});
+test('Christmas: an override on the album applies to its tracks; a track override beats the album', async () => {
+  updateItem('rock0-al0', { occasion: 'christmas' });
+  updateItem('rock0-al0-t1', { occasion: 'none' });
+  const m = getFeatureMap();
+  assert.ok(m.byId('rock0-al0-t0')!.christmas);
+  assert.ok(!m.byId('rock0-al0-t1')!.christmas);
+  updateItem('rock0-al0', { occasion: null }); updateItem('rock0-al0-t1', { occasion: null });
+  assert.ok(!getFeatureMap().byId('rock0-al0-t0')!.christmas);
+  assert.throws(() => updateItem('rock0-al0', { occasion: 'easter' as never }), /occasion/);
+});
+test('Christmas: a track override reloads in place; an album override of none stops the text rule', () => {
+  updateItem('pop-summer-t0', { occasion: 'christmas' });
+  assert.ok(getFeatureMap().byId('pop-summer-t0')!.christmas);
+  assert.ok(!getFeatureMap().byId('pop-summer-t1')!.christmas);
+  updateItem('pop-summer-t0', { occasion: null });
+  assert.ok(!getFeatureMap().byId('pop-summer-t0')!.christmas);
+  updateItem('xmas-al0', { occasion: 'none' });
+  assert.ok(!getFeatureMap().byId('xmas-al0-t3')!.christmas);
+  assert.ok(getFeatureMap().byId('xmas-al0-t0')!.christmas); // "Jingle Bells" still reads as a carol by its own title
+  updateItem('xmas-al0', { occasion: null });
+  assert.ok(getFeatureMap().byId('xmas-al0-t3')!.christmas);
+});
+test('Christmas: season boundaries (local time)', () => {
+  assert.equal(inChristmasSeason(new Date(2026, 10, 30, 23, 59)), false);
+  assert.equal(inChristmasSeason(new Date(2026, 11, 1, 0, 0)), true);
+  assert.equal(inChristmasSeason(new Date(2027, 0, 6, 23, 59)), true);
+  assert.equal(inChristmasSeason(new Date(2027, 0, 7, 0, 0)), false);
+});
+test('Christmas: keywords match whole words, ignoring case and diacritics', () => {
+  assert.ok(christmasByText({ title: 'NOEL', genres: [] }));
+  assert.ok(christmasByText({ albumTitle: 'Colinde de Crăciun', genres: [] }));
+  assert.ok(christmasByText({ title: 'Jingle Bells (Remastered)', genres: [] }));
+  assert.ok(!christmasByText({ title: 'Chrismasland Express', genres: ['Rock'] }));
+  assert.ok(!christmasByText({ title: 'Natalie', albumTitle: 'Holy Nighthawk', genres: ['Rock'] }));
+});
+test('feature map: styles and families resolved through the vocabulary', () => {
+  const m = getFeatureMap();
+  const t = m.byId('dnb0-al0-t0')!;
+  assert.deepEqual(t.styles.map((s) => m.styleName(s)), ['Drum and Bass']);
+  assert.equal(t.family, 'Electronic');
+  assert.equal(m.styleFamily(t.styles[0]), 'Electronic');
+  assert.equal(m.styleId('dnb'), t.styles[0]);
+  assert.equal(m.styleId('no such style'), undefined);
+});
+test('feature map: compound tags split into styles; untagged tracks fall back to the album', () => {
+  const m = getFeatureMap();
+  const t = m.byId('mix-t0')!;
+  assert.deepEqual(t.styles.map((s) => m.styleName(s)), ['Hip Hop', 'Rap', 'Rock', 'Pop']);
+  assert.equal(t.family, 'Hip Hop');
+  db.run("UPDATE items SET genres = '[]' WHERE id = 'rock2-al0-t0'");
+  refreshFeatureMap();
+  assert.deepEqual(getFeatureMap().byId('rock2-al0-t0')!.styles.map((s) => getFeatureMap().styleName(s)), ['Rock']);
+});

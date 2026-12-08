@@ -780,6 +780,8 @@ export interface Item {
   themes?: { songs: number; videos: number };
   /** Populated on GET /items/:id only: fields protected from metadata refreshes. */
   lockedFields?: string[];
+  /** Albums and tracks: admin override of the Christmas recognition ('christmas' forces it, 'none' forbids it, null = automatic). */
+  occasion?: 'christmas' | 'none' | null;
   /** Populated on GET /items/:id for media with embedded chapters (audiobooks, movies). */
   chapters?: Chapter[];
   /** Smart collection/playlist rules (null for manual lists). */
@@ -857,6 +859,8 @@ export interface UpdateItemRequest {
   communityRating?: number | null;
   /** Locked fields are not overwritten by metadata refreshes. */
   lockedFields?: string[];
+  /** Albums and tracks only: Christmas override ('christmas' forces it, 'none' forbids it, null = automatic). */
+  occasion?: 'christmas' | 'none' | null;
   markers?: Marker[];
   /** Shows only: episode ordering (TheTVDB); changing it re-matches the episodes. */
   episodeOrder?: EpisodeOrder;

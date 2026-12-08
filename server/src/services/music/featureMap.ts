@@ -1,5 +1,7 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
+import { resolveStyle, type Family } from './genres.js';
+import { christmasByText, type OccasionOverride } from './occasion.js';
 
 const log = logger('music');
 
@@ -14,6 +16,12 @@ export interface TrackFeatures {
   year: number | null;
   /** Interned lower-case genre ids (the track's own tags, else its album's). */
   genres: number[];
+  /** Interned canonical style ids (resolveStyle of the track's genres, else its album's; compound tags are split on / , ;). */
+  styles: number[];
+  /** Family of the first style that has one. */
+  family: Family | null;
+  /** Christmas music: final flag after the admin overrides and the album rule. */
+  christmas: boolean;
   bpm: number | null;
   camelot: string | null;
   energy: number | null;
@@ -27,6 +35,10 @@ interface Row {
   album_id: string | null;
   genres: string | null;
   album_genres: string | null;
+  title: string;
+  album_title: string | null;
+  occasion: string | null;
+  album_occasion: string | null;
   duration_ms: number | null;
   year: number | null;
   bpm: number | null;
@@ -35,7 +47,8 @@ interface Row {
   timbre: string | null;
 }
 
-const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, i.duration_ms,
+const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, i.title, al.title album_title,
+    i.occasion, al.occasion album_occasion, i.duration_ms,
     COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
   WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
@@ -53,6 +66,18 @@ function parseGenres(s: string | null): string[] {
   }
 }
 
+function override(v: string | null): OccasionOverride {
+  return v === 'christmas' || v === 'none' ? v : null;
+}
+/** Genre tags may hold several styles in one string ("Rock, Pop", "Hip-Hop/Rap"). */
+function splitTag(g: string): string[] {
+  return g.split(/[/,;]/).map((x) => x.trim()).filter(Boolean);
+}
+
+/** What the map keeps about a track to decide Christmas without re-reading the database. */
+interface TrackOccasion { albumId: string | null; override: OccasionOverride; own: boolean }
+interface AlbumOccasion { override: OccasionOverride; byText: boolean; tracks: Set<string> }
+
 export class FeatureMap {
   private tracks: TrackFeatures[] = [];
   private ids = new Map<string, TrackFeatures>();
@@ -61,6 +86,11 @@ export class FeatureMap {
   private cap = 0;
   private genreIds = new Map<string, number>();
   private genreNames: string[] = [];
+  private styleIds = new Map<string, number>();
+  private styleNames: string[] = [];
+  private styleFamilies: (Family | null)[] = [];
+  private occ = new Map<string, TrackOccasion>();
+  private albums = new Map<string, AlbumOccasion>();
   /** Bumps whenever the map changes, so per-user caches keyed on it can be dropped. */
   version = 0;
 
@@ -81,6 +111,29 @@ export class FeatureMap {
   }
   genreName(id: number): string {
     return this.genreNames[id];
+  }
+
+  styleName(id: number): string {
+    return this.styleNames[id];
+  }
+  styleFamily(id: number): Family | null {
+    return this.styleFamilies[id] ?? null;
+  }
+  styleId(name: string): number | undefined {
+    return this.styleIds.get(resolveStyle(name).style.toLowerCase());
+  }
+
+  private internStyle(raw: string): number {
+    const { style, family } = resolveStyle(raw);
+    const k = style.toLowerCase();
+    let id = this.styleIds.get(k);
+    if (id === undefined) {
+      id = this.styleNames.length;
+      this.styleNames.push(style);
+      this.styleFamilies.push(family);
+      this.styleIds.set(k, id);
+    }
+    return id;
   }
 
   private intern(name: string): number {
@@ -129,12 +182,25 @@ export class FeatureMap {
   }
 
   private toFeatures(r: Row, idx: number): TrackFeatures {
-    const own = parseGenres(r.genres);
+    const ownGenres = parseGenres(r.genres);
     // A track's own genre tags win; the album's genres are only a fallback for untagged tracks.
-    const names = own.length ? own : parseGenres(r.album_genres);
+    const names = ownGenres.length ? ownGenres : parseGenres(r.album_genres);
+    const styles = [...new Set(names.flatMap(splitTag).map((g) => this.internStyle(g)))];
+    const family = styles.map((s) => this.styleFamilies[s]).find((f) => f) ?? null;
+    // Provisional Christmas flag from the track's own override and tags; applyAlbumOccasions() adds the album's verdict.
+    const ov = override(r.occasion);
+    const own = ov === 'christmas' || (ov !== 'none' && christmasByText({ title: r.title, genres: ownGenres }));
+    this.occ.set(r.id, { albumId: r.album_id, override: ov, own });
+    if (r.album_id) {
+      let a = this.albums.get(r.album_id);
+      if (!a) this.albums.set(r.album_id, (a = { override: null, byText: false, tracks: new Set() }));
+      a.override = override(r.album_occasion);
+      a.byText = christmasByText({ title: r.album_title, genres: parseGenres(r.album_genres) });
+      a.tracks.add(r.id);
+    }
     return {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
-      genres: [...new Set(names.map((g) => this.intern(g)))], bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
+      genres: [...new Set(names.map((g) => this.intern(g)))], styles, family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
     };
   }
 
@@ -144,6 +210,28 @@ export class FeatureMap {
     return t;
   }
 
+  /**
+   * Final Christmas flag for the tracks of these albums (all when omitted). An album is Christmas when its override says so, or
+   * (unless overridden to 'none') its title or genres do, or at least half its tracks look Christmas on their own. A track
+   * without an override of its own then takes the album's verdict or its own signal; a track override always wins.
+   */
+  private applyAlbumOccasions(albumIds?: Set<string>) {
+    for (const a of albumIds ? [...albumIds].map((id) => this.albums.get(id)) : this.albums.values()) {
+      if (!a) continue;
+      let verdict = a.override === 'christmas';
+      if (!verdict && a.override !== 'none') {
+        let n = 0;
+        for (const id of a.tracks) if (this.occ.get(id)?.own) n++;
+        verdict = a.byText || (a.tracks.size > 0 && n * 2 >= a.tracks.size);
+      }
+      for (const id of a.tracks) {
+        const o = this.occ.get(id)!;
+        const t = this.ids.get(id);
+        if (t) t.christmas = o.override ? o.override === 'christmas' : verdict || o.own;
+      }
+    }
+  }
+
   /** Rebuild everything from the database (streamed, one pass). */
   rebuild() {
     this.tracks = [];
@@ -151,6 +239,8 @@ export class FeatureMap {
     this.buf = new Float32Array(0);
     this.dim = 0;
     this.cap = 0;
+    this.occ = new Map();
+    this.albums = new Map();
     const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)")?.n ?? 0;
     this.ensureCap(total + 16);
     for (const r of db.iterate<Row>(SQL)) {
@@ -160,6 +250,7 @@ export class FeatureMap {
       this.tracks.push(t);
       this.ids.set(t.id, t);
     }
+    this.applyAlbumOccasions();
     this.version++;
   }
 
@@ -170,9 +261,17 @@ export class FeatureMap {
       const chunk = ids.slice(i, i + 500);
       for (const r of db.all<Row>(`${SQL} AND i.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) found.set(r.id, r);
     }
+    const touched = new Set<string>();
     for (const id of ids) {
       const r = found.get(id);
       const old = this.ids.get(id);
+      const prev = this.occ.get(id)?.albumId;
+      if (prev) {
+        this.albums.get(prev)?.tracks.delete(id);
+        touched.add(prev);
+      }
+      if (r?.album_id) touched.add(r.album_id);
+      if (!r) this.occ.delete(id);
       if (r) {
         const idx = old ? old.idx : this.tracks.length;
         this.ensureCap(idx + 1);
@@ -191,6 +290,7 @@ export class FeatureMap {
         this.ids.delete(id);
       }
     }
+    this.applyAlbumOccasions(touched);
     this.version++;
   }
 }

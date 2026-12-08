@@ -274,6 +274,7 @@ export function rowToItem(r: Row): Item {
     ...(typeof extra.originalLanguage === 'string' ? { originalLanguage: extra.originalLanguage } : {}),
     ...(Array.isArray(extra.companies) ? { companies: (extra.companies as { id: string; name: string; kind: 'studio' | 'network'; logo: string | null }[]).map((c) => ({ id: c.id, name: c.name, kind: c.kind, logoUrl: imageUrl(c.logo) })) } : {}),
     ...ratingPoster(r),
+    ...(r.type === 'album' || r.type === 'track' ? { occasion: (r.occasion ?? null) as Item['occasion'] } : {}),
     ...(r.type === 'album' || r.type === 'track' ? musicInfo(r, extra) : {}),
     ...(r.type === 'show' ? { episodeOrder: (extra as any).episodeOrder === 'dvd' || (extra as any).episodeOrder === 'absolute' ? (extra as any).episodeOrder : 'aired' } : {}),
   };
@@ -777,6 +778,10 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
     ['genres', 'genres', (v) => JSON.stringify(v ?? [])], ['studios', 'studios', (v) => JSON.stringify(v ?? [])],
   ];
   if (req.title !== undefined && (typeof req.title !== 'string' || !req.title.trim())) throw badRequest('Title can\'t be empty');
+  if (req.occasion !== undefined) {
+    if (req.occasion !== null && req.occasion !== 'christmas' && req.occasion !== 'none') throw badRequest('occasion must be christmas, none or null');
+    if (cur.type === 'album' || cur.type === 'track') patch.occasion = req.occasion; // not a locked field: scans never touch it
+  }
   for (const [k, col, fn] of map) {
     if (req[k] !== undefined) {
       patch[col] = fn(req[k]);

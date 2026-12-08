@@ -746,6 +746,9 @@ const MIGRATIONS: string[] = [
   /* Permission to send what this person types or plays to hosted AI services (services/ai/hosted.ts): NULL not asked. */ `
   ALTER TABLE users ADD COLUMN ai_consent INTEGER;
   `,
+  /* Music: occasion override per album/track (NULL auto, 'christmas', 'none'); see music/occasion.ts. */ `
+  ALTER TABLE items ADD COLUMN occasion TEXT;
+  `,
 ];
 
 function migrate(db: Database) {
