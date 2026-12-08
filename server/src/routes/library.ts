@@ -20,6 +20,7 @@ import { newId } from '../util/ids.js';
 import { nowIso, toInt } from '../util/misc.js';
 import { detectSeason } from '../services/introdetect.js';
 import { similarTo } from '../services/recommend.js';
+import { similarSongs } from '../services/dj/mix.js';
 import { fileExists } from '../util/fileAsync.js';
 import { imageExtension } from '../util/sniff.js';
 
@@ -150,6 +151,15 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/items/:id/similar', async (req) => {
     const { user } = requireUser(req);
     const limit = toInt(req.query.limit, 12, 1, 50);
+    // Songs use the radio picker (the seed's own style, no Christmas unless it is a carol); no playable match falls back to the old list.
+    if (getItem(user, req.params.id, false).type === 'track') {
+      try {
+        return similarSongs(user, req.params.id, limit);
+      } catch (e) {
+        if ((e as { statusCode?: number }).statusCode !== 400) throw e;
+        return similarItems(user, req.params.id, limit);
+      }
+    }
     // Movies and shows use the recommendation engine's similarity (genres, cast, crew, studio, era, co-watching).
     return similarTo(user, req.params.id, limit) ?? similarItems(user, req.params.id, limit);
   });

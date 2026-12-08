@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjRules, DjTransition, DjTransitionFx, DjTransitionPreference, TrackAnalysis, User } from '@mediamax/shared';
+import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjRules, DjTransition, DjTransitionFx, DjTransitionPreference, Item, TrackAnalysis, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { accessClause, allowedLibraryIds, assertCanSee, getItem } from '../items.js';
 import { badRequest, notFound } from '../../util/errors.js';
@@ -732,6 +732,22 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
     before = c;
   }
   return { tracks, durationMs: Math.max(0, asPlayed.totalMs), curve, analyzedShare: Math.round(analyzedShare * 100) / 100, anchorIds: anchor };
+}
+
+/**
+ * "More like this": the radio picker's songs for a track, album or artist seed, without the seed itself (the track, or
+ * the album's / artist's own songs). Throws what buildMix throws (not found, no playable tracks).
+ */
+export function similarSongs(user: User, seedItemId: string, count: number): Item[] {
+  const seed = db.get<{ id: string; type: string }>('SELECT id, type FROM items WHERE id = ?', seedItemId);
+  const own = seed && seed.type !== 'track'; // an album's or artist's own songs are not "similar"
+  const mix = buildMix(user, { seedItemId, count: own ? Math.min(500, count * 2 + 1) : count + 1, mode: 'radio' });
+  const map = getFeatureMap();
+  return mix.tracks.map((t) => t.item).filter((i) => {
+    if (i.id === seedItemId) return false;
+    const f = own ? map.byId(i.id) : null;
+    return !f || !(seed!.type === 'album' ? f.albumId === seedItemId : f.artistId === seedItemId);
+  }).slice(0, count);
 }
 
 /** Full analyses, loaded only for the tracks a mix actually uses (scoring needs just the lean features). */

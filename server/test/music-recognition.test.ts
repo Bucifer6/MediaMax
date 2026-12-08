@@ -469,3 +469,35 @@ test('publish: out of season the Christmas mix is removed', async () => {
   await refreshMadeForYou(() => {}, new Date(2026, 6, 10, 12).getTime());
   assert.equal(found(), undefined);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// "More like this" for songs, and Subsonic similar songs.
+const { createApiKey } = await import('../src/services/auth.ts');
+const { buildApp } = await import('../src/app.ts');
+type Item = import('@mediamax/shared').Item;
+const simApp = await buildApp();
+const key = createApiKey(viewer.id, 'mr-subsonic').key;
+const sub = (method: string, qs: string) => simApp.inject({ method: 'GET', url: `/rest/${method}?f=json&apiKey=${key}&${qs}` }).then((r) => r.json()['subsonic-response']);
+
+test('more like this: a rock song gives rock songs', async () => {
+  const r = await simApp.inject({ method: 'GET', url: '/api/v1/items/rock0-al0-t0/similar?limit=10', headers: V });
+  assert.ok(r.json().length === 10 && r.json().every((i: Item) => fam(i.id) === 'Rock' && i.id !== 'rock0-al0-t0'));
+});
+test('Subsonic getSimilarSongs2 returns songs in the artist\'s style', async () => {
+  const r = await simApp.inject({ method: 'GET', url: `/rest/getSimilarSongs2.view?f=json&apiKey=${key}&id=rock0&count=10` });
+  assert.ok(r.json()['subsonic-response'].similarSongs2.song.every((s: { id: string }) => fam(s.id) === 'Rock'));
+});
+test('Subsonic getSimilarSongs: track, album and artist seeds; no seed songs; plain path; errors', async () => {
+  for (const id of ['rock0-al0-t0', 'rock0-al0', 'rock0']) {
+    const body = await sub('getSimilarSongs', `id=${id}&count=10`);
+    const songs: { id: string }[] = body.similarSongs.song;
+    assert.equal(songs.length, 10, id);
+    assert.ok(songs.every((s) => fam(s.id) === 'Rock' && s.id !== id), id);
+    if (id !== 'rock0-al0-t0') assert.ok(songs.every((s) => !s.id.startsWith(id)), id); // not the seed's own songs
+  }
+  const plain = await simApp.inject({ method: 'GET', url: `/rest/getSimilarSongs?f=json&apiKey=${key}&id=rock0-al0-t0&count=3` });
+  assert.equal(plain.json()['subsonic-response'].similarSongs.song.length, 3);
+  assert.equal((await sub('getSimilarSongs', 'id=nope')).error.code, 70);
+  assert.equal((await sub('getSimilarSongs2', 'id=rock0-al0-t0')).error.code, 70); // 2 takes an artist
+  assert.equal((await sub('getSimilarSongs', '')).error.code, 10);
+});

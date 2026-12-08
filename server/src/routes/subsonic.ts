@@ -11,6 +11,7 @@ import { assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, 
 import { resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
+import { similarSongs } from '../services/dj/mix.js';
 import { creditsFor } from '../services/music/credits.js';
 import { dispatchListen, dispatchNowPlaying } from '../services/scrobble.js';
 import { parseJson } from '../util/misc.js';
@@ -258,6 +259,24 @@ function ensureType(u: User, id: string | undefined, type: Item['type']): Item {
   return it;
 }
 
+/** Songs like a track, album or artist (the radio picker); an unplayable seed has no similar songs, an unknown one is error 70. */
+function similar(u: User, id: string | undefined, count: string | undefined, types: Item['type'][]): Item[] {
+  if (!id) throw new SubsonicError(10, 'Required parameter is missing: id');
+  let it: Item;
+  try {
+    it = getItem(u, id, false);
+  } catch {
+    throw new SubsonicError(70, 'The requested data was not found');
+  }
+  if (!types.includes(it.type)) throw new SubsonicError(70, 'The requested data was not found');
+  try {
+    return similarSongs(u, id, Math.min(500, Number(count ?? 50) || 50));
+  } catch (e) {
+    if ((e as { statusCode?: number }).statusCode === 400) return [];
+    throw e;
+  }
+}
+
 /* -------------------------------- routes ------------------------------ */
 
 export default async function subsonicRoutes(app: FastifyInstance) {
@@ -350,6 +369,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       const songs = queryItems(u, { type: 'track', sort: 'random', limit: size, genre: param(req, 'genre') }).items;
       return { randomSongs: { song: songs.map(songOf) } };
     },
+    getSimilarSongs: (req, _p, u) => ({ similarSongs: { song: similar(u, param(req, 'id'), param(req, 'count'), ['track', 'album', 'artist']).map(songOf) } }),
+    getSimilarSongs2: (req, _p, u) => ({ similarSongs2: { song: similar(u, param(req, 'id'), param(req, 'count'), ['artist']).map(songOf) } }),
     getSongsByGenre: (req, _p, u) => {
       const songs = queryItems(u, { type: 'track', genre: param(req, 'genre'), limit: Math.min(500, Number(param(req, 'count') ?? 10) || 10), offset: Number(param(req, 'offset') ?? 0) || 0 }).items;
       return { songsByGenre: { song: songs.map(songOf) } };
