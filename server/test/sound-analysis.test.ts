@@ -53,6 +53,23 @@ test('vectors round-trip through the BLOB and wrong sizes decode to null', () =>
   v.forEach((x, i) => assert.ok(Math.abs(back[i] - x) < 1e-5));
   assert.equal(decodeVector(null), null);
   assert.equal(decodeVector(new Uint8Array(SOUND_DIM * 4 - 4)), null);
+  assert.equal(decodeVector(new Uint8Array(SOUND_DIM * 4 + 4)), null);
+});
+
+test('a stored vector holding NaN or Inf decodes to null (treated as missing, measured again)', { skip }, async () => {
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    const v = Array.from({ length: SOUND_DIM }, () => 0.5);
+    v[3] = bad;
+    assert.equal(decodeVector(encodeVector(v)), null, String(bad));
+  }
+  // A track whose stored vector is unusable is pending again and gets a fresh measurement.
+  addTrack('snd-bad', makeFile('bad.wav'));
+  const v = Array.from({ length: SOUND_DIM }, () => 0.5);
+  v[7] = NaN;
+  db.run('INSERT INTO track_sound (item_id, media_mtime, version, vector, analyzed_at) VALUES (?, 100, ?, ?, ?)', 'snd-bad', SOUND_VERSION, encodeVector(v), now);
+  assert.equal(await soundAll(undefined, undefined, (p) => p.endsWith('bad.wav')), 1);
+  assert.ok(decodeVector(rows('snd-bad')[0].vector)!.every(Number.isFinite));
+  db.run('DELETE FROM items WHERE id = ?', 'snd-bad');
 });
 
 test('the background analysis stores a sound vector with the DJ analysis', { skip }, async () => {

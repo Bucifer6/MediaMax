@@ -22,13 +22,33 @@ export function encodeVector(v: number[]): Uint8Array {
   return out;
 }
 
-/** The stored vector, or null unless the BLOB is exactly SOUND_DIM float32 values. */
+/**
+ * The stored vector, or null unless the BLOB is exactly SOUND_DIM finite float32 values: one NaN would poison the
+ * learner's statistics and the radio's sound index for every song. soundAll measures such a track again.
+ */
 export function decodeVector(b: Uint8Array | null): Float32Array | null {
   if (!b || b.byteLength !== SOUND_DIM * 4) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const out = new Float32Array(SOUND_DIM);
-  for (let i = 0; i < SOUND_DIM; i++) out[i] = dv.getFloat32(i * 4, true);
+  for (let i = 0; i < SOUND_DIM; i++) {
+    out[i] = dv.getFloat32(i * 4, true);
+    if (!Number.isFinite(out[i])) return null;
+  }
   return out;
+}
+
+/** Delete stored measurements whose vector cannot be used (wrong size, NaN or Inf), so they count as pending again. */
+function dropUnusableVectors(): number {
+  const bad: string[] = [];
+  for (const r of db.iterate<{ item_id: string; vector: Uint8Array | null }>(`SELECT item_id, vector FROM track_sound WHERE version = ${SOUND_VERSION} AND error IS NULL`)) {
+    if (!decodeVector(r.vector)) bad.push(r.item_id);
+  }
+  if (!bad.length) return 0;
+  db.tx(() => {
+    for (const id of bad) db.run(`DELETE FROM track_sound WHERE item_id = ? AND version = ${SOUND_VERSION} AND error IS NULL`, id);
+  });
+  log.warn(`Measuring the sound again of ${bad.length} track(s) whose stored vector is unusable`);
+  return bad.length;
 }
 
 /** Store a measurement (or the reason there is none). Skipped when the track was deleted meanwhile. */
@@ -119,6 +139,7 @@ export async function soundAll(onProgress?: (p: number) => void, limit = Infinit
   if (running) return 0;
   running = true;
   try {
+    dropUnusableVectors();
     const ids = db.all<{ id: string; path: string }>(`SELECT i.id, MIN(m.path) path ${PENDING_SQL} GROUP BY i.id ORDER BY i.added_at DESC`)
       .filter((r) => !filter || filter(r.path))
       .map((r) => r.id)
