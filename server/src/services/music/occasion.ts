@@ -7,7 +7,8 @@ export type OccasionOverride = 'christmas' | 'none' | null;
 // Keyword, then the inflections allowed after it (whole words otherwise): "weihnachten", "colinde", "jingle bells".
 const KEYWORDS: [string, ...string[]][] = [['christmas'], ['xmas'], ['noël'], ['navidad', 'es'], ['natale'], ['crăciun', 'ul'], ['weihnacht', 'en', 's'],
   ['jingle bell', 's'], ['silent night'], ['holy night'], ['santa claus'], ['feliz navidad'], ['deck the halls'], ['white christmas'],
-  ['little drummer boy'], ['o tannenbaum'], ['rudolph'], ['sleigh ride'], ['colind', 'a', 'e', 'ul']];
+  ['little drummer boy'], ['o tannenbaum'], ['rudolph'], ['sleigh ride'], ['colind', 'a', 'e', 'ul'],
+  ['villancico', 's'], ['navideño', 's'], ['navideña', 's']];
 
 function fold(s: string): string {
   return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

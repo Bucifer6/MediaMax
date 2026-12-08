@@ -66,6 +66,10 @@ test('vocabulary: Christmas tags in five languages', () => {
   for (const t of ['Christmas', 'Xmas', 'Holiday', 'Christmas Music', 'Noël', 'Navidad', 'Natale', 'Crăciun', 'Weihnachten', 'colinde'])
     assert.ok(isChristmasTag(t), t);
   for (const t of ['Rock', 'Holiday House', 'Christian']) assert.ok(!isChristmasTag(t), t);
+  // Spanish: villancico(s), navideño/a(s), whole words.
+  for (const t of ['Villancicos', 'villancico', 'Música Navideña', 'Navideño', 'canciones navideñas', 'Navideños'])
+    assert.ok(isChristmasTag(t), t);
+  for (const t of ['Villancicosa', 'Navidenazo']) assert.ok(!isChristmasTag(t), t);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -166,6 +170,9 @@ test('Christmas: keywords match whole words, ignoring case and diacritics', () =
   assert.ok(!christmasByText({ title: 'Chrismasland Express', genres: ['Rock'] }));
   assert.ok(christmasByText({ title: 'Weihnachten', genres: [] }) && christmasByText({ title: 'Colinde', genres: [] }));
   for (const bad of ['Natalie', 'Noelle', 'Colindale', 'Holy Nighthawk']) assert.ok(!christmasByText({ title: bad, genres: ['Rock'] }), bad);
+  assert.ok(christmasByText({ title: 'Villancico de la Estrella', genres: [] }) && christmasByText({ albumTitle: 'Canciones Navideñas', genres: [] }));
+  assert.ok(christmasByText({ title: 'Fiesta navideña', genres: [] }) && christmasByText({ albumTitle: 'Villancicos Navideños', genres: [] }));
+  for (const bad of ['Villancicosa', 'Navidenazo']) assert.ok(!christmasByText({ title: bad, genres: ['Pop'] }), bad);
 });
 test('feature map: styles and families resolved through the vocabulary', () => {
   const m = getFeatureMap();
@@ -463,8 +470,10 @@ test('Your DJ requests: Christmas only for explicit Christmas words, never insid
   const occ = (text: string) => parsePromptRules(text, ['Rock', 'Holiday']).request.occasion;
   for (const text of ['something like Noel Gallagher', 'Noelle', 'music for my summer holiday', 'carolina reaper rock'])
     assert.equal(occ(text), undefined, text);
-  for (const text of ['Christmas music', 'xmas', 'carols please', 'holiday music', 'musique de Noël', 'colinde', 'Christmas', 'Weihnachten'])
+  for (const text of ['Christmas music', 'xmas', 'carols please', 'holiday music', 'musique de Noël', 'colinde', 'Christmas', 'Weihnachten',
+    'villancicos', 'música navideña', 'canciones navideñas'])
     assert.equal(occ(text), 'christmas', text);
+  assert.equal(occ('something like Los Navideños'), undefined);
   assert.equal(parsePromptRules('something like Noel Gallagher', []).summary, 'like Noel Gallagher');
   assert.equal(parsePromptRules('Christmas music', []).summary, 'Christmas music');
 });

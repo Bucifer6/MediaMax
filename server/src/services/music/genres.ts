@@ -131,8 +131,10 @@ export function familyRelation(a: Family | null, b: Family | null): 'same' | 're
 
 const CHRISTMAS_WHOLE = new Set(['holiday', 'holidays', 'holiday music']);
 const CHRISTMAS_WORDS = ['christmas', 'xmas', 'noel', 'navidad', 'natale', 'craciun', 'weihnacht', 'colind'];
+/** Whole words only (Spanish): villancico(s), navideño / navideña (plural too). */
+const CHRISTMAS_WHOLE_WORDS = /(^| )(villancicos?|naviden[oa]s?)( |$)/;
 /** True for Christmas / holiday tags in English, French, Spanish, Italian, Romanian and German. */
 export function isChristmasTag(raw: string): boolean {
   const key = norm(raw);
-  return CHRISTMAS_WHOLE.has(key) || CHRISTMAS_WORDS.some((w) => key.includes(w));
+  return CHRISTMAS_WHOLE.has(key) || CHRISTMAS_WORDS.some((w) => key.includes(w)) || CHRISTMAS_WHOLE_WORDS.test(key);
 }
