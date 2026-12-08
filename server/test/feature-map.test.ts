@@ -294,3 +294,96 @@ test('styles stay heaviest first after unknown spellings that differ in case mer
   assert.ok(Math.abs(t.styleWeights[0] - 2 / 3) < 1e-9 && Math.abs(t.styleWeights[1] - 1 / 3) < 1e-9);
   assert.equal(t.family, 'Rock');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Stage 2: learned styles join the vote under strict precedence rules.
+const { saveLearnedGenres } = await import('../src/services/music/trackGenres.ts');
+const { setLearnerState } = await import('../src/services/music/learnerState.ts');
+const learnerState = (trusted: boolean) => setLearnerState({ version: 1, soundVersion: 1, examples: 100, labelHash: 1, fullAt: 0, trusted, accuracy: 0.9, highAccuracy: 0.9, samples: 100, predicted: 10 });
+const learn = (id: string, tags: [string, number][]) => saveLearnedGenres(new Map([[id, tags.map(([name, count]) => ({ name, count }))]]), { replaceAll: false });
+const familyOf = (id: string) => getFeatureMap().byId(id)!.family;
+let seeded2 = false;
+function seedLearned() {
+  if (seeded2) return;
+  seeded2 = true;
+  item('fl-artist', 'artist');
+  item('fl-rock', 'album', { parent: 'fl-artist', genres: ['Rock'] });
+  item('fl-own', 'track', { parent: 'fl-rock', grandparent: 'fl-artist', genres: ['Pop'] });
+  item('fl-lock', 'track', { parent: 'fl-rock', grandparent: 'fl-artist', genres: ['Rock'], locked: ['genres'] });
+  item('fl-online', 'track', { parent: 'fl-rock', grandparent: 'fl-artist' });
+  item('fl-plain', 'track', { parent: 'fl-rock', grandparent: 'fl-artist' });
+  refreshFeatureMap();
+}
+
+test('learned tags are ignored for a song with its own differing tag, locked genres or online family tags', () => {
+  seedLearned();
+  learnerState(true);
+  saveTrackGenres('fl-online', 'lastfm', [{ name: 'rock', count: 50 }]);
+  refreshFeatureMap();
+  const base = ['fl-own', 'fl-lock', 'fl-online'].map((id) => [id, getFeatureMap().byId(id)!.family, styleNames(id), [...getFeatureMap().byId(id)!.styleWeights]]);
+  for (const id of ['fl-own', 'fl-lock', 'fl-online']) learn(id, [['House', 950]]);
+  refreshFeatureMap();
+  const after = ['fl-own', 'fl-lock', 'fl-online'].map((id) => [id, getFeatureMap().byId(id)!.family, styleNames(id), [...getFeatureMap().byId(id)!.styleWeights]]);
+  assert.deepEqual(after, base);
+  for (const id of ['fl-own', 'fl-lock', 'fl-online']) assert.equal(getFeatureMap().byId(id)!.learnable, false);
+  assert.equal(getFeatureMap().byId('fl-plain')!.learnable, true);
+});
+
+test('tagged keeps the vote without learned tags', () => {
+  seedLearned();
+  learn('fl-plain', [['House', 900]]);
+  learnerState(true);
+  refreshFeatureMap();
+  let t = getFeatureMap().byId('fl-plain')!;
+  assert.equal(t.tagged.family, 'Rock');
+  assert.equal(t.tagged.source, 'album');
+  assert.equal(t.family, 'Electronic');
+  assert.notDeepEqual(t.styles, t.tagged.styles);
+  learnerState(false);
+  refreshFeatureMap();
+  t = getFeatureMap().byId('fl-plain')!;
+  assert.equal(t.family, 'Rock');
+  assert.equal(t.tagged.family, 'Rock');
+  assert.deepEqual(styleNames('fl-plain'), ['Rock', 'House'], 'low weight: learned House is a minor style under the album');
+  assert.deepEqual(t.tagged.styles.map((s) => getFeatureMap().styleName(s)), ['Rock']);
+});
+
+test('learned Christmas flags an untagged song but not against an override, and not its album-mates', () => {
+  item('fx-artist', 'artist');
+  item('fx-al', 'album', { parent: 'fx-artist', genres: ['Pop'] });
+  item('fx-1', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
+  item('fx-2', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
+  item('fx-3', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
+  const xmas = (id: string) => getFeatureMap().byId(id)!.christmas;
+  learnerState(true);
+  learn('fx-1', [['Pop', 500], ['Christmas', 900]]);
+  refreshFeatureMap();
+  assert.equal(xmas('fx-1'), true);
+  assert.equal(getFeatureMap().byId('fx-1')!.learnedChristmas, true);
+  assert.equal(getFeatureMap().byId('fx-1')!.tagged.christmas, false);
+  assert.equal(xmas('fx-2'), false);
+  learn('fx-2', [['Christmas', 900]]); // two of three would pass the half rule if learned counted
+  refreshFeatureMap();
+  assert.equal(xmas('fx-2'), true);
+  assert.equal(xmas('fx-3'), false, 'learned tracks never push the album over half');
+  db.run("UPDATE items SET occasion = 'none' WHERE id = 'fx-1'");
+  refreshFeatureMap();
+  assert.equal(xmas('fx-1'), false, 'track override none blocks it');
+  assert.equal(xmas('fx-2'), true);
+  db.run("UPDATE items SET occasion = 'none' WHERE id = 'fx-al'");
+  refreshFeatureMap();
+  assert.equal(xmas('fx-2'), false, 'album override none blocks it');
+  db.run("UPDATE items SET occasion = NULL WHERE id IN ('fx-al', 'fx-1')");
+  // Partial reload keeps tagged.christmas the final pre-learned flag: the album verdict (title text) applies.
+  db.run("UPDATE items SET title = 'Christmas Carols' WHERE id = 'fx-al'");
+  refreshFeatureMap();
+  assert.equal(getFeatureMap().byId('fx-3')!.tagged.christmas, true);
+  assert.equal(xmas('fx-1'), true);
+  assert.equal(getFeatureMap().byId('fx-1')!.tagged.christmas, true);
+  db.run("UPDATE items SET occasion = 'none' WHERE id = 'fx-2'");
+  invalidate(['fx-2']);
+  const m = getFeatureMap();
+  assert.equal(m.byId('fx-2')!.christmas, false);
+  assert.equal(m.byId('fx-2')!.tagged.christmas, false);
+  assert.equal(m.byId('fx-1')!.tagged.christmas, true);
+});

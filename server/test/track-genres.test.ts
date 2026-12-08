@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
-const { resolveTrackStyles, saveTrackGenres, loadTrackGenres, withTrackGenres } = await import('../src/services/music/trackGenres.ts');
+const { resolveTrackStyles, saveTrackGenres, saveLearnedGenres, loadTrackGenres, withTrackGenres } = await import('../src/services/music/trackGenres.ts');
 
 const t = (...names: string[]) => names.map((name) => ({ name }));
 const names = (r: ReturnType<typeof resolveTrackStyles>) => r.styles.map((s) => s.style);
@@ -148,4 +148,59 @@ test('withTrackGenres pairs each row with its tags across chunks, and reads noth
   assert.equal(got[2][1]!.find((s) => s.source === 'lastfm')!.tags.length, 20);
   assert.deepEqual(got[3][1], loadTrackGenres(['tg-1']).get('tg-1'));
   assert.ok([...withTrackGenres(rows, false, 2)].every(([, o]) => o === undefined));
+});
+
+test('a learned style names the family of an untagged song', () => {
+  const r = resolveTrackStyles({ sources: [{ source: 'learned', tags: [{ name: 'House', count: 700 }] }] });
+  assert.equal(r.family, 'Electronic');
+  assert.equal(r.familySource, 'learned');
+});
+
+test('a trusted confident prediction outranks album and artist genres', () => {
+  const sources = [
+    { source: 'album' as const, tags: t('Rock') },
+    { source: 'artist' as const, tags: t('Rock') },
+    { source: 'learned' as const, tags: [{ name: 'House', count: 900 }] },
+  ];
+  assert.equal(resolveTrackStyles({ sources, trustLearned: true }).family, 'Electronic');
+  assert.equal(resolveTrackStyles({ sources }).family, 'Rock');
+});
+
+test('a prediction under the high mark keeps the low weight even when trusted', () => {
+  const r = resolveTrackStyles({ trustLearned: true, sources: [
+    { source: 'album', tags: t('Rock') },
+    { source: 'learned', tags: [{ name: 'House', count: 790 }] },
+  ] });
+  assert.equal(r.family, 'Rock');
+});
+
+test('learned Christmas is reported separately and never as a style', () => {
+  const xmas = (count: number) => resolveTrackStyles({ sources: [{ source: 'learned', tags: [{ name: 'House', count: 600 }, { name: 'Christmas', count }] }] });
+  const hi = xmas(850);
+  assert.equal(hi.learnedChristmas, true);
+  assert.equal(hi.christmas, false);
+  assert.deepEqual(names(hi), ['House']);
+  assert.equal(xmas(700).learnedChristmas, false);
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'album', tags: t('Rock') }] }).learnedChristmas, false);
+});
+
+test('saveLearnedGenres replaces stale rows and skips deleted songs', () => {
+  const now = new Date().toISOString();
+  db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'sl-lib', 'Music', 'music', '[]', now);
+  for (const id of ['sl-a', 'sl-b', 'sl-c']) db.insert('items', { id, library_id: 'sl-lib', type: 'track', title: id, sort_title: id, added_at: now, updated_at: now });
+  const learned = (id: string) => loadTrackGenres([id]).get(id)?.find((s) => s.source === 'learned')?.tags;
+  saveTrackGenres('sl-a', 'lastfm', [{ name: 'rock', count: 3 }]);
+  saveLearnedGenres(new Map([['sl-a', [{ name: 'House', count: 800 }, { name: 'Christmas', count: 100 }]], ['sl-b', [{ name: 'Jazz', count: 500 }]]]), { replaceAll: false });
+  assert.deepEqual(learned('sl-a'), [{ name: 'House', count: 800 }, { name: 'Christmas', count: 100 }]);
+  // Only the given ids are replaced; sl-gone does not exist.
+  saveLearnedGenres(new Map([['sl-a', [{ name: 'Pop', count: 600 }]], ['sl-gone', [{ name: 'Pop', count: 600 }]]]), { replaceAll: false });
+  assert.deepEqual(learned('sl-a'), [{ name: 'Pop', count: 600 }]);
+  assert.deepEqual(learned('sl-b'), [{ name: 'Jazz', count: 500 }]);
+  assert.equal(db.get('SELECT 1 FROM track_genres WHERE item_id = ?', 'sl-gone'), undefined);
+  // replaceAll drops every learned row, including songs not in the map, and leaves online rows alone.
+  saveLearnedGenres(new Map([['sl-c', [{ name: 'Blues', count: 900 }]]]), { replaceAll: true });
+  assert.equal(learned('sl-a'), undefined);
+  assert.equal(learned('sl-b'), undefined);
+  assert.deepEqual(learned('sl-c'), [{ name: 'Blues', count: 900 }]);
+  assert.equal(loadTrackGenres(['sl-a']).get('sl-a')!.find((s) => s.source === 'lastfm')!.tags.length, 1);
 });

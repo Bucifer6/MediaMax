@@ -801,3 +801,20 @@ test("an untagged radio from artist A keeps A's own songs next to a similar arti
   const mix = buildMix(viewer, { libraryId: lib, seedItemId: 'usa-t0', count: 8 });
   assert.ok(ids(mix).some((id) => id.startsWith('usa-') && id !== 'usa-t0'), ids(mix).join());
 });
+
+test('withSongGenres does not count learned rows', async () => {
+  const { db } = await import('../src/db.ts');
+  const { recognitionStatus } = await import('../src/services/music/recognise.ts');
+  const { saveTrackGenres, saveLearnedGenres } = await import('../src/services/music/trackGenres.ts');
+  const now = new Date().toISOString();
+  db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'wsg-lib', 'Music', 'music', '[]', now);
+  for (const id of ['wsg-a', 'wsg-b']) {
+    db.insert('items', { id, library_id: 'wsg-lib', type: 'track', title: id, sort_title: id, added_at: now, updated_at: now });
+    db.insert('media', { id: `${id}-m`, item_id: id, path: `/m/${id}.mp3`, container: 'mp3', duration_ms: 1000, size: 1, mtime: 1 });
+  }
+  const before = recognitionStatus().withSongGenres;
+  saveLearnedGenres(new Map([['wsg-a', [{ name: 'House', count: 900 }]]]), { replaceAll: false });
+  assert.equal(recognitionStatus().withSongGenres, before);
+  saveTrackGenres('wsg-b', 'lastfm', [{ name: 'rock', count: 5 }]);
+  assert.equal(recognitionStatus().withSongGenres, before + 1);
+});

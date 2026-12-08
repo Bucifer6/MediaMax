@@ -2,7 +2,7 @@ import { db } from '../../db.js';
 import { isChristmasTag, resolveStyle, splitTag, type Family } from './genres.js';
 import { christmasOnlineTag } from './occasion.js';
 
-/** Where a song's genre tags came from. 'learned' is reserved for stage 2 and never written here. */
+/** Where a song's genre tags came from. 'learned' is the k-NN learner's prediction (saveLearnedGenres), the weakest source. */
 export type GenreSource = 'own' | 'musicbrainz' | 'lastfm' | 'listenbrainz' | 'album' | 'artist' | 'learned';
 export interface SourceTags { source: GenreSource; tags: { name: string; count?: number }[] }
 export interface ResolvedStyles {
@@ -11,11 +11,20 @@ export interface ResolvedStyles {
   /** The source that weighs most in the style that decided `family` (null when there is no family). */
   familySource: GenreSource | null;
   christmas: boolean;
+  /** The learned source says Christmas with enough probability. Never counts as `christmas`: the feature map decides. */
+  learnedChristmas: boolean;
 }
 
 export const SOURCE_WEIGHT: Record<GenreSource, number> = {
   own: 1.0, musicbrainz: 0.8, lastfm: 0.7, listenbrainz: 0.6, album: 0.45, artist: 0.3, learned: 0.25,
 };
+
+/** A learned prediction whose largest style share (count / 1000) reaches this may outrank inherited genres when the learner is trusted. */
+export const LEARNED_HIGH = 0.8;
+export const LEARNED_HIGH_WEIGHT = 0.8;
+/** Learned Christmas probability needed to flag a song. */
+export const LEARNED_CHRISTMAS_MIN = 0.8;
+const LEARNED_CHRISTMAS_TAG = 'christmas';
 
 const ONLINE: ReadonlySet<GenreSource> = new Set(['musicbrainz', 'lastfm', 'listenbrainz']);
 /** Sources about the song itself; artist and album genres never make a song Christmas. */
@@ -48,12 +57,21 @@ function onlineTag(name: string) {
 const countOf = (t: { count?: number }) => (typeof t.count === 'number' && t.count > 0 ? t.count : null);
 
 /** Blend per-source tags into weighted canonical styles for one song. */
-export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean }): ResolvedStyles {
+export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean; trustLearned?: boolean }): ResolvedStyles {
   const sources = input.locked ? input.sources.filter((s) => s.source === 'own') : input.sources;
   const weights = new Map<string, { family: Family | null; weight: number; own: boolean; by: Map<GenreSource, number> }>();
-  let christmas = false;
+  let christmas = false, learnedChristmas = false;
 
-  for (const { source, tags } of sources) {
+  for (const { source, tags: given } of sources) {
+    let tags = given;
+    let sourceWeight = SOURCE_WEIGHT[source];
+    if (source === 'learned') {
+      // The Christmas tag is a probability, not a style.
+      const isXmas = (t: { name: string }) => t.name.trim().toLowerCase() === LEARNED_CHRISTMAS_TAG;
+      for (const t of given) if (isXmas(t) && (countOf(t) ?? 0) >= 1000 * LEARNED_CHRISTMAS_MIN) learnedChristmas = true;
+      tags = given.filter((t) => !isXmas(t));
+      if (input.trustLearned && Math.max(0, ...tags.map((t) => countOf(t) ?? 0)) >= 1000 * LEARNED_HIGH) sourceWeight = LEARNED_HIGH_WEIGHT;
+    }
     const online = ONLINE.has(source);
     const parts: { style: string; family: Family | null; count: number | null }[] = [];
     // Online: the share of this source's whole tag count held by its Christmas tags (equal shares without counts).
@@ -61,7 +79,7 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
     let tagTotal = 0, xmasTotal = 0;
     for (const t of tags) {
       const count = countOf(t);
-      for (const name of online ? [t.name.trim()] : splitTag(t.name)) {
+      for (const name of online || source === 'learned' ? [t.name.trim()] : splitTag(t.name)) {
         if (!name) continue;
         const { info, xmas } = online ? onlineTag(name) : { info: resolveStyle(name), xmas: isChristmasTag(name) };
         if (online) {
@@ -78,7 +96,7 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
     const useCounts = parts.every((p) => p.count != null);
     const total = useCounts ? parts.reduce((a, p) => a + p.count!, 0) : parts.length;
     for (const p of parts) {
-      const share = SOURCE_WEIGHT[source] * (useCounts ? p.count! : 1) / total;
+      const share = sourceWeight * (useCounts ? p.count! : 1) / total;
       const cur = weights.get(p.style);
       if (cur) { cur.weight += share; cur.own ||= source === 'own'; }
       else weights.set(p.style, { family: p.family, weight: share, own: source === 'own', by: new Map() });
@@ -94,7 +112,23 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
   const styles = kept.map((s) => ({ style: s.style, family: s.family, weight: s.weight / sum }));
   const decider = kept.find((s) => s.family);
   const familySource = decider ? [...decider.by].reduce((a, b) => (b[1] > a[1] ? b : a))[0] : null;
-  return { styles, family: decider?.family ?? null, familySource, christmas };
+  return { styles, family: decider?.family ?? null, familySource, christmas, learnedChristmas };
+}
+
+/**
+ * Store the learner's predictions as `learned` rows (count = round(1000 x share); an optional 'Christmas' tag carries the
+ * probability). With `replaceAll` every learned row goes first; otherwise only the given songs' rows are replaced.
+ * Songs that no longer exist are skipped.
+ */
+export function saveLearnedGenres(predictions: Map<string, { name: string; count: number }[]>, opts: { replaceAll: boolean }): void {
+  db.tx(() => {
+    if (opts.replaceAll) db.run("DELETE FROM track_genres WHERE source = 'learned'");
+    for (const [id, tags] of predictions) {
+      if (!opts.replaceAll) db.run("DELETE FROM track_genres WHERE item_id = ? AND source = 'learned'", id);
+      for (const t of tags)
+        db.run("INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) SELECT ?, 'learned', ?, ? WHERE EXISTS (SELECT 1 FROM items WHERE id = ?)", id, t.name, t.count, id);
+    }
+  });
 }
 
 /** Replace one online source's raw tags for a song, keeping its 20 heaviest. Does nothing when the song no longer exists. */

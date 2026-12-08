@@ -66,7 +66,7 @@ let missingPicks = 0;
 const coverage = { before: familySourceCounts(false), after: familySourceCounts(true) };
 const tracksTotal = Object.values(coverage.after).reduce((a, n) => a + n, 0) || 1;
 console.log('family decided by   before   after');
-for (const g of ['own', 'online', 'album', 'artist', 'none'] as FamilySourceGroup[]) {
+for (const g of ['own', 'online', 'album', 'artist', 'learned', 'none'] as FamilySourceGroup[]) {
   console.log(`${g.padEnd(18)} ${pct(coverage.before[g] / tracksTotal).padStart(7)} ${pct(coverage.after[g] / tracksTotal).padStart(7)}`);
 }
 console.log('');

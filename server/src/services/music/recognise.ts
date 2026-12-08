@@ -194,7 +194,7 @@ export async function recogniseMusic(progress: (p: number) => void = () => undef
 export function recognitionStatus(): RecognitionStatus {
   const t = db.get<{ tracks: number; identified: number; withSongGenres: number }>(`SELECT COUNT(*) tracks,
       TOTAL(${MBID_SQL} IS NOT NULL) identified,
-      TOTAL(EXISTS (SELECT 1 FROM track_genres g WHERE g.item_id = i.id)) withSongGenres
+      TOTAL(EXISTS (SELECT 1 FROM track_genres g WHERE g.item_id = i.id AND g.source <> 'learned')) withSongGenres
     FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`)!;
   const a = db.get<{ n: number }>('SELECT COUNT(DISTINCT artist_id) n FROM artist_similarity')!;
   return { tracks: t.tracks, identified: Math.round(t.identified), withSongGenres: Math.round(t.withSongGenres), artistsLinked: a.n };
