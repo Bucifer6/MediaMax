@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
 const { getFeatureMap, refreshFeatureMap, invalidate } = await import('../src/services/music/featureMap.ts');
-const { encodeVector } = await import('../src/services/dj/soundAnalysis.ts');
+const { encodeVector, saveSound } = await import('../src/services/dj/soundAnalysis.ts');
 const { SOUND_VERSION, SOUND_DIM } = await import('../src/services/dj/sound.ts');
 const { getLearnerState, setLearnerState } = await import('../src/services/music/learnerState.ts');
 const { setKv } = await import('../src/services/settings.ts');
@@ -398,6 +398,24 @@ test('the second run without changes is incremental; more examples or a new lear
   assert.equal((await L.learnStyles()).full, false);
   setLearnerState({ ...getLearnerState()!, fullAt: Date.now() - (L.RETRAIN_DAYS + 1) * 86400_000 });
   assert.equal((await L.learnStyles()).full, true);
+});
+
+test('a song whose sound is measured again loses its learned style and the next incremental run predicts it again', async () => {
+  restore();
+  await L.learnStyles();
+  assert.ok(learnedRows().includes('ln-t28-1'));
+  assert.equal(familyOf('ln-t28-1'), 'Electronic');
+  // The file was replaced by a Jazz song: the new measurement drops the old prediction in the same transaction.
+  saveSound('ln-t28-1', 2, sample(2, prng(4)));
+  assert.ok(!learnedRows().includes('ln-t28-1'));
+  assert.ok(learnedRows().includes('ln-t28-2'), 'other songs keep theirs');
+  const inc = await L.learnStyles();
+  assert.equal(inc.full, false);
+  assert.ok(learnedRows().includes('ln-t28-1'));
+  assert.equal(familyOf('ln-t28-1'), 'Jazz');
+  // A failed measurement also drops it (nothing left to predict from).
+  saveSound('ln-t28-2', 2, null, 'Silent or too short to measure');
+  assert.ok(!learnedRows().includes('ln-t28-2'));
 });
 
 test('a song deleted during a run is skipped without an error', async () => {

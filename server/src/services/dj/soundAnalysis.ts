@@ -51,10 +51,14 @@ function dropUnusableVectors(): number {
   return bad.length;
 }
 
-/** Store a measurement (or the reason there is none). Skipped when the track was deleted meanwhile. */
+/**
+ * Store a measurement (or the reason there is none). Skipped when the track was deleted meanwhile. The track's learned
+ * style came from its previous sound: it is dropped with it, so the learner's next run predicts the track again.
+ */
 export function saveSound(itemId: string, mtime: number | null, vector: number[] | null, error?: string): void {
   const saved = db.tx(() => {
     if (!db.get('SELECT 1 FROM items WHERE id = ?', itemId)) return false;
+    db.run("DELETE FROM track_genres WHERE item_id = ? AND source = 'learned'", itemId);
     db.run(
       'INSERT OR REPLACE INTO track_sound (item_id, media_mtime, version, vector, analyzed_at, error) VALUES (?, ?, ?, ?, ?, ?)',
       itemId, mtime, SOUND_VERSION, vector ? encodeVector(vector) : null, nowIso(), vector ? null : (error ?? 'Not measurable').slice(0, 300),
