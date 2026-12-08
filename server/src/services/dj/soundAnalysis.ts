@@ -37,11 +37,20 @@ export function decodeVector(b: Uint8Array | null): Float32Array | null {
   return out;
 }
 
-/** Delete stored measurements whose vector cannot be used (wrong size, NaN or Inf), so they count as pending again. */
-function dropUnusableVectors(): number {
+/**
+ * Delete stored measurements whose vector cannot be used (wrong size, NaN or Inf), so they count as pending again.
+ * Reads 5,000 rows at a time and yields between them (about 15 ms each).
+ */
+async function dropUnusableVectors(): Promise<number> {
   const bad: string[] = [];
-  for (const r of db.iterate<{ item_id: string; vector: Uint8Array | null }>(`SELECT item_id, vector FROM track_sound WHERE version = ${SOUND_VERSION} AND error IS NULL`)) {
-    if (!decodeVector(r.vector)) bad.push(r.item_id);
+  let after = '';
+  for (;;) {
+    const rows = db.all<{ item_id: string; vector: Uint8Array | null }>(
+      `SELECT item_id, vector FROM track_sound WHERE version = ${SOUND_VERSION} AND error IS NULL AND item_id > ? ORDER BY item_id LIMIT 5000`, after);
+    for (const r of rows) if (!decodeVector(r.vector)) bad.push(r.item_id);
+    if (rows.length < 5000) break;
+    after = rows[rows.length - 1].item_id;
+    await new Promise((r) => setImmediate(r));
   }
   if (!bad.length) return 0;
   db.tx(() => {
@@ -148,7 +157,7 @@ export async function soundAll(onProgress?: (p: number) => void, limit = Infinit
   if (running) return 0;
   running = true;
   try {
-    dropUnusableVectors();
+    await dropUnusableVectors();
     const ids = db.all<{ id: string; path: string }>(`SELECT i.id, MIN(m.path) path ${PENDING_SQL} GROUP BY i.id ORDER BY i.added_at DESC`)
       .filter((r) => !filter || filter(r.path))
       .map((r) => r.id)
