@@ -451,6 +451,13 @@ test('Your DJ: "Christmas music" request and the seasonal chip', async () => {
   assert.ok(suggestions(djRock, 19, new Date(2026, 11, 10).getTime()).includes('Christmas music'));
   assert.ok(!suggestions(djRock, 19, new Date(2026, 6, 10).getTime()).includes('Christmas music'));
 });
+test('Your DJ: the seasonal chip only with at least CHRISTMAS_MIN Christmas songs the listener may hear', async () => {
+  const dec = new Date(2026, 11, 10).getTime();
+  const few = await createUser({ username: 'dj-chip-few', password: 'pass1234', libraryIds: ['mr-xmas-few'] });   // 4 carols
+  const many = await createUser({ username: 'dj-chip-many', password: 'pass1234', libraryIds: ['mr-xmas-many'] }); // 16 carols
+  assert.ok(!suggestions(few, 19, dec).includes('Christmas music'));
+  assert.ok(suggestions(many, 19, dec).includes('Christmas music'));
+});
 test('Your DJ requests: Christmas only for explicit Christmas words, never inside a seed name', async () => {
   const { parsePromptRules } = await import('../src/services/dj/ai.ts');
   const occ = (text: string) => parsePromptRules(text, ['Rock', 'Holiday']).request.occasion;

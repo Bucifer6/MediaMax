@@ -18,7 +18,7 @@ import { getSettings } from '../settings.js';
 import { bus } from '../events.js';
 import { logger } from '../../util/log.js';
 import { getAnalyses, upgradeLazily } from './analysis.js';
-import { buildMix, orderTracks } from './mix.js';
+import { buildMix, CHRISTMAS_MIN, orderTracks } from './mix.js';
 import { effectiveRules, rulesWhere, type EffectiveRules } from './rules.js';
 import { findSeed, libraryGenres, parsePrompt, parsePromptRules, type ParsedPrompt } from './ai.js';
 import { REAL_PLAY } from '../facts.js';
@@ -625,7 +625,19 @@ export async function requestSession(user: User, s: Sess, body: { text?: unknown
   return respond(user, s, seg, r.ids, r.reasons, hour, history, null);
 }
 
-/** Three request chips from the listener's history and the time of day ("Christmas music" first in the season). */
+/** At least CHRISTMAS_MIN Christmas songs the listener may hear (access, rating cap, enforced restrictions). */
+function enoughChristmas(user: User): boolean {
+  const allowed = allowedTracks(user);
+  const map = getFeatureMap(); // after allowedTracks, which may reload it
+  let n = 0;
+  for (let i = 0; i < map.size && i < allowed.length; i++) if (allowed[i] && map.at(i).christmas && ++n >= CHRISTMAS_MIN) return true;
+  return false;
+}
+
+/**
+ * Three request chips from the listener's history and the time of day ("Christmas music" first in the season, when the
+ * library has enough Christmas songs for a Christmas set).
+ */
 export function suggestions(user: User, hourIn?: unknown, now = Date.now()): string[] {
   const hour = hourOf(hourIn);
   const chips: string[] = [];
@@ -640,7 +652,7 @@ export function suggestions(user: User, hourIn?: unknown, now = Date.now()): str
   if (art?.t) chips.push(`Something like ${art.t}`);
   const time = hour < 5 || hour >= 22 ? 'Late-night chill' : hour < 11 ? 'Easy morning' : hour < 14 ? 'Upbeat lunch break' : hour < 18 ? 'Focus music' : 'Evening wind-down';
   chips.unshift(time);
-  if (inChristmasSeason(new Date(now))) chips.unshift('Christmas music');
+  if (inChristmasSeason(new Date(now)) && enoughChristmas(user)) chips.unshift('Christmas music');
   // Fill from the library when there is little history.
   const extra = [...lib.values()].sort(() => Math.random() - 0.5);
   while (chips.length < 3 && extra.length) chips.push(`Some ${extra.shift()}`);
