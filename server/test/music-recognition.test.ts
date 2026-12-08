@@ -770,11 +770,11 @@ test("a similar artist's untagged track is preferred over an unrelated untagged 
   const p = profileOf(m, ['rock0-al0-t0']); // a Rock seed by artist rock0
   assert.ok(p.styles.size && p.artistIds.has('rock0'));
   const affinity = artistAffinity(p.artistIds);
-  const ctx: ScoreCtx = { map: m, harmonic: true, z: new Map(), skips: { tracks: new Map(), artists: new Map() }, preferFavorites: false, artistAffinity: affinity };
+  const ctx: ScoreCtx = { map: m, harmonic: true, z: new Map(), sound: new Map(), skips: { tracks: new Map(), artists: new Map() }, preferFavorites: false, artistAffinity: affinity };
   const cand = (id: string): Cand => {
     const t = m.byId(id)!;
     assert.equal(t.styles.length, 0, `${id} is untagged`);
-    return { id, artistId: t.artistId, albumId: t.albumId, genres: [], durationMs: 180000, favorite: false, rating: null, year: null, styles: [], christmas: false, f: null };
+    return { id, artistId: t.artistId, albumId: t.albumId, genres: [], durationMs: 180000, favorite: false, rating: null, year: null, styles: [], christmas: false, sound: null, f: null };
   };
   const b = cand('sim-b'), c = cand('sim-c');
   assert.ok(similarityScore(ctx, p, b, null) > similarityScore(ctx, p, c, null));

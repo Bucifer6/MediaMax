@@ -344,7 +344,7 @@ function familyProfile(map: FeatureMap, allowed: Uint8Array, family: Family): St
     for (const s of t.styles) if (map.styleFamily(s) === family) { styles.set(s, (styles.get(s) ?? 0) + 1); sum++; }
   }
   for (const [k, v] of styles) styles.set(k, v / sum);
-  return { styles, families: new Map([[family, 1]]), z: null, christmas: 0, artistIds: new Set() };
+  return { styles, families: new Map([[family, 1]]), z: null, sound: null, christmas: 0, artistIds: new Set() };
 }
 
 /** Allowed tracks per family (carols left out: a switch into "Pop" that is all carols would play nothing). */

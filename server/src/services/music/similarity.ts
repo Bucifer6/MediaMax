@@ -9,12 +9,14 @@ export interface StyleProfile {
   families: Map<Family, number>;
   /** Unit-length sound centroid, in the caller's z-space. */
   z: Float64Array | null;
+  /** Unit-length centroid of the sound vectors (stage 2), in the caller's z-space. */
+  sound: Float64Array | null;
   /** Share of Christmas tracks, 0-1. */
   christmas: number;
   artistIds: Set<string>;
 }
 
-export const EMPTY_PROFILE: StyleProfile = { styles: new Map(), families: new Map(), z: null, christmas: 0, artistIds: new Set() };
+export const EMPTY_PROFILE: StyleProfile = { styles: new Map(), families: new Map(), z: null, sound: null, christmas: 0, artistIds: new Set() };
 
 function normalise<K>(m: Map<K, number>): Map<K, number> {
   let sum = 0;
@@ -38,13 +40,14 @@ function weightsOf(t: Pick<TrackFeatures, 'styles'> & { styleWeights?: number[] 
 
 /**
  * The profile of a set of tracks: each track spreads one unit of weight over its styles by their style weights. zOf
- * supplies a track's z-scored timbre.
+ * supplies a track's z-scored timbre and soundOf its z-scored sound vector.
  */
-export function profileOf(map: FeatureMap, ids: string[], zOf?: (id: string) => Float64Array | undefined): StyleProfile {
+export function profileOf(map: FeatureMap, ids: string[], zOf?: (id: string) => Float64Array | undefined,
+  soundOf?: (id: string) => Float64Array | undefined): StyleProfile {
   const styles = new Map<number, number>();
   const families = new Map<Family, number>();
   const artistIds = new Set<string>();
-  let christmas = 0, n = 0, sum: Float64Array | null = null;
+  let christmas = 0, n = 0, sum: Float64Array | null = null, soundSum: Float64Array | null = null;
   for (const id of ids) {
     const t = map.byId(id);
     if (!t) continue;
@@ -62,8 +65,13 @@ export function profileOf(map: FeatureMap, ids: string[], zOf?: (id: string) => 
       if (!sum) sum = new Float64Array(z.length);
       if (z.length === sum.length) for (let i = 0; i < z.length; i++) sum[i] += z[i];
     }
+    const sv = soundOf?.(id);
+    if (sv) {
+      if (!soundSum) soundSum = new Float64Array(sv.length);
+      if (sv.length === soundSum.length) for (let i = 0; i < sv.length; i++) soundSum[i] += sv[i];
+    }
   }
-  return { styles: normalise(styles), families: normalise(families), z: sum ? unit(sum) : null, christmas: n ? christmas / n : 0, artistIds };
+  return { styles: normalise(styles), families: normalise(families), z: sum ? unit(sum) : null, sound: soundSum ? unit(soundSum) : null, christmas: n ? christmas / n : 0, artistIds };
 }
 
 /** wA of a, the rest of b. A side with no styles contributes nothing to styles and families (it is "unknown"). */
@@ -77,10 +85,13 @@ export function blendProfiles(a: StyleProfile, b: StyleProfile, wA: number): Sty
   };
   let z: Float64Array | null = a.z ?? b.z;
   if (a.z && b.z && a.z.length === b.z.length) z = unit(a.z.map((x, i) => x * wA + b.z![i] * (1 - wA))) ?? a.z;
+  let sound: Float64Array | null = a.sound ?? b.sound;
+  if (a.sound && b.sound && a.sound.length === b.sound.length) sound = unit(a.sound.map((x, i) => x * wA + b.sound![i] * (1 - wA))) ?? a.sound;
   return {
     styles: mix(a.styles, b.styles),
     families: mix(a.families, b.families),
     z,
+    sound,
     christmas: a.christmas * wA + b.christmas * (1 - wA),
     artistIds: new Set([...a.artistIds, ...b.artistIds]),
   };
