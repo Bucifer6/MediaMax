@@ -143,7 +143,7 @@ export async function analyseSound(itemId: string): Promise<boolean> {
 /** Pending: a track with a media file and no row at the current version for the current file. Failed rows count as done. */
 const PENDING_SQL = `FROM items i JOIN media m ON m.item_id = i.id
   LEFT JOIN track_sound s ON s.item_id = i.id AND s.version = ${SOUND_VERSION} AND s.media_mtime IS m.mtime
-  WHERE i.type = 'track' AND m.path IS NOT NULL AND s.item_id IS NULL`;
+  WHERE i.type = 'track' AND +m.path IS NOT NULL AND s.item_id IS NULL`;
 
 /** The track has no sound measurement (vector or error) at the current version for its current file. */
 export function soundPending(itemId: string): boolean {
@@ -183,9 +183,9 @@ export async function soundAll(onProgress?: (p: number) => void, limit = Infinit
 }
 
 export function soundStatus(): { analysed: number; total: number } {
-  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND m.path IS NOT NULL)")?.n ?? 0;
+  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL)")?.n ?? 0;
   const analysed = db.get<{ n: number }>(
     `SELECT COUNT(DISTINCT i.id) n FROM items i JOIN media m ON m.item_id = i.id JOIN track_sound s ON s.item_id = i.id
-     WHERE i.type = 'track' AND m.path IS NOT NULL AND s.version = ${SOUND_VERSION} AND s.media_mtime IS m.mtime AND s.error IS NULL`)?.n ?? 0;
+     WHERE i.type = 'track' AND +m.path IS NOT NULL AND s.version = ${SOUND_VERSION} AND s.media_mtime IS m.mtime AND s.error IS NULL`)?.n ?? 0;
   return { analysed, total };
 }

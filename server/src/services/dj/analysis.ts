@@ -289,7 +289,7 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
 
 const pendingSql = (model = false) => `FROM items i JOIN media m ON m.item_id = i.id
   LEFT JOIN track_analysis a ON a.item_id = i.id
-  WHERE i.type = 'track' AND m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime${model ? ' OR (a.error IS NULL AND a.beat_model IS NULL)' : ''})`;
+  WHERE i.type = 'track' AND +m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime${model ? ' OR (a.error IS NULL AND a.beat_model IS NULL)' : ''})`;
 const PENDING_SQL = pendingSql();
 /** Pending because the file is new or changed (not just an older algorithm version). Failed attempts are not retried until the file changes. */
 const NEEDS_FULL = `(a.item_id IS NULL OR a.media_mtime IS NOT m.mtime)`;
@@ -297,7 +297,7 @@ const NEEDS_FULL = `(a.item_id IS NULL OR a.media_mtime IS NOT m.mtime)`;
 let running = false;
 
 export function analysisStatus() {
-  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND m.path IS NOT NULL)")?.n ?? 0;
+  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL)")?.n ?? 0;
   // Outdated-but-usable analyses count as analysed (they are upgraded lazily).
   const pending = db.get<{ n: number }>(`SELECT COUNT(DISTINCT i.id) n ${PENDING_SQL} AND ${NEEDS_FULL}`)?.n ?? 0;
   return { analyzed: Math.max(0, total - pending), total, running };
