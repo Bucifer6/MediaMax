@@ -360,7 +360,7 @@ test('Play as mix: a Christmas genre source keeps its carols', () => {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Your DJ keeps a current style: a listener who plays Rock in the evening (and a little Jazz in the morning).
-const { startSession, moreSession, switchSession, requestSession, getSession, suggestions } = await import('../src/services/dj/session.ts');
+const { startSession, moreSession, switchSession, requestSession, getSession, suggestions, startingProfile } = await import('../src/services/dj/session.ts');
 const djRock = await createUser({ username: 'dj-rock', password: 'pass1234' });
 {
   const DAY_MS = 86400000;
@@ -421,6 +421,26 @@ test('Your DJ: a Christmas request says "You asked for Christmas music"', async 
   const s = await startSession(djRock, { hour: 19 });
   const r = await requestSession(djRock, getSession(djRock, s.id)!, { text: 'xmas songs', hour: 19 });
   assert.ok('items' in r && r.items.length && Object.values(r.reasons).every((x) => x === 'You asked for Christmas music'), JSON.stringify('reasons' in r && r.reasons));
+});
+
+test('Your DJ: a new session after heavy Christmas listening at this hour plays no carols', async () => {
+  const u = await createUser({ username: 'dj-carols', password: 'pass1234' });
+  const today = new Date();
+  // 30 carol plays and 12 Rock plays in the last 20 days, all at about 19:00.
+  for (let k = 0; k < 42; k++) {
+    const d = new Date(today.getTime() - (1 + (k % 20)) * 86400000);
+    d.setHours(19, 5, 0, 0);
+    const id = k < 30 ? `xmas-al${k % 2}-t${k % 10}` : `rock2-al1-t${k % 10}`;
+    db.insert('play_history', { user_id: u.id, item_id: id, started_at: d.toISOString(), duration_ms: 180000, source: null });
+  }
+  assert.equal(startingProfile(u, 19).christmas, 0);
+  const s = await startSession(u, { hour: 19 });
+  const seen = s.items.map((i) => i.id);
+  for (let b = 0; b < 3; b++) {
+    const cur = await moreSession(u, getSession(u, s.id)!, { history: seen, hour: 19 });
+    seen.push(...cur.items.map((i) => i.id));
+  }
+  assert.ok(seen.length >= 12 && !seen.some((id) => getFeatureMap().byId(id)!.christmas), seen.join());
 });
 
 /* ------------------------------ Made for you ------------------------------ */

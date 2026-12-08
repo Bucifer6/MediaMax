@@ -366,14 +366,15 @@ function playsSince(user: User, since: string): { id: string; at: string }[] {
 /**
  * Where a new session starts: what the listener played in the last 30 days within two hours of this hour of the day;
  * with fewer than 10 such plays, the last 90 days at any hour; with none, the largest family they may hear. Only
- * tracks within `rules` (their preset) count, so a Jazz preset starts in Jazz.
+ * tracks within `rules` (their preset) count, so a Jazz preset starts in Jazz. Christmas plays never count: a new
+ * session is ordinary music (Christmas music is a request or the seasonal chip away).
  */
 export function startingProfile(user: User, hour: number, now = Date.now(), rules: DjRules[] = []): StyleProfile {
   const allowed = allowedTracks(user, { rules });
   const map = getFeatureMap(); // after allowedTracks, which may reload it
   const ok = (id: string) => {
     const t = map.byId(id);
-    return !!t && !!allowed[t.idx];
+    return !!t && !!allowed[t.idx] && !t.christmas;
   };
   let ids = playsSince(user, ago(30, now)).filter((r) => {
     const d = Math.abs(new Date(r.at).getHours() - hour);
