@@ -245,6 +245,24 @@ test('profiles: blending keeps weights normalised; Christmas share', () => {
   assert.ok(b.families.get('Rock')! > b.families.get('Jazz')!);
   assert.equal(profileOf(m, ['xmas-al0-t0', 'xmas-al0-t1']).christmas, 1);
 });
+test('profileOf uses style weights', () => {
+  const m = getFeatureMap();
+  const house = m.styleId('House')!, rock = m.styleId('Rock')!;
+  const base = { ...m.byId('rock0-al0-t0')!, id: 'weighted', artistId: null, christmas: false };
+  // A stand-in map serving hand-built tracks; style families come from the real map.
+  const fake = (t: object) => ({ byId: () => t, styleFamily: (s: number) => m.styleFamily(s) }) as unknown as typeof m;
+  const weighted = { ...base, styles: [house, rock], styleWeights: [0.8, 0.2] };
+  const p = profileOf(fake(weighted), ['weighted']);
+  assert.ok(p.families.get('Electronic')! > 0.7, `${p.families.get('Electronic')}`);
+  assert.ok(Math.abs(p.styles.get(house)! - 0.8) < 1e-9);
+  // Hand-built fixtures without weights spread equally.
+  const { styleWeights: _, ...unweighted } = weighted;
+  assert.equal(profileOf(fake(unweighted), ['weighted']).families.get('Electronic'), 0.5);
+  // styleSimilarity weighs each style's term the same way.
+  const rockP = profileOf(m, ['rock0-al0-t0']);
+  assert.ok(styleSimilarity(m, rockP, { styles: [house, rock], styleWeights: [0.2, 0.8] }) > styleSimilarity(m, rockP, { styles: [house, rock] }));
+  assert.ok(styleSimilarity(m, rockP, { styles: [house, rock], styleWeights: [0.8, 0.2] }) < styleSimilarity(m, rockP, { styles: [house, rock] }));
+});
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Similarity-first radio and Endless (buildMix).

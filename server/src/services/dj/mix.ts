@@ -39,6 +39,8 @@ export interface Cand {
   year: number | null;
   /** Canonical style ids (feature map). */
   styles: number[];
+  /** Each style's share, parallel to styles (feature map); equal shares when absent. */
+  styleWeights?: number[];
   christmas: boolean;
   /** Lean analysis features for scoring (null = not analysed yet). */
   f: CandFeatures | null;
@@ -278,7 +280,7 @@ function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
   const analysed = t.energy != null || t.bpm != null || t.camelot != null || t.hasTimbre;
   return {
     id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
-    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, christmas: t.christmas,
+    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, styleWeights: t.styleWeights, christmas: t.christmas,
     f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
   };
 }

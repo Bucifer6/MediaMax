@@ -31,7 +31,15 @@ function unit(v: Float64Array): Float64Array | null {
   return v.map((x) => x / n);
 }
 
-/** The profile of a set of tracks: each track spreads one unit of weight over its styles. zOf supplies a track's z-scored timbre. */
+/** Each style's share of a track: its styleWeights, or equal shares when it has none (hand-built tracks). */
+function weightsOf(t: Pick<TrackFeatures, 'styles'> & { styleWeights?: number[] }): number[] {
+  return t.styleWeights?.length === t.styles.length ? t.styleWeights : t.styles.map(() => 1 / t.styles.length);
+}
+
+/**
+ * The profile of a set of tracks: each track spreads one unit of weight over its styles by their style weights. zOf
+ * supplies a track's z-scored timbre.
+ */
 export function profileOf(map: FeatureMap, ids: string[], zOf?: (id: string) => Float64Array | undefined): StyleProfile {
   const styles = new Map<number, number>();
   const families = new Map<Family, number>();
@@ -43,11 +51,12 @@ export function profileOf(map: FeatureMap, ids: string[], zOf?: (id: string) => 
     n++;
     if (t.christmas) christmas++;
     if (t.artistId) artistIds.add(t.artistId);
-    for (const s of t.styles) {
-      styles.set(s, (styles.get(s) ?? 0) + 1 / t.styles.length);
+    const w = weightsOf(t);
+    t.styles.forEach((s, i) => {
+      styles.set(s, (styles.get(s) ?? 0) + w[i]);
       const f = map.styleFamily(s);
-      if (f) families.set(f, (families.get(f) ?? 0) + 1 / t.styles.length);
-    }
+      if (f) families.set(f, (families.get(f) ?? 0) + w[i]);
+    });
     const z = zOf?.(id);
     if (z) {
       if (!sum) sum = new Float64Array(z.length);
@@ -83,19 +92,21 @@ export function topFamily(p: StyleProfile): Family | null {
   return best;
 }
 
-/** 0-1 closeness of a track's styles to the profile; 0.5 (neutral) when either side has no styles. */
-export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'>): number {
+/** 0-1 closeness of a track's styles to the profile, weighted by its style weights; 0.5 (neutral) when either side has no styles. */
+export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'> & { styleWeights?: number[] }): number {
   if (!p.styles.size || !t.styles.length) return 0.5;
+  const w = weightsOf(t);
   let total = 0;
-  for (const s of t.styles) {
-    total += p.styles.get(s) ?? 0;
+  t.styles.forEach((s, i) => {
+    let term = p.styles.get(s) ?? 0;
     const f = map.styleFamily(s);
     if (f) {
-      total += (p.families.get(f) ?? 0) * 0.5;
-      for (const r of RELATED_FAMILIES[f]) total += (p.families.get(r) ?? 0) * 0.2;
+      term += (p.families.get(f) ?? 0) * 0.5;
+      for (const r of RELATED_FAMILIES[f]) term += (p.families.get(r) ?? 0) * 0.2;
     }
-  }
-  return Math.min(1, total / t.styles.length);
+    total += w[i] * term;
+  });
+  return Math.min(1, total);
 }
 
 /** 0 shares a style, 1 same family, 2 related family, 3 anything. */
