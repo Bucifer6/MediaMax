@@ -861,11 +861,13 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
       cands = cands.filter((c) => keep.has(c.id));
     } else cands = fromSource;
   }
-  // A broad source (a library, folder, artist or non-Christmas genre) leaves carols out; a list, album, playlist or
-  // Christmas genre keeps them.
+  // A broad source (a library, folder, artist or non-Christmas genre) leaves carols out unless at least half of it is
+  // Christmas music (like the album rule), so an all-Christmas artist or folder still plays; a list, album, playlist
+  // or Christmas genre keeps them.
   const src = req.source;
   if (src && (src.type === 'library' || src.type === 'folder' || src.type === 'artist' || (src.type === 'genre' && !isChristmasTag(src.id)))) {
-    cands = cands.filter((c) => !c.christmas);
+    const ordinary = cands.filter((c) => !c.christmas);
+    if (ordinary.length > cands.length / 2) cands = ordinary;
   }
   const total = cands.length;
   const byId = new Map(cands.map((c) => [c.id, c]));

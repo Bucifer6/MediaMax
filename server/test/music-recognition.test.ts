@@ -371,6 +371,14 @@ test('Play as mix: a Christmas album or an ordinary album is played whole', () =
   assert.equal(orderTracks(viewer, { source: { type: 'album', id: 'xmas-al0' }, limit: 50 }).ids.length, 10);
   assert.ok(orderTracks(viewer, { source: { type: 'album', id: 'pop-summer' }, limit: 50 }).ids.includes('pop-summer-last-christmas'));
 });
+test('Play as mix: a broad source that is mostly Christmas keeps its carols; a mostly ordinary one leaves them out', () => {
+  const artist = orderTracks(viewer, { source: { type: 'artist', id: 'xmas' }, limit: 50 }).ids;
+  assert.ok(artist.length === 20 && artist.every(xmasId), artist.join());
+  const lib = orderTracks(viewer, { source: { type: 'library', id: LIB }, limit: 500 }).ids;
+  assert.ok(lib.length > 100 && !lib.some(xmasId));
+  const pop = orderTracks(viewer, { source: { type: 'artist', id: 'pop-artist' }, limit: 50 }).ids; // 2 carols of 9
+  assert.ok(pop.length === 7 && !pop.some(xmasId), pop.join());
+});
 test('Play as mix: a Christmas genre source keeps its carols', () => {
   assert.ok(orderTracks(viewer, { source: { type: 'genre', id: 'Holiday' }, limit: 50 }).ids.includes('pop-summer-holiday-tag'));
 });
