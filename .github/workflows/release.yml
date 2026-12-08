@@ -189,7 +189,7 @@ jobs:
             & icacls "$env:ProgramData\Vibe"
             & icacls "$env:ProgramData\Vibe\vibe.db"
             Get-ChildItem "$env:ProgramData\Vibe\logs" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
-              Select-Object -Last 2 | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+              Select-Object -Last 2 | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 -ErrorAction Continue }
           }
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
           if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
