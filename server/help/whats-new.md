@@ -1,6 +1,6 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
 
 **Songs recognised by how they sound in 1.0.6**

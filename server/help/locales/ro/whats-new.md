@@ -1,6 +1,6 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
 
 **Melodii recunoscute după cum sună în 1.0.6**

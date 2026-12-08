@@ -1,6 +1,6 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
 
 **Brani riconosciuti da come suonano nella 1.0.6**
