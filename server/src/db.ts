@@ -141,6 +141,16 @@ export const LIKES_BACKFILL = `UPDATE user_data SET favorited_at = COALESCE(last
 export const EXPLICIT_SQL = `(COALESCE(CASE WHEN json_valid(extra) THEN json_extract(extra, '$.advisory') END,
   CASE WHEN json_valid(provider_meta) THEN json_extract(provider_meta, '$.advisory') END) IS 'explicit')`;
 
+/**
+ * Songs whose duration was stored as 0 or unknown: the DJ analysis took that 0 as their length (cue out at 0) and the
+ * sound measurement found no excerpt, and both failures counted as done. Drop those rows once so they are redone.
+ */
+export const UNKNOWN_DURATION_RETRY = `
+  DELETE FROM track_sound WHERE error IS NOT NULL
+    AND item_id IN (SELECT item_id FROM media WHERE duration_ms IS NULL OR duration_ms <= 0);
+  DELETE FROM track_analysis WHERE error IS NULL AND duration_ms = 0;
+`;
+
 const MIGRATIONS: string[] = [
   /* 1: initial schema */ `
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -782,6 +792,7 @@ const MIGRATIONS: string[] = [
     error TEXT
   );
   `,
+  UNKNOWN_DURATION_RETRY,
 ];
 
 function migrate(db: Database) {

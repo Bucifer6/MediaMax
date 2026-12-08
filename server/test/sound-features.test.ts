@@ -159,6 +159,9 @@ test('sliceExcerpts clamps to the decoded length', () => {
   assert.ok(slices.length >= 1);
   for (const s of slices) assert.ok(s.byteOffset / 4 + s.length <= pcm.length);
   assert.equal(sliceExcerpts(pcm, R, 100_000).length, 1);
+  // An unknown duration (0) is the decoded length: 15 min of PCM gives three excerpts, 40 s one whole window.
+  assert.equal(sliceExcerpts(pcm, R, 0).length, 3);
+  assert.equal(sliceExcerpts(new Float32Array(R * 40), R, 0)[0].length, R * 40);
 });
 
 test('three 30 s excerpts are measured in under 3 s', () => {

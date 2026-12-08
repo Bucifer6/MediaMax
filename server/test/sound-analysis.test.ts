@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { db } from '../src/db.ts';
+import { db, UNKNOWN_DURATION_RETRY } from '../src/db.ts';
 import { analyseAll, analyseTrack, getAnalysis } from '../src/services/dj/analysis.ts';
 import { SOUND_DIM, SOUND_VERSION } from '../src/services/dj/sound.ts';
 import { decodeExcerpts, decodeVector, encodeVector, saveSound, soundAll, soundStatus } from '../src/services/dj/soundAnalysis.ts';
@@ -176,4 +176,36 @@ test('float files with NaN samples are measured (or fail) quickly and never hang
   assert.equal(rows('snd-nan-sparse')[0].error, null);
   assert.equal(rows('snd-nan-all').length, 1);
   db.run('DELETE FROM items WHERE id IN (?, ?)', 'snd-nan-sparse', 'snd-nan-all');
+});
+
+test('a song whose stored duration is 0 is analysed and measured from its decoded length', { skip }, async () => {
+  const f = floatWav('nodur.wav', 40, tone);
+  db.run('INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'snd-nodur', 'snd-lib', 'track', 'x', 'x', now, now, 0);
+  db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?,?,?,?,?,?,?)', 'snd-nodur-m', 'snd-nodur', f, 'wav', 0, 1, 100);
+  const a = await analyseTrack('snd-nodur', { withSound: true });
+  assert.ok(a && Math.abs(a.durationMs - 40_000) < 500, `durationMs ${a?.durationMs}`);
+  assert.ok(a.cueOutMs > 30_000, `cueOutMs ${a.cueOutMs}`);
+  const r = rows('snd-nodur')[0];
+  assert.equal(r.error, null, 'measured from the decoded PCM');
+  assert.equal(decodeVector(r.vector)!.length, SOUND_DIM);
+});
+
+test('songs that failed only because their duration was unknown are tried again once', () => {
+  const add = (id: string, dur: number | null) => {
+    db.run('INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'snd-lib', 'track', id, id, now, now);
+    db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?,?,?,?,?,?,?)', `${id}-m`, id, `/x/${id}.flac`, 'flac', dur, 1, 100);
+    db.run("INSERT INTO track_sound (item_id, media_mtime, version, vector, analyzed_at, error) VALUES (?, 100, ?, NULL, ?, 'Silent or too short to measure')", id, SOUND_VERSION, now);
+    db.run('INSERT INTO track_analysis (item_id, media_mtime, version, bpm, duration_ms, cue_out_ms, analyzed_at) VALUES (?, 100, 4, 120, ?, ?, ?)', id, dur ?? 0, dur ?? 0, now);
+  };
+  add('snd-u0', 0);
+  add('snd-unull', null);
+  add('snd-known', 150_000);
+  db.exec(UNKNOWN_DURATION_RETRY);
+  assert.equal(rows('snd-u0').length, 0);
+  assert.equal(rows('snd-unull').length, 0);
+  assert.equal(rows('snd-known').length, 1, 'a real failure with a known duration stays done');
+  const analysed = (id: string) => db.all('SELECT 1 FROM track_analysis WHERE item_id = ?', id).length;
+  assert.equal(analysed('snd-u0'), 0, 'its DJ analysis (duration 0, cue out at 0) is redone too');
+  assert.equal(analysed('snd-known'), 1);
+  db.run("DELETE FROM items WHERE id IN ('snd-u0', 'snd-unull', 'snd-known')");
 });

@@ -38,10 +38,13 @@ export function excerptWindows(durationMs: number): { startMs: number; lengthMs:
   });
 }
 
-/** Cuts the windows out of PCM that is already in memory. The decode may be shorter than the track (15 min cap). */
+/**
+ * Cuts the windows out of PCM that is already in memory. The decode may be shorter than the track (15 min cap). An
+ * unknown duration (0, NaN) means the decoded length.
+ */
 export function sliceExcerpts(pcm: Float32Array, rate: number, durationMs: number): Float32Array[] {
   const out: Float32Array[] = [];
-  for (const w of excerptWindows(durationMs)) {
+  for (const w of excerptWindows(durationMs > 0 ? durationMs : (pcm.length / rate) * 1000)) {
     const a = Math.min(pcm.length, Math.max(0, Math.round((w.startMs / 1000) * rate)));
     const b = Math.min(pcm.length, Math.round(((w.startMs + w.lengthMs) / 1000) * rate));
     if (b > a) out.push(pcm.subarray(a, b));

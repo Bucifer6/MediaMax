@@ -243,7 +243,8 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     if (pcm.length < RATE * 5) throw new Error('Too short to analyse');
     const beats = beatsP ? await beatsP : undefined;
     await new Promise((r) => setImmediate(r)); // let pending requests run before the (synchronous) DSP
-    const a = analysePcm(pcm, m.duration_ms ?? undefined, beats);
+    // 0 or missing = unknown (piped or streamed files): analysePcm then uses the decoded length.
+    const a = analysePcm(pcm, m.duration_ms && m.duration_ms > 0 ? m.duration_ms : undefined, beats);
     db.run(
       `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
