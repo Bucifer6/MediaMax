@@ -261,16 +261,26 @@ test('the second run without changes is incremental; more examples or a new lear
 
 test('a song deleted during a run is skipped without an error', async () => {
   restore();
-  let deleted = false;
-  const r = await L.learnStyles(() => {
-    if (deleted) return;
-    deleted = true;
-    db.run("DELETE FROM items WHERE id IN ('ln-t28-2', 'ln-t28-3')");
-    invalidate(['ln-t28-2', 'ln-t28-3']);
+  let early = false, late = false;
+  const r = await L.learnStyles((p) => {
+    if (!early && p >= 1 && p <= 79) {
+      // Prediction phase: the song is not predicted yet and the map reloads without it (byId is undefined).
+      early = true;
+      db.run("DELETE FROM items WHERE id = 'ln-t29-9'");
+      invalidate(['ln-t29-9']);
+      assert.equal(getFeatureMap().byId('ln-t29-9'), undefined);
+    } else if (!late && p > 80) {
+      // Evaluation phase: its prediction is already collected, so the save must skip it.
+      late = true;
+      db.run("DELETE FROM items WHERE id = 'ln-t28-2'");
+    }
   });
+  assert.ok(early && late, `callbacks ran: ${early} ${late}`);
   assert.equal(r.full, true);
-  assert.ok(!learnedRows().includes('ln-t28-2'));
-  assert.ok(learnedRows().includes('ln-t28-4'));
+  const rows = learnedRows();
+  assert.ok(!rows.includes('ln-t29-9'));
+  assert.ok(!rows.includes('ln-t28-2'));
+  assert.ok(rows.includes('ln-t28-4'));
 });
 
 test('3000 examples and 3000 targets are learned in under 10 s', async () => {
