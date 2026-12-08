@@ -346,8 +346,9 @@ export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRul
 }
 
 /**
- * The seed's tracks (null without a seed). Tracks outside the rules or filters are added to the candidates. On a
- * top-up (the history's last track is a candidate) a seed that has gone away is ignored instead of an error.
+ * The seed's tracks (null without a seed). Seed tracks outside the rules or filters are added to `byId` (so they shape
+ * the anchor and can be continued from) but not to the candidates: of them only the start track plays. On a top-up
+ * (the history's last track is known) a seed that has gone away is ignored instead of an error.
  */
 function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>): Cand[] | null {
   if (!req.seedItemId) return null;
@@ -378,19 +379,16 @@ function seedPool(user: User, seedItemId: string, cands: Cand[], byId: Map<strin
     return !!t && match(t);
   });
   if (!pool.length) {
-    // The seed is outside the play rules or the request's filters ("start radio" from the song that is playing): its
-    // own tracks still start the radio, as chosen, within what the person may hear (access and enforced restrictions).
+    // The seed is outside the play rules or the request's filters ("start radio" from the song that is playing): it
+    // still starts the radio, as chosen, within what the person may hear (access and enforced restrictions), and its
+    // tracks still say what the radio sounds like; what follows keeps to the rules.
     const allowed = allowedTracks(user);
     const map = getFeatureMap();
     const ids: string[] = [];
     if (seed.type === 'track') ids.push(seed.id);
     else for (let i = 0; i < map.size && ids.length < 500; i++) if (allowed[i] && match(map.at(i))) ids.push(map.at(i).id);
     pool = candsForIds(user, ids, allowed);
-    for (const c of pool) {
-      if (byId.has(c.id)) continue;
-      cands.push(c);
-      byId.set(c.id, c);
-    }
+    for (const c of pool) if (!byId.has(c.id)) byId.set(c.id, c);
   }
   if (!pool.length) throw badRequest('No playable tracks for that seed');
   return pool;
@@ -700,7 +698,7 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   const anchor = resolveAnchor(user, req, seedTracks, history, occasion);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
-  const z = timbreIndex(cands);
+  const z = timbreIndex([...byId.values()]); // candidates and seed tracks outside the rules (for the anchor's sound)
   const zOf = (id: string) => z.get(id);
   const anchorP = anchor.length ? profileOf(map, anchor, zOf) : null;
 
@@ -717,17 +715,19 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   const analyzedShare = cands.length ? energies.length / cands.length : 0;
 
   const used = new Set(history);
-  const recentArtists: (string | null)[] = history.slice(-artistGap).map((id) => byId.get(id)?.artistId ?? null);
+  const recentArtists: (string | null)[] = (artistGap ? history.slice(-artistGap) : []).map((id) => byId.get(id)?.artistId ?? null);
   const played = [...history];
   let prev: Cand | null = history.length ? byId.get(history[history.length - 1]) ?? null : null;
   let start: Cand | null = null;
   if (!prev) {
-    // A new radio starts with the seed (its favourite / best-rated track), else a favourite or anything that may play.
+    // A new radio starts with the seed (its favourite / best-rated track), else a favourite or anything that may play
+    // (a Christmas song when Christmas music was asked for and there is one).
     const fromSeed = seedTracks?.filter((c) => allowChristmas || !c.christmas || c.id === req.seedItemId);
     const byTaste = (list: Cand[]) => list.slice().sort((x, y) => Number(y.favorite) - Number(x.favorite) || (y.rating ?? 0) - (x.rating ?? 0));
     if (fromSeed?.length) start = fromSeed.find((c) => c.id === req.seedItemId) ?? byTaste(fromSeed)[0];
     else if (!seedTracks) {
-      const open = christmasOnly ? playable.filter((c) => c.christmas) : playable;
+      const xmas = allowChristmas ? playable.filter((c) => c.christmas) : [];
+      const open = xmas.length ? xmas : playable;
       const liked = open.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
       const from = liked.length ? liked : open;
       start = from[Math.floor(Math.random() * from.length)] ?? null;
@@ -766,7 +766,13 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
       const xmas = left.filter((c) => c.christmas);
       if (xmas.length) left = xmas;
     }
-    const near = narrowByLadder(left, ladderOf(map, p), minLevel).items;
+    let near = narrowByLadder(left, ladderOf(map, p), minLevel).items;
+    // Christmas music first, whatever its style.
+    if (allowChristmas && near !== left) {
+      const inNear = new Set(near);
+      const xmas = left.filter((c) => c.christmas && !inNear.has(c));
+      if (xmas.length) near = near.concat(xmas);
+    }
     const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
     const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas);
     if (!best) break;

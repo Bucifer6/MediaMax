@@ -273,15 +273,25 @@ test('rules exclude the anchor style: plays within the rules, no error', () => {
   const mix = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 10, genres: ['Jazz'] });
   assert.ok(ids(mix).every((id) => fam(id) === 'Jazz' || id === 'rock0-al0-t0'));
 });
+test('a seed album or artist outside the rules: only its start track plays, on top-ups too', () => {
+  for (const seedItemId of ['rock0-al0', 'rock0']) {
+    const req = { seedItemId, genres: ['Jazz'] };
+    const first = ids(buildMix(viewer, { ...req, count: 8 }));
+    assert.ok(first[0].startsWith('rock0-al'), first.join());
+    assert.ok(first.slice(1).every((id) => fam(id) === 'Jazz'), first.join());
+    const more = ids(buildMix(viewer, { ...req, history: first, count: 8 }));
+    assert.ok(more.length === 8 && more.every((id) => fam(id) === 'Jazz'), more.join());
+  }
+});
 
-/** A small library of its own: `n` tracks, each by its own artist on its own album, no genre tags. */
-function ownLibrary(lib: string, tracks: { id: string; genre?: string; timbre?: number[]; bpm?: number; energy?: number }[]) {
+/** A small library of its own: each track by its own artist on its own album, tagged `genre` (else untagged). */
+function ownLibrary(lib: string, tracks: { id: string; title?: string; genre?: string; timbre?: number[]; bpm?: number; energy?: number }[]) {
   db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', lib, lib, 'music', '[]', NOW_ISO);
   for (const t of tracks) {
     const genres = JSON.stringify(t.genre ? [t.genre] : []);
     db.insert('items', { id: `${t.id}-ar`, library_id: lib, type: 'artist', title: `${t.id}-ar`, sort_title: `${t.id}-ar`, added_at: NOW_ISO, updated_at: NOW_ISO });
     db.insert('items', { id: `${t.id}-al`, library_id: lib, type: 'album', title: `${t.id}-al`, sort_title: `${t.id}-al`, parent_id: `${t.id}-ar`, genres, added_at: NOW_ISO, updated_at: NOW_ISO });
-    db.insert('items', { id: t.id, library_id: lib, type: 'track', title: t.id, sort_title: t.id, parent_id: `${t.id}-al`, grandparent_id: `${t.id}-ar`, genres, duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: t.id, library_id: lib, type: 'track', title: t.title ?? t.id, sort_title: t.id, parent_id: `${t.id}-al`, grandparent_id: `${t.id}-ar`, genres, duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
     db.insert('media', { id: `${t.id}-m`, item_id: t.id, path: `/music/${t.id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
     if (t.timbre) db.insert('track_analysis', { item_id: t.id, version: ANALYSIS_VERSION, analyzed_at: NOW_ISO, timbre: JSON.stringify(t.timbre), bpm: t.bpm ?? 110, energy: t.energy ?? 0.6, camelot: '8B' });
   }
@@ -301,6 +311,24 @@ test('tiny mixed library: radio still plays', () => {
   ownLibrary('mr-tiny', ['Rock', 'House', 'Jazz', 'Classical', 'Country'].map((genre, i) => ({ id: `tiny-${i}`, genre, timbre: [i, 1, 0, 0] })));
   const mix = buildMix(viewer, { libraryId: 'mr-tiny', seedItemId: 'tiny-0', count: 4 });
   assert.equal(ids(mix).length, 4);
+});
+test('Christmas asked for, fewer than CHRISTMAS_MIN songs: they come first, then the rest', () => {
+  ownLibrary('mr-xmas-few', [...Array(10)].map((_, i) => (i < 4
+    ? { id: `xf-carol${i}`, title: `Jingle Bells ${i}`, genre: 'Pop', timbre: [0.5, 0.5, 0.5, 0.1] }
+    : { id: `xf-rock${i}`, genre: 'Rock', timbre: [1, 0.1, 0, 0] })));
+  for (let run = 0; run < 5; run++) {
+    const mix = ids(buildMix(viewer, { libraryId: 'mr-xmas-few', occasion: 'christmas', count: 10 }));
+    assert.equal(mix.length, 10);
+    assert.ok(mix.slice(0, 4).every((id) => id.startsWith('xf-carol')), mix.join());
+  }
+});
+test('Christmas asked for, at least CHRISTMAS_MIN songs: only them until used up, then the hand-over', () => {
+  ownLibrary('mr-xmas-many', [...Array(20)].map((_, i) => (i < 16
+    ? { id: `xm-carol${i}`, title: `Silent Night ${i}`, genre: 'Pop', timbre: [0.5, 0.5, 0.5, 0.1 + i / 100] }
+    : { id: `xm-rock${i}`, genre: 'Rock', timbre: [1, 0.1, 0, i / 100] })));
+  const mix = ids(buildMix(viewer, { libraryId: 'mr-xmas-many', occasion: 'christmas', count: 20 }));
+  assert.equal(mix.length, 20);
+  assert.ok(mix.slice(0, 16).every((id) => id.startsWith('xm-carol')) && mix.slice(16).every((id) => id.startsWith('xm-rock')), mix.join());
 });
 test('POST /dj/mix echoes the anchor in request.anchorIds', async () => {
   const { buildApp } = await import('../src/app.ts');

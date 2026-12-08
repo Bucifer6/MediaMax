@@ -225,6 +225,15 @@ test('Your DJ: requests are understood without a model and stay within the rules
   assert.equal((await post(`/dj/session/${s.id}/request`, V, { text: '' })).statusCode, 400);
 });
 
+test('Your DJ: a typed request without a seed or genre stays close to the last track played, not the oldest', async () => {
+  const s = (await post('/dj/session', V, {})).json();
+  // Started on jazz long ago, rock lately.
+  const history = ['yd-t48', 'yd-t49', ...tracks.filter((t) => t.genre === 'Rock').slice(0, 6).map((t) => t.id)];
+  const r = (await post(`/dj/session/${s.id}/request`, V, { text: 'play something for me', history })).json();
+  assert.equal(r.segment.kind, 'request');
+  const genres = r.items.map((i: { id: string }) => byId.get(i.id)!.genre);
+  assert.ok(genres.length >= 1 && genres.every((g: string) => g === 'Rock'), genres.join());
+});
 test('Your DJ: tracks it played cool down; its plays are flagged and excluded from on-repeat and stats', async () => {
   db.run('DELETE FROM dj_served WHERE user_id = ?', viewer.id); // earlier tests' sessions
   const s1 = (await post('/dj/session', V, {})).json();
