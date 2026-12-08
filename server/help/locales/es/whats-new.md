@@ -1,9 +1,9 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.4
+version: 1.0.5
 ---
 
-**Música que se mantiene en su estilo**
+**Música que se mantiene en su estilo en 1.0.5**
 
 - **La radio, Endless y Tu DJ se quedan en el tipo de música con el que empezaste**: una radio de rock ya no salta a dance o drum and bass. Solo se amplían a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo, y **Cambia de aires** en Tu DJ cambia de estilo a propósito.
 - **Las canciones navideñas suenan solo cuando las pides**: no en la radio, Endless, Daily Mix, Discover Weekly ni en el botón **Mix** de una biblioteca entera, una carpeta, un artista o un género. Pide al DJ *«Christmas music»*, empieza una radio desde un villancico o reproduce un álbum o una playlist. Del 1 de diciembre al 6 de enero aparece un **Mix navideño** en **Hecho para ti**.

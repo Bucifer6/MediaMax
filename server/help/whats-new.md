@@ -1,9 +1,9 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.4
+version: 1.0.5
 ---
 
-**Music that stays in style**
+**Music that stays in style in 1.0.5**
 
 - **Radio, Endless and Your DJ stay in the kind of music you started from**: a rock radio no longer jumps to dance or drum and bass. They only widen to close styles when your library has too few songs of that kind, and **Switch it up** in Your DJ changes style on purpose.
 - **Christmas songs play only when you ask for them**: not in radio, Endless, Daily Mixes, Discover Weekly or the **Mix** button on a whole library, folder, artist or genre. Ask the DJ for *"Christmas music"*, start a radio from a carol, or play an album or playlist. From 1 December to 6 January a **Christmas Mix** appears in **Made for you**.

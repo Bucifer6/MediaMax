@@ -1,9 +1,9 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.4
+version: 1.0.5
 ---
 
-**Musica che resta nello stile**
+**Musica che resta nello stile nella 1.0.5**
 
 - **Radio, Endless e Il tuo DJ restano nel genere di musica da cui sei partito**: una radio rock non salta più alla dance o alla drum and bass. Si allargano a stili vicini solo quando la tua libreria ha troppi pochi brani di quel genere, e **Cambia un po'** in Il tuo DJ cambia stile di proposito.
 - **I brani natalizi si ascoltano solo quando li chiedi**: non in radio, Endless, Daily Mix, Discover Weekly né nel pulsante **Mix** di un'intera libreria, cartella, artista o genere. Chiedi al DJ *«Christmas music»*, avvia una radio da un brano natalizio oppure riproduci un album o una playlist. Dal 1° dicembre al 6 gennaio in **Fatto per te** compare un **Mix di Natale**.
