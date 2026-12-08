@@ -1,7 +1,19 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
+
+**Automix más suave en 1.0.6**
+
+- **Los cambios de bajos son más suaves** en el Automix del reproductor web y en las mezclas del DJ. Las dos líneas de bajo se cruzan durante uno o dos compases, en lugar de cambiar de golpe. Además, el bajo saliente queda suavemente por debajo del nuevo en lugar de cortarse.
+- **El ajuste Fundido ahora funciona en las apps de móvil y TV** cuando Automix está desactivado. Antes lo ignoraban.
+- **Los fundidos se adaptan a las canciones.** Cuando dos canciones no se pueden sincronizar al ritmo, Automix funde durante unos 6 segundos si se parecen. Si difieren en tonalidad, energía, tempo o volumen, el fundido dura 2–4 segundos.
+- **Automix respeta las canciones.**
+  - Se salta como mucho 10 segundos de la intro de la siguiente canción.
+  - Deja sin sonar como mucho 20 segundos de la canción actual.
+  - La canción actual suena al menos la mitad (o 30 segundos) antes de la mezcla.
+  - Después de la mezcla suenan al menos 10 segundos de la siguiente canción.
+- **Las apps de móvil y TV** solo pueden cambiar el volumen, así que su Automix ahora usa fundidos cortos y limpios en lugar de imitar efectos de ecualizador. Ya no suenan dos líneas de bajo completas a la vez durante mucho tiempo.
 
 **Música que se mantiene en su estilo en 1.0.5**
 

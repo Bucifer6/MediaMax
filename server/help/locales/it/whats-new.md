@@ -1,7 +1,19 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
+
+**Automix più morbido nella 1.0.6**
+
+- **Gli scambi di bassi sono più morbidi** nell'Automix del player web e nei mix del DJ. Le due linee di basso si incrociano nell'arco di una o due battute invece di cambiare di colpo. Il basso in uscita resta anche leggermente sotto quello nuovo invece di sparire.
+- **L'impostazione Dissolvenza incrociata ora funziona nelle app per telefono e TV** quando Automix è spento. Prima la ignoravano.
+- **Le dissolvenze si adattano ai brani.** Quando due brani non si possono sincronizzare a tempo, Automix fa una dissolvenza di circa 6 secondi se si somigliano. Se differiscono per tonalità, energia, tempo o volume, la dissolvenza dura 2–4 secondi.
+- **Automix rispetta i brani.**
+  - Salta al massimo 10 secondi dell'intro del brano successivo.
+  - Lascia non suonati al massimo 20 secondi del brano in corso.
+  - Il brano in corso suona almeno metà della sua durata (o 30 secondi) prima del mix.
+  - Dopo il mix suonano almeno 10 secondi del brano successivo.
+- **Le app per telefono e TV** possono cambiare solo il volume, quindi il loro Automix ora usa dissolvenze brevi e pulite invece di imitare effetti di equalizzazione. Due linee di basso piene non suonano più insieme a lungo.
 
 **Musica che resta nello stile nella 1.0.5**
 

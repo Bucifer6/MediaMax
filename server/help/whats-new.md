@@ -1,7 +1,19 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
+
+**Smoother Automix in 1.0.6**
+
+- **Bass swaps are smoother** in the web player's Automix and in DJ mixes. The two basslines now cross over a bar or two instead of switching all at once. The outgoing bass also stays faintly under the new one instead of cutting out.
+- **The Crossfade setting now works in the phone and TV apps** when Automix is off. Before, they ignored it.
+- **Crossfades fit the songs.** When two songs can't be beat-matched, Automix crossfades for about 6 seconds between similar songs. Songs that differ in key, energy, tempo or loudness get 2–4 seconds.
+- **Automix keeps songs whole.**
+  - It skips at most 10 seconds of the next song's intro.
+  - It leaves at most 20 seconds of the current song unplayed.
+  - The current song plays at least half its length (or 30 seconds) before the mix starts.
+  - At least 10 seconds of the next song plays after the mix.
+- **The phone and TV apps** can only change volume, so their Automix now uses short, clean crossfades instead of imitating EQ effects. Two full basslines no longer play together for long.
 
 **Music that stays in style in 1.0.5**
 
