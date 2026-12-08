@@ -161,6 +161,22 @@ test('learnStyles writes predictions only where they may count', async () => {
   assert.equal(map.byId('ln-t5-5')!.family, 'Rock');
 });
 
+test('the stored counts of a prediction sum to its confidence', async () => {
+  restore();
+  // Two Techno-like styles on the neighbours: the prediction splits over both.
+  db.run("UPDATE items SET genres = '[\"House\"]' WHERE id IN (?, ?, ?, ?)", albumOf(12), albumOf(13), albumOf(14), albumOf(15));
+  refreshFeatureMap();
+  const map = getFeatureMap();
+  const model = L.buildModel(map)!;
+  const p = L.predict(model, map, idxOf('ln-t28-1'))!;
+  assert.ok(p.styles.length >= 2, `styles ${p.styles.map((s) => s.name)}`);
+  await L.learnStyles(undefined, { force: true });
+  const rows = db.all<{ count: number }>("SELECT count FROM track_genres WHERE item_id = 'ln-t28-1' AND source = 'learned' AND tag != 'Christmas'");
+  assert.ok(rows.length >= 2);
+  const sum = rows.reduce((a, r) => a + r.count, 0);
+  assert.ok(Math.abs(sum - Math.round(1000 * p.confidence)) <= 2, `sum ${sum} vs ${1000 * p.confidence}`);
+});
+
 test('Christmas is learned only with enough examples', async () => {
   // 3 flagged tracks in each of several Techno albums (under half, so the album rule stays out), all sounding like the target.
   const flag = (n: number) => {

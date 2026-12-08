@@ -40,7 +40,7 @@ export interface Prediction {
   family: Family;
   /** The top family's share of all votes, 0 to 1. */
   confidence: number;
-  /** The top family's styles with a share of all votes of at least STYLE_MIN_SHARE, heaviest first. */
+  /** The top family's styles with a share of all votes of at least STYLE_MIN_SHARE, heaviest first (stored scaled to sum to the confidence). */
   styles: { name: string; share: number }[];
   /** Vote share of neighbours that are Christmas music; 0 when the model has too few Christmas examples. */
   christmas: number;
@@ -294,7 +294,9 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
     const t = map.byId(targets[i]);
     const p = t?.hasSound ? predict(model, map, t.idx) : null;
     if (t && p && p.confidence >= (t.tagged.family ? LEARNED_HIGH : MIN_CONFIDENCE) && p.styles.length) {
-      const tags = p.styles.map((s) => ({ name: s.name, count: Math.round(1000 * s.share) }));
+      // Counts sum to about 1000 x confidence, so the vote sees the prediction's confidence however many styles share it.
+      const kept = p.styles.reduce((a, s) => a + s.share, 0);
+      const tags = p.styles.map((s) => ({ name: s.name, count: Math.round((1000 * p.confidence * s.share) / kept) }));
       if (p.christmas >= LEARNED_CHRISTMAS_MIN) tags.push({ name: 'Christmas', count: Math.round(1000 * p.christmas) });
       predictions.set(t.id, tags);
     }

@@ -166,6 +166,14 @@ test('a trusted confident prediction outranks album and artist genres', () => {
   assert.equal(resolveTrackStyles({ sources }).family, 'Rock');
 });
 
+test('a confident prediction split over two styles of one family still counts as high', () => {
+  const r = resolveTrackStyles({ trustLearned: true, sources: [
+    { source: 'album', tags: t('Rock') },
+    { source: 'learned', tags: [{ name: 'House', count: 500 }, { name: 'Techno', count: 350 }] },
+  ] });
+  assert.equal(r.family, 'Electronic');
+});
+
 test('a prediction under the high mark keeps the low weight even when trusted', () => {
   const r = resolveTrackStyles({ trustLearned: true, sources: [
     { source: 'album', tags: t('Rock') },
