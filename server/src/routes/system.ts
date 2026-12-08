@@ -116,11 +116,13 @@ export default async function systemRoutes(app: FastifyInstance) {
     return { lines: recentLogLines(toInt(req.query.lines, 500, 1, 2000)) };
   });
 
-  app.get('/settings', async (req): Promise<ServerSettings> => {
+  // Settings carry text an administrator typed (server name, URLs, labels): always sent as JSON, never as a page.
+  app.get('/settings', async (req, reply): Promise<ServerSettings> => {
     requireAdmin(req);
+    reply.header('Content-Type', 'application/json; charset=utf-8');
     return publicSettings();
   });
-  app.put<{ Body: Partial<ServerSettings> }>('/settings', async (req) => {
+  app.put<{ Body: Partial<ServerSettings> }>('/settings', async (req, reply) => {
     // Settings that decide who can sign in or reach the server (SSO can create administrators, passwordless profiles,
     // the sign-in screen, port forwarding, DLNA's user, plugin sources) need an administrator on a real device, like
     // the account settings: a leaked API key or media-URL token must not be able to mint itself an admin account.
@@ -131,6 +133,7 @@ export default async function systemRoutes(app: FastifyInstance) {
     if (req.body?.remoteAccess) void remote.refreshMapping();
     if (req.body?.serverName) updateBranding({ serverName: req.body.serverName });
     logActivity('settings', 'Server settings updated', { userId: a.user.id, userName: a.user.displayName });
+    reply.header('Content-Type', 'application/json; charset=utf-8');
     return publicSettings(s);
   });
   app.post<{ Body: { url: string } }>('/settings/webhooks/test', async (req) => {
