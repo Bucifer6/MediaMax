@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjRules, DjTransition, DjTransitionFx, DjTransitionPreference, Item, TrackAnalysis, User } from '@mediamax/shared';
+import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjRules, DjTransition, DjTransitionFx, DjTransitionPreference, DjTransitionsRequest, Item, TrackAnalysis, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { accessClause, allowedLibraryIds, assertCanSee, getItem } from '../items.js';
 import { badRequest, notFound } from '../../util/errors.js';
@@ -140,6 +140,38 @@ export function chooseFx(input: {
 }
 
 const snapBars = (bars: number) => (bars >= 30 ? 32 : bars >= 14 ? 16 : bars >= 7 ? 8 : 4);
+
+/** What a client's player can render (DjTransitionsRequest.capabilities); unset fields = yes, junk = null (no reduction). */
+export type PlayerCapabilities = NonNullable<DjTransitionsRequest['capabilities']>;
+export function playerCapabilities(v: unknown): PlayerCapabilities | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const caps: PlayerCapabilities = {};
+  for (const k of ['tempo', 'eq', 'filter', 'echo'] as const) if (typeof o[k] === 'boolean') caps[k] = o[k] as boolean;
+  return Object.keys(caps).length ? caps : null;
+}
+
+/**
+ * The plan a player with `caps` can play (the same rules as the clients' automix.ts reducePlan): a blend it cannot
+ * tempo-match becomes a crossfade of at most 8 s; an effect it cannot render becomes a plain crossfade (a bass swap
+ * kept to 4 bars, since both basslines then play at full; an echo to 3 s). `reduced` lists what was dropped.
+ */
+export function reducePlan<T extends DjTransition | null>(tr: T, caps: PlayerCapabilities | null | undefined): T {
+  if (!tr || !caps) return tr;
+  const reduced: string[] = [];
+  let out: DjTransition = tr;
+  if (caps.tempo === false && out.style === 'blend' && Math.abs((out.tempoRatio || 1) - 1) > 0.005) {
+    out = { ...out, style: 'fade', tempoRatio: 1, crossfadeMs: Math.min(out.crossfadeMs, 8000), swapAtMs: undefined };
+    reduced.push('tempo');
+  }
+  const fx = out.fx ?? 'none';
+  if ((fx === 'bassSwap' && caps.eq === false) || (fx === 'filter' && caps.filter === false) || (fx === 'echo' && caps.echo === false)) {
+    const len = fx === 'echo' ? Math.min(out.crossfadeMs, 3000) : fx === 'bassSwap' ? Math.min(out.crossfadeMs, out.beatMs ? out.beatMs * 16 : 8000) : out.crossfadeMs;
+    out = { ...out, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.round(len) };
+    reduced.push(fx === 'bassSwap' ? 'eq' : fx);
+  }
+  return (reduced.length ? { ...out, reduced: [...(tr.reduced ?? []), ...reduced] } : tr) as T;
+}
 
 /** How to get from track A into track B: mix points on phrases (falling back to bars), length, tempo and effect. */
 export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAnalysis | null, opts: PlanOptions = {}): DjTransition {

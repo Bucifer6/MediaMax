@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import type { Item, TrackAnalysis } from '@mediamax/shared';
 import {
   automixApplies, camelotMatch, fixedFade, foldTempo, isGaplessJoin, phaseNudge, pickFx, planAutomix, sanitizePlan, blendWallMs,
+  applyMusicRules, fadeLengthMs, fadeSimilarity, reducePlan, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
 } from '../src/player/automix';
-import { beatDriftMs, incomingRate, levelsAt, matchRates, nextBarMs, transitionPoints, transitionProgress } from '../src/player/djMixer';
+import type { DjTransition } from '@mediamax/shared';
+import { beatDriftMs, incomingRate, levelsAt, matchRates, nextBarMs, SWAP_CUT_DB, transitionPoints, transitionProgress } from '../src/player/djMixer';
 
 const item = (id: string, extra: Partial<Item> = {}): Item => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null, ...extra } as unknown as Item);
 const ana = (id: string, bpm: number | null, extra: Partial<TrackAnalysis> = {}): TrackAnalysis => ({
@@ -164,7 +166,8 @@ test('gain staging: equal-power fades, one bassline at a time, bounded overlap (
       const l = levelsAt(fx, i / 200, 0.5, 0.75);
       assert.ok(l.inGain >= 0 && l.inGain <= 1 && l.outGain >= 0 && l.outGain <= 1, `${fx} gains in 0–1`);
       if (fx === 'none') assert.ok(Math.abs(l.inGain ** 2 + l.outGain ** 2 - 1) < 1e-9, 'equal power');
-      if (fx === 'bassSwap') assert.equal(l.inLow + l.outLow, 1, 'never two basslines');
+      // smooth swap: one full bassline plus at most the other's -24 dB sub, never two full ones
+      if (fx === 'bassSwap') assert.ok(l.inLow + l.outLow <= 1 + 10 ** (SWAP_CUT_DB / 20) + 1e-9 && Math.max(l.inLow, l.outLow) >= 0.25 - 1e-9, 'never two basslines');
       // Worst case (fully correlated material): summed amplitude.
       peak = Math.max(peak, l.inGain * (fx === 'bassSwap' ? 1 : 1) + l.outGain);
     }
@@ -186,4 +189,62 @@ test('server cue points (analysis.cues) steer the plan when present', () => {
   const f = fixedFade(a, aa, b, ab);
   assert.equal(f.mixOutMs, 236000 - 6000, 'fade ends at the last audible moment');
   assert.equal(f.mixInMs, 120 + bar);
+});
+
+/* ------------------------------------------- music-player rules ------------------------------------------- */
+
+test('crossfade length follows how alike the tracks are: 6 / 4 / 2 s at auto', () => {
+  const aa = ana('a', 124);
+  assert.equal(fadeLengthMs(aa, ana('b', 124), 'auto'), 6000);
+  assert.equal(fadeLengthMs(aa, ana('b', 124, { camelot: '3B', energy: 0.95 }), 'auto'), 4000);
+  assert.equal(fadeLengthMs(aa, ana('b', 90, { camelot: '3B', energy: 0.1, loudnessDb: -20 }), 'auto'), 2000);
+  assert.equal(fadeLengthMs(null, ana('b', 124), 'smooth'), 8000, 'not analysed: the style length');
+  assert.ok(fadeSimilarity(aa, ana('b', 124)) === 1);
+  assert.equal(fixedFade(item('a'), aa, item('b'), ana('b', 90, { camelot: '3B', energy: 0.1, loudnessDb: -20 })).crossfadeMs, 2000);
+});
+
+test('music-player rules: intro skip ≤ 10 s, outro cut ≤ 20 s, minimum bodies, whole bars for blends', () => {
+  const a = item('a');
+  const b = item('b');
+  const aa = ana('a', 120);
+  const ab = ana('b', 120, { cueInMs: 0 });
+  const bar = 2000;
+  // a blend that skips 40 s of intro and leaves 60 s of the outgoing track unplayed
+  const tr: DjTransition = { mixOutMs: 150000, mixInMs: 40000, crossfadeMs: 16 * bar, tempoRatio: 1, style: 'blend', keyMatch: 'perfect', bpmDelta: 0, fx: 'bassSwap', swapAtMs: 8 * bar, beatMs: 500 };
+  const r = applyMusicRules(tr, a, aa, b, ab);
+  assert.ok(r.mixInMs <= MAX_INTRO_SKIP_MS && (40000 - r.mixInMs) % bar === 0, `intro skip ${r.mixInMs}`);
+  assert.ok(238000 - (r.mixOutMs + r.crossfadeMs) <= MAX_OUTRO_CUT_MS, `outro cut ${238000 - (r.mixOutMs + r.crossfadeMs)}`);
+  assert.equal((r.mixOutMs - 150000) % bar, 0, 'moved by whole bars');
+  assert.ok(r.mixOutMs + r.crossfadeMs <= 240000);
+  // too early: the outgoing track plays at least half of it / 30 s first
+  const early = applyMusicRules({ ...tr, mixOutMs: 10000, mixInMs: 0 }, a, aa, b, ab);
+  assert.ok(early.mixOutMs >= 30000, `out body ${early.mixOutMs}`);
+  // a short incoming track keeps 10 s after the blend
+  const shortB = item('b', { durationMs: 40000 });
+  const sb = applyMusicRules({ ...tr, mixOutMs: 200000, mixInMs: 0 }, a, aa, shortB, ana('b', 120, { cueInMs: 0, durationMs: 40000 }));
+  assert.ok(sb.mixInMs + sb.crossfadeMs <= 40000 - MIN_IN_BODY_MS, `in body ${sb.crossfadeMs}`);
+  assert.equal(sb.crossfadeMs % bar, 0);
+  // a fade moves freely
+  const f = applyMusicRules({ ...tr, style: 'fade', fx: 'none', mixInMs: 30000, swapAtMs: undefined, crossfadeMs: 6000 }, a, aa, b, ab);
+  assert.equal(f.mixInMs, MAX_INTRO_SKIP_MS);
+  assert.equal(f.mixOutMs, 238000 - 6000 - MAX_OUTRO_CUT_MS);
+  // a plan that already follows the rules is unchanged
+  const ok = { ...tr, mixOutMs: 206000, mixInMs: 0 };
+  assert.deepEqual(applyMusicRules(ok, a, aa, b, ab), ok);
+  assert.ok(MIN_OUT_BODY_MS === 30000);
+});
+
+test('reduced plans: what a player cannot render is dropped and listed', () => {
+  const blend: DjTransition = { mixOutMs: 200000, mixInMs: 0, crossfadeMs: 32000, tempoRatio: 1.03, style: 'blend', keyMatch: 'perfect', bpmDelta: 3, fx: 'bassSwap', swapAtMs: 16000, beatMs: 500 };
+  assert.equal(reducePlan(blend, null), blend);
+  assert.equal(reducePlan(blend, { tempo: true, eq: true }), blend);
+  const vol = reducePlan(blend, { eq: false, filter: false, echo: false });
+  assert.deepEqual([vol.fx, vol.crossfadeMs, vol.swapAtMs, vol.reduced], ['none', 8000, undefined, ['eq']]);
+  const noTempo = reducePlan(blend, { tempo: false });
+  assert.deepEqual([noTempo.style, noTempo.tempoRatio, noTempo.crossfadeMs, noTempo.reduced], ['fade', 1, 8000, ['tempo']]);
+  assert.equal(reducePlan({ ...blend, fx: 'echo', crossfadeMs: 4000 }, { echo: false }).crossfadeMs, 3000);
+  assert.equal(reducePlan({ ...blend, fx: 'filter' }, { filter: false }).crossfadeMs, 32000);
+  // sanitizePlan applies both
+  const s = sanitizePlan(blend, item('a'), ana('a', 120), item('b'), ana('b', 123.6, { cueInMs: 0 }), 'auto', 0.06, { eq: false });
+  assert.deepEqual(s.reduced, ['eq']);
 });

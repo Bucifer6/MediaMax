@@ -140,7 +140,7 @@ export class DjEngine {
   private workletReady: Promise<boolean> | null = null;
   private echo: EchoBus | null = null;
   /** Running transition's effect and swap/cut points. */
-  private fx: { fx: NonNullable<NonNullable<DjMixTrack['transition']>['fx']>; kSwap: number; kCut: number; label: string } | null = null;
+  private fx: { fx: NonNullable<NonNullable<DjMixTrack['transition']>['fx']>; kSwap: number; kCut: number; swapWidth?: number; label: string } | null = null;
   private pausedAt = 0;
   /** Fade clock: the audio clock (it freezes with the context on pause and drives the scheduled curves), else wall time. */
   private now(): number {
@@ -782,12 +782,12 @@ export class DjEngine {
     // The plan is in the outgoing track's own time; at a matched tempo its bars pass faster/slower.
     this.fadeLen = Math.max(300, (tr?.crossfadeMs ?? 5000) / outRate);
     const fx = tr?.fx ?? 'none';
-    const { kSwap, kCut } = tr ? transitionPoints(tr, outRate) : { kSwap: 0.5, kCut: 0.75 };
-    this.fx = { fx, kSwap, kCut, label: tr ? transitionLabel(tr) : tx('web.djMixer.crossfade') };
+    const { kSwap, kCut, swapWidth } = tr ? transitionPoints(tr, outRate) : { kSwap: 0.5, kCut: 0.75, swapWidth: undefined };
+    this.fx = { fx, kSwap, kCut, swapWidth, label: tr ? transitionLabel(tr) : tx('web.djMixer.crossfade') };
     // Every control the style uses, scheduled on the audio clock (smooth regardless of timer jitter).
     if (this.ctx && incoming.gain && outgoing.gain) {
       scheduleTransition(this.ctx, { outGain: outgoing.gain.gain, inGain: incoming.gain.gain, out: outgoing.strip, in: incoming.strip, echo: this.echo },
-        fx, this.fadeStart / 1000, this.fadeLen / 1000, kSwap, kCut, { echoDelaySec: echoDelaySec(tr?.beatMs, outRate) });
+        fx, this.fadeStart / 1000, this.fadeLen / 1000, kSwap, kCut, { echoDelaySec: echoDelaySec(tr?.beatMs, outRate), swapWidth });
     }
     this.updateMediaSession(next);
     void this.speakIfReady(this.index + 1);
@@ -798,7 +798,7 @@ export class DjEngine {
   private fadeStep() {
     const x = transitionProgress(this.now(), this.fadeStart, this.fadeLen);
     const inIdx = (1 - this.live) as 0 | 1;
-    const l = levelsAt(this.fx?.fx ?? 'none', x, this.fx?.kSwap, this.fx?.kCut);
+    const l = levelsAt(this.fx?.fx ?? 'none', x, this.fx?.kSwap, this.fx?.kCut, this.fx?.swapWidth);
     this.gains[inIdx] = l.inGain;
     this.gains[this.live] = l.outGain;
     if (!this.ctx) {

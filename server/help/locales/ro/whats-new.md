@@ -1,7 +1,19 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
+
+**Automix mai lin în 1.0.6**
+
+- **Schimbul de bas e mai lin** în Automix din playerul web și în mixurile DJ. Cele două linii de bas se încrucișează pe o măsură sau două, în loc să se schimbe dintr-odată. Basul piesei care iese rămâne și ușor sub cel nou, în loc să fie tăiat.
+- **Setarea Secunde de tranziție funcționează acum în aplicațiile de telefon și TV** când Automix e oprit. Înainte o ignorau.
+- **Crossfade-urile se potrivesc pieselor.** Când două piese nu pot fi sincronizate pe beat, Automix face un crossfade de aproximativ 6 secunde dacă seamănă. Dacă diferă ca tonalitate, energie, tempo sau volum, crossfade-ul durează 2–4 secunde.
+- **Automix păstrează piesele întregi.**
+  - Sare cel mult 10 secunde din introducerea piesei următoare.
+  - Lasă neredate cel mult 20 de secunde din piesa curentă.
+  - Piesa curentă cântă cel puțin jumătate din durată (sau 30 de secunde) înainte de mix.
+  - După mix se aud cel puțin 10 secunde din piesa următoare.
+- **Aplicațiile de telefon și TV** pot schimba doar volumul, așa că Automix-ul lor folosește acum crossfade-uri scurte și curate, în loc să imite efecte de egalizator. Două linii de bas complete nu mai cântă mult timp împreună.
 
 **Melodii recunoscute după sunet și după nume în 1.0.5**
 

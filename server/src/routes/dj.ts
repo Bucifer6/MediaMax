@@ -8,7 +8,7 @@ import { remoteAddr, requireAdmin, requireUser } from '../http.js';
 import { assertRemoteAllowed } from '../services/playback.js';
 import { accessClause, assertCanSee, itemsByIds } from '../services/items.js';
 import { analyseOnDemand, analysisOutdated, getAnalyses, analysisStatus, getAnalysis, upgradeLazily } from '../services/dj/analysis.js';
-import { buildMix, orderTracks, planTransition, transitionOptions } from '../services/dj/mix.js';
+import { buildMix, orderTracks, planTransition, playerCapabilities, reducePlan, transitionOptions } from '../services/dj/mix.js';
 import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from '../services/dj/render.js';
 import { parseJson } from '../util/misc.js';
 import { findSeed, hostLine, llmChat, llmUsage, parsePrompt, recordFeedback, serverVoiceConfigured, speak, voiceFile } from '../services/dj/ai.js';
@@ -128,13 +128,14 @@ export default async function djRoutes(app: FastifyInstance) {
     const seen = new Map(rows.map((r) => [r.id, r]));
     const analyses = getAnalyses(ids);
     const opts = transitionOptions(b.transitions, b.maxStretchPct);
+    const caps = playerCapabilities(b.capabilities);
     const genres = (r: { genres: string | null }) => parseJson<string[]>(r.genres, []).filter((g) => typeof g === 'string').map((g) => g.toLowerCase());
     const transitions = b.pairs.map(({ from, to }): DjTransition | null => {
       const ra = seen.get(from);
       const rb = seen.get(to);
       if (!ra || !rb) return null;
       const a = analyses.get(from) ?? null;
-      return planTransition(a, ra.duration_ms ?? a?.durationMs ?? 0, analyses.get(to) ?? null, { ...opts, genresA: genres(ra), genresB: genres(rb) });
+      return reducePlan(planTransition(a, ra.duration_ms ?? a?.durationMs ?? 0, analyses.get(to) ?? null, { ...opts, genresA: genres(ra), genresB: genres(rb) }), caps);
     });
     return { transitions };
   });

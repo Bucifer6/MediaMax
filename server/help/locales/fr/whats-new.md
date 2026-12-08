@@ -1,7 +1,19 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.5
+version: 1.0.6
 ---
+
+**Un Automix plus doux dans la 1.0.6**
+
+- **Les échanges de basses sont plus doux** dans l'Automix du lecteur web et dans les mixes du DJ. Les deux lignes de basse se croisent sur une ou deux mesures au lieu de basculer d'un coup. La basse sortante reste aussi légèrement sous la nouvelle au lieu d'être coupée.
+- **Le réglage Fondu enchaîné fonctionne désormais dans les applis mobile et TV** quand Automix est désactivé. Avant, elles l'ignoraient.
+- **Les fondus s'adaptent aux morceaux.** Quand deux morceaux ne peuvent pas être calés sur le tempo, Automix fait un fondu d'environ 6 secondes s'ils se ressemblent. S'ils diffèrent par la tonalité, l'énergie, le tempo ou le volume, le fondu dure 2 à 4 secondes.
+- **Automix respecte les morceaux.**
+  - Il saute au plus 10 secondes de l'intro du morceau suivant.
+  - Il laisse au plus 20 secondes du morceau en cours non jouées.
+  - Le morceau en cours joue au moins la moitié de sa durée (ou 30 secondes) avant le mix.
+  - Au moins 10 secondes du morceau suivant jouent après le mix.
+- **Les applis mobile et TV** ne peuvent changer que le volume : leur Automix utilise donc désormais des fondus courts et nets au lieu d'imiter des effets d'égaliseur. Deux lignes de basse complètes ne jouent plus longtemps ensemble.
 
 **Des morceaux reconnus au son et par leur nom dans la 1.0.5**
 
