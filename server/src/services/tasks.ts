@@ -30,6 +30,7 @@ import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
 import { createBackup } from './backup.js';
 import { analyseAll } from './dj/analysis.js';
+import { learnStyles } from './music/learner.js';
 import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
 import { autoDownload, autoDownloadEnabled } from './subtitleProviders/index.js';
@@ -253,7 +254,8 @@ const DEFS: TaskDef[] = [
     interval: () => 6 * 60,
     diskFilter: true,
     run: async (progress, filter) => {
-      await analyseAll(progress, Infinity, filter);
+      await analyseAll((p) => progress(Math.round(p * 0.9)), Infinity, filter);
+      await learnStyles((p) => progress(90 + Math.round(p * 0.1)));
     },
   },
   {
