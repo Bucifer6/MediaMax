@@ -309,6 +309,10 @@ jobs:
           $otherPw = 'Vo!7' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           net user vibeother $otherPw /add
           if ($LASTEXITCODE) { throw 'could not create the second test account' }
+          # Lets it run a scheduled task ("log on as a batch job" on Windows Server) and nothing else of note: it is
+          # not one of the accounts the data folder lets in.
+          net localgroup 'Performance Log Users' vibeother /add
+          if ($LASTEXITCODE) { throw 'could not let the second test account run scheduled tasks' }
           $other = (New-Object Security.Principal.NTAccount "$env:COMPUTERNAME\vibeother").Translate($sidType).Value
           function Probe([string]$step) {
             $out = 'C:\Users\Public\vibe-probe.txt'
@@ -320,24 +324,12 @@ jobs:
           Set-Content -LiteralPath '$out' -Value (`$r -join ',')
           "@
             $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probeCode))
-            $psArgs = "-NoProfile -NonInteractive -EncodedCommand $enc"
-            $why = ''
-            try {
-              $cred = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\vibeother", (ConvertTo-SecureString $otherPw -AsPlainText -Force))
-              $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $psArgs `
-                -Credential $cred -WorkingDirectory 'C:\Users\Public' -WindowStyle Hidden -PassThru
-              if (-not $p.WaitForExit(120000)) { $why = 'Start-Process -Credential timed out' }
-            } catch { $why = "Start-Process -Credential: $($_.Exception.Message)" }
-            if (-not (Test-Path -LiteralPath $out)) {
-              # Fallback: a scheduled task that runs as that user (needs "log on as a batch job").
-              Write-Host "${step}: $why; trying a scheduled task"
-              $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $psArgs
-              Register-ScheduledTask -TaskName 'VibeProbe' -Action $action -User "$env:COMPUTERNAME\vibeother" -Password $otherPw -Force | Out-Null
-              Start-ScheduledTask -TaskName 'VibeProbe'
-              for ($i = 0; $i -lt 120 -and -not (Test-Path -LiteralPath $out); $i++) { Start-Sleep 1 }
-              $why += "; task result 0x$('{0:x}' -f (Get-ScheduledTaskInfo -TaskName 'VibeProbe').LastTaskResult)"
-              Unregister-ScheduledTask -TaskName 'VibeProbe' -Confirm:$false
-            }
+            $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $enc" -WorkingDirectory 'C:\Users\Public'
+            Register-ScheduledTask -TaskName 'VibeProbe' -Action $action -User "$env:COMPUTERNAME\vibeother" -Password $otherPw -Force | Out-Null
+            Start-ScheduledTask -TaskName 'VibeProbe'
+            for ($i = 0; $i -lt 120 -and -not (Test-Path -LiteralPath $out); $i++) { Start-Sleep 1 }
+            $why = "task result 0x$('{0:x}' -f (Get-ScheduledTaskInfo -TaskName 'VibeProbe').LastTaskResult)"
+            Unregister-ScheduledTask -TaskName 'VibeProbe' -Confirm:$false
             if (-not (Test-Path -LiteralPath $out)) { throw "${step}: the check as vibeother did not run ($why)" }
             $r = (Get-Content -Raw -LiteralPath $out).Trim()
             Write-Host "${step}: another Windows user: $r"
