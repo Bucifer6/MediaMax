@@ -6110,7 +6110,7 @@ export const en = {
   'server.task.dvr-rules.name': 'Apply series recording rules',
   'server.task.dvr-rules.description': 'Schedule upcoming programmes that match your series recording rules.',
   'server.task.dj-analysis.name': 'Analyse music for DJ mode',
-  'server.task.dj-analysis.description': 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks, measure how each song sounds, and learn the style of songs without useful genre tags.',
+  'server.task.dj-analysis.description': 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks, measure how each song sounds, and learn a style for songs that have no genre.',
   'server.task.backup.name': 'Back up server',
   'server.task.backup.description': 'Snapshot the database, branding, artwork, avatars, plugins and subtitles (Admin → Backups).',
   'server.task.identify-untagged.name': 'Identify untagged tracks',

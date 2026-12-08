@@ -5768,7 +5768,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'server.task.dvr-rules.name': 'Applica le regole di registrazione delle serie',
   'server.task.dvr-rules.description': 'Programma i prossimi programmi che corrispondono alle tue regole di registrazione delle serie.',
   'server.task.dj-analysis.name': 'Analizza la musica per la modalità DJ',
-  'server.task.dj-analysis.description': 'Rileva tempo (BPM), tonalità, energia e punti di mixaggio dei brani nuovi o modificati, misura come suona ogni brano e impara lo stile dei brani senza tag di genere utili.',
+  'server.task.dj-analysis.description': 'Rileva tempo (BPM), tonalità, energia e punti di mixaggio dei brani nuovi o modificati, misura come suona ogni brano e impara uno stile per i brani senza genere.',
   'server.task.backup.name': 'Esegui il backup del server',
   'server.task.backup.description': 'Crea uno snapshot di database, branding, immagini, avatar, plugin e sottotitoli (Amministrazione → Backup).',
   'server.task.identify-untagged.name': 'Identifica i brani senza tag',

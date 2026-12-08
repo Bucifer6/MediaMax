@@ -5838,7 +5838,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'server.task.dvr-rules.name': 'Aplicar reglas de grabación de series',
   'server.task.dvr-rules.description': 'Programa los próximos programas que coincidan con tus reglas de grabación de series.',
   'server.task.dj-analysis.name': 'Analizar música para el modo DJ',
-  'server.task.dj-analysis.description': 'Detecta el tempo (BPM), la tonalidad, la energía y los puntos de mezcla de las pistas nuevas o modificadas, mide cómo suena cada canción y aprende el estilo de las canciones sin etiquetas de género útiles.',
+  'server.task.dj-analysis.description': 'Detecta el tempo (BPM), la tonalidad, la energía y los puntos de mezcla de las pistas nuevas o modificadas, mide cómo suena cada canción y aprende un estilo para las canciones que no tienen género.',
   'server.task.backup.name': 'Hacer copia de seguridad del servidor',
   'server.task.backup.description': 'Crea una instantánea de la base de datos, la personalización, las imágenes, los avatares, los plugins y los subtítulos (Administración → Copias de seguridad).',
   'server.task.identify-untagged.name': 'Identificar pistas sin etiquetar',

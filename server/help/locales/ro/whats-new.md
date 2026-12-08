@@ -6,7 +6,8 @@ version: 1.0.8
 **Melodii recunoscute după cum sună în 1.0.8**
 
 - **Radioul și mixurile potrivesc melodiile după cum sună**: fiecare melodie este acum măsurată mult mai bogat (timbru, ritm, armonie, voce și dinamică), iar radioul, Fără sfârșit, Redă ca mix, DJ-ul tău și Similare o folosesc ca să găsească melodii care sună cu adevărat la fel.
-- **Melodiile cu genuri lipsă sau doar cu genul albumului primesc un stil învățat din melodiile care au etichete**, ca să ajungă în tipul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă, iar etichetele care diferă de cele ale albumului, etichetele online și tot ce editezi au mereu prioritate.
+- **Melodiile fără gen primesc un stil învățat din felul în care sună**, ca să ajungă în tipul potrivit de muzică. **Genurile setate de tine sau de etichetele tale nu se schimbă niciodată**: genurile afișate în bibliotecă rămân cum sunt, iar un stil învățat nu înlocuiește niciodată genurile proprii ale unei melodii, pe cele ale albumului sau artistului ori pe cele online.
+- **Melodiile de Crăciun fără etichete sunt recunoscute după sunet doar după ce învățarea se dovedește precisă** pe melodiile tale etichetate. **Administratorii** văd asta la **Acuratețea învățării**, care arată *încă nu* până când există cel puțin 200 de melodii etichetate în cel puțin două familii de genuri.
 - **Totul se întâmplă pe serverul tău**: nu se trimite nimic nicăieri.
 - **Prima analiză de după actualizare îți măsoară melodiile existente în fundal**, câteva mii la fiecare rulare, așa că o bibliotecă mare are nevoie de mai multe rulări. **Administratorii** o pot urmări în **Administrare → Setări server → Metadate → Identificare muzică**.
 

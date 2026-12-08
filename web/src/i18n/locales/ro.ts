@@ -5963,7 +5963,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.task.dvr-rules.name': 'Aplică regulile de înregistrare a serialelor',
   'server.task.dvr-rules.description': 'Programează emisiunile viitoare care se potrivesc regulilor tale de înregistrare a serialelor.',
   'server.task.dj-analysis.name': 'Analizează muzica pentru modul DJ',
-  'server.task.dj-analysis.description': 'Detectează tempoul (BPM), tonalitatea, energia și punctele de mixare ale pieselor noi sau modificate, măsoară cum sună fiecare piesă și învață stilul pieselor fără etichete de gen utile.',
+  'server.task.dj-analysis.description': 'Detectează tempoul (BPM), tonalitatea, energia și punctele de mixare ale pieselor noi sau modificate, măsoară cum sună fiecare piesă și învață un stil pentru piesele fără gen.',
   'server.task.backup.name': 'Fă o copie de siguranță a serverului',
   'server.task.backup.description': 'Salvează baza de date, identitatea vizuală, imaginile, avatarurile, pluginurile și subtitrările (Admin → Copii de siguranță).',
   'server.task.identify-untagged.name': 'Identifică piesele fără etichete',

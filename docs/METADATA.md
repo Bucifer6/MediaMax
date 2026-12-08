@@ -217,43 +217,42 @@ touched; the tags only feed the style used by radio, mixes, Your DJ and Made for
 (locked) uses only those genres, and ignores online Christmas tags; the **Christmas music** override in the edit dialog
 still applies. Server settings → Metadata → Music identification shows tracks, identified tracks, tracks with song genres,
 artists linked to similar artists, tracks with sound measured, tracks with a learned style and the learner's accuracy.
-`server/scripts/music-eval.ts` prints which source decides each track's family (own tags, online, album, artist, learned
-or none) without and with the stored online tags, the learner's held-out accuracy, its override precision and whether
-it is trusted (`isTrusted`, the same rule the server uses).
+"Sound measured" shows how many of all tracks are measured; "Styles learned from sound" counts only songs whose learned
+style is in effect (songs whose genres give no family). `server/scripts/music-eval.ts` prints which source decides each
+track's family (own tags, online, album, artist, learned or none) without and with the stored online tags, the learner's
+held-out accuracy and whether it is trusted (`isTrusted`, the same rule the server uses).
 
 #### Learned styles
 
 The end of the **Analyse music for DJ mode** task also runs the style learner (`server/src/services/music/learner.ts`).
-It learns what each family sounds like from the songs whose family is known and predicts the family (and up to three
-styles) of the songs where it is missing. Nothing leaves the server.
+It learns what each family sounds like from the songs whose family is known and gives a style to the songs that have no
+genre at all, from how they sound. **Genres you or your tags set are never changed.** Nothing leaves the server.
 
 - **Method**: k-NN with k = 15 over library-z-scored sound vectors (see AUDIO.md), never counting the song's own album.
   Examples are songs whose family comes from their own tags, online tags or album genres (album labels weigh 0.6; at most
   10,000 examples). It needs at least 200 examples and 2 families.
-- **Who gets a prediction**: untagged songs at confidence 0.4 or more; songs that only inherit an album or artist genre
-  at confidence 0.8 or more. Never songs with their own differing tag, online tags that name a genre, or genres an admin
-  locked. Predictions are stored in `track_genres` with source `learned`; displayed genres and files never change.
-- **Weight**: a learned style weighs 0.25 (`SOURCE_WEIGHT.learned`), below every tag source. Only when the learner is
-  **trusted** and the prediction's confidence is 0.8 or more does it weigh 0.8, which outranks album and artist genres but
-  never a song's own tags, online tags or an admin's choice. While the learner is **not trusted**, learned styles only
-  fill songs that have no family at all: a song that gets a family from its album or artist keeps exactly those styles
-  (a learned Christmas still counts there). This follows the trust flag at once, without re-saving the predictions.
-- **Trust** (`isTrusted` in `learnerState.ts`): measured on up to 2,000 held-out songs with their own or online tags.
-  Both must hold:
-  - predictions with confidence 0.8 or more are right at least 85 % of the time, over at least 50 such songs;
-  - **override precision**: take the held-out songs whose confident prediction names a different family from the one
-    their album and artist genres alone give. The prediction must match the song's own or online tags at least 85 % of
-    the time, over at least 30 such songs. This is the case trust unlocks (moving a song away from its album's family),
-    and it is checked on its own because album labels are usually right, so overall accuracy overstates it.
-
-  A state saved before override precision existed is not trusted until the next full run. The "Learner accuracy"
-  shown in the admin page is different: the overall held-out accuracy over every prediction, so a trusted learner can
-  show a lower number.
-- **Christmas**: a learned Christmas share counts at probability 0.8 or more, with at least 20 Christmas examples. It
-  applies only to songs without useful tags and without a track or album override, and never makes an album Christmas.
+- **Who gets a prediction**: only songs whose genres give no family at all (no family from their own tags, online tags,
+  album or artist genres), at confidence 0.4 or more. Never songs with their own tags, online tags that name a genre, or
+  genres an admin locked. Predictions are stored in `track_genres` with source `learned`; displayed genres and files
+  never change.
+- **Weight**: a learned style always weighs 0.25 (`SOURCE_WEIGHT.learned`), below every tag source, and it is only used
+  for a song with no family, so it never outranks or replaces an album or artist genre (edited and locked or not).
+  Learned rows on a song that has a family (stored by an older learner, or before the song got a tag) are ignored.
+- **Trust** (`isTrusted` in `learnerState.ts`): the accuracy gate. On up to 2,000 held-out songs with their own or online
+  tags, predictions with confidence 0.8 or more must be right at least 85 % of the time, over at least 50 such songs.
+  Trust decides only whether a learned Christmas counts; learned styles fill songs with no family either way. A state
+  saved before learner version 2 (no high-confidence count) is not trusted until the next full run.
+- **"Learner accuracy"** in the admin page is the overall held-out accuracy over every prediction, so a trusted learner
+  can show a lower number. It shows **not yet** until the learner has something to learn from and to check itself on:
+  at least 200 tagged songs with measured sound, in at least two genre families, some of them with genres of their own
+  or online genres (a library whose songs only repeat their album's genre has nothing to hold out).
+- **Christmas**: a learned Christmas share counts at probability 0.8 or more, with at least 20 Christmas examples, and
+  only once the learner is trusted. It applies only to songs with no family and without a track or album override, and
+  never makes an album Christmas.
 - **When it runs**: it retrains fully when the learner or sound version changes, the number of examples changes by 2 % or
-  more, or the labels changed and the last full run is over 7 days old; otherwise it only predicts new songs.
-  `learnerState.ts` keeps its state (accuracy, high-confidence and override measurements, trusted, samples, predicted).
+  more, or the labels changed and the last full run is over 7 days old; otherwise it only predicts new songs and songs
+  whose sound was measured again (a new measurement drops the song's learned rows). `learnerState.ts` keeps its state
+  (accuracy, high-confidence measurements, trusted, samples, predicted).
 
 ### ListenBrainz
 

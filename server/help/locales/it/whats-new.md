@@ -6,7 +6,8 @@ version: 1.0.8
 **Brani riconosciuti da come suonano nella 1.0.8**
 
 - **Radio e mix abbinano i brani in base a come suonano**: ogni brano viene ora misurato in modo molto più ricco (timbro, ritmo, armonia, voce e dinamica), e radio, Infinito, Riproduci come mix, Il tuo DJ e Altri simili lo usano per trovare brani che suonano davvero simili.
-- **I brani senza generi o con il solo genere dell'album ricevono uno stile appreso dai brani che hanno i tag**, così finiscono nel tipo di musica giusto. I generi mostrati nella tua libreria non cambiano, e i tag diversi da quelli dell'album, i tag online e tutto ciò che modifichi vincono sempre.
+- **I brani senza genere ricevono uno stile appreso da come suonano**, così finiscono nel tipo di musica giusto. **I generi impostati da te o dai tuoi tag non cambiano mai**: i generi mostrati nella tua libreria restano come sono, e uno stile appreso non sostituisce mai i generi propri di un brano, quelli dell'album o dell'artista o quelli online.
+- **I brani natalizi senza tag vengono riconosciuti dal suono solo quando l'apprendimento si dimostra preciso** sui tuoi brani con tag. Gli **amministratori** lo vedono come **Precisione dell'apprendimento**, che indica *non ancora* finché non ci sono almeno 200 brani con tag in almeno due famiglie di generi.
 - **Tutto avviene sul tuo server**: non viene inviato nulla da nessuna parte.
 - **La prima analisi dopo l'aggiornamento misura in background i brani già presenti**, qualche migliaio per esecuzione, quindi una libreria grande richiede più esecuzioni. Gli **amministratori** possono seguirla in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale**.
 
