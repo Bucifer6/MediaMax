@@ -1,14 +1,20 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.7
+version: 1.0.8
 ---
 
-**Brani riconosciuti da come suonano nella 1.0.7**
+**Brani riconosciuti da come suonano nella 1.0.8**
 
 - **Radio e mix abbinano i brani in base a come suonano**: ogni brano viene ora misurato in modo molto più ricco (timbro, ritmo, armonia, voce e dinamica), e radio, Infinito, Riproduci come mix, Il tuo DJ e Altri simili lo usano per trovare brani che suonano davvero simili.
 - **I brani senza generi o con il solo genere dell'album ricevono uno stile appreso dai brani che hanno i tag**, così finiscono nel tipo di musica giusto. I generi mostrati nella tua libreria non cambiano, e i tag diversi da quelli dell'album, i tag online e tutto ciò che modifichi vincono sempre.
 - **Tutto avviene sul tuo server**: non viene inviato nulla da nessuna parte.
 - **La prima analisi dopo l'aggiornamento misura in background i brani già presenti**, qualche migliaio per esecuzione, quindi una libreria grande richiede più esecuzioni. Gli **amministratori** possono seguirla in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale**.
+
+**Rilevamento dei battiti con IA nella 1.0.7**
+
+- **Facoltativo: il modello di IA Beat This!** trova i battiti e il primo tempo di ogni battuta in modo più affidabile dell'analisi integrata. Aiuta soprattutto con hip-hop, drum and bass e brani con charleston forti in levare. Automix e i mix DJ allineano così le battute sul tempo giusto.
+- **Gli amministratori** lo attivano in **Amministrazione → Impostazioni del server → DJ IA → Rilevamento dei battiti**. Scarica circa 83 MB più il runtime di IA nativo e gira in background, circa 10 secondi a brano con 4 core. I mix non lo aspettano mai.
+- **Impostazioni karaoke**: la scheda del modello non appare più schiacciata in una colonna stretta.
 
 **Automix più morbido nella 1.0.6**
 

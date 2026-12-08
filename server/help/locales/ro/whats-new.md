@@ -1,14 +1,20 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.7
+version: 1.0.8
 ---
 
-**Melodii recunoscute după cum sună în 1.0.7**
+**Melodii recunoscute după cum sună în 1.0.8**
 
 - **Radioul și mixurile potrivesc melodiile după cum sună**: fiecare melodie este acum măsurată mult mai bogat (timbru, ritm, armonie, voce și dinamică), iar radioul, Fără sfârșit, Redă ca mix, DJ-ul tău și Similare o folosesc ca să găsească melodii care sună cu adevărat la fel.
 - **Melodiile cu genuri lipsă sau doar cu genul albumului primesc un stil învățat din melodiile care au etichete**, ca să ajungă în tipul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă, iar etichetele care diferă de cele ale albumului, etichetele online și tot ce editezi au mereu prioritate.
 - **Totul se întâmplă pe serverul tău**: nu se trimite nimic nicăieri.
 - **Prima analiză de după actualizare îți măsoară melodiile existente în fundal**, câteva mii la fiecare rulare, așa că o bibliotecă mare are nevoie de mai multe rulări. **Administratorii** o pot urmări în **Administrare → Setări server → Metadate → Identificare muzică**.
+
+**Detectarea bătăilor cu AI în 1.0.7**
+
+- **Opțional: modelul AI Beat This!** găsește bătăile și primul timp al fiecărei măsuri mai sigur decât analiza integrată. Ajută mai ales la hip-hop, drum and bass și la piesele cu hi-hat puternic pe contratimp. Automix și mixurile DJ aliniază astfel măsurile pe bătaia corectă.
+- **Administratorii** îl activează din **Administrare → Setări server → AI DJ → Detectarea bătăilor**. Descarcă aproximativ 83 MB plus mediul AI nativ și rulează în fundal, cam 10 secunde pe piesă cu 4 nuclee. Mixurile nu îl așteaptă niciodată.
+- **Setări karaoke**: cardul modelului nu mai apare înghesuit într-o coloană îngustă.
 
 **Automix mai lin în 1.0.6**
 

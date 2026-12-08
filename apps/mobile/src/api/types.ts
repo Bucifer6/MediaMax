@@ -3080,6 +3080,8 @@ export interface TrackAnalysis {
   downbeatMs?: number | null;
   /** Song structure on 8/16/32-bar phrase boundaries (intro, verse, build, drop, breakdown, outro). */
   phrases?: DjPhrase[] | null;
+  /** Where the beat grid and downbeat came from: 'dsp' (signal analysis) or 'beat-this' (the optional AI model). */
+  beatSource?: 'dsp' | 'beat-this';
   /** Ready-made automix cue points (smart crossfade), derived from the fields above. Always set by servers that know it. */
   cues?: TrackCues;
 }
@@ -5060,6 +5062,34 @@ export interface UserPreferences {
   karaokeVocalLevel?: number;
   /** TV mode: music screensaver after this many idle minutes while music plays (0 = off, default 3). */
   musicScreensaverMinutes?: number;
+}
+
+/** Server settings → AI DJ → Beat detection: the optional Beat This! AI model for DJ analysis. */
+export interface DjAnalysisSettings {
+  /** Refine each track's beat grid and downbeats with the Beat This! model (downloaded on request, about 83 MB). */
+  beatModel: boolean;
+  /** CPU threads the model may use (null: half the cores). */
+  beatModelThreads?: number | null;
+}
+export interface ServerSettings {
+  djAnalysis?: DjAnalysisSettings;
+}
+
+/** GET /dj/beat-model (admin): the Beat This! model, its runtime and how many tracks it has refined. */
+export interface BeatModelStatus {
+  enabled: boolean;
+  /** Why this server can't run the model (platform, standalone build), else null. */
+  unsupported: string | null;
+  model: {
+    name: string; licence: string; homepage: string; bytes: number; sha256: string;
+    ready: boolean; downloading: { received: number; total: number } | null; error: string | null;
+  };
+  /** onnxruntime-node, shared with AI karaoke. */
+  runtime: { ready: boolean; version: string; downloading: { received: number; total: number } | null; error: string | null };
+  /** Tracks whose current analysis used the model, of all analysed tracks. */
+  tracks: { refined: number; analyzed: number };
+  /** Last model error while analysing (that track kept its DSP grid). */
+  lastError: string | null;
 }
 
 export interface KaraokeSettings {

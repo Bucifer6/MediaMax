@@ -1,14 +1,20 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.7
+version: 1.0.8
 ---
 
-**Canciones reconocidas por cómo suenan en 1.0.7**
+**Canciones reconocidas por cómo suenan en 1.0.8**
 
 - **La radio y las mezclas emparejan canciones por cómo suenan**: cada canción se mide ahora de forma mucho más rica (timbre, ritmo, armonía, voz y dinámica), y la radio, Sin fin, Reproducir como mezcla, Tu DJ y Similares la usan para encontrar canciones que de verdad suenan parecido.
 - **Las canciones sin géneros o solo con el género del álbum reciben un estilo aprendido de las canciones que sí tienen etiquetas**, para que acaben en el tipo de música adecuado. Los géneros que ves en tu biblioteca no cambian, y las etiquetas que difieren de las del álbum, las etiquetas en línea y todo lo que edites siempre ganan.
 - **Todo ocurre en tu servidor**: no se envía nada a ningún sitio.
 - **El primer análisis tras la actualización mide tus canciones existentes en segundo plano**, unos pocos miles por ejecución, así que una biblioteca grande necesita varias ejecuciones. Los **administradores** pueden seguirlo en **Administración → Ajustes del servidor → Metadatos → Identificación de música**.
+
+**Detección de pulsos con IA en 1.0.7**
+
+- **Opcional: el modelo de IA Beat This!** encuentra los pulsos y el primer tiempo de cada compás con más fiabilidad que el análisis integrado. Ayuda sobre todo con hip-hop, drum and bass y canciones con charles fuertes a contratiempo. El Automix y las mezclas DJ alinean así los compases en el pulso correcto.
+- **Los administradores** lo activan en **Administración → Ajustes del servidor → DJ con IA → Detección de pulsos**. Descarga unos 83 MB más el entorno de IA nativo y se ejecuta en segundo plano, unos 10 segundos por canción con 4 núcleos. Las mezclas nunca lo esperan.
+- **Ajustes de karaoke**: la tarjeta del modelo ya no aparece apretada en una columna estrecha.
 
 **Automix más suave en 1.0.6**
 

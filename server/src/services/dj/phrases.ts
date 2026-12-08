@@ -103,9 +103,10 @@ export interface PhraseResult {
 
 /**
  * Bar / phrase structure from PCM, a tempo and a beat-grid anchor.
- * startMs/endMs bound the audible part (cue-in / cue-out); phrases outside it are not reported.
+ * startMs/endMs bound the audible part (cue-in / cue-out); phrases outside it are not reported. downbeatMs: a known
+ * downbeat (any bar) that fixes the bar phase instead of the energy vote.
  */
-export function detectPhrases(pcm: Float32Array, sr: number, bpm: number | null, gridOffsetMs: number | null, opts: { startMs?: number; endMs?: number } = {}): PhraseResult {
+export function detectPhrases(pcm: Float32Array, sr: number, bpm: number | null, gridOffsetMs: number | null, opts: { startMs?: number; endMs?: number; downbeatMs?: number | null } = {}): PhraseResult {
   const duration = pcm.length / sr;
   const startTime = Math.max(0, (opts.startMs ?? 0) / 1000);
   const endTime = Math.min(duration, (opts.endMs ?? duration * 1000) / 1000);
@@ -130,6 +131,8 @@ export function detectPhrases(pcm: Float32Array, sr: number, bpm: number | null,
   score[fallback] *= 1.1;
   let phase = fallback;
   for (let p = 0; p < 4; p++) if (score[p] > score[phase] + 1e-9) phase = p;
+  // a known downbeat (the beat model's bar phase) decides instead of the energy vote
+  if (opts.downbeatMs != null && Number.isFinite(opts.downbeatMs)) phase = ((Math.round((opts.downbeatMs / 1000 - t0) / beat) % 4) + 4) % 4;
   let db = phase;
   while (db < firstBeat) db += 4;
   const downbeat = t0 + db * beat;

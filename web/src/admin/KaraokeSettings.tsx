@@ -6,6 +6,7 @@ import { safeExternalUrl } from '../api/client';
 import { Field, Switch } from '../components/ui';
 import { useToast } from '../state/toast';
 import { t as tr } from '../i18n';
+import '../styles/karaoke.css';
 
 export const KARAOKE_DEFAULTS: KaraokeSettings = { stemsEnabled: false, stemsModelUrl: null, stemsModelSha256: null, writeLrcSidecars: false, stemsEngine: 'auto', stemsBackend: 'auto', stemsThreads: null };
 const mb = (n: number | null | undefined) => (n ? `${Math.round(n / 1048576)} MB` : '?');

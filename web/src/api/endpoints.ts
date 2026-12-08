@@ -11,6 +11,7 @@ import type {
   CalendarResponse, NotificationsResponse,
   BackupInfo, UpdateStatus, RemoteAccessStatus, Bookmark, PluginCatalogEntry, PluginInfo, CreateSmartListRequest, DiscoverResponse, MediaRequest, RequestStatus, SmartFilter,
 } from '@mediamax/shared';
+import type { BeatModelStatus } from '@mediamax/shared';
 import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@mediamax/shared';
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
@@ -250,6 +251,11 @@ export const api = {
     mix: (body: DjMixRequest) => http.post<DjMix>('/dj/mix', body),
     status: () => http.get<DjStatus>('/dj/status'),
     analyze: () => http.post<Ok>('/dj/analyze'),
+    /** Admin: the optional Beat This! model (Server settings → AI DJ → Beat detection). */
+    beatModel: () => http.get<BeatModelStatus>('/dj/beat-model'),
+    downloadBeatModel: () => http.post<BeatModelStatus>('/dj/beat-model/download'),
+    cancelBeatModel: () => http.post<BeatModelStatus>('/dj/beat-model/cancel'),
+    deleteBeatModel: () => http.del<BeatModelStatus>('/dj/beat-model'),
     analysis: (itemId: string) => http.get<TrackAnalysis | null>(`/items/${enc(itemId)}/analysis`),
     /** Lite automix: plan many transitions at once from stored analyses (local only, no AI). */
     transitions: (body: DjTransitionsRequest) => http.post<DjTransitionsResponse>('/dj/transitions', body),

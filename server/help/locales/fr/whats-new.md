@@ -1,14 +1,20 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.7
+version: 1.0.8
 ---
 
-**Des morceaux reconnus à leur son dans la 1.0.7**
+**Des morceaux reconnus à leur son dans la 1.0.8**
 
 - **La radio et les mix associent les morceaux selon leur son** : chaque morceau est désormais mesuré de façon bien plus riche (timbre, rythme, harmonie, voix et dynamique), et la radio, Sans fin, Lire en mix, Votre DJ et Titres similaires s’en servent pour trouver des morceaux qui sonnent vraiment pareil.
 - **Les morceaux sans genre ou avec seulement le genre de l’album reçoivent un style appris à partir des morceaux qui ont des tags**, pour tomber dans le bon type de musique. Les genres affichés dans votre bibliothèque ne changent pas, et les tags qui diffèrent de ceux de l’album, les tags en ligne et tout ce que vous modifiez l’emportent toujours.
 - **Tout se passe sur votre serveur** : rien n’est envoyé nulle part.
 - **La première analyse après la mise à jour mesure vos morceaux existants en arrière-plan**, quelques milliers par exécution, donc une grande bibliothèque demande plusieurs exécutions. Les **administrateurs** peuvent la suivre dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale**.
+
+**Détection des temps par IA dans la 1.0.7**
+
+- **Facultatif : le modèle d'IA Beat This!** trouve les temps et le premier temps de chaque mesure de façon plus fiable que l'analyse intégrée. Il aide surtout pour le hip-hop, la drum and bass et les morceaux aux charleys forts sur les contretemps. L'Automix et les mix DJ calent alors les mesures sur le bon temps.
+- **Les administrateurs** l'activent dans **Administration → Paramètres du serveur → DJ IA → Détection des temps**. Il télécharge environ 83 Mo plus l'environnement d'IA natif et tourne en arrière-plan, environ 10 secondes par morceau avec 4 cœurs. Les mix ne l'attendent jamais.
+- **Paramètres karaoké** : la carte du modèle ne s'affiche plus serrée dans une colonne étroite.
 
 **Un Automix plus doux dans la 1.0.6**
 

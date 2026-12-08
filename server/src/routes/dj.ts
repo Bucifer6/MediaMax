@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { DjBreakRequest, DjBreakResponse, DjFeedback, DjHostRequest, DjRules, DjRulesResponse, DjSessionNextRequest, DjSessionRequestBody, DjSessionStartRequest, DjSuggestions, DjMixRequest, DjOrderRequest, DjOrderResponse, DjStatus, DjTransition, DjTransitionsRequest, DjTransitionsResponse, TrackAnalysis } from '@mediamax/shared';
+import type { BeatModelStatus, DjBreakRequest, DjBreakResponse, DjFeedback, DjHostRequest, DjRules, DjRulesResponse, DjSessionNextRequest, DjSessionRequestBody, DjSessionStartRequest, DjSuggestions, DjMixRequest, DjOrderRequest, DjOrderResponse, DjStatus, DjTransition, DjTransitionsRequest, DjTransitionsResponse, TrackAnalysis } from '@mediamax/shared';
 import { db } from '../db.js';
 import { remoteAddr, requireAdmin, requireUser } from '../http.js';
 import { assertRemoteAllowed } from '../services/playback.js';
 import { accessClause, assertCanSee, itemsByIds } from '../services/items.js';
-import { analyseOnDemand, analysisOutdated, getAnalyses, analysisStatus, getAnalysis, upgradeLazily } from '../services/dj/analysis.js';
+import { analyseOnDemand, analysisOutdated, beatModelCounts, getAnalyses, analysisStatus, getAnalysis, upgradeLazily } from '../services/dj/analysis.js';
+import { beatModel, setBeatModel } from '../services/dj/beatModel.js';
 import { buildMix, orderTracks, planTransition, playerCapabilities, reducePlan, transitionOptions } from '../services/dj/mix.js';
 import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from '../services/dj/render.js';
 import { parseJson } from '../util/misc.js';
@@ -46,6 +47,34 @@ export default async function djRoutes(app: FastifyInstance) {
     requireAdmin(req);
     void runTask('dj-analysis').catch(() => {});
     return { ok: true };
+  });
+
+  // The optional Beat This! model (Server settings → AI DJ → Beat detection).
+  app.addHook('onClose', async () => setBeatModel(null));
+  const beatStatus = (): BeatModelStatus => beatModel().status(getSettings().djAnalysis, beatModelCounts());
+  app.get('/dj/beat-model', async (req): Promise<BeatModelStatus> => {
+    requireAdmin(req);
+    return beatStatus();
+  });
+  app.post('/dj/beat-model/download', async (req): Promise<BeatModelStatus> => {
+    requireAdmin(req);
+    if (!getSettings().djAnalysis?.beatModel) throw badRequest('Turn on the beat model and save first');
+    try {
+      beatModel().startDownload();
+    } catch (e) {
+      throw badRequest((e as Error).message);
+    }
+    return beatStatus();
+  });
+  app.post('/dj/beat-model/cancel', async (req): Promise<BeatModelStatus> => {
+    requireAdmin(req);
+    beatModel().cancelDownload();
+    return beatStatus();
+  });
+  app.delete('/dj/beat-model', async (req): Promise<BeatModelStatus> => {
+    requireAdmin(req);
+    await beatModel().deleteModel();
+    return beatStatus();
   });
 
   // Analysis for one track; analysed on demand (≈0.5 s) when it hasn't been yet.

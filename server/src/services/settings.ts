@@ -1,4 +1,4 @@
-import type { ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
+import type { DjAnalysisSettings, ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
@@ -20,6 +20,12 @@ export function getKv<T>(key: string, fallback: T): T {
 
 export function setKv(key: string, value: unknown) {
   db.upsert('settings', { key, value: JSON.stringify(value) }, 'key');
+}
+
+/** DJ analysis options, normalised: the beat model off unless turned on, threads 1–64 or automatic (null). */
+export function djAnalysisOf(v: Partial<DjAnalysisSettings> | undefined | null): DjAnalysisSettings {
+  const t = Number(v?.beatModelThreads);
+  return { beatModel: v?.beatModel === true, beatModelThreads: v?.beatModelThreads != null && Number.isFinite(t) && t >= 1 ? Math.min(64, Math.round(t)) : null };
 }
 
 export const DEFAULT_SETTINGS: ServerSettings = {
@@ -91,6 +97,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
   defaultDateAdded: 'created',
   signInScreen: { showUsers: true, homeNetworkOnly: true },
   karaoke: { stemsEnabled: false, stemsModelUrl: null, stemsModelSha256: null, writeLrcSidecars: false },
+  djAnalysis: { beatModel: false, beatModelThreads: null },
   skipSegments: { introDb: false, aniSkip: false, introDbApiKey: null, parentalGuideUrl: null },
   simkl: { clientId: null },
   mdblist: { apiKey: null, ratings: false },
@@ -189,6 +196,7 @@ export function getSettings(): ServerSettings {
     updates: { ...DEFAULT_SETTINGS.updates, ...(stored.updates ?? {}) },
     oidc: { ...DEFAULT_SETTINGS.oidc, ...(stored.oidc ?? {}) },
     karaoke: { ...DEFAULT_SETTINGS.karaoke!, ...(stored.karaoke ?? {}) },
+    djAnalysis: djAnalysisOf(stored.djAnalysis),
     skipSegments: { ...DEFAULT_SETTINGS.skipSegments!, ...(stored.skipSegments ?? {}) },
     simkl: { ...DEFAULT_SETTINGS.simkl!, ...(stored.simkl ?? {}) },
     mdblist: { ...DEFAULT_SETTINGS.mdblist!, ...(stored.mdblist ?? {}) },
@@ -284,6 +292,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
     oidc: { ...cur.oidc, ...(patch.oidc ?? {}) },
     signInScreen: signInScreenOf({ ...cur.signInScreen, ...(patch.signInScreen ?? {}) }),
     karaoke: { ...DEFAULT_SETTINGS.karaoke!, ...(cur.karaoke ?? {}), ...(patch.karaoke ?? {}) },
+    djAnalysis: djAnalysisOf({ ...(cur.djAnalysis ?? {}), ...(patch.djAnalysis ?? {}) }),
     skipSegments: normaliseSkipSegments(cur.skipSegments ?? DEFAULT_SETTINGS.skipSegments!, patch.skipSegments),
     simkl: { clientId: patch.simkl?.clientId !== undefined ? (String(patch.simkl.clientId ?? '').trim().slice(0, 200) || null) : cur.simkl?.clientId ?? null },
     mdblist: {
