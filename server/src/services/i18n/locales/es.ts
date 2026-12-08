@@ -2184,7 +2184,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.storage.detectNewFiles': 'Detectar archivos nuevos',
   'admin.storage.nativeUsesInotifyFsevents': 'Automático vigila de forma nativa las carpetas locales y sondea los recursos compartidos de red (rutas \\\\servidor\\recurso y montajes de red en Linux); las letras de unidad asignadas cuentan como locales. El modo nativo nunca sondea.',
   'admin.storage.pollEveryMinutes': 'Sondear cada (minutos)',
-  'admin.storage.atLeast60Polling': 'Al menos 60. El sondeo lee los listados de carpetas, lo que despierta los discos.',
+  'admin.storage.atLeast5Polling': 'Al menos 5. Cada sondeo lee las fechas de las carpetas del recurso compartido (lo que puede despertar sus discos) y analiza solo las carpetas que cambiaron.',
   'admin.storage.diskFriendlyMode': 'Modo respetuoso con los discos',
   'admin.storage.automaticLocalDisksNative': 'Automático: nativo para discos locales, sondeo para recursos compartidos de red (recomendado)',
   'admin.storage.nativeFileChangeNotifications': 'Notificaciones nativas de cambios en archivos',

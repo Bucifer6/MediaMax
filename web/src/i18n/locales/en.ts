@@ -2303,7 +2303,7 @@ export const en = {
   'admin.storage.detectNewFiles': 'Detect new files',
   'admin.storage.nativeUsesInotifyFsevents': 'Automatic watches local folders natively and polls network shares (\\\\server\\share paths and Linux network mounts); mapped drive letters count as local. Native never polls.',
   'admin.storage.pollEveryMinutes': 'Poll every (minutes)',
-  'admin.storage.atLeast60Polling': 'At least 60. Polling reads folder listings, which wakes disks.',
+  'admin.storage.atLeast5Polling': 'At least 5. Each poll reads the folder timestamps on the share (which can wake its disks) and scans only the folders that changed.',
   'admin.storage.diskFriendlyMode': 'Disk-friendly mode',
   'admin.storage.automaticLocalDisksNative': 'Automatic: native for local disks, polling for network shares (recommended)',
   'admin.storage.nativeFileChangeNotifications': 'Native file-change notifications',

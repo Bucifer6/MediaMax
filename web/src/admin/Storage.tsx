@@ -91,8 +91,8 @@ export function StorageAdmin() {
                     <option value="off">{tr('admin.storage.offScheduledScansOnly')}</option>
                   </select>
                 </Field>
-                <Field label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast60Polling')}>
-                  <input className="input" type="number" min={60} step={30} value={s.pollIntervalMinutes} disabled={s.watchMode !== 'poll' && s.watchMode !== 'auto'} onChange={(e) => set({ pollIntervalMinutes: Number(e.target.value) || 60 })} />
+                <Field label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast5Polling')}>
+                  <input className="input" type="number" min={5} step={5} value={s.pollIntervalMinutes} disabled={s.watchMode !== 'poll' && s.watchMode !== 'auto'} onChange={(e) => set({ pollIntervalMinutes: Number(e.target.value) || 5 })} />
                 </Field>
               </div>
             </div>

@@ -20,7 +20,7 @@ The data folder (database, artwork cache, thumbnails, scrub previews, subtitles,
 
 ## 2. Detecting new files
 
-**Detect new files** uses change notifications, which never wake a sleeping disk. Only choose polling for network shares whose changes aren't reported, and keep the interval long (**Poll every (minutes)**, at least 60).
+**Detect new files** is **Automatic** by default: folders on local disks use change notifications, which never wake a sleeping disk; folders on network shares (`\\server\share` paths and Linux network mounts) are checked every **Poll every (minutes)** (15 unless you change it, at least 5). Each check reads only folder timestamps and scans only the folders that changed, so new films and episodes on a share show up within that time. If your NAS's disks sleep, a longer interval (or disk-friendly mode) lets them rest. A library folder that can't be reached when Vibe starts (share offline, drive not mounted yet) is tried again every few minutes, and scanned once it's back.
 
 ## 3. Disk-friendly mode
 

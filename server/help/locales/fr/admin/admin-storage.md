@@ -20,7 +20,7 @@ Le dossier de données (base de données, cache des illustrations, miniatures, a
 
 ## 2. Détecter les nouveaux fichiers {#2-detecting-new-files}
 
-**Détecter les nouveaux fichiers** utilise les notifications de modification, qui ne réveillent jamais un disque en veille. Ne choisissez l’interrogation que pour les partages réseau dont les modifications ne sont pas signalées, et gardez un intervalle long (**Interroger toutes les (minutes)**, au moins 60).
+**Détecter les nouveaux fichiers** est sur **Automatique** par défaut : les dossiers des disques locaux utilisent les notifications de modification, qui ne réveillent jamais un disque en veille ; les dossiers des partages réseau (chemins `\\serveur\partage` et montages réseau sous Linux) sont vérifiés toutes les **Interroger toutes les (minutes)** (15 sauf si vous le changez, au moins 5). Chaque vérification ne lit que les dates des dossiers et n’analyse que les dossiers modifiés : les nouveaux films et épisodes d’un partage apparaissent dans ce délai. Si les disques de votre NAS se mettent en veille, un intervalle plus long (ou le mode respectueux des disques) les laisse se reposer. Un dossier de bibliothèque inaccessible au démarrage de Vibe (partage hors ligne, disque pas encore monté) est réessayé toutes les quelques minutes, puis analysé dès qu’il revient.
 
 ## 3. Mode respectueux des disques {#3-disk-friendly-mode}
 

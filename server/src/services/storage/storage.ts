@@ -24,8 +24,10 @@ const log = logger('storage');
 export type PathFilter = (mediaPath: string) => boolean;
 
 export const DEFAULT_STORAGE: StorageSettings = {
-  diskFriendly: false, windowStart: '02:00', windowEnd: '05:00', piggyback: true, checkDiskState: true, watchMode: 'auto', pollIntervalMinutes: 360,
+  diskFriendly: false, windowStart: '02:00', windowEnd: '05:00', piggyback: true, checkDiskState: true, watchMode: 'auto', pollIntervalMinutes: 15,
 };
+/** Polling a share reads only folder timestamps and scans only the folders that changed, so it can run often. */
+export const MIN_POLL_MINUTES = 5;
 
 /** Scheduled tasks that read media files (and so spin disks up). Manual runs are never held back. */
 export const DISK_TASKS = ['scan-libraries', 'episode-thumbnails', 'trickplay', 'detect-intros', 'dj-analysis', 'subtitles', 'hdr-formats', 'subtitle-ocr'];
@@ -47,7 +49,7 @@ export function normaliseStorage(patch: Partial<StorageSettings> | undefined, cu
     piggyback: n.piggyback !== false,
     checkDiskState: n.checkDiskState !== false,
     watchMode: (['auto', 'native', 'poll', 'off'] as const).includes(n.watchMode) ? n.watchMode : 'auto',
-    pollIntervalMinutes: Math.max(60, Math.min(7 * 24 * 60, Math.round(Number(n.pollIntervalMinutes) || 360))),
+    pollIntervalMinutes: Math.max(MIN_POLL_MINUTES, Math.min(7 * 24 * 60, Math.round(Number(n.pollIntervalMinutes) || DEFAULT_STORAGE.pollIntervalMinutes))),
   };
 }
 

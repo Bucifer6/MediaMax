@@ -179,7 +179,7 @@ export default function AdminStorage() {
               onChange={(v) => set({ watchMode: v })}
             />
             {s.watchMode === 'poll' || s.watchMode === 'auto' ? (
-              <NumberField label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast60Polling')} value={s.pollIntervalMinutes} rules={{ min: 60, integer: true }} onChange={(v) => set({ pollIntervalMinutes: v ?? 60 })} />
+              <NumberField label={tr('admin.storage.pollEveryMinutes')} hint={tr('admin.storage.atLeast5Polling')} value={s.pollIntervalMinutes} rules={{ min: 5, integer: true }} onChange={(v) => set({ pollIntervalMinutes: v ?? 5 })} />
             ) : null}
           </SettingSection>
 

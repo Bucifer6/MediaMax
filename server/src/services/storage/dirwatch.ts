@@ -30,10 +30,27 @@ export class DirWatcher {
   private watchers = new Map<string, fs.FSWatcher>();
   private error: string | null = null;
   private closed = false;
+  private started = false;
 
   constructor(private readonly root: string, private readonly onChange: (rel: string) => void, private readonly maxDirs = 100000) {}
 
   async start(): Promise<DirWatchResult> {
+    try {
+      return await this.begin();
+    } finally {
+      this.started = true;
+    }
+  }
+
+  /**
+   * Started, but not watching its folder: it couldn't be reached at start (share offline or asleep, drive not
+   * mounted yet) or its watch failed since. syncWatchers starts such a library's watchers again.
+   */
+  get failed(): boolean {
+    return this.started && !this.closed && !this.watchers.has(this.root);
+  }
+
+  private async begin(): Promise<DirWatchResult> {
     if (process.platform === 'darwin' || process.platform === 'win32') {
       // fs.watch opens the folder synchronously: on a sleeping network share that blocks the whole server until
       // Windows gives up. Check (asynchronously, with a time limit) that it answers first; syncWatchers retries later.
@@ -48,6 +65,7 @@ export class DirWatcher {
         });
         w.on('error', (e) => {
           this.error = e.message;
+          this.drop(this.root); // the share went away: watch it again when it's back
         });
         this.watchers.set(this.root, w);
       } catch (e) {
@@ -121,27 +139,45 @@ export class DirWatcher {
 }
 
 /**
- * Poll-mode signature: folder modification times only (adding/removing/renaming a file changes its folder's
- * mtime), so no per-file stat. Used for network shares where inotify sees nothing. A digest (SHA-1 per folder and
- * time), not the joined list: that was a multi-MB string per big library, kept between polls.
+ * Poll-mode signatures, one per top-level folder of `root` (a show, a movie folder, an artist: what a scan groups by)
+ * plus one for `root` itself, so a poll can scan just the folders that changed. Folder modification times only
+ * (adding/removing/renaming a file changes its folder's mtime), so no per-file stat. Used for network shares where
+ * inotify sees nothing. Digests (SHA-1 per folder and time, XORed per top-level folder), not the joined lists: those
+ * were multi-MB strings per big library, kept between polls. Null when the root can't be reached.
  */
-export async function folderSignature(root: string, maxDirs = 100000): Promise<string | null> {
+export async function folderSignatures(root: string, maxDirs = 100000): Promise<Map<string, string> | null> {
   if (!(await reachable(root))) return null;
-  // Folders are read a few at a time, in no fixed order: each folder's digest is XORed into the total, so the same
-  // tree always gives the same signature (paths are unique, so entries can't cancel out).
-  const sum = Buffer.alloc(20);
+  // Folders are read a few at a time, in no fixed order: XOR makes the result independent of the order (paths are
+  // unique, so entries can't cancel out).
+  const sums = new Map<string, Buffer>();
   let n = 0;
   await walkFolders(root, async (d) => {
     if (n >= maxDirs) return 'stop';
     n++;
     try {
       const digest = crypto.createHash('sha1').update(`${d}:${(await fs.promises.stat(d)).mtimeMs}`).digest();
+      const rel = path.relative(root, d);
+      const unit = rel ? path.join(root, rel.split(path.sep)[0]) : root;
+      let sum = sums.get(unit);
+      if (!sum) sums.set(unit, (sum = Buffer.alloc(20)));
       for (let i = 0; i < 20; i++) sum[i] ^= digest[i];
       return 'descend';
     } catch {
       return 'skip'; // vanished
     }
   });
+  return new Map([...sums].map(([unit, sum]) => [unit, sum.toString('hex')]));
+}
+
+/** The whole tree's poll signature in one string (all of folderSignatures together), or null when unreachable. */
+export async function folderSignature(root: string, maxDirs = 100000): Promise<string | null> {
+  const sigs = await folderSignatures(root, maxDirs);
+  if (!sigs) return null;
+  const sum = Buffer.alloc(20);
+  for (const hex of sigs.values()) {
+    const b = Buffer.from(hex, 'hex');
+    for (let i = 0; i < 20; i++) sum[i] ^= b[i];
+  }
   return sum.toString('hex');
 }
 

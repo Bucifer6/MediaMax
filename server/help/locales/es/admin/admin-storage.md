@@ -20,7 +20,7 @@ En la carpeta de datos (base de datos, caché de ilustraciones, miniaturas, vist
 
 ## 2. Detectar archivos nuevos {#2-detecting-new-files}
 
-**Detectar archivos nuevos** usa notificaciones de cambios, que nunca despiertan un disco dormido. Elige el sondeo solo para recursos compartidos de red cuyos cambios no se notifican, y usa un intervalo largo (**Sondear cada (minutos)**, 60 como mínimo).
+**Detectar archivos nuevos** está en **Automático** de forma predeterminada: las carpetas de discos locales usan notificaciones de cambios, que nunca despiertan un disco dormido; las carpetas de recursos compartidos de red (rutas `\\servidor\recurso` y montajes de red en Linux) se comprueban cada **Sondear cada (minutos)** (15 si no lo cambias, 5 como mínimo). Cada comprobación lee solo las fechas de las carpetas y analiza solo las carpetas que cambiaron, así que las películas y episodios nuevos de un recurso compartido aparecen en ese tiempo. Si los discos de tu NAS entran en reposo, un intervalo más largo (o el modo respetuoso con los discos) los deja descansar. Una carpeta de biblioteca a la que no se puede acceder cuando Vibe arranca (recurso desconectado, unidad aún sin montar) se vuelve a intentar cada pocos minutos y se analiza cuando vuelve.
 
 ## 3. Modo respetuoso con los discos {#3-disk-friendly-mode}
 

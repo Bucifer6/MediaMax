@@ -20,7 +20,7 @@ Folderul de date (baza de date, cache-ul de imagini, miniaturile, previzualizăr
 
 ## 2. Detectarea fișierelor noi {#2-detecting-new-files}
 
-**Detectează fișiere noi** folosește notificări de modificare, care nu trezesc niciodată un disc adormit. Alege interogarea periodică doar pentru partajările în rețea ale căror modificări nu sunt raportate și păstrează un interval lung (**Interoghează la fiecare (minute)**, cel puțin 60).
+**Detectează fișiere noi** este implicit pe **Automat**: folderele de pe discurile locale folosesc notificări de modificare, care nu trezesc niciodată un disc adormit; folderele de pe partajări de rețea (căi `\\server\partajare` și mount-uri de rețea pe Linux) sunt verificate la fiecare **Interoghează la fiecare (minute)** (15 dacă nu schimbi, cel puțin 5). Fiecare verificare citește doar datele folderelor și scanează doar folderele care s-au schimbat, așa că filmele și episoadele noi de pe o partajare apar în acest interval. Dacă discurile NAS-ului intră în repaus, un interval mai lung (sau modul prietenos cu discurile) le lasă să se odihnească. Un folder de bibliotecă care nu poate fi accesat la pornirea Vibe (partajare offline, disc încă nemontat) este încercat din nou la câteva minute și scanat când revine.
 
 ## 3. Modul prietenos cu discurile {#3-disk-friendly-mode}
 
