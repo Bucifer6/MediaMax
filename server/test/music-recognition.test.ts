@@ -125,15 +125,19 @@ test('Christmas: album rule, single carols, overrides', () => {
   assert.ok(!m.byId('rock-xmas-island')!.christmas);                  // override 'none' wins
   assert.ok(!m.byId('rock0-al0-t0')!.christmas);
 });
-test('Christmas: an override on the album applies to its tracks; a track override beats the album', async () => {
-  updateItem('rock0-al0', { occasion: 'christmas' });
-  updateItem('rock0-al0-t1', { occasion: 'none' });
-  const m = getFeatureMap();
-  assert.ok(m.byId('rock0-al0-t0')!.christmas);
-  assert.ok(!m.byId('rock0-al0-t1')!.christmas);
-  updateItem('rock0-al0', { occasion: null }); updateItem('rock0-al0-t1', { occasion: null });
-  assert.ok(!getFeatureMap().byId('rock0-al0-t0')!.christmas);
-  assert.throws(() => updateItem('rock0-al0', { occasion: 'easter' as never }), /occasion/);
+test('Christmas: an override on the album applies to its tracks; a track override beats the album', () => {
+  try {
+    updateItem('rock0-al0', { occasion: 'christmas' });
+    updateItem('rock0-al0-t1', { occasion: 'none' });
+    const m = getFeatureMap();
+    assert.ok(m.byId('rock0-al0-t0')!.christmas);
+    assert.ok(!m.byId('rock0-al0-t1')!.christmas);
+    updateItem('rock0-al0', { occasion: null }); updateItem('rock0-al0-t1', { occasion: null });
+    assert.ok(!getFeatureMap().byId('rock0-al0-t0')!.christmas);
+    assert.throws(() => updateItem('rock0-al0', { occasion: 'easter' as never }), /occasion/);
+  } finally {
+    updateItem('rock0-al0', { occasion: null }); updateItem('rock0-al0-t1', { occasion: null });
+  }
 });
 test('Christmas: a track override reloads in place; an album override of none stops the text rule', () => {
   updateItem('pop-summer-t0', { occasion: 'christmas' });
@@ -158,7 +162,8 @@ test('Christmas: keywords match whole words, ignoring case and diacritics', () =
   assert.ok(christmasByText({ albumTitle: 'Colinde de Crăciun', genres: [] }));
   assert.ok(christmasByText({ title: 'Jingle Bells (Remastered)', genres: [] }));
   assert.ok(!christmasByText({ title: 'Chrismasland Express', genres: ['Rock'] }));
-  assert.ok(!christmasByText({ title: 'Natalie', albumTitle: 'Holy Nighthawk', genres: ['Rock'] }));
+  assert.ok(christmasByText({ title: 'Weihnachten', genres: [] }) && christmasByText({ title: 'Colinde', genres: [] }));
+  for (const bad of ['Natalie', 'Noelle', 'Colindale', 'Holy Nighthawk']) assert.ok(!christmasByText({ title: bad, genres: ['Rock'] }), bad);
 });
 test('feature map: styles and families resolved through the vocabulary', () => {
   const m = getFeatureMap();

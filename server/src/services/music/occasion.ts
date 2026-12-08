@@ -4,14 +4,15 @@ import { isChristmasTag } from './genres.js';
 
 export type OccasionOverride = 'christmas' | 'none' | null;
 
-const KEYWORDS = ['christmas', 'xmas', 'noël', 'navidad', 'natale', 'crăciun', 'weihnacht', 'jingle bell', 'silent night', 'holy night',
-  'santa claus', 'feliz navidad', 'deck the halls', 'white christmas', 'little drummer boy', 'o tannenbaum', 'rudolph', 'sleigh ride', 'colind'];
+// Keyword, then the inflections allowed after it (whole words otherwise): "weihnachten", "colinde", "jingle bells".
+const KEYWORDS: [string, ...string[]][] = [['christmas'], ['xmas'], ['noël'], ['navidad', 'es'], ['natale'], ['crăciun', 'ul'], ['weihnacht', 'en', 's'],
+  ['jingle bell', 's'], ['silent night'], ['holy night'], ['santa claus'], ['feliz navidad'], ['deck the halls'], ['white christmas'],
+  ['little drummer boy'], ['o tannenbaum'], ['rudolph'], ['sleigh ride'], ['colind', 'a', 'e', 'ul']];
 
 function fold(s: string): string {
   return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
-/** Whole-word match on a space-padded key; a keyword may carry a plural/inflection suffix ("jingle bells", "colinde", "weihnachten"). */
-const PATTERNS = KEYWORDS.map((k) => new RegExp(`(^| )${fold(k)}[a-z]{0,3}( |$)`));
+const PATTERNS = KEYWORDS.map(([k, ...suf]) => new RegExp(`(^| )${fold(k)}(${['', ...suf].join('|')})( |$)`));
 
 function titleHit(s: string | null | undefined): boolean {
   if (!s) return false;
