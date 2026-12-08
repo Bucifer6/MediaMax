@@ -56,7 +56,7 @@ export function magnitudes(frame: Float64Array, out: Float64Array, re: Float64Ar
   for (let i = 0; i < n / 2; i++) out[i] = Math.hypot(re[i], im[i]);
 }
 
-const hann = (n: number) => {
+export const hann = (n: number) => {
   const w = new Float64Array(n);
   for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
   return w;
@@ -416,16 +416,40 @@ export function energyScore(meanDb: number, env: Float64Array, fps: number) {
 
 /* ------------------------------ timbre ------------------------------ */
 
-let melCache: { n: number; rate: number; bank: { lo: number; mid: number; hi: number }[] } | null = null;
-function melBank(n: number, rate: number, filters = 26, fmax = 5000) {
-  if (melCache && melCache.n === n && melCache.rate === rate) return melCache.bank;
+export type MelBank = { lo: number; mid: number; hi: number }[];
+const melCache = new Map<string, MelBank>();
+export function melBank(n: number, rate: number, filters = 26, fmax = 5000): MelBank {
+  const key = `${n}:${rate}`;
+  const cached = melCache.get(key);
+  if (cached) return cached;
   const mel = (f: number) => 2595 * Math.log10(1 + f / 700);
   const inv = (m: number) => 700 * (Math.pow(10, m / 2595) - 1);
   const top = mel(Math.min(fmax, rate / 2));
   const pts = Array.from({ length: filters + 2 }, (_, i) => Math.round((inv((top * i) / (filters + 1)) / rate) * n));
   const bank = Array.from({ length: filters }, (_, i) => ({ lo: pts[i], mid: Math.max(pts[i] + 1, pts[i + 1]), hi: Math.max(pts[i] + 2, pts[i + 2]) }));
-  melCache = { n, rate, bank };
+  melCache.set(key, bank);
   return bank;
+}
+
+/** Number of cepstral coefficients `mfccFrame` fills (index 0 is unused; MFCC 1–12 live at 1–12). */
+export const MFCC_COEFFS = 13;
+
+/** Log mel energies of one magnitude spectrum → MFCC 1–12 in `out[1..12]` (`energies` is scratch, one slot per filter). */
+export function mfccFrame(mag: Float64Array, bank: MelBank, energies: Float64Array, out: Float64Array) {
+  for (let b = 0; b < bank.length; b++) {
+    const { lo, mid, hi } = bank[b];
+    let s = 0;
+    for (let k = lo; k < hi && k < mag.length; k++) {
+      const w = k < mid ? (k - lo) / (mid - lo) : (hi - k) / (hi - mid);
+      s += w * mag[k] * mag[k];
+    }
+    energies[b] = Math.log(s + 1e-10);
+  }
+  for (let c = 1; c < MFCC_COEFFS; c++) {
+    let v = 0;
+    for (let b = 0; b < bank.length; b++) v += energies[b] * Math.cos((Math.PI * c * (b + 0.5)) / bank.length);
+    out[c] = v;
+  }
 }
 
 /**
@@ -439,7 +463,8 @@ export function timbre(pcm: Float32Array, rate: number, n = 1024, hop = 2048): n
   const re = new Float64Array(n);
   const im = new Float64Array(n);
   const bank = melBank(n, rate);
-  const C = 13;
+  const C = MFCC_COEFFS;
+  const coef = new Float64Array(C);
   const sums = new Float64Array(C);
   const sq = new Float64Array(C);
   let centroid = 0;
@@ -454,18 +479,9 @@ export function timbre(pcm: Float32Array, rate: number, n = 1024, hop = 2048): n
     }
     if (e < 1e-5) continue; // skip silence
     magnitudes(frame, mag, re, im);
-    for (let b = 0; b < bank.length; b++) {
-      const { lo, mid, hi } = bank[b];
-      let s = 0;
-      for (let k = lo; k < hi && k < mag.length; k++) {
-        const w = k < mid ? (k - lo) / (mid - lo) : (hi - k) / (hi - mid);
-        s += w * mag[k] * mag[k];
-      }
-      energies[b] = Math.log(s + 1e-10);
-    }
+    mfccFrame(mag, bank, energies, coef);
     for (let c = 1; c < C; c++) {
-      let v = 0;
-      for (let b = 0; b < bank.length; b++) v += energies[b] * Math.cos((Math.PI * c * (b + 0.5)) / bank.length);
+      const v = coef[c];
       sums[c] += v;
       sq[c] += v * v;
     }
