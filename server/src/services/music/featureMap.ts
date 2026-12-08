@@ -2,6 +2,8 @@ import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
 import { resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
+import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
+import { decodeVector } from '../dj/soundAnalysis.js';
 import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type SourceTags } from './trackGenres.js';
 
 const log = logger('music');
@@ -32,6 +34,8 @@ export interface TrackFeatures {
   camelot: string | null;
   energy: number | null;
   hasTimbre: boolean;
+  /** A stored sound vector (stage 2) is loaded for this track. */
+  hasSound: boolean;
 }
 
 interface Row {
@@ -53,13 +57,15 @@ interface Row {
   camelot: string | null;
   energy: number | null;
   timbre: string | null;
+  sound: Uint8Array | null;
 }
 
 const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
     i.locked_fields, i.title, al.title album_title, i.occasion, al.occasion album_occasion, i.duration_ms,
-    COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre
+    COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre, ts.vector sound
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
   LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
+  LEFT JOIN track_sound ts ON ts.item_id = i.id AND ts.version = ${SOUND_VERSION} AND ts.error IS NULL
   WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
 
 /** A partial reload touching more than this share of the map is done as a full rebuild instead. */
@@ -115,6 +121,8 @@ export class FeatureMap {
   private ids = new Map<string, TrackFeatures>();
   private buf = new Float32Array(0);
   private dim = 0;
+  /** Raw (not normalised) sound vectors, SOUND_DIM per slot. */
+  private soundBuf = new Float32Array(0);
   private cap = 0;
   private genreIds = new Map<string, number>();
   private genreNames: string[] = [];
@@ -137,6 +145,9 @@ export class FeatureMap {
   }
   timbre(idx: number): Float32Array | null {
     return this.tracks[idx]?.hasTimbre ? this.buf.subarray(idx * this.dim, (idx + 1) * this.dim) : null;
+  }
+  sound(idx: number): Float32Array | null {
+    return this.tracks[idx]?.hasSound ? this.soundBuf.subarray(idx * SOUND_DIM, (idx + 1) * SOUND_DIM) : null;
   }
   genreId(name: string): number | undefined {
     return this.genreIds.get(name.toLowerCase());
@@ -191,6 +202,9 @@ export class FeatureMap {
   private ensureCap(n: number) {
     if (n <= this.cap) return;
     this.cap = Math.max(n, Math.ceil(this.cap * 1.5), 1024);
+    const sb = new Float32Array(this.cap * SOUND_DIM);
+    sb.set(this.soundBuf);
+    this.soundBuf = sb;
     if (this.dim) {
       const b = new Float32Array(this.cap * this.dim);
       b.set(this.buf);
@@ -222,6 +236,14 @@ export class FeatureMap {
     return true;
   }
 
+  /** Copy the stored sound vector into slot idx. Returns false when there is none or it has the wrong size. */
+  private setSound(idx: number, blob: Uint8Array | null): boolean {
+    const v = decodeVector(blob);
+    if (!v) return false;
+    this.soundBuf.set(v, idx * SOUND_DIM);
+    return true;
+  }
+
   private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
     const { ownGenres, albumGenres, resolved } = resolveRow(r, online);
     // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
@@ -248,13 +270,14 @@ export class FeatureMap {
     }
     return {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
-      genres: [...new Set(names.map((g) => this.intern(g)))], styles, styleWeights, family: resolved.family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
+      genres: [...new Set(names.map((g) => this.intern(g)))], styles, styleWeights, family: resolved.family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false, hasSound: false,
     };
   }
 
   private put(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
     const t = this.toFeatures(r, idx, online);
     t.hasTimbre = this.setTimbre(idx, r.timbre);
+    t.hasSound = this.setSound(idx, r.sound);
     return t;
   }
 
@@ -285,6 +308,7 @@ export class FeatureMap {
     this.tracks = [];
     this.ids = new Map();
     this.buf = new Float32Array(0);
+    this.soundBuf = new Float32Array(0);
     this.dim = 0;
     this.cap = 0;
     this.occ = new Map();
@@ -332,6 +356,7 @@ export class FeatureMap {
         if (old.idx !== last) {
           const moved = this.tracks[last];
           if (this.dim && moved.hasTimbre) this.buf.copyWithin(old.idx * this.dim, last * this.dim, (last + 1) * this.dim);
+          if (moved.hasSound) this.soundBuf.copyWithin(old.idx * SOUND_DIM, last * SOUND_DIM, (last + 1) * SOUND_DIM);
           moved.idx = old.idx;
           this.tracks[old.idx] = moved;
         }

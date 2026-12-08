@@ -8,6 +8,8 @@ import { nowIso } from '../../util/misc.js';
 import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
+import { sliceExcerpts, soundVector } from './sound.js';
+import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll } from './soundAnalysis.js';
 
 const log = logger('dj');
 /**
@@ -207,6 +209,13 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
       a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs,
     );
     invalidateFeatures([itemId]);
+    // The sound is measured from the PCM already decoded; its failure never fails the DJ analysis.
+    try {
+      const v = soundVector(sliceExcerpts(pcm, RATE, a.durationMs), RATE);
+      saveSound(itemId, m.mtime, v, v ? undefined : 'Silent or too short to measure');
+    } catch (e) {
+      saveSound(itemId, m.mtime, null, (e as Error).message);
+    }
     return getAnalysis(itemId);
   } catch (e) {
     db.run(
@@ -214,6 +223,7 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
       itemId, m.mtime, ANALYSIS_VERSION, nowIso(), (e as Error).message.slice(0, 300),
     );
     invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
+    saveSound(itemId, m.mtime, null, (e as Error).message);
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
     return null;
   }
@@ -251,11 +261,13 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
         await analyseTrack(id);
-        onProgress?.(Math.round((++done / ids.length) * 100));
+        onProgress?.(Math.round((++done / ids.length) * 60));
       }
     };
     await Promise.all([worker(), worker()]);
     if (ids.length) log.info(`Analysed ${ids.length} track(s) for DJ mode`);
+    // Then the sound of every track that has none yet (new files and the back-fill of older analyses).
+    await soundAll((p) => onProgress?.(60 + Math.round(p * 0.4)), SOUND_BACKFILL_PER_RUN, filter);
     return ids.length;
   } finally {
     running = false;

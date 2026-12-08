@@ -91,6 +91,33 @@ test('timbre survives a swap-remove of an earlier track', () => {
   assert.deepEqual([...m2.timbre(m2.byId('fm-fill-5')!.idx)!], pad([0, 1]));
 });
 
+test('sound vectors load into the map and survive a swap-remove', () => {
+  const vec = (k: number) => Float32Array.from({ length: 58 }, (_, i) => k + i / 100);
+  const put = (id: string, k: number) => db.run('INSERT OR REPLACE INTO track_sound (item_id, media_mtime, version, vector, analyzed_at) VALUES (?, 1, 1, ?, ?)', id, new Uint8Array(vec(k).buffer), now);
+  track('fm-s1');
+  track('fm-s2');
+  track('fm-s3');
+  put('fm-s2', 2);
+  put('fm-s3', 3);
+  invalidate(['fm-s1', 'fm-s2', 'fm-s3']);
+  let m = getFeatureMap();
+  assert.equal(m.byId('fm-s1')!.hasSound, false);
+  assert.equal(m.sound(m.byId('fm-s1')!.idx), null);
+  const same = (id: string, k: number) => {
+    const t = m.byId(id)!, got = m.sound(t.idx)!;
+    assert.equal(t.hasSound, true);
+    vec(k).forEach((x, i) => assert.ok(Math.abs(got[i] - x) < 1e-6));
+  };
+  same('fm-s2', 2);
+  same('fm-s3', 3);
+  db.run("DELETE FROM items WHERE id = 'fm-s1'");
+  invalidate(['fm-s1']);
+  m = getFeatureMap();
+  assert.equal(m.byId('fm-s1'), undefined);
+  same('fm-s2', 2);
+  same('fm-s3', 3);
+});
+
 test('scale: 60k tracks build in under 5 s', () => {
   db.tx(() => {
     for (let i = 0; i < 60000; i++) {
@@ -99,6 +126,7 @@ test('scale: 60k tracks build in under 5 s', () => {
       db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?, ?, ?, ?, ?, ?, ?)', `${t}-m`, t, `/f/${t}.mp3`, 'mp3', 180000, 1, 1);
       const tb = JSON.stringify(Array.from({ length: DIM }, (_, k) => ((i * 31 + k * 7) % 97) / 10 + 0.1));
       db.run('INSERT INTO track_analysis (item_id, version, bpm, camelot, energy, analyzed_at, timbre) VALUES (?, 4, ?, ?, ?, ?, ?)', t, 100 + (i % 80), '5B', (i % 100) / 100, now, tb);
+      db.run('INSERT INTO track_sound (item_id, media_mtime, version, vector, analyzed_at) VALUES (?, 1, 1, ?, ?)', t, new Uint8Array(Float32Array.from({ length: 58 }, (_, k) => ((i + k) % 17) / 3).buffer), now);
     }
   });
   global.gc?.();
@@ -114,6 +142,7 @@ test('scale: 60k tracks build in under 5 s', () => {
   assert.ok(m.size >= 60000);
   assert.ok(ms < 5000, `${ms} ms`);
   assert.equal(m.byId('fm-big-1')!.hasTimbre, true);
+  assert.equal(m.byId('fm-big-1')!.hasSound, true);
   assert.ok(Math.abs(Math.hypot(...m.timbre(m.byId('fm-big-7')!.idx)!) - 1) < 1e-5);
 });
 

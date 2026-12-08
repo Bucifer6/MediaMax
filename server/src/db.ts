@@ -772,6 +772,16 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_artist_similarity_similar ON artist_similarity(similar_id);
   `,
+  `
+  CREATE TABLE track_sound (
+    item_id TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    media_mtime INTEGER,
+    version INTEGER NOT NULL,
+    vector BLOB,
+    analyzed_at TEXT NOT NULL,
+    error TEXT
+  );
+  `,
 ];
 
 function migrate(db: Database) {
