@@ -237,11 +237,10 @@ if ($source -ine $target) {
 $exe = Join-Path $target 'vibe.exe'
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 
-# The service runs as SYSTEM (or an administrator account), loads plugins and its database from the data folder and
-# runs vibe.exe and update-vibe.ps1 from the install folder: other local users must not be able to write either. Tray
-# mode let every user modify the data folder, and ProgramData (or a folder like C:\Vibe) lets them create files, so
-# reset the owner and access: SYSTEM and Administrators in full, users read-only on the program, nothing on the data.
-# A service account gets Modify on the data folder below. A data folder chosen with -DataDir is left as it is.
+# The service runs as SYSTEM (or an administrator account) and runs vibe.exe and update-vibe.ps1 from the install
+# folder: other local users must not be able to change it. ProgramData (or a folder like C:\Vibe) lets them create
+# files, so reset its owner and access: SYSTEM and Administrators in full, users read-only. The data folder is locked
+# down once the task is registered (step 3), when the account it runs as is known (Set-DataAccess below).
 # The new access is set on the folder itself, and everything in it goes back to inheriting from it (/reset): never
 # /inheritance:r with /T, which leaves every file with an empty access list ((OI)(CI) grants do not apply to files),
 # so not even SYSTEM could open the database.
@@ -255,11 +254,43 @@ function Set-FolderAccess([string]$Path, [string[]]$Grants, [string[]]$Remove) {
     & icacls (Join-Path $Path '*') /reset /T /C /Q | Out-Null
   }
 }
-if (-not $CustomData) {
-  Set-FolderAccess $DataDir @("${sidSystem}:(OI)(CI)F", "${sidAdmins}:(OI)(CI)F") @($sidUsers, $sidAuthUsers, '*S-1-3-0')
-}
 if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
   Set-FolderAccess $target @("${sidSystem}:(OI)(CI)F", "${sidAdmins}:(OI)(CI)F", "${sidUsers}:(OI)(CI)RX") @($sidAuthUsers, '*S-1-3-0')
+}
+
+# The service loads plugins and its database (password hashes, provider keys) from the data folder as SYSTEM: only
+# SYSTEM, Administrators and the service account may open it. Its access list is replaced in one step (no access
+# inherited from ProgramData, and no entry from before: BUILTIN\Users from older tray app setups, the Windows user
+# a tray app ran as), then everything inside inherits it and is given to Administrators. The setup program does the
+# same for tray app mode (tray-data-access.ps1). A data folder chosen with VIBE_DATA is left as it is, apart from
+# Modify for a service account.
+function Set-DataAccess([string]$Account) {
+  $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+  $rule = { param($id, $rights) New-Object Security.AccessControl.FileSystemAccessRule($id, $rights, $inherit, 'None', 'Allow') }
+  if ($CustomData) {
+    if ($Account) { & icacls $DataDir /grant "${Account}:(OI)(CI)M" /T /C /Q | Out-Null }
+    return
+  }
+  $acl = New-Object Security.AccessControl.DirectorySecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  $acl.AddAccessRule((& $rule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-18') 'FullControl'))
+  $acl.AddAccessRule((& $rule (New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544') 'FullControl'))
+  if ($Account) {
+    try {
+      $sid = (New-Object Security.Principal.NTAccount $Account).Translate([Security.Principal.SecurityIdentifier])
+      $acl.AddAccessRule((& $rule $sid 'Modify'))
+    } catch {
+      Write-Host "Could not find the account $Account ($($_.Exception.Message)); it gets no access to $DataDir." -ForegroundColor Yellow
+    }
+  }
+  # Not Set-Acl: it would also try to write the (empty) owner. PowerShell 7 has SetAccessControl as an extension method.
+  $info = Get-Item -LiteralPath $DataDir
+  if ($info.PSObject.Methods['SetAccessControl']) { $info.SetAccessControl($acl) }
+  else { [IO.FileSystemAclExtensions]::SetAccessControl($info, $acl) }
+  if (Get-ChildItem -LiteralPath $DataDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
+    & icacls "$DataDir\*" /reset /T /C /Q | Out-Null
+  }
+  & icacls $DataDir /setowner $sidAdmins /T /C /Q | Out-Null
 }
 
 # 2. Port (only stored when it differs from the default, so a plain install changes no environment).
@@ -298,16 +329,18 @@ if ($User) {
     exit 2
   } finally { $plain = $null }
   # The server writes its database, artwork and logs here as that account.
-  & icacls $DataDir /grant "${User}:(OI)(CI)M" /T /C /Q | Out-Null
+  Set-DataAccess $User
   Write-Host "Registered scheduled task '$TaskName' (starts at boot as $User)."
 } elseif (-not $System -and $existingTask -and $isAccount) {
   # Upgrade of a service that runs as a Windows account: keep it (re-registering would need its password). The
   # program path is unchanged, so the task still starts the new version.
+  Set-DataAccess $existingUser
   Write-Host "Keeping scheduled task '$TaskName' (runs as $existingUser)."
 } else {
   $runAs = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $runAs -Settings $settings `
     -Description $description -Force | Out-Null
+  Set-DataAccess ''
   Write-Host "Registered scheduled task '$TaskName' (starts at boot as SYSTEM)."
 }
 
