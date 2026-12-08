@@ -63,6 +63,9 @@ export default async function djRoutes(app: FastifyInstance) {
     let body: DjMixRequest = req.body ?? {};
     if (body.history && (!Array.isArray(body.history) || body.history.length > 2000)) throw badRequest('history must be a list of up to 2000 item ids');
     if (body.genres && !Array.isArray(body.genres)) throw badRequest('genres must be a list');
+    if (body.anchorIds != null && (!Array.isArray(body.anchorIds) || body.anchorIds.length > 50 || body.anchorIds.some((x) => typeof x !== 'string'))) {
+      throw badRequest('anchorIds must be a list of up to 50 item ids');
+    }
     let summary: string | undefined;
     let understoodBy: 'llm' | 'rules' | undefined;
     let continuous: boolean | undefined;
@@ -100,7 +103,8 @@ export default async function djRoutes(app: FastifyInstance) {
     // Tracks with an older-version analysis (no phrases yet) are upgraded in the background, a few per request.
     upgradeLazily(mix.tracks.map((t) => t.item.id));
     const { history: _h, count: _c, ...resolved } = body;
-    return { ...mix, summary, understoodBy, continuous, request: resolved };
+    // The anchor goes back with the request, so top-ups stay close to what the radio started from.
+    return { ...mix, summary, understoodBy, continuous, request: { ...resolved, anchorIds: mix.anchorIds } };
   });
 
   /**

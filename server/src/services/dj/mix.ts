@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjTransition, DjTransitionFx, DjTransitionPreference, TrackAnalysis, User } from '@mediamax/shared';
+import type { DjEnergyCurve, DjMix, DjMixRequest, DjOrderRequest, DjOrderSource, DjMixTrack, DjPhraseType, DjRules, DjTransition, DjTransitionFx, DjTransitionPreference, TrackAnalysis, User } from '@mediamax/shared';
 import { db, type Param } from '../../db.js';
 import { accessClause, allowedLibraryIds, assertCanSee, getItem } from '../items.js';
 import { badRequest, notFound } from '../../util/errors.js';
@@ -12,6 +12,17 @@ import { skipStats } from './ai.js';
 import { effectiveRules, type EffectiveRules } from './rules.js';
 import { getFeatureMap, type FeatureMap, type TrackFeatures } from '../music/featureMap.js';
 import { allowedTracks } from '../music/allowed.js';
+import { isChristmasTag } from '../music/genres.js';
+import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
+
+/** Mix mode beat-matches among this many of the most similar tracks. */
+export const MIX_TOP_K = 40;
+/** With at least this many Christmas songs available, a Christmas radio plays only Christmas songs (until they run out). */
+export const CHRISTMAS_MIN = 15;
+/** Weight of the anchor (seed) against the last few tracks played in the style profile a radio follows. */
+export const ANCHOR_WEIGHT = 0.6;
+/** Most tracks an anchor keeps (and a request may send). */
+const ANCHOR_MAX = 50;
 
 /** Lean analysis features for scoring; timbre is a view into the feature map (L2-normalised). */
 type CandFeatures = Pick<MixFeatures, 'bpm' | 'camelot' | 'energy'> & { timbre: ArrayLike<number> | null };
@@ -25,6 +36,9 @@ export interface Cand {
   favorite: boolean;
   rating: number | null;
   year: number | null;
+  /** Canonical style ids (feature map). */
+  styles: number[];
+  christmas: boolean;
   /** Lean analysis features for scoring (null = not analysed yet). */
   f: CandFeatures | null;
 }
@@ -263,7 +277,7 @@ function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
   const analysed = t.energy != null || t.bpm != null || t.camelot != null || t.hasTimbre;
   return {
     id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
-    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year,
+    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, christmas: t.christmas,
     f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
   };
 }
@@ -287,19 +301,36 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
  * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
  */
 export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRules): Cand[] {
-  const allowed = allowedTracks(user, { rules: personalSets(rules) });
+  // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
+  // calls it: the list's other genres or any Christmas song (just the occasion when nothing else is listed).
+  const sets: DjRules[] = [];
+  const ruleNames: string[][] = [];
+  for (const r of personalSets(rules)) {
+    if (!r.includeGenres?.some(isChristmasTag)) sets.push(r);
+    else {
+      const { includeGenres, ...rest } = r;
+      sets.push(rest);
+      const other = includeGenres.filter((g) => !isChristmasTag(g)).map(lc);
+      if (other.length) ruleNames.push(other);
+    }
+  }
+  const allowed = allowedTracks(user, { rules: sets });
   const map = getFeatureMap(); // after allowedTracks, which may reload it
   const taste = userTaste(user.id);
-  const wantNames = (req.genres ?? []).map(lc);
-  const want = new Set(wantNames.map((g) => map.genreId(g)).filter((g): g is number => g !== undefined));
-  if (wantNames.length && !want.size) return []; // none of the asked genres exists
+  const genreIds = (names: string[]) => new Set(names.map((g) => map.genreId(g)).filter((g): g is number => g !== undefined));
+  const xmas = (req.genres ?? []).some(isChristmasTag);
+  const wantNames = (req.genres ?? []).filter((g) => !isChristmasTag(g)).map(lc);
+  const want = genreIds(wantNames);
+  if (wantNames.length && !want.size && !xmas) return []; // none of the asked genres exists
+  const ruleWant = ruleNames.map(genreIds);
   const maxMs = req.maxTrackMinutes != null ? req.maxTrackMinutes * 60000 : null;
   const out: Cand[] = [];
   for (let i = 0; i < map.size; i++) {
     if (!allowed[i]) continue;
     const t = map.at(i);
     if (req.libraryId && t.libraryId !== req.libraryId) continue;
-    if (want.size && !t.genres.some((g) => want.has(g))) continue;
+    if (wantNames.length && !(xmas && t.christmas) && !t.genres.some((g) => want.has(g))) continue;
+    if (!t.christmas && ruleWant.some((w) => !t.genres.some((g) => w.has(g)))) continue;
     if (req.yearFrom != null && (t.year == null || t.year < req.yearFrom)) continue;
     if (req.yearTo != null && (t.year == null || t.year > req.yearTo)) continue;
     if (maxMs != null && t.durationMs && t.durationMs > maxMs) continue;
@@ -314,21 +345,23 @@ export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRul
   return out;
 }
 
-/** Resolve the seed into a starting track and a "flavour" (genres) for the mix. */
-function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>): { start: Cand | null; genres: Set<string> } {
-  const genres = new Set((req.genres ?? []).map(lc));
+/**
+ * The seed's tracks (null without a seed). Tracks outside the rules or filters are added to the candidates. On a
+ * top-up (the history's last track is a candidate) a seed that has gone away is ignored instead of an error.
+ */
+function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<string, Cand>): Cand[] | null {
+  if (!req.seedItemId) return null;
   const history = req.history ?? [];
-  const last = history.length ? byId.get(history[history.length - 1]) ?? null : null;
-  if (last) {
-    last.genres.forEach((g) => genres.add(g));
-    return { start: null, genres };
+  try {
+    return seedPool(user, req.seedItemId, cands, byId);
+  } catch (e) {
+    if (history.length && byId.has(history[history.length - 1])) return null;
+    throw e;
   }
-  if (!req.seedItemId) {
-    const pool = cands.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
-    const from = pool.length ? pool : cands;
-    return { start: from[Math.floor(Math.random() * from.length)] ?? null, genres };
-  }
-  const seed = db.get<{ id: string; type: string }>('SELECT id, type FROM items WHERE id = ?', req.seedItemId);
+}
+
+function seedPool(user: User, seedItemId: string, cands: Cand[], byId: Map<string, Cand>): Cand[] {
+  const seed = db.get<{ id: string; type: string }>('SELECT id, type FROM items WHERE id = ?', seedItemId);
   if (!seed) throw notFound('Seed item not found');
   getItem(user, seed.id, false); // access check
   let match: (t: TrackFeatures) => boolean;
@@ -360,9 +393,37 @@ function resolveSeed(user: User, req: DjMixRequest, cands: Cand[], byId: Map<str
     }
   }
   if (!pool.length) throw badRequest('No playable tracks for that seed');
-  for (const c of pool) c.genres.forEach((g) => genres.add(g));
-  const start = pool.find((c) => c.id === seed.id) ?? pool.slice().sort((x, y) => Number(y.favorite) - Number(x.favorite) || (y.rating ?? 0) - (x.rating ?? 0))[0];
-  return { start, genres };
+  return pool;
+}
+
+/** Up to n items spread evenly over the list (in order). */
+const spread = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));
+
+/**
+ * What a radio stays close to, the first that applies: the request's anchorIds (a top-up), the seed's tracks, nothing
+ * for a genre or occasion radio, the first track of the history (older apps' top-ups), nothing.
+ */
+function resolveAnchor(user: User, req: DjMixRequest, seedTracks: Cand[] | null, history: string[], occasion: boolean): string[] {
+  const visible = (list: unknown[]) => {
+    const allowed = allowedTracks(user);
+    const map = getFeatureMap();
+    return list.filter((id): id is string => {
+      const t = typeof id === 'string' ? map.byId(id) : undefined;
+      return !!t && !!allowed[t.idx];
+    });
+  };
+  if (Array.isArray(req.anchorIds) && req.anchorIds.length) {
+    const ids = visible(req.anchorIds.slice(0, ANCHOR_MAX));
+    if (ids.length) return ids;
+  }
+  if (seedTracks?.length) return spread(seedTracks.map((c) => c.id), ANCHOR_MAX);
+  if (req.genres?.length || occasion) return [];
+  return history.length ? visible([history[0]]) : [];
+}
+
+/** Christmas music was asked for: the occasion, or a Christmas tag among the genres (request or play rule). */
+function christmasAsked(req: DjMixRequest, rules: EffectiveRules): boolean {
+  return req.occasion === 'christmas' || !!req.genres?.some(isChristmasTag) || personalSets(rules).some((r) => !!r.includeGenres?.some(isChristmasTag));
 }
 
 function percentile(sorted: number[], q: number) {
@@ -372,7 +433,8 @@ function percentile(sorted: number[], q: number) {
 
 /* ------------------------------ scoring ------------------------------ */
 
-interface ScoreCtx {
+export interface ScoreCtx {
+  map: FeatureMap;
   harmonic: boolean;
   genres: Set<string>;
   /** Unit-length z-scored timbre vectors by track id (cosine similarity = dot product); empty below 5 tracks. */
@@ -423,19 +485,54 @@ const keyCompat = (a: string | null, b: string | null) => {
   return v;
 };
 
-/** How well `c` follows `prev` (key, tempo, energy target, genre, timbre, taste); higher is better. */
-function scoreCand(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number {
+const energyFit = (energy: number, target: number) => Math.max(0, 1 - Math.abs(energy - target) * 3);
+
+/** How well `c` beat-matches out of `prev`: key, tempo and the energy target. Null when either side is unanalysed. */
+export function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number | null {
+  if (!prev?.f || !c.f) return null;
   let s = 0;
-  const a = c.f;
-  if (prev?.f && a) {
-    if (ctx.harmonic) {
-      const k = keyCompat(prev.f.camelot, a.camelot);
-      s += 0.3 * (k === 'perfect' ? 1 : k === 'compatible' ? 0.85 : k === 'energy' ? 0.55 : k === 'unknown' ? 0.45 : 0.05);
-    }
-    const t = tempoDistance(prev.f.bpm, a.bpm);
-    s += 0.3 * (t ? Math.exp(-Math.pow(t.d / 0.04, 2)) : 0.35);
-  } else s += 0.25;
-  s += a ? 0.25 * Math.max(0, 1 - Math.abs(a.energy - target) * 3) : 0.08;
+  if (ctx.harmonic) {
+    const k = keyCompat(prev.f.camelot, c.f.camelot);
+    s += 0.3 * (k === 'perfect' ? 1 : k === 'compatible' ? 0.85 : k === 'energy' ? 0.55 : k === 'unknown' ? 0.45 : 0.05);
+  }
+  const t = tempoDistance(prev.f.bpm, c.f.bpm);
+  s += 0.3 * (t ? Math.exp(-Math.pow(t.d / 0.04, 2)) : 0.35);
+  s += 0.25 * energyFit(c.f.energy, target);
+  return s;
+}
+
+/** Taste: skipped tracks and artists are played less; favourites and high ratings a little more. */
+function tasteScore(ctx: ScoreCtx, c: Cand): number {
+  let s = -(Math.min(0.5, 0.25 * (ctx.skips.tracks.get(c.id) ?? 0)) + Math.min(0.2, 0.04 * (c.artistId ? ctx.skips.artists.get(c.artistId) ?? 0 : 0)));
+  if (ctx.preferFavorites) s += (c.favorite ? 0.06 : 0) + ((c.rating ?? 0) / 10) * 0.04;
+  return s;
+}
+
+/**
+ * How close `c` is to the profile a radio follows: style, sound, artist, era and taste, less for the same album as
+ * `prev`. Higher is better (about 0–0.9).
+ */
+export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: Cand | null): number {
+  let s = 0.45 * styleSimilarity(ctx.map, p, c);
+  const z = ctx.z.get(c.id);
+  s += 0.25 * (p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
+  if (c.artistId && p.artistIds.has(c.artistId)) s += 0.1;
+  s += 0.05 * (prev?.year != null && c.year != null ? 1 - Math.min(1, Math.abs(prev.year - c.year) / 30) : 0.5);
+  s += tasteScore(ctx, c);
+  if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1;
+  return s;
+}
+
+/** How well `c` flows on from `prev` for a radio (energy target and tempo, loosely); 0.5 for an unanalysed side. */
+function flowScore(prev: Cand | null, c: Cand, target: number): number {
+  const t = prev?.f && c.f ? tempoDistance(prev.f.bpm, c.f.bpm) : null;
+  return 0.5 * (c.f ? energyFit(c.f.energy, target) : 0.5) + 0.5 * (t ? Math.exp(-Math.pow(t.d / 0.12, 2)) : 0.5);
+}
+
+/** How well `c` follows `prev` for play as mix (key, tempo, energy target, timbre, taste); higher is better. */
+function scoreCand(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number {
+  // An unanalysed side keeps its old flat value here (play as mix); radio and Endless give no such free pass.
+  let s = mixability(ctx, prev, c, target) ?? 0.25 + (c.f ? 0.25 * energyFit(c.f.energy, target) : 0.08);
   if (ctx.genres.size) {
     let overlap = 0;
     for (const g of c.genres) if (ctx.genres.has(g)) overlap++;
@@ -535,29 +632,107 @@ class MixClock {
   }
 }
 
-/** Build an ordered DJ mix (or the next `count` tracks of a continuous mix). */
+/** Ladder level of a candidate against p (memoised per style: a track is as close as its closest style). */
+function ladderOf(map: FeatureMap, p: StyleProfile): (c: Cand) => LadderLevel {
+  const memo = new Map<number, LadderLevel>();
+  return (c) => {
+    if (!p.styles.size || !c.styles.length) return 3;
+    let best: LadderLevel = 3;
+    for (const s of c.styles) {
+      let l = memo.get(s);
+      if (l === undefined) memo.set(s, (l = ladderLevel(map, p, { styles: [s] })));
+      if (l < best) best = l;
+    }
+    return best;
+  };
+}
+
+/**
+ * The next radio track among `near` (unused, already narrowed to the closest styles): the most similar one with a
+ * loose energy/tempo flow, or in mix mode the best beat-match among the MIX_TOP_K most similar. Artists played in the
+ * last `artistGap` tracks only when nothing else is left. Large lists are sampled.
+ */
+function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<string | null>, prev: Cand | null, target: number,
+  mode: 'radio' | 'mix', christmasFirst: boolean): Cand | null {
+  const random = ctx.random ?? Math.random;
+  const sample = near.length > SAMPLE_OVER ? Array.from({ length: SAMPLE_OVER }, () => near[Math.floor(random() * near.length)]) : near;
+  const free = sample.filter((c) => !c.artistId || !blocked.has(c.artistId));
+  const group = free.length ? free : sample;
+  const bonus = (c: Cand) => (christmasFirst && c.christmas ? 0.5 : 0);
+  let best: Cand | null = null;
+  let bestScore = -Infinity;
+  const offer = (c: Cand, score: number) => {
+    score += random() * 0.04; // tie-break, so a radio from the same seed varies
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  };
+  if (mode !== 'mix') {
+    for (const c of group) offer(c, similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target));
+    return best;
+  }
+  const top = group.map((c) => ({ c, s: similarityScore(ctx, p, c, prev) })).sort((x, y) => y.s + bonus(y.c) - (x.s + bonus(x.c))).slice(0, MIX_TOP_K);
+  const m = top.map((x) => mixability(ctx, prev, x.c, target));
+  // An unanalysed track is assumed to mix like the typical analysed one of the group: no free pass, no penalty.
+  const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
+  const typical = known.length ? (known.length % 2 ? known[known.length >> 1] : (known[known.length / 2 - 1] + known[known.length / 2]) / 2) : 0.15;
+  top.forEach((x, i) => offer(x.c, (m[i] ?? typical) + 0.1 * x.s + bonus(x.c)));
+  return best;
+}
+
+/**
+ * Build an ordered DJ mix (or the next `count` tracks of a continuous mix): radio and Endless. Similarity first: each
+ * next track comes from the closest styles to the anchor (blended with the last few tracks played) that hold enough
+ * tracks, then by style, sound, artist and era; mix mode then beat-matches among the most similar.
+ * Christmas music only when asked for or when the anchor is Christmas music.
+ */
 export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = effectiveRules(user, req)): DjMix {
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'steady';
   const artistGap = Math.max(0, Math.min(20, req.artistGap ?? 3));
+  const mode = req.mode === 'mix' ? 'mix' : 'radio';
   const cands = candidatesFor(user, req, rules);
   if (!cands.length) throw badRequest('No music matches those filters');
   const byId = new Map(cands.map((c) => [c.id, c]));
-  const { start, genres } = resolveSeed(user, req, cands, byId);
+  const seedTracks = resolveSeed(user, req, cands, byId);
+  const history = (req.history ?? []).filter((id) => byId.has(id) || db.get('SELECT 1 FROM items WHERE id = ?', id));
+  const occasion = christmasAsked(req, rules);
+  const anchor = resolveAnchor(user, req, seedTracks, history, occasion);
+  const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(cands);
-  const seedCand = start ?? (req.history?.length ? byId.get(req.history[req.history.length - 1]) : null) ?? null;
+  const zOf = (id: string) => z.get(id);
+  const anchorP = anchor.length ? profileOf(map, anchor, zOf) : null;
+
+  // Christmas music only when asked for (or the anchor is Christmas music); otherwise just a seed song itself. Asked
+  // for with enough Christmas songs available: only those until they run out; with fewer, they come first.
+  const allowChristmas = occasion || (anchorP?.christmas ?? 0) >= 0.5;
+  const playable = allowChristmas ? cands : cands.filter((c) => !c.christmas || c.id === req.seedItemId);
+  const christmasOnly = allowChristmas && playable.filter((c) => c.christmas).length >= CHRISTMAS_MIN;
   const ctx: ScoreCtx = {
-    harmonic: req.harmonic !== false, genres, z, seedZ: seedCand ? z.get(seedCand.id) ?? null : null,
+    map, harmonic: req.harmonic !== false, genres: new Set(), z, seedZ: null,
     // Listener feedback: recently skipped tracks and artists are played less.
     skips: skipStats(user.id), preferFavorites: req.preferFavorites !== false,
   };
   const analyzedShare = cands.length ? energies.length / cands.length : 0;
-  const pool = candPool(cands, genres);
 
-  const history = (req.history ?? []).filter((id) => byId.has(id) || db.get('SELECT 1 FROM items WHERE id = ?', id));
   const used = new Set(history);
   const recentArtists: (string | null)[] = history.slice(-artistGap).map((id) => byId.get(id)?.artistId ?? null);
+  const played = [...history];
   let prev: Cand | null = history.length ? byId.get(history[history.length - 1]) ?? null : null;
+  let start: Cand | null = null;
+  if (!prev) {
+    // A new radio starts with the seed (its favourite / best-rated track), else a favourite or anything that may play.
+    const fromSeed = seedTracks?.filter((c) => allowChristmas || !c.christmas || c.id === req.seedItemId);
+    const byTaste = (list: Cand[]) => list.slice().sort((x, y) => Number(y.favorite) - Number(x.favorite) || (y.rating ?? 0) - (x.rating ?? 0));
+    if (fromSeed?.length) start = fromSeed.find((c) => c.id === req.seedItemId) ?? byTaste(fromSeed)[0];
+    else if (!seedTracks) {
+      const open = christmasOnly ? playable.filter((c) => c.christmas) : playable;
+      const liked = open.filter((c) => c.favorite || (c.rating ?? 0) >= 8);
+      const from = liked.length ? liked : open;
+      start = from[Math.floor(Math.random() * from.length)] ?? null;
+    }
+  }
   const seedEnergy = (start ?? prev)?.f?.energy;
   const seedPct = seedEnergy != null && energies.length ? Math.max(0, energies.findIndex((e) => e >= seedEnergy)) / energies.length : 0.55;
 
@@ -572,16 +747,28 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
     clock.add(c.durationMs, out.length ? planTransition(full(out[out.length - 1]), out[out.length - 1].durationMs, full(c), planOpts(out[out.length - 1], c)) : null);
     out.push(c);
     used.add(c.id);
+    played.push(c.id);
     recentArtists.push(c.artistId);
     prev = c;
   };
   if (start && !used.has(start.id)) add(start);
   // Continuous mode keeps the curve moving with the history length (≈ 30-track arc).
   const position = () => (req.count != null ? ((history.length + out.length) % 30) / 30 : Math.min(1, clock.totalMs / targetMs));
+  const minLevel = ladderMin(cands.length);
 
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
     const target = percentile(energies, curveTarget(curve, position(), seedPct));
-    const best = pickNext(ctx, pool, used, recentArtists, artistGap, prev, target);
+    // Follow the anchor, blended with the last three tracks so the radio can move a little.
+    const recent = profileOf(map, played.slice(-3), zOf);
+    const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
+    let left = playable.filter((c) => !used.has(c.id));
+    if (christmasOnly) {
+      const xmas = left.filter((c) => c.christmas);
+      if (xmas.length) left = xmas;
+    }
+    const near = narrowByLadder(left, ladderOf(map, p), minLevel).items;
+    const blocked = new Set(artistGap ? recentArtists.slice(-artistGap).filter(Boolean) : []);
+    const best = pickSimilar(ctx, p, near, blocked, prev, target, mode, allowChristmas);
     if (!best) break;
     add(best);
   }
@@ -589,7 +776,7 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   // Materialise items and transitions.
   const tracks: DjMixTrack[] = [];
   let before: Cand | null = history.length ? byId.get(history[history.length - 1]) ?? null : null;
-  const played = new MixClock();
+  const asPlayed = new MixClock();
   for (const c of out) {
     let item;
     try {
@@ -600,10 +787,10 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
     const transition = before ? planTransition(full(before), before.durationMs, full(c), planOpts(before, c)) : null;
     tracks.push({ item, analysis: full(c), transition });
     // Continuing from the history: count from the first new track's mix-in.
-    played.add(c.durationMs, transition, transition?.mixInMs ?? 0);
+    asPlayed.add(c.durationMs, transition, transition?.mixInMs ?? 0);
     before = c;
   }
-  return { tracks, durationMs: Math.max(0, played.totalMs), curve, analyzedShare: Math.round(analyzedShare * 100) / 100 };
+  return { tracks, durationMs: Math.max(0, asPlayed.totalMs), curve, analyzedShare: Math.round(analyzedShare * 100) / 100, anchorIds: anchor };
 }
 
 /** Full analyses, loaded only for the tracks a mix actually uses (scoring needs just the lean features). */
@@ -722,7 +909,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
   const genres = new Set<string>();
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'peak';
-  const ctx: ScoreCtx = { harmonic: req.harmonic !== false, genres, z, seedZ: null, skips: skipStats(user.id), preferFavorites: false, random };
+  const ctx: ScoreCtx = { map: getFeatureMap(), harmonic: req.harmonic !== false, genres, z, seedZ: null, skips: skipStats(user.id), preferFavorites: false, random };
   const recentArtists: (string | null)[] = history.slice(-2).map((id) => byId.get(id)?.artistId ?? null);
   const pool = candPool(cands, genres);
   const out: Cand[] = [];

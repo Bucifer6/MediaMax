@@ -74,6 +74,8 @@ const { db } = await import('../src/db.ts');
 const { getFeatureMap, refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
 const { updateItem } = await import('../src/services/items.ts');
 const { inChristmasSeason, christmasByText } = await import('../src/services/music/occasion.ts');
+// Current-version analyses, so a request through the route never queues a background re-analysis of these fake files.
+const { ANALYSIS_VERSION } = await import('../src/services/dj/analysis.ts');
 
 const NOW_ISO = new Date(2026, 5, 1).toISOString();
 const MR_LIB = 'mr-lib';
@@ -91,7 +93,7 @@ function track(id: string, artist: string, album: string, genre: string, opts: {
   db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
   if (!opts.unanalysed) {
     const base = TIMBRE[genre] ?? TIMBRE.Pop, k = seq++;
-    db.insert('track_analysis', { item_id: id, version: 1, analyzed_at: NOW_ISO, timbre: JSON.stringify(base.map((v, i) => v + 0.05 * Math.sin(k * 7 + i * 3))), bpm: BPM[genre] ?? 110, energy: ENERGY[genre] ?? 0.6, camelot: '8B' });
+    db.insert('track_analysis', { item_id: id, version: ANALYSIS_VERSION, analyzed_at: NOW_ISO, timbre: JSON.stringify(base.map((v, i) => v + 0.05 * Math.sin(k * 7 + i * 3))), bpm: BPM[genre] ?? 110, energy: ENERGY[genre] ?? 0.6, camelot: '8B' });
   }
 }
 function genreLibrary(prefix: string, genre: string, tag: string, artists: number, albums: number, tracks: number, albumTitle: string, unanalysed?: (a: number, al: number) => boolean) {
@@ -216,4 +218,99 @@ test('profiles: blending keeps weights normalised; Christmas share', () => {
   assert.ok(Math.abs([...b.families.values()].reduce((s, x) => s + x, 0) - 1) < 1e-9);
   assert.ok(b.families.get('Rock')! > b.families.get('Jazz')!);
   assert.equal(profileOf(m, ['xmas-al0-t0', 'xmas-al0-t1']).christmas, 1);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Similarity-first radio and Endless (buildMix).
+const { buildMix } = await import('../src/services/dj/mix.ts');
+const { createUser, issueToken } = await import('../src/services/auth.ts');
+type DjMix = import('@mediamax/shared').DjMix;
+const viewer = await createUser({ username: 'mr-viewer', password: 'pass1234' });
+const V = { authorization: `Bearer ${issueToken(viewer.id, { deviceId: 'mr-v', deviceName: 'test', platform: 'web' }).token}` };
+
+const fam = (id: string) => getFeatureMap().byId(id)!.family;
+const ids = (mix: DjMix) => mix.tracks.map((t) => t.item.id);
+test('radio from a rock song stays rock, even though house matches its key and tempo', () => {
+  const mix = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 20 });
+  assert.ok(ids(mix).filter((id) => fam(id) === 'Rock').length >= 18, ids(mix).join());
+});
+test('unanalysed tracks get no free pass', () => {
+  const mix = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 20, mode: 'mix' });
+  assert.ok(!ids(mix).some((id) => fam(id) === 'Electronic'));
+  assert.ok(!ids(mix).some((id) => getFeatureMap().byId(id)!.christmas));
+});
+test('top-ups keep the anchor: explicit anchorIds, and history[0] for older apps', () => {
+  const drift = ['rock0-al0-t0', 'rock0-al0-t1', 'jazz0-al0-t0', 'jazz0-al0-t1', 'jazz0-al0-t2'];
+  for (const req of [{ anchorIds: ['rock0-al0-t0'], history: drift.slice(1) }, { history: drift }]) {
+    const mix = buildMix(viewer, { ...req, count: 10 });
+    assert.ok(ids(mix).filter((id) => fam(id) === 'Rock').length >= 8, JSON.stringify(req));
+  }
+});
+test('mix mode beat-matches inside the similar group', () => {
+  const mix = buildMix(viewer, { seedItemId: 'dnb0-al0-t0', count: 10, mode: 'mix' });
+  assert.ok(ids(mix).every((id) => fam(id) === 'Electronic' && getFeatureMap().byId(id)!.styles.length));
+  assert.ok(ids(mix).filter((id) => id.startsWith('dnb')).length >= 9);
+});
+test('Christmas: never in ordinary radio; a carol seed or occasion gives Christmas', () => {
+  const rock = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 100 });
+  assert.ok(!ids(rock).some((id) => getFeatureMap().byId(id)!.christmas));
+  for (const req of [{ seedItemId: 'xmas-al0-t0' }, { occasion: 'christmas' as const }]) {
+    const x = buildMix(viewer, { ...req, count: 15 });
+    assert.ok(ids(x).every((id) => getFeatureMap().byId(id)!.christmas), JSON.stringify(req));
+  }
+  const pop = buildMix(viewer, { seedItemId: 'pop-summer', count: 20 });            // album with one carol
+  assert.ok(!ids(pop).some((id) => getFeatureMap().byId(id)!.christmas && id !== 'pop-summer-last-christmas'));
+});
+test('a genre filter of "Xmas" means Christmas music', () => {
+  const x = buildMix(viewer, { genres: ['Xmas'], count: 10 });
+  assert.ok(ids(x).length === 10 && ids(x).every((id) => getFeatureMap().byId(id)!.christmas));
+});
+test('a play rule of "Christmas" means Christmas music, though no library genre is called that', () => {
+  const x = buildMix(viewer, { rules: { includeGenres: ['Christmas'] }, count: 10 });
+  assert.ok(ids(x).length === 10 && ids(x).every((id) => getFeatureMap().byId(id)!.christmas), ids(x).join());
+});
+test('rules exclude the anchor style: plays within the rules, no error', () => {
+  const mix = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 10, genres: ['Jazz'] });
+  assert.ok(ids(mix).every((id) => fam(id) === 'Jazz' || id === 'rock0-al0-t0'));
+});
+
+/** A small library of its own: `n` tracks, each by its own artist on its own album, no genre tags. */
+function ownLibrary(lib: string, tracks: { id: string; genre?: string; timbre?: number[]; bpm?: number; energy?: number }[]) {
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', lib, lib, 'music', '[]', NOW_ISO);
+  for (const t of tracks) {
+    const genres = JSON.stringify(t.genre ? [t.genre] : []);
+    db.insert('items', { id: `${t.id}-ar`, library_id: lib, type: 'artist', title: `${t.id}-ar`, sort_title: `${t.id}-ar`, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: `${t.id}-al`, library_id: lib, type: 'album', title: `${t.id}-al`, sort_title: `${t.id}-al`, parent_id: `${t.id}-ar`, genres, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: t.id, library_id: lib, type: 'track', title: t.id, sort_title: t.id, parent_id: `${t.id}-al`, grandparent_id: `${t.id}-ar`, genres, duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('media', { id: `${t.id}-m`, item_id: t.id, path: `/music/${t.id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+    if (t.timbre) db.insert('track_analysis', { item_id: t.id, version: ANALYSIS_VERSION, analyzed_at: NOW_ISO, timbre: JSON.stringify(t.timbre), bpm: t.bpm ?? 110, energy: t.energy ?? 0.6, camelot: '8B' });
+  }
+  refreshFeatureMap();
+}
+test('untagged library still plays coherent sound', () => {
+  // Cluster A sounds alike (and B the other way); nothing is tagged. Tempo and energy are the same, so only sound separates them.
+  ownLibrary('mr-untagged', [...Array(20)].map((_, i) => {
+    const a = i < 10;
+    const base = a ? [1, 0.1, 0, 0] : [0, 0, 0.1, 1];
+    return { id: `ut-${a ? 'a' : 'b'}${i % 10}`, timbre: base.map((v, d) => v + 0.05 * Math.sin(i * 7 + d * 3)) };
+  }));
+  const mix = buildMix(viewer, { libraryId: 'mr-untagged', seedItemId: 'ut-a0', count: 10 });
+  assert.ok(ids(mix).filter((id) => id.startsWith('ut-a')).length >= 8, ids(mix).join());
+});
+test('tiny mixed library: radio still plays', () => {
+  ownLibrary('mr-tiny', ['Rock', 'House', 'Jazz', 'Classical', 'Country'].map((genre, i) => ({ id: `tiny-${i}`, genre, timbre: [i, 1, 0, 0] })));
+  const mix = buildMix(viewer, { libraryId: 'mr-tiny', seedItemId: 'tiny-0', count: 4 });
+  assert.equal(ids(mix).length, 4);
+});
+test('POST /dj/mix echoes the anchor in request.anchorIds', async () => {
+  const { buildApp } = await import('../src/app.ts');
+  const app = await buildApp();
+  try {
+    const post = (url: string, headers: Record<string, string>, payload: object) => app.inject({ method: 'POST', url: `/api/v1${url}`, headers, payload });
+    const r = await post('/dj/mix', V, { seedItemId: 'rock0-al0-t0', count: 5 });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json().request.anchorIds, ['rock0-al0-t0']);
+  } finally {
+    await app.close();
+  }
 });

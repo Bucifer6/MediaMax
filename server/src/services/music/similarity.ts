@@ -84,7 +84,7 @@ export function topFamily(p: StyleProfile): Family | null {
 }
 
 /** 0-1 closeness of a track's styles to the profile; 0.5 (neutral) when either side has no styles. */
-export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: TrackFeatures): number {
+export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'>): number {
   if (!p.styles.size || !t.styles.length) return 0.5;
   let total = 0;
   for (const s of t.styles) {
@@ -101,7 +101,7 @@ export function styleSimilarity(map: FeatureMap, p: StyleProfile, t: TrackFeatur
 /** 0 shares a style, 1 same family, 2 related family, 3 anything. */
 export type LadderLevel = 0 | 1 | 2 | 3;
 
-export function ladderLevel(map: FeatureMap, p: StyleProfile, t: TrackFeatures): LadderLevel {
+export function ladderLevel(map: FeatureMap, p: StyleProfile, t: Pick<TrackFeatures, 'styles'>): LadderLevel {
   if (!p.styles.size || !t.styles.length) return 3;
   if (t.styles.some((s) => (p.styles.get(s) ?? 0) > 0)) return 0;
   let level: LadderLevel = 3;
