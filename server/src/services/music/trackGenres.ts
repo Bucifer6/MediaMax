@@ -1,5 +1,6 @@
 import { db } from '../../db.js';
 import { isChristmasTag, resolveStyle, splitTag, type Family } from './genres.js';
+import { christmasOnlineTag } from './occasion.js';
 
 /** Where a song's genre tags came from. 'learned' is reserved for stage 2 and never written here. */
 export type GenreSource = 'own' | 'musicbrainz' | 'lastfm' | 'listenbrainz' | 'album' | 'artist' | 'learned';
@@ -21,6 +22,30 @@ const ONLINE: ReadonlySet<GenreSource> = new Set(['musicbrainz', 'lastfm', 'list
 const TRACK_LEVEL: ReadonlySet<GenreSource> = new Set(['own', 'musicbrainz', 'lastfm', 'listenbrainz']);
 const MAX_STYLES = 6;
 const MIN_RELATIVE = 0.25;
+/**
+ * An online source makes a song Christmas only when its whole-word Christmas tags carry at least this share of the
+ * source's total tag count (an equal share per tag when counts are missing): a low-count tail tag is noise.
+ */
+export const ONLINE_CHRISTMAS_MIN_SHARE = 0.2;
+/** Tags kept per online source and song (heaviest first): Last.fm sends up to 100, and its tail is noise. */
+export const MAX_TAGS_PER_SOURCE = 20;
+
+/**
+ * Online tag text -> its style and whether it says Christmas. Crowd tags repeat across a library ("rock", "seen live"),
+ * so a full rebuild resolves each distinct tag once. Cleared when it grows past ONLINE_MEMO_MAX.
+ */
+const onlineMemo = new Map<string, { info: { style: string; family: Family | null }; xmas: boolean }>();
+const ONLINE_MEMO_MAX = 50_000;
+function onlineTag(name: string) {
+  let hit = onlineMemo.get(name);
+  if (!hit) {
+    if (onlineMemo.size >= ONLINE_MEMO_MAX) onlineMemo.clear();
+    onlineMemo.set(name, (hit = { info: resolveStyle(name), xmas: christmasOnlineTag(name) }));
+  }
+  return hit;
+}
+
+const countOf = (t: { count?: number }) => (typeof t.count === 'number' && t.count > 0 ? t.count : null);
 
 /** Blend per-source tags into weighted canonical styles for one song. */
 export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean }): ResolvedStyles {
@@ -29,18 +54,26 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
   let christmas = false;
 
   for (const { source, tags } of sources) {
+    const online = ONLINE.has(source);
     const parts: { style: string; family: Family | null; count: number | null }[] = [];
+    // Online: the share of this source's whole tag count held by its Christmas tags (equal shares without counts).
+    const allCounted = online && tags.every((t) => countOf(t) != null);
+    let tagTotal = 0, xmasTotal = 0;
     for (const t of tags) {
-      const count = typeof t.count === 'number' && t.count > 0 ? t.count : null;
-      for (const name of ONLINE.has(source) ? [t.name.trim()] : splitTag(t.name)) {
+      const count = countOf(t);
+      for (const name of online ? [t.name.trim()] : splitTag(t.name)) {
         if (!name) continue;
-        const xmas = isChristmasTag(name);
-        const info = resolveStyle(name);
-        if (ONLINE.has(source) && !info.family && !xmas) continue;
-        if (xmas && TRACK_LEVEL.has(source)) christmas = true;
+        const { info, xmas } = online ? onlineTag(name) : { info: resolveStyle(name), xmas: isChristmasTag(name) };
+        if (online) {
+          const w = allCounted ? count! : 1;
+          tagTotal += w;
+          if (xmas) xmasTotal += w;
+        } else if (xmas && TRACK_LEVEL.has(source)) christmas = true;
+        if (online && !info.family && !xmas) continue;
         parts.push({ ...info, count });
       }
     }
+    if (online && TRACK_LEVEL.has(source) && xmasTotal > 0 && xmasTotal >= ONLINE_CHRISTMAS_MIN_SHARE * tagTotal) christmas = true;
     if (!parts.length) continue;
     const useCounts = parts.every((p) => p.count != null);
     const total = useCounts ? parts.reduce((a, p) => a + p.count!, 0) : parts.length;
@@ -64,34 +97,65 @@ export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: bool
   return { styles, family: decider?.family ?? null, familySource, christmas };
 }
 
-/** Replace one online source's raw tags for a song. Does nothing when the song no longer exists. */
+/** Replace one online source's raw tags for a song, keeping its 20 heaviest. Does nothing when the song no longer exists. */
 export function saveTrackGenres(itemId: string, source: 'musicbrainz' | 'lastfm' | 'listenbrainz', tags: { name: string; count?: number }[]): void {
+  const seen = new Set<string>();
+  const keep: { name: string; count: number | null }[] = [];
+  // Array.prototype.sort is stable, so equal counts keep the service's order.
+  for (const t of [...tags].sort((a, b) => (countOf(b) ?? 0) - (countOf(a) ?? 0))) {
+    const name = t.name.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    keep.push({ name, count: t.count ?? null });
+    if (keep.length >= MAX_TAGS_PER_SOURCE) break;
+  }
   db.tx(() => {
     if (!db.get('SELECT 1 FROM items WHERE id = ?', itemId)) return;
     db.run('DELETE FROM track_genres WHERE item_id = ? AND source = ?', itemId, source);
-    for (const t of tags) {
-      const name = t.name.trim();
-      if (name) db.run('INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES (?, ?, ?, ?)', itemId, source, name, t.count ?? null);
-    }
+    for (const t of keep) db.run('INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES (?, ?, ?, ?)', itemId, source, t.name, t.count);
   });
 }
 
-interface Row { item_id: string; source: string; tag: string; count: number | null }
-/** Stored online tags grouped by song and source; all songs when no ids are given. */
-export function loadTrackGenres(ids?: string[]): Map<string, SourceTags[]> {
-  const out = new Map<string, SourceTags[]>();
-  const add = (r: Row) => {
+interface Row { item_id: string; source: string; tags: string }
+// One row per song and source, its tags heaviest first as JSON ([[tag, count], ...]): reading one row per tag cost
+// about twice as much on a full rebuild. Rows stored before the 20-tag cap existed are cut to the same 20 here.
+const SELECT = `SELECT item_id, source, json_group_array(json_array(tag, count) ORDER BY count DESC, rowid) tags FROM track_genres`;
+const CHUNK = 500;
+
+function group(rows: Iterable<Row>, out: Map<string, SourceTags[]>): void {
+  for (const r of rows) {
     let list = out.get(r.item_id);
     if (!list) out.set(r.item_id, (list = []));
-    let s = list.find((x) => x.source === r.source);
-    if (!s) list.push((s = { source: r.source as GenreSource, tags: [] }));
-    s.tags.push(r.count == null ? { name: r.tag } : { name: r.tag, count: r.count });
-  };
-  if (!ids) { for (const r of db.all<Row>('SELECT item_id, source, tag, count FROM track_genres ORDER BY item_id, source, tag')) add(r); return out; }
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
-    const q = chunk.map(() => '?').join(',');
-    for (const r of db.all<Row>(`SELECT item_id, source, tag, count FROM track_genres WHERE item_id IN (${q}) ORDER BY item_id, source, tag`, ...chunk)) add(r);
+    const tags = (JSON.parse(r.tags) as [string, number | null][]).slice(0, MAX_TAGS_PER_SOURCE);
+    list.push({ source: r.source as GenreSource, tags: tags.map(([name, count]) => (count == null ? { name } : { name, count })) });
+  }
+}
+
+/** Stored online tags (at most 20 per source) grouped by song and source; all songs when no ids are given. */
+export function loadTrackGenres(ids?: string[]): Map<string, SourceTags[]> {
+  const out = new Map<string, SourceTags[]>();
+  if (!ids) { group(db.iterate<Row>(`${SELECT} GROUP BY item_id, source`), out); return out; }
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    group(db.iterate<Row>(`${SELECT} WHERE item_id IN (${chunk.map(() => '?').join(',')}) GROUP BY item_id, source`, ...chunk), out);
   }
   return out;
+}
+
+/**
+ * Pair each row with its song's stored online tags, reading them one chunk of songs at a time, so a full rebuild never
+ * holds the whole library's tags at once. With `read` false every row is paired with no tags and nothing is read.
+ */
+export function* withTrackGenres<T extends { id: string }>(rows: Iterable<T>, read = true, chunkSize = CHUNK): Generator<[T, SourceTags[] | undefined]> {
+  let buf: T[] = [];
+  const flush = function* () {
+    const online = read ? loadTrackGenres(buf.map((r) => r.id)) : null;
+    for (const r of buf) yield [r, online?.get(r.id)] as [T, SourceTags[] | undefined];
+    buf = [];
+  };
+  for (const r of rows) {
+    buf.push(r);
+    if (buf.length >= chunkSize) yield* flush();
+  }
+  if (buf.length) yield* flush();
 }

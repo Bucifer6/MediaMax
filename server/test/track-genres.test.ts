@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
-const { resolveTrackStyles, saveTrackGenres, loadTrackGenres } = await import('../src/services/music/trackGenres.ts');
+const { resolveTrackStyles, saveTrackGenres, loadTrackGenres, withTrackGenres } = await import('../src/services/music/trackGenres.ts');
 
 const t = (...names: string[]) => names.map((name) => ({ name }));
 const names = (r: ReturnType<typeof resolveTrackStyles>) => r.styles.map((s) => s.style);
@@ -74,4 +74,78 @@ test('saveTrackGenres replaces and survives deletion', () => {
   saveTrackGenres('tg-gone', 'lastfm', [{ name: 'house' }]);
   assert.equal(loadTrackGenres(['tg-gone']).size, 0);
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM track_genres WHERE item_id = 'tg-gone'")!.n, 0);
+});
+
+const xmas = (source: 'lastfm' | 'musicbrainz' | 'listenbrainz', tags: { name: string; count?: number }[]) =>
+  resolveTrackStyles({ sources: [{ source, tags }] }).christmas;
+
+test('online christmas: names and words that only contain a Christmas word do not count', () => {
+  assert.equal(xmas('lastfm', [{ name: 'britpop', count: 100 }, { name: 'rock', count: 80 }, { name: 'noel gallagher', count: 3 }]), false);
+  assert.equal(resolveTrackStyles({ sources: [
+    { source: 'own', tags: t('Rock') },
+    { source: 'lastfm', tags: [{ name: 'britpop', count: 100 }, { name: 'rock', count: 60 }, { name: 'noel gallagher', count: 3 }] },
+  ] }).christmas, false);
+  assert.equal(xmas('lastfm', [{ name: 'holiday', count: 100 }]), false, 'a bare holiday is not enough');
+  assert.equal(xmas('lastfm', [{ name: 'noel', count: 100 }]), false, 'a bare noel is not enough');
+  assert.equal(xmas('lastfm', [{ name: 'not christmas', count: 100 }]), false);
+  assert.equal(xmas('lastfm', [{ name: 'non-christmas', count: 100 }, { name: 'pop', count: 10 }]), false);
+  assert.equal(xmas('lastfm', [{ name: 'manoel', count: 100 }]), false);
+  assert.equal(xmas('lastfm', [{ name: 'kein Weihnachten', count: 100 }]), false);
+  assert.equal(xmas('lastfm', [{ name: 'christmas no 1', count: 100 }]), true, 'a negation after the Christmas word does not negate it');
+});
+
+test('online christmas: a whole-word Christmas tag counts only with real weight in its source', () => {
+  assert.equal(xmas('lastfm', [{ name: 'pop', count: 100 }, { name: 'christmas', count: 50 }]), true);
+  assert.equal(xmas('lastfm', [{ name: 'pop', count: 100 }, { name: 'rock', count: 90 }, { name: 'christmas', count: 5 }]), false);
+  assert.equal(xmas('musicbrainz', [{ name: 'christmas music', count: 3 }, { name: 'pop', count: 1 }]), true);
+  assert.equal(xmas('lastfm', [{ name: 'holiday music', count: 40 }, { name: 'pop', count: 60 }]), true);
+  assert.equal(xmas('listenbrainz', [{ name: 'Weihnachten', count: 2 }, { name: 'schlager', count: 2 }]), true);
+  // without counts every tag has an equal share
+  assert.equal(xmas('lastfm', [{ name: 'christmas' }, { name: 'pop' }]), true);
+  assert.equal(xmas('lastfm', [{ name: 'christmas' }, ...['pop', 'rock', 'jazz', 'soul', 'funk'].map((name) => ({ name }))]), false);
+});
+
+test('local christmas tags keep the stage 1a rules', () => {
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'own', tags: t('Holiday') }] }).christmas, true);
+  assert.equal(resolveTrackStyles({ sources: [{ source: 'own', tags: t('Pop', 'Rock', 'Jazz', 'Soul', 'Christmas') }] }).christmas, true);
+});
+
+test('saveTrackGenres keeps the 20 heaviest tags of a source', () => {
+  const now = new Date().toISOString();
+  db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'tg-lib', 'Music', 'music', '[]', now);
+  db.insert('items', { id: 'tg-cap', library_id: 'tg-lib', type: 'track', title: 'x', sort_title: 'x', added_at: now, updated_at: now });
+  const tags = Array.from({ length: 60 }, (_, i) => ({ name: `tag${i}`, count: (i * 37) % 60 + 1 })); // counts 1..60, shuffled
+  saveTrackGenres('tg-cap', 'lastfm', tags);
+  const stored = db.all<{ tag: string; count: number }>("SELECT tag, count FROM track_genres WHERE item_id = 'tg-cap'");
+  assert.equal(stored.length, 20);
+  assert.deepEqual(stored.map((r) => r.count).sort((a, b) => b - a), Array.from({ length: 20 }, (_, i) => 60 - i));
+  // ties keep their input order
+  saveTrackGenres('tg-cap', 'musicbrainz', Array.from({ length: 25 }, (_, i) => ({ name: `same${i}`, count: 1 })));
+  const same = db.all<{ tag: string }>("SELECT tag FROM track_genres WHERE item_id = 'tg-cap' AND source = 'musicbrainz'").map((r) => r.tag).sort();
+  assert.deepEqual(same, Array.from({ length: 20 }, (_, i) => `same${i}`).sort());
+});
+
+test('loadTrackGenres returns at most 20 tags per source, the heaviest', () => {
+  const now = new Date().toISOString();
+  db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'tg-lib', 'Music', 'music', '[]', now);
+  db.insert('items', { id: 'tg-old', library_id: 'tg-lib', type: 'track', title: 'x', sort_title: 'x', added_at: now, updated_at: now });
+  for (let i = 0; i < 50; i++) db.run('INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, ?, ?, ?)', 'tg-old', 'lastfm', `t${i}`, i + 1);
+  db.run('INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, ?, ?, ?)', 'tg-old', 'musicbrainz', 'house', 2);
+  for (const map of [loadTrackGenres(['tg-old']), loadTrackGenres()]) {
+    const list = map.get('tg-old')!;
+    const lf = list.find((s) => s.source === 'lastfm')!;
+    assert.equal(lf.tags.length, 20);
+    assert.equal(Math.min(...lf.tags.map((x) => x.count!)), 31);
+    assert.deepEqual(list.find((s) => s.source === 'musicbrainz')!.tags, [{ name: 'house', count: 2 }]);
+  }
+});
+
+test('withTrackGenres pairs each row with its tags across chunks, and reads nothing when asked not to', () => {
+  const rows = ['tg-cap', 'tg-none', 'tg-old', 'tg-1'].map((id) => ({ id }));
+  const got = [...withTrackGenres(rows, true, 2)];
+  assert.deepEqual(got.map(([r]) => r.id), rows.map((r) => r.id));
+  assert.equal(got[1][1], undefined);
+  assert.equal(got[2][1]!.find((s) => s.source === 'lastfm')!.tags.length, 20);
+  assert.deepEqual(got[3][1], loadTrackGenres(['tg-1']).get('tg-1'));
+  assert.ok([...withTrackGenres(rows, false, 2)].every(([, o]) => o === undefined));
 });

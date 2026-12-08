@@ -33,6 +33,23 @@ export function christmasRequested(text: string): boolean {
   return !!f && REQUEST_PATTERNS.some((p) => p.test(f));
 }
 
+// The request patterns as one expression: run on every crowd tag of every song in a feature-map rebuild.
+const ANY_REQUEST = new RegExp(REQUEST_PATTERNS.map((p) => `(?:${p.source})`).join('|'));
+// "not christmas", "non-xmas", "anti-christmas", "kein Weihnachten", "sin navidad": a tag that says what a song is not.
+// Only before the Christmas words: "christmas no 1" is still Christmas.
+const NEGATION = /(^| )(?:not|non|no|anti|nicht|kein|keine|sin|senza|fara)(?= |$)/g;
+const negated = (f: string) => [...f.matchAll(NEGATION)].some((m) => ANY_REQUEST.test(f.slice(m.index + m[0].length)));
+
+/**
+ * True when a crowd tag from an online service (Last.fm, MusicBrainz, ListenBrainz) says Christmas. Stricter than
+ * isChristmasTag, which is for the library's own tags: the request rules (whole words, a bare "Noël" or "holiday" only
+ * next to a music word), so "Noel Gallagher", "Manoel" or "summer holiday" are not Christmas, and no negations.
+ */
+export function christmasOnlineTag(tag: string): boolean {
+  const f = fold(tag);
+  return !!f && ANY_REQUEST.test(f) && !negated(f);
+}
+
 function titleHit(s: string | null | undefined): boolean {
   if (!s) return false;
   const f = fold(s);

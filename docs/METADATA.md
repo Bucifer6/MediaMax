@@ -205,9 +205,12 @@ Endless, Play as mix, Your DJ and Made for you can place songs whose files have 
    with an artist MBID, linked to library artists and stored in `artist_similarity`; rechecked weekly.
 
 Each source's answer is remembered in `recognition_checks`, so a rerun asks only about new tracks, tracks whose recording
-MBID changed, and checks older than 90 days; a run handles up to 1,500 tracks. Online tags count only when they name a
-known style or Christmas ("seen live", "favourites", "british" are dropped). The Christmas signal comes only from a song's
-own tag and its MusicBrainz, ListenBrainz and Last.fm recording tags, never from artist genres.
+MBID changed, and checks older than 90 days; a run handles up to 1,500 tracks. Only the 20 heaviest tags per source and
+track are kept. Online tags count only when they name a known style or Christmas ("seen live", "favourites", "british" are
+dropped). The Christmas signal comes only from a song's own tag and its MusicBrainz, ListenBrainz and Last.fm recording
+tags, never from artist genres. An online source says Christmas only with whole-word Christmas tags ("christmas",
+"xmas music", "Weihnachten"; a bare "noel" or "holiday" only next to a music word, no negations such as "not christmas")
+that hold at least a fifth of that source's tag count, so a "noel gallagher" or a low-count tail tag does not count.
 
 **Displayed genres never change**: `items.genres` of tracks, albums and artists is not written and media files are never
 touched; the tags only feed the style used by radio, mixes, Your DJ and Made for you. A track whose genres an admin edited

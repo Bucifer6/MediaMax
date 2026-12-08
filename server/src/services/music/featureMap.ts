@@ -2,7 +2,7 @@ import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
 import { resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
-import { loadTrackGenres, resolveTrackStyles, type SourceTags } from './trackGenres.js';
+import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type SourceTags } from './trackGenres.js';
 
 const log = logger('music');
 
@@ -291,11 +291,10 @@ export class FeatureMap {
     this.albums = new Map();
     const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)")?.n ?? 0;
     this.ensureCap(total + 16);
-    const online = loadTrackGenres(); // every song's online tags in one query
-    for (const r of db.iterate<Row>(SQL)) {
+    for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL))) { // online tags read per chunk of songs
       const idx = this.tracks.length;
       this.ensureCap(idx + 1);
-      const t = this.put(r, idx, online.get(r.id));
+      const t = this.put(r, idx, online);
       this.tracks.push(t);
       this.ids.set(t.id, t);
     }
@@ -433,9 +432,8 @@ export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'none';
  */
 export function familySourceCounts(withOnline: boolean): Record<FamilySourceGroup, number> {
   const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, none: 0 };
-  const online = withOnline ? loadTrackGenres() : new Map<string, SourceTags[]>();
-  for (const r of db.iterate<Row>(SQL)) {
-    const s = resolveRow(r, online.get(r.id)).resolved.familySource;
+  for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL), withOnline)) {
+    const s = resolveRow(r, online).resolved.familySource;
     out[s === 'own' || s === 'album' || s === 'artist' ? s : s ? 'online' : 'none']++;
   }
   return out;
