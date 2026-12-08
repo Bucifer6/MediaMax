@@ -227,3 +227,26 @@ test('zeroNonFinite replaces NaN and Inf samples with 0 and counts them', () => 
   assert.deepEqual([...pcm], [0.5, 0, 0, 0.25, 0, -0.5]);
   assert.equal(zeroNonFinite(new Float32Array(0)), 0);
 });
+
+test('a 2-minute song measured as one window: the same vector, with the event loop let in every few tens of ms', async () => {
+  const ex = [groove(126, 0.5, 119)];
+  let last = performance.now();
+  let longest = 0;
+  let ticks = 0;
+  let on = true;
+  const tick = () => {
+    const t = performance.now();
+    longest = Math.max(longest, t - last);
+    last = t;
+    ticks++;
+    if (on) setImmediate(tick);
+  };
+  setImmediate(tick);
+  const v = await soundVectorAsync(ex, R);
+  await new Promise((r) => setImmediate(r));
+  on = false;
+  console.log(`one 119 s window: longest block ${longest.toFixed(0)} ms, ${ticks} turns of the event loop`);
+  assert.deepEqual(v, soundVector(ex, R));
+  assert.ok(ticks >= 10, `other work ran ${ticks} time(s)`);
+  assert.ok(longest < 250, `longest block ${longest.toFixed(0)} ms`);
+});

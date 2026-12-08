@@ -3,7 +3,7 @@
  * rhythm feel, vocal presence, dynamics). Measured on up to three 30 s excerpts of the decoded mono PCM (11025 Hz) and
  * averaged. The order and meaning of the numbers is part of the stored format: change them only with SOUND_VERSION.
  */
-import { chroma, estimateKey, hann, magnitudes, melBank, mfccFrame, MFCC_COEFFS, onsetEnvelope } from './dsp.js';
+import { chromaSteps, estimateKey, hann, magnitudes, melBank, mfccFrame, MFCC_COEFFS, onsetEnvelopeSteps, runSteps, runStepsAsync, type Steps } from './dsp.js';
 
 export const SOUND_VERSION = 1;
 export const EXCERPT_SECONDS = 30;
@@ -86,8 +86,8 @@ function median(buf: Float32Array, m: number) {
   return buf[m >> 1];
 }
 
-/** Σ P² ÷ Σ (H² + P²) with H the 17-frame median along time and P the 17-bin median along frequency. */
-function percussiveShare(spec: Float32Array[]): number {
+/** Σ P² ÷ Σ (H² + P²) with H the 17-frame median along time and P the 17-bin median along frequency. Pauses every 8 frames. */
+function* percussiveShare(spec: Float32Array[]): Steps<number> {
   const T = spec.length;
   const K = spec[0].length;
   const R = 8;
@@ -95,6 +95,7 @@ function percussiveShare(spec: Float32Array[]): number {
   let sp = 0;
   let sh = 0;
   for (let t = 0; t < T; t++) {
+    if ((t & 7) === 7) yield;
     const row = spec[t];
     const t0 = Math.max(0, t - R);
     const t1 = Math.min(T - 1, t + R);
@@ -116,7 +117,7 @@ function percussiveShare(spec: Float32Array[]): number {
  * Share of the modulation spectrum (0.5–20 Hz) of a band's energy envelope that lies at 3–8 Hz (syllable rate).
  * The envelope is taken at 43 frames/s so that 8 Hz is well below its Nyquist.
  */
-function vocalModulation(pcm: Float32Array, rate: number): number {
+function* vocalModulation(pcm: Float32Array, rate: number): Steps<number> {
   const n = 512;
   const hop = 256;
   const fps = rate / hop;
@@ -129,6 +130,7 @@ function vocalModulation(pcm: Float32Array, rate: number): number {
   const hi = bin(3400, rate, n);
   const env: number[] = [];
   for (let off = 0; off + n <= pcm.length; off += hop) {
+    if ((env.length & 255) === 255) yield;
     for (let i = 0; i < n; i++) frame[i] = pcm[off + i] * win[i];
     magnitudes(frame, mag, re, im);
     let e = 0;
@@ -166,6 +168,11 @@ function vocalModulation(pcm: Float32Array, rate: number): number {
  * A flat envelope (no onsets, or audio that was all NaN) has no beat: the defaults. Exported for tests.
  */
 export function rhythm(env: Float64Array, fps: number) {
+  return runSteps(rhythmSteps(env, fps));
+}
+
+/** rhythm as steps: pauses between stability windows and between swing periods. */
+function* rhythmSteps(env: Float64Array, fps: number): Steps<{ pulse: number; stability: number; swing: number }> {
   const out = { pulse: 0, stability: 0, swing: 0.5 };
   const minLag = Math.round(0.25 * fps);
   const maxLag = Math.round(2 * fps);
@@ -204,7 +211,10 @@ export function rhythm(env: Float64Array, fps: number) {
   const win = Math.round(6 * fps);
   const step = Math.round(3 * fps);
   const lags: number[] = [];
-  for (let a = 0; a + win <= env.length; a += step) lags.push(bestLag(a, a + win).lag);
+  for (let a = 0; a + win <= env.length; a += step) {
+    lags.push(bestLag(a, a + win).lag);
+    yield;
+  }
   if (lags.length >= 2) {
     const m = mean(lags);
     out.stability = m > 0 ? Math.max(0, Math.min(1, 1 - std(lags) / m)) : 0;
@@ -229,6 +239,7 @@ export function rhythm(env: Float64Array, fps: number) {
   let phase = 0;
   let bestScore = -1;
   for (let p = Math.max(1, whole.lag - 1); p <= whole.lag + 1 + 1e-9; p += 0.05) {
+    yield;
     for (let ph = 0; ph < p; ph += 0.5) {
       const sc = grid(ph, p, 0);
       if (sc > bestScore) {
@@ -273,7 +284,8 @@ interface Measured {
   meanDb: number;
 }
 
-function measure(pcm: Float32Array, rate: number): Measured | null {
+/** One excerpt's measurements as steps (runSteps/runStepsAsync): pauses every 16 frames and between the passes. */
+function* measure(pcm: Float32Array, rate: number): Steps<Measured | null> {
   if (pcm.length < 5 * rate) return null;
   const win = hann(N);
   const frame = new Float64Array(N);
@@ -317,6 +329,7 @@ function measure(pcm: Float32Array, rate: number): Measured | null {
   const ch = new Float64Array(12);
 
   for (let off = 0; off + N <= pcm.length; off += HOP) {
+    if (((off / HOP) & 15) === 15) yield;
     let e = 0;
     let raw = 0;
     let peak = 0;
@@ -431,10 +444,11 @@ function measure(pcm: Float32Array, rate: number): Measured | null {
   for (let b = 0; b < 6; b++) v.push(contrast[b] / frames);
   for (let b = 0; b < 6; b++) v.push(share[b] / frames);
   v.push(cFrames ? cPeak / cFrames : 0, cFrames ? cEntropy / cFrames : 0, cFrames > 1 ? cFlux / (cFrames - 1) : 0);
-  v.push(estimateKey(chroma(pcm, rate)).confidence);
+  yield;
+  v.push(estimateKey(yield* chromaSteps(pcm, rate)).confidence);
 
-  const { env, fps, low } = onsetEnvelope(pcm, rate);
-  const r = rhythm(env, fps);
+  const { env, fps, low } = yield* onsetEnvelopeSteps(pcm, rate);
+  const r = yield* rhythmSteps(env, fps);
   let sEnv = 0;
   let sLow = 0;
   for (let i = 0; i < env.length; i++) {
@@ -442,8 +456,8 @@ function measure(pcm: Float32Array, rate: number): Measured | null {
     sLow += low[i];
   }
   v.push(onsetRate(env, fps) / 10, r.pulse, r.stability, r.swing, sEnv > 0 ? sLow / sEnv : 0);
-  v.push(percussiveShare(spec));
-  v.push(vocal / frames, vocalModulation(pcm, rate));
+  v.push(yield* percussiveShare(spec));
+  v.push(vocal / frames, yield* vocalModulation(pcm, rate));
   const sorted = Float64Array.from(rmsDb).sort();
   v.push((percentile(sorted, 0.95) - percentile(sorted, 0.1)) / 40, crest / frames);
   return { values: v.map((x) => (Number.isFinite(x) ? x : 0)), meanDb: mean(rmsDb) };
@@ -451,20 +465,23 @@ function measure(pcm: Float32Array, rate: number): Measured | null {
 
 /** The 55 per-excerpt measurements, or null for audio under 5 s or with fewer than 10 non-silent frames. */
 export function excerptFeatures(pcm: Float32Array, rate: number): number[] | null {
-  return measure(pcm, rate)?.values ?? null;
+  return runSteps(measure(pcm, rate))?.values ?? null;
 }
 
 /** The 58-number vector of a song: excerpt means plus how much loudness, brightness and onset rate vary between excerpts. */
 export function soundVector(excerpts: Float32Array[], rate: number): number[] | null {
-  return combine(excerpts.map((e) => measure(e, rate)));
+  return combine(excerpts.map((e) => runSteps(measure(e, rate))));
 }
 
-/** soundVector for background work: yields to the event loop before each excerpt, so no single block measures more than one. */
+/**
+ * soundVector for background work, with the same result: yields to the event loop before each excerpt and about every
+ * 25 ms inside one (a 2-minute song measured as one window would otherwise block for over a second).
+ */
 export async function soundVectorAsync(excerpts: Float32Array[], rate: number): Promise<number[] | null> {
   const ms: (Measured | null)[] = [];
   for (const e of excerpts) {
     await new Promise((r) => setImmediate(r));
-    ms.push(measure(e, rate));
+    ms.push(await runStepsAsync(measure(e, rate)));
   }
   return combine(ms);
 }

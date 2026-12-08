@@ -3,6 +3,34 @@
  * Input is mono float PCM at a low sample rate (11025 Hz is plenty for rhythm and harmony).
  */
 
+/* ------------------------------- steps ------------------------------ */
+
+/**
+ * A long computation written as a generator that yields wherever it may pause (between chunks of frames). runSteps()
+ * finishes it in one go; runStepsAsync() lets the event loop in about every SLICE_MS. Both give the same result.
+ */
+export type Steps<T> = Generator<void, T, void>;
+const SLICE_MS = 25;
+
+export function runSteps<T>(g: Steps<T>): T {
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
+export async function runStepsAsync<T>(g: Steps<T>): Promise<T> {
+  let since = performance.now();
+  let r = g.next();
+  while (!r.done) {
+    if (performance.now() - since >= SLICE_MS) {
+      await new Promise((resolve) => setImmediate(resolve));
+      since = performance.now();
+    }
+    r = g.next();
+  }
+  return r.value;
+}
+
 /* ------------------------------- FFT -------------------------------- */
 
 const twiddleCache = new Map<number, { cos: Float64Array; sin: Float64Array; rev: Uint32Array }>();
@@ -107,6 +135,11 @@ export function zeroNonFinite(pcm: Float32Array): number {
  * band alone (< ~160 Hz: kick drums and bass), which tells the beat from the off-beat hi-hats.
  */
 export function onsetEnvelope(pcm: Float32Array, rate: number, n = 1024, hop = 256): { env: Float64Array; fps: number; low: Float64Array } {
+  return runSteps(onsetEnvelopeSteps(pcm, rate, n, hop));
+}
+
+/** onsetEnvelope as steps: pauses every 128 frames. */
+export function* onsetEnvelopeSteps(pcm: Float32Array, rate: number, n = 1024, hop = 256): Steps<{ env: Float64Array; fps: number; low: Float64Array }> {
   const frames = Math.max(0, Math.floor((pcm.length - n) / hop));
   const env = new Float64Array(frames);
   const low = new Float64Array(frames);
@@ -135,6 +168,7 @@ export function onsetEnvelope(pcm: Float32Array, rate: number, n = 1024, hop = 2
     }
     env[f] = flux;
     low[f] = lowFlux;
+    if ((f & 127) === 127) yield;
   }
   return { env, fps: rate / hop, low };
 }
@@ -291,6 +325,12 @@ const CAMELOT_MAJOR = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
 const CAMELOT_MINOR = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
 
 export function chroma(pcm: Float32Array, rate: number, n = 4096, hop = 2048): Float64Array {
+  return runSteps(chromaSteps(pcm, rate, n, hop));
+}
+
+/** chroma as steps: pauses every 32 frames. */
+export function* chromaSteps(pcm: Float32Array, rate: number, n = 4096, hop = 2048): Steps<Float64Array> {
+  let count = 0;
   const out = new Float64Array(12);
   const win = hann(n);
   const frame = new Float64Array(n);
@@ -307,6 +347,7 @@ export function chroma(pcm: Float32Array, rate: number, n = 4096, hop = 2048): F
     if (Math.abs(midi - Math.round(midi)) < 0.35) pc[k] = ((Math.round(midi) % 12) + 12) % 12;
   }
   for (let off = 0; off + n <= pcm.length; off += hop) {
+    if ((++count & 31) === 0) yield;
     let e = 0;
     for (let i = 0; i < n; i++) {
       frame[i] = pcm[off + i] * win[i];
