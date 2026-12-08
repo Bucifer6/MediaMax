@@ -819,23 +819,31 @@ test('withSongGenres does not count learned rows', async () => {
   assert.equal(recognitionStatus().withSongGenres, before + 1);
 });
 
-test('recognitionStatus reports measured sound, learned songs and the learner\'s accuracy', async () => {
+test('recognitionStatus reports measured sound of all tracks, learned styles in effect and the learner\'s accuracy', async () => {
   const { recognitionStatus } = await import('../src/services/music/recognise.ts');
   const { saveLearnedGenres } = await import('../src/services/music/trackGenres.ts');
   const { setLearnerState } = await import('../src/services/music/learnerState.ts');
-  const { SOUND_VERSION } = await import('../src/services/dj/sound.ts');
+  const { refreshFeatureMap } = await import('../src/services/music/featureMap.ts');
+  const { SOUND_DIM, SOUND_VERSION } = await import('../src/services/dj/sound.ts');
+  const { encodeVector } = await import('../src/services/dj/soundAnalysis.ts');
   const now = new Date().toISOString();
   db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'rs-lib', 'Music', 'music', '[]', now);
-  for (const id of ['rs-a', 'rs-b']) {
-    db.insert('items', { id, library_id: 'rs-lib', type: 'track', title: id, sort_title: id, added_at: now, updated_at: now });
-    db.insert('media', { id: `${id}-m`, item_id: id, path: `/m/${id}.mp3`, container: 'mp3', duration_ms: 1000, size: 1, mtime: 1 });
-  }
+  db.insert('items', { id: 'rs-al', library_id: 'rs-lib', type: 'album', title: 'Rock album', sort_title: 'r', genres: '["Rock"]', added_at: now, updated_at: now });
+  refreshFeatureMap(); // earlier tests stored rows without telling the map
   const before = recognitionStatus();
-  db.run('INSERT INTO track_sound (item_id, version, media_mtime, analyzed_at, vector) VALUES (?, ?, 1, ?, ?)', 'rs-a', SOUND_VERSION, now, JSON.stringify([0]));
-  saveLearnedGenres(new Map([['rs-b', [{ name: 'House', count: 900 }]]]), { replaceAll: false });
-  setLearnerState({ version: 1, soundVersion: SOUND_VERSION, examples: 300, labelHash: 1, fullAt: Date.now(), trusted: true, accuracy: 0.9, highAccuracy: 0.95, samples: 100, predicted: 1 });
+  for (const [id, parent, media] of [['rs-a', null, true], ['rs-b', null, true], ['rs-c', 'rs-al', true], ['rs-d', null, false]] as const) {
+    db.insert('items', { id, library_id: 'rs-lib', type: 'track', title: id, sort_title: id, parent_id: parent, added_at: now, updated_at: now });
+    if (media) db.insert('media', { id: `${id}-m`, item_id: id, path: `/m/${id}.mp3`, container: 'mp3', duration_ms: 1000, size: 1, mtime: 1 });
+  }
+  db.run('INSERT INTO track_sound (item_id, version, media_mtime, analyzed_at, vector) VALUES (?, ?, 1, ?, ?)', 'rs-a', SOUND_VERSION, now, encodeVector(new Array(SOUND_DIM).fill(0.5)));
+  // rs-b has no genres: its learned style is in effect. rs-c inherits Rock from its album and rs-d has no media: theirs are not.
+  for (const id of ['rs-b', 'rs-c', 'rs-d']) saveLearnedGenres(new Map([[id, [{ name: 'House', count: 900 }]]]), { replaceAll: false });
+  setLearnerState({ version: 3, soundVersion: SOUND_VERSION, examples: 300, labelHash: 1, fullAt: Date.now(), trusted: true, accuracy: 0.9, highAccuracy: 0.95, samples: 100, highSamples: 60, predicted: 3 });
+  refreshFeatureMap();
   const s = recognitionStatus();
   assert.equal(s.soundAnalysed, (before.soundAnalysed ?? 0) + 1);
-  assert.equal(s.learned, (before.learned ?? 0) + 1);
+  assert.equal(s.soundTotal, (before.soundTotal ?? 0) + 3, 'every track with a media file');
+  assert.equal(s.soundTotal, s.tracks);
+  assert.equal(s.learned, (before.learned ?? 0) + 1, 'only songs whose learned style is in effect');
   assert.equal(s.learnerAccuracy, 0.9);
 });

@@ -3133,6 +3133,7 @@ export const en = {
   'admin.musicIdentification.recognitionWithSongGenres': 'With song genres',
   'admin.musicIdentification.recognitionArtistsLinked': 'Artists linked to similar artists',
   'admin.musicIdentification.recognitionSoundAnalysed': 'Sound measured',
+  'admin.musicIdentification.recognitionCountOfTotal': '{count} of {total}',
   'admin.musicIdentification.recognitionLearned': 'Styles learned from sound',
   'admin.musicIdentification.recognitionLearnerAccuracy': 'Learner accuracy',
   'admin.musicIdentification.recognitionLearnerAccuracyNone': 'not yet',

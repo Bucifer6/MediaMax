@@ -3075,6 +3075,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.recognitionWithSongGenres': 'Cu genuri proprii',
   'admin.musicIdentification.recognitionArtistsLinked': 'Artiști legați de artiști similari',
   'admin.musicIdentification.recognitionSoundAnalysed': 'Sunet măsurat',
+  'admin.musicIdentification.recognitionCountOfTotal': '{count} din {total}',
   'admin.musicIdentification.recognitionLearned': 'Stiluri învățate din sunet',
   'admin.musicIdentification.recognitionLearnerAccuracy': 'Acuratețea învățării',
   'admin.musicIdentification.recognitionLearnerAccuracyNone': 'încă nu',

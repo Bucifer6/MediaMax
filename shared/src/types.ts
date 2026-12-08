@@ -4989,9 +4989,15 @@ export interface RecognitionStatus {
   artistsLinked: number;
   /** Tracks whose sound is measured (newer servers). */
   soundAnalysed?: number;
-  /** Tracks with a style learned from sound (newer servers). */
+  /** Tracks whose sound can be measured: every track with a media file, so the admin sees "X of Y" (newer servers). */
+  soundTotal?: number;
+  /** Tracks whose style learned from sound is in effect: songs whose genres give no family (newer servers). */
   learned?: number;
-  /** How often the style learner is right on songs held out of its training, 0 to 1; null before its first run (newer servers). */
+  /**
+   * How often the style learner is right on songs held out of its training, 0 to 1; null until it has enough to learn
+   * from and check itself on (at least 200 tagged songs with measured sound in two or more genre families, some with
+   * genres of their own or online genres) (newer servers).
+   */
   learnerAccuracy?: number | null;
 }
 

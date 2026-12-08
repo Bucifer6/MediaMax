@@ -202,6 +202,17 @@ export class FeatureMap {
     return this.styleIds.get(resolveStyle(name).style.toLowerCase());
   }
 
+  /** Tracks whose learned style is in effect: their tags give no family and the learned one does (counted per map version). */
+  learnedInUse(): number {
+    if (this.learnedCount?.version !== this.version) {
+      let n = 0;
+      for (const t of this.tracks) if (t.learnable && !t.tagged.family && t.family) n++;
+      this.learnedCount = { version: this.version, n };
+    }
+    return this.learnedCount.n;
+  }
+  private learnedCount: { version: number; n: number } | null = null;
+
   /**
    * Start from another map's style numbering (before rebuild), so a style keeps its id across rebuilds: sessions keep
    * style profiles keyed by id, and a fresh numbering in query order would shift them.

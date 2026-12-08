@@ -2953,6 +2953,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.musicIdentification.recognitionWithSongGenres': 'Con generi propri',
   'admin.musicIdentification.recognitionArtistsLinked': 'Artisti collegati ad artisti simili',
   'admin.musicIdentification.recognitionSoundAnalysed': 'Suono misurato',
+  'admin.musicIdentification.recognitionCountOfTotal': '{count} su {total}',
   'admin.musicIdentification.recognitionLearned': 'Stili appresi dal suono',
   'admin.musicIdentification.recognitionLearnerAccuracy': 'Precisione dell’apprendimento',
   'admin.musicIdentification.recognitionLearnerAccuracyNone': 'non ancora',
