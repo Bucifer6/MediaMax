@@ -8,7 +8,7 @@ import path from 'node:path';
 import { db } from '../src/db.ts';
 import { analyseAll, analyseTrack, getAnalysis } from '../src/services/dj/analysis.ts';
 import { SOUND_DIM, SOUND_VERSION } from '../src/services/dj/sound.ts';
-import { decodeVector, encodeVector, saveSound, soundAll, soundStatus } from '../src/services/dj/soundAnalysis.ts';
+import { decodeExcerpts, decodeVector, encodeVector, saveSound, soundAll, soundStatus } from '../src/services/dj/soundAnalysis.ts';
 
 const ffmpeg = process.env.MEDIAMAX_FFMPEG ?? 'ffmpeg';
 const hasFfmpeg = spawnSync(ffmpeg, ['-version']).status === 0;
@@ -31,6 +31,19 @@ function addTrack(id: string, file: string) {
   db.run('INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, 'snd-lib', 'track', id, id, now, now, 150000);
   db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?,?,?,?,?,?,?)', `${id}-m`, id, file, 'wav', 150000, 1, 100);
 }
+/** A 44.1 kHz mono IEEE-float WAV (format 3): FFmpeg passes NaN and Inf samples in such files straight through. */
+function floatWav(name: string, seconds: number, sample: (i: number) => number) {
+  const n = Math.round(44100 * seconds);
+  const b = Buffer.alloc(44 + n * 4);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(3, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(44100, 24);
+  b.writeUInt32LE(44100 * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(32, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40);
+  for (let i = 0; i < n; i++) b.writeFloatLE(sample(i), 44 + i * 4);
+  const f = path.join(tmp, name);
+  fs.writeFileSync(f, b);
+  return f;
+}
+const tone = (i: number) => 0.4 * Math.sin((2 * Math.PI * 220 * i) / 44100) + 0.1 * Math.sin((2 * Math.PI * 3 * i) / 44100) * Math.sin(i);
 const rows = (id: string) => db.all<any>('SELECT * FROM track_sound WHERE item_id = ?', id);
 
 test('vectors round-trip through the BLOB and wrong sizes decode to null', () => {
@@ -116,4 +129,34 @@ test('soundStatus counts measured tracks', { skip }, () => {
   const s = soundStatus();
   assert.equal(s.analysed, 5);
   assert.equal(s.total, 6);
+});
+
+test('decoded excerpts of a float file with NaN samples hold only finite samples', { skip }, async () => {
+  const f = floatWav('nan-dec.wav', 12, (i) => (i % 4096 ? tone(i) : NaN));
+  const [pcm] = await decodeExcerpts(f, [{ startMs: 0, lengthMs: 12_000 }]);
+  assert.ok(pcm.length > 11025 * 11);
+  assert.ok(pcm.every(Number.isFinite));
+});
+
+test('float files with NaN samples are measured (or fail) quickly and never hang the run', { skip }, async () => {
+  const sparse = floatWav('sparse-nan.wav', 40, (i) => (i % 4096 ? tone(i) : NaN));
+  const all = floatWav('all-nan.wav', 40, () => NaN);
+  for (const [id, f] of [['snd-nan-sparse', sparse], ['snd-nan-all', all]] as const) {
+    db.run('INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, 'snd-lib', 'track', id, id, now, now, 40000);
+    db.run('INSERT INTO media (id, item_id, path, container, duration_ms, size, mtime) VALUES (?,?,?,?,?,?,?)', `${id}-m`, id, f, 'wav', 40000, 1, 100);
+  }
+  const t0 = performance.now();
+  await analyseTrack('snd-nan-sparse', { withSound: true });
+  await analyseTrack('snd-nan-all', { withSound: true });
+  assert.ok(performance.now() - t0 < 30_000, `${(performance.now() - t0).toFixed(0)} ms`);
+  const sparseRow = rows('snd-nan-sparse')[0];
+  assert.equal(sparseRow.error, null, 'the rare NaN samples are zeroed: the tone is measured');
+  assert.ok(decodeVector(sparseRow.vector)!.every(Number.isFinite));
+  assert.equal(rows('snd-nan-all').length, 1, 'all-NaN audio stores one row (an error) and is not retried');
+  // The excerpt path (soundAll) too.
+  db.run('DELETE FROM track_sound WHERE item_id IN (?, ?)', 'snd-nan-sparse', 'snd-nan-all');
+  assert.equal(await soundAll(undefined, undefined, (p) => p.endsWith('-nan.wav')), 2);
+  assert.equal(rows('snd-nan-sparse')[0].error, null);
+  assert.equal(rows('snd-nan-all').length, 1);
+  db.run('DELETE FROM items WHERE id IN (?, ?)', 'snd-nan-sparse', 'snd-nan-all');
 });

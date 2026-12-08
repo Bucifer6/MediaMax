@@ -88,6 +88,21 @@ export function loudness(pcm: Float32Array, rate: number, frame = 1024): Loudnes
 /* ------------------------------- tempo ------------------------------ */
 
 /**
+ * Replace NaN and ±Inf samples with 0 in place; returns how many there were. Float containers (WAV, AIFF-C, CAF,
+ * WavPack) can hold them and FFmpeg passes them straight through, and one of them poisons every FFT frame it touches.
+ */
+export function zeroNonFinite(pcm: Float32Array): number {
+  let n = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    if (!Number.isFinite(pcm[i])) {
+      pcm[i] = 0;
+      n++;
+    }
+  }
+  return n;
+}
+
+/**
  * Onset strength envelope via log spectral flux (hop 256 → ~43 frames/s at 11025 Hz), plus the flux of the lowest
  * band alone (< ~160 Hz: kick drums and bass), which tells the beat from the off-beat hi-hats.
  */

@@ -161,8 +161,11 @@ function vocalModulation(pcm: Float32Array, rate: number): number {
   return total > 0 ? band / total : 0;
 }
 
-/** Pulse strength, beat period (frames, refined to a fraction), tempo stability and swing from the onset envelope. */
-function rhythm(env: Float64Array, fps: number) {
+/**
+ * Pulse strength, beat period (frames, refined to a fraction), tempo stability and swing from the onset envelope.
+ * A flat envelope (no onsets, or audio that was all NaN) has no beat: the defaults. Exported for tests.
+ */
+export function rhythm(env: Float64Array, fps: number) {
   const out = { pulse: 0, stability: 0, swing: 0.5 };
   const minLag = Math.round(0.25 * fps);
   const maxLag = Math.round(2 * fps);
@@ -194,6 +197,8 @@ function rhythm(env: Float64Array, fps: number) {
     return { lag: beat, r: best.r };
   };
   const whole = bestLag(0, env.length);
+  // No beat (a flat envelope gives lag 0): the swing search below needs a period of at least a frame, or it never ends.
+  if (!(whole.lag >= minLag) || minLag < 2) return out;
   out.pulse = Math.max(0, Math.min(1, whole.r));
   // Stability: how much the best lag wanders between 6 s windows (3 s hop).
   const win = Math.round(6 * fps);
@@ -211,6 +216,7 @@ function rhythm(env: Float64Array, fps: number) {
     return env[i] * (1 - (t - i)) + env[i + 1] * (t - i);
   };
   const grid = (phase: number, period: number, offset: number) => {
+    if (!(period >= 1)) return 0;
     let s = 0;
     let c = 0;
     for (let t = phase + offset; t < env.length - 1; t += period) {
@@ -222,7 +228,7 @@ function rhythm(env: Float64Array, fps: number) {
   let period = whole.lag;
   let phase = 0;
   let bestScore = -1;
-  for (let p = whole.lag - 1; p <= whole.lag + 1 + 1e-9; p += 0.05) {
+  for (let p = Math.max(1, whole.lag - 1); p <= whole.lag + 1 + 1e-9; p += 0.05) {
     for (let ph = 0; ph < p; ph += 0.5) {
       const sc = grid(ph, p, 0);
       if (sc > bestScore) {
@@ -323,7 +329,7 @@ function measure(pcm: Float32Array, rate: number): Measured | null {
       peak = Math.max(peak, Math.abs(v));
       if (i && (v >= 0) !== (pcm[off + i - 1] >= 0)) cross++;
     }
-    if (e < 1e-5) continue; // silent frame
+    if (!(e >= 1e-5 && e < Infinity)) continue; // silent frame, or NaN/Inf samples
     magnitudes(frame, mag, re, im);
     mfccFrame(mag, bank, energies, coef);
     for (let c = 1; c < MFCC_COEFFS; c++) {

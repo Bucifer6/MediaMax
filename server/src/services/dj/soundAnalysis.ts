@@ -6,6 +6,7 @@ import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
+import { zeroNonFinite } from './dsp.js';
 import { EXCERPT_SECONDS, SOUND_DIM, SOUND_VERSION, excerptWindows, soundVectorAsync } from './sound.js';
 
 const log = logger('dj');
@@ -71,7 +72,9 @@ function decodeWindow(file: string, startMs: number, lengthMs: number): Promise<
       const buf = Buffer.concat(chunks, size);
       const aligned = new Uint8Array(buf.length - (buf.length % 4));
       aligned.set(buf.subarray(0, aligned.length));
-      resolve(new Float32Array(aligned.buffer));
+      const pcm = new Float32Array(aligned.buffer);
+      zeroNonFinite(pcm); // NaN/Inf samples from float files would poison every measurement
+      resolve(pcm);
     });
   });
 }
@@ -124,7 +127,11 @@ export async function soundAll(onProgress?: (p: number) => void, limit = Infinit
     const queue = [...ids];
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        await analyseSound(id);
+        try {
+          await analyseSound(id);
+        } catch (e) {
+          log.warn(`Sound measurement of ${id} failed: ${(e as Error).message}`); // one track never stops the run
+        }
         onProgress?.(Math.round((++done / ids.length) * 100));
       }
     };

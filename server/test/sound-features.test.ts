@@ -1,7 +1,8 @@
 // Sound measurements: each feature must move the right way on synthetic audio with a known cause.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXCERPT_SECONDS, SOUND_DIM, SOUND_FEATURES, excerptFeatures, excerptWindows, sliceExcerpts, soundVector, soundVectorAsync } from '../src/services/dj/sound.ts';
+import { EXCERPT_SECONDS, SOUND_DIM, SOUND_FEATURES, excerptFeatures, excerptWindows, rhythm, sliceExcerpts, soundVector, soundVectorAsync } from '../src/services/dj/sound.ts';
+import { zeroNonFinite } from '../src/services/dj/dsp.ts';
 
 const R = 11025;
 const f = (v: number[], name: string) => v[SOUND_FEATURES.indexOf(name)];
@@ -185,4 +186,44 @@ test('soundVectorAsync gives the same vector and lets other work run between exc
   assert.deepEqual(v, soundVector(ex, R));
   assert.ok(ticks >= 3, `other work ran ${ticks} time(s) during the measurement`);
   assert.equal(await soundVectorAsync([], R), null);
+});
+
+/* Security: corrupt or crafted float audio (NaN/Inf samples) must never hang the measurement (it froze the server). */
+
+test('a flat onset envelope gives the default rhythm at once', () => {
+  const t0 = performance.now();
+  for (const len of [2000, 5168]) {
+    assert.deepEqual(rhythm(new Float64Array(len), 11025 / 256), { pulse: 0, stability: 0, swing: 0.5 });
+    assert.deepEqual(rhythm(new Float64Array(len).fill(3), 11025 / 256), { pulse: 0, stability: 0, swing: 0.5 });
+  }
+  assert.ok(performance.now() - t0 < 1000);
+});
+
+test('NaN and Inf samples give null or a finite vector, quickly', async () => {
+  const tone = (i: number) => 0.5 * Math.sin(i / 7);
+  const cases: [string, (i: number) => number][] = [
+    ['all NaN', () => NaN],
+    ['all Inf', () => Infinity],
+    ['NaN every 1024 samples', (i) => (i % 1024 ? tone(i) : NaN)],
+    ['NaN every 4096 samples', (i) => (i % 4096 ? tone(i) : NaN)],
+    ['one Inf', (i) => (i === 50_000 ? Infinity : tone(i))],
+    ['-Inf every 3000 samples', (i) => (i % 3000 ? tone(i) : -Infinity)],
+  ];
+  for (const [name, gen] of cases) {
+    const pcm = Float32Array.from({ length: R * 30 }, (_, i) => gen(i));
+    const t0 = performance.now();
+    const v = soundVector([pcm], R);
+    const va = await soundVectorAsync([pcm], R);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 5000, `${name}: ${ms.toFixed(0)} ms`);
+    if (v) assert.ok(v.length === SOUND_DIM && v.every(Number.isFinite), name);
+    assert.deepEqual(va, v, name);
+  }
+});
+
+test('zeroNonFinite replaces NaN and Inf samples with 0 and counts them', () => {
+  const pcm = Float32Array.from([0.5, NaN, -Infinity, 0.25, Infinity, -0.5]);
+  assert.equal(zeroNonFinite(pcm), 3);
+  assert.deepEqual([...pcm], [0.5, 0, 0, 0.25, 0, -0.5]);
+  assert.equal(zeroNonFinite(new Float32Array(0)), 0);
 });

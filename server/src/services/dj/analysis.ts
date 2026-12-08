@@ -5,7 +5,7 @@ import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
-import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
+import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre, zeroNonFinite } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
 import { sliceExcerpts, soundVectorAsync } from './sound.js';
@@ -72,7 +72,9 @@ export function decodePcm(file: string, maxSeconds = MAX_SECONDS): Promise<Float
       const buf = Buffer.concat(chunks, size);
       const aligned = new Uint8Array(buf.length - (buf.length % 4));
       aligned.set(buf.subarray(0, aligned.length));
-      resolve(new Float32Array(aligned.buffer));
+      const pcm = new Float32Array(aligned.buffer);
+      zeroNonFinite(pcm); // NaN/Inf samples from float files would poison every measurement
+      resolve(pcm);
     });
   });
 }
@@ -307,7 +309,11 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
     const queue = [...ids];
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        await analyseTrack(id, { useModel: model, withSound: true });
+        try {
+          await analyseTrack(id, { useModel: model, withSound: true });
+        } catch (e) {
+          log.warn(`Analysis of ${id} failed: ${(e as Error).message}`); // one track never stops the run
+        }
         onProgress?.(Math.round((++done / ids.length) * 60));
       }
     };
