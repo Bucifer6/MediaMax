@@ -183,3 +183,37 @@ test('feature map: compound tags split into styles; untagged tracks fall back to
   refreshFeatureMap();
   assert.deepEqual(getFeatureMap().byId('rock2-al0-t0')!.styles.map((s) => getFeatureMap().styleName(s)), ['Rock']);
 });
+
+const { profileOf, blendProfiles, topFamily, styleSimilarity, ladderLevel, ladderMin, narrowByLadder, EMPTY_PROFILE } = await import('../src/services/music/similarity.ts');
+type LadderLevel = import('../src/services/music/similarity.ts').LadderLevel;
+
+test('similarity: style beats family beats related beats nothing', () => {
+  const m = getFeatureMap();
+  const p = profileOf(m, ['rock0-al0-t0']);
+  const sameStyle = styleSimilarity(m, p, m.byId('rock1-al0-t0')!);
+  const dnb = styleSimilarity(m, p, m.byId('dnb0-al0-t0')!);
+  assert.ok(sameStyle > 0.9 && dnb === 0);
+  assert.equal(ladderLevel(m, p, m.byId('rock1-al0-t0')!), 0);
+  assert.equal(ladderLevel(m, p, m.byId('house0-al0-t0')!), 3);
+  assert.equal(topFamily(p), 'Rock');
+});
+test('similarity: an empty profile puts everything on level 3 with similarity 0.5', () => {
+  const m = getFeatureMap();
+  assert.equal(ladderLevel(m, EMPTY_PROFILE, m.byId('rock0-al0-t0')!), 3);
+  assert.equal(styleSimilarity(m, EMPTY_PROFILE, m.byId('rock0-al0-t0')!), 0.5);
+});
+test('ladder: narrows to the closest level with enough items, else widens', () => {
+  const lv = (x: { l: LadderLevel }) => x.l;
+  const items = [...Array(3)].map(() => ({ l: 0 as LadderLevel })).concat([...Array(10)].map(() => ({ l: 1 as LadderLevel })), [{ l: 3 as LadderLevel }]);
+  assert.equal(narrowByLadder(items, lv, 8).level, 1);
+  assert.equal(narrowByLadder(items, lv, 8).items.length, 13);      // levels ≤ 1
+  assert.equal(narrowByLadder(items, lv, 50).level, 3);
+  assert.equal(ladderMin(100), 8); assert.equal(ladderMin(2000), 50); assert.equal(ladderMin(400), 20);
+});
+test('profiles: blending keeps weights normalised; Christmas share', () => {
+  const m = getFeatureMap();
+  const b = blendProfiles(profileOf(m, ['rock0-al0-t0']), profileOf(m, ['jazz0-al0-t0']), 0.6);
+  assert.ok(Math.abs([...b.families.values()].reduce((s, x) => s + x, 0) - 1) < 1e-9);
+  assert.ok(b.families.get('Rock')! > b.families.get('Jazz')!);
+  assert.equal(profileOf(m, ['xmas-al0-t0', 'xmas-al0-t1']).christmas, 1);
+});
