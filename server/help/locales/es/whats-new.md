@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
+
+**Detección de pulsos con IA en 1.0.7**
+
+- **Opcional: el modelo de IA Beat This!** encuentra los pulsos y el primer tiempo de cada compás con más fiabilidad que el análisis integrado. Ayuda sobre todo con hip-hop, drum and bass y canciones con charles fuertes a contratiempo. El Automix y las mezclas DJ alinean así los compases en el pulso correcto.
+- **Los administradores** lo activan en **Administración → Ajustes del servidor → DJ con IA → Detección de pulsos**. Descarga unos 83 MB más el entorno de IA nativo y se ejecuta en segundo plano, unos 10 segundos por canción con 4 núcleos. Las mezclas nunca lo esperan.
+- **Ajustes de karaoke**: la tarjeta del modelo ya no aparece apretada en una columna estrecha.
 
 **Automix más suave en 1.0.6**
 

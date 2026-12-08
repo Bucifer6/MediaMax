@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
+
+**Détection des temps par IA dans la 1.0.7**
+
+- **Facultatif : le modèle d'IA Beat This!** trouve les temps et le premier temps de chaque mesure de façon plus fiable que l'analyse intégrée. Il aide surtout pour le hip-hop, la drum and bass et les morceaux aux charleys forts sur les contretemps. L'Automix et les mix DJ calent alors les mesures sur le bon temps.
+- **Les administrateurs** l'activent dans **Administration → Paramètres du serveur → DJ IA → Détection des temps**. Il télécharge environ 83 Mo plus l'environnement d'IA natif et tourne en arrière-plan, environ 10 secondes par morceau avec 4 cœurs. Les mix ne l'attendent jamais.
+- **Paramètres karaoké** : la carte du modèle ne s'affiche plus serrée dans une colonne étroite.
 
 **Un Automix plus doux dans la 1.0.6**
 

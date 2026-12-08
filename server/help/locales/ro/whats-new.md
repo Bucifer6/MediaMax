@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
+
+**Detectarea bătăilor cu AI în 1.0.7**
+
+- **Opțional: modelul AI Beat This!** găsește bătăile și primul timp al fiecărei măsuri mai sigur decât analiza integrată. Ajută mai ales la hip-hop, drum and bass și la piesele cu hi-hat puternic pe contratimp. Automix și mixurile DJ aliniază astfel măsurile pe bătaia corectă.
+- **Administratorii** îl activează din **Administrare → Setări server → AI DJ → Detectarea bătăilor**. Descarcă aproximativ 83 MB plus mediul AI nativ și rulează în fundal, cam 10 secunde pe piesă cu 4 nuclee. Mixurile nu îl așteaptă niciodată.
+- **Setări karaoke**: cardul modelului nu mai apare înghesuit într-o coloană îngustă.
 
 **Automix mai lin în 1.0.6**
 

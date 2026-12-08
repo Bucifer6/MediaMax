@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.6
+version: 1.0.7
 ---
+
+**Beat detection with AI in 1.0.7**
+
+- **Optional: the Beat This! AI model** finds the beats and the first beat of each bar more reliably than the built-in analysis. It helps most with hip-hop, drum and bass and songs with loud off-beat hi-hats. Automix and DJ mixes then line bars up on the right beat.
+- **Admins** turn it on in **Admin → Server settings → AI DJ → Beat detection**. It downloads about 83 MB plus the native AI runtime and runs in the background, about 10 seconds per song on 4 CPU cores. Mixes never wait for it.
+- **Karaoke settings**: the model card no longer shows squeezed into a narrow column.
 
 **Smoother Automix in 1.0.6**
 
