@@ -31,6 +31,10 @@ The database is `vibe.db` inside the data folder. Upgrading from an install made
 `C:\ProgramData\Kinora` (or `\MediaMax`) to `C:\ProgramData\Vibe` and renames `mediamax.db` to `vibe.db`
 automatically; there is no need to rename or move anything by hand. Backups made before the rename restore normally.
 
+On Windows only SYSTEM, administrators and the account {{product}} runs as can open the data folder: with the tray app,
+the Windows account that ran setup; with the background service, SYSTEM or its service account. Other Windows users
+of the PC can't read the database or its backups there; use **Download** to keep a copy elsewhere.
+
 ## Restoring
 
 1. In **Admin → Backups**, choose **Restore** on a backup, or **Restore from file** to upload one.

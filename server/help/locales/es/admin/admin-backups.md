@@ -31,6 +31,11 @@ La base de datos es `vibe.db`, dentro de la carpeta de datos. Al actualizar una 
 `C:\ProgramData\Kinora` (o `\MediaMax`) a `C:\ProgramData\Vibe` y se renombra `mediamax.db` a `vibe.db`
 automáticamente; no hace falta renombrar ni mover nada a mano. Las copias hechas antes del cambio de nombre se restauran con normalidad.
 
+En Windows solo SYSTEM, los administradores y la cuenta con la que se ejecuta {{product}} pueden abrir la carpeta de datos:
+con la aplicación de la bandeja, la cuenta de Windows que ejecutó la instalación; con el servicio en segundo plano, SYSTEM o
+su cuenta de servicio. Los demás usuarios de Windows del PC no pueden leer allí la base de datos ni sus copias; usa
+**Descargar** para guardar una copia en otro lugar.
+
 ## Restaurar {#restoring}
 
 1. En **Administración → Copias de seguridad**, elige **Restaurar** en una copia, o **Restaurar desde archivo** para subir una.

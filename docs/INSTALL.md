@@ -128,6 +128,25 @@ keeps your choices and starts it again. It also takes over a folder set up by ha
 `install-service.ps1`. **Uninstall:** Settings → Apps → Vibe. It asks whether to delete your data as well (default:
 keep it). You can switch between tray app and service by running setup again.
 
+**Who can open the data folder.** `C:\ProgramData\Vibe` holds the database (password hashes, provider keys and
+passwords), plugins and settings, so setup lets only SYSTEM, Administrators and the account Vibe runs as into it:
+
+- **Tray app:** the Windows account that ran setup gets Modify (when an administrator's name and password were typed
+  at the permission prompt, it is still the account that was signed in and started setup). Updates installed from
+  **Admin → Updates** keep that account.
+- **Background service:** SYSTEM, or the account entered on the **Service account** page.
+
+Other Windows accounts on the PC can't open the folder. In tray app mode, setups up to 1.0.1 let every user of the
+PC modify it; running a newer setup (or updating from **Admin → Updates**) takes that away. A folder chosen with `VIBE_DATA` only gets the
+account added (and the old *Users* entry removed); its other permissions are yours to manage.
+
+**Several Windows accounts on one PC.** A tray app install belongs to one Windows account: the server runs as that
+account, while it is signed in, with its mapped drives and saved network passwords. Everyone else uses Vibe in a browser
+or app like any other device (`http://localhost:8484` on the same PC) while it runs. If another account starts the
+tray app (from the Start menu) while Vibe isn't running, the tray app says which account Vibe is set up for instead of
+starting it. To move the tray app to another account, run setup again while signed in to that account. To have Vibe
+running whoever is signed in (or nobody), choose **As a background service**.
+
 Unattended install: `vibe-<version>-windows-x64-setup.exe /VERYSILENT [/TASKS="service"] [/PORT=9000]`; uninstall
 with `"C:\Program Files\Vibe\unins000.exe" /VERYSILENT` (keeps the data; older installs are in
 `C:\Program Files\Kinora`).
@@ -164,7 +183,9 @@ paths (`\\nas\media\movies`); the share must allow this computer's account (`DOM
 **Upgrade (zip).** Back up (Admin → Backups), extract the new zip and run `install-service.ps1` from it again: it
 stops Vibe, replaces the program files and starts it. Without the task, close Vibe and replace the files.
 
-**Data:** `C:\ProgramData\Vibe` (`%ProgramData%\Vibe`), whether started by hand or by the task.
+**Data:** `C:\ProgramData\Vibe` (`%ProgramData%\Vibe`), whether started by hand or by the task. `install-service.ps1`
+lets only SYSTEM, Administrators and the `-User` account into it. Started by hand with `Vibe.cmd`, the folder keeps
+the permissions Windows gives new folders in ProgramData, which let other users of the PC read it.
 
 ---
 

@@ -61,6 +61,9 @@ Upgrading a computer set up before the rename to Vibe (Kinora or MediaMax) moves
 %ProgramData%\MediaMax to %ProgramData%\Vibe while Vibe is stopped, and replaces the old "Kinora" task and
 firewall rules; the database is renamed from mediamax.db to vibe.db the first time the new version starts.
 Set the environment variable VIBE_DATA to use another folder.
+install-service.ps1 lets only SYSTEM, Administrators and the -User account open this folder (it holds password
+hashes and provider keys). Started by hand with Vibe.cmd, the folder keeps the permissions Windows gives new folders
+in ProgramData, which let other users of this PC read it.
 
 Other settings (environment variables): VIBE_PORT, VIBE_TRANSCODE_DIR, VIBE_RECORDINGS,
 VIBE_FFMPEG / VIBE_FFPROBE (default: the copies in this folder), VIBE_WEB_DIR.
