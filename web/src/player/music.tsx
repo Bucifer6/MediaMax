@@ -1570,11 +1570,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     out?.prime(wantGraph());
     const label = tx('web.miniPlayer.radioBasedOnTitle', { title });
     try {
-      radioReq.current = { harmonic: true, curve: 'steady' };
+      const mode = stateRef.current.automixOn ? 'mix' : 'radio';
+      radioReq.current = { harmonic: true, curve: 'steady', mode };
       const presetId = stateRef.current.activePresetId ?? undefined;
       if (presetId) radioReq.current.presetId = presetId;
-      const mix = await api.dj.mix({ seedItemId: seedId, count: 25, harmonic: true, curve: 'steady', presetId });
-      if (mix.request) radioReq.current = { ...mix.request, harmonic: true, curve: 'steady', presetId };
+      const mix = await api.dj.mix({ seedItemId: seedId, count: 25, harmonic: true, curve: 'steady', mode, presetId });
+      // mix.request carries the resolved anchorIds, so top-ups stay close to the seed.
+      if (mix.request) radioReq.current = { ...mix.request, harmonic: true, curve: 'steady', mode, presetId };
       const tracks = mix.tracks.map((t) => t.item).filter(isAudio);
       if (!tracks.length) {
         toast.show(tx('web.music.notEnoughMusicTo'));
@@ -1628,6 +1630,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
   const mixFetching = useRef(false);
+  /** Endless anchor of the current mix session (resolved by the server on its first request). */
+  const endlessAnchorRef = useRef<string[] | undefined>(undefined);
+  useEffect(() => {
+    endlessAnchorRef.current = undefined;
+  }, [mixSession]);
   const playAsMix = useCallback(async (src: MixSource) => {
     out?.prime(true);
     try {
@@ -1677,7 +1684,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       more = api.dj.sessionMore(dj.sessionId, history).catch((e: { status?: number }) => {
         if (e?.status !== 404) throw e;
         const presetId = stateRef.current.activePresetId ?? undefined;
-        return api.dj.session(presetId ? { presetId } : {});
+        return api.dj.session({ ...(presetId ? { presetId } : {}), history });
       }).then((r) => {
         if (yourDjRef.current?.sessionId !== dj.sessionId) return [];
         seedAnalyses(r.analyses);
@@ -1692,7 +1699,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       });
     } else if (endless) {
       // Seeded from the last played tracks; local scoring only (no prompt, so no AI).
-      more = api.dj.mix({ history: ids.slice(-200), count: 10, harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
+      more = api.dj.mix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: stateRef.current.activePresetId ?? undefined }).then((m) => {
+        if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stateRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
         seedAnalyses(m.tracks);
         return m.tracks.map((t) => t.item);
       });

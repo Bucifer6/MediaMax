@@ -420,8 +420,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   /** Automix runs on the phone's own players (not while casting). */
   const automixLocal = automixOn && !castOn;
-  const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal });
-  stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal };
+  const stRef = useRef({ queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession });
+  stRef.current = { queue, index, repeat, shuffle, mixStyle, rgMode, automixLocal, mixSession };
 
   const blendRef = useRef<RunningBlend | null>(null);
   const sbRef = useRef<Standby>({ itemId: null, startMs: 0, state: 'none', token: 0, session: null, awaiting: false, replacedAt: 0 });
@@ -1662,6 +1662,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   /** Smart-ordered source still being paged in (a whole library streams in batches). */
   const mixSourceRef = useRef<{ base: DjOrderRequest; remaining: number } | null>(null);
   const mixFetching = useRef(false);
+  /** Endless anchor of the current Mix session (resolved by the server on its first request). */
+  const endlessAnchorRef = useRef<string[] | undefined>(undefined);
+  useEffect(() => {
+    endlessAnchorRef.current = undefined;
+  }, [mixSession]);
   const playAsMix = useCallback(
     async (src: MixSource) => {
       const a = apiRef.current;
@@ -1740,7 +1745,9 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       });
     } else if (endless) {
       // Seeded from the last played tracks; the server's local scoring only (no prompt, so no AI).
-      more = api.djMix({ history: ids.slice(-200), count: 10, harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: djRef.current.activePresetId }).then((m) => {
+      const session = mixSession;
+      more = api.djMix({ history: ids.slice(-200), count: 10, mode: 'mix', anchorIds: endlessAnchorRef.current ?? ids.slice(-10), harmonic: true, curve: 'steady', transitions: mixStyle, maxStretchPct: AUTOMIX_MAX_STRETCH * 100, presetId: djRef.current.activePresetId }).then((m) => {
+        if (m.request?.anchorIds?.length && !endlessAnchorRef.current && stRef.current.mixSession === session) endlessAnchorRef.current = m.request.anchorIds;
         seedAnalyses(m.tracks);
         return m.tracks.map((t) => t.item);
       });

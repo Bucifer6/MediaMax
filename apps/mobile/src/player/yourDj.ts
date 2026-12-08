@@ -183,7 +183,7 @@ export function aiDjOn(i: Omit<DjAvailabilityInput, 'hasMusic'>): boolean {
 
 /** What these helpers need from the API client (src/api/client.ts). */
 export interface YourDjApi {
-  djSession(body: { presetId?: string; hour?: number }): Promise<DjSession>;
+  djSession(body: { presetId?: string; hour?: number; history?: string[] }): Promise<DjSession>;
   djSessionMore(id: string, body: { history: string[]; hour?: number }): Promise<DjSession>;
   djSessionSwitch(id: string, body: { history: string[]; hour?: number }): Promise<DjSession>;
   djSessionRequest(id: string, body: { text: string; history: string[]; hour?: number }): Promise<DjRequestResult>;
@@ -204,7 +204,8 @@ export async function moreOrRestart(api: YourDjApi, sessionId: string, history: 
     return await api.djSessionMore(sessionId, { history, hour });
   } catch (e) {
     if (statusOf(e) !== 404) throw e;
-    return api.djSession(presetId ? { presetId, hour } : { hour });
+    // The history lets the new session keep the style of what already played.
+    return api.djSession(presetId ? { presetId, hour, history } : { hour, history });
   }
 }
 

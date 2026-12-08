@@ -197,6 +197,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<'form' | 'match'>('form');
   const [episodeOrder, setEpisodeOrder] = useState<EpisodeOrder>(item.episodeOrder ?? 'aired');
+  const [occasion, setOccasion] = useState<'auto' | 'christmas' | 'none'>(item.occasion ?? 'auto');
 
   useEffect(() => {
     if (!open) return;
@@ -273,6 +274,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
       if (JSON.stringify(parsed) !== before) body.markers = parsed;
     }
     if (item.type === 'show' && episodeOrder !== (item.episodeOrder ?? 'aired')) body.episodeOrder = episodeOrder;
+    if ((item.type === 'album' || item.type === 'track') && occasion !== (item.occasion ?? 'auto')) body.occasion = occasion === 'auto' ? null : occasion;
     const lockedList = [...locked];
     const before = [...new Set(item.lockedFields ?? [])];
     // Always send when edits were made (the server otherwise auto-locks every edited field).
@@ -332,6 +334,18 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
                 <button type="button" className="btn" onClick={() => setView('match')}>{item.type === 'track' ? <><Icon name="audio" size={16} /> {tr('item.identifyBySound')}</> : <><Icon name="search" size={16} /> {tr('item.fixMatch')}</>}</button>
               </div>
             )}
+          </div>
+        )}
+        {(item.type === 'album' || item.type === 'track') && (
+          <div className="form-row">
+            <Field label={tr('web.itemModals.field.christmas')}>
+              <select className="select" value={occasion} onChange={(e) => setOccasion(e.target.value as 'auto' | 'christmas' | 'none')}>
+                <option value="auto">{tr('web.itemModals.christmasAuto')}</option>
+                <option value="christmas">{tr('web.itemModals.christmasYes')}</option>
+                <option value="none">{tr('web.itemModals.christmasNo')}</option>
+              </select>
+            </Field>
+            <span />
           </div>
         )}
         <div className="form-row">
