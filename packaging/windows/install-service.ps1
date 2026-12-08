@@ -241,10 +241,11 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 # folder: other local users must not be able to change it. ProgramData (or a folder like C:\Vibe) lets them create
 # files, so reset its owner and access: SYSTEM and Administrators in full, users read-only. The data folder is locked
 # down once the task is registered (step 3), when the account it runs as is known.
-$system = '*S-1-5-18'; $admins = '*S-1-5-32-544'; $users = '*S-1-5-32-545'; $authUsers = '*S-1-5-11'
+# Not $system: PowerShell names are case-insensitive, and that is the [switch]$System parameter (1.0.1 failed here).
+$systemSid = '*S-1-5-18'; $admins = '*S-1-5-32-544'; $users = '*S-1-5-32-545'; $authUsers = '*S-1-5-11'
 if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
   & icacls $target /setowner $admins /T /C /Q | Out-Null
-  & icacls $target /inheritance:r /grant:r "${system}:(OI)(CI)F" "${admins}:(OI)(CI)F" "${users}:(OI)(CI)RX" /T /C /Q | Out-Null
+  & icacls $target /inheritance:r /grant:r "${systemSid}:(OI)(CI)F" "${admins}:(OI)(CI)F" "${users}:(OI)(CI)RX" /T /C /Q | Out-Null
   & icacls $target /remove:g $authUsers '*S-1-3-0' /T /C /Q | Out-Null
 }
 
