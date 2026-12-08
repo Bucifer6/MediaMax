@@ -860,6 +860,15 @@ Vibe analyses every music track and can build and play continuous, beat-matched 
 
 Analysis is pure TypeScript DSP on PCM decoded by ffmpeg. Tempo comes from spectral-flux onsets, autocorrelation and a beat-grid fit across the whole track. Key comes from chroma matched against Krumhansl–Kessler profiles. Tracks without a steady beat get `bpm: null`.
 
+**Optional beat model.** With *Beat detection* turned on (Server settings → AI DJ, `djAnalysis.beatModel`), the server downloads the Beat This! model (about 83 MB, SHA-256 pinned) and the native AI runtime. Background analysis runs then refine each track's grid with it: the tempo's metrical level (half / double time), the beat phase and the bar phase. They refine a capped batch of tracks per run, about 10 s per track on 4 CPU cores. On-demand analysis never waits for the model. `TrackAnalysis.beatSource` is `beat-this` when the grid came from the model, else `dsp`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/dj/beat-model` 🛡️ | `BeatModelStatus`: enabled, model and runtime download state, refined / analysed track counts, last error |
+| POST | `/dj/beat-model/download` 🛡️ | start the model (and runtime) download; 400 while the setting is off |
+| POST | `/dj/beat-model/cancel` 🛡️ | cancel the model download |
+| DELETE | `/dj/beat-model` 🛡️ | delete the downloaded model |
+
 Phrases (adapted from OpenDJ, MIT): per-beat low/mid/high energy from a 3-band waveform, the downbeat phase where
 big energy changes line up, a multi-scale novelty curve between bars (a checkerboard kernel on the bar self-similarity)
 with a prior for 16/8/4-bar lines, then sections labelled by relative energy, bass and slope (a full-energy section is

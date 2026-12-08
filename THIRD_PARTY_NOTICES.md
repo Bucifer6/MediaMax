@@ -84,6 +84,19 @@ their own licences; FFmpeg is run as a separate program (LGPL/GPL).
   being for personal and research use; check the terms before commercial use, or set *Model URL* to a model whose
   licence suits you.
 
+### Beat This! beat and downbeat model (downloaded on demand, not bundled)
+
+- Beat This! by Francesco Foscarin, Jan Schlüter and Gerhard Widmer (Institute of Computational Perception, JKU Linz),
+  <https://github.com/CPJKU/beat_this> — code and pretrained weights released under the MIT License. Paper: "Beat this!
+  Accurate beat tracking without DBN postprocessing", ISMIR 2024.
+- Download: the `final0` checkpoint as exported to ONNX by Johannes Gorset's `@jgorset/beat-this` (MIT,
+  <https://github.com/jgorset/beat-this>), release asset
+  <https://github.com/jgorset/beat-this/releases/download/v1.0.0/beat-this.onnx>. Pinned: SHA-256
+  `5d8a94ce99fb33a6b26df6f6d8076decd52b8fd9439e3206d9b8bcdb1c2881bd` (83,008,106 bytes).
+- The input features, model windows and peak picking (`server/src/services/dj/beatThis.ts`) follow the upstream
+  package 1.1.0 and that port, both MIT. Downloaded only after an administrator turns on *Beat detection* under Server
+  settings → AI DJ.
+
 ### LRCLIB
 
 - Optional online lyrics source (<https://lrclib.net>), off unless enabled under Server settings → Metadata. Lyrics

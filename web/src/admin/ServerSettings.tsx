@@ -1,5 +1,6 @@
 import { KaraokeSettingsPanel } from './KaraokeSettings';
 import { AiDjSettingsPanel } from './AiDjSettings';
+import { BeatModelSettingsPanel } from './BeatModelSettings';
 import { HardwareDetect } from './HardwareDetect';
 import { ToneMapSettings } from './ToneMapSettings';
 import { TranscodeTargets } from './TranscodeTargets';
@@ -283,7 +284,12 @@ export function ServerSettingsAdmin() {
           </div>
         )}
         {tab === 'metadata' && <MetadataSettingsPanel />}
-        {tab === 'aidj' && <AiDjSettingsPanel value={s.aiDj} onChange={(aiDj) => set({ aiDj })} />}
+        {tab === 'aidj' && (
+          <>
+            <AiDjSettingsPanel value={s.aiDj} onChange={(aiDj) => set({ aiDj })} />
+            <BeatModelSettingsPanel value={s.djAnalysis} onChange={(djAnalysis) => set({ djAnalysis })} dirty={dirty} />
+          </>
+        )}
         {tab === 'karaoke' && <KaraokeSettingsPanel value={s.karaoke} onChange={(karaoke) => set({ karaoke })} dirty={dirty} />}
         {tab === 'cinema' && (
           <div className="form-grid">
