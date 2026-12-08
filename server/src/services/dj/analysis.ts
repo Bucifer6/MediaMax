@@ -8,6 +8,9 @@ import { nowIso } from '../../util/misc.js';
 import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
+import { gridFromBeats } from './beatThis.js';
+import { beatModel, type BeatResult } from './beatModel.js';
+import { getSettings } from '../settings.js';
 
 const log = logger('dj');
 /**
@@ -15,6 +18,10 @@ const log = logger('dj');
  * upgraded lazily (on demand when a mix uses them, plus a throttled batch per background run), never all at once.
  * v3: phrase structure + downbeat.
  * v4: beat-grid and key-detection fixes (DJ lite), cue points for automix and the radio host's talk-over window.
+ *
+ * beat_model records the optional Beat This! model's part (beatModel.ts): NULL = not run, 'applied' = the grid and
+ * downbeat come from it, 'kept' = it ran but found no steady beat to improve on, 'failed' = it failed on this file.
+ * With the model on, background runs refine tracks whose beat_model is NULL (a capped batch per run, as upgrades).
  */
 export const ANALYSIS_VERSION = 4;
 /** Background runs re-analyse at most this many outdated (but still usable) tracks; new/changed files are not capped. */
@@ -27,6 +34,7 @@ export function ensureAnalysisColumns() {
   const have = new Set(db.all<{ name: string }>('PRAGMA table_info(track_analysis)').map((c) => c.name));
   if (!have.has('phrases')) db.exec('ALTER TABLE track_analysis ADD COLUMN phrases TEXT');
   if (!have.has('downbeat_ms')) db.exec('ALTER TABLE track_analysis ADD COLUMN downbeat_ms INTEGER');
+  if (!have.has('beat_model')) db.exec('ALTER TABLE track_analysis ADD COLUMN beat_model TEXT');
   columnsReady = true;
 }
 const RATE = 11025;
@@ -67,8 +75,11 @@ export function decodePcm(file: string, maxSeconds = MAX_SECONDS): Promise<Float
   });
 }
 
-/** Run the full analysis on PCM (exported for tests). */
-export function analysePcm(pcm: Float32Array, durationMs?: number) {
+/**
+ * Run the full analysis on PCM (exported for tests). `beats`: the Beat This! model's beats and downbeats for the same
+ * audio (s), when it ran: they correct the tempo's metrical level, the beat phase and the bar phase of the DSP grid.
+ */
+export function analysePcm(pcm: Float32Array, durationMs?: number, beats?: BeatResult | null) {
   const dur = durationMs ?? Math.round((pcm.length / RATE) * 1000);
   const l = loudness(pcm, RATE);
   const { env, fps, low } = onsetEnvelope(pcm, RATE);
@@ -80,14 +91,22 @@ export function analysePcm(pcm: Float32Array, durationMs?: number) {
     points.cueOutMs = dur;
     points.outroStartMs = null;
   }
-  const beatOffsetMs = tempo.beatOffsetMs != null ? tempo.beatOffsetMs + 90 : null;
-  const structure = tempo.bpm && beatOffsetMs != null
-    ? detectPhrases(pcm, RATE, tempo.bpm, beatOffsetMs, { startMs: points.cueInMs, endMs: Math.min(points.cueOutMs, Math.round((pcm.length / RATE) * 1000)) })
+  let beatOffsetMs = tempo.beatOffsetMs != null ? tempo.beatOffsetMs + 90 : null;
+  let bpm = tempo.bpm, bpmConfidence = tempo.confidence;
+  const grid = beats ? gridFromBeats(beats.beats, beats.downbeats, { bpm, beatOffsetMs }) : null;
+  if (grid) {
+    bpm = grid.bpm;
+    beatOffsetMs = grid.beatOffsetMs;
+    bpmConfidence = Math.max(bpmConfidence, grid.fit);
+  }
+  const structure = bpm && beatOffsetMs != null
+    ? detectPhrases(pcm, RATE, bpm, beatOffsetMs, { startMs: points.cueInMs, endMs: Math.min(points.cueOutMs, Math.round((pcm.length / RATE) * 1000)), downbeatMs: grid?.downbeatMs ?? null })
     : { phrases: [], downbeatMs: null as number | null };
   return {
-    bpm: tempo.bpm, bpmConfidence: tempo.confidence, beatOffsetMs, key: key.key, camelot: key.camelot,
+    bpm, bpmConfidence, beatOffsetMs, key: key.key, camelot: key.camelot,
     energy: energyScore(l.meanDb, env, fps), timbre: timbre(pcm, RATE), loudnessDb: Math.round(l.meanDb * 10) / 10, durationMs: dur, ...points,
     downbeatMs: structure.downbeatMs, phrases: structure.phrases.length ? structure.phrases : null,
+    beatModel: beats === undefined ? null : beats === null ? 'failed' as const : grid ? 'applied' as const : 'kept' as const,
   };
 }
 
@@ -97,6 +116,7 @@ const toAnalysis = (r: any): TrackAnalysis => {
     loudnessDb: r.loudness_db, cueInMs: r.cue_in_ms, cueOutMs: r.cue_out_ms, introEndMs: r.intro_end_ms, outroStartMs: r.outro_start_ms,
     durationMs: r.duration_ms, analyzedAt: r.analyzed_at, timbre: r.timbre ? JSON.parse(r.timbre) : null,
     downbeatMs: r.downbeat_ms ?? null, phrases: r.phrases ? JSON.parse(r.phrases) : null,
+    beatSource: r.beat_model === 'applied' ? 'beat-this' : 'dsp',
   };
   a.cues = trackCues(a);
   return a;
@@ -190,21 +210,39 @@ function analysisStale(itemId: string): boolean {
   return !!db.get(`SELECT 1 FROM track_analysis a JOIN media m ON m.item_id = a.item_id WHERE a.item_id = ? AND a.media_mtime IS NOT m.mtime LIMIT 1`, itemId);
 }
 
-/** Analyse one track (by item id) and store the result. */
-export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null> {
+/** The Beat This! model can run for background analysis now (turned on, downloaded, runtime there). */
+export function beatModelOn(): boolean {
+  return beatModel().usable(getSettings().djAnalysis);
+}
+
+/** Tracks whose current analysis used the beat model, of all analysed tracks. */
+export function beatModelCounts(): { refined: number; analyzed: number } {
+  ensureAnalysisColumns();
+  const r = db.get<{ refined: number; analyzed: number }>("SELECT SUM(CASE WHEN beat_model = 'applied' THEN 1 ELSE 0 END) refined, COUNT(*) analyzed FROM track_analysis WHERE error IS NULL");
+  return { refined: r?.refined ?? 0, analyzed: r?.analyzed ?? 0 };
+}
+
+/**
+ * Analyse one track (by item id) and store the result. useModel: also run the Beat This! model when it is on (the
+ * background runs do; requests that wait for the result don't).
+ */
+export async function analyseTrack(itemId: string, { useModel = false }: { useModel?: boolean } = {}): Promise<TrackAnalysis | null> {
   const m = db.get<{ path: string; mtime: number; duration_ms: number | null }>("SELECT m.path, m.mtime, m.duration_ms FROM media m JOIN items i ON i.id = m.item_id WHERE i.id = ? AND i.type = 'track' AND m.path IS NOT NULL LIMIT 1", itemId);
   if (!m) return null;
   ensureAnalysisColumns();
   try {
+    const model = useModel && beatModelOn();
+    const beatsP = model ? beatModel().detect(m.path, getSettings().djAnalysis) : undefined;
     const pcm = await decodePcm(m.path);
     if (pcm.length < RATE * 5) throw new Error('Too short to analyse');
+    const beats = beatsP ? await beatsP : undefined;
     await new Promise((r) => setImmediate(r)); // let pending requests run before the (synchronous) DSP
-    const a = analysePcm(pcm, m.duration_ms ?? undefined);
+    const a = analysePcm(pcm, m.duration_ms ?? undefined, beats);
     db.run(
-      `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       itemId, m.mtime, ANALYSIS_VERSION, a.bpm, a.bpmConfidence, a.beatOffsetMs, a.key, a.camelot, a.energy, a.loudnessDb, a.cueInMs, a.cueOutMs, a.introEndMs, a.outroStartMs, a.durationMs, nowIso(), a.timbre ? JSON.stringify(a.timbre) : null,
-      a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs,
+      a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs, a.beatModel,
     );
     invalidateFeatures([itemId]);
     return getAnalysis(itemId);
@@ -219,9 +257,10 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
   }
 }
 
-const PENDING_SQL = `FROM items i JOIN media m ON m.item_id = i.id
+const pendingSql = (model = false) => `FROM items i JOIN media m ON m.item_id = i.id
   LEFT JOIN track_analysis a ON a.item_id = i.id
-  WHERE i.type = 'track' AND m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime)`;
+  WHERE i.type = 'track' AND m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime${model ? ' OR (a.error IS NULL AND a.beat_model IS NULL)' : ''})`;
+const PENDING_SQL = pendingSql();
 /** Pending because the file is new or changed (not just an older algorithm version). Failed attempts are not retried until the file changes. */
 const NEEDS_FULL = `(a.item_id IS NULL OR a.media_mtime IS NOT m.mtime)`;
 
@@ -241,7 +280,10 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
   try {
     // New/changed files first and uncapped; tracks that only have an older-version analysis are upgraded a
     // batch at a time so a version bump never re-analyses the whole library in one go.
-    const rows = db.all<{ id: string; path: string; needs_full: number }>(`SELECT i.id, MIN(m.path) path, MAX(${NEEDS_FULL}) needs_full ${PENDING_SQL} GROUP BY i.id ORDER BY needs_full DESC, i.added_at DESC`)
+    // With the beat model on, tracks it hasn't refined yet count as upgrades (a capped batch per run).
+    ensureAnalysisColumns();
+    const model = beatModelOn();
+    const rows = db.all<{ id: string; path: string; needs_full: number }>(`SELECT i.id, MIN(m.path) path, MAX(${NEEDS_FULL}) needs_full ${pendingSql(model)} GROUP BY i.id ORDER BY needs_full DESC, i.added_at DESC`)
       .filter((r) => !filter || filter(r.path));
     const fresh = rows.filter((r) => r.needs_full).map((r) => r.id);
     const upgrades = rows.filter((r) => !r.needs_full).map((r) => r.id).slice(0, upgradeCap);
@@ -250,7 +292,7 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
     const queue = [...ids];
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        await analyseTrack(id);
+        await analyseTrack(id, { useModel: model });
         onProgress?.(Math.round((++done / ids.length) * 100));
       }
     };
