@@ -1,6 +1,6 @@
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
-import { resolveStyle, type Family } from './genres.js';
+import { resolveStyle, splitTag, type Family } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
 
 const log = logger('music');
@@ -68,10 +68,6 @@ function parseGenres(s: string | null): string[] {
 
 function override(v: string | null): OccasionOverride {
   return v === 'christmas' || v === 'none' ? v : null;
-}
-/** Genre tags may hold several styles in one string ("Rock, Pop", "Hip-Hop/Rap"). */
-function splitTag(g: string): string[] {
-  return g.split(/[/,;]/).map((x) => x.trim()).filter(Boolean);
 }
 
 /** What the map keeps about a track to decide Christmas without re-reading the database. */
