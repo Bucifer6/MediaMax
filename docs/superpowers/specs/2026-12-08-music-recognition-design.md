@@ -232,8 +232,10 @@ missing or inaccurate. Stage 1b does this in four ways:
    similar to the seed's artist.
 
 Stage 2 finishes the job for songs that nobody online knows: the learner predicts their style from the sound.
-*Claude's call, to confirm in the stage 2 plan:* a high-confidence learned style may outrank genres a track only
-inherits from its album or artist, but never the track's own differing tag or an admin choice.
+*Claude's call, confirmed in the stage 2 plan:* a high-confidence learned style may outrank genres a track only
+inherits from its album or artist, but never the track's own differing tag, its online recording tags or an admin
+choice. High confidence also needs the learner to have proved itself on held-out tagged songs
+(`docs/superpowers/plans/2026-12-08-music-recognition-stage-2.md`).
 
 ### Christmas music (stage 1, improved by stage 2)
 

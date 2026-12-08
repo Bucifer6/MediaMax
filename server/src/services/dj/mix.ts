@@ -43,6 +43,8 @@ export interface Cand {
   /** Each style's share, parallel to styles (feature map); equal shares when absent. */
   styleWeights?: number[];
   christmas: boolean;
+  /** The raw sound vector (stage 2), null when the song has not been measured. */
+  sound: ArrayLike<number> | null;
   /** Lean analysis features for scoring (null = not analysed yet). */
   f: CandFeatures | null;
 }
@@ -314,6 +316,7 @@ function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
   return {
     id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
     favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, styleWeights: t.styleWeights, christmas: t.christmas,
+    sound: map.sound(t.idx),
     f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
   };
 }
@@ -475,7 +478,9 @@ export interface ScoreCtx {
   map: FeatureMap;
   harmonic: boolean;
   /** Unit-length z-scored timbre vectors by track id (cosine similarity = dot product); empty below 5 tracks. */
-  z: Map<string, Float64Array>;
+  z: VecIndex;
+  /** The same for the sound vectors (stage 2); empty below 5 tracks. */
+  sound: VecIndex;
   skips: { tracks: Map<string, number>; artists: Map<string, number> };
   preferFavorites: boolean;
   /** Tie-break randomness (default Math.random); a seeded one makes the order reproducible. */
@@ -484,32 +489,71 @@ export interface ScoreCtx {
   artistAffinity?: Map<string, number>;
 }
 
-/** z-score every timbre fingerprint against the candidates' statistics once, so each comparison is a dot product. */
-function timbreIndex(cands: Cand[]): Map<string, Float64Array> {
-  const out = new Map<string, Float64Array>();
-  const dims = cands.find((c) => c.f?.timbre?.length)?.f?.timbre?.length ?? 0;
-  const withT = dims ? cands.filter((c) => c.f?.timbre?.length === dims) : [];
-  if (withT.length < 5) return out;
-  const mean = new Float64Array(dims);
-  const std = new Float64Array(dims);
-  for (const c of withT) for (let i = 0; i < dims; i++) mean[i] += c.f!.timbre![i] / withT.length;
-  for (const c of withT) for (let i = 0; i < dims; i++) std[i] += (c.f!.timbre![i] - mean[i]) ** 2 / withT.length;
-  for (let i = 0; i < dims; i++) std[i] = Math.sqrt(std[i]) || 1;
-  for (const c of withT) {
-    const v = new Float64Array(dims);
-    let n = 0;
+/** Unit-length z-scored vectors by track id (cosine similarity = dot product). */
+export interface VecIndex {
+  get(id: string): Float64Array | undefined;
+}
+const EMPTY_INDEX: VecIndex = { get: () => undefined };
+
+/**
+ * z-score every vector `vec` gives against the candidates' statistics (one pass), so each comparison is a dot
+ * product. A track's normalised vector is only built the first time it is asked for (most candidates are never scored).
+ */
+function zIndex(cands: Cand[], vec: (c: Cand) => ArrayLike<number> | null | undefined): VecIndex {
+  let dims = 0;
+  const raw = new Map<string, ArrayLike<number>>();
+  for (const c of cands) {
+    const v = vec(c);
+    if (!v?.length) continue;
+    if (!dims) dims = v.length;
+    if (v.length === dims) raw.set(c.id, v);
+  }
+  if (raw.size < 5) return EMPTY_INDEX;
+  const n = raw.size;
+  const sum = new Float64Array(dims);
+  const sq = new Float64Array(dims);
+  for (const v of raw.values()) {
     for (let i = 0; i < dims; i++) {
-      v[i] = (c.f!.timbre![i] - mean[i]) / std[i];
-      n += v[i] * v[i];
-    }
-    if (n > 0) {
-      n = Math.sqrt(n);
-      for (let i = 0; i < dims; i++) v[i] /= n;
-      out.set(c.id, v);
+      const x = v[i];
+      sum[i] += x;
+      sq[i] += x * x;
     }
   }
-  return out;
+  const mean = new Float64Array(dims);
+  const inv = new Float64Array(dims);
+  for (let i = 0; i < dims; i++) {
+    mean[i] = sum[i] / n;
+    inv[i] = 1 / (Math.sqrt(Math.max(0, sq[i] / n - mean[i] * mean[i])) || 1);
+  }
+  const done = new Map<string, Float64Array | null>();
+  return {
+    get(id) {
+      let out = done.get(id);
+      if (out === undefined) {
+        out = null;
+        const v = raw.get(id);
+        if (v) {
+          const z = new Float64Array(dims);
+          let len = 0;
+          for (let i = 0; i < dims; i++) {
+            const x = (v[i] - mean[i]) * inv[i];
+            z[i] = x;
+            len += x * x;
+          }
+          if (len > 0) {
+            len = Math.sqrt(len);
+            for (let i = 0; i < dims; i++) z[i] /= len;
+            out = z;
+          }
+        }
+        done.set(id, out);
+      }
+      return out ?? undefined;
+    },
+  };
 }
+const timbreOf = (c: Cand) => c.f?.timbre;
+const soundOf = (c: Cand) => c.sound;
 const dot = (a: Float64Array, b: Float64Array) => {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += a[i] * b[i];
@@ -552,8 +596,11 @@ function tasteScore(ctx: ScoreCtx, c: Cand): number {
  */
 export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: Cand | null): number {
   let s = 0.45 * styleSimilarity(ctx.map, p, c);
+  // Sound: how the song sounds when both sides have a sound vector, else its timbre, else neutral.
+  const sv = ctx.sound.get(c.id);
   const z = ctx.z.get(c.id);
-  s += 0.25 * (p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
+  s += 0.25 * (p.sound && sv && p.sound.length === sv.length ? Math.max(0, dot(p.sound, sv))
+    : p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
   if (c.artistId && p.artistIds.has(c.artistId)) s += 0.1;
   else if (c.artistId) s += 0.08 * (ctx.artistAffinity?.get(c.artistId) ?? 0);
   s += 0.05 * (prev?.year != null && c.year != null ? 1 - Math.min(1, Math.abs(prev.year - c.year) / 30) : 0.5);
@@ -685,9 +732,12 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   const anchor = resolveAnchor(user, req, seedTracks, history, occasion);
   const map = getFeatureMap(); // after allowedTracks (in resolveAnchor), which may reload it
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
-  const z = timbreIndex([...byId.values()]); // candidates and seed tracks outside the rules (for the anchor's sound)
+  const indexed = [...byId.values()]; // candidates and seed tracks outside the rules (for the anchor's sound)
+  const z = zIndex(indexed, timbreOf);
+  const sound = zIndex(indexed, soundOf);
   const zOf = (id: string) => z.get(id);
-  const anchorP = anchor.length ? profileOf(map, anchor, zOf) : null;
+  const soundZ = (id: string) => sound.get(id);
+  const anchorP = anchor.length ? profileOf(map, anchor, zOf, soundZ) : null;
 
   // Christmas music only when asked for (or the anchor is Christmas music); otherwise just a seed song itself. Asked
   // for with enough Christmas songs available: only those until they run out; with fewer, they come first. When the
@@ -700,7 +750,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   }
   const christmasOnly = allowChristmas && playable.filter((c) => c.christmas).length >= CHRISTMAS_MIN;
   const ctx: ScoreCtx = {
-    map, harmonic: req.harmonic !== false, z,
+    map, harmonic: req.harmonic !== false, z, sound,
     // Listener feedback: recently skipped tracks and artists are played less.
     skips: skipStats(user.id), preferFavorites: req.preferFavorites !== false,
     // Songs by artists similar to the anchor's (ListenBrainz) come a little closer.
@@ -753,7 +803,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
   while (out.length < maxCount && (req.count != null || clock.totalMs < targetMs)) {
     const target = percentile(energies, curveTarget(curve, position(), seedPct));
     // Follow the anchor, blended with the last three tracks so the radio can move a little.
-    const recent = profileOf(map, played.slice(-3), zOf);
+    const recent = profileOf(map, played.slice(-3), zOf, soundZ);
     const p = anchorP ? blendProfiles(anchorP, recent, ANCHOR_WEIGHT) : recent;
     let left = playable.filter((c) => !used.has(c.id));
     if (christmasOnly) {
@@ -935,10 +985,12 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   let prev: Cand | null = lastId ? byId.get(lastId) ?? null : null;
   if (lastId && !prev) prev = candsForIds(user, [lastId], allowedTracks(user), 1, taste)[0] ?? null;
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
-  const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
+  const indexed = prev && !byId.has(prev.id) ? [...cands, prev] : cands;
+  const z = zIndex(indexed, timbreOf);
+  const sound = zIndex(indexed, soundOf);
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'peak';
   const map = getFeatureMap();
-  const ctx: ScoreCtx = { map, harmonic: req.harmonic !== false, z, skips: skipStats(user.id), preferFavorites: false, random };
+  const ctx: ScoreCtx = { map, harmonic: req.harmonic !== false, z, sound, skips: skipStats(user.id), preferFavorites: false, random };
   const recentArtists: (string | null)[] = history.slice(-2).map((id) => byId.get(id)?.artistId ?? null);
   const played = history.slice(-ORDER_RUN_TRACKS);
   const out: Cand[] = [];
@@ -962,7 +1014,7 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   while (out.length < limit) {
     const target = percentile(energies, curveTarget(curve, Math.min(1, (history.length + out.length) / Math.max(1, total)), seedPct));
     // Style runs: the closest styles to the last few tracks that still have tracks left, then the family, then related.
-    const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id));
+    const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id), (id) => sound.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
     const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;
     const next = pickSimilar(ctx, p, near, new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);

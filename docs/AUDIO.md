@@ -23,6 +23,34 @@ The item page (**Media info**), the player's audio menu and its stats overlay (p
 **DTS:X**, **DTS-HD MA**, **TrueHD**, and **7.1** / **5.1**. Files scanned before this feature get the details the first
 time they are played (one quick ffprobe of the audio tracks, which is then stored).
 
+## How songs sound (music)
+
+Besides tempo, key, energy and mix points (`server/src/services/dj/analysis.ts`), the **Analyse music for DJ mode** task
+(every 6 hours) measures how each song sounds (`dj/sound.ts`, `dj/soundAnalysis.ts`) and stores a 58-number sound vector
+in `track_sound`. It covers:
+
+- timbre: MFCC statistics, spectral centroid, rolloff, flatness and zero-crossing rate, spectral contrast and the energy
+  share in 6 bands;
+- harmony: key-independent chroma statistics (a song and its transposition look alike);
+- rhythm: onset rate, pulse clarity, tempo stability, swing, low-onset share and percussive share;
+- voice and dynamics: vocal-band presence and modulation, dynamic range, crest, and how much all of these vary across
+  the song's excerpts.
+
+The vector comes from three 30 s excerpts at 20 %, 50 % and 80 % of the song (songs under 2 minutes: the whole song).
+New and changed files are measured from the decode the DJ analysis already does. Songs analysed before are back-filled
+from excerpt-only decodes, at most 3,000 per run (`SOUND_BACKFILL_PER_RUN`), so a large library takes a few runs
+(Server settings → Metadata → Music identification shows "Sound measured: X of Y"). A re-analysis for a beat-model or
+version upgrade keeps a current measurement. FFmpeg runs at low priority with two workers, and the measurement lets
+other requests in about every 25 ms. NaN or infinite samples (float files) are read as silence. A silent, undecodable
+or too-short file stores an error and is retried only when the file changes; a song whose length is unknown (0) is
+measured from what decodes. A stored vector that is not 58 finite numbers counts as missing and is measured again. The
+vectors carry `SOUND_VERSION` (1); a new version re-measures every song the same way. Nothing is sent anywhere.
+
+Radio, Endless, Play as mix, Your DJ ordering and More like this compare these vectors (z-scored over the candidates,
+cosine similarity); a song without a vector falls back to the older timbre fingerprint. Made for you and listening
+profiles still use timbre. The vectors also feed the style learner, which gives a style only to songs that have no
+genre; genres you or your tags set are never changed (see METADATA.md, Song recognition).
+
 ## How the server chooses the audio
 
 Each playback request carries a device profile. Clients that send `maxAudioChannels` get the smart decision below.

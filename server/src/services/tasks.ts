@@ -30,6 +30,7 @@ import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
 import { createBackup } from './backup.js';
 import { analyseAll } from './dj/analysis.js';
+import { learnStyles } from './music/learner.js';
 import { pruneVoices } from './dj/ai.js';
 import { pruneOrphanStems } from './stems.js';
 import { autoDownload, autoDownloadEnabled } from './subtitleProviders/index.js';
@@ -249,11 +250,12 @@ const DEFS: TaskDef[] = [
     run: async () => applyRules(),
   },
   {
-    id: 'dj-analysis', name: 'Analyse music for DJ mode', description: 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks.',
+    id: 'dj-analysis', name: 'Analyse music for DJ mode', description: 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks, measure how each song sounds, and learn a style for songs that have no genre.',
     interval: () => 6 * 60,
     diskFilter: true,
     run: async (progress, filter) => {
-      await analyseAll(progress, Infinity, filter);
+      await analyseAll((p) => progress(Math.round(p * 0.9)), Infinity, filter);
+      await learnStyles((p) => progress(90 + Math.round(p * 0.1)));
     },
   },
   {

@@ -2,7 +2,10 @@ import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
 import { resolveStyle, type Family, type StyleInfo } from './genres.js';
 import { christmasByText, type OccasionOverride } from './occasion.js';
-import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type SourceTags } from './trackGenres.js';
+import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
+import { decodeVector } from '../dj/soundAnalysis.js';
+import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type GenreSource, type ResolvedStyles, type SourceTags } from './trackGenres.js';
+import { getLearnerState, isTrusted } from './learnerState.js';
 
 const log = logger('music');
 
@@ -26,12 +29,26 @@ export interface TrackFeatures {
   styleWeights: number[];
   /** Family of the heaviest style that has one. */
   family: Family | null;
-  /** Christmas music: final flag after the admin overrides and the album rule. */
+  /** Christmas music: final flag after the admin overrides, the album rule and a (trusted) learned Christmas prediction. */
   christmas: boolean;
+  /**
+   * The vote without learned tags (what the learner trains on). `styles` and `weights` are the same arrays as above when
+   * learned tags do not count for this track. `christmas` is the final flag before any learned contribution.
+   */
+  tagged: { styles: number[]; weights: number[]; family: Family | null; source: GenreSource | null; christmas: boolean };
+  /** The learner predicted Christmas for this learnable track (probability at least 0.8), whether or not it is trusted. */
+  learnedChristmas: boolean;
+  /**
+   * Learned tags count for this track: its genres give no family (no own, online, album or artist family), it has no own
+   * tags and no online tags with a family, and its genres are not locked. They never change a family the tags give.
+   */
+  learnable: boolean;
   bpm: number | null;
   camelot: string | null;
   energy: number | null;
   hasTimbre: boolean;
+  /** A stored sound vector (stage 2) is loaded for this track. */
+  hasSound: boolean;
 }
 
 interface Row {
@@ -53,13 +70,15 @@ interface Row {
   camelot: string | null;
   energy: number | null;
   timbre: string | null;
+  sound: Uint8Array | null;
 }
 
 const SQL = `SELECT i.id, i.library_id, i.grandparent_id artist_id, i.parent_id album_id, i.genres, al.genres album_genres, ar.genres artist_genres,
     i.locked_fields, i.title, al.title album_title, i.occasion, al.occasion album_occasion, i.duration_ms,
-    COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre
+    COALESCE(i.year, al.year) year, a.bpm, a.camelot, a.energy, a.timbre, ts.vector sound
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
   LEFT JOIN track_analysis a ON a.item_id = i.id AND a.error IS NULL
+  LEFT JOIN track_sound ts ON ts.item_id = i.id AND ts.version = ${SOUND_VERSION} AND ts.error IS NULL
   WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id)`;
 
 /** A partial reload touching more than this share of the map is done as a full rebuild instead. */
@@ -94,12 +113,33 @@ function sourcesOf(own: string[], album: string[], artist: string[], online: Sou
   return out;
 }
 
-function resolveRow(r: Row, online: SourceTags[] | undefined) {
+const ONLINE_SOURCES: ReadonlySet<GenreSource> = new Set(['musicbrainz', 'lastfm', 'listenbrainz']);
+
+/**
+ * Resolve a row twice at most: first without learned tags (`tagged`), then, only when the track is learnable (no family
+ * from its tags, not locked, no own source, no online family) and has learned rows, again with them (`resolved`).
+ * Otherwise both are one result.
+ */
+function resolveRow(r: Row, stored: SourceTags[] | undefined, withLearned: boolean) {
   const ownGenres = parseGenres(r.genres);
   const albumGenres = parseGenres(r.album_genres);
   // A locked but empty genre list carries no information: such a track resolves as if unlocked.
   const locked = ownGenres.length > 0 && parseGenres(r.locked_fields).includes('genres');
-  return { ownGenres, albumGenres, resolved: resolveTrackStyles({ sources: sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked), locked }) };
+  let online = stored, learned: SourceTags | undefined;
+  if (stored?.some((s) => s.source === 'learned')) {
+    online = stored.filter((s) => s.source !== 'learned');
+    learned = stored.find((s) => s.source === 'learned');
+  }
+  const artistGenres = parseGenres(r.artist_genres);
+  const sources = sourcesOf(ownGenres, albumGenres, artistGenres, online, locked);
+  const tagged = resolveTrackStyles({ sources, locked });
+  // Learned tags only fill a gap: never where the tags give a family (own, online, album or artist), never with own or
+  // locked genres, and never next to online tags that carry a family (those are better evidence about the recording).
+  const learnable = !tagged.family && !locked && !sources.some((s) => s.source === 'own')
+    && !sources.some((s) => ONLINE_SOURCES.has(s.source) && s.tags.some((t) => resolveStyle(t.name.trim()).family));
+  let resolved: ResolvedStyles = tagged;
+  if (withLearned && learned && learnable) resolved = resolveTrackStyles({ sources: [...sources, learned], locked });
+  return { ownGenres, albumGenres, artistGenres, tagged, resolved, learnable };
 }
 
 function override(v: string | null): OccasionOverride {
@@ -107,7 +147,7 @@ function override(v: string | null): OccasionOverride {
 }
 
 /** What the map keeps about a track to decide Christmas without re-reading the database. */
-interface TrackOccasion { albumId: string | null; override: OccasionOverride; own: boolean }
+interface TrackOccasion { albumId: string | null; override: OccasionOverride; own: boolean; learned: boolean }
 interface AlbumOccasion { override: OccasionOverride; byText: boolean; tracks: Set<string> }
 
 export class FeatureMap {
@@ -115,12 +155,16 @@ export class FeatureMap {
   private ids = new Map<string, TrackFeatures>();
   private buf = new Float32Array(0);
   private dim = 0;
+  /** Raw (not normalised) sound vectors, SOUND_DIM per slot. */
+  private soundBuf = new Float32Array(0);
   private cap = 0;
   private genreIds = new Map<string, number>();
   private genreNames: string[] = [];
   private styleIds = new Map<string, number>();
   private styleNames: string[] = [];
   private styleFamilies: (Family | null)[] = [];
+  /** The learner's trust flag, read once per rebuild or reload: a learned Christmas counts only when it is set. */
+  private trustLearned = false;
   private occ = new Map<string, TrackOccasion>();
   private albums = new Map<string, AlbumOccasion>();
   /** Bumps whenever the map changes, so per-user caches keyed on it can be dropped. */
@@ -138,6 +182,9 @@ export class FeatureMap {
   timbre(idx: number): Float32Array | null {
     return this.tracks[idx]?.hasTimbre ? this.buf.subarray(idx * this.dim, (idx + 1) * this.dim) : null;
   }
+  sound(idx: number): Float32Array | null {
+    return this.tracks[idx]?.hasSound ? this.soundBuf.subarray(idx * SOUND_DIM, (idx + 1) * SOUND_DIM) : null;
+  }
   genreId(name: string): number | undefined {
     return this.genreIds.get(name.toLowerCase());
   }
@@ -154,6 +201,17 @@ export class FeatureMap {
   styleId(name: string): number | undefined {
     return this.styleIds.get(resolveStyle(name).style.toLowerCase());
   }
+
+  /** Tracks whose learned style is in effect: their tags give no family and the learned one does (counted per map version). */
+  learnedInUse(): number {
+    if (this.learnedCount?.version !== this.version) {
+      let n = 0;
+      for (const t of this.tracks) if (t.learnable && !t.tagged.family && t.family) n++;
+      this.learnedCount = { version: this.version, n };
+    }
+    return this.learnedCount.n;
+  }
+  private learnedCount: { version: number; n: number } | null = null;
 
   /**
    * Start from another map's style numbering (before rebuild), so a style keeps its id across rebuilds: sessions keep
@@ -191,6 +249,9 @@ export class FeatureMap {
   private ensureCap(n: number) {
     if (n <= this.cap) return;
     this.cap = Math.max(n, Math.ceil(this.cap * 1.5), 1024);
+    const sb = new Float32Array(this.cap * SOUND_DIM);
+    sb.set(this.soundBuf);
+    this.soundBuf = sb;
     if (this.dim) {
       const b = new Float32Array(this.cap * this.dim);
       b.set(this.buf);
@@ -222,23 +283,37 @@ export class FeatureMap {
     return true;
   }
 
-  private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
-    const { ownGenres, albumGenres, resolved } = resolveRow(r, online);
-    // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
-    const names = ownGenres.length ? ownGenres : albumGenres;
-    // Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights, heaviest first again.
+  /** Copy the stored sound vector into slot idx. Returns false when there is none or it has the wrong size. */
+  private setSound(idx: number, blob: Uint8Array | null): boolean {
+    const v = decodeVector(blob);
+    if (!v) return false;
+    this.soundBuf.set(v, idx * SOUND_DIM);
+    return true;
+  }
+
+  /** Intern a vote's styles. Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights, heaviest first again. */
+  private internStyles(res: ResolvedStyles): { styles: number[]; weights: number[] } {
     const weightOf = new Map<number, number>();
-    for (const s of resolved.styles) {
+    for (const s of res.styles) {
       const id = this.internStyle(s);
       weightOf.set(id, (weightOf.get(id) ?? 0) + s.weight);
     }
     const merged = [...weightOf].sort((a, b) => b[1] - a[1]);
-    const styles = merged.map(([id]) => id);
-    const styleWeights = merged.map(([, w]) => w);
+    return { styles: merged.map(([id]) => id), weights: merged.map(([, w]) => w) };
+  }
+
+  private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
+    const { ownGenres, albumGenres, tagged, resolved, learnable } = resolveRow(r, online, true);
+    // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
+    const names = ownGenres.length ? ownGenres : albumGenres;
+    const first = this.internStyles(tagged);
+    const final = resolved === tagged ? first : this.internStyles(resolved);
     // Provisional Christmas flag from the track's own override, tags and recording tags; applyAlbumOccasions() adds the album's verdict.
     const ov = override(r.occasion);
     const own = ov === 'christmas' || (ov !== 'none' && (christmasByText({ title: r.title, genres: ownGenres }) || resolved.christmas));
-    this.occ.set(r.id, { albumId: r.album_id, override: ov, own });
+    // A learned Christmas (only ever on a learnable song) counts once the learner has proved accurate.
+    const learned = resolved.learnedChristmas && this.trustLearned;
+    this.occ.set(r.id, { albumId: r.album_id, override: ov, own, learned });
     if (r.album_id) {
       let a = this.albums.get(r.album_id);
       if (!a) this.albums.set(r.album_id, (a = { override: null, byText: false, tracks: new Set() }));
@@ -248,13 +323,19 @@ export class FeatureMap {
     }
     return {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
-      genres: [...new Set(names.map((g) => this.intern(g)))], styles, styleWeights, family: resolved.family, christmas: own, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false,
+      genres: [...new Set(names.map((g) => this.intern(g)))], styles: final.styles, styleWeights: final.weights, family: resolved.family,
+      // Without an album, nothing but the track's own override can block a learned Christmas.
+      christmas: own || (learned && !r.album_id && ov === null), tagged: {
+        styles: first.styles, weights: first.weights, family: tagged.family, source: tagged.familySource, christmas: own,
+      },
+      learnedChristmas: resolved.learnedChristmas, learnable, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false, hasSound: false,
     };
   }
 
   private put(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
     const t = this.toFeatures(r, idx, online);
     t.hasTimbre = this.setTimbre(idx, r.timbre);
+    t.hasSound = this.setSound(idx, r.sound);
     return t;
   }
 
@@ -275,16 +356,21 @@ export class FeatureMap {
       for (const id of a.tracks) {
         const o = this.occ.get(id)!;
         const t = this.ids.get(id);
-        if (t) t.christmas = o.override ? o.override === 'christmas' : verdict || o.own;
+        if (!t) continue;
+        t.tagged.christmas = o.override ? o.override === 'christmas' : verdict || o.own;
+        // A learned Christmas applies after the album verdict, and only where neither track nor album is overridden.
+        t.christmas = t.tagged.christmas || (o.learned && !o.override && !a.override);
       }
     }
   }
 
   /** Rebuild everything from the database (streamed, one pass). */
   rebuild() {
+    this.trustLearned = isTrusted(getLearnerState());
     this.tracks = [];
     this.ids = new Map();
     this.buf = new Float32Array(0);
+    this.soundBuf = new Float32Array(0);
     this.dim = 0;
     this.cap = 0;
     this.occ = new Map();
@@ -304,6 +390,7 @@ export class FeatureMap {
 
   /** Re-read just these ids: new ones are appended, changed ones updated in place, gone ones swap-removed. */
   reload(ids: string[]) {
+    this.trustLearned = isTrusted(getLearnerState());
     const found = new Map<string, Row>();
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500);
@@ -332,6 +419,7 @@ export class FeatureMap {
         if (old.idx !== last) {
           const moved = this.tracks[last];
           if (this.dim && moved.hasTimbre) this.buf.copyWithin(old.idx * this.dim, last * this.dim, (last + 1) * this.dim);
+          if (moved.hasSound) this.soundBuf.copyWithin(old.idx * SOUND_DIM, last * SOUND_DIM, (last + 1) * SOUND_DIM);
           moved.idx = old.idx;
           this.tracks[old.idx] = moved;
         }
@@ -425,16 +513,16 @@ export async function warmFeatureMap(): Promise<void> {
   }
 }
 
-export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'none';
+export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'learned' | 'none';
 /**
  * For the evaluation script: how many tracks get their family from which source; MusicBrainz, Last.fm and ListenBrainz
  * count as 'online'. `withOnline` false resolves as if no online tags were stored. Reads the database, not the map.
  */
 export function familySourceCounts(withOnline: boolean): Record<FamilySourceGroup, number> {
-  const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, none: 0 };
-  for (const [r, online] of withTrackGenres(db.iterate<Row>(SQL), withOnline)) {
-    const s = resolveRow(r, online).resolved.familySource;
-    out[s === 'own' || s === 'album' || s === 'artist' ? s : s ? 'online' : 'none']++;
+  const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, learned: 0, none: 0 };
+  for (const [r, stored] of withTrackGenres(db.iterate<Row>(SQL), withOnline)) {
+    const s = resolveRow(r, stored, withOnline).resolved.familySource;
+    out[s === 'own' || s === 'album' || s === 'artist' || s === 'learned' ? s : s ? 'online' : 'none']++;
   }
   return out;
 }

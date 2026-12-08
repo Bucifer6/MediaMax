@@ -5,9 +5,11 @@ import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
-import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
+import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre, zeroNonFinite } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
+import { sliceExcerpts, soundVectorAsync } from './sound.js';
+import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll, soundPending } from './soundAnalysis.js';
 import { gridFromBeats } from './beatThis.js';
 import { beatModel, type BeatResult } from './beatModel.js';
 import { getSettings } from '../settings.js';
@@ -70,7 +72,9 @@ export function decodePcm(file: string, maxSeconds = MAX_SECONDS): Promise<Float
       const buf = Buffer.concat(chunks, size);
       const aligned = new Uint8Array(buf.length - (buf.length % 4));
       aligned.set(buf.subarray(0, aligned.length));
-      resolve(new Float32Array(aligned.buffer));
+      const pcm = new Float32Array(aligned.buffer);
+      zeroNonFinite(pcm); // NaN/Inf samples from float files would poison every measurement
+      resolve(pcm);
     });
   });
 }
@@ -222,14 +226,26 @@ export function beatModelCounts(): { refined: number; analyzed: number } {
   return { refined: r?.refined ?? 0, analyzed: r?.analyzed ?? 0 };
 }
 
+/** Run a write for a track only if it still exists (a rescan may delete it during the decode): false when it is gone. */
+function whileExists(itemId: string, write: () => void): boolean {
+  return db.tx(() => {
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', itemId)) return false;
+    write();
+    return true;
+  });
+}
+
 /**
- * Analyse one track (by item id) and store the result. useModel: also run the Beat This! model when it is on (the
- * background runs do; requests that wait for the result don't).
+ * Analyse one track (by item id) and store the result. A track deleted meanwhile is skipped (null). useModel: also run the Beat This! model when it is on (the
+ * background runs do; requests that wait for the result don't). withSound (the background run only) also measures the
+ * sound from the same decode when the track has no current measurement (a re-analysis for a beat-model or version
+ * upgrade keeps it); on-demand analyses leave it to the next background run (soundAll), so a request never waits for it.
  */
-export async function analyseTrack(itemId: string, { useModel = false }: { useModel?: boolean } = {}): Promise<TrackAnalysis | null> {
+export async function analyseTrack(itemId: string, { useModel = false, withSound = false }: { useModel?: boolean; withSound?: boolean } = {}): Promise<TrackAnalysis | null> {
   const m = db.get<{ path: string; mtime: number; duration_ms: number | null }>("SELECT m.path, m.mtime, m.duration_ms FROM media m JOIN items i ON i.id = m.item_id WHERE i.id = ? AND i.type = 'track' AND m.path IS NOT NULL LIMIT 1", itemId);
   if (!m) return null;
   ensureAnalysisColumns();
+  const measureSound = withSound && soundPending(itemId);
   try {
     const model = useModel && beatModelOn();
     const beatsP = model ? beatModel().detect(m.path, getSettings().djAnalysis) : undefined;
@@ -237,21 +253,35 @@ export async function analyseTrack(itemId: string, { useModel = false }: { useMo
     if (pcm.length < RATE * 5) throw new Error('Too short to analyse');
     const beats = beatsP ? await beatsP : undefined;
     await new Promise((r) => setImmediate(r)); // let pending requests run before the (synchronous) DSP
-    const a = analysePcm(pcm, m.duration_ms ?? undefined, beats);
-    db.run(
+    // 0 or missing = unknown (piped or streamed files): analysePcm then uses the decoded length.
+    const a = analysePcm(pcm, m.duration_ms && m.duration_ms > 0 ? m.duration_ms : undefined, beats);
+    const stored = whileExists(itemId, () => db.run(
       `INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, bpm, bpm_confidence, beat_offset_ms, key_name, camelot, energy, loudness_db, cue_in_ms, cue_out_ms, intro_end_ms, outro_start_ms, duration_ms, analyzed_at, timbre, phrases, downbeat_ms, beat_model, error)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       itemId, m.mtime, ANALYSIS_VERSION, a.bpm, a.bpmConfidence, a.beatOffsetMs, a.key, a.camelot, a.energy, a.loudnessDb, a.cueInMs, a.cueOutMs, a.introEndMs, a.outroStartMs, a.durationMs, nowIso(), a.timbre ? JSON.stringify(a.timbre) : null,
       a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs, a.beatModel,
-    );
+    ));
+    if (!stored) return null;
     invalidateFeatures([itemId]);
+    if (measureSound) {
+      // The sound is measured from the PCM already decoded, after a yield so the two DSP passes are separate
+      // blocks; its failure never fails the DJ analysis.
+      try {
+        const v = await soundVectorAsync(sliceExcerpts(pcm, RATE, a.durationMs), RATE);
+        saveSound(itemId, m.mtime, v, v ? undefined : 'Silent or too short to measure');
+      } catch (e) {
+        saveSound(itemId, m.mtime, null, (e as Error).message);
+      }
+    }
     return getAnalysis(itemId);
   } catch (e) {
-    db.run(
+    const stored = whileExists(itemId, () => db.run(
       "INSERT OR REPLACE INTO track_analysis (item_id, media_mtime, version, analyzed_at, error) VALUES (?, ?, ?, ?, ?)",
       itemId, m.mtime, ANALYSIS_VERSION, nowIso(), (e as Error).message.slice(0, 300),
-    );
+    ));
+    if (!stored) return null;
     invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
+    if (measureSound) saveSound(itemId, m.mtime, null, (e as Error).message);
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
     return null;
   }
@@ -259,7 +289,7 @@ export async function analyseTrack(itemId: string, { useModel = false }: { useMo
 
 const pendingSql = (model = false) => `FROM items i JOIN media m ON m.item_id = i.id
   LEFT JOIN track_analysis a ON a.item_id = i.id
-  WHERE i.type = 'track' AND m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime${model ? ' OR (a.error IS NULL AND a.beat_model IS NULL)' : ''})`;
+  WHERE i.type = 'track' AND +m.path IS NOT NULL AND (a.item_id IS NULL OR a.version < ${ANALYSIS_VERSION} OR a.media_mtime IS NOT m.mtime${model ? ' OR (a.error IS NULL AND a.beat_model IS NULL)' : ''})`;
 const PENDING_SQL = pendingSql();
 /** Pending because the file is new or changed (not just an older algorithm version). Failed attempts are not retried until the file changes. */
 const NEEDS_FULL = `(a.item_id IS NULL OR a.media_mtime IS NOT m.mtime)`;
@@ -267,7 +297,7 @@ const NEEDS_FULL = `(a.item_id IS NULL OR a.media_mtime IS NOT m.mtime)`;
 let running = false;
 
 export function analysisStatus() {
-  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND m.path IS NOT NULL)")?.n ?? 0;
+  const total = db.get<{ n: number }>("SELECT COUNT(*) n FROM items i WHERE i.type = 'track' AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = i.id AND +m.path IS NOT NULL)")?.n ?? 0;
   // Outdated-but-usable analyses count as analysed (they are upgraded lazily).
   const pending = db.get<{ n: number }>(`SELECT COUNT(DISTINCT i.id) n ${PENDING_SQL} AND ${NEEDS_FULL}`)?.n ?? 0;
   return { analyzed: Math.max(0, total - pending), total, running };
@@ -292,12 +322,18 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
     const queue = [...ids];
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        await analyseTrack(id, { useModel: model });
-        onProgress?.(Math.round((++done / ids.length) * 100));
+        try {
+          await analyseTrack(id, { useModel: model, withSound: true });
+        } catch (e) {
+          log.warn(`Analysis of ${id} failed: ${(e as Error).message}`); // one track never stops the run
+        }
+        onProgress?.(Math.round((++done / ids.length) * 60));
       }
     };
     await Promise.all([worker(), worker()]);
     if (ids.length) log.info(`Analysed ${ids.length} track(s) for DJ mode`);
+    // Then the sound of every track that has none yet (new files and the back-fill of older analyses).
+    await soundAll((p) => onProgress?.(60 + Math.round(p * 0.4)), SOUND_BACKFILL_PER_RUN, filter);
     return ids.length;
   } finally {
     running = false;

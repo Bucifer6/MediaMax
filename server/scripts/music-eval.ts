@@ -8,12 +8,19 @@
 // same family, the share in the same or a related family, and the number of Christmas picks. Ends with the averages and
 // exits 1 when any non-Christmas seed produced a Christmas pick, and 3 when any run errored or none completed.
 // First prints, for every track, which source decided its family (own tags, online recording tags, album, artist or none),
-// before (as if no online tags were stored) and after (with the stored MusicBrainz, ListenBrainz and Last.fm tags).
+// before (as if no online tags were stored) and after (with the stored MusicBrainz, ListenBrainz and Last.fm tags);
+// the "learned" row counts tracks whose family only comes from a style learned from sound (songs whose tags give none).
+// Then prints the style learner's held-out check, from evaluate(buildModel(map), map):
+//   learner: N held-out songs, accuracy X %, at high confidence Y % of Z songs, trusted yes/no
+// ("high confidence" = a neighbour top-family share of 0.8 or more; "trusted" = at least 85 % right at high confidence
+// over at least 50 held-out songs: only then does a learned Christmas count), or
+//   learner: not enough tagged songs with measured sound
 import { db } from '../src/db.js';
 import { getUser, listUsers } from '../src/services/auth.js';
 import { familySourceCounts, getFeatureMap, type FamilySourceGroup } from '../src/services/music/featureMap.js';
 import { familyRelation } from '../src/services/music/genres.js';
 import { buildMix } from '../src/services/dj/mix.js';
+import { buildModel, evaluate, isTrusted } from '../src/services/music/learner.js';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -66,9 +73,16 @@ let missingPicks = 0;
 const coverage = { before: familySourceCounts(false), after: familySourceCounts(true) };
 const tracksTotal = Object.values(coverage.after).reduce((a, n) => a + n, 0) || 1;
 console.log('family decided by   before   after');
-for (const g of ['own', 'online', 'album', 'artist', 'none'] as FamilySourceGroup[]) {
+for (const g of ['own', 'online', 'album', 'artist', 'learned', 'none'] as FamilySourceGroup[]) {
   console.log(`${g.padEnd(18)} ${pct(coverage.before[g] / tracksTotal).padStart(7)} ${pct(coverage.after[g] / tracksTotal).padStart(7)}`);
 }
+const model = buildModel(map);
+const ev = model ? evaluate(model, map) : null;
+if (ev && ev.samples) {
+  const p = (x: number, n: number) => (n ? `${(x * 100).toFixed(1)} %` : 'n/a');
+  console.log(`learner: ${ev.samples} held-out songs, accuracy ${p(ev.accuracy, ev.samples)}, at high confidence ${p(ev.highAccuracy, ev.highSamples)} of ${ev.highSamples} songs, `
+    + `trusted ${isTrusted(ev) ? 'yes' : 'no'}`);
+} else console.log('learner: not enough tagged songs with measured sound');
 console.log('');
 console.log(`user ${user.username}, ${map.size} tracks in the map, ${pool.length} eligible seeds, ${seeds.length} used\n`);
 console.log('mode   seed                                          family          same  +rel  xmas  picks');

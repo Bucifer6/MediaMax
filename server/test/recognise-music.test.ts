@@ -150,7 +150,7 @@ test('tags a tagged track by recording id from all three sources', async () => {
   assert.equal(getFeatureMap().byId(id)!.family, 'Electronic');
   assert.deepEqual(r, { identified: 0, tagged: 1, artists: 0, errors: 0 });
   track('t-all-untouched', { artist: 'X', title: 'Y' });
-  assert.deepEqual(recognitionStatus(), { tracks: 2, identified: 1, withSongGenres: 1, artistsLinked: 0 });
+  assert.deepEqual(recognitionStatus(), { tracks: 2, identified: 1, withSongGenres: 1, artistsLinked: 0, soundAnalysed: 0, soundTotal: 2, learned: 0, learnerAccuracy: null });
   assert.equal(progress.at(-1), 100);
   assert.ok(progress.every((p, i) => p >= 0 && p <= 100 && (i === 0 || p >= progress[i - 1])), `progress is monotonic: ${progress}`);
 });
@@ -263,8 +263,8 @@ test('GET /admin/music reports recognition status and PUT toggles it', async () 
 
 test('familySourceCounts: a track with no local genres gets its family from online tags', async () => {
   track('t-cover', { mbid: R('1') });
-  assert.deepEqual(familySourceCounts(true), { own: 0, online: 0, album: 0, artist: 0, none: 1 });
+  assert.deepEqual(familySourceCounts(true), { own: 0, online: 0, album: 0, artist: 0, learned: 0, none: 1 });
   await recogniseMusic(() => undefined);
-  assert.deepEqual(familySourceCounts(false), { own: 0, online: 0, album: 0, artist: 0, none: 1 });
-  assert.deepEqual(familySourceCounts(true), { own: 0, online: 1, album: 0, artist: 0, none: 0 });
+  assert.deepEqual(familySourceCounts(false), { own: 0, online: 0, album: 0, artist: 0, learned: 0, none: 1 });
+  assert.deepEqual(familySourceCounts(true), { own: 0, online: 1, album: 0, artist: 0, learned: 0, none: 0 });
 });

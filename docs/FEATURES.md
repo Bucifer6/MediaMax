@@ -47,7 +47,7 @@ How Vibe compares with the features people use most in Plex, Jellyfin and Emby.
 | Multi-artist credits ("A feat. B & C" with each artist linked, "Appears on", search by featured artist) | 🟡 | ✅ | 🟡 | ✅ |
 | Artist discography by release type, missing albums from MusicBrainz with one-click Lidarr request, members / related / similar artists | 🟡 (no missing) | Plugin | 🟡 | ✅ |
 | AcoustID "Identify by sound" for untagged tracks (DB only, files untouched; optional auto-apply) | ❌ | ❌ | Plugin | ✅ |
-| Song recognition: each song's own genres from MusicBrainz, ListenBrainz and Last.fm, songs without a MusicBrainz id identified by sound (ids only for tagged songs), similar artists from ListenBrainz, all guiding radio, mixes, Your DJ and Made for you; displayed genres and files untouched, only song identities sent | ❌ | ❌ | ❌ | ✅ |
+| Song recognition: each song's own genres from MusicBrainz, ListenBrainz and Last.fm, songs without a MusicBrainz id identified by sound (ids only for tagged songs), similar artists from ListenBrainz, a 58-number measurement of how each song sounds (on your server only) that radio, mixes and More like this match on, and styles learned from it for songs without useful genre tags, all guiding radio, mixes, Your DJ and Made for you; displayed genres and files untouched, only song identities sent | ❌ | ❌ | ❌ | ✅ |
 | Audiobooks (multi-file & .m4b, chapters, author/narrator, resume) | 🟡 | ✅ | ✅ | ✅ |
 | Podcasts (RSS, iTunes directory search, OPML import, auto-download) | ✅ | Plugin? | Plugin? | ✅ |
 

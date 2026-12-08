@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { lowPriority } from '../util/lowPriority.js';
 import type { DateAddedSource, ExtraType, Library, LibraryType, SubtitleStream } from '@mediamax/shared';
-import { db, syncExplicit, type Row } from '../db.js';
+import { db, refreshPlannerStats, syncExplicit, type Row } from '../db.js';
 import { config } from '../config.js';
 import { stableId } from '../util/ids.js';
 import { nowIso, parseJson, pool, sortTitle } from '../util/misc.js';
@@ -1107,6 +1107,9 @@ export function scanLibrary(libId: string, opts: ScanOptions = {}): Promise<void
   if (!running) {
     const p = scanListings.run(new Map(), () => doScan(libId, opts)).finally(() => {
       scanning.delete(libId);
+      // A first scan can grow the tables many times over after the statistics were taken (at start-up, on empty
+      // tables); stale statistics make SQLite pick plans that take minutes at 50k tracks. Cheap when they're current.
+      refreshPlannerStats();
       // Album tags, removals and moves a music scan made (other libraries hold no tracks: the map stays as it is).
       if (db.get<{ type: string }>('SELECT type FROM libraries WHERE id = ?', libId)?.type === 'music') refreshFeatureMap();
     });

@@ -4987,6 +4987,18 @@ export interface RecognitionStatus {
   withSongGenres: number;
   /** Library artists linked to similar library artists. */
   artistsLinked: number;
+  /** Tracks whose sound is measured (newer servers). */
+  soundAnalysed?: number;
+  /** Tracks whose sound can be measured: every track with a media file, so the admin sees "X of Y" (newer servers). */
+  soundTotal?: number;
+  /** Tracks whose style learned from sound is in effect: songs whose genres give no family (newer servers). */
+  learned?: number;
+  /**
+   * How often the style learner is right on songs held out of its training, 0 to 1; null until it has enough to learn
+   * from and check itself on (at least 200 tagged songs with measured sound in two or more genre families, some with
+   * genres of their own or online genres) (newer servers).
+   */
+  learnerAccuracy?: number | null;
 }
 
 export interface MusicSettingsResponse {
