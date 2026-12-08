@@ -1,7 +1,7 @@
 /**
  * Google Cast (Chromecast) for the phone apps.
  *
- * `react-native-google-cast` is a native module that only exists in dev / EAS
+ * `react-native-google-cast` is a native module that only exists in development and release
  * builds made with its config plugin, and never on TV builds (see
  * app.config.ts and react-native.config.js). It is therefore required lazily
  * and only when its native module is registered, so Expo Go, TV builds and web

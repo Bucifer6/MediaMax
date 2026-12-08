@@ -53,24 +53,54 @@ npm run android:tv        # Android TV emulator / device
 npm run tv:off            # before committing
 ```
 
-### 3. EAS
+### 3. Store builds (Xcode and Gradle)
 
-`eas.json` has a `tvos` profile and an `androidtv` profile, each with simulator/APK variants. Both set `EXPO_TV=1`. The `eas-build-pre-install` npm hook runs `scripts/tv-deps.mjs auto`. On EAS, that hook swaps in the tvOS fork whenever `EXPO_TV` is set, and drops the lockfile so the alias resolves.
+Store builds are made on your own machine with Xcode and Gradle (or the same commands in your own CI); no Expo account or
+cloud service is involved. Every build is a **store build** unless it says otherwise (`src/storeBuild.ts`): it leaves out the
+in-app APK updater, IPTV provider accounts, plugins and external sources. Only the sideloaded Android APKs that the GitHub
+workflows build set `EXPO_PUBLIC_VIBE_SIDELOAD=1`, for the whole job. An archive made from Xcode or Android Studio is
+therefore always a store build. The version is `package.json`'s, and the build number is derived from it.
+
+**iPhone / iPad (App Store):**
 
 ```bash
-eas build --profile ios          # App Store (iPhone/iPad)
-eas build --profile android      # Play Store (AAB)
-eas build --profile tvos         # Apple TV
-eas build --profile androidtv    # Android TV (AAB); androidtv-apk for sideloading
+npm run prebuild:store:ios            # generates ios/ and installs the pods
+open ios/*.xcworkspace                # Signing & Capabilities: your team; then Product > Archive
+```
+
+In the Organizer, **Distribute App > App Store Connect** uploads it to TestFlight.
+
+**Android phones and tablets (Google Play):** sign with your Play **upload key**, not the key the GitHub release APKs
+are signed with.
+
+```bash
+npm run prebuild:store:android
+cd android && ./gradlew bundleRelease \
+  -Pandroid.injected.signing.store.file=/path/to/upload.keystore \
+  -Pandroid.injected.signing.store.password=… \
+  -Pandroid.injected.signing.key.alias=… \
+  -Pandroid.injected.signing.key.password=…
+# -> android/app/build/outputs/bundle/release/app-release.aab
+```
+
+**`EXPO_TV`, `EXPO_FIRETV` and `KINORA_BRAND` must stay set for the native build, not only for prebuild**: Xcode and
+Gradle read the app config again while they build. For Gradle, run `./gradlew` from the same shell. For Xcode, put them
+in `ios/.xcode.env.local` (for example `export EXPO_TV=1`), which the React Native and Expo build phases load; prebuild
+`--clean` deletes it, so write it again after each prebuild. The stock phone app needs none of them.
+
+**Apple TV and Android TV:** switch to the TV flavour of React Native first, then do the same with the TV targets.
+
+```bash
+npm run tv:on
+EXPO_TV=1 npx expo prebuild --platform ios --clean        # Apple TV: archive the tvOS scheme in Xcode
+EXPO_TV=1 npx expo prebuild --platform android --clean    # Android TV: ./gradlew bundleRelease as above
+npm run tv:off                                           # before committing
 ```
 
 **Amazon Fire TV.** Fire OS is Android, so the Android TV build runs there unchanged. TV builds already leave out
-Google-only pieces such as Chromecast, and the D-pad/remote focus handling is shared. Use the `firetv` profile to
-build a store APK for the Amazon Appstore:
-
-```bash
-eas build --profile firetv       # Amazon Appstore APK (sideload with: adb connect <fire-tv-ip> && adb install app.apk)
-```
+Google-only pieces such as Chromecast, and the D-pad/remote focus handling is shared. For the Amazon Appstore, generate
+the Android TV project with `EXPO_FIRETV=1` as well and build an APK (`./gradlew assembleRelease` with the signing
+properties above; sideload with `adb connect <fire-tv-ip> && adb install app.apk`).
 
 When you submit, choose the Fire TV device targets in the Amazon Developer Console and upload the TV banner (`androidTVBanner`
 in the brand file, 320×180). Test on a real Fire TV Stick with developer options enabled; the Android TV emulator is
@@ -142,7 +172,7 @@ Caveats on TV: there are no downloads, haptics or PiP. expo-secure-store is repl
 
 Phones and tablets can cast to a Chromecast or Google TV with [`react-native-google-cast`](https://react-native-google-cast.github.io/), using Google's Default Media Receiver (`CC1AD845`).
 
-> **Cast needs a development build or an EAS build.** It is a native module added by a config plugin, so it does not work in **Expo Go**. Run `npx expo prebuild --clean && npx expo run:ios` (or `run:android`), or `eas build --profile ios|android`. In Expo Go, and in any build made without the plugin, the cast button simply does not appear.
+> **Cast needs a development or release build.** It is a native module added by a config plugin, so it does not work in **Expo Go**. Run `npx expo prebuild --clean && npx expo run:ios` (or `run:android`), or make a store build (see above). In Expo Go, and in any build made without the plugin, the cast button simply does not appear.
 
 * `app.config.ts` adds the `react-native-google-cast` plugin **only when `EXPO_TV` is unset**, and `react-native.config.js` unlinks the native module for TV builds (the Cast SDK has no tvOS build). The JS side (`src/cast`) loads the module lazily and only when its native part is registered, so TV builds and Expo Go never touch it.
 * The cast button is in the video player's top bar and on the now-playing screen. On iOS the plugin also adds the local-network / Bonjour entries the Cast SDK needs.
@@ -161,7 +191,7 @@ sideloaded builds and **off in store builds** (`EXPO_PUBLIC_VIBE_STORE=1`), beca
 Android Auto opt-in and a car quality review; `"androidAuto": true` or `KINORA_ANDROID_AUTO=1` turns it on (`=0` off).
 Without them the module is still compiled in, but inert. Both platforms only allow audio in this category, so the car gets music, audiobooks and podcasts; video and live TV stay on the phone.
 
-> **Needs a development build or an EAS build**, like Chromecast. The car integration is a local native module plus a config plugin, so it does not exist in **Expo Go**, and TV builds leave it out. Where the module is missing, the JS side does nothing.
+> **Needs a development or release build**, like Chromecast. The car integration is a local native module plus a config plugin, so it does not exist in **Expo Go**, and TV builds leave it out. Where the module is missing, the JS side does nothing.
 
 ### What the car shows
 
@@ -293,7 +323,7 @@ Off by default. When on, Siri hands requests such as "Play *Discovery* by Daft P
 
 To turn it on for a build:
 
-1. In Certificates, IDs & Profiles, enable the **SiriKit** capability on the App ID (needs a paid Apple developer account) and regenerate the provisioning profiles, for example with `eas credentials`. EAS-managed credentials usually sync the capability by themselves from the entitlement.
+1. In Certificates, IDs & Profiles, enable the **SiriKit** capability on the App ID (needs a paid Apple developer account) and regenerate the provisioning profiles (Xcode's automatic signing does this when you archive).
 2. Build with `KINORA_SIRI=1` (or `"siri": true` in `branding/<brand>/brand.json`), then `npx expo prebuild --clean`.
 3. Check: `KINORA_SIRI=1 npx expo config --type introspect | grep -n -E "INPlayMediaIntent|developer.siri"`.
 4. On the phone, ask Siri "Play *something* in Vibe". The first time, iOS may ask whether Vibe may use Siri.
@@ -302,7 +332,7 @@ Unsigned simulator builds (CI) compile either way, because the entitlement is on
 
 ### Account steps before release
 
-* **Apple:** request the **CarPlay audio app** entitlement at <https://developer.apple.com/contact/carplay/> for the team that ships the app. After Apple grants it, enable the CarPlay capability on the App ID (Certificates, IDs & Profiles) and regenerate the provisioning profiles, for example with `eas credentials`. Without the grant, App Store and TestFlight builds that contain the entitlement fail to sign or are rejected, so for white-label builds request it per bundle id, or drop the plugin for brands that don't have it. Apple's CarPlay guidelines also apply: no lyrics on the car screen, and no prompts asking the driver to pick up the phone.
+* **Apple:** request the **CarPlay audio app** entitlement at <https://developer.apple.com/contact/carplay/> for the team that ships the app. After Apple grants it, enable the CarPlay capability on the App ID (Certificates, IDs & Profiles) and regenerate the provisioning profiles (Xcode's automatic signing does this when you archive). Without the grant, App Store and TestFlight builds that contain the entitlement fail to sign or are rejected, so for white-label builds request it per bundle id, or drop the plugin for brands that don't have it. Apple's CarPlay guidelines also apply: no lyrics on the car screen, and no prompts asking the driver to pick up the phone.
 * **Google:** nothing to request. Media apps must pass the Android Auto quality review when submitted to Play. In Play Console, add the Android Auto form factor (Advanced settings › Form factors) before publishing.
 
 ### Limitations
@@ -355,8 +385,7 @@ apps/mobile
 ├── tests/                    `npm test`: Node unit tests for pure JS logic (src/car/policy.ts)
 ├── scripts/brand.mjs         produce a white-label brand folder from a server
 ├── scripts/tv-deps.mjs       react-native <-> react-native-tvos alias switch
-├── app.config.ts             dynamic config (EXPO_TV, KINORA_BRAND)
-└── eas.json                  ios / android / tvos / androidtv profiles
+└── app.config.ts             dynamic config (EXPO_TV, KINORA_BRAND)
 ```
 
 ## White-labelling
@@ -392,11 +421,11 @@ npm run brand -- https://media.acme.com acme --bundle-id com.acme.media [--lock]
 #    If resizing fails (e.g. the server serves WebP/SVG), the script lists the files to add by hand.
 
 # 3. Build with the brand selected
-KINORA_BRAND=acme eas build --profile ios
-KINORA_BRAND=acme eas build --profile androidtv
+KINORA_BRAND=acme npm run prebuild:store:ios        # then archive in Xcode (see "Store builds")
+KINORA_BRAND=acme npm run prebuild:store:android    # then ./gradlew bundleRelease with KINORA_BRAND set
 ```
 
-`app.config.ts` reads `branding/<brand>/brand.json` and the brand's images, and falls back to the stock Vibe assets for anything missing. On EAS, set `KINORA_BRAND` in the profile's `env` (or as an EAS environment variable) and commit the brand folder, or upload it with your CI.
+`app.config.ts` reads `branding/<brand>/brand.json` and the brand's images, and falls back to the stock Vibe assets for anything missing. Keep `KINORA_BRAND` set for the native build too, not only for prebuild (see the note under "Store builds"), and commit the brand folder or have your CI add it.
 
 * `--lock` bakes in the server URL and hides "switch server". The connect screen is skipped and the app always talks to that server.
 * Without `--lock`, the URL only pre-fills the first server.

@@ -34,7 +34,6 @@ interface BrandFile {
   splashBackgroundColor?: string;
   primaryColor?: string;
   version?: string;
-  easProjectId?: string;
   /**
    * iOS: Siri "Play … in Vibe" (INPlayMediaIntent + com.apple.developer.siri entitlement).
    * Needs the Siri capability on the App ID; also enabled by KINORA_SIRI=1 (or MEDIAMAX_SIRI=1). See README › Siri.
@@ -78,10 +77,10 @@ const PKG = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'ut
 const env = (name: string): string | undefined => process.env[`KINORA_${name}`] ?? process.env[`MEDIAMAX_${name}`];
 
 const isTV = process.env.EXPO_TV === '1' || process.env.EXPO_TV === 'true';
-/** Fire TV builds (eas.json `firetv` sets EXPO_FIRETV=1). */
+/** Fire TV builds (EXPO_FIRETV=1 when generating the native project for the Amazon Appstore). */
 const isFireTV = process.env.EXPO_FIRETV === '1' || process.env.EXPO_FIRETV === 'true';
-/** App Store / Google Play / Amazon builds (every EAS store profile sets it): see src/storeBuild.ts. */
-const storeBuild = process.env.EXPO_PUBLIC_VIBE_STORE === '1';
+/** App Store / Google Play / Amazon builds: every build except the sideloaded ones (see src/storeBuild.ts). */
+const storeBuild = process.env.EXPO_PUBLIC_VIBE_STORE === '1' || process.env.EXPO_PUBLIC_VIBE_SIDELOAD !== '1';
 const brandName = env('BRAND');
 const brandDir = brandName ? path.join(__dirname, 'branding', brandName) : null;
 
@@ -348,7 +347,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       privacyUrl: brand.privacyUrl ?? (brandName ? null : DEFAULTS.privacyUrl),
       supportUrl: brand.supportUrl ?? (brandName ? null : DEFAULTS.supportUrl),
       creditsUrl: brand.creditsUrl ?? (brandName ? null : DEFAULTS.creditsUrl),
-      ...(brand.easProjectId ? { eas: { projectId: brand.easProjectId } } : {}),
     },
   };
 };

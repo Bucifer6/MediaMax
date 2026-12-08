@@ -848,7 +848,7 @@ export class MediaMaxClient {
   }
 
   /* ------------------------------- SSO ------------------------------ */
-  /** Browser URL that starts an OpenID Connect sign-in and ends at `${redirect}#token=…`. */
+  /** Browser URL that starts an OpenID Connect sign-in. An app-scheme redirect needs `codeChallenge` and ends at `${redirect}#code=…` (see oidcExchange). */
   oidcStartUrl(redirect: string, codeChallenge?: string) {
     return `${this.baseUrl}${API_PREFIX}/auth/oidc/start${buildQuery({ redirect, codeChallenge, deviceId: this.device.deviceId, deviceName: this.device.deviceName, platform: this.device.platform })}`;
   }

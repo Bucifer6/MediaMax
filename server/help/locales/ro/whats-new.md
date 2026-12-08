@@ -8,6 +8,10 @@ version: 1.0.2
 - **Windows, modul aplicație în bara de sistem**: acum doar contul Windows care rulează Vibe (și administratorii) poate deschide folderul de date. Programul de instalare lăsa orice utilizator al PC-ului să îl citească și să îl modifice, inclusiv baza de date cu hash-urile parolelor și cheile furnizorilor. Actualizarea corectează singură permisiunile folderului.
 - Pornită dintr-un alt cont Windows, aplicația din bara de sistem spune acum pentru ce cont este configurat Vibe, în loc să încerce să pornească un server care nu își poate deschide datele.
 
+**Tot în 1.0.2**
+
+- **Autentificarea unică funcționează din nou în aplicația de telefon**: conectarea cu butonul SSO al serverului (Authentik, Keycloak, Google…) eșua începând cu 0.9.21.
+
 **Remedieri de securitate în 1.0.1**
 
 - **Asocierea unui televizor sau telefon cu un cod** arată acum ce dispozitiv cere și dacă este în rețeaua ta de acasă înainte să aprobi, ca un cod primit de la altcineva într-un link să nu poată conecta pe ascuns dispozitivul lor la contul tău.

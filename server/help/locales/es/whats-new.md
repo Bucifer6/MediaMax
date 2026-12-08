@@ -8,6 +8,10 @@ version: 1.0.2
 - **Windows, modo aplicación de la bandeja**: ahora solo la cuenta de Windows que ejecuta Vibe (y los administradores) puede abrir su carpeta de datos. El instalador permitía a cualquier usuario del PC leerla y modificarla, incluida la base de datos con los hashes de contraseñas y las claves de proveedores. Al actualizar, los permisos de la carpeta se corrigen solos.
 - Si se abre desde otra cuenta de Windows, la aplicación de la bandeja ahora indica para qué cuenta está configurado Vibe en lugar de intentar iniciar un servidor que no puede abrir sus datos.
 
+**También en 1.0.2**
+
+- **El inicio de sesión único vuelve a funcionar en la app del teléfono**: iniciar sesión con el botón SSO de tu servidor (Authentik, Keycloak, Google…) fallaba desde la 0.9.21.
+
 **Correcciones de seguridad en 1.0.1**
 
 - **Vincular una TV o un teléfono con un código** ahora muestra qué dispositivo lo pide y si está en la red de tu casa antes de aprobarlo, para que un código que alguien te envíe en un enlace no pueda iniciar sesión en tu cuenta sin que lo notes.

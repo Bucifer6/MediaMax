@@ -9,7 +9,7 @@
  *   branding/<brand>/icon.png     from Branding.appIconUrl (or logoUrl)
  *   branding/<brand>/splash.png   from Branding.splash.logoUrl (or logoUrl)
  *
- * Then build with:  KINORA_BRAND=acme eas build --profile ios   (or android/tvos/androidtv)
+ * Then build with:  KINORA_BRAND=acme npm run prebuild:store:ios   (or :android), then Xcode / Gradle (README: Store builds)
  *
  *   branding/<brand>/tv-banner.png  from Branding.tvBannerUrl (Android TV launcher banner, 320x180)
  *   branding/<brand>/appletv-topshelf*.png  from Branding.topShelfUrl (Apple TV top shelf, 1920x720),
@@ -170,5 +170,5 @@ if (manual.length) {
   console.log('\nAdd these TV images by hand (exact sizes, PNG) to use the server art:');
   for (const m of manual) console.log(`  - ${m}`);
 }
-console.log(`\nNext: KINORA_BRAND=${brand} npx expo prebuild --clean   (or eas build --profile ios|android|tvos|androidtv)`);
+console.log(`\nNext: KINORA_BRAND=${brand} npx expo prebuild --clean   (then build in Xcode / Gradle with KINORA_BRAND still set; README: Store builds)`);
 console.log('Icons must be PNG. If the server serves another format, convert it to a 1024x1024 PNG first.');
