@@ -218,7 +218,8 @@ touched; the tags only feed the style used by radio, mixes, Your DJ and Made for
 still applies. Server settings → Metadata → Music identification shows tracks, identified tracks, tracks with song genres,
 artists linked to similar artists, tracks with sound measured, tracks with a learned style and the learner's accuracy.
 `server/scripts/music-eval.ts` prints which source decides each track's family (own tags, online, album, artist, learned
-or none) without and with the stored online tags, and the learner's held-out accuracy.
+or none) without and with the stored online tags, the learner's held-out accuracy, its override precision and whether
+it is trusted (`isTrusted`, the same rule the server uses).
 
 #### Learned styles
 
@@ -234,15 +235,25 @@ styles) of the songs where it is missing. Nothing leaves the server.
   locked. Predictions are stored in `track_genres` with source `learned`; displayed genres and files never change.
 - **Weight**: a learned style weighs 0.25 (`SOURCE_WEIGHT.learned`), below every tag source. Only when the learner is
   **trusted** and the prediction's confidence is 0.8 or more does it weigh 0.8, which outranks album and artist genres but
-  never a song's own tags, online tags or an admin's choice.
-- **Trust**: measured on up to 2,000 held-out songs with their own or online tags; trusted when predictions with
-  confidence 0.8 or more are right at least 85 % of the time over at least 50 such songs. The "Learner accuracy" shown in the admin
-  page is different: the overall held-out accuracy over every prediction, so a trusted learner can show a lower number.
+  never a song's own tags, online tags or an admin's choice. While the learner is **not trusted**, learned styles only
+  fill songs that have no family at all: a song that gets a family from its album or artist keeps exactly those styles
+  (a learned Christmas still counts there). This follows the trust flag at once, without re-saving the predictions.
+- **Trust** (`isTrusted` in `learnerState.ts`): measured on up to 2,000 held-out songs with their own or online tags.
+  Both must hold:
+  - predictions with confidence 0.8 or more are right at least 85 % of the time, over at least 50 such songs;
+  - **override precision**: take the held-out songs whose confident prediction names a different family from the one
+    their album and artist genres alone give. The prediction must match the song's own or online tags at least 85 % of
+    the time, over at least 30 such songs. This is the case trust unlocks (moving a song away from its album's family),
+    and it is checked on its own because album labels are usually right, so overall accuracy overstates it.
+
+  A state saved before override precision existed is not trusted until the next full run. The "Learner accuracy"
+  shown in the admin page is different: the overall held-out accuracy over every prediction, so a trusted learner can
+  show a lower number.
 - **Christmas**: a learned Christmas share counts at probability 0.8 or more, with at least 20 Christmas examples. It
   applies only to songs without useful tags and without a track or album override, and never makes an album Christmas.
 - **When it runs**: it retrains fully when the learner or sound version changes, the number of examples changes by 2 % or
   more, or the labels changed and the last full run is over 7 days old; otherwise it only predicts new songs.
-  `learnerState.ts` keeps its state (accuracy, trusted, samples, predicted).
+  `learnerState.ts` keeps its state (accuracy, high-confidence and override measurements, trusted, samples, predicted).
 
 ### ListenBrainz
 
