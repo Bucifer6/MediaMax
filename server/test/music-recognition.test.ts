@@ -185,6 +185,25 @@ test('feature map: compound tags split into styles; untagged tracks fall back to
   refreshFeatureMap();
   assert.deepEqual(getFeatureMap().byId('rock2-al0-t0')!.styles.map((s) => getFeatureMap().styleName(s)), ['Rock']);
 });
+test('feature map: a style keeps its id across a full rebuild (Your DJ sessions hold style ids)', () => {
+  const before = getFeatureMap();
+  const first = before.at(0);
+  const names = [...new Set(Array.from({ length: before.size }, (_, i) => before.at(i).styles).flat())].map((s) => before.styleName(s));
+  const idsBefore = names.map((n) => before.styleId(n));
+  // The first track read now carries a style never seen, so a fresh numbering in query order would shift every id.
+  const oldGenres = db.get<{ genres: string }>('SELECT genres FROM items WHERE id = ?', first.id)!.genres;
+  db.run('UPDATE items SET genres = ? WHERE id = ?', '["Zydeco Polka Fusion"]', first.id);
+  try {
+    refreshFeatureMap();
+    const after = getFeatureMap();
+    assert.notEqual(after, before);
+    assert.deepEqual(names.map((n) => after.styleId(n)), idsBefore);
+    assert.deepEqual(idsBefore.map((id) => after.styleName(id!)), names);
+  } finally {
+    db.run('UPDATE items SET genres = ? WHERE id = ?', oldGenres, first.id);
+    refreshFeatureMap();
+  }
+});
 
 const { profileOf, blendProfiles, topFamily, styleSimilarity, ladderLevel, ladderMin, narrowByLadder, EMPTY_PROFILE } = await import('../src/services/music/similarity.ts');
 type LadderLevel = import('../src/services/music/similarity.ts').LadderLevel;

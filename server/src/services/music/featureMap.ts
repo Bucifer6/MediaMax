@@ -123,6 +123,16 @@ export class FeatureMap {
     return this.styleIds.get(resolveStyle(name).style.toLowerCase());
   }
 
+  /**
+   * Start from another map's style numbering (before rebuild), so a style keeps its id across rebuilds: sessions keep
+   * style profiles keyed by id, and a fresh numbering in query order would shift them.
+   */
+  keepStylesOf(prev: FeatureMap) {
+    this.styleNames = [...prev.styleNames];
+    this.styleFamilies = [...prev.styleFamilies];
+    this.styleIds = new Map(prev.styleIds);
+  }
+
   private internStyle(raw: string): number {
     const { style, family } = resolveStyle(raw);
     const k = style.toLowerCase();
@@ -313,6 +323,7 @@ export function getFeatureMap(): FeatureMap {
   if (!map || stale || clock.now() - builtAt > MAX_AGE_MS) {
     // Build aside and publish only on success, so a failed build is retried by the next call.
     const m = new FeatureMap();
+    if (map) m.keepStylesOf(map);
     m.rebuild();
     if (map) m.version = map.version + 1;
     map = m;
@@ -323,6 +334,7 @@ export function getFeatureMap(): FeatureMap {
     const ids = [...dirty];
     if (ids.length > map.size * REBUILD_SHARE) {
       const m = new FeatureMap();
+      m.keepStylesOf(map);
       m.rebuild();
       m.version = map.version + 1;
       map = m;
