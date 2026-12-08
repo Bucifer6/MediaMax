@@ -5,7 +5,7 @@ import { christmasByText, type OccasionOverride } from './occasion.js';
 import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
 import { decodeVector } from '../dj/soundAnalysis.js';
 import { loadTrackGenres, resolveTrackStyles, withTrackGenres, type GenreSource, type ResolvedStyles, type SourceTags } from './trackGenres.js';
-import { getLearnerState } from './learnerState.js';
+import { getLearnerState, isTrusted } from './learnerState.js';
 
 const log = logger('music');
 
@@ -34,8 +34,9 @@ export interface TrackFeatures {
   /**
    * The vote without learned tags (what the learner trains on). `styles` and `weights` are the same arrays as above when
    * learned tags do not count for this track. `christmas` is the final flag before any learned contribution.
+   * `inherited` is the family the album's and artist's genres alone would give (what a confident learned style overrides).
    */
-  tagged: { styles: number[]; weights: number[]; family: Family | null; source: GenreSource | null; christmas: boolean };
+  tagged: { styles: number[]; weights: number[]; family: Family | null; source: GenreSource | null; christmas: boolean; inherited: Family | null };
   /** The learner predicted Christmas for this track (probability at least 0.8), whether or not it counts. */
   learnedChristmas: boolean;
   /** Learned tags may count for this track: genres not locked, no differing own tag, no online family tags. */
@@ -112,6 +113,22 @@ function sourcesOf(own: string[], album: string[], artist: string[], online: Sou
 
 const ONLINE_SOURCES: ReadonlySet<GenreSource> = new Set(['musicbrainz', 'lastfm', 'listenbrainz']);
 
+/** Album + artist genre text -> the family those two alone give (albums share it, so it is resolved once). */
+const inheritedMemo = new Map<string, Family | null>();
+function inheritedFamily(album: string[], artist: string[]): Family | null {
+  if (!album.length && !artist.length) return null;
+  const key = `${album.join('\u0001')}\u0000${artist.join('\u0001')}`;
+  let f = inheritedMemo.get(key);
+  if (f === undefined) {
+    if (inheritedMemo.size >= 50_000) inheritedMemo.clear();
+    const sources: SourceTags[] = [];
+    if (album.length) sources.push({ source: 'album', tags: tagsOf(album) });
+    if (artist.length) sources.push({ source: 'artist', tags: tagsOf(artist) });
+    inheritedMemo.set(key, (f = resolveTrackStyles({ sources }).family));
+  }
+  return f;
+}
+
 /**
  * Resolve a row twice at most: first without learned tags (`tagged`), then, only when the track is not locked, has no
  * own source and no online family, and has learned rows, again with them (`resolved`). Otherwise both are one result.
@@ -126,14 +143,20 @@ function resolveRow(r: Row, stored: SourceTags[] | undefined, withLearned: boole
     online = stored.filter((s) => s.source !== 'learned');
     learned = stored.find((s) => s.source === 'learned');
   }
-  const sources = sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked);
+  const artistGenres = parseGenres(r.artist_genres);
+  const sources = sourcesOf(ownGenres, albumGenres, artistGenres, online, locked);
   const tagged = resolveTrackStyles({ sources, locked });
   // Learned tags never outrank online recording tags: any online tag with a family rules the track out, even when the album decided the family.
   const learnable = !locked && !sources.some((s) => s.source === 'own') && !(tagged.familySource && ONLINE_SOURCES.has(tagged.familySource))
     && !sources.some((s) => ONLINE_SOURCES.has(s.source) && s.tags.some((t) => resolveStyle(t.name.trim()).family));
+  // An untrusted learner only fills songs without a family: where the album or artist gives one, only its Christmas counts.
+  if (learned && !trustLearned && tagged.family) {
+    const xmas = learned.tags.filter((t) => t.name.trim().toLowerCase() === 'christmas');
+    learned = xmas.length ? { source: 'learned', tags: xmas } : undefined;
+  }
   let resolved: ResolvedStyles = tagged;
   if (withLearned && learned && learnable) resolved = resolveTrackStyles({ sources: [...sources, learned], locked, trustLearned });
-  return { ownGenres, albumGenres, tagged, resolved, learnable };
+  return { ownGenres, albumGenres, artistGenres, tagged, resolved, learnable };
 }
 
 function override(v: string | null): OccasionOverride {
@@ -286,7 +309,7 @@ export class FeatureMap {
   }
 
   private toFeatures(r: Row, idx: number, online: SourceTags[] | undefined): TrackFeatures {
-    const { ownGenres, albumGenres, tagged, resolved, learnable } = resolveRow(r, online, true, this.trustLearned);
+    const { ownGenres, albumGenres, artistGenres, tagged, resolved, learnable } = resolveRow(r, online, true, this.trustLearned);
     // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
     const names = ownGenres.length ? ownGenres : albumGenres;
     const first = this.internStyles(tagged);
@@ -307,7 +330,10 @@ export class FeatureMap {
       idx, id: r.id, artistId: r.artist_id, albumId: r.album_id, libraryId: r.library_id, durationMs: r.duration_ms ?? 0, year: r.year ?? null,
       genres: [...new Set(names.map((g) => this.intern(g)))], styles: final.styles, styleWeights: final.weights, family: resolved.family,
       // Without an album, nothing but the track's own override can block a learned Christmas.
-      christmas: own || (learned && !r.album_id && ov === null), tagged: { styles: first.styles, weights: first.weights, family: tagged.family, source: tagged.familySource, christmas: own },
+      christmas: own || (learned && !r.album_id && ov === null), tagged: {
+        styles: first.styles, weights: first.weights, family: tagged.family, source: tagged.familySource, christmas: own,
+        inherited: inheritedFamily(albumGenres, artistGenres),
+      },
       learnedChristmas: learned, learnable, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false, hasSound: false,
     };
   }
@@ -346,7 +372,7 @@ export class FeatureMap {
 
   /** Rebuild everything from the database (streamed, one pass). */
   rebuild() {
-    this.trustLearned = getLearnerState()?.trusted === true;
+    this.trustLearned = isTrusted(getLearnerState());
     this.tracks = [];
     this.ids = new Map();
     this.buf = new Float32Array(0);
@@ -370,7 +396,7 @@ export class FeatureMap {
 
   /** Re-read just these ids: new ones are appended, changed ones updated in place, gone ones swap-removed. */
   reload(ids: string[]) {
-    this.trustLearned = getLearnerState()?.trusted === true;
+    this.trustLearned = isTrusted(getLearnerState());
     const found = new Map<string, Row>();
     for (let i = 0; i < ids.length; i += 500) {
       const chunk = ids.slice(i, i + 500);
@@ -500,7 +526,7 @@ export type FamilySourceGroup = 'own' | 'online' | 'album' | 'artist' | 'learned
  */
 export function familySourceCounts(withOnline: boolean): Record<FamilySourceGroup, number> {
   const out: Record<FamilySourceGroup, number> = { own: 0, online: 0, album: 0, artist: 0, learned: 0, none: 0 };
-  const trust = getLearnerState()?.trusted === true;
+  const trust = isTrusted(getLearnerState());
   for (const [r, stored] of withTrackGenres(db.iterate<Row>(SQL), withOnline)) {
     const s = resolveRow(r, stored, withOnline, trust).resolved.familySource;
     out[s === 'own' || s === 'album' || s === 'artist' || s === 'learned' ? s : s ? 'online' : 'none']++;

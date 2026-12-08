@@ -11,15 +11,17 @@
 // before (as if no online tags were stored) and after (with the stored MusicBrainz, ListenBrainz and Last.fm tags);
 // the "learned" row counts tracks whose family only comes from a style learned from sound.
 // Then prints the style learner's held-out check, from evaluate(buildModel(map), map):
-//   learner: N held-out songs, accuracy X %, at high confidence Y % of Z songs, trusted yes/no
-// ("trusted" = at least 85 % right at confidence 0.8 or more, over at least 50 such songs), or
+//   learner: N held-out songs, accuracy X %, at high confidence Y % of Z songs, override precision P % of Q songs, trusted yes/no
+// ("override precision" = of the songs predicted at confidence 0.8 or more in a family other than the one their album
+// and artist alone give, the share predicted right; "trusted" = at least 85 % right at confidence 0.8 or more over at
+// least 50 such songs, and an override precision of at least 85 % over at least 30 songs), or
 //   learner: not enough tagged songs with measured sound
 import { db } from '../src/db.js';
 import { getUser, listUsers } from '../src/services/auth.js';
 import { familySourceCounts, getFeatureMap, type FamilySourceGroup } from '../src/services/music/featureMap.js';
 import { familyRelation } from '../src/services/music/genres.js';
 import { buildMix } from '../src/services/dj/mix.js';
-import { buildModel, evaluate, MIN_HIGH_SAMPLES, TRUST_ACCURACY } from '../src/services/music/learner.js';
+import { buildModel, evaluate, isTrusted } from '../src/services/music/learner.js';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -78,8 +80,9 @@ for (const g of ['own', 'online', 'album', 'artist', 'learned', 'none'] as Famil
 const model = buildModel(map);
 const ev = model ? evaluate(model, map) : null;
 if (ev && ev.samples) {
-  const trusted = ev.highSamples >= MIN_HIGH_SAMPLES && ev.highAccuracy >= TRUST_ACCURACY;
-  console.log(`learner: ${ev.samples} held-out songs, accuracy ${(ev.accuracy * 100).toFixed(1)} %, at high confidence ${(ev.highAccuracy * 100).toFixed(1)} % of ${ev.highSamples} songs, trusted ${trusted ? 'yes' : 'no'}`);
+  const p = (x: number, n: number) => (n ? `${(x * 100).toFixed(1)} %` : 'n/a');
+  console.log(`learner: ${ev.samples} held-out songs, accuracy ${p(ev.accuracy, ev.samples)}, at high confidence ${p(ev.highAccuracy, ev.highSamples)} of ${ev.highSamples} songs, `
+    + `override precision ${p(ev.overridePrecision, ev.overrideSamples)} of ${ev.overrideSamples} songs, trusted ${isTrusted(ev) ? 'yes' : 'no'}`);
 } else console.log('learner: not enough tagged songs with measured sound');
 console.log('');
 console.log(`user ${user.username}, ${map.size} tracks in the map, ${pool.length} eligible seeds, ${seeds.length} used\n`);

@@ -52,8 +52,26 @@ const albumGenre = (a: number) => (a === 28 ? null : a === 29 ? 'Rock' : FAMILIE
 const original = new Map<string, number[]>();
 const trackIds: string[] = [];
 const OWN_DIFFERING = ['ln-t0-0', 'ln-t1-0', 'ln-t2-0']; // Rock albums' tracks that carry their own Jazz tag but sound Rock
+// Albums 30-33: compilations tagged Rock whose songs carry their own right tag and sound like it (30-31 Techno, 32-33 Jazz).
+// Their confident predictions disagree with the album label and are right: the trust gate's override samples.
+const COMPILATIONS = [30, 31, 32, 33];
+const compilationCluster = (a: number) => (a < 32 ? 1 : 2);
+const compilationTag = (a: number) => FAMILIES[compilationCluster(a)];
+function tagCompilations(albums = COMPILATIONS) {
+  for (const a of albums) db.run('UPDATE items SET genres = ? WHERE parent_id = ?', JSON.stringify([compilationTag(a)]), albumOf(a));
+}
 db.tx(() => {
   const r = prng(7);
+  for (const a of COMPILATIONS) {
+    addAlbum(albumOf(a), '["Rock"]');
+    for (let t = 0; t < 10; t++) {
+      const id = `ln-t${a}-${t}`;
+      const vec = sample(compilationCluster(a), r);
+      original.set(id, vec);
+      trackIds.push(id);
+      addTrack(id, albumOf(a), vec, { genres: JSON.stringify([compilationTag(a)]) });
+    }
+  }
   for (let a = 0; a < 30; a++) {
     addAlbum(albumOf(a), albumGenre(a) ? JSON.stringify([albumGenre(a)]) : null);
     for (let t = 0; t < 10; t++) {
@@ -73,6 +91,8 @@ function restore() {
     for (let a = 0; a < 30; a++) db.run('UPDATE items SET genres = ? WHERE id = ?', albumGenre(a) ? JSON.stringify([albumGenre(a)]) : '[]', albumOf(a));
     db.run("UPDATE items SET occasion = NULL, genres = '[]' WHERE type = 'track'");
     for (const id of OWN_DIFFERING) db.run("UPDATE items SET genres = '[\"Jazz\"]' WHERE id = ?", id);
+    for (const a of COMPILATIONS) db.run("UPDATE items SET genres = '[\"Rock\"]' WHERE id = ?", albumOf(a));
+    tagCompilations();
     db.run('DELETE FROM track_genres');
     // Every fourth track of a tagged album also has an online recording tag for the album's style: these are the held-out examples.
     for (let a = 0; a < 28; a++)
@@ -88,8 +108,8 @@ const idxOf = (id: string) => getFeatureMap().byId(id)!.idx;
 test('no model below 200 examples or with one family', () => {
   restore();
   assert.ok(L.buildModel(getFeatureMap()), 'the full fixture trains');
-  // Drop the sound of every odd album: about 150 examples remain, still three families.
-  db.run('UPDATE track_sound SET error = ? WHERE item_id IN (SELECT id FROM items WHERE parent_id IN (' + [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29].map((a) => `'${albumOf(a)}'`).join(',') + '))', 'x');
+  // Drop the sound of every odd album: about 160 examples remain, still three families.
+  db.run('UPDATE track_sound SET error = ? WHERE item_id IN (SELECT id FROM items WHERE parent_id IN (' + [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33].map((a) => `'${albumOf(a)}'`).join(',') + '))', 'x');
   refreshFeatureMap();
   assert.equal(L.buildModel(getFeatureMap()), null);
   // Plenty of examples, one family.
@@ -127,11 +147,81 @@ test('a mis-tagged compilation is predicted from other albums, not its own', () 
 test('clean clusters evaluate as trusted', () => {
   restore();
   const map = getFeatureMap();
+  assert.equal(map.byId('ln-t30-0')!.tagged.inherited, 'Rock', 'the family the album alone gives');
+  assert.equal(map.byId('ln-t30-0')!.tagged.family, 'Electronic');
   const e = L.evaluate(L.buildModel(map)!, map);
   assert.ok(e.accuracy >= 0.9, `accuracy ${e.accuracy}`);
   assert.ok(e.highAccuracy >= 0.9, `high accuracy ${e.highAccuracy}`);
   assert.ok(e.highSamples >= 50, `high samples ${e.highSamples}`);
   assert.ok(e.samples >= e.highSamples);
+  // The compilations' songs: confident predictions that differ from the album's Rock, and match their own tags.
+  assert.ok(e.overrideSamples >= L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
+  assert.ok(e.overridePrecision >= 0.9, `override precision ${e.overridePrecision}`);
+  assert.equal(L.isTrusted(e), true);
+});
+
+test('accurate overall but wrong where it disagrees with the album: not trusted', async () => {
+  restore();
+  const r = prng(77);
+  db.tx(() => {
+    // Every song of the clean albums has a matching online tag (held out, and the learner gets them right)...
+    for (let a = 0; a < 28; a++)
+      for (let t = 0; t < 10; t++) db.run("INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', ?, 100)", `ln-t${a}-${t}`, albumGenre(a));
+    // ...and more Techno songs, so the misleading ones below stay a small part of the Techno neighbourhood.
+    for (let a = 0; a < 15; a++) {
+      addAlbum(`ln-ov-te${a}`, '["Techno"]');
+      for (let t = 0; t < 10; t++) {
+        addTrack(`ln-ov-te${a}-${t}`, `ln-ov-te${a}`, sample(1, r));
+        db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', 'Techno', 100)", `ln-ov-te${a}-${t}`);
+      }
+    }
+    // The compilations sound Techno, and their songs really are Rock: the album and the online tags agree.
+    for (const a of COMPILATIONS) {
+      db.run("UPDATE items SET genres = '[]' WHERE parent_id = ?", albumOf(a));
+      for (let t = 0; t < 10; t++) {
+        setSound(`ln-t${a}-${t}`, sample(1, r));
+        db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', 'Rock', 100)", `ln-t${a}-${t}`);
+      }
+    }
+  });
+  refreshFeatureMap();
+  try {
+    const map = getFeatureMap();
+    const e = L.evaluate(L.buildModel(map)!, map);
+    assert.ok(e.highSamples >= L.MIN_HIGH_SAMPLES && e.highAccuracy >= L.TRUST_ACCURACY, `high accuracy ${e.highAccuracy} of ${e.highSamples}: the old rule alone would trust it`);
+    assert.ok(e.overrideSamples >= L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
+    assert.ok(e.overridePrecision < 0.5, `override precision ${e.overridePrecision}`);
+    assert.equal(L.isTrusted(e), false);
+    await L.learnStyles(undefined, { force: true });
+    const state = getLearnerState()!;
+    assert.equal(state.trusted, false);
+    assert.equal(L.isTrusted(state), false);
+    assert.equal(state.overrideSamples, e.overrideSamples);
+  } finally {
+    db.run("DELETE FROM items WHERE id LIKE 'ln-ov-%'");
+  }
+});
+
+test('fewer than 30 override samples: not trusted', () => {
+  restore();
+  // Two compilations keep their own tags: 20 override samples, all right.
+  db.run("UPDATE items SET genres = '[]' WHERE parent_id IN (?, ?)", albumOf(32), albumOf(33));
+  refreshFeatureMap();
+  const map = getFeatureMap();
+  const e = L.evaluate(L.buildModel(map)!, map);
+  assert.ok(e.highSamples >= L.MIN_HIGH_SAMPLES && e.highAccuracy >= L.TRUST_ACCURACY);
+  assert.ok(e.overrideSamples > 0 && e.overrideSamples < L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
+  assert.ok(e.overridePrecision >= 0.9);
+  assert.equal(L.isTrusted(e), false);
+});
+
+test('a learner state from before the override check is not trusted', () => {
+  const old = { version: 1, soundVersion: SOUND_VERSION, examples: 300, labelHash: 1, fullAt: Date.now(), trusted: true, accuracy: 0.95, highAccuracy: 0.95, samples: 100, predicted: 50 };
+  assert.equal(L.isTrusted(old), false);
+  assert.equal(L.isTrusted(null), false);
+  assert.equal(L.isTrusted({ ...old, highSamples: 80, overrideSamples: 40, overridePrecision: 0.9 }), true);
+  assert.equal(L.isTrusted({ ...old, highSamples: 80, overrideSamples: 40, overridePrecision: 0.8 }), false);
+  assert.equal(L.isTrusted({ ...old, highSamples: 40, overrideSamples: 40, overridePrecision: 0.9 }), false);
 });
 
 test('learnStyles writes predictions only where they may count', async () => {
@@ -145,6 +235,8 @@ test('learnStyles writes predictions only where they may count', async () => {
   assert.ok(progress.length > 0 && progress.every((p, i) => p >= 0 && p <= 100 && (i === 0 || p >= progress[i - 1])), progress.join(','));
   const state = getLearnerState()!;
   assert.equal(state.trusted, true);
+  assert.equal(L.isTrusted(state), true);
+  assert.ok(state.overrideSamples! >= L.OVERRIDE_MIN_SAMPLES && state.overridePrecision! >= L.OVERRIDE_MIN_PRECISION);
   assert.equal(state.version, L.LEARNER_VERSION);
   const rows = new Set(learnedRows());
   for (const id of OWN_DIFFERING) assert.ok(!rows.has(id), `${id} has its own tag`);
@@ -161,10 +253,59 @@ test('learnStyles writes predictions only where they may count', async () => {
   assert.equal(map.byId('ln-t5-5')!.family, 'Rock');
 });
 
+test('an untrusted learner only fills songs without a family', async () => {
+  restore();
+  await L.learnStyles();
+  assert.ok(learnedRows().includes('ln-t29-4') && learnedRows().includes('ln-t28-1'));
+  assert.equal(familyOf('ln-t29-4'), 'Electronic', 'trusted: the compilation follows its sound');
+  // Trust lost (no re-save of the learned rows): the album's family stands and no learned style is added.
+  setLearnerState({ ...getLearnerState()!, trusted: false, overridePrecision: 0.5 });
+  refreshFeatureMap();
+  const map = getFeatureMap();
+  const comp = map.byId('ln-t29-4')!;
+  assert.equal(comp.family, 'Rock');
+  assert.deepEqual(comp.styles.map((s) => map.styleName(s)), ['Rock'], 'no learned style on an album-labelled song');
+  // A song with no family still gets its learned style, at the low weight.
+  assert.equal(familyOf('ln-t28-1'), 'Electronic');
+  assert.ok(map.byId('ln-t28-1')!.styles.map((s) => map.styleName(s)).includes('Techno'));
+  // A learned Christmas on an album-labelled song still counts (it has its own probability bar).
+  db.run("INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES ('ln-t29-4', 'learned', 'Christmas', 900)");
+  invalidate(['ln-t29-4']);
+  assert.equal(getFeatureMap().byId('ln-t29-4')!.learnedChristmas, true);
+  assert.equal(getFeatureMap().byId('ln-t29-4')!.family, 'Rock');
+});
+
+test('a tiny or one-family library: learnStyles clears learned rows and is not trusted', async () => {
+  for (const shrink of [
+    () => db.run('UPDATE track_sound SET error = ? WHERE item_id IN (SELECT id FROM items WHERE parent_id IN (' + [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33].map((a) => `'${albumOf(a)}'`).join(',') + '))', 'x'),
+    () => {
+      db.run("UPDATE items SET genres = '[\"Rock\"]' WHERE type = 'album'");
+      db.run("UPDATE items SET genres = '[]' WHERE type = 'track'");
+      db.run("DELETE FROM track_genres WHERE source != 'learned'");
+    },
+  ]) {
+    restore();
+    await L.learnStyles();
+    assert.ok(learnedRows().length > 0);
+    assert.equal(getLearnerState()!.trusted, true);
+    shrink();
+    refreshFeatureMap();
+    const r = await L.learnStyles();
+    assert.deepEqual(r, { predicted: 0, full: true, accuracy: null });
+    assert.deepEqual(learnedRows(), []);
+    const state = getLearnerState()!;
+    assert.equal(state.trusted, false);
+    assert.equal(L.isTrusted(state), false);
+    assert.equal(state.predicted, 0);
+    assert.equal(getFeatureMap().byId('ln-t29-4')!.family, 'Rock', 'nothing learned is left in the map');
+  }
+});
+
 test('the stored counts of a prediction sum to its confidence', async () => {
   restore();
   // Two Techno-like styles on the neighbours: the prediction splits over both.
   db.run("UPDATE items SET genres = '[\"House\"]' WHERE id IN (?, ?, ?, ?)", albumOf(12), albumOf(13), albumOf(14), albumOf(15));
+  db.run("UPDATE items SET genres = '[\"House\"]' WHERE parent_id = ?", albumOf(31)); // one of the two Techno-sounding compilations
   refreshFeatureMap();
   const map = getFeatureMap();
   const model = L.buildModel(map)!;
