@@ -638,3 +638,79 @@ test('a "Christmas music" request in a library with a literal Christmas genre: c
   const plain = ids(buildMix(viewer, { genres: ['Christmas'], libraryId: 'mr-xmas-literal', count: 10 }));
   assert.ok(plain.length === 4 && plain.every((id) => id.startsWith('xl-carol')), plain.join());
 });
+
+/* ------------- R13: a "Christmas" play rule means Christmas music in Play as mix and Your DJ ------------- */
+
+{
+  // Carols tagged "Xmas" and carols known only by their title (tagged Pop); none is tagged "Christmas".
+  ownLibrary('mr-xmas-tagged', [...Array(16)].map((_, i) => (i < 4
+    ? { id: `xt-tag${i}`, genre: 'Xmas', timbre: [0.5, 0.5, 0.5, 0.1 + i / 100] }
+    : i < 8
+      ? { id: `xt-title${i}`, title: `Jingle Bells ${i}`, genre: 'Pop', timbre: [0.5, 0.5, 0.4, 0.1 + i / 100] }
+      : { id: `xt-rock${i}`, genre: 'Rock', timbre: [1, 0.1, 0, i / 100] })));
+}
+const xtCarol = (id: string) => id.startsWith('xt-tag') || id.startsWith('xt-title');
+const xtAll = [...Array(16)].map((_, i) => (i < 4 ? `xt-tag${i}` : i < 8 ? `xt-title${i}` : `xt-rock${i}`));
+const { effectiveRules, setEnforced } = await import('../src/services/dj/rules.ts');
+
+test('a play rule of "Christmas": Play as mix of the library plays its carols, whatever they are tagged', async () => {
+  const u = await createUser({ username: 'xt-mix-in', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  const got = orderTracks(u, { source: { type: 'library', id: 'mr-xmas-tagged' }, limit: 50 }, effectiveRules(u, { rules: { includeGenres: ['Christmas'] } })).ids;
+  assert.equal(got.length, 8, got.join());
+  assert.ok(got.every(xtCarol), got.join());
+  // OR-ed with the rule's other genres.
+  const both = orderTracks(u, { itemIds: xtAll, limit: 50 }, effectiveRules(u, { rules: { includeGenres: ['Christmas', 'Rock'] } })).ids;
+  assert.equal(both.length, 16, both.join());
+  // A broad source keeps the carols the rule asks for, even when most of it is ordinary music.
+  const lib = orderTracks(viewer, { source: { type: 'library', id: LIB }, limit: 500 }, effectiveRules(viewer, { rules: { includeGenres: ['Christmas', 'Rock'] } })).ids;
+  assert.ok(lib.some(xmasId) && lib.every((id) => xmasId(id) || fam(id) === 'Rock' || id === 'mix-t0'), lib.join());
+});
+test('a play rule of "Christmas": a Your DJ session plays carols', async () => {
+  const u = await createUser({ username: 'xt-dj-in', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  const s = await startSession(u, { rules: { includeGenres: ['Christmas'] }, hour: 12 });
+  assert.ok(s.items.length >= 4, JSON.stringify(s.note));
+  assert.ok(s.items.every((i) => xtCarol(i.id)), s.items.map((i) => i.id).join());
+});
+test('a play rule excluding "Christmas": neither Play as mix nor Your DJ plays carols', async () => {
+  const u = await createUser({ username: 'xt-out', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  const rules = { excludeGenres: ['Christmas'] };
+  const mix = orderTracks(u, { itemIds: xtAll, limit: 50 }, effectiveRules(u, { rules })).ids;
+  assert.equal(mix.length, 8, mix.join());
+  assert.ok(!mix.some(xtCarol), mix.join());
+  const s = await startSession(u, { rules, hour: 12 });
+  const seen = s.items.map((i) => i.id);
+  const more = await moreSession(u, getSession(u, s.id)!, { history: seen, hour: 12 });
+  seen.push(...more.items.map((i) => i.id));
+  const r = await requestSession(u, getSession(u, s.id)!, { text: 'Christmas music', history: seen, hour: 12 });
+  if ('items' in r) seen.push(...r.items.map((i) => i.id));
+  assert.ok(seen.length >= 4 && !seen.some(xtCarol), seen.join());
+});
+test('an enforced restriction excluding "Christmas" keeps carols out; other enforced genres work as before', async () => {
+  const u = await createUser({ username: 'xt-kid', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  try {
+    setEnforced(u.id, { excludeGenres: ['Christmas'] });
+    const a = orderTracks(u, { itemIds: xtAll, limit: 50 }).ids;
+    assert.ok(a.length === 8 && !a.some(xtCarol), a.join());
+    setEnforced(u.id, { excludeGenres: ['Rock'] });
+    const b = orderTracks(u, { itemIds: xtAll, limit: 50 }).ids;
+    assert.ok(b.length === 8 && b.every(xtCarol), b.join()); // literal genre name, as before
+  } finally {
+    setEnforced(u.id, {});
+  }
+});
+test('an enforced "Christmas" restriction filters a shared playlist\'s songs by Christmas music too', async () => {
+  const { createContainer, getChildren } = await import('../src/services/items.ts');
+  const owner = await createUser({ username: 'xt-pl-owner', password: 'pass1234' });
+  const kid = await createUser({ username: 'xt-pl-kid', password: 'pass1234', libraryIds: ['mr-xmas-tagged'] });
+  const pl = createContainer('playlist', 'Winter', owner.id, xtAll);
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', pl);
+  const members = () => getChildren(kid, pl, {}).items.map((i) => i.id);
+  try {
+    setEnforced(kid.id, { excludeGenres: ['Christmas'] });
+    assert.deepEqual(members().sort(), xtAll.filter((id) => !xtCarol(id)).sort());
+    setEnforced(kid.id, { includeGenres: ['Christmas'] });
+    assert.deepEqual(members().sort(), xtAll.filter(xtCarol).sort());
+  } finally {
+    setEnforced(kid.id, {});
+  }
+});

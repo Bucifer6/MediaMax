@@ -9,6 +9,8 @@ import { db, type Param } from '../../db.js';
 import { parseJson } from '../../util/misc.js';
 import { sourceWhere } from './mix.js';
 import { invalidateAllowed } from '../music/allowed.js';
+import { christmasIdsJson } from '../music/featureMap.js';
+import { isChristmasTag } from '../music/genres.js';
 import { normaliseHostPrefs, normalisePresets, normaliseRules, rulesEmpty } from './rulesNormalise.js';
 
 export { normaliseRules, normalisePresets, rulesEmpty, normaliseHostPrefs };
@@ -119,23 +121,43 @@ const EXPLICIT_SQL = `(LOWER(COALESCE(i.content_rating, '')) IN ('explicit','e',
   OR LOWER(i.title) LIKE '%(explicit)%' OR LOWER(i.title) LIKE '%[explicit]%'
   OR EXISTS (SELECT 1 FROM items xa WHERE xa.id = i.parent_id AND (LOWER(COALESCE(xa.content_rating, '')) IN ('explicit','e','parental advisory','advisory') OR LOWER(xa.title) LIKE '%(explicit)%')))`;
 
+/**
+ * A genre list as one SQL condition. A Christmas tag ("Christmas", "Xmas", "Holiday"…) means Christmas music, however
+ * the library tags it (by tag, title, album or an admin's override: the feature map's Christmas flag), OR-ed with the
+ * list's other genres, which match by name. The Christmas track ids go in as one bound JSON array.
+ */
+function genresSql(list: string[]): { sql: string; params: Param[] } {
+  const names = list.filter((x) => !isChristmasTag(x)).map((x) => x.toLowerCase());
+  const ors: string[] = [];
+  const params: Param[] = [];
+  if (names.length) {
+    ors.push(genreSql(names.length));
+    params.push(...names, ...names);
+  }
+  if (names.length < list.length) {
+    ors.push('i.id IN (SELECT value FROM json_each(?))');
+    params.push(christmasIdsJson());
+  }
+  return { sql: ors.length > 1 ? `(${ors.join(' OR ')})` : ors[0], params };
+}
+
 /** SQL (alias i = a track) for one rule set. A source the user can't see matches nothing. */
 export function ruleSetWhere(user: User, r: DjRules): { where: string[]; params: Param[] } {
   const where: string[] = [];
   const params: Param[] = [];
   const g = (list?: string[]) => (list ?? []).map((x) => x.toLowerCase());
   if (r.includeGenres) {
-    const l = g(r.includeGenres);
-    if (!l.length) where.push('0');
+    if (!r.includeGenres.length) where.push('0');
     else {
-      where.push(genreSql(l.length));
-      params.push(...l, ...l);
+      const w = genresSql(r.includeGenres);
+      where.push(w.sql);
+      params.push(...w.params);
     }
   }
   if (r.excludeGenres?.length) {
-    const l = g(r.excludeGenres);
-    where.push(`NOT ${genreSql(l.length)}`);
-    params.push(...l, ...l);
+    const w = genresSql(r.excludeGenres);
+    where.push(`NOT ${w.sql}`);
+    params.push(...w.params);
   }
   const artistParams = (list: string[]) => [...list, ...g(list), ...list, ...g(list)];
   if (r.includeArtists) {

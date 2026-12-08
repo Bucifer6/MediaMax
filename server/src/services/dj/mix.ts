@@ -306,7 +306,9 @@ export function candidatesFor(user: User, request: DjMixRequest, rules: Effectiv
   const req = withoutChristmasGenres(request);
   // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
   // calls it: the list's other genres or any Christmas song. It still filters when nothing else is listed (only
-  // Christmas songs, and nothing once they are used up).
+  // Christmas songs, and nothing once they are used up). A play rule's genre list is matched here, on the feature map
+  // like the request's genres, and taken out of the set given to allowedTracks, so the rule SQL (which treats a
+  // Christmas tag the same way, for Play as mix and Your DJ) does not apply it a second time.
   const sets: DjRules[] = [];
   const ruleNames: string[][] = [];
   for (const r of personalSets(rules)) {
@@ -870,9 +872,10 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   }
   // A broad source (a library, folder, artist or non-Christmas genre) leaves carols out unless at least half of it is
   // Christmas music (like the album rule), so an all-Christmas artist or folder still plays; a list, album, playlist
-  // or Christmas genre keeps them.
+  // or Christmas genre keeps them, and so does a play rule that asks for Christmas music.
   const src = req.source;
-  if (src && (src.type === 'library' || src.type === 'folder' || src.type === 'artist' || (src.type === 'genre' && !isChristmasTag(src.id)))) {
+  const ruleAsksChristmas = personalSets(rules).some((r) => !!r.includeGenres?.some(isChristmasTag));
+  if (src && !ruleAsksChristmas && (src.type === 'library' || src.type === 'folder' || src.type === 'artist' || (src.type === 'genre' && !isChristmasTag(src.id)))) {
     const ordinary = cands.filter((c) => !c.christmas);
     if (ordinary.length > cands.length / 2) cands = ordinary;
   }

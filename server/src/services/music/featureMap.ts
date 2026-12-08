@@ -347,6 +347,22 @@ export function getFeatureMap(): FeatureMap {
   return map;
 }
 
+let christmasIds: { map: FeatureMap; version: number; json: string } | null = null;
+
+/**
+ * The ids of the map's Christmas tracks as a JSON array, for SQL (`i.id IN (SELECT value FROM json_each(?))`): play
+ * rules that name a Christmas tag mean these tracks. Built once per map version, not per query or row.
+ */
+export function christmasIdsJson(): string {
+  const m = getFeatureMap();
+  if (christmasIds?.map !== m || christmasIds.version !== m.version) {
+    const ids: string[] = [];
+    for (let i = 0; i < m.size; i++) if (m.at(i).christmas) ids.push(m.at(i).id);
+    christmasIds = { map: m, version: m.version, json: JSON.stringify(ids) };
+  }
+  return christmasIds.json;
+}
+
 /** Mark tracks as added, changed or removed; the next getFeatureMap() reloads them. */
 export function invalidate(itemIds: string[]): void {
   if (!map) return; // nothing built yet: the first build reads everything
