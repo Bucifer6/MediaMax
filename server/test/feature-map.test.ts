@@ -296,12 +296,11 @@ test('styles stay heaviest first after unknown spellings that differ in case mer
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Stage 2: learned styles join the vote under strict precedence rules.
+// Stage 2: learned styles only fill songs whose genres give no family; they never change a family the tags give.
 const { saveLearnedGenres } = await import('../src/services/music/trackGenres.ts');
 const { setLearnerState } = await import('../src/services/music/learnerState.ts');
 const learnerState = (trusted: boolean) => setLearnerState({
-  version: 2, soundVersion: 1, examples: 100, labelHash: 1, fullAt: 0, trusted, accuracy: 0.9, highAccuracy: 0.9, samples: 100, highSamples: 80,
-  overrideSamples: 40, overridePrecision: trusted ? 0.9 : 0.5, predicted: 10,
+  version: 3, soundVersion: 1, examples: 100, labelHash: 1, fullAt: 0, trusted, accuracy: 0.9, highAccuracy: trusted ? 0.9 : 0.6, samples: 100, highSamples: 80, predicted: 10,
 });
 const learn = (id: string, tags: [string, number][]) => saveLearnedGenres(new Map([[id, tags.map(([name, count]) => ({ name, count }))]]), { replaceAll: false });
 const familyOf = (id: string) => getFeatureMap().byId(id)!.family;
@@ -311,58 +310,81 @@ function seedLearned() {
   seeded2 = true;
   item('fl-artist', 'artist');
   item('fl-rock', 'album', { parent: 'fl-artist', genres: ['Rock'] });
+  item('fl-none', 'album', { parent: 'fl-artist' });
   item('fl-own', 'track', { parent: 'fl-rock', grandparent: 'fl-artist', genres: ['Pop'] });
   item('fl-lock', 'track', { parent: 'fl-rock', grandparent: 'fl-artist', genres: ['Rock'], locked: ['genres'] });
   item('fl-online', 'track', { parent: 'fl-rock', grandparent: 'fl-artist' });
   item('fl-plain', 'track', { parent: 'fl-rock', grandparent: 'fl-artist' });
+  item('fl-same', 'track', { parent: 'fl-rock', grandparent: 'fl-artist', genres: ['Rock'] }); // own tag repeating the album's
+  item('fl-bare', 'track', { parent: 'fl-none', grandparent: 'fl-artist' });
   refreshFeatureMap();
 }
 
-test('learned tags are ignored for a song with its own differing tag, locked genres or online family tags', () => {
+test('learned tags count only for a song with no family: never with own, album, artist, online or locked genres', () => {
   seedLearned();
   learnerState(true);
   saveTrackGenres('fl-online', 'lastfm', [{ name: 'rock', count: 50 }]);
   refreshFeatureMap();
-  const base = ['fl-own', 'fl-lock', 'fl-online'].map((id) => [id, getFeatureMap().byId(id)!.family, styleNames(id), [...getFeatureMap().byId(id)!.styleWeights]]);
-  for (const id of ['fl-own', 'fl-lock', 'fl-online']) learn(id, [['House', 950]]);
+  const ids = ['fl-own', 'fl-lock', 'fl-online', 'fl-plain', 'fl-same'];
+  const snap = () => ids.map((id) => [id, getFeatureMap().byId(id)!.family, styleNames(id), [...getFeatureMap().byId(id)!.styleWeights]]);
+  const base = snap();
+  for (const id of [...ids, 'fl-bare']) learn(id, [['House', 950]]);
   refreshFeatureMap();
-  const after = ['fl-own', 'fl-lock', 'fl-online'].map((id) => [id, getFeatureMap().byId(id)!.family, styleNames(id), [...getFeatureMap().byId(id)!.styleWeights]]);
-  assert.deepEqual(after, base);
-  for (const id of ['fl-own', 'fl-lock', 'fl-online']) assert.equal(getFeatureMap().byId(id)!.learnable, false);
-  assert.equal(getFeatureMap().byId('fl-plain')!.learnable, true);
+  assert.deepEqual(snap(), base, 'a trusted, confident learned style changes nothing where the tags give a family');
+  for (const id of ids) assert.equal(getFeatureMap().byId(id)!.learnable, false, id);
+  assert.equal(getFeatureMap().byId('fl-bare')!.learnable, true);
+  assert.equal(familyOf('fl-bare'), 'Electronic');
 });
 
 test('tagged keeps the vote without learned tags', () => {
   seedLearned();
-  learn('fl-plain', [['House', 900]]);
-  learnerState(true);
-  refreshFeatureMap();
-  let t = getFeatureMap().byId('fl-plain')!;
-  assert.equal(t.tagged.family, 'Rock');
-  assert.equal(t.tagged.source, 'album');
-  assert.equal(t.family, 'Electronic');
-  assert.notDeepEqual(t.styles, t.tagged.styles);
-  learnerState(false);
-  refreshFeatureMap();
-  t = getFeatureMap().byId('fl-plain')!;
-  assert.equal(t.family, 'Rock');
-  assert.equal(t.tagged.family, 'Rock');
-  assert.deepEqual(styleNames('fl-plain'), ['Rock'], 'untrusted: learned styles only fill songs without a family');
-  assert.deepEqual(t.tagged.styles.map((s) => getFeatureMap().styleName(s)), ['Rock']);
+  learn('fl-bare', [['House', 900]]);
+  for (const trusted of [true, false]) {
+    learnerState(trusted);
+    refreshFeatureMap();
+    const t = getFeatureMap().byId('fl-bare')!;
+    assert.equal(t.tagged.family, null);
+    assert.equal(t.tagged.source, null);
+    assert.deepEqual(t.tagged.styles, []);
+    assert.equal(t.family, 'Electronic', 'a song with no family gets the learned one, trusted or not');
+    assert.deepEqual(styleNames('fl-bare'), ['House']);
+  }
 });
 
-test('learned Christmas flags an untagged song but not against an override, and not its album-mates', () => {
+test('a trusted learner cannot change an album\'s family, even where the admin locked the album genre', () => {
+  item('fk-artist', 'artist');
+  item('fk-al', 'album', { parent: 'fk-artist', genres: ['Pop'], locked: ['genres'] });
+  item('fk-1', 'track', { parent: 'fk-al', grandparent: 'fk-artist' });
+  item('fk-2', 'track', { parent: 'fk-al', grandparent: 'fk-artist', genres: ['Pop'] });
+  learn('fk-1', [['Classical', 1000]]);
+  learn('fk-2', [['Classical', 1000], ['Christmas', 1000]]);
+  learnerState(true);
+  refreshFeatureMap();
+  for (const id of ['fk-1', 'fk-2']) {
+    const t = getFeatureMap().byId(id)!;
+    assert.equal(t.family, 'Pop', id);
+    assert.deepEqual(styleNames(id), ['Pop'], id);
+    assert.equal(t.learnable, false, id);
+    assert.equal(t.christmas, false, `${id}: no learned Christmas on a song with a family`);
+  }
+});
+
+test('learned Christmas flags a song with no family only when the learner is trusted, not against an override, and not its album-mates', () => {
   item('fx-artist', 'artist');
-  item('fx-al', 'album', { parent: 'fx-artist', genres: ['Pop'] });
+  item('fx-al', 'album', { parent: 'fx-artist' });
   item('fx-1', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
   item('fx-2', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
   item('fx-3', 'track', { parent: 'fx-al', grandparent: 'fx-artist' });
   const xmas = (id: string) => getFeatureMap().byId(id)!.christmas;
-  learnerState(true);
   learn('fx-1', [['Pop', 500], ['Christmas', 900]]);
+  learnerState(false);
+  refreshFeatureMap();
+  assert.equal(getFeatureMap().byId('fx-1')!.learnedChristmas, true, 'predicted');
+  assert.equal(xmas('fx-1'), false, 'an untrusted learner never flags Christmas');
+  assert.equal(familyOf('fx-1'), 'Pop', 'its style still fills the gap');
+  learnerState(true);
   refreshFeatureMap();
   assert.equal(xmas('fx-1'), true);
-  assert.equal(getFeatureMap().byId('fx-1')!.learnedChristmas, true);
   assert.equal(getFeatureMap().byId('fx-1')!.tagged.christmas, false);
   assert.equal(xmas('fx-2'), false);
   learn('fx-2', [['Christmas', 900]]); // two of three would pass the half rule if learned counted
@@ -391,31 +413,15 @@ test('learned Christmas flags an untagged song but not against an override, and 
   assert.equal(m.byId('fx-1')!.tagged.christmas, true);
 });
 
-test('an untrusted learner adds its styles only to songs without a family', () => {
-  item('fu-artist', 'artist');
-  item('fu-al', 'album', { parent: 'fu-artist', genres: ['Rock'] });
-  item('fu-none', 'album', { parent: 'fu-artist' });
-  item('fu-labelled', 'track', { parent: 'fu-al', grandparent: 'fu-artist' });
-  item('fu-bare', 'track', { parent: 'fu-none', grandparent: 'fu-artist' });
-  learn('fu-labelled', [['House', 950]]);
-  learn('fu-bare', [['House', 950]]);
-  learnerState(false);
-  refreshFeatureMap();
-  assert.deepEqual(styleNames('fu-labelled'), ['Rock']);
-  assert.equal(familyOf('fu-labelled'), 'Rock');
-  assert.deepEqual(styleNames('fu-bare'), ['House']);
-  assert.equal(familyOf('fu-bare'), 'Electronic');
-  // Trusted again: the confident prediction outranks the album, with no re-save of the learned rows.
-  learnerState(true);
-  refreshFeatureMap();
-  assert.equal(familyOf('fu-labelled'), 'Electronic');
-});
-
-test('a learner state saved before the override check is not trusted', () => {
+test('a learner state saved before learner version 2 (no high-confidence count) is not trusted: no learned Christmas', () => {
+  item('fv-artist', 'artist');
+  item('fv-al', 'album', { parent: 'fv-artist' });
+  item('fv-1', 'track', { parent: 'fv-al', grandparent: 'fv-artist' });
+  learn('fv-1', [['Pop', 500], ['Christmas', 900]]);
   setLearnerState({ version: 1, soundVersion: 1, examples: 100, labelHash: 1, fullAt: 0, trusted: true, accuracy: 0.9, highAccuracy: 0.95, samples: 100, predicted: 10 });
   refreshFeatureMap();
-  assert.equal(familyOf('fu-labelled'), 'Rock');
-  assert.deepEqual(styleNames('fu-labelled'), ['Rock']);
+  assert.equal(getFeatureMap().byId('fv-1')!.christmas, false);
+  assert.equal(familyOf('fv-1'), 'Pop');
 });
 
 test('learned tags are ignored when online tags carry a family even if the album decides the family', () => {

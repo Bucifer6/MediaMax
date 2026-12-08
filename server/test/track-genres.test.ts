@@ -156,30 +156,14 @@ test('a learned style names the family of an untagged song', () => {
   assert.equal(r.familySource, 'learned');
 });
 
-test('a trusted confident prediction outranks album and artist genres', () => {
-  const sources = [
-    { source: 'album' as const, tags: t('Rock') },
-    { source: 'artist' as const, tags: t('Rock') },
-    { source: 'learned' as const, tags: [{ name: 'House', count: 900 }] },
-  ];
-  assert.equal(resolveTrackStyles({ sources, trustLearned: true }).family, 'Electronic');
-  assert.equal(resolveTrackStyles({ sources }).family, 'Rock');
-});
-
-test('a confident prediction split over two styles of one family still counts as high', () => {
-  const r = resolveTrackStyles({ trustLearned: true, sources: [
+test('a learned style never outranks album or artist genres, however confident', () => {
+  const r = resolveTrackStyles({ sources: [
     { source: 'album', tags: t('Rock') },
-    { source: 'learned', tags: [{ name: 'House', count: 500 }, { name: 'Techno', count: 350 }] },
-  ] });
-  assert.equal(r.family, 'Electronic');
-});
-
-test('a prediction under the high mark keeps the low weight even when trusted', () => {
-  const r = resolveTrackStyles({ trustLearned: true, sources: [
-    { source: 'album', tags: t('Rock') },
-    { source: 'learned', tags: [{ name: 'House', count: 790 }] },
+    { source: 'artist', tags: t('Rock') },
+    { source: 'learned', tags: [{ name: 'House', count: 1000 }] },
   ] });
   assert.equal(r.family, 'Rock');
+  assert.equal(r.familySource, 'album');
 });
 
 test('learned Christmas is reported separately and never as a style', () => {

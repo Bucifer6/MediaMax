@@ -19,9 +19,6 @@ export const SOURCE_WEIGHT: Record<GenreSource, number> = {
   own: 1.0, musicbrainz: 0.8, lastfm: 0.7, listenbrainz: 0.6, album: 0.45, artist: 0.3, learned: 0.25,
 };
 
-/** A learned prediction whose style counts sum to this share of 1000 (its confidence) may outrank inherited genres when the learner is trusted. */
-export const LEARNED_HIGH = 0.8;
-export const LEARNED_HIGH_WEIGHT = 0.8;
 /** Learned Christmas probability needed to flag a song. */
 export const LEARNED_CHRISTMAS_MIN = 0.8;
 const LEARNED_CHRISTMAS_TAG = 'christmas';
@@ -56,21 +53,20 @@ function onlineTag(name: string) {
 
 const countOf = (t: { count?: number }) => (typeof t.count === 'number' && t.count > 0 ? t.count : null);
 
-/** Blend per-source tags into weighted canonical styles for one song. */
-export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean; trustLearned?: boolean }): ResolvedStyles {
+/** Blend per-source tags into weighted canonical styles for one song. A learned source always weighs the least (0.25). */
+export function resolveTrackStyles(input: { sources: SourceTags[]; locked?: boolean }): ResolvedStyles {
   const sources = input.locked ? input.sources.filter((s) => s.source === 'own') : input.sources;
   const weights = new Map<string, { family: Family | null; weight: number; own: boolean; by: Map<GenreSource, number> }>();
   let christmas = false, learnedChristmas = false;
 
   for (const { source, tags: given } of sources) {
     let tags = given;
-    let sourceWeight = SOURCE_WEIGHT[source];
+    const sourceWeight = SOURCE_WEIGHT[source];
     if (source === 'learned') {
       // The Christmas tag is a probability, not a style.
       const isXmas = (t: { name: string }) => t.name.trim().toLowerCase() === LEARNED_CHRISTMAS_TAG;
       for (const t of given) if (isXmas(t) && (countOf(t) ?? 0) >= 1000 * LEARNED_CHRISTMAS_MIN) learnedChristmas = true;
       tags = given.filter((t) => !isXmas(t));
-      if (input.trustLearned && tags.reduce((a, t) => a + (countOf(t) ?? 0), 0) >= 1000 * LEARNED_HIGH) sourceWeight = LEARNED_HIGH_WEIGHT;
     }
     const online = ONLINE.has(source);
     const parts: { style: string; family: Family | null; count: number | null }[] = [];

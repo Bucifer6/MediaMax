@@ -147,84 +147,35 @@ test('a mis-tagged compilation is predicted from other albums, not its own', () 
 test('clean clusters evaluate as trusted', () => {
   restore();
   const map = getFeatureMap();
-  assert.equal(map.byId('ln-t30-0')!.tagged.inherited, 'Rock', 'the family the album alone gives');
-  assert.equal(map.byId('ln-t30-0')!.tagged.family, 'Electronic');
   const e = L.evaluate(L.buildModel(map)!, map);
   assert.ok(e.accuracy >= 0.9, `accuracy ${e.accuracy}`);
   assert.ok(e.highAccuracy >= 0.9, `high accuracy ${e.highAccuracy}`);
   assert.ok(e.highSamples >= 50, `high samples ${e.highSamples}`);
   assert.ok(e.samples >= e.highSamples);
-  // The compilations' songs: confident predictions that differ from the album's Rock, and match their own tags.
-  assert.ok(e.overrideSamples >= L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
-  assert.ok(e.overridePrecision >= 0.9, `override precision ${e.overridePrecision}`);
   assert.equal(L.isTrusted(e), true);
 });
 
-test('accurate overall but wrong where it disagrees with the album: not trusted', async () => {
+test('fewer than 50 held-out songs at high confidence: not trusted', () => {
   restore();
-  const r = prng(77);
-  db.tx(() => {
-    // Every song of the clean albums has a matching online tag (held out, and the learner gets them right)...
-    for (let a = 0; a < 28; a++)
-      for (let t = 0; t < 10; t++) db.run("INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', ?, 100)", `ln-t${a}-${t}`, albumGenre(a));
-    // ...and more Techno songs, so the misleading ones below stay a small part of the Techno neighbourhood.
-    for (let a = 0; a < 15; a++) {
-      addAlbum(`ln-ov-te${a}`, '["Techno"]');
-      for (let t = 0; t < 10; t++) {
-        addTrack(`ln-ov-te${a}-${t}`, `ln-ov-te${a}`, sample(1, r));
-        db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', 'Techno', 100)", `ln-ov-te${a}-${t}`);
-      }
-    }
-    // The compilations sound Techno, and their songs really are Rock: the album and the online tags agree.
-    for (const a of COMPILATIONS) {
-      db.run("UPDATE items SET genres = '[]' WHERE parent_id = ?", albumOf(a));
-      for (let t = 0; t < 10; t++) {
-        setSound(`ln-t${a}-${t}`, sample(1, r));
-        db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES (?, 'lastfm', 'Rock', 100)", `ln-t${a}-${t}`);
-      }
-    }
-  });
-  refreshFeatureMap();
-  try {
-    const map = getFeatureMap();
-    const e = L.evaluate(L.buildModel(map)!, map);
-    assert.ok(e.highSamples >= L.MIN_HIGH_SAMPLES && e.highAccuracy >= L.TRUST_ACCURACY, `high accuracy ${e.highAccuracy} of ${e.highSamples}: the old rule alone would trust it`);
-    assert.ok(e.overrideSamples >= L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
-    assert.ok(e.overridePrecision < 0.5, `override precision ${e.overridePrecision}`);
-    assert.equal(L.isTrusted(e), false);
-    await L.learnStyles(undefined, { force: true });
-    const state = getLearnerState()!;
-    assert.equal(state.trusted, false);
-    assert.equal(L.isTrusted(state), false);
-    assert.equal(state.overrideSamples, e.overrideSamples);
-  } finally {
-    db.run("DELETE FROM items WHERE id LIKE 'ln-ov-%'");
-  }
-});
-
-test('fewer than 30 override samples: not trusted', () => {
-  restore();
-  // Two compilations keep their own tags: 20 override samples, all right.
-  db.run("UPDATE items SET genres = '[]' WHERE parent_id IN (?, ?)", albumOf(32), albumOf(33));
+  db.run("DELETE FROM track_genres WHERE source = 'lastfm'"); // only the 43 songs with their own tags stay held out
   refreshFeatureMap();
   const map = getFeatureMap();
   const e = L.evaluate(L.buildModel(map)!, map);
-  assert.ok(e.highSamples >= L.MIN_HIGH_SAMPLES && e.highAccuracy >= L.TRUST_ACCURACY);
-  assert.ok(e.overrideSamples > 0 && e.overrideSamples < L.OVERRIDE_MIN_SAMPLES, `override samples ${e.overrideSamples}`);
-  assert.ok(e.overridePrecision >= 0.9);
+  assert.ok(e.highSamples < L.MIN_HIGH_SAMPLES, `high samples ${e.highSamples}`);
+  assert.ok(e.highAccuracy >= L.TRUST_ACCURACY);
   assert.equal(L.isTrusted(e), false);
 });
 
-test('a learner state from before the override check is not trusted', () => {
+test('trust is the accuracy gate: at least 85 % right at high confidence over at least 50 held-out songs', () => {
   const old = { version: 1, soundVersion: SOUND_VERSION, examples: 300, labelHash: 1, fullAt: Date.now(), trusted: true, accuracy: 0.95, highAccuracy: 0.95, samples: 100, predicted: 50 };
-  assert.equal(L.isTrusted(old), false);
+  assert.equal(L.isTrusted(old), false, 'a state from before the high-confidence count');
   assert.equal(L.isTrusted(null), false);
-  assert.equal(L.isTrusted({ ...old, highSamples: 80, overrideSamples: 40, overridePrecision: 0.9 }), true);
-  assert.equal(L.isTrusted({ ...old, highSamples: 80, overrideSamples: 40, overridePrecision: 0.8 }), false);
-  assert.equal(L.isTrusted({ ...old, highSamples: 40, overrideSamples: 40, overridePrecision: 0.9 }), false);
+  assert.equal(L.isTrusted({ ...old, highSamples: 50, highAccuracy: 0.85 }), true);
+  assert.equal(L.isTrusted({ ...old, highSamples: 80, highAccuracy: 0.84 }), false);
+  assert.equal(L.isTrusted({ ...old, highSamples: 49, highAccuracy: 0.99 }), false);
 });
 
-test('learnStyles writes predictions only where they may count', async () => {
+test('learnStyles predicts only songs with no family: album-labelled songs never get learned styles', async () => {
   restore();
   // An online recording tag with a family rules the track out; so does an own differing tag.
   db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES ('ln-t28-0', 'lastfm', 'Jazz', 100)");
@@ -236,43 +187,51 @@ test('learnStyles writes predictions only where they may count', async () => {
   const state = getLearnerState()!;
   assert.equal(state.trusted, true);
   assert.equal(L.isTrusted(state), true);
-  assert.ok(state.overrideSamples! >= L.OVERRIDE_MIN_SAMPLES && state.overridePrecision! >= L.OVERRIDE_MIN_PRECISION);
   assert.equal(state.version, L.LEARNER_VERSION);
   const rows = new Set(learnedRows());
   for (const id of OWN_DIFFERING) assert.ok(!rows.has(id), `${id} has its own tag`);
   assert.ok(!rows.has('ln-t28-0'), 'online family tag');
-  assert.ok(rows.has('ln-t28-1'), 'untagged track predicted');
-  // Album-labelled tracks get rows only at high confidence: the Rock album's tracks sound Rock, so they do; none is stored below 0.8.
-  for (const row of db.all<{ item_id: string; count: number }>("SELECT item_id, MAX(count) count FROM track_genres WHERE source = 'learned' GROUP BY item_id")) {
-    const t = getFeatureMap().byId(row.item_id)!;
-    if (t.tagged.family) assert.ok(row.count >= 800, `${row.item_id} stored at ${row.count}`);
-  }
+  for (let t = 1; t < 10; t++) assert.ok(rows.has(`ln-t28-${t}`), `untagged ln-t28-${t} predicted`);
   const map = getFeatureMap();
-  assert.equal(familyOf('ln-t29-4'), 'Electronic', 'compilation tracks follow what they sound like');
+  for (const id of rows) assert.equal(map.byId(id)!.tagged.family, null, `${id} has a family: no learned rows`);
+  assert.equal(rows.size, 9, 'only the untagged album');
+  // The compilation tagged Rock sounds Techno, and the learner is trusted and confident: its album genre still stands.
+  assert.ok(L.predict(L.buildModel(map)!, map, idxOf('ln-t29-4'))!.confidence >= 0.8);
+  assert.equal(familyOf('ln-t29-4'), 'Rock');
   assert.equal(map.byId('ln-t0-0')!.family, 'Jazz', 'a differing own tag keeps its family');
   assert.equal(map.byId('ln-t5-5')!.family, 'Rock');
+  assert.equal(familyOf('ln-t28-5'), 'Electronic', 'the untagged album gets the family it sounds like');
 });
 
-test('an untrusted learner only fills songs without a family', async () => {
+test('a trusted learner never changes an album\'s family, even an admin-locked one, and ignores learned rows on such songs', async () => {
+  restore();
+  db.run('UPDATE items SET locked_fields = ? WHERE id = ?', '["genres"]', albumOf(29));
+  try {
+    await L.learnStyles();
+    assert.equal(L.isTrusted(getLearnerState()), true);
+    // Rows stored for an album-labelled song (as an older learner did) count for nothing.
+    db.run("INSERT INTO track_genres (item_id, source, tag, count) VALUES ('ln-t29-4', 'learned', 'Techno', 1000), ('ln-t29-4', 'learned', 'Christmas', 1000)");
+    refreshFeatureMap();
+    const map = getFeatureMap();
+    const comp = map.byId('ln-t29-4')!;
+    assert.equal(comp.family, 'Rock');
+    assert.deepEqual(comp.styles.map((s) => map.styleName(s)), ['Rock']);
+    assert.equal(comp.christmas, false);
+    for (let t = 0; t < 10; t++) assert.equal(familyOf(`ln-t29-${t}`), 'Rock');
+  } finally {
+    db.run("UPDATE items SET locked_fields = '[]' WHERE id = ?", albumOf(29));
+  }
+});
+
+test('an untrusted learner still fills songs without a family', async () => {
   restore();
   await L.learnStyles();
-  assert.ok(learnedRows().includes('ln-t29-4') && learnedRows().includes('ln-t28-1'));
-  assert.equal(familyOf('ln-t29-4'), 'Electronic', 'trusted: the compilation follows its sound');
-  // Trust lost (no re-save of the learned rows): the album's family stands and no learned style is added.
-  setLearnerState({ ...getLearnerState()!, trusted: false, overridePrecision: 0.5 });
+  setLearnerState({ ...getLearnerState()!, trusted: false, highAccuracy: 0.5 });
   refreshFeatureMap();
   const map = getFeatureMap();
-  const comp = map.byId('ln-t29-4')!;
-  assert.equal(comp.family, 'Rock');
-  assert.deepEqual(comp.styles.map((s) => map.styleName(s)), ['Rock'], 'no learned style on an album-labelled song');
-  // A song with no family still gets its learned style, at the low weight.
   assert.equal(familyOf('ln-t28-1'), 'Electronic');
   assert.ok(map.byId('ln-t28-1')!.styles.map((s) => map.styleName(s)).includes('Techno'));
-  // A learned Christmas on an album-labelled song still counts (it has its own probability bar).
-  db.run("INSERT OR REPLACE INTO track_genres (item_id, source, tag, count) VALUES ('ln-t29-4', 'learned', 'Christmas', 900)");
-  invalidate(['ln-t29-4']);
-  assert.equal(getFeatureMap().byId('ln-t29-4')!.learnedChristmas, true);
-  assert.equal(getFeatureMap().byId('ln-t29-4')!.family, 'Rock');
+  assert.equal(familyOf('ln-t29-4'), 'Rock');
 });
 
 test('a tiny or one-family library: learnStyles clears learned rows and is not trusted', async () => {
@@ -339,8 +298,14 @@ test('Christmas is learned only with enough examples', async () => {
   const map = getFeatureMap();
   assert.equal(L.predict(L.buildModel(map)!, map, idxOf('ln-t28-1'))!.christmas > 0.8, true);
   await L.learnStyles(undefined, { force: true });
+  assert.equal(L.isTrusted(getLearnerState()), true);
   assert.equal(getFeatureMap().byId('ln-t28-1')!.christmas, true);
   assert.equal(getFeatureMap().byId('ln-t28-1')!.tagged.christmas, false);
+  // Only once the learner proves accurate.
+  setLearnerState({ ...getLearnerState()!, trusted: false, highSamples: 10 });
+  refreshFeatureMap();
+  assert.equal(getFeatureMap().byId('ln-t28-1')!.learnedChristmas, true);
+  assert.equal(getFeatureMap().byId('ln-t28-1')!.christmas, false);
   // Fewer than CHRISTMAS_MIN_EXAMPLES: no Christmas, though every neighbour of the target is flagged (15 = K).
   flag(15);
   const m2 = getFeatureMap();
@@ -420,14 +385,17 @@ test('a song whose sound is measured again loses its learned style and the next 
 
 test('a song deleted during a run is skipped without an error', async () => {
   restore();
+  // Untag nine Techno albums too, so there are enough targets for the prediction phase to report progress.
+  for (let a = 12; a < 21; a++) db.run("UPDATE items SET genres = '[]' WHERE id = ?", albumOf(a));
+  refreshFeatureMap();
   let early = false, late = false;
   const r = await L.learnStyles((p) => {
     if (!early && p >= 1 && p <= 79) {
       // Prediction phase: the song is not predicted yet and the map reloads without it (byId is undefined).
       early = true;
-      db.run("DELETE FROM items WHERE id = 'ln-t29-9'");
-      invalidate(['ln-t29-9']);
-      assert.equal(getFeatureMap().byId('ln-t29-9'), undefined);
+      db.run("DELETE FROM items WHERE id = 'ln-t28-9'");
+      invalidate(['ln-t28-9']);
+      assert.equal(getFeatureMap().byId('ln-t28-9'), undefined);
     } else if (!late && p > 80) {
       // Evaluation phase: its prediction is already collected, so the save must skip it.
       late = true;
@@ -437,7 +405,7 @@ test('a song deleted during a run is skipped without an error', async () => {
   assert.ok(early && late, `callbacks ran: ${early} ${late}`);
   assert.equal(r.full, true);
   const rows = learnedRows();
-  assert.ok(!rows.includes('ln-t29-9'));
+  assert.ok(!rows.includes('ln-t28-9'));
   assert.ok(!rows.includes('ln-t28-2'));
   assert.ok(rows.includes('ln-t28-4'));
 });

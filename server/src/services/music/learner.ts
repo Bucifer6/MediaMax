@@ -4,17 +4,19 @@ import { SOUND_DIM, SOUND_VERSION } from '../dj/sound.js';
 import type { Family } from './genres.js';
 import { getFeatureMap, refreshFeatureMap, type FeatureMap } from './featureMap.js';
 import { getLearnerState, isTrusted, setLearnerState, type LearnerState } from './learnerState.js';
-export { isTrusted, MIN_HIGH_SAMPLES, OVERRIDE_MIN_PRECISION, OVERRIDE_MIN_SAMPLES, TRUST_ACCURACY } from './learnerState.js';
-import { LEARNED_CHRISTMAS_MIN, LEARNED_HIGH, saveLearnedGenres, type GenreSource } from './trackGenres.js';
+import { HIGH_CONFIDENCE } from './learnerState.js';
+export { HIGH_CONFIDENCE, isTrusted, MIN_HIGH_SAMPLES, TRUST_ACCURACY } from './learnerState.js';
+import { LEARNED_CHRISTMAS_MIN, saveLearnedGenres, type GenreSource } from './trackGenres.js';
 
 const log = logger('music');
 
 /**
- * The k-nearest-neighbours learner: it predicts the style (and Christmas) of songs whose tags are missing or only
- * inherited from each song's sound vector, using the library's own tagged songs as examples. Pure TypeScript.
+ * The k-nearest-neighbours learner: from each song's sound vector it predicts the style (and Christmas) of songs whose
+ * genres give no family at all (no own, online, album or artist family), using the library's own tagged songs as
+ * examples. It never predicts, and its rows never count, for a song whose tags give a family. Pure TypeScript.
  */
-/** v2: trust also needs override precision (states without it are not trusted until the next full run). */
-export const LEARNER_VERSION = 2;
+/** v3: only songs with no family are predicted; trust is the accuracy gate alone (a full run drops older rows). */
+export const LEARNER_VERSION = 3;
 export const K = 15;
 export const MAX_EXAMPLES = 10000;
 export const MIN_EXAMPLES = 200;
@@ -58,8 +60,6 @@ export interface LearnerModel {
   styleWeights: number[][];
   christmas: boolean[];
   heldOut: boolean[];
-  /** The family the example's album and artist genres alone give (null without one). */
-  inherited: (Family | null)[];
   christmasCount: number;
   families: number;
   mean: Float64Array;
@@ -117,7 +117,7 @@ export function buildModel(map: FeatureMap): LearnerModel | null {
   const chosen = step > 1 ? candidates.filter((_, i) => i % step === 0) : candidates;
   const n = chosen.length;
   const model: LearnerModel = {
-    n, vecs: new Float32Array(n * SOUND_DIM), ids: [], albumIds: [], weight: [], family: [], styles: [], styleWeights: [], christmas: [], heldOut: [], inherited: [],
+    n, vecs: new Float32Array(n * SOUND_DIM), ids: [], albumIds: [], weight: [], family: [], styles: [], styleWeights: [], christmas: [], heldOut: [],
     christmasCount: 0, families: 0, mean, std, labelHash: 0,
   };
   const families = new Set<Family>();
@@ -132,7 +132,6 @@ export function buildModel(map: FeatureMap): LearnerModel | null {
     model.styleWeights.push(t.tagged.weights);
     model.christmas.push(t.tagged.christmas);
     model.heldOut.push(HELD_OUT_SOURCES.has(t.tagged.source));
-    model.inherited.push(t.tagged.inherited);
     families.add(t.tagged.family!);
     if (t.tagged.christmas) model.christmasCount++;
   });
@@ -202,12 +201,9 @@ export function predict(model: LearnerModel, map: FeatureMap, idx: number): Pred
 export interface Evaluation {
   samples: number;
   accuracy: number;
+  /** Held-out songs predicted at confidence HIGH_CONFIDENCE or more, and the share of them predicted right. */
   highSamples: number;
   highAccuracy: number;
-  /** High-confidence predictions whose family differs from the one the song's album and artist alone give... */
-  overrideSamples: number;
-  /** ...and the share of them that match the song's own or online tags. */
-  overridePrecision: number;
 }
 
 /** A repeatable sample (every n-th) of the examples with their own or online tags. */
@@ -219,28 +215,22 @@ function evaluationSample(model: LearnerModel, sample: number): number[] {
 }
 
 class Tally {
-  samples = 0; right = 0; highSamples = 0; highRight = 0; overrides = 0; overridesRight = 0;
-  /** `truth`: the example's family from its own or online tags; `inherited`: the family its album and artist alone give. */
-  add(p: Prediction | null, truth: Family, inherited: Family | null) {
+  samples = 0; right = 0; highSamples = 0; highRight = 0;
+  /** `truth`: the example's family from its own or online tags. */
+  add(p: Prediction | null, truth: Family) {
     if (!p) return;
     this.samples++;
     const ok = p.family === truth;
     if (ok) this.right++;
-    if (p.confidence >= LEARNED_HIGH) {
+    if (p.confidence >= HIGH_CONFIDENCE) {
       this.highSamples++;
       if (ok) this.highRight++;
-      // The case trust unlocks: a confident prediction that would move the song away from its inherited family.
-      if (inherited && p.family !== inherited) {
-        this.overrides++;
-        if (ok) this.overridesRight++;
-      }
     }
   }
   result(): Evaluation {
     return {
       samples: this.samples, accuracy: this.samples ? this.right / this.samples : 0,
       highSamples: this.highSamples, highAccuracy: this.highSamples ? this.highRight / this.highSamples : 0,
-      overrideSamples: this.overrides, overridePrecision: this.overrides ? this.overridesRight / this.overrides : 0,
     };
   }
 }
@@ -252,7 +242,7 @@ function predictExample(model: LearnerModel, map: FeatureMap, e: number) {
 /** How well the model predicts the family of held-out examples (their own album left out). Blocks: the scripts use it; the task uses the yielding version. */
 export function evaluate(model: LearnerModel, map: FeatureMap, sample = CALIBRATION_SAMPLE): Evaluation {
   const tally = new Tally();
-  for (const e of evaluationSample(model, sample)) tally.add(predictExample(model, map, e), model.family[e], model.inherited[e]);
+  for (const e of evaluationSample(model, sample)) tally.add(predictExample(model, map, e), model.family[e]);
   return tally.result();
 }
 
@@ -262,7 +252,7 @@ async function evaluateAsync(model: LearnerModel, map: FeatureMap, onProgress: (
   const tally = new Tally();
   const picks = evaluationSample(model, CALIBRATION_SAMPLE);
   for (let i = 0; i < picks.length; i++) {
-    tally.add(predictExample(model, map, picks[i]), model.family[picks[i]], model.inherited[picks[i]]);
+    tally.add(predictExample(model, map, picks[i]), model.family[picks[i]]);
     if ((i + 1) % YIELD_EVERY === 0) {
       onProgress((i + 1) / picks.length);
       await yieldLoop();
@@ -272,8 +262,8 @@ async function evaluateAsync(model: LearnerModel, map: FeatureMap, onProgress: (
 }
 
 /**
- * Predict the style of every song whose tags are missing or only inherited and store it as learned tags. A full run
- * replaces all learned tags and recalibrates trust; otherwise only songs without learned tags are predicted.
+ * Predict the style of every song whose genres give no family and store it as learned tags. A full run replaces all
+ * learned tags and recalibrates trust; otherwise only songs without learned tags are predicted.
  * `progress` gets 0 to 100. Yields to the event loop after every 50 predictions.
  */
 export async function learnStyles(progress?: (p: number) => void, opts: { force?: boolean } = {}): Promise<{ predicted: number; full: boolean; accuracy: number | null }> {
@@ -287,7 +277,7 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
     saveLearnedGenres(new Map(), { replaceAll: true });
     setLearnerState({
       version: LEARNER_VERSION, soundVersion: SOUND_VERSION, examples: 0, labelHash: 0, fullAt: Date.now(), trusted: false,
-      accuracy: null, highAccuracy: null, samples: 0, highSamples: 0, overrideSamples: 0, overridePrecision: null, predicted: 0,
+      accuracy: null, highAccuracy: null, samples: 0, highSamples: 0, predicted: 0,
     });
     if (hadRows || isTrusted(prev)) refreshFeatureMap();
     progress?.(100);
@@ -298,7 +288,7 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
     || Math.abs(model.n - prev.examples) >= RETRAIN_SHARE * Math.max(1, prev.examples)
     || (model.labelHash !== prev.labelHash && Date.now() - prev.fullAt > RETRAIN_DAYS * 86400_000);
 
-  // Targets by id: the feature map may reload in place while this run yields.
+  // Targets by id (the feature map may reload in place while this run yields): learnable songs, which have no family.
   const have = full ? new Set<string>() : new Set(db.all<{ item_id: string }>("SELECT DISTINCT item_id FROM track_genres WHERE source = 'learned'").map((r) => r.item_id));
   const targets: string[] = [];
   for (let i = 0; i < map.size; i++) {
@@ -310,7 +300,7 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
   for (let i = 0; i < targets.length; i++) {
     const t = map.byId(targets[i]);
     const p = t?.hasSound ? predict(model, map, t.idx) : null;
-    if (t && p && p.confidence >= (t.tagged.family ? LEARNED_HIGH : MIN_CONFIDENCE) && p.styles.length) {
+    if (t && p && p.confidence >= MIN_CONFIDENCE && p.styles.length) {
       // Counts sum to about 1000 x confidence, so the vote sees the prediction's confidence however many styles share it.
       const kept = p.styles.reduce((a, s) => a + s.share, 0);
       const tags = p.styles.map((s) => ({ name: s.name, count: Math.round((1000 * p.confidence * s.share) / kept) }));
@@ -329,8 +319,7 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
     state = {
       version: LEARNER_VERSION, soundVersion: SOUND_VERSION, examples: model.n, labelHash: model.labelHash, fullAt: Date.now(),
       trusted: isTrusted(ev), accuracy: ev.samples ? ev.accuracy : null, highAccuracy: ev.highSamples ? ev.highAccuracy : null,
-      samples: ev.samples, highSamples: ev.highSamples, overrideSamples: ev.overrideSamples,
-      overridePrecision: ev.overrideSamples ? ev.overridePrecision : null, predicted: predictions.size,
+      samples: ev.samples, highSamples: ev.highSamples, predicted: predictions.size,
     };
   } else {
     state = { ...prev!, predicted: prev!.predicted + predictions.size };
@@ -341,6 +330,6 @@ export async function learnStyles(progress?: (p: number) => void, opts: { force?
   progress?.(100);
   const fmt = (x: number | null | undefined) => (x == null ? 'n/a' : x.toFixed(2));
   log.info(`Learner: ${predictions.size} songs predicted (${full ? 'full' : 'incremental'}) from ${model.n} examples${full
-    ? `, accuracy ${fmt(state.accuracy)}, override precision ${fmt(state.overridePrecision)} of ${state.overrideSamples ?? 0}, trusted ${isTrusted(state)}` : ''}`);
+    ? `, accuracy ${fmt(state.accuracy)}, at high confidence ${fmt(state.highAccuracy)} of ${state.highSamples ?? 0}, trusted ${isTrusted(state)}` : ''}`);
   return { predicted: predictions.size, full, accuracy: state.accuracy };
 }
