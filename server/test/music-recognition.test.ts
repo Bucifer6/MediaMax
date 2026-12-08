@@ -613,3 +613,28 @@ test('Your DJ: a typed request is built in mix mode (key and tempo matching amon
   const got = r.items.map((i) => i.id).filter((id) => id !== 'mm-seed');
   assert.ok(got.length >= 3 && got.every((id) => id.startsWith('mm-b')), got.join());
 });
+
+/* ------------- R12: a typed "Christmas music" request hands over to other music ------------- */
+
+test('a "Christmas music" request in a library with a literal Christmas genre: carols first, then the other music', async () => {
+  // 4 carols tagged "Christmas" (no Christmas word in their titles) and 6 Rock songs.
+  ownLibrary('mr-xmas-literal', [...Array(10)].map((_, i) => (i < 4
+    ? { id: `xl-carol${i}`, genre: 'Christmas', timbre: [0.5, 0.5, 0.5, 0.1 + i / 100] }
+    : { id: `xl-rock${i}`, genre: 'Rock', timbre: [1, 0.1, 0, i / 100] })));
+  const { parsePromptRules } = await import('../src/services/dj/ai.ts');
+  const parsed = parsePromptRules('Christmas music', ['Christmas', 'Rock']);
+  assert.equal(parsed.request.occasion, 'christmas');
+  assert.ok(!parsed.request.genres?.some(isChristmasTag), JSON.stringify(parsed.request)); // the occasion says it already
+  const check = (mix: string[]) => {
+    assert.equal(mix.length, 10, mix.join());
+    assert.ok(mix.slice(0, 4).every((id) => id.startsWith('xl-carol')) && mix.slice(4).every((id) => id.startsWith('xl-rock')), mix.join());
+  };
+  for (let run = 0; run < 3; run++) check(ids(buildMix(viewer, { ...parsed.request, prompt: undefined, libraryId: 'mr-xmas-literal', count: 10 })));
+  // What the LLM path can return (a library genre named Christmas next to the occasion): buildMix drops it too.
+  check(ids(buildMix(viewer, { genres: ['Christmas'], occasion: 'christmas', libraryId: 'mr-xmas-literal', count: 10 })));
+  // Other listed genres stay: Christmas Rock means Rock, Christmas songs among it first.
+  assert.ok(ids(buildMix(viewer, { genres: ['Christmas', 'Rock'], occasion: 'christmas', libraryId: 'mr-xmas-literal', count: 10 })).every((id) => id.startsWith('xl-rock')));
+  // A plain genre filter of Christmas (no occasion) still filters (R8).
+  const plain = ids(buildMix(viewer, { genres: ['Christmas'], libraryId: 'mr-xmas-literal', count: 10 }));
+  assert.ok(plain.length === 4 && plain.every((id) => id.startsWith('xl-carol')), plain.join());
+});

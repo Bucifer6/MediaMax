@@ -49,3 +49,15 @@ export function inChristmasSeason(now: Date): boolean {
   const m = now.getMonth(), d = now.getDate();
   return m === 11 || (m === 0 && d <= 6);
 }
+
+/**
+ * A request with the Christmas occasion lists no Christmas genre ("Christmas", "Holiday"…): the occasion already asks
+ * for Christmas music, and a Christmas genre would filter to carols only, so the radio could not hand over to other
+ * music when they run out. Other genres stay; without the occasion the request is returned as is.
+ */
+export function withoutChristmasGenres<T extends { genres?: string[]; occasion?: string | null }>(req: T): T {
+  if (req.occasion !== 'christmas' || !req.genres?.some(isChristmasTag)) return req;
+  const { genres, ...rest } = req;
+  const kept = genres.filter((g) => !isChristmasTag(g));
+  return (kept.length ? { ...rest, genres: kept } : rest) as T;
+}

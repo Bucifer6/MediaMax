@@ -13,7 +13,7 @@ import { accessClause, notifyUserData } from '../items.js';
 import { getAnalysis } from './analysis.js';
 import { extractJson, llmAvailable, llmChat as sharedChat, openaiUrl, type ChatOptions } from '../ai/llm.js';
 import { syncLiked } from '../music/liked.js';
-import { christmasRequested } from '../music/occasion.js';
+import { christmasRequested, withoutChristmasGenres } from '../music/occasion.js';
 
 /* ------------------------------ LLM client ------------------------------ */
 
@@ -175,7 +175,7 @@ export function parsePromptRules(prompt: string, genres: string[]): ParsedPrompt
   const start = seed?.[1] ? seed.index + seed[0].indexOf(seed[1]) : -1;
   const christmas = christmasRequested(start < 0 ? prompt : `${prompt.slice(0, start)} ${prompt.slice(start + seed![1].length)}`);
   if (christmas) req.occasion = 'christmas';
-  return { request: req, continuous, summary: christmas ? 'Christmas music' : bits.join(' · ') || 'A mix from your library', by: 'rules', seedName };
+  return { request: withoutChristmasGenres(req), continuous, summary: christmas ? 'Christmas music' : bits.join(' · ') || 'A mix from your library', by: 'rules', seedName };
 }
 
 const PARSE_SYSTEM = `You turn a listener's request into settings for an automatic DJ mix. Reply with ONE JSON object only, no prose.
@@ -212,7 +212,8 @@ export async function parsePrompt(user: User, prompt: string): Promise<ParsedPro
   if (['steady', 'build', 'peak', 'wave', 'chill'].includes(String(j.curve))) req.curve = j.curve as DjEnergyCurve;
   if (j.preferFavorites === true) req.preferFavorites = true;
   // Anything the model left out falls back to what the rules found.
-  const merged: DjMixRequest = { ...rules.request, ...Object.fromEntries(Object.entries(req).filter(([, v]) => v !== undefined)) };
+  // A Christmas request keeps no Christmas genre the model picked (the occasion says it, and hands over when they run out).
+  const merged: DjMixRequest = withoutChristmasGenres({ ...rules.request, ...Object.fromEntries(Object.entries(req).filter(([, v]) => v !== undefined)) });
   const summary = typeof j.summary === 'string' && j.summary.length <= 120 ? j.summary : rules.summary;
   const seedName = typeof j.seed === 'string' && j.seed.trim() ? j.seed.trim().slice(0, 100) : rules.seedName;
   return { request: merged, continuous: j.continuous === true || (!merged.durationMin && rules.continuous), summary, by: 'llm', seedName };

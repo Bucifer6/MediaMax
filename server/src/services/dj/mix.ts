@@ -13,6 +13,7 @@ import { effectiveRules, type EffectiveRules } from './rules.js';
 import { getFeatureMap, type FeatureMap, type TrackFeatures } from '../music/featureMap.js';
 import { allowedTracks } from '../music/allowed.js';
 import { isChristmasTag } from '../music/genres.js';
+import { withoutChristmasGenres } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
@@ -300,7 +301,9 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
  * Every track of the whole library the person may hear (access, rating cap, enforced restrictions and their play
  * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
  */
-export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRules): Cand[] {
+export function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules): Cand[] {
+  // With the Christmas occasion a Christmas genre is dropped (the occasion asks for it and hands over; see buildMix).
+  const req = withoutChristmasGenres(request);
   // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
   // calls it: the list's other genres or any Christmas song. It still filters when nothing else is listed (only
   // Christmas songs, and nothing once they are used up).
@@ -620,7 +623,11 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
  * tracks, then by style, sound, artist and era; mix mode then beat-matches among the most similar.
  * Christmas music only when asked for or when the anchor is Christmas music.
  */
-export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = effectiveRules(user, req)): DjMix {
+export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRules = effectiveRules(user, request)): DjMix {
+  // "Christmas music" in a library with a genre called Christmas (or Holiday) comes as that genre plus the occasion; the
+  // genre alone would be a hard filter (carols only), so the occasion's hand-over to other music once they run out
+  // would never come. The occasion already says Christmas: drop Christmas genres, keep the others.
+  const req = withoutChristmasGenres(request);
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'steady';
   const artistGap = Math.max(0, Math.min(20, req.artistGap ?? 3));
   const mode = req.mode === 'mix' ? 'mix' : 'radio';
