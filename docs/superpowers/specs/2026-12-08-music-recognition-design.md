@@ -108,7 +108,7 @@ What we found in the code (2026-12-08):
 - **B. A local AI model only.** A pre-trained audio model labels every song's genre/style and gives a rich "sounds
   like" fingerprint, offline and for every file. Costs a runtime + model download and hours of background CPU on a
   NAS; cannot know that a song is a Christmas song unless it sounds like one.
-- **C. Both, in two stages (chosen).** Stage 1: fix the picker and add online identification, per-song genres,
+- **C. Both, in two stages (chosen; stage 2 later changed to our own learner, see Stage 2).** Stage 1: fix the picker and add online identification, per-song genres,
   similar artists and Christmas recognition. Stage 2: add the local AI model. The model gives every song a style
   and a sound fingerprint; online data names genres where a song is recognised and adds "people who play this play
   that". Picked by the owner on 2026-12-08 because it fixes what they hear quickly and ends up closest to Spotify
@@ -248,31 +248,29 @@ Your DJ segments (owner, 2026-12-08), after the review found that the segments m
      is a new generated-playlist kind; older apps show generated playlists as ordinary playlists, so they cope;
    - a "Christmas music" suggestion in Your DJ (`dj/session.ts suggestions`).
 
-### Stage 2 — local AI listening
+### Stage 2 — our own listening (no third-party model)
 
-1. **Model.** One pre-trained audio model that outputs AudioSet-style music genre probabilities (including
-   "Christmas music") and an embedding, converted to ONNX. Requirements for the builder's choice: a licence that
-   allows redistribution and commercial use (CC BY / Apache / MIT / CC0; **not** the CC BY-NC-SA Essentia/MTG
-   models), CPU-only inference of a 10 s clip in under ~1 s on a Raspberry Pi 5 class machine, file under ~100 MB
-   preferred. Candidates found: PANNs (Apache-2.0 code, CC BY 4.0 weights) in its small MobileNet variants, or
-   CNN14 if accuracy needs it; LAION CLAP music checkpoints (CC0 per their model card, licence metadata conflicts
-   between copies, so verify). Attribution goes in `THIRD_PARTY_NOTICES.md`.
-2. **Runtime.** The same downloaded onnxruntime-node as stem separation (`ortNode.ts`), in a forked child process at
-   below-normal priority, one track at a time; the model is downloaded on first use and pinned by SHA-256 with an
-   admin override URL, like `stems.ts`. Hosting the converted model: *Claude's call:* a release asset of this
-   repository (or an npm package, as the Demucs model is), pinned by hash. Platforms without onnxruntime-node keep
-   stage 1 behaviour.
-3. **Input and output.** Three 10 s excerpts (around 20 %, 50 % and 80 % of the track), averaged. Stored per track in
-   `track_ai(item_id, model_version, styles JSON (top genre probabilities), christmas REAL, embedding BLOB)`; the
-   embedding reduced to a fixed small size (e.g. 128 float32) so the feature map stays within its memory budget.
-   `model_version` triggers re-analysis like `ANALYSIS_VERSION`.
-4. **Use.** The embedding replaces timbre for "sounds like" in `S(c)` where present (timbre stays for DJ
-   transitions). Model styles join `track_genres` with source `ai`: tags win for naming a style, the model fills in
-   tracks with no tags and breaks ties. Christmas probability is one of the Christmas signals.
-5. **Admin control.** Music settings get "AI music analysis" with status (runtime/model downloaded, tracks done,
-   estimated time left) and an on/off switch. *Claude's call:* off by default with a clear "Turn on" in Music settings,
-   because it downloads the runtime and model (a few hundred MB) and keeps a CPU busy for hours to days on a NAS.
-   It runs as part of the "Recognise music" task, after stage 1 work.
+**Decision (owner, 2026-12-08): build our own instead of running a pre-trained third-party model.** The section below
+replaces the earlier "pre-trained model" design, which is kept only as the rejected alternative in Approaches.
+
+1. **Richer sound measurements, computed by our own DSP** (`dj/dsp.ts`, same decode as `dj/analysis.ts`): beyond
+   today's 26-number timbre, add spectral contrast per band, chroma statistics, onset/rhythm statistics (pulse
+   clarity, tempo stability, swing), percussive/harmonic balance, vocal-band presence and dynamic range, measured
+   over three excerpts (around 20 %, 50 % and 80 % of the track). Stored as a fixed-length vector per track with its
+   own version number, like `ANALYSIS_VERSION`.
+2. **A small learner trained on the library itself.** Tracks whose styles come from tags (stage 1a/1b) are the
+   training examples; the learner (pure TypeScript: z-scored features with k-nearest-neighbours and/or a regularised
+   logistic model per family/style, re-trained in the background when enough labels change) predicts styles and a
+   Christmas probability for tracks with no tags, and a confidence. Predictions join `track_genres` with source
+   `learned`, below every tag source; Christmas predictions only count above a high confidence and never override an
+   admin choice.
+3. **"Sounds like"** uses the new vector (z-scored, optionally reduced, e.g. by PCA computed in TypeScript) in place of
+   timbre in `S(c)`; timbre stays for DJ transitions.
+4. **Limits we accept:** less accurate than a large pre-trained model, especially for styles the library has few
+   tagged examples of; a library with almost no tags learns little (sound similarity still works). The evaluation
+   script reports the learner's accuracy on held-out tagged tracks so the owner can see it.
+5. **Cost:** runs inside the existing low-priority analysis, a track at a time; no downloads, no native runtime, works
+   on every platform Vibe ships for. No admin switch needed beyond the existing analysis task.
 
 ### Clients
 
@@ -301,7 +299,7 @@ Your DJ segments (owner, 2026-12-08), after the review found that the segments m
 1. Stage 1a (picker, anchor, unanalysed fix, Play as mix style runs, Your DJ current style, Christmas recognition
    from existing tags and titles, genre vocabulary) ships first: it needs no new data and should fix most of what the household hears.
 2. Stage 1b (identification, per-song tags, similar artists).
-3. Stage 2 (local AI model).
+3. Stage 2 (our own listening: richer DSP features and a learner trained on the library).
 Each is its own release with the usual version bump and release notes.
 
 ## Left to the builder
@@ -310,5 +308,5 @@ Each is its own release with the usual version bump and release notes.
   table, tuned with the evaluation script.
 - The genre vocabulary's contents.
 - Table and column names, migration shape, feature-map packing.
-- Which model from the candidates, after checking its licence and measuring speed on arm64.
+- Stage 2: the exact feature set, the learner (k-NN, logistic or both) and its confidence thresholds, tuned with the evaluation script.
 - Whether ListenBrainz similar-recordings data is worth adding next to similar artists.
