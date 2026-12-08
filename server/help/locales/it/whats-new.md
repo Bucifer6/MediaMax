@@ -3,6 +3,13 @@ title: Novità di {{product}} {{version}}
 version: 1.0.5
 ---
 
+**Brani riconosciuti da come suonano nella 1.0.6**
+
+- **Radio e mix abbinano i brani in base a come suonano**: ogni brano viene ora misurato in modo molto più ricco (timbro, ritmo, armonia, voce e dinamica), e radio, Senza fine, Riproduci come mix, Il tuo DJ e Altri come questo lo usano per trovare brani che suonano davvero simili.
+- **I brani senza generi o con il solo genere dell'album ricevono uno stile appreso dai brani che hanno i tag**, così finiscono nel tipo di musica giusto. I generi mostrati nella tua libreria non cambiano, e i tuoi tag e tutto ciò che modifichi vincono sempre.
+- **Tutto avviene sul tuo server**: non viene inviato nulla da nessuna parte.
+- **La prima analisi dopo l'aggiornamento misura in background i brani già presenti**, qualche migliaio per esecuzione, quindi una libreria grande richiede più esecuzioni. Gli **amministratori** possono seguirla in **Amministrazione → Impostazioni del server → Metadati → Identificazione musicale**.
+
 **Brani riconosciuti dal suono e dal nome nella 1.0.5**
 
 - **Radio, mix e Il tuo DJ conoscono meglio i tuoi brani**: i generi di ogni brano e gli artisti simili vengono cercati su MusicBrainz, ListenBrainz e, se il server ha una chiave Last.fm, su Last.fm, così anche i brani con tag di genere assenti o vaghi finiscono nel genere di musica giusto. I generi mostrati nella libreria non cambiano.

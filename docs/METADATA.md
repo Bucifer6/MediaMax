@@ -215,9 +215,34 @@ that hold at least a fifth of that source's tag count, so a "noel gallagher" or 
 **Displayed genres never change**: `items.genres` of tracks, albums and artists is not written and media files are never
 touched; the tags only feed the style used by radio, mixes, Your DJ and Made for you. A track whose genres an admin edited
 (locked) uses only those genres, and ignores online Christmas tags; the **Christmas music** override in the edit dialog
-still applies. Server settings → Metadata → Music identification shows tracks, identified tracks, tracks with song genres
-and artists linked to similar artists. `server/scripts/music-eval.ts` prints which source decides each track's family
-(own tags, online, album, artist or none) without and with the stored online tags.
+still applies. Server settings → Metadata → Music identification shows tracks, identified tracks, tracks with song genres,
+artists linked to similar artists, tracks with sound measured, tracks with a learned style and the learner's accuracy.
+`server/scripts/music-eval.ts` prints which source decides each track's family (own tags, online, album, artist, learned
+or none) without and with the stored online tags, and the learner's held-out accuracy.
+
+#### Learned styles
+
+The end of the **Analyse music for DJ mode** task also runs the style learner (`server/src/services/music/learner.ts`).
+It learns what each family sounds like from the songs whose family is known and predicts the family (and up to three
+styles) of the songs where it is missing. Nothing leaves the server.
+
+- **Method**: k-NN with k = 15 over library-z-scored sound vectors (see AUDIO.md), never counting the song's own album.
+  Examples are songs whose family comes from their own tags, online tags or album genres (album labels weigh 0.6; at most
+  10,000 examples). It needs at least 200 examples and 2 families.
+- **Who gets a prediction**: untagged songs at confidence 0.4 or more; songs that only inherit an album or artist genre
+  at confidence 0.8 or more. Never songs with their own differing tag, online tags that name a genre, or genres an admin
+  locked. Predictions are stored in `track_genres` with source `learned`; displayed genres and files never change.
+- **Weight**: a learned style weighs 0.25 (`SOURCE_WEIGHT.learned`), below every tag source. Only when the learner is
+  **trusted** and the prediction's confidence is 0.8 or more does it weigh 0.8, which outranks album and artist genres but
+  never a song's own tags, online tags or an admin's choice.
+- **Trust**: measured on up to 2,000 held-out songs with their own or online tags; trusted when predictions with
+  confidence 0.8 or more are right at least 85 % of the time over at least 50 such songs. That held-out hit rate is the
+  "Learner accuracy" shown in the admin page.
+- **Christmas**: a learned Christmas share counts at probability 0.8 or more, with at least 20 Christmas examples. It
+  applies only to songs without useful tags and without a track or album override, and never makes an album Christmas.
+- **When it runs**: it retrains fully when the learner or sound version changes, the number of examples changes by 2 % or
+  more, or the labels changed and the last full run is over 7 days old; otherwise it only predicts new songs.
+  `learnerState.ts` keeps its state (accuracy, trusted, samples, predicted).
 
 ### ListenBrainz
 

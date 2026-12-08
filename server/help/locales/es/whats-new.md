@@ -3,6 +3,13 @@ title: Novedades de {{product}} {{version}}
 version: 1.0.5
 ---
 
+**Canciones reconocidas por cómo suenan en 1.0.6**
+
+- **La radio y las mezclas emparejan canciones por cómo suenan**: cada canción se mide ahora de forma mucho más rica (timbre, ritmo, armonía, voz y dinámica), y la radio, Sin fin, Reproducir como mezcla, Tu DJ y Más como esto la usan para encontrar canciones que de verdad suenan parecido.
+- **Las canciones sin géneros o solo con el género del álbum reciben un estilo aprendido de las canciones que sí tienen etiquetas**, para que acaben en el tipo de música adecuado. Los géneros que ves en tu biblioteca no cambian, y tus propias etiquetas y todo lo que edites siempre ganan.
+- **Todo ocurre en tu servidor**: no se envía nada a ningún sitio.
+- **El primer análisis tras la actualización mide tus canciones existentes en segundo plano**, unos pocos miles por ejecución, así que una biblioteca grande necesita varias ejecuciones. Los **administradores** pueden seguirlo en **Administración → Ajustes del servidor → Metadatos → Identificación de música**.
+
 **Canciones reconocidas por su sonido y por su nombre en 1.0.5**
 
 - **La radio, las mezclas y Tu DJ conocen mejor tus canciones**: los géneros de cada canción y los artistas similares se buscan en MusicBrainz, ListenBrainz y, si el servidor tiene una clave de Last.fm, en Last.fm, así que las canciones con etiquetas de género vagas o ausentes también acaban en el tipo de música adecuado. Los géneros que muestra tu biblioteca no cambian.

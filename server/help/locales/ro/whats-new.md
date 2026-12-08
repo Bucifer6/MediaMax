@@ -3,6 +3,13 @@ title: Ce e nou în {{product}} {{version}}
 version: 1.0.5
 ---
 
+**Melodii recunoscute după cum sună în 1.0.6**
+
+- **Radioul și mixurile potrivesc melodiile după cum sună**: fiecare melodie este acum măsurată mult mai bogat (timbru, ritm, armonie, voce și dinamică), iar radioul, Endless, Redă ca mix, DJ-ul tău și Mai multe ca aceasta o folosesc ca să găsească melodii care sună cu adevărat la fel.
+- **Melodiile cu genuri lipsă sau doar cu genul albumului primesc un stil învățat din melodiile care au etichete**, ca să ajungă în tipul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă, iar etichetele tale și tot ce editezi au mereu prioritate.
+- **Totul se întâmplă pe serverul tău**: nu se trimite nimic nicăieri.
+- **Prima analiză de după actualizare îți măsoară melodiile existente în fundal**, câteva mii la fiecare rulare, așa că o bibliotecă mare are nevoie de mai multe rulări. **Administratorii** o pot urmări în **Administrare → Setări server → Metadate → Identificare muzică**.
+
 **Melodii recunoscute după sunet și după nume în 1.0.5**
 
 - **Radioul, mixurile și DJ-ul tău îți cunosc mai bine melodiile**: genurile fiecărei melodii și artiștii similari sunt căutați pe MusicBrainz, ListenBrainz și, când serverul are o cheie Last.fm, pe Last.fm, așa că și melodiile cu etichete de gen lipsă sau vagi ajung în felul potrivit de muzică. Genurile afișate în bibliotecă nu se schimbă.

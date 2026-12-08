@@ -3,6 +3,13 @@ title: Nouveautés de {{product}} {{version}}
 version: 1.0.5
 ---
 
+**Des morceaux reconnus à leur son en 1.0.6**
+
+- **La radio et les mix associent les morceaux selon leur son** : chaque morceau est désormais mesuré de façon bien plus riche (timbre, rythme, harmonie, voix et dynamique), et la radio, Sans fin, Lire en mix, Votre DJ et Plus comme celui-ci s’en servent pour trouver des morceaux qui sonnent vraiment pareil.
+- **Les morceaux sans genre ou avec seulement le genre de l’album reçoivent un style appris à partir des morceaux qui ont des tags**, pour tomber dans le bon type de musique. Les genres affichés dans votre bibliothèque ne changent pas, et vos propres tags et tout ce que vous modifiez l’emportent toujours.
+- **Tout se passe sur votre serveur** : rien n’est envoyé nulle part.
+- **La première analyse après la mise à jour mesure vos morceaux existants en arrière-plan**, quelques milliers par exécution, donc une grande bibliothèque demande plusieurs exécutions. Les **administrateurs** peuvent la suivre dans **Administration → Paramètres du serveur → Métadonnées → Identification musicale**.
+
 **Des morceaux reconnus au son et par leur nom dans la 1.0.5**
 
 - **La radio, les mix et Votre DJ connaissent mieux vos morceaux** : les genres de chaque morceau et les artistes similaires sont recherchés sur MusicBrainz, ListenBrainz et, si le serveur a une clé Last.fm, sur Last.fm, si bien que les morceaux aux tags de genre absents ou vagues tombent eux aussi dans le bon type de musique. Les genres affichés dans votre bibliothèque ne changent pas.

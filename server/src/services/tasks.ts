@@ -250,7 +250,7 @@ const DEFS: TaskDef[] = [
     run: async () => applyRules(),
   },
   {
-    id: 'dj-analysis', name: 'Analyse music for DJ mode', description: 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks.',
+    id: 'dj-analysis', name: 'Analyse music for DJ mode', description: 'Detect tempo (BPM), musical key, energy and mix points of new or changed tracks, measure how each song sounds, and learn the style of songs without useful genre tags.',
     interval: () => 6 * 60,
     diskFilter: true,
     run: async (progress, filter) => {

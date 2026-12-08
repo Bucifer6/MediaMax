@@ -96,6 +96,9 @@ export function MusicIdentificationSettings() {
             <Badge tone="muted">{tr('admin.musicIdentification.recognitionIdentified')}: {rec.identified.toLocaleString()}</Badge>
             <Badge tone="muted">{tr('admin.musicIdentification.recognitionWithSongGenres')}: {rec.withSongGenres.toLocaleString()}</Badge>
             <Badge tone="muted">{tr('admin.musicIdentification.recognitionArtistsLinked')}: {rec.artistsLinked.toLocaleString()}</Badge>
+            {rec.soundAnalysed != null && <Badge tone="muted">{tr('admin.musicIdentification.recognitionSoundAnalysed')}: {rec.soundAnalysed.toLocaleString()}</Badge>}
+            {rec.learned != null && <Badge tone="muted">{tr('admin.musicIdentification.recognitionLearned')}: {rec.learned.toLocaleString()}</Badge>}
+            {rec.learnerAccuracy !== undefined && <Badge tone="muted">{tr('admin.musicIdentification.recognitionLearnerAccuracy')}: {rec.learnerAccuracy == null ? tr('admin.musicIdentification.recognitionLearnerAccuracyNone') : `${Math.round(rec.learnerAccuracy * 100)}%`}</Badge>}
           </div>
         )}
         <button className="btn btn-sm" onClick={() => void recogniseNow()} disabled={!s.recognition.enabled || dirty}><Icon name="audio" size={14} /> {tr('admin.musicIdentification.recogniseNow')}</button>

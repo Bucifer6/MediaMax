@@ -4978,6 +4978,12 @@ export interface RecognitionStatus {
   withSongGenres: number;
   /** Library artists linked to similar library artists. */
   artistsLinked: number;
+  /** Tracks whose sound is measured (newer servers). */
+  soundAnalysed?: number;
+  /** Tracks with a style learned from sound (newer servers). */
+  learned?: number;
+  /** How often the style learner is right on songs held out of its training, 0 to 1; null before its first run (newer servers). */
+  learnerAccuracy?: number | null;
 }
 
 export interface MusicSettingsResponse {

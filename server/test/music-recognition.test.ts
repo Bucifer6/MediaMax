@@ -818,3 +818,24 @@ test('withSongGenres does not count learned rows', async () => {
   saveTrackGenres('wsg-b', 'lastfm', [{ name: 'rock', count: 5 }]);
   assert.equal(recognitionStatus().withSongGenres, before + 1);
 });
+
+test('recognitionStatus reports measured sound, learned songs and the learner\'s accuracy', async () => {
+  const { recognitionStatus } = await import('../src/services/music/recognise.ts');
+  const { saveLearnedGenres } = await import('../src/services/music/trackGenres.ts');
+  const { setLearnerState } = await import('../src/services/music/learnerState.ts');
+  const { SOUND_VERSION } = await import('../src/services/dj/sound.ts');
+  const now = new Date().toISOString();
+  db.run('INSERT OR IGNORE INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'rs-lib', 'Music', 'music', '[]', now);
+  for (const id of ['rs-a', 'rs-b']) {
+    db.insert('items', { id, library_id: 'rs-lib', type: 'track', title: id, sort_title: id, added_at: now, updated_at: now });
+    db.insert('media', { id: `${id}-m`, item_id: id, path: `/m/${id}.mp3`, container: 'mp3', duration_ms: 1000, size: 1, mtime: 1 });
+  }
+  const before = recognitionStatus();
+  db.run('INSERT INTO track_sound (item_id, version, media_mtime, analyzed_at, vector) VALUES (?, ?, 1, ?, ?)', 'rs-a', SOUND_VERSION, now, JSON.stringify([0]));
+  saveLearnedGenres(new Map([['rs-b', [{ name: 'House', count: 900 }]]]), { replaceAll: false });
+  setLearnerState({ version: 1, soundVersion: SOUND_VERSION, examples: 300, labelHash: 1, fullAt: Date.now(), trusted: true, accuracy: 0.9, highAccuracy: 0.95, samples: 100, predicted: 1 });
+  const s = recognitionStatus();
+  assert.equal(s.soundAnalysed, (before.soundAnalysed ?? 0) + 1);
+  assert.equal(s.learned, (before.learned ?? 0) + 1);
+  assert.equal(s.learnerAccuracy, 0.9);
+});

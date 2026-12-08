@@ -200,8 +200,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   blends own / album / artist / online tags; locked genres are exclusive). Settings: `MusicSettings.recognition`, shown and
   run from `web/src/admin/MusicIdentification.tsx` via `GET/PUT /admin/music` and `POST /tasks/recognise-music/run`.
   Test: `server/test/recognise-music.test.ts`.
+- Sound and learned styles: `dj/sound.ts` (58-number sound vector from excerpts, `SOUND_VERSION`), `dj/soundAnalysis.ts` (measuring
+  during DJ analysis, back-fill of `SOUND_BACKFILL_PER_RUN` per run, `track_sound`, `soundStatus()`), `music/learner.ts` (k-NN
+  `buildModel`, `evaluate`, `learnStyles`, run at the end of the `dj-analysis` task), `music/learnerState.ts` (`getLearnerState()`,
+  kept in settings), predictions in `track_genres` with source `learned`. Tests: `sound-features`, `sound-analysis`,
+  `sound-similarity`, `learner` in `server/test/`.
 - Evaluate: `MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <name>] [--seeds 20]` prints which source
-  decides each track's family (own, online, album, artist, none) without and with online tags, then per-seed
+  decides each track's family (own, online, album, artist, learned, none) without and with online tags, the learner's held-out accuracy, then per-seed
   same-family shares and Christmas picks; exits non-zero when a non-Christmas seed picks a carol. Test: `server/test/music-recognition.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 
