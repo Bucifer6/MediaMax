@@ -546,3 +546,35 @@ test('Subsonic getSimilarSongs: track, album and artist seeds; no seed songs; pl
   assert.equal((await sub('getSimilarSongs2', 'id=rock0-al0-t0')).error.code, 70); // 2 takes an artist
   assert.equal((await sub('getSimilarSongs', '')).error.code, 10);
 });
+
+/* ---------------------- Your DJ requests beat-match ---------------------- */
+
+test('Your DJ: a typed request is built in mix mode (key and tempo matching among the most similar)', async () => {
+  // Reggae: the seed, 15 songs that sound just like it but clash in key and tempo (A), and 15 that sound less like it
+  // but match its key and tempo (B). Radio mode follows the sound (A); mix mode beat-matches among the similar (B).
+  const lib = 'mr-mixmode';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', lib, lib, 'music', '[]', NOW_ISO);
+  const add = (id: string, artist: string, timbre: number[], bpm: number, camelot: string) => {
+    db.insert('items', { id: `${id}-ar`, library_id: lib, type: 'artist', title: artist, sort_title: artist, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: `${id}-al`, library_id: lib, type: 'album', title: `${id} album`, sort_title: id, parent_id: `${id}-ar`, genres: '["Reggae"]', added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id, library_id: lib, type: 'track', title: id, sort_title: id, parent_id: `${id}-al`, grandparent_id: `${id}-ar`, genres: '["Reggae"]', duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+    db.insert('track_analysis', { item_id: id, version: ANALYSIS_VERSION, analyzed_at: NOW_ISO, timbre: JSON.stringify(timbre), bpm, energy: 0.6, camelot });
+  };
+  add('mm-seed', 'Zed Quillfeather', [5, 5, 0, 0], 120, '8B');
+  for (let i = 0; i < 15; i++) {
+    add(`mm-a${i}`, `Mm Alike ${i}`, [5, 5, 0.05 * Math.sin(i), 0.05 * Math.cos(i)], 90, '3A');
+    add(`mm-b${i}`, `Mm Beat ${i}`, [5, -5, 0.05 * Math.sin(i), 0.05 * Math.cos(i)], 120, '8B');
+  }
+  refreshFeatureMap();
+  // The two modes really differ on this library.
+  const radio = ids(buildMix(viewer, { seedItemId: 'mm-seed-ar', count: 5, mode: 'radio' })).slice(1);
+  const mix = ids(buildMix(viewer, { seedItemId: 'mm-seed-ar', count: 5, mode: 'mix' })).slice(1);
+  assert.ok(radio.every((id) => id.startsWith('mm-a')) && mix.every((id) => id.startsWith('mm-b')), `${radio} | ${mix}`);
+  const u = await createUser({ username: 'dj-mixmode', password: 'pass1234' });
+  const s = await startSession(u, { hour: 12 });
+  const r = await requestSession(u, getSession(u, s.id)!, { text: 'something like Zed Quillfeather', hour: 12 });
+  assert.ok('items' in r, JSON.stringify(r));
+  const got = r.items.map((i) => i.id).filter((id) => id !== 'mm-seed');
+  assert.ok(got.length >= 3 && got.every((id) => id.startsWith('mm-b')), got.join());
+});

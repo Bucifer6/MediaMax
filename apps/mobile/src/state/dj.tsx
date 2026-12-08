@@ -1221,6 +1221,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       continuousRef.current = continuous;
       exhaustedRef.current = false;
       skippedRef.current = [];
+      // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups).
+      req = { mode: 'mix', ...req };
       reqRef.current = req;
       resolvedRef.current = false;
       promptRef.current = req.prompt?.trim() || null;

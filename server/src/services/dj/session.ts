@@ -578,7 +578,8 @@ export async function switchSession(user: User, s: Sess, body: { history?: unkno
 
 async function requestBatch(user: User, s: Sess, parsed: ParsedPrompt, history: string[], hour: number): Promise<{ ids: string[]; reasons: Record<string, string> } | null> {
   const ctx = ctxFor(user, s, history, hour);
-  const req = { ...parsed.request, prompt: undefined, durationMin: undefined };
+  // Mix mode: the closest songs, then the best key and tempo match among them (DJ mode's similarity-first mixing).
+  const req = { ...parsed.request, prompt: undefined, durationMin: undefined, mode: 'mix' as const };
   const seedId = parsed.seedName ? findSeed(user, parsed.seedName) : null;
   const n = batchSize();
   const used = ctx.history;

@@ -347,7 +347,8 @@ export default function DjPage() {
     try {
       music.pause();
       const o = engine.getOptions();
-      req = { transitions: o.transitions, maxStretchPct: o.maxStretchPct, ...req };
+      // Mix mode: the closest songs, then the best key and tempo match among them (kept on top-ups via mix.request).
+      req = { mode: 'mix', transitions: o.transitions, maxStretchPct: o.maxStretchPct, ...req };
       const mix = await api.dj.mix(req);
       if (!mix.tracks.length) throw new Error(tr('app.dj.noTracksMatchedTry'));
       // Prompt mixes come back with the resolved settings; top-ups reuse those instead of re-reading the prompt.
