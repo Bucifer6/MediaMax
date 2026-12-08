@@ -222,7 +222,7 @@ test('profiles: blending keeps weights normalised; Christmas share', () => {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Similarity-first radio and Endless (buildMix).
-const { buildMix } = await import('../src/services/dj/mix.ts');
+const { buildMix, orderTracks } = await import('../src/services/dj/mix.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 type DjMix = import('@mediamax/shared').DjMix;
 const viewer = await createUser({ username: 'mr-viewer', password: 'pass1234' });
@@ -341,4 +341,19 @@ test('POST /dj/mix echoes the anchor in request.anchorIds', async () => {
   } finally {
     await app.close();
   }
+});
+const LIB = MR_LIB;
+test('Play as mix: a whole library comes in style runs, related families next', () => {
+  const { ids } = orderTracks(viewer, { source: { type: 'library', id: LIB }, limit: 200 });
+  const fams = ids.map(fam);
+  const changes = fams.filter((f, i) => i && f !== fams[i - 1]).length;
+  assert.ok(changes <= 6, fams.join(' '));                                // runs, not a shuffle
+  assert.ok(!ids.some((id) => getFeatureMap().byId(id)!.christmas));       // broad source: no carols
+});
+test('Play as mix: a Christmas album or an ordinary album is played whole', () => {
+  assert.equal(orderTracks(viewer, { source: { type: 'album', id: 'xmas-al0' }, limit: 50 }).ids.length, 10);
+  assert.ok(orderTracks(viewer, { source: { type: 'album', id: 'pop-summer' }, limit: 50 }).ids.includes('pop-summer-last-christmas'));
+});
+test('Play as mix: a Christmas genre source keeps its carols', () => {
+  assert.ok(orderTracks(viewer, { source: { type: 'genre', id: 'Holiday' }, limit: 50 }).ids.includes('pop-summer-holiday-tag'));
 });

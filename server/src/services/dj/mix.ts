@@ -434,10 +434,8 @@ function percentile(sorted: number[], q: number) {
 export interface ScoreCtx {
   map: FeatureMap;
   harmonic: boolean;
-  genres: Set<string>;
   /** Unit-length z-scored timbre vectors by track id (cosine similarity = dot product); empty below 5 tracks. */
   z: Map<string, Float64Array>;
-  seedZ: Float64Array | null;
   skips: { tracks: Map<string, number>; artists: Map<string, number> };
   preferFavorites: boolean;
   /** Tie-break randomness (default Math.random); a seeded one makes the order reproducible. */
@@ -527,71 +525,8 @@ function flowScore(prev: Cand | null, c: Cand, target: number): number {
   return 0.5 * (c.f ? energyFit(c.f.energy, target) : 0.5) + 0.5 * (t ? Math.exp(-Math.pow(t.d / 0.12, 2)) : 0.5);
 }
 
-/** How well `c` follows `prev` for play as mix (key, tempo, energy target, timbre, taste); higher is better. */
-function scoreCand(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number {
-  // An unanalysed side keeps its old flat value here (play as mix); radio and Endless give no such free pass.
-  let s = mixability(ctx, prev, c, target) ?? 0.25 + (c.f ? 0.25 * energyFit(c.f.energy, target) : 0.08);
-  if (ctx.genres.size) {
-    let overlap = 0;
-    for (const g of c.genres) if (ctx.genres.has(g)) overlap++;
-    s += 0.15 * (overlap ? Math.min(1, overlap / Math.min(3, c.genres.length || 1)) : 0);
-  }
-  // "Sounds like": close to the previous track and to the seed (keeps the mix coherent beyond tempo/key).
-  const zc = ctx.z.get(c.id);
-  if (zc) {
-    const zp = prev ? ctx.z.get(prev.id) : undefined;
-    s += 0.12 * Math.max(0, zp ? dot(zp, zc) : 0) + 0.08 * Math.max(0, ctx.seedZ ? dot(ctx.seedZ, zc) : 0);
-  }
-  s -= Math.min(0.5, 0.25 * (ctx.skips.tracks.get(c.id) ?? 0)) + Math.min(0.2, 0.04 * (c.artistId ? ctx.skips.artists.get(c.artistId) ?? 0 : 0));
-  if (ctx.preferFavorites) s += (c.favorite ? 0.06 : 0) + ((c.rating ?? 0) / 10) * 0.04;
-  if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1; // variety
-  return s + (ctx.random ?? Math.random)() * 0.04;
-}
-
-/** Candidates of one request, with the in-genre subset precomputed for sampling big libraries. */
-interface CandPool {
-  all: Cand[];
-  inGenre: Cand[];
-}
-const candPool = (all: Cand[], genres: Set<string>): CandPool => ({ all, inGenre: genres.size && all.length > SAMPLE_OVER ? all.filter((c) => c.genres.some((g) => genres.has(g))) : [] });
-/** Above this many candidates each step scores a (genre-weighted) random sample instead of everything. */
+/** Above this many candidates each step scores a random sample instead of everything. */
 const SAMPLE_OVER = 4000;
-
-/** The best next track (not used, artist gap respected when possible), in one pass without building pools. */
-function pickNext(ctx: ScoreCtx, pool: CandPool, used: Set<string>, recentArtists: (string | null)[], artistGap: number, prev: Cand | null, target: number): Cand | null {
-  const blocked = new Set(recentArtists.slice(-artistGap).filter(Boolean));
-  let best: Cand | null = null;
-  let bestScore = -Infinity;
-  let fallback: Cand | null = null;
-  let fallbackScore = -Infinity;
-  const consider = (c: Cand) => {
-    if (used.has(c.id)) return;
-    const s = scoreCand(ctx, prev, c, target);
-    if (c.artistId && blocked.has(c.artistId)) {
-      if (s > fallbackScore) {
-        fallbackScore = s;
-        fallback = c;
-      }
-    } else if (s > bestScore) {
-      bestScore = s;
-      best = c;
-    }
-  };
-  const { all, inGenre } = pool;
-  if (all.length <= SAMPLE_OVER) for (const c of all) consider(c);
-  else {
-    // Big libraries: score a genre-weighted random sample (duplicates are harmless).
-    const draw = (arr: Cand[], n: number) => {
-      if (arr.length <= n) for (const c of arr) consider(c);
-      else for (let i = 0; i < n; i++) consider(arr[Math.floor((ctx.random ?? Math.random)() * arr.length)]);
-    };
-    draw(inGenre, 2500);
-    draw(all, inGenre.length ? 1500 : SAMPLE_OVER);
-    // A sample of a nearly used-up library can come back empty: fall back to a full pass.
-    if (!best && !fallback) for (const c of all) consider(c);
-  }
-  return best ?? fallback;
-}
 
 const PREFS: DjTransitionPreference[] = ['auto', 'smooth', 'energetic', 'minimal'];
 /** Planner options from a request (preference and the clamped tempo-stretch limit). */
@@ -708,7 +643,7 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   const playable = allowChristmas ? cands : cands.filter((c) => !c.christmas || c.id === req.seedItemId);
   const christmasOnly = allowChristmas && playable.filter((c) => c.christmas).length >= CHRISTMAS_MIN;
   const ctx: ScoreCtx = {
-    map, harmonic: req.harmonic !== false, genres: new Set(), z, seedZ: null,
+    map, harmonic: req.harmonic !== false, z,
     // Listener feedback: recently skipped tracks and artists are played less.
     skips: skipStats(user.id), preferFavorites: req.preferFavorites !== false,
   };
@@ -813,6 +748,10 @@ function analysisLoader() {
 /* --------------------------- order as a mix --------------------------- */
 
 const MAX_ORDER_IDS = 5000;
+/** Play as mix narrows to the closest style that has any track left (min 1), so a run lasts until it is used up. */
+export const ORDER_LADDER_MIN = 1;
+/** Play as mix follows the style of this many last tracks. */
+const ORDER_RUN_TRACKS = 8;
 
 /** SQL (on alias i) selecting the tracks of a source, after checking the user may see it. */
 export function sourceWhere(user: User, src: DjOrderSource): { where: string[]; params: Param[] } {
@@ -901,6 +840,12 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
       cands = cands.filter((c) => keep.has(c.id));
     } else cands = fromSource;
   }
+  // A broad source (a library, folder, artist or non-Christmas genre) leaves carols out; a list, album, playlist or
+  // Christmas genre keeps them.
+  const src = req.source;
+  if (src && (src.type === 'library' || src.type === 'folder' || src.type === 'artist' || (src.type === 'genre' && !isChristmasTag(src.id)))) {
+    cands = cands.filter((c) => !c.christmas);
+  }
   const total = cands.length;
   const byId = new Map(cands.map((c) => [c.id, c]));
   const history = req.history ?? [];
@@ -913,16 +858,17 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   if (lastId && !prev) prev = candsForIds(user, [lastId], allowedTracks(user), 1, taste)[0] ?? null;
   const energies = cands.filter((c) => c.f).map((c) => c.f!.energy).sort((x, y) => x - y);
   const z = timbreIndex(prev && !byId.has(prev.id) ? [...cands, prev] : cands);
-  const genres = new Set<string>();
   const curve: DjEnergyCurve = CURVES.includes(req.curve as DjEnergyCurve) ? (req.curve as DjEnergyCurve) : 'peak';
-  const ctx: ScoreCtx = { map: getFeatureMap(), harmonic: req.harmonic !== false, genres, z, seedZ: null, skips: skipStats(user.id), preferFavorites: false, random };
+  const map = getFeatureMap();
+  const ctx: ScoreCtx = { map, harmonic: req.harmonic !== false, z, skips: skipStats(user.id), preferFavorites: false, random };
   const recentArtists: (string | null)[] = history.slice(-2).map((id) => byId.get(id)?.artistId ?? null);
-  const pool = candPool(cands, genres);
+  const played = history.slice(-ORDER_RUN_TRACKS);
   const out: Cand[] = [];
   const take = (c: Cand) => {
     out.push(c);
     used.add(c.id);
     recentArtists.push(c.artistId);
+    played.push(c.id);
     prev = c;
   };
   if (!prev) {
@@ -935,7 +881,11 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
   const seedPct = 0.5;
   while (out.length < limit) {
     const target = percentile(energies, curveTarget(curve, Math.min(1, (history.length + out.length) / Math.max(1, total)), seedPct));
-    const next = pickNext(ctx, pool, used, recentArtists, 2, prev, target);
+    // Style runs: the closest styles to the last few tracks that still have tracks left, then the family, then related.
+    const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id));
+    const remaining = cands.filter((c) => !used.has(c.id));
+    const near = narrowByLadder(remaining, ladderOf(map, p), ORDER_LADDER_MIN).items;
+    const next = pickSimilar(ctx, p, near, new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);
     if (!next) break;
     take(next);
   }
