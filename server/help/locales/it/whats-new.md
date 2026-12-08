@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.2
+version: 1.0.3
 ---
+
+**Privacy e sicurezza nella 1.0.3**
+
+- **I servizi di IA ospitati richiedono il tuo consenso**: quando il server usa un servizio di IA ospitato (come OpenAI o ElevenLabs) per Chiedi, il DJ con IA o i riassunti, le app per telefono e TV te lo chiedono prima che riceva le tue domande, le richieste al DJ e i titoli che riproduci. Cambia la risposta quando vuoi in **Impostazioni → Servizi di IA**. L’IA che gira sul server o sulla rete di casa funziona come prima.
+- **Chiedi invia la domanda quando premi cerca o Chiedi**, non mentre stai ancora scrivendo.
+- **I server su Internet richiedono HTTPS** nelle app per telefono e TV. Sulla rete di casa, l’app chiede prima di connettersi senza crittografia.
 
 **Correzione di sicurezza nella 1.0.2**
 

@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.2
+version: 1.0.3
 ---
+
+**Confidențialitate și securitate în 1.0.3**
+
+- **Serviciile AI găzduite au nevoie de permisiunea ta**: când serverul folosește un serviciu AI găzduit (de exemplu OpenAI sau ElevenLabs) pentru Întreabă, DJ-ul AI sau rezumate, aplicațiile de telefon și TV te întreabă înainte ca el să primească întrebările tale, cererile către DJ și titlurile pe care le redai. Poți schimba răspunsul oricând în **Setări → Servicii AI**. AI-ul care rulează pe server sau în rețeaua de acasă funcționează ca înainte.
+- **Întreabă trimite întrebarea când apeși căutare sau Întreabă**, nu cât timp încă scrii.
+- **Serverele de pe internet au nevoie de HTTPS** în aplicațiile de telefon și TV. În rețeaua de acasă, aplicația te întreabă înainte să se conecteze fără criptare.
 
 **Remediere de securitate în 1.0.2**
 
