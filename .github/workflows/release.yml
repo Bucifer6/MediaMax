@@ -183,6 +183,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $dir = Join-Path $env:RUNNER_TEMP 'smoke'
           Remove-Item Env:\MEDIAMAX_PORT -ErrorAction SilentlyContinue
+          # When the task does not bring Vibe up: what Task Scheduler saw, the data folder's access, and Vibe's logs.
+          function Show-TaskDiagnostics {
+            Get-ScheduledTaskInfo -TaskName Vibe -ErrorAction SilentlyContinue | Format-List LastRunTime, LastTaskResult
+            & icacls "$env:ProgramData\Vibe"
+            & icacls "$env:ProgramData\Vibe\vibe.db"
+            Get-ChildItem "$env:ProgramData\Vibe\logs" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+              Select-Object -Last 2 | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+          }
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
           if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
           $task = Get-ScheduledTask -TaskName Vibe
@@ -193,7 +201,7 @@ jobs:
           for ($i = 0; $i -lt 30 -and -not $info; $i++) {
             try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
           }
-          if (-not $info) { throw 'scheduled task did not start Vibe' }
+          if (-not $info) { Show-TaskDiagnostics; throw 'scheduled task did not start Vibe' }
           (Get-Process vibe).Path
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall
           if ($LASTEXITCODE) { throw "uninstall failed ($LASTEXITCODE)" }
@@ -220,7 +228,7 @@ jobs:
           for ($i = 0; $i -lt 30 -and -not $info; $i++) {
             try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
           }
-          if (-not $info) { throw 'the task did not start Vibe as vibesvc' }
+          if (-not $info) { Show-TaskDiagnostics; throw 'the task did not start Vibe as vibesvc' }
           $owner = (Get-Process vibe -IncludeUserName).UserName
           if ($owner -notmatch 'vibesvc') { throw "vibe.exe runs as $owner, not vibesvc" }
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
