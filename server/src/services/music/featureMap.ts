@@ -115,9 +115,9 @@ const ONLINE_SOURCES: ReadonlySet<GenreSource> = new Set(['musicbrainz', 'lastfm
 
 /** Album + artist genre text -> the family those two alone give (albums share it, so it is resolved once). */
 const inheritedMemo = new Map<string, Family | null>();
-function inheritedFamily(album: string[], artist: string[]): Family | null {
+function inheritedFamily(r: Row, album: string[], artist: string[]): Family | null {
   if (!album.length && !artist.length) return null;
-  const key = `${album.join('\u0001')}\u0000${artist.join('\u0001')}`;
+  const key = `${r.album_genres}\u0000${r.artist_genres}`;
   let f = inheritedMemo.get(key);
   if (f === undefined) {
     if (inheritedMemo.size >= 50_000) inheritedMemo.clear();
@@ -332,7 +332,7 @@ export class FeatureMap {
       // Without an album, nothing but the track's own override can block a learned Christmas.
       christmas: own || (learned && !r.album_id && ov === null), tagged: {
         styles: first.styles, weights: first.weights, family: tagged.family, source: tagged.familySource, christmas: own,
-        inherited: inheritedFamily(albumGenres, artistGenres),
+        inherited: inheritedFamily(r, albumGenres, artistGenres),
       },
       learnedChristmas: learned, learnable, bpm: r.bpm ?? null, camelot: r.camelot ?? null, energy: r.energy ?? null, hasTimbre: false, hasSound: false,
     };
