@@ -49,7 +49,7 @@ Se ascolti poca musica, alcune playlist non vengono ancora create. In quel caso 
 
 Un amministratore può nascondere la riga **Fatte per te** in **Amministrazione → Studio di branding → Righe della Home**.
 
-I Daily Mix e Discover Weekly non includono mai brani natalizi. Dal 1° dicembre al 6 gennaio in **Fatto per te** compare anche un **Christmas Mix**, con brani natalizi che conosci e ami; viene rimosso dopo il 6 gennaio.
+I Daily Mix e Discover Weekly non includono mai brani natalizi. Dal 1° dicembre al 6 gennaio in **Fatto per te** compare anche un **Mix di Natale**, con brani natalizi che conosci e ami; viene rimosso dopo il 6 gennaio.
 
 ## Nuove uscite {#new-releases}
 

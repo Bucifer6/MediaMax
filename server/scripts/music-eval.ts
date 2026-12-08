@@ -6,7 +6,7 @@
 // Picks --seeds random analysed, non-Christmas tracks that have a family (seeded PRNG, so a run repeats), and for each
 // seed and each mode (radio, mix) builds 50 tracks with buildMix. Prints the seed, its family, the share of picks in the
 // same family, the share in the same or a related family, and the number of Christmas picks. Ends with the averages and
-// exits non-zero when any non-Christmas seed produced a Christmas pick.
+// exits 1 when any non-Christmas seed produced a Christmas pick, and 3 when any run errored or none completed.
 import { db } from '../src/db.js';
 import { getUser, listUsers } from '../src/services/auth.js';
 import { getFeatureMap } from '../src/services/music/featureMap.js';
@@ -58,7 +58,9 @@ const seeds = pool.slice(0, seedCount);
 
 const pct = (x: number) => (x * 100).toFixed(0).padStart(3) + '%';
 const sums: Record<string, { same: number; rel: number; xmas: number; n: number }> = { radio: { same: 0, rel: 0, xmas: 0, n: 0 }, mix: { same: 0, rel: 0, xmas: 0, n: 0 } };
-let xmasSeeds = 0;
+let xmasRuns = 0;
+let errorRuns = 0;
+let missingPicks = 0;
 console.log(`user ${user.username}, ${map.size} tracks in the map, ${pool.length} eligible seeds, ${seeds.length} used\n`);
 console.log('mode   seed                                          family          same  +rel  xmas  picks');
 for (const seed of seeds) {
@@ -68,15 +70,20 @@ for (const seed of seeds) {
     try {
       ids = buildMix(user, { seedItemId: seed.id, count: 50, mode }).tracks.map((t) => t.item.id);
     } catch (e) {
+      errorRuns++;
       console.log(`${mode.padEnd(6)} ${title.slice(0, 44).padEnd(45)} ${String(seed.family).padEnd(15)} error: ${(e as Error).message}`);
       continue;
     }
     const picks = ids.map((id) => map.byId(id)).filter((t) => !!t);
+    if (picks.length < ids.length) {
+      missingPicks += ids.length - picks.length;
+      console.warn(`warning: ${ids.length - picks.length} pick(s) of ${seed.id} (${mode}) are not in the feature map`);
+    }
     const n = picks.length || 1;
     const same = picks.filter((t) => t!.family === seed.family).length / n;
     const rel = picks.filter((t) => ['same', 'related'].includes(familyRelation(seed.family, t!.family))).length / n;
     const xmas = picks.filter((t) => t!.christmas).length;
-    if (xmas) xmasSeeds++;
+    if (xmas) xmasRuns++;
     const s = sums[mode];
     s.same += same; s.rel += rel; s.xmas += xmas; s.n++;
     console.log(`${mode.padEnd(6)} ${title.slice(0, 44).padEnd(45)} ${String(seed.family).padEnd(15)} ${pct(same)}  ${pct(rel)}  ${String(xmas).padStart(4)}  ${picks.length}`);
@@ -88,5 +95,11 @@ for (const mode of ['radio', 'mix']) {
   const n = s.n || 1;
   console.log(`${mode.padEnd(6)} average same-family share ${(s.same / n).toFixed(3)}, same-or-related ${(s.rel / n).toFixed(3)}, Christmas picks ${s.xmas} (${s.n} runs)`);
 }
-console.log(xmasSeeds ? `FAIL: ${xmasSeeds} run(s) from a non-Christmas seed picked Christmas songs` : 'OK: no Christmas picks from non-Christmas seeds');
-process.exit(xmasSeeds ? 1 : 0);
+const completed = (sums.radio.n + sums.mix.n);
+console.log(`runs completed ${completed}, errored ${errorRuns}, picks missing from the feature map ${missingPicks}`);
+if (errorRuns || !completed) {
+  console.log(`FAIL: ${errorRuns ? `${errorRuns} run(s) errored` : 'no run completed'}`);
+  process.exit(3);
+}
+console.log(xmasRuns ? `FAIL: ${xmasRuns} run(s) from a non-Christmas seed picked Christmas songs` : 'OK: no Christmas picks from non-Christmas seeds');
+process.exit(xmasRuns ? 1 : 0);

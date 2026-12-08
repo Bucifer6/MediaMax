@@ -20,21 +20,21 @@ Apri una libreria musicale, scegli un album, un artista o una playlist e premi *
 
 Una radio continua a riprodurre brani dello stesso genere di musica da cui sei partito. Resta in quello stile (il rock resta rock) e si allarga a stili vicini solo quando la tua libreria ha troppi pochi brani di quel genere. La radio ed Endless ricordano da dove sono partiti, quindi una sessione lunga non si allontana. Nella modalità mix DJ i brani sono abbinati anche per tempo e tonalità, ma solo tra quelli che si adattano già allo stile.
 
-**Riproduci come mix** riproduce un album, una playlist, una cartella, un artista, un genere o tutta la libreria in serie dello stesso stile, così una fonte mista non salta dal rock alla drum and bass e ritorno.
+**Mix** riproduce un album, una playlist, una cartella, un artista, un genere o tutta la libreria in serie dello stesso stile, così una fonte mista non salta dal rock alla drum and bass e ritorno.
 
 Per mettere Mi piace ai brani, condividere playlist e ricevere playlist fatte per te, vedi [Brani che ti piacciono, playlist condivise e Fatte per te](help:made-for-you).
 
 ## Musica natalizia {#christmas-music}
 
-{{product}} riconosce i brani natalizi dal titolo e dai tag, e un album conta come musica natalizia quando almeno la metà dei suoi brani lo è. Questi brani restano fuori da radio, Endless, Riproduci come mix per fonti ampie (la libreria, una cartella, un artista, un genere non natalizio) e dai tuoi Daily Mix e Discover Weekly. Si ascoltano quando:
+{{product}} riconosce i brani natalizi dal titolo e dai tag, e un album conta come musica natalizia quando almeno la metà dei suoi brani lo è. Questi brani restano fuori da radio, Endless, il pulsante **Mix** per fonti ampie (la libreria, una cartella, un artista, un genere non natalizio) e dai tuoi Daily Mix e Discover Weekly. Si ascoltano quando:
 
 - avvii una radio da un brano natalizio,
 - chiedi musica natalizia (per esempio *«Christmas music»* al DJ, o un genere come Xmas),
 - riproduci un album o una playlist che li contiene.
 
-Dal 1° dicembre al 6 gennaio il DJ propone anche il suggerimento **Christmas music** e in **Fatto per te** compare un **Christmas Mix**.
+Dal 1° dicembre al 6 gennaio il DJ propone anche il suggerimento **Christmas music** e in **Fatto per te** compare un **Mix di Natale**.
 
-Gli amministratori possono correggere un errore: modifica un album o un brano e cambia **Christmas music** in *Automatic*, *Christmas music* o *Not Christmas music*.
+Gli amministratori possono correggere un errore: modifica un album o un brano e cambia **Musica natalizia** in *Automatico*, *Musica natalizia* o *Non è musica natalizia*.
 
 ## Dissolvenza incrociata e riproduzione senza pause {#crossfade-and-gapless}
 

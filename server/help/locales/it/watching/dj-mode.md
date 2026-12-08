@@ -36,9 +36,9 @@ Un piccolo punto su **DJ** nella barra laterale indica che un mix è in riproduz
 
 ## Il tuo DJ resta nello stile {#staying-in-style}
 
-**Your DJ** ha uno stile corrente e se ne allontana gradualmente, quindi una sessione va dal rock al blues e non alla drum and bass. Quando passa a un altro genere di musica te lo dice, per esempio *«Moving into Blues»*. Premi **Switch it up** per cambiare genere di proposito.
+**Il tuo DJ** ha uno stile corrente e se ne allontana gradualmente, quindi una sessione va dal rock al blues e non alla drum and bass. Quando passa a un altro genere di musica te lo dice, per esempio *«Moving into Blues»*. Premi **Cambia un po'** per cambiare genere di proposito.
 
-Scrivi *«Christmas music»* per ottenere brani natalizi; altrimenti non vengono riprodotti. Dal 1° dicembre al 6 gennaio tra le idee compare il suggerimento **Christmas music**. Se una sessione scade e l'app la riavvia, il DJ continua nello stesso stile.
+Scrivi *«Christmas music»* nella casella di richiesta di **Il tuo DJ** (o premi il suggerimento **Christmas music** di stagione, che fa lo stesso) per ottenere brani natalizi; altrimenti non vengono riprodotti. Se una sessione scade e l'app la riavvia, il DJ continua nello stesso stile. I motivi del DJ, come *«Moving into Blues»*, e il suggerimento **Christmas music** di stagione compaiono in inglese.
 
 ## Perché alcuni brani non vengono mai scelti? {#why-are-some-songs-never-chosen}
 

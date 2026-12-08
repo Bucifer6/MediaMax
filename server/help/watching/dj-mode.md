@@ -38,7 +38,7 @@ A small dot on **DJ** in the sidebar shows a mix is playing while you browse.
 
 **Your DJ** keeps a current style and moves away from it gradually, so a session goes from rock to blues rather than to drum and bass. When it moves to another kind of music, it tells you, for example *"Moving into Blues"*. Press **Switch it up** to change to another kind of music on purpose.
 
-Type *"Christmas music"* to get Christmas songs; they are not played otherwise. From 1 December to 6 January a **Christmas music** suggestion appears among the ideas. If a session expires and the app starts it again, the DJ continues in the same style.
+Type *"Christmas music"* in the **Your DJ** request box (or press the **Christmas music** suggestion in season, which does the same) to get Christmas songs; they are not played otherwise. If a session expires and the app starts it again, the DJ continues in the same style. The DJ's reasons such as *"Moving into Blues"* and the in-season **Christmas music** suggestion are shown in English.
 
 ## Why are some songs never chosen?
 

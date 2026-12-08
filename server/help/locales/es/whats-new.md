@@ -5,10 +5,10 @@ version: 1.0.4
 
 **Música que se mantiene en su estilo**
 
-- **La radio, Endless y Your DJ se quedan en el tipo de música con el que empezaste**: una radio de rock ya no salta a dance o drum and bass. Solo se amplían a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo, y **Switch it up** en Your DJ cambia de estilo a propósito.
-- **Las canciones navideñas suenan solo cuando las pides**: no en la radio, Endless, Daily Mix, Discover Weekly ni en Reproducir como mezcla de una biblioteca entera, una carpeta, un artista o un género. Pide al DJ *«Christmas music»*, empieza una radio desde un villancico o reproduce un álbum o una playlist. Del 1 de diciembre al 6 de enero aparece un **Christmas Mix** en **Hecho para ti**.
-- **Reproducir como mezcla** reproduce en tandas del mismo estilo.
-- **Los administradores** pueden corregir un error con **Christmas music** en el diálogo de edición de un álbum o una canción.
+- **La radio, Endless y Tu DJ se quedan en el tipo de música con el que empezaste**: una radio de rock ya no salta a dance o drum and bass. Solo se amplían a estilos cercanos cuando tu biblioteca tiene muy pocas canciones de ese tipo, y **Cambia de aires** en Tu DJ cambia de estilo a propósito.
+- **Las canciones navideñas suenan solo cuando las pides**: no en la radio, Endless, Daily Mix, Discover Weekly ni en el botón **Mix** de una biblioteca entera, una carpeta, un artista o un género. Pide al DJ *«Christmas music»*, empieza una radio desde un villancico o reproduce un álbum o una playlist. Del 1 de diciembre al 6 de enero aparece un **Mix navideño** en **Hecho para ti**.
+- **Mix** reproduce en tandas del mismo estilo.
+- **Los administradores** pueden corregir un error con **Música navideña** en el diálogo de edición de un álbum o una canción.
 
 **Detección de contenido nuevo en 1.0.4**
 

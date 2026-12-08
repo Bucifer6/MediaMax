@@ -36,9 +36,9 @@ Un punct mic pe **DJ** în bara laterală arată că rulează un mix în timp ce
 
 ## DJ-ul tău rămâne în stil {#staying-in-style}
 
-**Your DJ** are un stil curent și se îndepărtează de el treptat, așa că o sesiune merge de la rock la blues, nu la drum and bass. Când trece la alt fel de muzică, îți spune, de exemplu *„Moving into Blues”*. Apasă **Switch it up** ca să treci intenționat la alt fel de muzică.
+**DJ-ul tău** are un stil curent și se îndepărtează de el treptat, așa că o sesiune merge de la rock la blues, nu la drum and bass. Când trece la alt fel de muzică, îți spune, de exemplu *„Moving into Blues”*. Apasă **Schimbă ritmul** ca să treci intenționat la alt fel de muzică.
 
-Scrie *„Christmas music”* ca să primești piese de Crăciun; altfel nu se aud. Între 1 decembrie și 6 ianuarie, printre idei apare sugestia **Christmas music**. Dacă o sesiune expiră și aplicația o repornește, DJ-ul continuă în același stil.
+Scrie *„Christmas music”* în caseta de cerere din **DJ-ul tău** (sau apasă sugestia **Christmas music** din sezon, care face același lucru) ca să primești piese de Crăciun; altfel nu se aud. Dacă o sesiune expiră și aplicația o repornește, DJ-ul continuă în același stil. Motivele DJ-ului, precum *„Moving into Blues”*, și sugestia **Christmas music** din sezon apar în engleză.
 
 ## De ce unele piese nu sunt alese niciodată? {#why-are-some-songs-never-chosen}
 

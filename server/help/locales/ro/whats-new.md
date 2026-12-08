@@ -5,10 +5,10 @@ version: 1.0.4
 
 **Muzică ce rămâne în stil**
 
-- **Radioul, Endless și Your DJ rămân în felul de muzică de la care ai pornit**: un radio de rock nu mai sare la dance sau drum and bass. Se extind la stiluri apropiate doar când biblioteca ta are prea puține piese de acel fel, iar **Switch it up** din Your DJ schimbă stilul intenționat.
-- **Piesele de Crăciun se aud doar când le ceri**: nu în radio, Endless, Daily Mix, Discover Weekly sau Redă ca mix pentru o bibliotecă întreagă, un folder, un artist sau un gen. Cere-i DJ-ului *„Christmas music”*, pornește un radio de la o colindă sau redă un album ori un playlist. Între 1 decembrie și 6 ianuarie apare un **Christmas Mix** în **Făcute pentru tine**.
-- **Redă ca mix** redă în serii de același stil.
-- **Administratorii** pot corecta o greșeală cu **Christmas music** în fereastra de editare a unui album sau a unei piese.
+- **Radioul, Endless și DJ-ul tău rămân în felul de muzică de la care ai pornit**: un radio de rock nu mai sare la dance sau drum and bass. Se extind la stiluri apropiate doar când biblioteca ta are prea puține piese de acel fel, iar **Schimbă ritmul** din DJ-ul tău schimbă stilul intenționat.
+- **Piesele de Crăciun se aud doar când le ceri**: nu în radio, Endless, Daily Mix, Discover Weekly sau butonul **Mix** pentru o bibliotecă întreagă, un folder, un artist sau un gen. Cere-i DJ-ului *„Christmas music”*, pornește un radio de la o colindă sau redă un album ori un playlist. Între 1 decembrie și 6 ianuarie apare un **Mix de Crăciun** în **Făcute pentru tine**.
+- **Mix** redă în serii de același stil.
+- **Administratorii** pot corecta o greșeală cu **Muzică de Crăciun** în fereastra de editare a unui album sau a unei piese.
 
 **Detectarea fișierelor noi în 1.0.4**
 

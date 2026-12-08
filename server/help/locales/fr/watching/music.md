@@ -20,21 +20,21 @@ Ouvrez une bibliothèque musicale, choisissez un album, un artiste ou une playli
 
 Une radio continue de jouer des morceaux du même type de musique que celui avec lequel vous avez commencé. Elle reste dans ce style (le rock reste du rock) et ne s’élargit à des styles proches que lorsque votre bibliothèque a trop peu de morceaux de ce type. La radio et Endless se souviennent de leur point de départ, si bien qu’une longue session ne dérive pas. En mode mix DJ, les morceaux sont aussi accordés par tempo et tonalité, mais uniquement parmi ceux qui correspondent déjà au style.
 
-**Lire en mix** joue un album, une playlist, un dossier, un artiste, un genre ou toute votre bibliothèque par séries du même style, pour qu’une source variée ne saute pas du rock à la drum and bass et inversement.
+**Mix** joue un album, une playlist, un dossier, un artiste, un genre ou toute votre bibliothèque par séries du même style, pour qu’une source variée ne saute pas du rock à la drum and bass et inversement.
 
 Pour aimer des titres, partager des playlists et recevoir des playlists faites pour vous, voir [Titres likés, playlists partagées et Fait pour vous](help:made-for-you).
 
 ## Musique de Noël {#christmas-music}
 
-{{product}} reconnaît les chansons de Noël d’après leur titre et leurs tags, et un album compte comme musique de Noël quand au moins la moitié de ses morceaux le sont. Ces morceaux sont exclus de la radio, d’Endless, de Lire en mix pour les sources larges (votre bibliothèque, un dossier, un artiste, un genre qui n’est pas de Noël) ainsi que de vos Daily Mix et Discover Weekly. Ils sont joués quand :
+{{product}} reconnaît les chansons de Noël d’après leur titre et leurs tags, et un album compte comme musique de Noël quand au moins la moitié de ses morceaux le sont. Ces morceaux sont exclus de la radio, d’Endless, du bouton **Mix** pour les sources larges (votre bibliothèque, un dossier, un artiste, un genre qui n’est pas de Noël) ainsi que de vos Daily Mix et Discover Weekly. Ils sont joués quand :
 
 - vous lancez une radio à partir d’un morceau de Noël,
 - vous demandez de la musique de Noël (par exemple *« Christmas music »* au DJ, ou un genre comme Xmas),
 - vous lisez un album ou une playlist qui en contient.
 
-Du 1er décembre au 6 janvier, le DJ propose aussi la suggestion **Christmas music** et un **Christmas Mix** apparaît dans **Fait pour vous**.
+Du 1er décembre au 6 janvier, le DJ propose aussi la suggestion **Christmas music** et un **Mix de Noël** apparaît dans **Fait pour vous**.
 
-Les administrateurs peuvent corriger une erreur : modifiez un album ou un morceau et réglez **Christmas music** sur *Automatic*, *Christmas music* ou *Not Christmas music*.
+Les administrateurs peuvent corriger une erreur : modifiez un album ou un morceau et réglez **Musique de Noël** sur *Automatique*, *Musique de Noël* ou *Pas de musique de Noël*.
 
 ## Fondu enchaîné et lecture sans blanc {#crossfade-and-gapless}
 

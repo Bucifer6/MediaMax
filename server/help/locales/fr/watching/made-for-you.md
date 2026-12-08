@@ -49,7 +49,7 @@ Si vous écoutez peu de musique, certaines playlists ne sont pas encore créées
 
 Un administrateur peut masquer la rangée **Fait pour vous** dans **Administration → Studio de personnalisation → Rangées de l’accueil**.
 
-Les Daily Mix et Discover Weekly n’incluent jamais de chansons de Noël. Du 1er décembre au 6 janvier, un **Christmas Mix** apparaît aussi dans **Fait pour vous**, avec des chansons de Noël que vous connaissez et aimez ; il disparaît après le 6 janvier.
+Les Daily Mix et Discover Weekly n’incluent jamais de chansons de Noël. Du 1er décembre au 6 janvier, un **Mix de Noël** apparaît aussi dans **Fait pour vous**, avec des chansons de Noël que vous connaissez et aimez ; il disparaît après le 6 janvier.
 
 ## Nouvelles sorties {#new-releases}
 
