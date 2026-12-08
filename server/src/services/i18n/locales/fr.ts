@@ -5484,7 +5484,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.itemModals.field.christmas': 'Musique de Noël',
   'web.itemModals.christmasAuto': 'Automatique',
   'web.itemModals.christmasYes': 'Musique de Noël',
-  'web.itemModals.christmasNo': 'Pas de la musique de Noël',
+  'web.itemModals.christmasNo': 'Pas de musique de Noël',
   'admin.plugins.repositoryAdded': 'Dépôt ajouté',
   'admin.plugins.repositoryRemoved': 'Dépôt supprimé',
   'admin.branding.themeCopy': 'Copie de {name}',

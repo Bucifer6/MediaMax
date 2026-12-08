@@ -203,6 +203,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
     if (!open) return;
     setView(initialView === 'match' && canFixMatch(item) ? 'match' : 'form');
     setEpisodeOrder(item.episodeOrder ?? 'aired');
+    setOccasion(item.occasion ?? 'auto');
     setF(init());
     setLocked(new Set(item.lockedFields ?? []));
     autoLocked.current = new Set();

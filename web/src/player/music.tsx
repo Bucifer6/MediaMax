@@ -1676,6 +1676,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const src = mixSourceRef.current;
     const ids = queue.map((q) => q.id);
     let more: Promise<Item[]>;
+    const session = mixSession;
     const dj = yourDjRef.current;
     if (dj) {
       // Your DJ: more of the current segment, or the next one (the server decides).
@@ -1706,7 +1707,6 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       });
     } else return;
     mixFetching.current = true;
-    const session = mixSession;
     more
       .then((list) => {
         if (stateRef.current.queue.length === 0) return;
