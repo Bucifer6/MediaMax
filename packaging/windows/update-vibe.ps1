@@ -11,9 +11,9 @@
 #
 # What a user can influence is only WHICH version to install: the version in <data folder>\update-request.json.
 # This script fetches that release from the GitHub repository (HKLM\SOFTWARE\Vibe UpdateRepo, which only an
-# administrator can set, else Bucifer6/MediaMax), only from GitHub's own download host, downloads its setup program
-# into this program folder (writable by administrators only), checks it against the release's SHA256SUMS.txt and
-# runs it silently. It never installs an older or the same version. The outcome is written to updates\result.json
+# administrator can set, else Bucifer6/MediaMax), downloads its setup program, only from that release's own download
+# links, into this program folder (writable by administrators only), checks it against the release's SHA256SUMS.txt
+# and runs it silently. It never installs an older or the same version. The outcome is written to updates\result.json
 # in this program folder, where the server reads it.
 param(
   [switch]$Register,
@@ -149,8 +149,15 @@ try {
   $setupAsset = $release.assets | Where-Object { $_.name -eq $setupName } | Select-Object -First 1
   $sumsAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
   if (-not $setupAsset -or -not $sumsAsset) { throw "Release $version has no $setupName or SHA256SUMS.txt." }
+  # Only this repository's download link for this very release and file (GitHub then redirects to its own storage
+  # host): never another repository's, another release's or another site's. Owner and repository names are not
+  # case-sensitive on GitHub, so neither is this check.
+  $prefix = "https://github.com/$repo/releases/download/$([string]$release.tag_name)/"
   foreach ($a in $setupAsset, $sumsAsset) {
-    if ($a.browser_download_url -notmatch '^https://github\.com/') { throw "Refusing to download $($a.name) from $($a.browser_download_url)." }
+    $url = [string]$a.browser_download_url
+    if (-not $url.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or $url.Substring($prefix.Length) -cne $a.name) {
+      throw "Refusing to download $($a.name) from $url."
+    }
   }
 
   New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
