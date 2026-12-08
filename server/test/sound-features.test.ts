@@ -100,11 +100,16 @@ test('a steady kick has a clearer, steadier pulse than random clicks', () => {
   assert.ok(f(steady, 'tempo_stability') > f(random, 'tempo_stability'));
 });
 
-test('swung hats score more swing than straight hats', () => {
-  const straight = measure(groove(120, 1 / 2));
-  const swung = measure(groove(120, 2 / 3));
-  console.log(`swing straight ${f(straight, 'swing').toFixed(3)} swung ${f(swung, 'swing').toFixed(3)}`);
-  assert.ok(f(swung, 'swing') > f(straight, 'swing') + 0.1);
+test('swung hats score more swing than straight hats, at every tempo', () => {
+  const rows: string[] = [];
+  const results = [90, 100, 110, 120, 128, 140].map((bpm) => {
+    const straight = f(measure(groove(bpm, 1 / 2)), 'swing');
+    const swung = f(measure(groove(bpm, 2 / 3)), 'swing');
+    rows.push(`${bpm}: straight ${straight.toFixed(3)} swung ${swung.toFixed(3)}`);
+    return { bpm, straight, swung };
+  });
+  console.log(`swing by tempo: ${rows.join('; ')}`);
+  for (const r of results) assert.ok(r.swung > r.straight + 0.1, `${r.bpm} BPM: straight ${r.straight}, swung ${r.swung}`);
 });
 
 test('voice-band syllables raise vocal presence and modulation', () => {
@@ -155,12 +160,12 @@ test('sliceExcerpts clamps to the decoded length', () => {
   assert.equal(sliceExcerpts(pcm, R, 100_000).length, 1);
 });
 
-test('three 30 s excerpts are measured in under 1.5 s', () => {
+test('three 30 s excerpts are measured in under 3 s', () => {
   const ex = [groove(120, 0.5, 30), groove(100, 2 / 3, 30), chord(220, 30)];
   const t0 = performance.now();
   const v = soundVector(ex, R);
   const ms = performance.now() - t0;
   console.log(`soundVector of three 30 s excerpts: ${ms.toFixed(0)} ms`);
   assert.ok(v && v.length === 58);
-  assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+  assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
 });

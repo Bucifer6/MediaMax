@@ -174,14 +174,24 @@ function rhythm(env: Float64Array, fps: number) {
     let zero = 0;
     for (let i = a; i < b; i++) zero += (env[i] - m) ** 2;
     if (zero <= 0) return { lag: 0, r: 0 };
+    const last = Math.min(maxLag, len - 2);
+    const rs = new Float64Array(last + 2).fill(-Infinity);
     let best = { lag: minLag, r: -Infinity };
-    for (let lag = minLag; lag <= Math.min(maxLag, len - 2); lag++) {
+    for (let lag = minLag; lag <= last; lag++) {
       let s = 0;
       for (let i = a + lag; i < b; i++) s += (env[i] - m) * (env[i - lag] - m);
-      const r = s / (len - lag) / (zero / len);
-      if (r > best.r) best = { lag, r };
+      rs[lag] = s / (len - lag) / (zero / len);
+      if (rs[lag] > best.r) best = { lag, r: rs[lag] };
     }
-    return best;
+    // Periodic onsets correlate about equally at every multiple of the beat: the beat is the shortest clear peak.
+    let beat = best.lag;
+    for (let lag = minLag; lag < best.lag; lag++) {
+      if (rs[lag] >= 0.9 * best.r && rs[lag] >= rs[lag - 1] && rs[lag] >= rs[lag + 1]) {
+        beat = lag;
+        break;
+      }
+    }
+    return { lag: beat, r: best.r };
   };
   const whole = bestLag(0, env.length);
   out.pulse = Math.max(0, Math.min(1, whole.r));
