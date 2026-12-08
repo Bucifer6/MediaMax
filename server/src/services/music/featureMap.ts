@@ -219,16 +219,18 @@ export class FeatureMap {
     const albumGenres = parseGenres(r.album_genres);
     // Raw genres (rules and filters): a track's own tags win; the album's genres are only a fallback for untagged tracks.
     const names = ownGenres.length ? ownGenres : albumGenres;
-    const locked = parseGenres(r.locked_fields).includes('genres');
+    // A locked but empty genre list carries no information: such a track resolves as if unlocked.
+    const locked = ownGenres.length > 0 && parseGenres(r.locked_fields).includes('genres');
     const resolved = resolveTrackStyles({ sources: sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked), locked });
-    // Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights.
+    // Two resolved spellings can intern to one id (unknown styles differing in case): merge their weights, heaviest first again.
     const weightOf = new Map<number, number>();
     for (const s of resolved.styles) {
       const id = this.internStyle(s);
       weightOf.set(id, (weightOf.get(id) ?? 0) + s.weight);
     }
-    const styles = [...weightOf.keys()];
-    const styleWeights = [...weightOf.values()];
+    const merged = [...weightOf].sort((a, b) => b[1] - a[1]);
+    const styles = merged.map(([id]) => id);
+    const styleWeights = merged.map(([, w]) => w);
     // Provisional Christmas flag from the track's own override, tags and recording tags; applyAlbumOccasions() adds the album's verdict.
     const ov = override(r.occasion);
     const own = ov === 'christmas' || (ov !== 'none' && (christmasByText({ title: r.title, genres: ownGenres }) || resolved.christmas));

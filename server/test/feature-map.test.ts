@@ -190,6 +190,8 @@ function seed() {
   item('fm-xa', 'artist', { genres: ['Christmas'] });
   item('fm-xa-al', 'album', { parent: 'fm-xa', genres: ['Pop'] });
   item('fm-xa-t', 'track', { parent: 'fm-xa-al', grandparent: 'fm-xa', genres: ['Pop'], title: 'Plain Song' });
+  item('fm-locked-empty', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', locked: ['genres'] });
+  item('fm-case-t', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Rock', 'zzq', 'ZZQ'] });
   refreshFeatureMap();
 }
 const styleNames = (id: string) => { const m = getFeatureMap(); return m.byId(id)!.styles.map((s) => m.styleName(s)); };
@@ -245,4 +247,21 @@ test('reload(ids) picks up new track_genres rows', () => {
   const m1 = getFeatureMap();
   assert.equal(m1, m0, 'partial reload, not a rebuild');
   assert.equal(m1.byId('fm-reload-t')!.family, 'Electronic');
+});
+
+test('a locked but empty genre list carries no information: the track resolves as if unlocked', () => {
+  seed();
+  saveTrackGenres('fm-locked-empty', 'musicbrainz', [{ name: 'house', count: 4 }]);
+  refreshFeatureMap();
+  // Album Rock (0.45) and MusicBrainz house (0.8): house is heaviest.
+  assert.equal(getFeatureMap().byId('fm-locked-empty')!.family, 'Electronic');
+  assert.deepEqual(styleNames('fm-locked-empty'), ['House', 'Rock']);
+});
+
+test('styles stay heaviest first after unknown spellings that differ in case merge', () => {
+  seed();
+  const t = getFeatureMap().byId('fm-case-t')!;
+  assert.deepEqual(styleNames('fm-case-t'), ['zzq', 'Rock']);
+  assert.ok(Math.abs(t.styleWeights[0] - 2 / 3) < 1e-9 && Math.abs(t.styleWeights[1] - 1 / 3) < 1e-9);
+  assert.equal(t.family, 'Rock');
 });
