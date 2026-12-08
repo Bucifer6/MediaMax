@@ -261,13 +261,26 @@ test('Christmas: never in ordinary radio; a carol seed or occasion gives Christm
   const pop = buildMix(viewer, { seedItemId: 'pop-summer', count: 20 });            // album with one carol
   assert.ok(!ids(pop).some((id) => getFeatureMap().byId(id)!.christmas && id !== 'pop-summer-last-christmas'));
 });
+const xmasId = (id: string) => getFeatureMap().byId(id)!.christmas;
+/** A Christmas filter keeps filtering past the last carol: only carols, then nothing (not the rest of the library). */
+function christmasOnlyToTheEnd(req: import('@mediamax/shared').DjMixRequest) {
+  const all = ids(buildMix(viewer, { ...req, count: 60 }));
+  assert.ok(all.length >= 15 && all.length < 60 && all.every(xmasId), all.join());
+  const more = buildMix(viewer, { ...req, history: all, count: 10 }); // carols used up: an empty top-up, no error
+  assert.deepEqual(ids(more), []);
+}
 test('a genre filter of "Xmas" means Christmas music', () => {
   const x = buildMix(viewer, { genres: ['Xmas'], count: 10 });
   assert.ok(ids(x).length === 10 && ids(x).every((id) => getFeatureMap().byId(id)!.christmas));
+  christmasOnlyToTheEnd({ genres: ['Xmas'] });
+  // With other genres listed, Christmas is one of them (OR).
+  const xj = ids(buildMix(viewer, { genres: ['Christmas', 'Jazz'], count: 60 }));
+  assert.ok(xj.some(xmasId) && xj.some((id) => fam(id) === 'Jazz') && xj.every((id) => xmasId(id) || fam(id) === 'Jazz'), xj.join());
 });
 test('a play rule of "Christmas" means Christmas music, though no library genre is called that', () => {
   const x = buildMix(viewer, { rules: { includeGenres: ['Christmas'] }, count: 10 });
   assert.ok(ids(x).length === 10 && ids(x).every((id) => getFeatureMap().byId(id)!.christmas), ids(x).join());
+  christmasOnlyToTheEnd({ rules: { includeGenres: ['Christmas'] } });
 });
 test('rules exclude the anchor style: plays within the rules, no error', () => {
   const mix = buildMix(viewer, { seedItemId: 'rock0-al0-t0', count: 10, genres: ['Jazz'] });
@@ -321,6 +334,10 @@ test('Christmas asked for, fewer than CHRISTMAS_MIN songs: they come first, then
     assert.equal(mix.length, 10);
     assert.ok(mix.slice(0, 4).every((id) => id.startsWith('xf-carol')), mix.join());
   }
+});
+test('a filter that leaves only Christmas songs, Christmas not asked for: they still play rather than nothing', () => {
+  const mix = ids(buildMix(viewer, { libraryId: 'mr-xmas-few', genres: ['Pop'], count: 10 }));
+  assert.ok(mix.length === 4 && mix.every((id) => id.startsWith('xf-carol')), mix.join());
 });
 test('Christmas asked for, at least CHRISTMAS_MIN songs: only them until used up, then the hand-over', () => {
   ownLibrary('mr-xmas-many', [...Array(20)].map((_, i) => (i < 16

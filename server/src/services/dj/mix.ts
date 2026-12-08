@@ -302,7 +302,8 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
  */
 export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRules): Cand[] {
   // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
-  // calls it: the list's other genres or any Christmas song (just the occasion when nothing else is listed).
+  // calls it: the list's other genres or any Christmas song. It still filters when nothing else is listed (only
+  // Christmas songs, and nothing once they are used up).
   const sets: DjRules[] = [];
   const ruleNames: string[][] = [];
   for (const r of personalSets(rules)) {
@@ -310,8 +311,7 @@ export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRul
     else {
       const { includeGenres, ...rest } = r;
       sets.push(rest);
-      const other = includeGenres.filter((g) => !isChristmasTag(g)).map(lc);
-      if (other.length) ruleNames.push(other);
+      ruleNames.push(includeGenres.filter((g) => !isChristmasTag(g)).map(lc));
     }
   }
   const allowed = allowedTracks(user, { rules: sets });
@@ -329,7 +329,7 @@ export function candidatesFor(user: User, req: DjMixRequest, rules: EffectiveRul
     if (!allowed[i]) continue;
     const t = map.at(i);
     if (req.libraryId && t.libraryId !== req.libraryId) continue;
-    if (wantNames.length && !(xmas && t.christmas) && !t.genres.some((g) => want.has(g))) continue;
+    if ((wantNames.length || xmas) && !(xmas && t.christmas) && !t.genres.some((g) => want.has(g))) continue;
     if (!t.christmas && ruleWant.some((w) => !t.genres.some((g) => w.has(g)))) continue;
     if (req.yearFrom != null && (t.year == null || t.year < req.yearFrom)) continue;
     if (req.yearTo != null && (t.year == null || t.year > req.yearTo)) continue;
@@ -638,9 +638,14 @@ export function buildMix(user: User, req: DjMixRequest, rules: EffectiveRules = 
   const anchorP = anchor.length ? profileOf(map, anchor, zOf) : null;
 
   // Christmas music only when asked for (or the anchor is Christmas music); otherwise just a seed song itself. Asked
-  // for with enough Christmas songs available: only those until they run out; with fewer, they come first.
-  const allowChristmas = occasion || (anchorP?.christmas ?? 0) >= 0.5;
-  const playable = allowChristmas ? cands : cands.filter((c) => !c.christmas || c.id === req.seedItemId);
+  // for with enough Christmas songs available: only those until they run out; with fewer, they come first. When the
+  // filters leave nothing but Christmas songs, they play (Christmas first) rather than nothing.
+  let allowChristmas = occasion || (anchorP?.christmas ?? 0) >= 0.5;
+  let playable = allowChristmas ? cands : cands.filter((c) => !c.christmas || c.id === req.seedItemId);
+  if (!playable.length) {
+    allowChristmas = true;
+    playable = cands;
+  }
   const christmasOnly = allowChristmas && playable.filter((c) => c.christmas).length >= CHRISTMAS_MIN;
   const ctx: ScoreCtx = {
     map, harmonic: req.harmonic !== false, z,
