@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { db } from '../src/db.ts';
-import { analyseTrack } from '../src/services/dj/analysis.ts';
+import { analyseAll, analyseTrack, getAnalysis } from '../src/services/dj/analysis.ts';
 import { SOUND_DIM, SOUND_VERSION } from '../src/services/dj/sound.ts';
 import { decodeVector, encodeVector, saveSound, soundAll, soundStatus } from '../src/services/dj/soundAnalysis.ts';
 
@@ -42,9 +42,9 @@ test('vectors round-trip through the BLOB and wrong sizes decode to null', () =>
   assert.equal(decodeVector(new Uint8Array(SOUND_DIM * 4 - 4)), null);
 });
 
-test('analyseTrack stores a sound vector with the DJ analysis', { skip }, async () => {
+test('the background analysis stores a sound vector with the DJ analysis', { skip }, async () => {
   addTrack('snd-1', makeFile('a.wav'));
-  await analyseTrack('snd-1');
+  await analyseTrack('snd-1', { withSound: true });
   const r = rows('snd-1');
   assert.equal(r.length, 1);
   assert.equal(r[0].version, SOUND_VERSION);
@@ -86,8 +86,34 @@ test('a track deleted before its sound is saved is skipped without an error', ()
   assert.equal(rows('snd-gone').length, 0);
 });
 
+test('on-demand analysis does not measure the sound; the next soundAll does', { skip }, async () => {
+  const only = (p: string) => p.endsWith('od.wav');
+  addTrack('snd-od', makeFile('od.wav'));
+  await analyseTrack('snd-od');
+  assert.ok(getAnalysis('snd-od'), 'the DJ analysis is stored');
+  assert.equal(rows('snd-od').length, 0, 'no sound measured on the request path');
+  assert.equal(await soundAll(undefined, undefined, only), 1, 'pending for the background measurement');
+  assert.equal(decodeVector(rows('snd-od')[0].vector)!.length, SOUND_DIM);
+  // A changed file analysed on demand keeps its old measurement until the background run measures it again.
+  db.run('UPDATE media SET mtime = mtime + 1 WHERE item_id = ?', 'snd-od');
+  await analyseTrack('snd-od');
+  assert.equal(rows('snd-od')[0].media_mtime, 100);
+  assert.equal(await soundAll(undefined, undefined, only), 1);
+  assert.equal(rows('snd-od')[0].media_mtime, 101);
+});
+
+test('analyseAll measures the sound of a new file with its analysis', { skip }, async () => {
+  addTrack('snd-all', makeFile('all.wav'));
+  assert.equal(await analyseAll(undefined, undefined, (p) => p.endsWith('all.wav')), 1);
+  assert.ok(getAnalysis('snd-all'));
+  const r = rows('snd-all');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].error, null);
+  assert.equal(decodeVector(r[0].vector)!.length, SOUND_DIM);
+});
+
 test('soundStatus counts measured tracks', { skip }, () => {
   const s = soundStatus();
-  assert.equal(s.analysed, 3);
-  assert.equal(s.total, 4);
+  assert.equal(s.analysed, 5);
+  assert.equal(s.total, 6);
 });

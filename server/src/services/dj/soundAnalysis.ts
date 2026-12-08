@@ -6,7 +6,7 @@ import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
-import { EXCERPT_SECONDS, SOUND_DIM, SOUND_VERSION, excerptWindows, soundVector } from './sound.js';
+import { EXCERPT_SECONDS, SOUND_DIM, SOUND_VERSION, excerptWindows, soundVectorAsync } from './sound.js';
 
 const log = logger('dj');
 const RATE = 11025;
@@ -93,7 +93,7 @@ export async function analyseSound(itemId: string): Promise<boolean> {
   if (!m) return false;
   try {
     const dur = m.duration_ms && m.duration_ms > 0 ? m.duration_ms : EXCERPT_SECONDS * 1000; // unknown length: the first window
-    const v = soundVector(await decodeExcerpts(m.path, excerptWindows(dur)), RATE);
+    const v = await soundVectorAsync(await decodeExcerpts(m.path, excerptWindows(dur)), RATE);
     if (!v) throw new Error('Silent or too short to measure');
     saveSound(itemId, m.mtime, v);
     return true;

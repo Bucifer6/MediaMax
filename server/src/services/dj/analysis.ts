@@ -8,7 +8,7 @@ import { nowIso } from '../../util/misc.js';
 import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
-import { sliceExcerpts, soundVector } from './sound.js';
+import { sliceExcerpts, soundVectorAsync } from './sound.js';
 import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll } from './soundAnalysis.js';
 
 const log = logger('dj');
@@ -192,8 +192,12 @@ function analysisStale(itemId: string): boolean {
   return !!db.get(`SELECT 1 FROM track_analysis a JOIN media m ON m.item_id = a.item_id WHERE a.item_id = ? AND a.media_mtime IS NOT m.mtime LIMIT 1`, itemId);
 }
 
-/** Analyse one track (by item id) and store the result. */
-export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null> {
+/**
+ * Analyse one track (by item id) and store the result. `withSound` (the background run only) also measures the
+ * sound from the same decode; on-demand analyses leave it to the next background run (soundAll), so a request never
+ * waits for it.
+ */
+export async function analyseTrack(itemId: string, opts: { withSound?: boolean } = {}): Promise<TrackAnalysis | null> {
   const m = db.get<{ path: string; mtime: number; duration_ms: number | null }>("SELECT m.path, m.mtime, m.duration_ms FROM media m JOIN items i ON i.id = m.item_id WHERE i.id = ? AND i.type = 'track' AND m.path IS NOT NULL LIMIT 1", itemId);
   if (!m) return null;
   ensureAnalysisColumns();
@@ -209,12 +213,15 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
       a.phrases ? JSON.stringify(a.phrases) : null, a.downbeatMs,
     );
     invalidateFeatures([itemId]);
-    // The sound is measured from the PCM already decoded; its failure never fails the DJ analysis.
-    try {
-      const v = soundVector(sliceExcerpts(pcm, RATE, a.durationMs), RATE);
-      saveSound(itemId, m.mtime, v, v ? undefined : 'Silent or too short to measure');
-    } catch (e) {
-      saveSound(itemId, m.mtime, null, (e as Error).message);
+    if (opts.withSound) {
+      // The sound is measured from the PCM already decoded, after a yield so the two DSP passes are separate
+      // blocks; its failure never fails the DJ analysis.
+      try {
+        const v = await soundVectorAsync(sliceExcerpts(pcm, RATE, a.durationMs), RATE);
+        saveSound(itemId, m.mtime, v, v ? undefined : 'Silent or too short to measure');
+      } catch (e) {
+        saveSound(itemId, m.mtime, null, (e as Error).message);
+      }
     }
     return getAnalysis(itemId);
   } catch (e) {
@@ -223,7 +230,7 @@ export async function analyseTrack(itemId: string): Promise<TrackAnalysis | null
       itemId, m.mtime, ANALYSIS_VERSION, nowIso(), (e as Error).message.slice(0, 300),
     );
     invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
-    saveSound(itemId, m.mtime, null, (e as Error).message);
+    if (opts.withSound) saveSound(itemId, m.mtime, null, (e as Error).message);
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
     return null;
   }
@@ -260,7 +267,7 @@ export async function analyseAll(onProgress?: (p: number) => void, limit = Infin
     const queue = [...ids];
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
-        await analyseTrack(id);
+        await analyseTrack(id, { withSound: true });
         onProgress?.(Math.round((++done / ids.length) * 60));
       }
     };

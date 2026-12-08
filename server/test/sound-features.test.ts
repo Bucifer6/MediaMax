@@ -1,7 +1,7 @@
 // Sound measurements: each feature must move the right way on synthetic audio with a known cause.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXCERPT_SECONDS, SOUND_DIM, SOUND_FEATURES, excerptFeatures, excerptWindows, sliceExcerpts, soundVector } from '../src/services/dj/sound.ts';
+import { EXCERPT_SECONDS, SOUND_DIM, SOUND_FEATURES, excerptFeatures, excerptWindows, sliceExcerpts, soundVector, soundVectorAsync } from '../src/services/dj/sound.ts';
 
 const R = 11025;
 const f = (v: number[], name: string) => v[SOUND_FEATURES.indexOf(name)];
@@ -168,4 +168,21 @@ test('three 30 s excerpts are measured in under 3 s', () => {
   console.log(`soundVector of three 30 s excerpts: ${ms.toFixed(0)} ms`);
   assert.ok(v && v.length === 58);
   assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
+});
+
+test('soundVectorAsync gives the same vector and lets other work run between excerpts', async () => {
+  const ex = [groove(120, 0.5, 30), groove(100, 2 / 3, 30), chord(220, 30)];
+  let ticks = 0;
+  let on = true;
+  const tick = () => {
+    if (!on) return;
+    ticks++;
+    setImmediate(tick);
+  };
+  setImmediate(tick);
+  const v = await soundVectorAsync(ex, R);
+  on = false;
+  assert.deepEqual(v, soundVector(ex, R));
+  assert.ok(ticks >= 3, `other work ran ${ticks} time(s) during the measurement`);
+  assert.equal(await soundVectorAsync([], R), null);
 });

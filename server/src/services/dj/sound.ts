@@ -450,7 +450,21 @@ export function excerptFeatures(pcm: Float32Array, rate: number): number[] | nul
 
 /** The 58-number vector of a song: excerpt means plus how much loudness, brightness and onset rate vary between excerpts. */
 export function soundVector(excerpts: Float32Array[], rate: number): number[] | null {
-  const ms = excerpts.map((e) => measure(e, rate)).filter((m): m is Measured => m !== null);
+  return combine(excerpts.map((e) => measure(e, rate)));
+}
+
+/** soundVector for background work: yields to the event loop before each excerpt, so no single block measures more than one. */
+export async function soundVectorAsync(excerpts: Float32Array[], rate: number): Promise<number[] | null> {
+  const ms: (Measured | null)[] = [];
+  for (const e of excerpts) {
+    await new Promise((r) => setImmediate(r));
+    ms.push(measure(e, rate));
+  }
+  return combine(ms);
+}
+
+function combine(measured: (Measured | null)[]): number[] | null {
+  const ms = measured.filter((m): m is Measured => m !== null);
   if (!ms.length) return null;
   const out: number[] = [];
   for (let i = 0; i < EXCERPT_DIM; i++) out.push(mean(ms.map((m) => m.values[i])));
