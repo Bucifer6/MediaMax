@@ -225,3 +225,23 @@ test('a song deleted while it is being decoded is skipped without an error', { s
   assert.equal(await p2, null);
   assert.equal(db.all('SELECT 1 FROM track_analysis WHERE item_id = ?', 'snd-del2').length, 0);
 });
+
+test('re-analysing a track (a beat-model or version upgrade) keeps its current sound measurement', { skip }, async () => {
+  addTrack('snd-keep', makeFile('keep.wav'));
+  await analyseTrack('snd-keep', { withSound: true });
+  assert.equal(rows('snd-keep')[0].error, null);
+  db.run("UPDATE track_sound SET analyzed_at = 'kept' WHERE item_id = ?", 'snd-keep');
+  await analyseTrack('snd-keep', { useModel: true, withSound: true });
+  assert.equal(rows('snd-keep')[0].analyzed_at, 'kept', 'current for this file and version: not measured again');
+  // An older measurement version, or a changed file, is measured again.
+  db.run('UPDATE track_sound SET version = ? WHERE item_id = ?', SOUND_VERSION - 1, 'snd-keep');
+  await analyseTrack('snd-keep', { withSound: true });
+  assert.notEqual(rows('snd-keep')[0].analyzed_at, 'kept');
+  assert.equal(rows('snd-keep')[0].version, SOUND_VERSION);
+  db.run("UPDATE track_sound SET analyzed_at = 'kept' WHERE item_id = ?", 'snd-keep');
+  db.run('UPDATE media SET mtime = 101 WHERE item_id = ?', 'snd-keep');
+  await analyseTrack('snd-keep', { withSound: true });
+  assert.notEqual(rows('snd-keep')[0].analyzed_at, 'kept');
+  assert.equal(rows('snd-keep')[0].media_mtime, 101);
+  db.run('DELETE FROM items WHERE id = ?', 'snd-keep');
+});

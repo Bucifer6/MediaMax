@@ -136,6 +136,11 @@ const PENDING_SQL = `FROM items i JOIN media m ON m.item_id = i.id
   LEFT JOIN track_sound s ON s.item_id = i.id AND s.version = ${SOUND_VERSION} AND s.media_mtime IS m.mtime
   WHERE i.type = 'track' AND m.path IS NOT NULL AND s.item_id IS NULL`;
 
+/** The track has no sound measurement (vector or error) at the current version for its current file. */
+export function soundPending(itemId: string): boolean {
+  return !!db.get(`SELECT 1 ${PENDING_SQL} AND i.id = ? LIMIT 1`, itemId);
+}
+
 let running = false;
 
 /** Measure the sound of every track that has none (two at a time, newest first). Returns how many were attempted. */

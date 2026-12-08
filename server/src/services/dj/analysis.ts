@@ -9,7 +9,7 @@ import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, o
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
 import { sliceExcerpts, soundVectorAsync } from './sound.js';
-import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll } from './soundAnalysis.js';
+import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll, soundPending } from './soundAnalysis.js';
 import { gridFromBeats } from './beatThis.js';
 import { beatModel, type BeatResult } from './beatModel.js';
 import { getSettings } from '../settings.js';
@@ -238,13 +238,14 @@ function whileExists(itemId: string, write: () => void): boolean {
 /**
  * Analyse one track (by item id) and store the result. A track deleted meanwhile is skipped (null). useModel: also run the Beat This! model when it is on (the
  * background runs do; requests that wait for the result don't). withSound (the background run only) also measures the
- * sound from the same decode; on-demand analyses leave it to the next background run (soundAll), so a request never
- * waits for it.
+ * sound from the same decode when the track has no current measurement (a re-analysis for a beat-model or version
+ * upgrade keeps it); on-demand analyses leave it to the next background run (soundAll), so a request never waits for it.
  */
 export async function analyseTrack(itemId: string, { useModel = false, withSound = false }: { useModel?: boolean; withSound?: boolean } = {}): Promise<TrackAnalysis | null> {
   const m = db.get<{ path: string; mtime: number; duration_ms: number | null }>("SELECT m.path, m.mtime, m.duration_ms FROM media m JOIN items i ON i.id = m.item_id WHERE i.id = ? AND i.type = 'track' AND m.path IS NOT NULL LIMIT 1", itemId);
   if (!m) return null;
   ensureAnalysisColumns();
+  const measureSound = withSound && soundPending(itemId);
   try {
     const model = useModel && beatModelOn();
     const beatsP = model ? beatModel().detect(m.path, getSettings().djAnalysis) : undefined;
@@ -262,7 +263,7 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     ));
     if (!stored) return null;
     invalidateFeatures([itemId]);
-    if (withSound) {
+    if (measureSound) {
       // The sound is measured from the PCM already decoded, after a yield so the two DSP passes are separate
       // blocks; its failure never fails the DJ analysis.
       try {
@@ -280,7 +281,7 @@ export async function analyseTrack(itemId: string, { useModel = false, withSound
     ));
     if (!stored) return null;
     invalidateFeatures([itemId]); // a failed re-analysis replaces a previous good row
-    if (withSound) saveSound(itemId, m.mtime, null, (e as Error).message);
+    if (measureSound) saveSound(itemId, m.mtime, null, (e as Error).message);
     log.warn(`Analysis failed for ${m.path}: ${(e as Error).message}`);
     return null;
   }
