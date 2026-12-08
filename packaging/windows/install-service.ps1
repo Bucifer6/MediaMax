@@ -242,16 +242,17 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 # mode let every user modify the data folder, and ProgramData (or a folder like C:\Vibe) lets them create files, so
 # reset the owner and access: SYSTEM and Administrators in full, users read-only on the program, nothing on the data.
 # A service account gets Modify on the data folder below. A data folder chosen with -DataDir is left as it is.
-$system = '*S-1-5-18'; $admins = '*S-1-5-32-544'; $users = '*S-1-5-32-545'; $authUsers = '*S-1-5-11'
+# Not $system: PowerShell names are case-insensitive, and that is the -System switch above.
+$sidSystem = '*S-1-5-18'; $sidAdmins = '*S-1-5-32-544'; $sidUsers = '*S-1-5-32-545'; $sidAuthUsers = '*S-1-5-11'
 if (-not $CustomData) {
-  & icacls $DataDir /setowner $admins /T /C /Q | Out-Null
-  & icacls $DataDir /inheritance:r /grant:r "${system}:(OI)(CI)F" "${admins}:(OI)(CI)F" /T /C /Q | Out-Null
-  & icacls $DataDir /remove:g $users $authUsers '*S-1-3-0' /T /C /Q | Out-Null
+  & icacls $DataDir /setowner $sidAdmins /T /C /Q | Out-Null
+  & icacls $DataDir /inheritance:r /grant:r "${sidSystem}:(OI)(CI)F" "${sidAdmins}:(OI)(CI)F" /T /C /Q | Out-Null
+  & icacls $DataDir /remove:g $sidUsers $sidAuthUsers '*S-1-3-0' /T /C /Q | Out-Null
 }
 if (-not $target.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) {
-  & icacls $target /setowner $admins /T /C /Q | Out-Null
-  & icacls $target /inheritance:r /grant:r "${system}:(OI)(CI)F" "${admins}:(OI)(CI)F" "${users}:(OI)(CI)RX" /T /C /Q | Out-Null
-  & icacls $target /remove:g $authUsers '*S-1-3-0' /T /C /Q | Out-Null
+  & icacls $target /setowner $sidAdmins /T /C /Q | Out-Null
+  & icacls $target /inheritance:r /grant:r "${sidSystem}:(OI)(CI)F" "${sidAdmins}:(OI)(CI)F" "${sidUsers}:(OI)(CI)RX" /T /C /Q | Out-Null
+  & icacls $target /remove:g $sidAuthUsers '*S-1-3-0' /T /C /Q | Out-Null
 }
 
 # 2. Port (only stored when it differs from the default, so a plain install changes no environment).
