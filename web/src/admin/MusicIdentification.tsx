@@ -10,7 +10,8 @@ import '../styles/music.css';
 
 /**
  * Server settings → Metadata → Music identification: AcoustID key (write-only) + automatic identification of untagged
- * tracks, and which release types "Missing from your library" leaves out on artist pages.
+ * tracks, song recognition (on/off, progress, run now), and which release types "Missing from your library" leaves out
+ * on artist pages.
  */
 export function MusicIdentificationSettings() {
   const toast = useToast();
@@ -33,6 +34,7 @@ export function MusicIdentificationSettings() {
 
   const setA = (patch: Partial<MusicSettings['acoustid']>) => { setS({ ...s, acoustid: { ...s.acoustid, ...patch } }); setDirty(true); };
   const setH = (patch: Partial<MusicSettings['missingHide']>) => { setS({ ...s, missingHide: { ...s.missingHide, ...patch } }); setDirty(true); };
+  const setR = (patch: Partial<MusicSettings['recognition']>) => { setS({ ...s, recognition: { ...s.recognition, ...patch } }); setDirty(true); };
   const save = async () => {
     setSaving(true);
     try {
@@ -52,7 +54,16 @@ export function MusicIdentificationSettings() {
       toast.error(e);
     }
   };
+  const recogniseNow = async () => {
+    try {
+      await api.admin.runTask('recognise-music');
+      toast.success(tr('admin.musicIdentification.recognisingSongsIn'));
+    } catch (e) {
+      toast.error(e);
+    }
+  };
   const fp = resp.fingerprinter;
+  const rec = resp.recognition;
   return (
     <div className="music-id-settings" id="music-identification">
       <h3 className="md-h">{tr('admin.musicIdentification.musicIdentification')}</h3>
@@ -74,6 +85,20 @@ export function MusicIdentificationSettings() {
           <input className="input" type="number" min={0} max={1} step={0.05} value={s.acoustid.autoApplyScore} onChange={(e) => setA({ autoApplyScore: Math.max(0, Math.min(1, Number(e.target.value) || 0)) })} />
         </Field>
         <button className="btn btn-sm" onClick={() => void runNow()} disabled={!fp.available || !s.acoustid.apiKey || dirty}><Icon name="audio" size={14} /> {tr('admin.musicIdentification.identifyUntaggedTracksNow')}</button>
+      </div>
+      <div className="md-card">
+        <div className="md-card-head"><strong>{tr('admin.musicIdentification.songRecognition')}</strong></div>
+        <Switch checked={s.recognition.enabled} onChange={(v) => setR({ enabled: v })} label={tr('admin.musicIdentification.recogniseSongsOnline')} hint={tr('admin.musicIdentification.recognitionHint')} />
+        <p className="muted small"><Icon name="info" size={14} /> {tr('admin.musicIdentification.recognitionServices')}</p>
+        {rec && (
+          <div className="row-gap">
+            <Badge tone="muted">{tr('admin.musicIdentification.recognitionTracks')}: {rec.tracks.toLocaleString()}</Badge>
+            <Badge tone="muted">{tr('admin.musicIdentification.recognitionIdentified')}: {rec.identified.toLocaleString()}</Badge>
+            <Badge tone="muted">{tr('admin.musicIdentification.recognitionWithSongGenres')}: {rec.withSongGenres.toLocaleString()}</Badge>
+            <Badge tone="muted">{tr('admin.musicIdentification.recognitionArtistsLinked')}: {rec.artistsLinked.toLocaleString()}</Badge>
+          </div>
+        )}
+        <button className="btn btn-sm" onClick={() => void recogniseNow()} disabled={!s.recognition.enabled || dirty}><Icon name="audio" size={14} /> {tr('admin.musicIdentification.recogniseNow')}</button>
       </div>
       <div className="md-card">
         <div className="md-card-head"><strong>{tr('admin.musicIdentification.missingFromYourLibrary')}</strong></div>

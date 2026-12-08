@@ -43,6 +43,7 @@ import { checkAvailability } from './requests.js';
 import { refreshSchedules } from './calendar.js';
 import { backfillVideoRanges } from './hdrBackfill.js';
 import { identifyUntagged } from './music/acoustid.js';
+import { recogniseMusic } from './music/recognise.js';
 import { flushQueue as flushListenBrainz } from './listenbrainz.js';
 import { getMusicSettings } from './music/settings.js';
 import { refreshMadeForYou } from './music/publish.js';
@@ -270,6 +271,14 @@ const DEFS: TaskDef[] = [
     },
   },
   {
+    id: 'recognise-music', name: 'Recognise music',
+    description: 'Identifies songs and looks up each song\'s genres and similar artists online, so radio and mixes stay in style.',
+    interval: () => (getMusicSettings().recognition.enabled ? 12 * 60 : null),
+    run: async (progress) => {
+      await recogniseMusic(progress);
+    },
+  },
+  {
     id: 'made-for-you', name: 'Make “Made for you” playlists',
     description: 'Refresh each active listener’s Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays and New on the server on Fridays, at the first run after 04:00 server time.',
     // Hourly: each run only does what is due (see music/publish.ts), so the first run after 04:00 does the day's work.
@@ -481,7 +490,7 @@ export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): 
 }
 
 /** Scheduled tasks that keep the CPU busy for a long time: at most one of them runs at once (manual runs are not held back). */
-const HEAVY_TASKS = new Set([...DISK_TASKS, 'ask-embeddings', 'identify-untagged', 'auto-subtitles', 'refresh-metadata']);
+const HEAVY_TASKS = new Set([...DISK_TASKS, 'ask-embeddings', 'identify-untagged', 'recognise-music', 'auto-subtitles', 'refresh-metadata']);
 export const isHeavyTask = (id: string) => HEAVY_TASKS.has(id);
 
 let timers: NodeJS.Timeout[] = [];

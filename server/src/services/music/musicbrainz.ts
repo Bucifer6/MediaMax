@@ -262,25 +262,37 @@ export function mapArtistRelations(rels: any[]): Omit<RelatedArtistsResponse, 's
   return out;
 }
 
-/** ListenBrainz labs similar artists (no token). The labs response is a list of {artist_mbid, name, score, …}. */
-export async function similarArtists(mbid: string): Promise<RelatedArtist[]> {
+/**
+ * ListenBrainz labs similar artists (no token), with their raw scores: the top 20, without the artist itself. The labs
+ * response is a list of {artist_mbid, name, score, …}.
+ */
+export async function similarArtistScores(mbid: string): Promise<{ mbid: string; name: string; score: number }[]> {
   const algorithm = 'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30';
   const r = await providerFetch('listenbrainzLabs', url(baseUrl('listenbrainzLabs'), '/similar-artists/json', { artist_mbids: mbid, algorithm }), { ttlHours: WEEK });
   const flat: any[] = [];
   const walk = (x: any): void => void (Array.isArray(x) ? x.forEach(walk) : x && typeof x === 'object' ? (x.artist_mbid ? flat.push(x) : Array.isArray(x.data) ? walk(x.data) : null) : null);
   walk(r.data);
   return flat.filter((x) => x.artist_mbid !== mbid && x.name).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 20)
-    .map((x) => ({ name: String(x.name), mbid: String(x.artist_mbid), itemId: null, posterUrl: null, detail: null }));
+    .map((x) => ({ mbid: String(x.artist_mbid), name: String(x.name), score: Number(x.score) || 0 }));
 }
 
-/** Link related artists to library artists the viewer can see (by MBID, else exact name). */
-function linkToLibrary(user: User, list: RelatedArtist[]): RelatedArtist[] {
+/** ListenBrainz labs similar artists, most similar first. */
+export async function similarArtists(mbid: string): Promise<RelatedArtist[]> {
+  return (await similarArtistScores(mbid)).map((x) => ({ name: x.name, mbid: x.mbid, itemId: null, posterUrl: null, detail: null }));
+}
+
+/**
+ * Link related artists to library artists the viewer can see (by MBID, else exact name, but not to an artist known by
+ * another MBID); a null user: any library artist.
+ */
+export function linkToLibrary(user: User | null, list: RelatedArtist[]): RelatedArtist[] {
   if (!list.length) return list;
-  const a = accessClause(user);
+  const a = user ? accessClause(user) : { sql: '1', params: [] };
+  const mb = "json_extract(i.external_ids, '$.musicbrainzArtist')";
   return list.map((r) => {
     const row = db.get<{ id: string; poster: string | null }>(
-      `SELECT i.id, i.poster FROM items i WHERE i.type = 'artist' AND ${a.sql} AND (json_extract(i.external_ids, '$.musicbrainzArtist') = ? OR i.title = ? COLLATE NOCASE)
-       ORDER BY CASE WHEN json_extract(i.external_ids, '$.musicbrainzArtist') = ? THEN 0 ELSE 1 END LIMIT 1`, ...a.params, r.mbid ?? '', r.name, r.mbid ?? '');
+      `SELECT i.id, i.poster FROM items i WHERE i.type = 'artist' AND ${a.sql} AND (${mb} = ? OR (i.title = ? COLLATE NOCASE AND COALESCE(${mb}, '') = ''))
+       ORDER BY CASE WHEN ${mb} = ? THEN 0 ELSE 1 END LIMIT 1`, ...a.params, r.mbid ?? '', r.name, r.mbid ?? '');
     return row ? { ...r, itemId: row.id, posterUrl: imageUrl(row.poster) } : r;
   });
 }

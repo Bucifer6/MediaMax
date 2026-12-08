@@ -162,3 +162,106 @@ test('a map older than 6 hours is rebuilt', () => {
     clock.now = real;
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Stage 1b: resolved per-song styles (own, album, artist and online recording tags).
+const { saveTrackGenres } = await import('../src/services/music/trackGenres.ts');
+function item(id: string, type: 'artist' | 'album' | 'track', o: { parent?: string; grandparent?: string; genres?: string[]; title?: string; locked?: string[] } = {}) {
+  db.insert('items', {
+    id, library_id: LIB, type, title: o.title ?? id, sort_title: id, parent_id: o.parent ?? null, grandparent_id: o.grandparent ?? null,
+    genres: JSON.stringify(o.genres ?? []), locked_fields: JSON.stringify(o.locked ?? []), duration_ms: 1000, added_at: now, updated_at: now,
+  });
+  if (type === 'track') db.insert('media', { id: `${id}-m`, item_id: id, path: `/m/${id}.mp3`, container: 'mp3', duration_ms: 1000, size: 1, mtime: 1 });
+}
+// Seeded on first use, after the earlier tests, which count the map's tracks.
+let seeded = false;
+function seed() {
+  if (seeded) return;
+  seeded = true;
+  item('fm-comp-artist', 'artist');
+  item('fm-comp', 'album', { parent: 'fm-comp-artist', genres: ['Rock'] });
+  item('fm-comp-t', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Rock'] });
+  item('fm-locked-t', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Rock'], locked: ['genres'] });
+  item('fm-xmas-rec', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Pop'], title: 'Plain Song' });
+  item('fm-reload-t', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Rock'] });
+  item('fm-jazz-artist', 'artist', { genres: ['Jazz'] });
+  item('fm-bare-al', 'album', { parent: 'fm-jazz-artist' });
+  item('fm-bare-t', 'track', { parent: 'fm-bare-al', grandparent: 'fm-jazz-artist' });
+  item('fm-xa', 'artist', { genres: ['Christmas'] });
+  item('fm-xa-al', 'album', { parent: 'fm-xa', genres: ['Pop'] });
+  item('fm-xa-t', 'track', { parent: 'fm-xa-al', grandparent: 'fm-xa', genres: ['Pop'], title: 'Plain Song' });
+  item('fm-locked-empty', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', locked: ['genres'] });
+  item('fm-case-t', 'track', { parent: 'fm-comp', grandparent: 'fm-comp-artist', genres: ['Rock', 'zzq', 'ZZQ'] });
+  refreshFeatureMap();
+}
+const styleNames = (id: string) => { const m = getFeatureMap(); return m.byId(id)!.styles.map((s) => m.styleName(s)); };
+
+test('online recording tags set the family of a mis-tagged compilation track', () => {
+  seed();
+  saveTrackGenres('fm-comp-t', 'musicbrainz', [{ name: 'house', count: 4 }]);
+  saveTrackGenres('fm-comp-t', 'lastfm', [{ name: 'house', count: 100 }]);
+  refreshFeatureMap();
+  const t = getFeatureMap().byId('fm-comp-t')!;
+  assert.equal(t.family, 'Electronic');
+  assert.deepEqual(styleNames('fm-comp-t'), ['House', 'Rock']); // heaviest first
+  assert.equal(t.styleWeights.length, t.styles.length);
+  assert.ok(Math.abs(t.styleWeights.reduce((a, w) => a + w, 0) - 1) < 1e-9);
+  assert.ok(t.styleWeights[0] > t.styleWeights[1]);
+  const m = getFeatureMap();
+  assert.deepEqual(t.genres.map((g) => m.genreName(g)), ['rock'], 'genres keep their stage 1a meaning (raw own tags)');
+});
+
+test('artist genres fill an untagged track', () => {
+  seed();
+  const t = getFeatureMap().byId('fm-bare-t')!;
+  assert.equal(t.family, 'Jazz');
+  assert.deepEqual(t.styleWeights, [1]);
+});
+
+test('locked track genres ignore online tags', () => {
+  seed();
+  saveTrackGenres('fm-locked-t', 'musicbrainz', [{ name: 'house', count: 10 }]);
+  refreshFeatureMap();
+  assert.equal(getFeatureMap().byId('fm-locked-t')!.family, 'Rock');
+  assert.deepEqual(styleNames('fm-locked-t'), ['Rock']);
+});
+
+test('recording Christmas tag flags the track; artist Christmas genre does not', () => {
+  seed();
+  assert.equal(getFeatureMap().byId('fm-xmas-rec')!.christmas, false);
+  saveTrackGenres('fm-xmas-rec', 'musicbrainz', [{ name: 'christmas', count: 3 }, { name: 'pop', count: 5 }]);
+  refreshFeatureMap();
+  const m = getFeatureMap();
+  assert.equal(m.byId('fm-xmas-rec')!.christmas, true);
+  assert.equal(m.byId('fm-comp-t')!.christmas, false, 'one carol does not make the album Christmas');
+  assert.equal(m.byId('fm-xa-t')!.christmas, false);
+});
+
+test('reload(ids) picks up new track_genres rows', () => {
+  seed();
+  const m0 = getFeatureMap();
+  assert.equal(m0.byId('fm-reload-t')!.family, 'Rock');
+  saveTrackGenres('fm-reload-t', 'musicbrainz', [{ name: 'house', count: 4 }]);
+  saveTrackGenres('fm-reload-t', 'lastfm', [{ name: 'deep house', count: 100 }]);
+  invalidate(['fm-reload-t']);
+  const m1 = getFeatureMap();
+  assert.equal(m1, m0, 'partial reload, not a rebuild');
+  assert.equal(m1.byId('fm-reload-t')!.family, 'Electronic');
+});
+
+test('a locked but empty genre list carries no information: the track resolves as if unlocked', () => {
+  seed();
+  saveTrackGenres('fm-locked-empty', 'musicbrainz', [{ name: 'house', count: 4 }]);
+  refreshFeatureMap();
+  // Album Rock (0.45) and MusicBrainz house (0.8): house is heaviest.
+  assert.equal(getFeatureMap().byId('fm-locked-empty')!.family, 'Electronic');
+  assert.deepEqual(styleNames('fm-locked-empty'), ['House', 'Rock']);
+});
+
+test('styles stay heaviest first after unknown spellings that differ in case merge', () => {
+  seed();
+  const t = getFeatureMap().byId('fm-case-t')!;
+  assert.deepEqual(styleNames('fm-case-t'), ['zzq', 'Rock']);
+  assert.ok(Math.abs(t.styleWeights[0] - 2 / 3) < 1e-9 && Math.abs(t.styleWeights[1] - 1 / 3) < 1e-9);
+  assert.equal(t.family, 'Rock');
+});

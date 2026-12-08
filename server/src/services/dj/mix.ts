@@ -15,6 +15,7 @@ import { allowedTracks } from '../music/allowed.js';
 import { isChristmasTag } from '../music/genres.js';
 import { withoutChristmasGenres } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, styleSimilarity, type LadderLevel, type StyleProfile } from '../music/similarity.js';
+import { artistAffinity } from '../music/artistSimilarity.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
 export const MIX_TOP_K = 40;
@@ -39,6 +40,8 @@ export interface Cand {
   year: number | null;
   /** Canonical style ids (feature map). */
   styles: number[];
+  /** Each style's share, parallel to styles (feature map); equal shares when absent. */
+  styleWeights?: number[];
   christmas: boolean;
   /** Lean analysis features for scoring (null = not analysed yet). */
   f: CandFeatures | null;
@@ -278,7 +281,7 @@ function toCand(map: FeatureMap, t: TrackFeatures, taste: Taste): Cand {
   const analysed = t.energy != null || t.bpm != null || t.camelot != null || t.hasTimbre;
   return {
     id: t.id, artistId: t.artistId, albumId: t.albumId, genres: t.genres.map((g) => map.genreName(g)), durationMs: t.durationMs,
-    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, christmas: t.christmas,
+    favorite: !!ud?.favorite, rating: ud?.rating ?? null, year: t.year, styles: t.styles, styleWeights: t.styleWeights, christmas: t.christmas,
     f: analysed ? { bpm: t.bpm, camelot: t.camelot, energy: t.energy ?? 0.5, timbre: map.timbre(t.idx) } : null,
   };
 }
@@ -445,6 +448,8 @@ export interface ScoreCtx {
   preferFavorites: boolean;
   /** Tie-break randomness (default Math.random); a seeded one makes the order reproducible. */
   random?: () => number;
+  /** Library artist id -> similarity (0-1) to the request's seed artists (ListenBrainz similar artists). */
+  artistAffinity?: Map<string, number>;
 }
 
 /** z-score every timbre fingerprint against the candidates' statistics once, so each comparison is a dot product. */
@@ -518,6 +523,7 @@ export function similarityScore(ctx: ScoreCtx, p: StyleProfile, c: Cand, prev: C
   const z = ctx.z.get(c.id);
   s += 0.25 * (p.z && z && p.z.length === z.length ? Math.max(0, dot(p.z, z)) : 0.5);
   if (c.artistId && p.artistIds.has(c.artistId)) s += 0.1;
+  else if (c.artistId) s += 0.08 * (ctx.artistAffinity?.get(c.artistId) ?? 0);
   s += 0.05 * (prev?.year != null && c.year != null ? 1 - Math.min(1, Math.abs(prev.year - c.year) / 30) : 0.5);
   s += tasteScore(ctx, c);
   if (prev && c.albumId && c.albumId === prev.albumId) s -= 0.1;
@@ -570,11 +576,15 @@ class MixClock {
   }
 }
 
-/** Ladder level of a candidate against p (memoised per style: a track is as close as its closest style). */
-function ladderOf(map: FeatureMap, p: StyleProfile): (c: Cand) => LadderLevel {
+/**
+ * Ladder level of a candidate against p (memoised per style: a track is as close as its closest style); a track
+ * without styles by one of p's artists or a similar artist (`affinity`) is on the related level.
+ */
+function ladderOf(map: FeatureMap, p: StyleProfile, affinity?: Map<string, number>): (c: Cand) => LadderLevel {
   const memo = new Map<number, LadderLevel>();
   return (c) => {
-    if (!p.styles.size || !c.styles.length) return 3;
+    if (!c.styles.length) return ladderLevel(map, p, c, c.artistId ? (p.artistIds.has(c.artistId) ? 1 : affinity?.get(c.artistId)) : undefined);
+    if (!p.styles.size) return 3;
     let best: LadderLevel = 3;
     for (const s of c.styles) {
       let l = memo.get(s);
@@ -661,6 +671,8 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
     map, harmonic: req.harmonic !== false, z,
     // Listener feedback: recently skipped tracks and artists are played less.
     skips: skipStats(user.id), preferFavorites: req.preferFavorites !== false,
+    // Songs by artists similar to the anchor's (ListenBrainz) come a little closer.
+    artistAffinity: artistAffinity(anchorP?.artistIds ?? new Set()),
   };
   const analyzedShare = cands.length ? energies.length / cands.length : 0;
 
@@ -716,7 +728,7 @@ export function buildMix(user: User, request: DjMixRequest, rules: EffectiveRule
       const xmas = left.filter((c) => c.christmas);
       if (xmas.length) left = xmas;
     }
-    let near = narrowByLadder(left, ladderOf(map, p), minLevel).items;
+    let near = narrowByLadder(left, ladderOf(map, p, ctx.artistAffinity), minLevel).items;
     // Christmas music first, whatever its style.
     if (allowChristmas && near !== left) {
       const inNear = new Set(near);
@@ -912,13 +924,15 @@ export function orderTracks(user: User, req: DjOrderRequest, rules: EffectiveRul
     const openers = left.filter((c) => c.f && c.f.energy >= lo && c.f.energy <= hi);
     take(asked ?? (openers.length ? openers : left)[Math.floor(random() * (openers.length || left.length))]);
   }
+  // Songs by artists similar to those the order starts from (ListenBrainz) come a little closer.
+  ctx.artistAffinity = artistAffinity(profileOf(map, played).artistIds);
   const seedPct = 0.5;
   while (out.length < limit) {
     const target = percentile(energies, curveTarget(curve, Math.min(1, (history.length + out.length) / Math.max(1, total)), seedPct));
     // Style runs: the closest styles to the last few tracks that still have tracks left, then the family, then related.
     const p = profileOf(map, played.slice(-ORDER_RUN_TRACKS), (id) => z.get(id));
     const remaining = cands.filter((c) => !used.has(c.id));
-    const near = narrowByLadder(remaining, ladderOf(map, p), ORDER_LADDER_MIN).items;
+    const near = narrowByLadder(remaining, ladderOf(map, p, ctx.artistAffinity), ORDER_LADDER_MIN).items;
     const next = pickSimilar(ctx, p, near, new Set(recentArtists.slice(-2).filter(Boolean)), prev, target, 'mix', false);
     if (!next) break;
     take(next);

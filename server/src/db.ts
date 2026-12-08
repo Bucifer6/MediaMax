@@ -749,6 +749,29 @@ const MIGRATIONS: string[] = [
   /* Music: occasion override per album/track (NULL auto, 'christmas', 'none'); see music/occasion.ts. */ `
   ALTER TABLE items ADD COLUMN occasion TEXT;
   `,
+  /* Music recognition: per-song online genre tags, per-source check log, artist similarity; see music/trackGenres.ts. */ `
+  CREATE TABLE track_genres (
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    count REAL,
+    PRIMARY KEY (item_id, source, tag)
+  );
+  CREATE TABLE recognition_checks (
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    checked_at INTEGER NOT NULL,
+    ref TEXT,
+    PRIMARY KEY (item_id, source)
+  );
+  CREATE TABLE artist_similarity (
+    artist_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    similar_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    score REAL NOT NULL,
+    PRIMARY KEY (artist_id, similar_id)
+  );
+  CREATE INDEX idx_artist_similarity_similar ON artist_similarity(similar_id);
+  `,
 ];
 
 function migrate(db: Database) {

@@ -245,6 +245,24 @@ test('profiles: blending keeps weights normalised; Christmas share', () => {
   assert.ok(b.families.get('Rock')! > b.families.get('Jazz')!);
   assert.equal(profileOf(m, ['xmas-al0-t0', 'xmas-al0-t1']).christmas, 1);
 });
+test('profileOf uses style weights', () => {
+  const m = getFeatureMap();
+  const house = m.styleId('House')!, rock = m.styleId('Rock')!;
+  const base = { ...m.byId('rock0-al0-t0')!, id: 'weighted', artistId: null, christmas: false };
+  // A stand-in map serving hand-built tracks; style families come from the real map.
+  const fake = (t: object) => ({ byId: () => t, styleFamily: (s: number) => m.styleFamily(s) }) as unknown as typeof m;
+  const weighted = { ...base, styles: [house, rock], styleWeights: [0.8, 0.2] };
+  const p = profileOf(fake(weighted), ['weighted']);
+  assert.ok(p.families.get('Electronic')! > 0.7, `${p.families.get('Electronic')}`);
+  assert.ok(Math.abs(p.styles.get(house)! - 0.8) < 1e-9);
+  // Hand-built fixtures without weights spread equally.
+  const { styleWeights: _, ...unweighted } = weighted;
+  assert.equal(profileOf(fake(unweighted), ['weighted']).families.get('Electronic'), 0.5);
+  // styleSimilarity weighs each style's term the same way.
+  const rockP = profileOf(m, ['rock0-al0-t0']);
+  assert.ok(styleSimilarity(m, rockP, { styles: [house, rock], styleWeights: [0.2, 0.8] }) > styleSimilarity(m, rockP, { styles: [house, rock] }));
+  assert.ok(styleSimilarity(m, rockP, { styles: [house, rock], styleWeights: [0.8, 0.2] }) < styleSimilarity(m, rockP, { styles: [house, rock] }));
+});
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Similarity-first radio and Endless (buildMix).
@@ -735,4 +753,51 @@ test('a "Christmas" play rule follows an admin occasion override (the Christmas 
   }
   const back = play();
   assert.ok(!back.includes('xt-rock8') && back.includes('xt-tag0'), back.join());
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Similar artists (ListenBrainz) guide the picker for songs without styles.
+const { artistAffinity, refreshArtistSimilarity } = await import('../src/services/music/artistSimilarity.ts');
+const { similarityScore } = await import('../src/services/dj/mix.ts');
+type ScoreCtx = import('../src/services/dj/mix.ts').ScoreCtx;
+type Cand = import('../src/services/dj/mix.ts').Cand;
+
+test("a similar artist's untagged track is preferred over an unrelated untagged one", async () => {
+  ownLibrary('mr-similar', [{ id: 'sim-b' }, { id: 'sim-c' }]); // untagged, unanalysed, each by its own artist
+  db.run('INSERT INTO artist_similarity (artist_id, similar_id, score) VALUES (?, ?, ?), (?, ?, ?)', 'rock0', 'sim-b-ar', 0.9, 'sim-b-ar', 'rock0', 0.9);
+  await refreshArtistSimilarity(() => undefined); // radios above cached rock0's (empty) affinity; a refresh clears it
+  const m = getFeatureMap();
+  const p = profileOf(m, ['rock0-al0-t0']); // a Rock seed by artist rock0
+  assert.ok(p.styles.size && p.artistIds.has('rock0'));
+  const affinity = artistAffinity(p.artistIds);
+  const ctx: ScoreCtx = { map: m, harmonic: true, z: new Map(), skips: { tracks: new Map(), artists: new Map() }, preferFavorites: false, artistAffinity: affinity };
+  const cand = (id: string): Cand => {
+    const t = m.byId(id)!;
+    assert.equal(t.styles.length, 0, `${id} is untagged`);
+    return { id, artistId: t.artistId, albumId: t.albumId, genres: [], durationMs: 180000, favorite: false, rating: null, year: null, styles: [], christmas: false, f: null };
+  };
+  const b = cand('sim-b'), c = cand('sim-c');
+  assert.ok(similarityScore(ctx, p, b, null) > similarityScore(ctx, p, c, null));
+  assert.equal(ladderLevel(m, p, m.byId('sim-b')!, affinity.get('sim-b-ar')), 2);
+  assert.equal(ladderLevel(m, p, m.byId('sim-c')!, affinity.get('sim-c-ar')), 3);
+});
+
+test("an untagged radio from artist A keeps A's own songs next to a similar artist's", () => {
+  const lib = 'mr-similar-untagged';
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', lib, lib, 'music', '[]', NOW_ISO);
+  const songs = (artist: string, n: number) => {
+    db.insert('items', { id: artist, library_id: lib, type: 'artist', title: artist, sort_title: artist, added_at: NOW_ISO, updated_at: NOW_ISO });
+    db.insert('items', { id: `${artist}-al`, library_id: lib, type: 'album', title: `${artist}-al`, sort_title: `${artist}-al`, parent_id: artist, genres: '[]', added_at: NOW_ISO, updated_at: NOW_ISO });
+    for (let i = 0; i < n; i++) {
+      const id = `${artist}-t${i}`;
+      db.insert('items', { id, library_id: lib, type: 'track', title: id, sort_title: id, parent_id: `${artist}-al`, grandparent_id: artist, genres: '[]', duration_ms: 180000, added_at: NOW_ISO, updated_at: NOW_ISO });
+      db.insert('media', { id: `${id}-m`, item_id: id, path: `/music/${id}.mp3`, container: 'mp3', duration_ms: 180000, size: 1, mtime: 1 });
+    }
+  };
+  songs('usa', 5);
+  songs('usb', 20); // enough for the ladder's related level on their own (min 8) all through the radio
+  refreshFeatureMap();
+  db.run('INSERT INTO artist_similarity (artist_id, similar_id, score) VALUES (?, ?, ?), (?, ?, ?)', 'usa', 'usb', 0.9, 'usb', 'usa', 0.9);
+  const mix = buildMix(viewer, { libraryId: lib, seedItemId: 'usa-t0', count: 8 });
+  assert.ok(ids(mix).some((id) => id.startsWith('usa-') && id !== 'usa-t0'), ids(mix).join());
 });
