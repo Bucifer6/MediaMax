@@ -128,7 +128,9 @@ function resolveRow(r: Row, stored: SourceTags[] | undefined, withLearned: boole
   }
   const sources = sourcesOf(ownGenres, albumGenres, parseGenres(r.artist_genres), online, locked);
   const tagged = resolveTrackStyles({ sources, locked });
-  const learnable = !locked && !sources.some((s) => s.source === 'own') && !(tagged.familySource && ONLINE_SOURCES.has(tagged.familySource));
+  // Learned tags never outrank online recording tags: any online tag with a family rules the track out, even when the album decided the family.
+  const learnable = !locked && !sources.some((s) => s.source === 'own') && !(tagged.familySource && ONLINE_SOURCES.has(tagged.familySource))
+    && !sources.some((s) => ONLINE_SOURCES.has(s.source) && s.tags.some((t) => resolveStyle(t.name.trim()).family));
   let resolved: ResolvedStyles = tagged;
   if (withLearned && learned && learnable) resolved = resolveTrackStyles({ sources: [...sources, learned], locked, trustLearned });
   return { ownGenres, albumGenres, tagged, resolved, learnable };

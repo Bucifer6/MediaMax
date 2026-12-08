@@ -387,3 +387,18 @@ test('learned Christmas flags an untagged song but not against an override, and 
   assert.equal(m.byId('fx-2')!.tagged.christmas, false);
   assert.equal(m.byId('fx-1')!.tagged.christmas, true);
 });
+
+test('learned tags are ignored when online tags carry a family even if the album decides the family', () => {
+  item('fo-artist', 'artist');
+  item('fo-al', 'album', { parent: 'fo-artist', genres: ['Rock'] });
+  item('fo-t', 'track', { parent: 'fo-al', grandparent: 'fo-artist' });
+  saveTrackGenres('fo-t', 'lastfm', [{ name: 'rock', count: 50 }, { name: 'house', count: 50 }]);
+  learn('fo-t', [['House', 900]]);
+  learnerState(true);
+  refreshFeatureMap();
+  const t = getFeatureMap().byId('fo-t')!;
+  assert.equal(t.tagged.source, 'album', 'the album decides the family here');
+  assert.equal(t.family, 'Rock');
+  assert.deepEqual(t.styles, t.tagged.styles);
+  assert.equal(t.learnable, false);
+});
