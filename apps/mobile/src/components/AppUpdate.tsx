@@ -16,8 +16,8 @@ import { STORE_BUILD } from '@/storeBuild';
 
 const CHANNEL_KEY = 'mm.app.updateChannel';
 /**
- * Store builds (Google Play / Amazon) and every EAS build set EXPO_PUBLIC_VIBE_STORE=1 at build time: they update
- * through the store, and an EAS-signed app could never install the GitHub release APKs (another signing key).
+ * Store builds (Google Play / Amazon; every build without EXPO_PUBLIC_VIBE_SIDELOAD=1, see src/storeBuild.ts) update
+ * through the store, and a store-signed app could never install the GitHub release APKs (another signing key).
  */
 const fromStore = () => STORE_BUILD;
 /** The GitHub repository whose releases carry the APKs (a fork's release workflow sets its own). */

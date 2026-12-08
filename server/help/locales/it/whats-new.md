@@ -1,7 +1,16 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.1
+version: 1.0.2
 ---
+
+**Correzione di sicurezza nella 1.0.2**
+
+- **Windows, modalità app nell’area di notifica**: ora solo l’account Windows che esegue Vibe (e gli amministratori) può aprire la sua cartella dei dati. L’installazione permetteva a ogni utente del PC di leggerla e modificarla, compreso il database con gli hash delle password e le chiavi dei fornitori. L’aggiornamento corregge da solo i permessi della cartella.
+- Avviata da un altro account Windows, l’app nell’area di notifica ora indica per quale account è configurato Vibe invece di provare ad avviare un server che non può aprire i suoi dati.
+
+**Anche nella 1.0.2**
+
+- **L’accesso unico funziona di nuovo nell’app per telefono**: accedere con il pulsante SSO del server (Authentik, Keycloak, Google…) non riusciva dalla 0.9.21.
 
 **Correzioni di sicurezza nella 1.0.1**
 

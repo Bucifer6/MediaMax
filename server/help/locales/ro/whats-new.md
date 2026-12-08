@@ -1,7 +1,16 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.1
+version: 1.0.2
 ---
+
+**Remediere de securitate în 1.0.2**
+
+- **Windows, modul aplicație în bara de sistem**: acum doar contul Windows care rulează Vibe (și administratorii) poate deschide folderul de date. Programul de instalare lăsa orice utilizator al PC-ului să îl citească și să îl modifice, inclusiv baza de date cu hash-urile parolelor și cheile furnizorilor. Actualizarea corectează singură permisiunile folderului.
+- Pornită dintr-un alt cont Windows, aplicația din bara de sistem spune acum pentru ce cont este configurat Vibe, în loc să încerce să pornească un server care nu își poate deschide datele.
+
+**Tot în 1.0.2**
+
+- **Autentificarea unică funcționează din nou în aplicația de telefon**: conectarea cu butonul SSO al serverului (Authentik, Keycloak, Google…) eșua începând cu 0.9.21.
 
 **Remedieri de securitate în 1.0.1**
 

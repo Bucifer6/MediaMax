@@ -1,7 +1,16 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.1
+version: 1.0.2
 ---
+
+**Correctif de sécurité de la 1.0.2**
+
+- **Windows, mode application de la zone de notification** : seul le compte Windows qui exécute Vibe (et les administrateurs) peut maintenant ouvrir son dossier de données. L’installation laissait tous les utilisateurs du PC le lire et le modifier, y compris la base de données avec les empreintes des mots de passe et les clés des fournisseurs. La mise à jour corrige d’elle-même les autorisations du dossier.
+- Lancée depuis un autre compte Windows, l’application de la zone de notification indique maintenant pour quel compte Vibe est configuré au lieu d’essayer de démarrer un serveur qui ne peut pas ouvrir ses données.
+
+**Aussi dans la 1.0.2**
+
+- **L’authentification unique fonctionne de nouveau dans l’application téléphone** : la connexion avec le bouton SSO de votre serveur (Authentik, Keycloak, Google…) échouait depuis la 0.9.21.
 
 **Correctifs de sécurité de la 1.0.1**
 

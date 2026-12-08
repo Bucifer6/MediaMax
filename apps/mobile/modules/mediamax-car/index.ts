@@ -6,7 +6,7 @@
  * (`onPlay`, `onPlayFromSearch`) and transport commands (`onCommand`). JS answers browse requests with
  * `resolveChildren` and mirrors the phone player into the car with `updateNowPlaying`.
  *
- * The module only exists in development / EAS builds of the phone apps. It is `null` in Expo Go, on
+ * The module only exists in development and release builds of the phone apps. It is `null` in Expo Go, on
  * web and in TV builds (the pod is iOS-only and TV builds exclude it from autolinking), so every caller
  * must handle `MediaMaxCar === null`.
  */

@@ -1,7 +1,16 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.1
+version: 1.0.2
 ---
+
+**Security fix in 1.0.2**
+
+- **Windows, tray app mode**: only the Windows account that runs Vibe (and administrators) can now open its data folder. Setup used to let every user of the PC read and change it, including the database with password hashes and provider keys. Updating fixes the folder's permissions by itself.
+- Started from another Windows account, the tray app now says which account Vibe is set up for instead of trying to start a server that can't open its data.
+
+**Also in 1.0.2**
+
+- **Single sign-on works again in the phone app**: signing in with your server's SSO button (Authentik, Keycloak, Google…) failed since 0.9.21.
 
 **Security fixes in 1.0.1**
 

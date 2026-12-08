@@ -500,6 +500,8 @@ jobs:
       VIBE_APP_VERSION: ${{ needs.version.outputs.version }}
       # The in-app updater only accepts APKs from this repository's releases (AppUpdate.tsx).
       EXPO_PUBLIC_VIBE_UPDATE_REPO: ${{ github.repository }}
+      # Sideloaded APKs: the in-app updater, IPTV accounts and plugins stay in (without this it is a store build, src/storeBuild.ts).
+      EXPO_PUBLIC_VIBE_SIDELOAD: '1'
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
     steps:
       - name: Signing key

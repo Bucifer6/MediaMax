@@ -1,3 +1,4 @@
+import * as Crypto from 'expo-crypto';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,25 +21,17 @@ import { useTheme } from '@/theme';
 import { FullBleed } from '@/components/Screen';
 import { useBackHandler } from '@/tv';
 import { webBrowser } from '@/utils/browser';
+import { base64Url, parseRedirectFragment, pkceVerifier } from '@/api/pkce';
 import { t as tr } from '@/i18n';
 
 // kinora:// is the app's primary scheme (mediamax:// stays registered for links from older servers).
 const OIDC_REDIRECT = 'kinora://oidc';
 
-/** Read `token` / `error` from the redirect's `#fragment` (no URLSearchParams: RN's is incomplete). */
-function parseFragment(url: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const frag = url.split('#')[1] ?? '';
-  for (const part of frag.split('&')) {
-    if (!part) continue;
-    const [k, ...v] = part.split('=');
-    try {
-      out[decodeURIComponent(k)] = decodeURIComponent(v.join('=').replace(/\+/g, ' '));
-    } catch {
-      out[k] = v.join('=');
-    }
-  }
-  return out;
+/** PKCE pair for an app sign-in (see src/api/pkce.ts): 64-character verifier, its SHA-256 in base64url. */
+async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = pkceVerifier(Crypto.getRandomBytes(64));
+  const digest = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 });
+  return { verifier, challenge: base64Url(digest) };
 }
 
 type Mode = 'profiles' | 'pin' | 'password' | 'link';
@@ -141,13 +134,13 @@ export default function LoginScreen() {
     setBusy(true);
     setError(null);
     try {
-      const res = await wb.openAuthSessionAsync(api.oidcStartUrl(OIDC_REDIRECT), OIDC_REDIRECT);
+      const { verifier, challenge } = await pkcePair();
+      const res = await wb.openAuthSessionAsync(api.oidcStartUrl(OIDC_REDIRECT, challenge), OIDC_REDIRECT);
       if (res.type !== 'success') return; // cancelled / dismissed
-      const frag = parseFragment(res.url);
+      const frag = parseRedirectFragment(res.url);
       if (frag.error) throw new Error(frag.error);
-      if (!frag.token) throw new Error(tr('app.login.noSessionReturned'));
-      const user = await api.withToken(frag.token).me();
-      await completeLogin({ token: frag.token, user });
+      if (!frag.code) throw new Error(tr('app.login.noSessionReturned'));
+      await completeLogin(await api.oidcExchange(frag.code, verifier));
       router.replace('/(tabs)');
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : tr('app.login.singleSignOnFailed'));
