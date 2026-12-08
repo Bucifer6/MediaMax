@@ -44,6 +44,7 @@ function route(p: string, q: URLSearchParams): { status?: number; json?: unknown
     return { json: out };
   }
   if (p === '/lastfm/2.0/') {
+    if (q.get('artist') === 'Vanishing') db.run("DELETE FROM items WHERE id = 't-vanish'"); // removed by a scan mid-run
     if (q.get('api_key') !== 'lf-key') return { json: { error: 10, message: 'Invalid API key' } };
     return { json: { toptags: { tag: [{ name: 'house', count: 100 }, { name: 'female vocalists', count: 50 }] } } };
   }
@@ -141,7 +142,7 @@ test('tags a tagged track by recording id from all three sources', async () => {
   assert.equal(hitsFor(`/mb/ws/2/recording/${R('1')}`).length, 1);
   assert.equal(hitsFor('/lb/1/metadata/recording/').length, 1);
   const lf = new URL(hitsFor('/lastfm/2.0/')[0], 'http://x').searchParams;
-  assert.deepEqual([lf.get('method'), lf.get('artist'), lf.get('track'), lf.get('mbid')], ['track.gettoptags', 'Some Artist', 'Some Song', R('1')]);
+  assert.deepEqual([lf.get('method'), lf.get('artist'), lf.get('track'), lf.has('mbid')], ['track.gettoptags', 'Some Artist', 'Some Song', false], 'Last.fm is asked by artist and title only');
   assert.deepEqual(sources(id), ['lastfm', 'listenbrainz', 'musicbrainz']);
   assert.deepEqual(checks(id), [{ source: 'lastfm', ref: R('1') }, { source: 'listenbrainz', ref: R('1') }, { source: 'musicbrainz', ref: R('1') }]);
   assert.equal(getFeatureMap().byId(id)!.family, 'Electronic');
@@ -169,6 +170,16 @@ test('a provider is given up on for the run after 5 errors in a row', async () =
   assert.equal(asked.size, 5);
   assert.equal(r.errors, 5);
   assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM recognition_checks WHERE source = 'lastfm'")!.n, 7, 'other providers carry on');
+});
+
+test('a track deleted during the run does not stop the run', async () => {
+  track('t-vanish', { mbid: R('7'), artist: 'Vanishing', title: 'Gone' });
+  track('t-stays', { mbid: R('8'), artist: 'Staying', title: 'Here' });
+  const r = await recogniseMusic(() => undefined);
+  assert.equal(db.get("SELECT 1 FROM items WHERE id = 't-vanish'"), undefined);
+  assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM recognition_checks WHERE item_id = 't-vanish'")!.n, 0);
+  assert.deepEqual(checks('t-stays').map((c) => c.source), ['lastfm', 'listenbrainz', 'musicbrainz']);
+  assert.equal(r.errors, 0);
 });
 
 test('a rerun makes no calls', async () => {

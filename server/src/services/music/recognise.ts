@@ -101,9 +101,14 @@ async function tagTracks(sources: Source[], limit: number, progress: (p: number)
       return undefined;
     }
   };
+  /** Store a source's tags and its check; nothing when the track was removed (e.g. by a scan) during the run. */
   const record = (t: Pending, source: Source, tags: RecordingTag[], ref: string | null) => {
-    saveTrackGenres(t.id, source, tags);
-    db.run('INSERT OR REPLACE INTO recognition_checks (item_id, source, checked_at, ref) VALUES (?, ?, ?, ?)', t.id, source, Date.now(), ref);
+    const stored = db.tx(() => {
+      saveTrackGenres(t.id, source, tags);
+      return db.run('INSERT OR REPLACE INTO recognition_checks (item_id, source, checked_at, ref) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM items WHERE id = ?)',
+        t.id, source, Date.now(), ref, t.id).changes > 0;
+    });
+    if (!stored) return;
     if (tags.length) tagged.add(t.id);
     dirty.add(t.id);
   };
@@ -114,43 +119,46 @@ async function tagTracks(sources: Source[], limit: number, progress: (p: number)
     }
   };
 
-  for (let i = 0; i < rows.length && aborted.size < sources.length; i += CHUNK) {
-    const chunk = rows.slice(i, i + CHUNK);
-    const lb = chunk.filter((t) => t.need_listenbrainz && t.mbid);
-    if (lb.length && !aborted.has('listenbrainz')) {
-      const found = await attempt('listenbrainz', () => lbRecordingTags([...new Set(lb.map((t) => t.mbid!))]));
-      if (found) for (const t of lb) record(t, 'listenbrainz', found.get(t.mbid!) ?? [], t.mbid);
-    }
-    for (const t of chunk) {
-      const song = songOf(t);
-      if (t.need_musicbrainz && !aborted.has('musicbrainz')) {
-        if (t.mbid) {
-          const tags = await attempt('musicbrainz', () => mbRecordingTags(t.mbid!));
-          if (tags) record(t, 'musicbrainz', tags, t.mbid);
-        } else if (!song) {
-          record(t, 'musicbrainz', [], null); // nothing to look it up by
-        } else {
-          const mbid = await attempt('musicbrainz', () => mbFindRecording({ ...song, durationMs: t.duration_ms }));
-          if (mbid === null) record(t, 'musicbrainz', [], null);
-          else if (mbid) {
-            const tags = await attempt('musicbrainz', () => mbRecordingTags(mbid));
-            if (tags) record(t, 'musicbrainz', tags, mbid);
+  try {
+    for (let i = 0; i < rows.length && aborted.size < sources.length; i += CHUNK) {
+      const chunk = rows.slice(i, i + CHUNK);
+      const lb = chunk.filter((t) => t.need_listenbrainz && t.mbid);
+      if (lb.length && !aborted.has('listenbrainz')) {
+        const found = await attempt('listenbrainz', () => lbRecordingTags([...new Set(lb.map((t) => t.mbid!))]));
+        if (found) for (const t of lb) record(t, 'listenbrainz', found.get(t.mbid!) ?? [], t.mbid);
+      }
+      for (const t of chunk) {
+        const song = songOf(t);
+        if (t.need_musicbrainz && !aborted.has('musicbrainz')) {
+          if (t.mbid) {
+            const tags = await attempt('musicbrainz', () => mbRecordingTags(t.mbid!));
+            if (tags) record(t, 'musicbrainz', tags, t.mbid);
+          } else if (!song) {
+            record(t, 'musicbrainz', [], null); // nothing to look it up by
+          } else {
+            const mbid = await attempt('musicbrainz', () => mbFindRecording({ ...song, durationMs: t.duration_ms }));
+            if (mbid === null) record(t, 'musicbrainz', [], null);
+            else if (mbid) {
+              const tags = await attempt('musicbrainz', () => mbRecordingTags(mbid));
+              if (tags) record(t, 'musicbrainz', tags, mbid);
+            }
+          }
+        }
+        if (t.need_lastfm && !aborted.has('lastfm')) {
+          if (!song) record(t, 'lastfm', [], t.mbid);
+          else {
+            const tags = await attempt('lastfm', () => lastfmTrackTags({ ...song, apiKey }));
+            if (tags) record(t, 'lastfm', tags, t.mbid);
           }
         }
       }
-      if (t.need_lastfm && !aborted.has('lastfm')) {
-        if (!song) record(t, 'lastfm', [], t.mbid);
-        else {
-          const tags = await attempt('lastfm', () => lastfmTrackTags({ ...song, mbid: t.mbid, apiKey }));
-          if (tags) record(t, 'lastfm', tags, t.mbid);
-        }
-      }
+      flush(false);
+      progress(30 + 55 * (Math.min(i + CHUNK, rows.length) / rows.length));
     }
-    flush(false);
-    progress(30 + 55 * (Math.min(i + CHUNK, rows.length) / rows.length));
+  } finally {
+    flush(true);
+    result.tagged = tagged.size;
   }
-  flush(true);
-  result.tagged = tagged.size;
 }
 
 /**
