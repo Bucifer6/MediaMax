@@ -296,6 +296,9 @@ test('diagnostics.zip: admin only, rate limited, and no planted secret leaks', a
   saveSecuritySettings({ crowdsec: { url: 'http://crowdsec:8080', machineId: 'mediamax-dashboard', password: P.cs } } as any);
   setKv('metadata', { providers: { tvdb: { enabled: true, apiKey: P.tvdb, pin: P.tvdbPin } } });
   setKv('epg.schedulesDirect', { username: 'sduser', passwordHash: P.sd });
+  // A person's playlist import report and its song lists are theirs: never in the bundle.
+  setKv('playlistImport:last:u-diag', { id: 'j1', results: [{ name: 'PLANTplaylistName', missing: [{ title: 'PLANTsongTitle' }] }] });
+  setKv('playlistImport:lastRows:u-diag', { rows: [['PLANTplaylistName', 'missing', 'PLANTartistName', 'PLANTsongTitle', '']], dropped: 0 });
   const log = logger('test');
   log.info(`GET /api/v1/stream/hls/x/master.m3u8?token=${P.logTok}&api_key=${P.logKey}`);
   log.info(`upstream Authorization: Bearer ${P.logBearer}`);
@@ -319,6 +322,8 @@ test('diagnostics.zip: admin only, rate limited, and no planted secret leaks', a
   const sys = JSON.parse(files.get('system.json')!.toString());
   assert.ok(sys.version && sys.os.platform && sys.cpu.cores >= 1);
   const settings = JSON.parse(files.get('settings.json')!.toString());
+  assert.ok(!Object.keys(settings).some((k) => k.startsWith('playlistImport:')), 'per-user playlist import keys left out');
+  for (const v of ['PLANTplaylistName', 'PLANTsongTitle', 'PLANTartistName']) assert.ok(!all.includes(v), `${v} (a user's import report) leaked into the diagnostics bundle`);
   assert.equal(settings.server.transcoding.enabled, true);
   assert.ok(files.get('logs/vibe.log')!.toString().includes('[redacted]'));
   // Rate limit.

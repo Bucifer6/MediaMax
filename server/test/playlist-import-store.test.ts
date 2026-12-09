@@ -71,6 +71,31 @@ test('deleting the user cascades the imports and their keys', () => {
   assert.equal(db.get('SELECT 1 FROM playlist_import_keys WHERE import_id = ?', id), undefined);
 });
 
+test('deleting an account or a profile removes their last import report and its song rows', async () => {
+  const profiles = await import('../src/services/profiles.ts');
+  const admin = await auth.createUser({ username: 'pistore-admin', password: 'pass1234', isAdmin: true });
+  const owner = await auth.createUser({ username: 'pistore-owner', password: 'pass1234' });
+  const prof = await profiles.createProfile(auth.getUser(owner.id)!, owner.id, { displayName: 'Second' });
+  const keep = await auth.createUser({ username: 'pistore-keep', password: 'pass1234' });
+  const job: PlaylistImportJob = { id: 'j2', source: 'file', state: 'done', phase: 'saving', progress: 1, startedAt: now, finishedAt: now, results: [], error: null };
+  const keys = (u: string) => db.all<{ key: string }>('SELECT key FROM settings WHERE key IN (?, ?)', `playlistImport:last:${u}`, `playlistImport:lastRows:${u}`).length;
+  for (const u of [owner.id, prof.id, keep.id]) {
+    store.saveLastJob(u, job);
+    store.saveLastRows(u, { rows: [['P', 'missing', 'A', 'T', '']], dropped: 0 });
+    assert.equal(keys(u), 2);
+  }
+  profiles.deleteProfile(auth.getUser(owner.id)!, prof.id);
+  assert.equal(keys(prof.id), 0, 'profile deleted: its report is gone');
+  assert.equal(keys(owner.id), 2, 'the account keeps its own');
+  // Profile again, then the whole account (its profiles go with it).
+  const prof2 = await profiles.createProfile(auth.getUser(owner.id)!, owner.id, { displayName: 'Third' });
+  store.saveLastJob(prof2.id, job);
+  auth.deleteUser(owner.id, admin.id);
+  assert.equal(keys(owner.id), 0, 'account deleted: its report is gone');
+  assert.equal(keys(prof2.id), 0, "and its profiles' reports");
+  assert.equal(keys(keep.id), 2, "other people's reports stay");
+});
+
 test('settings: enabled by default; every secret is masked and kept when saved back masked', () => {
   const s = getSettings().playlistImport;
   assert.equal(s.enabled, true);
