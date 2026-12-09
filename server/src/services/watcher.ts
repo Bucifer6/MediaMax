@@ -7,7 +7,7 @@ import { scanLibrary } from './scanner.js';
 import { DirWatcher, folderSignatures } from './storage/dirwatch.js';
 import { getStorageSettings, noteDiskAwake, stateForKey, diskKeyForPath, MIN_POLL_MINUTES } from './storage/storage.js';
 import { inWindow } from './storage/window.js';
-import { isNetworkPath } from './storage/mounts.js';
+import { isNetworkPath, networkRootsKnown, refreshNetworkRoots } from './storage/mounts.js';
 import type { StorageLibraryInfo, StorageSettings } from '@mediamax/shared';
 
 const log = logger('watcher');
@@ -125,9 +125,17 @@ function watchFolder(lib: { id: string; name: string }, p: string, again: boolea
  * folder needs it. Runs every minute: a folder that couldn't be watched is tried again after watchTiming.retryMs.
  */
 export function syncWatchers() {
+  // Windows / macOS: which drives are network shares is asked of the system first (a mapped drive watched natively
+  // misses what other computers write to the share).
+  if (!networkRootsKnown()) {
+    void refreshNetworkRoots().then(() => syncWatchers());
+    return;
+  }
   const mode = getStorageSettings().watchMode;
   const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
-  const wanted = new Map(libs.map((l) => [l.id, `${mode}|${l.paths}`]));
+  // The key holds each folder's mode too: a drive found to be a share later (mapped meanwhile) is polled from then on.
+  const keyOf = (l: { paths: string }) => `${mode}|${l.paths}|${parseJson<string[]>(l.paths, []).map((p) => pathWatchMode(mode, p)).join(',')}`;
+  const wanted = new Map(libs.map((l) => [l.id, keyOf(l)]));
   for (const [id, w] of watched) {
     if (wanted.get(id) !== w.key) {
       for (const f of w.folders.values()) f.w.close();
@@ -150,7 +158,7 @@ export function syncWatchers() {
     }
     // A library with folders on both kinds of disk shows as native (its folder count); its shares are still polled.
     const libMode = modes.includes('native') ? 'native' : pathWatchMode(mode, paths[0] ?? '');
-    const entry: LibWatch = { key: `${mode}|${lib.paths}`, mode: libMode, folders: new Map() };
+    const entry: LibWatch = { key: wanted.get(lib.id)!, mode: libMode, folders: new Map() };
     paths.forEach((p, i) => {
       if (modes[i] === 'native') entry.folders.set(p, watchFolder(lib, p, false));
     });

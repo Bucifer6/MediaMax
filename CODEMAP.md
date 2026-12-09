@@ -90,8 +90,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `pollIntervalMinutes`) for network shares (`isNetworkPath`: UNC paths or Linux network mounts); native / poll / off as named.
 - Watch out: native watching of Windows SMB shares reported bursts that started scans during playback and blocked the
   server; that is why auto polls shares. `StorageLibraryInfo.watch.mode` is the effective mode (never `auto`).
-- Watch out: `mounts()` is Linux-only, so Windows mapped drive letters and macOS `/Volumes` shares count as local
-  (native). Disk-friendly mode also gates polling of shares to the window. Polling (default every 15 min, at least 5)
+- Watch out: `mounts()` is Linux-only; Windows mapped drives (`net use`, else CIM DriveType 4) and macOS shares
+  (`mount`) come from `networkRoots()` (refreshed every 5 min; `syncWatchers` waits for the first read). WSL `drvfs`
+  and Docker Desktop `fakeowner` mounts count as shares too (changes from the host never reach inotify). Disk-friendly mode also gates polling of shares to the window. Polling (default every 15 min, at least 5)
   takes its first signatures when the timer starts (boot, mode switch); signatures are per top-level folder
   (`folderSignatures`), so a poll scans only the folders whose timestamps changed (plus the root's own files).
 - Watch out: a native watcher whose folder couldn't be reached at start (`DirWatcher.failed`) is started again by the
