@@ -108,3 +108,12 @@ test('an import has a read budget across all its requests', async () => {
     await assert.rejects(importText(new Response('x'.repeat(1000))), /more data than an import may read/);
   });
 });
+
+test('library links may not lead to macOS system or account folders, or to Windows administrative shares', async () => {
+  const { isSystemPath } = await import('../src/util/servablePaths.ts');
+  for (const p of ['/private/etc/master.passwd', '/Users/a/Library/Keychains/login.keychain-db', '/System/Library/x', '/Library/Preferences/x']) assert.ok(isSystemPath(p, 'darwin'), p);
+  assert.ok(!isSystemPath('/Users/a/Movies/Film.mkv', 'darwin') && !isSystemPath('/Volumes/Media/Film.mkv', 'darwin'));
+  for (const p of ['\\\\localhost\\C$\\ProgramData\\Vibe\\vibe.db', '\\\\server\\d$\\x', '\\\\?\\C:\\x', '\\\\.\\PhysicalDrive0']) assert.ok(isSystemPath(p, 'win32'), p);
+  assert.ok(!isSystemPath('\\\\nas\\media\\Film.mkv', 'win32') && !isSystemPath('D:\\Films\\Film.mkv', 'win32'));
+  assert.ok(!isSystemPath('/private/x', 'linux'), 'other systems are unchanged');
+});
