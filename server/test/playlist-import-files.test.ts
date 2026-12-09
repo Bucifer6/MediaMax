@@ -168,3 +168,49 @@ test('more than 10,000 rows keeps the first 10,000 and flags truncated', () => {
   const small = parsePlaylistFile('s.csv', buf('artist,title\nA,T\n'));
   assert.ok(!small.playlists[0].truncated);
 });
+
+test('XSPF: hostile input stays fast', () => {
+  const head = '<?xml version="1.0"?><playlist xmlns="http://xspf.org/ns/0/"><trackList>';
+  for (const unit of ['<!--', '<track>', '<track ', '<![CDATA[', '<!DOCTYPE [', '<title>']) {
+    const b = buf(head + unit.repeat(Math.ceil(4_000_000 / unit.length)));
+    const t0 = Date.now();
+    try { parsePlaylistFile('h.xspf', b); } catch (e: any) { assert.equal(e.statusCode, 400); }
+    assert.ok(Date.now() - t0 < 1000, `${unit} took ${Date.now() - t0} ms`);
+  }
+});
+
+test('XSPF: path-only entries are kept, titled from the file name and keyed by path', () => {
+  const xml = '<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><location>file:///m/My%20Song.mp3</location></track></trackList></playlist>';
+  const t = parsePlaylistFile('p.xspf', buf(xml)).playlists[0].tracks[0];
+  assert.deepEqual([t.title, t.artists, t.key, t.filePath], ['My Song', [], 'file:///m/My%20Song.mp3', 'file:///m/My%20Song.mp3']);
+});
+
+test('Spotify JSON: same-named playlists get distinct ids', () => {
+  const pl = (n: string) => ({ name: n, items: [{ track: { trackName: 'T', artistName: 'A', albumName: '', trackUri: 'u' } }] });
+  const r = parsePlaylistFile('P.json', buf(JSON.stringify({ playlists: [pl('Mix'), pl('Other'), pl('Mix'), pl('Mix')] })));
+  assert.deepEqual(r.playlists.map((p) => [p.id, p.name]), [['Mix', 'Mix'], ['Other', 'Other'], ['Mix#2', 'Mix'], ['Mix#3', 'Mix']]);
+});
+
+test('Exportify artists: ; separated, or , separated with \\, as an escaped comma', () => {
+  const head = 'Track URI,Track Name,Artist Name(s),Album Name,Duration (ms),ISRC\n';
+  const r = parsePlaylistFile('e.csv', buf(head + 'u1,T,"A;B, Jr",Al,1000,\nu2,T,"Tyler\\, The Creator,Frank Ocean",Al,1000,\n'));
+  assert.deepEqual(r.playlists[0].tracks[0].artists, ['A', 'B, Jr']);
+  assert.deepEqual(r.playlists[0].tracks[1].artists, ['Tyler, The Creator', 'Frank Ocean']);
+});
+
+test('generic CSV durations: ms header, seconds, clock times, big plain numbers', () => {
+  const d = (header: string, v: string) => parsePlaylistFile('d.csv', buf(`artist,title,${header}\nA,T,${v}\n`)).playlists[0].tracks[0].durationMs;
+  assert.equal(d('duration_ms', '215000'), 215000);
+  assert.equal(d('Duration (ms)', '500'), 500);
+  assert.equal(d('duration', '215'), 215000);
+  assert.equal(d('duration', '3:35'), 215000);
+  assert.equal(d('duration', '1:02:03'), 3723000);
+  assert.equal(d('duration', '215000'), 215000);
+  assert.equal(d('duration', '') ?? null, null);
+});
+
+test('Windows-1252 CSV is read; a binary file is still refused', () => {
+  const r = parsePlaylistFile('x.csv', Buffer.concat([Buffer.from('artist,title\n'), Buffer.from([0x42, 0x65, 0x79, 0x6f, 0x6e, 0x63, 0xe9]), Buffer.from(',Halo\n')]));
+  assert.equal(r.playlists[0].tracks[0].artists[0], 'Beyoncé');
+  rejects('x.csv', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]));
+});

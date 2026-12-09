@@ -31,6 +31,36 @@ function playlist(id: string, name: string, tracks: SourceTrack[]): SourcePlayli
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+/** A CSV duration cell in ms: header with "ms" says ms; `m:ss` / `h:mm:ss` are clock times; plain numbers under 36000 are seconds. */
+function csvDurationMs(raw: string, header: string): number | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (v.includes(':')) {
+    const parts = v.split(':').map(Number);
+    if (parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    const secs = parts.reduce((a, n) => a * 60 + n, 0);
+    return secs > 0 ? Math.round(secs * 1000) : null;
+  }
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (/(^|[^a-z])ms($|[^a-z])|millis/i.test(header) || n >= 36000) return Math.round(n);
+  return Math.round(n * 1000);
+}
+
+/** Exportify's artist cell: `;`-separated when it has a `;`, otherwise `,`-separated with `\,` standing for a comma in a name. */
+function splitExportifyArtists(cell: string): string[] {
+  if (cell.includes(';')) return cell.split(';').map((s) => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < cell.length; i++) {
+    if (cell[i] === '\\' && cell[i + 1] === ',') { cur += ','; i++; }
+    else if (cell[i] === ',') { out.push(cur); cur = ''; }
+    else cur += cell[i];
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
 const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
@@ -52,11 +82,10 @@ function readCsv(text: string, delim: string): string[][] {
   let row: string[] = [];
   let field = '';
   let quoted = false;
-  let wasQuoted = false;
-  const endField = () => { row.push(field); field = ''; wasQuoted = false; };
+  const endField = () => { row.push(field); field = ''; };
   const endRow = () => {
     endField();
-    if (row.length > 1 || row[0].trim() !== '' || wasQuoted) rows.push(row);
+    if (row.length > 1 || row[0].trim() !== '') rows.push(row);
     row = [];
   };
   for (let i = 0; i < text.length; i++) {
@@ -65,7 +94,7 @@ function readCsv(text: string, delim: string): string[][] {
       if (c === '"') {
         if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
       } else field += c;
-    } else if (c === '"' && field === '') { quoted = true; wasQuoted = true; }
+    } else if (c === '"' && field === '') { quoted = true; }
     else if (c === delim) endField();
     else if (c === '\n') endRow();
     else if (c === '\r') { if (text[i + 1] === '\n') i++; endRow(); }
@@ -124,11 +153,11 @@ function parseCsv(fileName: string, text: string): ParsedPlaylistFile | null {
     const title = cell(r, cTitle);
     if (!title) continue;
     const a = cell(r, cArtist);
-    const artists = format === 'exportify' ? a.split(',').map((s) => s.trim()).filter(Boolean) : a ? [a] : [];
+    const artists = format === 'exportify' ? splitExportifyArtists(a) : a ? [a] : [];
     const dur = cell(r, cDur);
     const t = mkTrack(format === 'exportify' ? cell(r, cUri) : null, title, artists, {
       album: cell(r, cAlbum),
-      durationMs: dur ? num(dur) : null,
+      durationMs: csvDurationMs(dur, header[cDur] ?? ''),
       isrc: cell(r, cIsrc),
     });
     const pl = format === 'tunemymusic' ? cell(r, cPl) || name : name;
@@ -150,6 +179,7 @@ function parseJson(fileName: string, text: string): ParsedPlaylistFile {
 
   if (Array.isArray(o.playlists)) {
     const out: SourcePlaylistData[] = [];
+    const seen = new Map<string, number>();
     for (const pl of o.playlists) {
       const p = obj(pl);
       if (!p || !Array.isArray(p.items)) continue;
@@ -162,7 +192,9 @@ function parseJson(fileName: string, text: string): ParsedPlaylistFile {
         const artist = str(t.artistName);
         tracks.push(mkTrack(str(t.trackUri), title, artist ? [artist] : [], { album: str(t.albumName) }));
       }
-      out.push(playlist(name, name, tracks));
+      const n = (seen.get(name) ?? 0) + 1;
+      seen.set(name, n);
+      out.push(playlist(n === 1 ? name : `${name}#${n}`, name, tracks));
     }
     return { format: 'spotify-json', playlists: out };
   }
@@ -217,27 +249,79 @@ function xmlText(s: string): string {
     return XML_ENTITIES[e.toLowerCase()] ?? m; // custom entities stay as written, never expanded
   }).trim();
 }
-function xmlChild(block: string, tag: string): string {
-  const m = new RegExp(`<(?:[\\w.-]+:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?${tag}\\s*>`, 'i').exec(block);
-  return m ? xmlText(m[1]) : '';
-}
-
-function parseXspf(fileName: string, text: string): ParsedPlaylistFile {
-  const xml = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, '');
-  const listAt = xml.search(/<(?:[\w.-]+:)?trackList\b/i);
-  const head = listAt >= 0 ? xml.slice(0, listAt) : xml;
-  const name = xmlChild(head.replace(/^[\s\S]*?<(?:[\w.-]+:)?playlist\b/i, ''), 'title') || baseName(fileName);
+/** XSPF read with one linear pass over the tags (indexOf only, so hostile input can't make it quadratic). */
+function parseXspf(fileName: string, xml: string): ParsedPlaylistFile {
+  const FIELDS = new Set(['title', 'creator', 'album', 'duration', 'location']);
   const tracks: SourceTrack[] = [];
-  for (const m of xml.matchAll(/<(?:[\w.-]+:)?track(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w.-]+:)?track\s*>/gi)) {
-    const b = m[1];
-    const title = xmlChild(b, 'title');
-    if (!title) continue;
-    const creator = xmlChild(b, 'creator');
-    const location = xmlChild(b, 'location');
-    tracks.push(mkTrack(location || null, title, creator ? [creator] : [], { album: xmlChild(b, 'album'), durationMs: num(xmlChild(b, 'duration')), filePath: location }));
-    // Keyed by the path when that is all there is, otherwise by artist + title.
-    if (creator || !location) tracks[tracks.length - 1].key = normKey(creator, title);
+  let playlistTitle = '';
+  let seenList = false;
+  let cur: Record<string, string> | null = null;
+  let field: string | null = null;
+  let buf = '';
+  const finish = () => {
+    if (!cur) return;
+    const location = cur.location ?? '';
+    let title = cur.title ?? '';
+    if (!title && location) {
+      let leaf = location.split(/[\\/]/).pop() ?? '';
+      try { leaf = decodeURIComponent(leaf); } catch { /* keep as written */ }
+      title = leaf.replace(/\.[^.]*$/, '');
+    }
+    if (title) {
+      const creator = cur.creator ?? '';
+      const t = mkTrack(creator ? null : location || null, title, creator ? [creator] : [], { album: cur.album, durationMs: num(cur.duration), filePath: location });
+      tracks.push(t);
+    }
+    cur = null;
+  };
+  let pos = 0;
+  while (pos < xml.length) {
+    const lt = xml.indexOf('<', pos);
+    if (lt < 0) break;
+    if (field) buf += xmlText(xml.slice(pos, lt));
+    if (xml.startsWith('<!--', lt)) { const e = xml.indexOf('-->', lt + 4); if (e < 0) break; pos = e + 3; continue; }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const e = xml.indexOf(']]>', lt + 9);
+      if (e < 0) break;
+      if (field) buf += xml.slice(lt + 9, e);
+      pos = e + 3;
+      continue;
+    }
+    if (xml.startsWith('<?', lt)) { const e = xml.indexOf('?>', lt + 2); if (e < 0) break; pos = e + 2; continue; }
+    const gt = xml.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    if (xml.startsWith('<!', lt)) {
+      // DOCTYPE: skipped whole, an internal subset included; nothing in it is ever expanded.
+      let end = gt;
+      if (xml.slice(lt, gt).includes('[')) {
+        const close = xml.indexOf(']', lt);
+        if (close < 0) break;
+        end = xml.indexOf('>', close);
+        if (end < 0) break;
+      }
+      pos = end + 1;
+      continue;
+    }
+    pos = gt + 1;
+    const m = /^<(\/?)(?:[\w.-]+:)?([\w.-]+)/.exec(xml.slice(lt, Math.min(gt, lt + 200)));
+    if (!m) continue;
+    const closing = m[1] === '/';
+    const tag = m[2].toLowerCase();
+    const selfClosing = xml[gt - 1] === '/';
+    if (tag === 'tracklist' && !closing) seenList = true;
+    else if (tag === 'track') {
+      if (closing) { finish(); field = null; } else if (!selfClosing) { finish(); cur = {}; field = null; }
+    } else if (FIELDS.has(tag)) {
+      if (closing) {
+        if (field === tag) {
+          const v = buf.trim();
+          if (cur) { if (!(tag in cur)) cur[tag] = v; } else if (tag === 'title' && !seenList && !playlistTitle) playlistTitle = v;
+        }
+        field = null;
+      } else if (!selfClosing && (cur || (tag === 'title' && !seenList))) { field = tag; buf = ''; }
+    }
   }
+  const name = playlistTitle || baseName(fileName);
   return { format: 'xspf', playlists: [playlist(name, name, tracks)] };
 }
 
@@ -279,7 +363,7 @@ export function parsePlaylistFile(fileName: string, bytes: Buffer): ParsedPlayli
   if (bytes[0] === 0xff && bytes[1] === 0xfe) text = bytes.subarray(2).toString('utf16le');
   else {
     if (bytes.includes(0)) throw unreadable('it is not a text playlist file');
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw unreadable('it is not a text playlist file'); }
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); } // Excel's "CSV" is ANSI
   }
   text = text.replace(/^﻿/, '');
   const trimmed = text.trim();
