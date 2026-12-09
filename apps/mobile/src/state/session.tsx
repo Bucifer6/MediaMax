@@ -143,6 +143,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           anon.systemInfo(),
           anon.branding(),
           storedToken ? anon.me() : Promise.resolve(null),
+          storedToken ? anon.refreshUrlToken() : Promise.resolve(),
         ]);
         if (gen !== activateGenRef.current) return;
         if (sysRes.status === 'rejected') throw sysRes.reason;
@@ -265,11 +266,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // Realtime socket while signed in.
   useEffect(() => {
     if (status !== 'signed-in' || !api?.token) return;
-    const url = api.wsUrl();
-    if (!url) return;
     // Rejected for auth (revoked token, signed out elsewhere, role changed): ask the server. A 401 signs out through
     // the client's onUnauthorized (which tears this socket down); a still-valid session reconnects.
-    const ws = new RealtimeSocket(url, {
+    const ws = new RealtimeSocket(() => api.wsUrl(), {
       onUnauthorized: () => {
         api.me().then(
           (me) => {
@@ -394,7 +393,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const completeLogin = useCallback(
     async (auth: AuthResponse) => {
       if (!server) return;
-      await secureSet(tokenKey(server.id), auth.token);
+      await Promise.all([secureSet(tokenKey(server.id), auth.token), api?.withToken(auth.token).refreshUrlToken()]);
       void setJSON(userKey(server.id), auth.user);
       setToken(auth.token);
       setUser(auth.user);
@@ -405,7 +404,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       );
       setStatus('signed-in');
     },
-    [server, persistServers],
+    [api, server, persistServers],
   );
 
   const signOut = useCallback(async () => {
@@ -426,7 +425,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const completeProfilePick = useCallback(
     async (auth?: AuthResponse) => {
       if (auth && server) {
-        await secureSet(tokenKey(server.id), auth.token);
+        await Promise.all([secureSet(tokenKey(server.id), auth.token), api?.withToken(auth.token).refreshUrlToken()]);
         void setJSON(userKey(server.id), auth.user);
         setToken(auth.token);
         setUser(auth.user);
@@ -434,7 +433,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       setNeedsProfilePick(false);
     },
-    [server, persistServers],
+    [api, server, persistServers],
   );
 
   const updatePreferences = useCallback(

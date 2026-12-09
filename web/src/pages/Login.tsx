@@ -225,8 +225,8 @@ export function Login() {
       setToken(token);
       api.auth
         .me()
-        .then((me) => {
-          login({ token, user: me });
+        .then(async (me) => {
+          await login({ token, user: me });
           navigate(me.profileCount ? '/profiles' : '/', { replace: true });
         })
         .catch((e) => {
@@ -276,7 +276,7 @@ export function Login() {
     }
     setBusy(true);
     try {
-      login(await api.auth.profileLogin(p.id));
+      await login(await api.auth.profileLogin(p.id));
     } catch (e) {
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.auth.profileLogin(p.id, undefined, code) });
       else setError(signInErrorMessage(e));
@@ -290,7 +290,7 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      login(await api.auth.profileLogin(selected.id, pin));
+      await login(await api.auth.profileLogin(selected.id, pin));
     } catch (e) {
       const id = selected.id;
       if (isTotpRequired(e)) setTotp({ retry: (code) => api.auth.profileLogin(id, pin, code) });
@@ -306,7 +306,7 @@ export function Login() {
     setError(null);
     try {
       const u = username.trim();
-      login(await api.auth.login(u, password));
+      await login(await api.auth.login(u, password));
     } catch (err) {
       const u = username.trim();
       const pw = password;

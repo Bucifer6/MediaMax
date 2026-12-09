@@ -42,6 +42,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build -w shared
+      - run: npm test -w web
       - run: npm run build -w web
 
   mobile:

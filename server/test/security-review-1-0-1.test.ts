@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const { buildApp } = await import('../src/app.ts');
 const { db } = await import('../src/db.ts');
-const { createUser, issueToken, createApiKey, updateMe, requestLinkCode, _resetLinks } = await import('../src/services/auth.ts');
+const { consumeDeviceTicket, authenticate, deviceUrlToken, createUser, issueToken, createApiKey, updateMe, requestLinkCode, _resetLinks } = await import('../src/services/auth.ts');
 const { isPlainMedia } = await import('../src/util/sniff.ts');
 const { soapArg } = await import('../src/services/dlna.ts');
 const { xmlTag } = await import('../src/services/renderers/xml.ts');
@@ -25,6 +25,15 @@ test('an admin media-URL token cannot run admin actions or renew itself', async 
   const { token } = issueToken(admin.id, { deviceId: 'rv-url-dev', deviceName: 'Browser', platform: 'web' });
   const urlToken = await urlTokenFor(token);
 
+  const ctx = authenticate(token)!;
+  const earlier = deviceUrlToken(ctx.deviceRowId, Date.now() - 60_000);
+  assert.equal(authenticate(earlier)?.token, earlier, 'child media URLs retain their original expiry');
+  const issued = await app.inject({ method: 'POST', url: '/api/v1/auth/ws-ticket', headers: bearer(token) });
+  assert.equal(issued.statusCode, 200);
+  const { ticket } = issued.json();
+  assert.equal(consumeDeviceTicket(ticket, 'backup:test'), null);
+  assert.equal(consumeDeviceTicket(ticket, 'ws')?.user.id, admin.id);
+  assert.equal(consumeDeviceTicket(ticket, 'ws'), null);
   const backup = await app.inject({ method: 'POST', url: '/api/v1/admin/backups', headers: bearer(urlToken) });
   assert.equal(backup.statusCode, 403, 'URL token must not create a backup');
   const list = await app.inject({ method: 'GET', url: '/api/v1/admin/backups', headers: bearer(urlToken) });
@@ -34,9 +43,9 @@ test('an admin media-URL token cannot run admin actions or renew itself', async 
   const renew = await app.inject({ method: 'GET', url: '/api/v1/auth/url-token', headers: bearer(urlToken) });
   assert.equal(renew.statusCode, 403, 'URL token must not mint a fresh one');
 
-  // Files the browser opens by URL still work with it: a backup download reaches the handler (404: no such backup).
+  // A media link must not grant backup access, even when the archive name is known.
   const dl = await app.inject({ method: 'GET', url: '/api/v1/admin/backups/none.tar.gz/download', headers: bearer(urlToken) });
-  assert.notEqual(dl.statusCode, 403);
+  assert.equal(dl.statusCode, 403);
   // And the session itself keeps every admin right.
   const ok = await app.inject({ method: 'GET', url: '/api/v1/admin/backups', headers: bearer(token) });
   assert.equal(ok.statusCode, 200);

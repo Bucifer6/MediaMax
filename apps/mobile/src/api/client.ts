@@ -398,8 +398,7 @@ export class MediaMaxClient {
     const now = Date.now();
     const fresh = urlTokens.get(`${this.baseUrl}|${this.token}`);
     if (!fresh || now > fresh.refreshAt) void this.refreshUrlToken();
-    // Never hand out an already-expired media token (e.g. after backgrounding or TV sleep); fall back to the session token.
-    return fresh && now < fresh.expiresAt ? fresh.token : this.token;
+    return fresh && now < fresh.expiresAt ? fresh.token : null;
   }
 
   /** Append ?token= for same-origin URLs handed to native components that cannot send headers. */
@@ -415,9 +414,9 @@ export class MediaMaxClient {
     return `${abs}${abs.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
   }
 
-  wsUrl(): string | null {
-    if (!this.token) return null;
-    return `${this.baseUrl.replace(/^http/i, 'ws')}${API_PREFIX}/ws?token=${encodeURIComponent(this.token)}`;
+  async wsUrl(): Promise<string> {
+    const { ticket } = await this.post<{ ticket: string }>('/auth/ws-ticket');
+    return `${this.baseUrl.replace(/^http/i, 'ws')}${API_PREFIX}/ws?ticket=${encodeURIComponent(ticket)}`;
   }
 
   async request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {

@@ -1,5 +1,5 @@
 import type { ClientEvent, ServerEvent } from '@mediamax/shared';
-import { getToken } from './client';
+import { getToken, http } from './client';
 
 type Handler = (ev: ServerEvent) => void;
 
@@ -14,18 +14,28 @@ class Realtime {
   private queue: ClientEvent[] = [];
   open = false;
 
-  connect() {
+  private generation = 0;
+  private connecting = false;
+
+  async connect() {
     this.wanted = true;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
     const token = getToken();
     if (!token) return;
+    if (this.connecting) return;
+    this.connecting = true;
+    const generation = this.generation;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let ws: WebSocket;
     try {
-      ws = new WebSocket(`${proto}://${location.host}/api/v1/ws?token=${encodeURIComponent(token)}`);
+      const { ticket } = await http.post<{ ticket: string }>('/auth/ws-ticket');
+      if (generation !== this.generation || token !== getToken()) return;
+      ws = new WebSocket(`${proto}://${location.host}/api/v1/ws?ticket=${encodeURIComponent(ticket)}`);
     } catch {
-      this.scheduleReconnect();
+      if (generation === this.generation && this.wanted) this.scheduleReconnect();
       return;
+    } finally {
+      if (generation === this.generation) this.connecting = false;
     }
     this.ws = ws;
     ws.onopen = () => {
@@ -52,6 +62,7 @@ class Realtime {
       });
     };
     ws.onclose = () => {
+      if (this.ws !== ws) return;
       if (this.pingTimer) window.clearInterval(this.pingTimer);
       this.pingTimer = null;
       this.ws = null;
@@ -77,6 +88,12 @@ class Realtime {
 
   disconnect() {
     this.wanted = false;
+    this.generation++;
+    this.connecting = false;
+    if (this.pingTimer) window.clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    this.queue = [];
+    this.setOpen(false);
     if (this.timer) window.clearTimeout(this.timer);
     this.timer = null;
     this.ws?.close();

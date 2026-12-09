@@ -58,7 +58,7 @@ export default function ProfilePicker() {
     try {
       const auth = await profilesApi.switchTo(p.id, pin);
       realtime.disconnect();
-      login(auth);
+      await login(auth);
       navigate(next, { replace: true });
     } catch (e) {
       if (e instanceof ApiRequestError && e.code === 'pin_required') setPinFor(p);

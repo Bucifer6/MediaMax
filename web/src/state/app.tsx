@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AuthResponse, Branding, FeatureFlags, Library, SystemInfo, Theme, User } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { ApiRequestError, getToken, setToken } from '../api/client';
+import { ApiRequestError, getToken, refreshUrlToken, setToken } from '../api/client';
 import { realtime } from '../api/ws';
 import { likeStore } from '../utils/like';
 import { DEFAULT_BRANDING, DEFAULT_FEATURES } from '../theme/defaults';
@@ -23,7 +23,7 @@ interface AppState {
   /** Temporary theme override (branding studio "preview on app"). */
   setPreviewTheme: (t: Theme | null) => void;
   setPreviewCss: (css: string | null) => void;
-  login: (auth: AuthResponse) => void;
+  login: (auth: AuthResponse) => Promise<void>;
   logout: () => Promise<void>;
   setUser: (u: User) => void;
   setBranding: (b: Branding) => void;
@@ -107,6 +107,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         api.branding.get(),
         hadToken ? api.auth.me() : Promise.resolve(null),
         hadToken ? api.libraries.list() : Promise.resolve(null),
+        hadToken ? refreshUrlToken() : Promise.resolve(),
       ]);
       if (cancelled) return;
       if (brand.status === 'fulfilled') {
@@ -198,8 +199,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('mm:unauthorized', h);
   }, []);
 
-  const login = useCallback((auth: AuthResponse) => {
+  const login = useCallback(async (auth: AuthResponse) => {
     setToken(auth.token);
+    await refreshUrlToken();
+    if (getToken() !== auth.token) return;
     setUserState(auth.user);
     setSystem((s) => (s ? { ...s, setupRequired: false } : s));
   }, []);

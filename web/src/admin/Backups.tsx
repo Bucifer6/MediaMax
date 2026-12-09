@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BackupInfo, ServerSettings } from '@mediamax/shared';
 import { api } from '../api/endpoints';
-import { API_BASE, ApiRequestError, withToken } from '../api/client';
+import { API_BASE, ApiRequestError } from '../api/client';
 import { useToast } from '../state/toast';
 import { useAsync } from '../hooks';
 import { Badge, EmptyState, ErrorState, Field, Modal, Skeleton, Spinner, useConfirm } from '../components/ui';
@@ -185,6 +185,13 @@ export function BackupsAdmin() {
       toast.error(e);
     }
   };
+  const download = async (id: string) => {
+    try {
+      location.assign(await api.admin.backupDownloadUrl(id));
+    } catch (e) {
+      toast.error(e);
+    }
+  };
   const doRestore = async () => {
     const t = restoreTarget;
     if (!t) return;
@@ -246,7 +253,7 @@ export function BackupsAdmin() {
                     <td><Badge tone={r.tone}>{r.label}</Badge></td>
                     <td className="td-actions">
                       <div className="row-gap row-end">
-                        <a className="btn btn-sm" href={withToken(api.admin.backupDownloadUrl(b.id))} download aria-label={tr('admin.backups.downloadBackupFromValue', { value: formatDateTime(b.createdAt) })}><Icon name="download" size={14} /> <span className="hide-sm">{tr('item.download')}</span></a>
+                        <button className="btn btn-sm" onClick={() => void download(b.id)} aria-label={tr('admin.backups.downloadBackupFromValue', { value: formatDateTime(b.createdAt) })}><Icon name="download" size={14} /> <span className="hide-sm">{tr('item.download')}</span></button>
                         <button className="btn btn-sm" onClick={() => setRestoreTarget({ kind: 'backup', backup: b })} disabled={restoring}><Icon name="refresh" size={14} /> <span className="hide-sm">{tr('admin.backups.restoreThisBackup2')}</span></button>
                         <button className="btn-icon" onClick={() => remove(b)} aria-label={tr('admin.backups.deleteBackup')} title={tr('item.delete')}><Icon name="trash" size={16} /></button>
                       </div>

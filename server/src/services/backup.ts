@@ -7,11 +7,12 @@ import { getSettings, serverId } from './settings.js';
 import { createTarGz, extractTarGz, walkFiles } from '../util/tar.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { logActivity } from './activity.js';
+import { restoreFolders, validateSnapshot } from '../util/restore.js';
 import { logger } from '../util/log.js';
 
 const log = logger('backup');
 /** Folders (under the data dir) included in backups. Caches, transcodes, trickplay and media are not. */
-export const BACKUP_DIRS = ['assets', 'avatars', 'artwork', 'plugins', 'plugin-data', 'subtitles'];
+export const BACKUP_DIRS = restoreFolders;
 const backupsDir = () => {
   const d = path.join(config.dataDir, 'backups');
   fs.mkdirSync(d, { recursive: true });
@@ -77,14 +78,18 @@ export function stageRestore(archive: Buffer, actor: User): { restartRequired: t
   try {
     extractTarGz(archive, check, { maxFiles: 200000, maxBytes: 8 * 1024 * 1024 * 1024 });
     const mf = path.join(check, 'backup.json');
-    if (!fs.existsSync(mf) || ![DB_FILE, ...LEGACY_DB_FILES].some((f) => fs.existsSync(path.join(check, f)))) throw badRequest('That file is not a Vibe backup');
+    const snapshot = [DB_FILE, ...LEGACY_DB_FILES].map(f => path.join(check, f)).find(f => fs.existsSync(f));
+    if (!fs.existsSync(mf) || !snapshot) throw badRequest('That file is not a Vibe backup');
     const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
     if (m.format !== 1) throw badRequest('Unsupported backup format');
+    try { validateSnapshot(snapshot); } catch { throw badRequest('Invalid Vibe database snapshot'); }
   } finally {
     fs.rmSync(check, { recursive: true, force: true });
   }
   createBackup('pre-restore', actor);
-  fs.writeFileSync(path.join(config.dataDir, 'restore-pending.tar.gz'), archive);
+  const pending = path.join(config.dataDir, 'restore-pending.tar.gz');
+  fs.writeFileSync(pending + '.tmp', archive, { mode: 0o600 });
+  fs.renameSync(pending + '.tmp', pending);
   logActivity('backup', 'Restore staged — it will be applied when Vibe restarts', { userId: actor.id, userName: actor.displayName, severity: 'warning' });
   log.warn('Restore staged; restart Vibe to apply it');
   return { restartRequired: true };

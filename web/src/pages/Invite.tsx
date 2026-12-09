@@ -34,7 +34,7 @@ export default function InvitePage() {
     setError(null);
     try {
       const auth = await api.invites.accept(code, { username: username.trim(), password, displayName: displayName.trim() || undefined });
-      login(auth);
+      await login(auth);
       navigate('/', { replace: true });
     } catch (err) {
       setError(errorMessage(err));

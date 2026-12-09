@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { ClientEvent, ServerEvent } from '@mediamax/shared';
-import { authenticate } from '../services/auth.js';
+import { authenticate, issueDeviceTicket, consumeDeviceTicket, currentDeviceSession } from '../services/auth.js';
 import { events, type WsClient } from '../services/events.js';
 import { serverId } from '../services/settings.js';
 import { handleSyncPlay, leaveAll } from '../services/syncplay.js';
 import { listSessions } from '../services/playback.js';
 import { newId } from '../util/ids.js';
-import { extractToken } from '../http.js';
+import { extractToken, requireUser, noCache } from '../http.js';
 import { announcePairedFor, announceTv, commandTargets, keyTargets, remoteStateExtras, REMOTE_KEYS } from '../services/pairing.js';
 
 /** How often an open socket pings and re-checks its session (tests shorten it). */
@@ -16,9 +16,14 @@ export const setWsRecheckMs = (ms: number) => {
 };
 
 export default async function wsRoutes(app: FastifyInstance) {
+  app.post('/auth/ws-ticket', async (req, reply) => {
+    noCache(reply);
+    return { ticket: issueDeviceTicket(requireUser(req), 'ws') };
+  });
   app.get('/ws', { websocket: true }, (socket, req) => {
-    const ctx = authenticate(extractToken(req));
-    if (!ctx) {
+    const ticket = (req.query as { ticket?: string }).ticket;
+    const ctx = ticket === undefined ? authenticate(extractToken(req)) : consumeDeviceTicket(ticket, 'ws');
+    if (!ctx || ctx.viaUrlToken) {
       socket.send(JSON.stringify({ type: 'error', message: 'Authentication required' } satisfies ServerEvent));
       socket.close(4001, 'unauthorized');
       return;
@@ -44,10 +49,9 @@ export default async function wsRoutes(app: FastifyInstance) {
     client.send({ type: 'hello', serverId: serverId(), userId: ctx.user.id });
     if (ctx.user.isAdmin) client.send({ type: 'sessions.updated', sessions: listSessions() });
     announcePairedFor(client.deviceRowId);
-    const token = extractToken(req);
     const ping = setInterval(() => {
       // A signed-out, revoked, disabled or demoted session must not keep receiving events on an old socket.
-      const now = authenticate(token);
+      const now = currentDeviceSession(ctx.deviceRowId);
       if (!now || now.user.id !== ctx.user.id || now.user.isAdmin !== ctx.user.isAdmin) {
         socket.close(4001, 'unauthorized');
         return;

@@ -31,7 +31,7 @@ export default function SetPasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      login(await passwordLinkApi.use(token, password));
+      await login(await passwordLinkApi.use(token, password));
       navigate('/', { replace: true });
     } catch (err) {
       setError(errorMessage(err));

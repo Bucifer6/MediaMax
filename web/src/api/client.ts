@@ -20,7 +20,7 @@ export function getToken(): string | null {
 export function setToken(token: string | null) {
   memoryToken = token;
   urlToken = null;
-  if (token) queueMicrotask(() => void refreshUrlToken());
+  urlTokenLoading = null;
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
@@ -183,29 +183,32 @@ export function mediaUrl(url: string | null | undefined, width?: number): string
 /**
  * A short-lived, signed token for media URLs (GET /auth/url-token): media URLs end up in logs, history and Cast
  * receivers, so they carry this instead of the long-lived session token. Refreshed in the background well before it
- * expires; until the first one arrives (or on an older server), the session token is used as before.
+ * expires. The device credential stays in authenticated request headers.
  */
-let urlToken: { token: string; for: string; refreshAt: number } | null = null;
+let urlToken: { token: string; for: string; refreshAt: number; expiresAt: number } | null = null;
 let urlTokenLoading: Promise<void> | null = null;
 export function refreshUrlToken(): Promise<void> {
   const session = getToken();
   if (!session) return Promise.resolve();
-  return (urlTokenLoading ??= fetch(`${API_BASE}/auth/url-token`, { headers: { Authorization: `Bearer ${session}` } })
+  if (urlTokenLoading) return urlTokenLoading;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  return (urlTokenLoading = fetch(`${API_BASE}/auth/url-token`, { signal: controller.signal, headers: { Authorization: `Bearer ${session}` } })
     .then(async (r) => {
       if (!r.ok) return;
       const j = (await r.json()) as { token?: string; expiresAt?: string };
       const exp = Date.parse(j.expiresAt ?? '');
-      if (j.token && Number.isFinite(exp) && getToken() === session) urlToken = { token: j.token, for: session, refreshAt: exp - (exp - Date.now()) / 2 };
+      if (j.token && Number.isFinite(exp) && getToken() === session) urlToken = { token: j.token, for: session, refreshAt: exp - (exp - Date.now()) / 2, expiresAt: exp };
     })
     .catch(() => undefined)
-    .finally(() => (urlTokenLoading = null)));
+    .finally(() => { clearTimeout(timeout); if (getToken() === session) urlTokenLoading = null; }));
 }
 function mediaToken(): string | null {
   const session = getToken();
   if (!session) return null;
   const fresh = urlToken && urlToken.for === session ? urlToken : null;
   if (!fresh || Date.now() > fresh.refreshAt) void refreshUrlToken();
-  return fresh?.token ?? session;
+  return fresh && Date.now() < fresh.expiresAt ? fresh.token : null;
 }
 
 /** Append the auth token to a same-origin URL that is consumed by a media element (never to third-party hosts). */

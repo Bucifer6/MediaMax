@@ -8,7 +8,7 @@ import { config } from '../config.js';
 import { requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import { getSettings, updateSettings, serverId, publicSettings } from '../services/settings.js';
 import { getBranding, updateBranding } from '../services/branding.js';
-import { createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
+import { consumeDeviceTicket, issueDeviceTicket, createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
 import { listSessions, transcodeCount } from '../services/playback.js';
 import { bandwidthReport } from '../services/bandwidth.js';
 import { listTasks, runTask } from '../services/tasks.js';
@@ -148,8 +148,16 @@ export default async function systemRoutes(app: FastifyInstance) {
     return backup.listBackups();
   });
   app.post('/admin/backups', async (req) => backup.createBackup('manual', requireAdmin(req).user));
-  app.get<{ Params: { id: string } }>('/admin/backups/:id/download', async (req, reply) => {
-    requireAdmin(req, { mediaUrl: true });
+  app.post<{ Params: { id: string } }>('/admin/backups/:id/download-ticket', async (req, reply) => {
+    const ctx = requireAdminDevice(req);
+    backup.backupPath(req.params.id);
+    noCache(reply);
+    return { ticket: issueDeviceTicket(ctx, 'backup:' + req.params.id) };
+  });
+  app.get<{ Params: { id: string }; Querystring: { ticket?: string } }>('/admin/backups/:id/download', async (req, reply) => {
+    if (req.query.ticket !== undefined) req.auth = consumeDeviceTicket(req.query.ticket, 'backup:' + req.params.id);
+    requireAdminDevice(req);
+    noCache(reply);
     const p = backup.backupPath(req.params.id);
     reply.header('Content-Type', 'application/gzip').header('Content-Disposition', `attachment; filename="${req.params.id}"`);
     return fs.createReadStream(p);
