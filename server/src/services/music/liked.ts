@@ -7,6 +7,7 @@
  */
 import { db } from '../../db.js';
 import { nowIso, sortTitle } from '../../util/misc.js';
+import { likedCover } from './covers.js';
 
 export const LIKED_TITLE = 'Liked Songs';
 
@@ -18,6 +19,10 @@ function createLiked(userId: string): string {
   const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const now = nowIso();
   db.insert('items', { id, library_id: null, type: 'playlist', title: LIKED_TITLE, sort_title: sortTitle(LIKED_TITLE), added_at: now, updated_at: now, owner_id: userId, generated: 'liked', generated_at: now });
+  // Its cover is drawn in the background (the like itself must not wait for ffmpeg); the daily run sets it otherwise.
+  void likedCover().then((img) => {
+    if (img) db.run("UPDATE items SET poster = ? WHERE id = ? AND generated = 'liked' AND poster IS NULL", img, id);
+  }).catch(() => undefined);
   return id;
 }
 

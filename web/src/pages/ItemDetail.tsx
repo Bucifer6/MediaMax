@@ -829,7 +829,7 @@ export function ItemPage() {
     ? [
         { label: tr('item.editMetadata'), icon: 'edit', onClick: () => setModal('edit') },
         ...(canFixMatch(item) ? [{ label: item.type === 'track' ? tr('item.identifyBySound') : tr('item.fixMatch'), icon: 'search' as const, onClick: () => setModal('match') }] : []),
-        { label: tr('item.uploadArtwork'), icon: 'upload', onClick: () => setModal('art') },
+        { label: tr('web.artwork.title'), icon: 'image', onClick: () => setModal('art') },
         { label: tr('item.refreshMetadata'), icon: 'refresh', onClick: refresh },
         { label: tr('item.addToCollection'), icon: 'collection', onClick: () => setModal('collection') },
         { divider: true, label: '' },

@@ -5,6 +5,7 @@ import { useAsync } from '../hooks';
 import { Row } from './Row';
 import { PosterCard } from './Cards';
 import { Icon } from './Icon';
+import { Img } from './ui';
 import { t } from '../i18n';
 import { lockedLines, madeForYouVisible, NEW_RELEASES_PATH } from '../utils/madeForYou';
 import '../styles/music.css';
@@ -14,10 +15,17 @@ export function NewReleasesCard({ summary }: { summary: NewReleaseSummary }) {
   const label = t('music.made.newReleasesCount', { count: summary.count });
   return (
     <Link to={NEW_RELEASES_PATH} className="card card-square mfy-card mfy-new" aria-label={`${t('music.made.newReleases')}: ${label}`} data-nav>
-      <div className="card-art mfy-art">
-        <Icon name="sparkles" size={30} />
-        <span className="mfy-new-count tabular">{summary.count}</span>
-      </div>
+      {summary.artUrl ? (
+        <div className="card-art">
+          <Img src={summary.artUrl} width={260} alt="" fallback={<Icon name="sparkles" size={30} />} />
+          <span className="mfy-new-badge tabular">{summary.count}</span>
+        </div>
+      ) : (
+        <div className="card-art mfy-art">
+          <Icon name="sparkles" size={30} />
+          <span className="mfy-new-count tabular">{summary.count}</span>
+        </div>
+      )}
       <div className="card-meta">
         <div className="card-title">{t('music.made.newReleases')}</div>
         <div className="card-sub" title={label}><span>{label}</span></div>

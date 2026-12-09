@@ -240,6 +240,8 @@ async function main() {
   copyDir(webDist, path.join(stage, 'web'));
   // Help Centre articles (read from disk at startup, like the web app; config.helpDir = help/ next to the binary).
   copyDir(path.join(root, 'server', 'help'), path.join(stage, 'help'));
+  // Fonts for generated playlist covers (config.fontsDir = fonts/ next to the binary).
+  copyDir(path.join(root, 'server', 'fonts'), path.join(stage, 'fonts'));
   if (args['ffmpeg-dir']) {
     const ffDir = path.resolve(args['ffmpeg-dir']);
     for (const tool of ['ffmpeg', 'ffprobe']) {

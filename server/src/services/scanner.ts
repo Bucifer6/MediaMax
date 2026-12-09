@@ -1151,8 +1151,9 @@ async function scanScope(roots: string[], changed: string[]): Promise<ScanScope 
     const st = await fs.promises.lstat(top).catch(() => null);
     // A symlinked folder may point anywhere in the library (even back at the root): a full walk sorts out duplicates.
     if (st?.isSymbolicLink()) return null;
-    deep.add(top);
-    // A file directly in the root, or something there that vanished (file or folder, no way to tell): root files too.
+    // A folder, or something that vanished (file or folder, no way to tell: whatever was below it goes). A file
+    // directly in the root is not a folder to walk (reading it as one failed and kept its old items): root files only.
+    if (!st || st.isDirectory()) deep.add(top);
     if (!st?.isDirectory()) shallow.add(root);
   }
   if (deep.size + shallow.size > MAX_SCAN_PATHS) return null;

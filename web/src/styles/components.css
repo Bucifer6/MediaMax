@@ -198,6 +198,20 @@
 .card:focus-visible .card-art::after { box-shadow: inset 0 0 0 2px var(--focus), inset 0 0 0 4px color-mix(in srgb, var(--focus-halo) 65%, transparent); }
 .card-art > .img, .card-art > .img-fallback { position: absolute; inset: 0; }
 .card-fallback { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; text-align: center; font-size: var(--t-sm); font-weight: 600; color: var(--text-2); }
+/* Generic artwork (no picture at all): the title's own hue (artHue), its kind's icon top left, its name below. */
+.card-fallback-art {
+  position: absolute; inset: 0; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 12px 14px;
+  text-align: left; color: rgb(255 255 255 / 0.92);
+  background:
+    radial-gradient(120% 80% at 100% 0%, hsl(calc(var(--fb-h) + 40) 70% 55% / 0.55), transparent 60%),
+    linear-gradient(160deg, hsl(var(--fb-h) 52% 34%), hsl(calc(var(--fb-h) + 25) 55% 14%));
+}
+.card-fallback-art > svg { opacity: 0.8; }
+.card-fallback-title {
+  font-family: var(--font-display); font-size: clamp(15px, 1.05vw + 6px, 21px); font-weight: 650; letter-spacing: -0.02em;
+  line-height: 1.12; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+}
 /* Overlay: shade + quick actions, shown on hover / focus. */
 .card-hover { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: space-between; padding: 8px; background: linear-gradient(to top, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.1) 55%, rgb(0 0 0 / 0.25)); opacity: 0; transition: opacity var(--dur-enter) var(--ease); }
 .card:hover .card-hover, .card:focus-visible .card-hover, .card:focus-within .card-hover { opacity: 1; }
@@ -388,6 +402,27 @@
 .dropzone:hover { border-color: var(--c-primary); }
 .dropzone > img, .dropzone > .img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.6; }
 .dropzone-label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: var(--radius); background: var(--c-glass-strong); font-weight: 600; }
+/* Change artwork: the providers' alternatives, then a smaller dropzone for your own picture. */
+.dropzone.dropzone-compact { min-height: 72px; margin-top: 12px; }
+.art-choose { margin-top: 16px; }
+.art-choose-title { margin: 0 0 10px; font-size: var(--t-sm); font-weight: 650; }
+.art-choose-empty { margin: 0; padding: 14px; border-radius: var(--radius); background: var(--c-surface-alt); }
+.art-grid { display: grid; gap: 10px; max-height: min(52vh, 520px); overflow-y: auto; padding: 2px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.art-grid-poster { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.art-opt { position: relative; display: block; padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--c-surface-alt); aspect-ratio: 16 / 9; box-shadow: inset 0 0 0 1px var(--c-border); }
+.art-grid-poster .art-opt { aspect-ratio: 2 / 3; }
+.art-grid-logo .art-opt { aspect-ratio: 16 / 7; background: repeating-conic-gradient(rgb(255 255 255 / 0.06) 0 25%, transparent 0 50%) 0 0 / 16px 16px, #1a1a20; }
+.art-opt > img, .art-opt > .img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.art-grid-logo .art-opt > img, .art-grid-logo .art-opt > .img { object-fit: contain; padding: 10px; }
+.art-opt:hover, .art-opt:focus-visible { box-shadow: inset 0 0 0 2px var(--c-text-2, #aaa); }
+.art-opt.on { box-shadow: 0 0 0 3px var(--accent); }
+.art-opt-meta {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; padding: 14px 6px 5px; font-size: 10px; font-weight: 700; color: #fff;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.8), transparent); opacity: 0; transition: opacity var(--dur-hover) var(--ease);
+}
+.art-opt:hover .art-opt-meta, .art-opt:focus-visible .art-opt-meta, .art-opt.on .art-opt-meta { opacity: 1; }
+.art-opt-current { position: absolute; top: 5px; left: 5px; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 800; color: #fff; background: rgb(10 10 14 / 0.75); }
+.art-opt-check { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
 
 /* Folder browser */
 .fb-path { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--c-text-muted); }
@@ -579,3 +614,60 @@
 .server-message strong { display: block; margin-bottom: 2px; }
 .server-message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .server-message.tone-warning > .icon { color: var(--c-warning, #f5a524); }
+
+/* ---------------- Poster badges (Settings → Display → Poster badges) ---------------- */
+/* Two zones (top, bottom) so ratings and badges never overlap; the whole overlay fades under the hover actions. */
+.poster-overlay {
+  position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
+  transition: opacity var(--dur-hover) var(--ease);
+}
+.card:hover .poster-overlay, .card:focus-visible .poster-overlay { opacity: 0; }
+.po-zone { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.card:has(.card-progress) .po-bottom { padding-bottom: 4px; }
+.pb-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+.pb-row.pb-right { justify-content: flex-end; }
+/* Clear of the watched / unplayed badge (top right) and the favourite heart (top left). */
+.card:has(.card-badge) .po-top .pb-right { padding-right: 36px; }
+.card:has(.po-top .pb-left) .card-fav { top: 34px; }
+.pb-chip {
+  height: 18px; padding: 0 5px; border-radius: 4px; display: inline-flex; align-items: center; font-size: 10px; font-weight: 800; white-space: nowrap;
+  letter-spacing: 0.04em; color: #fff; background: rgb(10 10 14 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22); backdrop-filter: blur(4px);
+}
+.pb-small .pb-chip { height: 15px; padding: 0 4px; font-size: 8.5px; border-radius: 3px; }
+.pb-large .pb-chip { height: 22px; padding: 0 7px; font-size: 12px; border-radius: 5px; }
+.pb-chip.pb-new { background: var(--accent); color: var(--on-accent); box-shadow: none; text-transform: uppercase; }
+.poster-ratings { display: flex; align-items: center; justify-content: space-evenly; gap: 4px; padding: 6px 4px; color: #fff; font-size: 11px; font-weight: 700; }
+.po-bottom .poster-ratings.pr-bar { padding-top: 18px; background: linear-gradient(to top, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.55) 60%, transparent); }
+.po-top .poster-ratings.pr-bar { padding-bottom: 18px; background: linear-gradient(to bottom, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.55) 60%, transparent); }
+.poster-ratings.pr-blocks { justify-content: center; flex-wrap: wrap; }
+.pr-blocks .rb { padding: 2px 5px; border-radius: 5px; background: rgb(10 10 14 / 0.78); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18); backdrop-filter: blur(4px); }
+.pr-minimal .rb-val { text-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 6px rgb(0 0 0 / 0.6); }
+.pr-minimal .rb-mark, .pr-minimal .rb-glyph { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.7)); }
+.pb-small .poster-ratings { font-size: 10px; }
+.pb-large .poster-ratings { font-size: 12.5px; }
+/* Settings → Display → Poster overlays: the live preview and the option rows. */
+.po-preview { display: flex; gap: 14px; margin: 14px 0 6px; }
+.po-preview-card { width: 150px; flex: none; pointer-events: none; }
+.po-preview-card .card-art { position: relative; aspect-ratio: 2 / 3; border-radius: var(--radius-sm, 8px); overflow: hidden; }
+.po-section { padding: 4px 0 8px 14px; margin-left: 4px; border-left: 2px solid var(--c-border); display: flex; flex-direction: column; gap: 12px; }
+.po-options { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.po-options .field { margin: 0; }
+/* Generated artwork under overlays: badges / ratings take the icon's corner, the title sits above a bottom strip. */
+.card:has(.po-top .pb-left) .card-fallback-art > svg, .card:has(.po-top .poster-ratings) .card-fallback-art > svg { visibility: hidden; }
+.card:has(.po-bottom .poster-ratings) .card-fallback-art { padding-bottom: 36px; }
+/* Badges at the bottom can wrap onto two rows: the title moves to the top instead (the middle when the top is taken). */
+.card:has(.po-bottom .pb-row) .card-fallback-art { justify-content: flex-start; padding-bottom: 14px; }
+.card:has(.po-bottom .pb-row) .card-fallback-art > svg { display: none; }
+.card:has(.po-bottom .pb-row):has(.po-top > *) .card-fallback-art { justify-content: center; }
+.rb { display: inline-flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; }
+.rb-val { text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
+.rb-glyph { width: 13px; height: 13px; flex: none; }
+.rb-glyph.rb-wide { width: 18px; height: 9px; }
+.rb-mark { flex: none; display: inline-flex; align-items: center; height: 13px; padding: 0 2px; border-radius: 2px; font-size: 8px; font-weight: 900; letter-spacing: 0; line-height: 1; }
+.rb-imdb { background: #F5C518; color: #000; }
+.rb-tmdb { background: linear-gradient(90deg, #90CEA1, #01B4E4); color: #0D253F; }
+.rb-mal { background: #2E51A2; color: #fff; }
+.rb-meta { width: 13px; justify-content: center; color: #fff; }
+.rb-meta.rb-good { background: #54A72A; }
+.rb-meta.rb-mixed { background: #FFBD3F; color: #222; }
+.rb-meta.rb-bad { background: #FF6874; }

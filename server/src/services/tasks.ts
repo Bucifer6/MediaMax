@@ -24,7 +24,8 @@ import { pruneImageCache, registerImage } from './images.js';
 import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
 import { detectAll } from './introdetect.js';
-import { enrichLibrary } from './metadata/index.js';
+import { enrichLibrary, retryMissingMetadata } from './metadata/index.js';
+import { fillFallbackArt } from './fallbackArt.js';
 import { syncWatchers } from './watcher.js';
 import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
@@ -148,6 +149,14 @@ const DEFS: TaskDef[] = [
     },
   },
   {
+    id: 'missing-metadata', name: 'Fill in missing metadata',
+    description: 'Ask TMDB and the metadata providers again for movies and shows that have no match or no poster yet (after a day, then less and less often).',
+    interval: () => 6 * 60,
+    run: async (progress) => {
+      await retryMissingMetadata((d, t) => progress(Math.round((d / Math.max(t, 1)) * 100)));
+    },
+  },
+  {
     id: 'detect-intros', name: 'Detect intros & credits', description: 'Audio-fingerprint TV episodes to find intros and end credits for Skip buttons.',
     interval: () => 24 * 60,
     diskFilter: true,
@@ -157,7 +166,8 @@ const DEFS: TaskDef[] = [
     },
   },
   {
-    id: 'episode-thumbnails', name: 'Generate missing thumbnails', description: 'Extract preview images for episodes and videos that have none.',
+    id: 'episode-thumbnails', name: 'Generate missing thumbnails',
+    description: 'Extract preview images for episodes and videos that have none, and draw posters from a frame for movies, videos and shows that no metadata gave any artwork.',
     interval: () => 12 * 60,
     diskFilter: true,
     run: async (progress, filter) => {
@@ -171,8 +181,10 @@ const DEFS: TaskDef[] = [
         if (fs.existsSync(dest) || (await grabThumb(r.path, Math.round((r.duration_ms / 1000) * 0.2), dest, parseJson<VideoRangeInfo | null>(r.video_range, null)))) {
           db.run('UPDATE items SET thumb = ? WHERE id = ?', registerImage(dest), r.id);
         }
-        if (i % 10 === 0) progress(Math.round(((i + 1) / rows.length) * 100));
+        if (i % 10 === 0) progress(Math.round(((i + 1) / rows.length) * 50));
       }
+      // Then fallback posters and backdrops for titles no metadata gave any (shows use the stills made above).
+      await fillFallbackArt(grabThumb, filter, (d, t) => progress(50 + Math.round((d / Math.max(t, 1)) * 50)));
     },
   },
   {

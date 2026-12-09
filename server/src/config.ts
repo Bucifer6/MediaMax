@@ -102,7 +102,7 @@ function bundledTool(name: string): string {
 const dataDir = path.resolve(process.env.MEDIAMAX_DATA ?? defaultDataDir());
 
 export const config = {
-  version: '1.0.9',
+  version: '1.0.10',
   port: Number(process.env.MEDIAMAX_PORT ?? process.env.PORT ?? 8484),
   host: process.env.MEDIAMAX_HOST ?? '0.0.0.0',
   dataDir: dir(dataDir),
@@ -116,6 +116,8 @@ export const config = {
   webDir: process.env.MEDIAMAX_WEB_DIR ?? (standalone ? path.join(exeDir, 'web') : path.resolve(here, '../../web/dist')),
   /** Help Centre articles (Markdown, server/help in the repo; `help/` next to a standalone binary). */
   helpDir: process.env.MEDIAMAX_HELP_DIR ?? (standalone ? path.join(exeDir, 'help') : path.resolve(here, '../help')),
+  /** Fonts the server draws with (generated playlist covers): server/fonts in the repo, `fonts/` next to a standalone binary. */
+  fontsDir: process.env.MEDIAMAX_FONTS_DIR ?? (standalone ? path.join(exeDir, 'fonts') : path.resolve(here, '../fonts')),
   ffmpeg: process.env.MEDIAMAX_FFMPEG ?? bundledTool('ffmpeg'),
   ffprobe: process.env.MEDIAMAX_FFPROBE ?? bundledTool('ffprobe'),
   // Optional helper programs, set only through the environment (VIBE_PIPER, VIBE_WHISPER, VIBE_COMSKIP) like FFmpeg,

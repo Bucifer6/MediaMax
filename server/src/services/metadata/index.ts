@@ -189,6 +189,67 @@ async function rereadLocal(itemId: string) {
   }
 }
 
+/** Missing-metadata retries: first after a day, then doubling up to a month; at most this many titles per run. */
+const RETRY_BASE_MS = 24 * 3600_000;
+const RETRY_MAX_MS = 30 * 24 * 3600_000;
+const RETRY_PER_RUN = 200;
+
+/** How long after its `n`th unsuccessful retry a title without metadata is tried again. */
+export const retryDelayMs = (n: number) => Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, n));
+
+/**
+ * Movies and shows whose metadata never arrived (no TMDB match, or no poster) are asked for again, with a backoff:
+ * a lookup that failed, a title TMDB added later or a provider that was down meanwhile fills in by itself instead of
+ * waiting for a manual "Refresh all metadata". Only libraries that fetch metadata, never locked posters. Returns how
+ * many titles were tried.
+ */
+export async function retryMissingMetadata(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+  if (!tmdb.tmdbEnabled()) return 0;
+  const rows = db.all<{ id: string; library_id: string; metadata_fetched_at: string; extra: string | null }>(
+    `SELECT i.id, i.library_id, i.metadata_fetched_at, i.extra FROM items i JOIN libraries l ON l.id = i.library_id
+     WHERE l.fetch_metadata = 1 AND l.type IN ('movies', 'shows') AND i.type IN ('movie', 'show')
+       AND i.metadata_fetched_at IS NOT NULL
+       AND (i.poster IS NULL OR json_extract(i.external_ids, '$.tmdb') IS NULL)
+       AND COALESCE(i.locked_fields, '') NOT LIKE '%"poster"%'
+     ORDER BY i.metadata_fetched_at`);
+  const due = rows.filter((r) => {
+    const n = Number(parseJson<Record<string, unknown>>(r.extra, {}).metaRetries) || 0;
+    return now - Date.parse(r.metadata_fetched_at) >= retryDelayMs(n);
+  }).slice(0, RETRY_PER_RUN);
+  let done = 0;
+  for (const r of due) {
+    const extra = parseJson<Record<string, unknown>>(r.extra, {});
+    extra.metaRetries = (Number(extra.metaRetries) || 0) + 1;
+    db.run('UPDATE items SET metadata_fetched_at = NULL, providers_fetched_at = NULL, extra = ? WHERE id = ?', JSON.stringify(extra), r.id);
+    // TMDB and the providers only: no re-read of the title's folder (that may wake a sleeping disk for nothing).
+    const row = db.get('SELECT * FROM items WHERE id = ?', r.id);
+    if (!row) continue;
+    try {
+      if (row.type === 'movie') await enrichMovie(row);
+      else await enrichShow(row);
+    } catch (e) {
+      log.debug(`Metadata retry failed for ${row.title}`, (e as Error).message);
+    }
+    try {
+      await applyBuiltinProviders(r.id);
+    } catch (e) {
+      log.debug(`Provider retry failed for ${row.title}`, (e as Error).message);
+    }
+    await applyPluginMetadata(r.id);
+    // Still nothing (or the lookup failed): count it as tried now, so the backoff runs from here.
+    const after = db.get<{ poster: string | null; metadata_fetched_at: string | null; external_ids: string | null }>('SELECT poster, metadata_fetched_at, external_ids FROM items WHERE id = ?', r.id);
+    if (after && !after.metadata_fetched_at) db.run('UPDATE items SET metadata_fetched_at = ? WHERE id = ?', new Date(now).toISOString(), r.id);
+    if (after?.poster && parseJson<Record<string, string>>(after.external_ids, {}).tmdb) {
+      const e = parseJson<Record<string, unknown>>(db.get<{ extra: string | null }>('SELECT extra FROM items WHERE id = ?', r.id)?.extra, {});
+      delete e.metaRetries;
+      db.run('UPDATE items SET extra = ? WHERE id = ?', JSON.stringify(e), r.id);
+    }
+    onProgress?.(++done, due.length);
+  }
+  if (due.length) log.info(`Asked again for the metadata of ${due.length} title(s) that had none`);
+  return due.length;
+}
+
 const LIB_TYPES: Record<string, string[]> = { movies: ['movie'], shows: ['show'], music: ['artist', 'album'], audiobooks: ['audiobook'] };
 
 /**

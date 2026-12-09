@@ -1,5 +1,5 @@
 import type {
-  ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
+  ArtworkKind, ArtworkOptionsResponse, ActiveSession, ActivityEntry, AuthResponse, Branding, BrandingAssetKind, Channel, ChannelCategory,
   ChannelQuery, CreateCollectionRequest, CreateLibraryRequest, CreateLiveSourceRequest, CreatePlaylistRequest,
   CreateRecordingRequest, CreateRecordingRuleRequest, CreateUserRequest, BandwidthReport, DashboardStats, Device, DirectoryEntry, DownloadQuality, DvrDefaults,
   GuideResponse, HomeResponse, Item, LastfmAuthStart, LastfmStatus, Lyrics, PodcastSearchResult, PodcastSubscription, SubscribePodcastRequest, ItemQuery, ItemSort, Library, LivePlayRequest, LiveSource, LoginRequest,
@@ -130,6 +130,9 @@ export const api = {
     refresh: (id: string) => http.post<Item>(`/items/${enc(id)}/refresh`),
     uploadImage: (id: string, kind: 'poster' | 'backdrop' | 'logo' | 'thumb', file: File) =>
       upload<Item>(`/items/${enc(id)}/images/${kind}`, file),
+    /** Choose artwork: alternatives from TMDB / fanart.tv (admins). */
+    artworkOptions: (id: string, kind: ArtworkKind) => http.get<ArtworkOptionsResponse>(`/items/${enc(id)}/artwork/${kind}`),
+    chooseArtwork: (id: string, kind: ArtworkKind, optionId: string) => http.post<Item>(`/items/${enc(id)}/artwork/${kind}`, { optionId }),
     remove: (id: string) => http.del<Ok>(`/items/${enc(id)}`),
     genres: (libraryId?: string) => http.get<string[]>('/genres', { libraryId }),
     /** `tv`: the lean TV Home (fewer rows and cards). */

@@ -1,15 +1,26 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
 
-**Trae tus listas de otros servicios en 1.0.9**
+**Trae tus listas de otros servicios en 1.0.10**
 
 - **Importa listas** de Spotify, Tidal, YouTube / YouTube Music, Deezer o Plex, o desde un archivo exportado (datos de la cuenta de Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Ve a **Listas de reproducción → Importar listas**. También puedes traer tus **canciones que te gustan**.
 - **Cada canción se empareja con una de tu biblioteca.** Las que el servidor no tiene se omiten y se listan, y puedes descargar la lista. Las que no son una coincidencia segura (otra versión, solo coinciden algunos artistas) se añaden y aparecen en **Revisa estas**.
 - **Importar de nuevo completa la lista**: solo se añaden las canciones nuevas en el origen, y las que quitaste no vuelven.
 - **Tus inicios de sesión nunca se guardan**: MediaMax lee tus listas y olvida el inicio de sesión en 30 minutos como máximo.
 - **Administradores**: los enlaces de Deezer y YouTube, Plex y los archivos funcionan sin más. Iniciar sesión con Spotify, Tidal y Google requiere una app de desarrollador gratuita para cada uno; **Admin → Ajustes del servidor → Importar listas** te guía paso a paso.
+
+**Pósteres, imágenes y contenido nuevo en la 1.0.9**
+
+- **Superposiciones en pósteres**: valoraciones e insignias sobre los pósteres, para cada perfil, en **Ajustes → Pantalla → Superposiciones en pósteres**, con vista previa. Activa las valoraciones y las insignias por separado.
+  - **Valoraciones**: hasta cuatro fuentes en tu orden (IMDb, Rotten Tomatoes, Metacritic, TMDB, Trakt, Letterboxd y más), arriba o abajo, en barra, bloques o mínimo. Si un título no tiene la puntuación de una fuente elegida, puede mostrar la siguiente que tenga.
+  - **Insignias**: NUEVO, resolución, HDR, Dolby Vision, Atmos, códec de vídeo, formato de audio, canales, clasificación por edad y edición, en el orden que elijas, en cualquier esquina y en tres tamaños.
+- **Cambiar imágenes**: los **administradores** eligen el póster, fondo, logotipo o miniatura de un título entre todo lo que tienen TMDB y fanart.tv, en **Más → Cambiar imágenes**. La imagen elegida se mantiene al actualizar los metadatos.
+- **Imágenes para títulos que no tienen**: los títulos sin metadatos muestran una imagen generada con su propio color. Los **administradores** pueden ejecutar **Generar las miniaturas que faltan** para crear pósteres a partir de un fotograma del vídeo. Las imágenes reales los sustituyen en cuanto se encuentran los metadatos.
+- **Portadas para todas las mezclas de Hecho para ti**, Canciones que te gustan y Novedades.
+- **Los metadatos que no se pudieron cargar se vuelven a pedir**: si TMDB está caído u ocupado, los títulos ya no se quedan sin metadatos para siempre. La nueva tarea **Completar metadatos que faltan** lo reintenta cada vez con menos frecuencia.
+- **El contenido nuevo en unidades de red se encuentra antes**: las unidades asignadas, los recursos montados y las carpetas de WSL y Docker Desktop se revisan periódicamente (cada 15 minutos, hasta cada 5), donde la vigilancia en directo no ve los cambios. **En Windows**, los recursos compartidos también se vigilan en directo, así que el contenido nuevo aparece en un minuto.
 
 **Canciones reconocidas por cómo suenan en 1.0.8**
 

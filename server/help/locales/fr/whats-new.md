@@ -1,15 +1,26 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
 
-**Apportez vos playlists d’autres services dans la 1.0.9**
+**Apportez vos playlists d’autres services dans la 1.0.10**
 
 - **Importez des playlists** depuis Spotify, Tidal, YouTube / YouTube Music, Deezer ou Plex, ou depuis un fichier d’export (données de compte Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Allez dans **Playlists → Importer des playlists**. Vos **titres likés** peuvent venir aussi.
 - **Chaque titre est rapproché d’un titre de votre bibliothèque.** Ceux que le serveur n’a pas sont ignorés et listés, et la liste peut être téléchargée. Ceux dont la correspondance n’est pas sûre (autre version, seuls certains artistes correspondent) sont ajoutés et affichés sous **À vérifier**.
 - **Importer à nouveau complète la playlist** : seuls les titres nouveaux à la source sont ajoutés, et ceux que vous avez retirés ne reviennent pas.
 - **Vos connexions ne sont jamais enregistrées** : MediaMax lit vos playlists et oublie la connexion en 30 minutes au plus.
 - **Administrateurs** : les liens Deezer et YouTube, Plex et les fichiers fonctionnent tout de suite. La connexion avec Spotify, Tidal et Google demande une application développeur gratuite pour chacun ; **Admin → Paramètres du serveur → Import de playlists** vous guide pas à pas.
+
+**Affiches, images et nouveaux médias dans la 1.0.9**
+
+- **Incrustations sur les affiches** : notes et badges sur les affiches, pour chaque profil, dans **Paramètres → Affichage → Incrustations sur les affiches**, avec un aperçu. Activez les notes et les badges séparément.
+  - **Notes** : jusqu’à quatre sources dans votre ordre (IMDb, Rotten Tomatoes, Metacritic, TMDB, Trakt, Letterboxd et d’autres), en haut ou en bas, en barre, en blocs ou en version minimale. Un titre sans note d’une source choisie peut afficher la suivante à la place.
+  - **Badges** : NOUVEAU, résolution, HDR, Dolby Vision, Atmos, codec vidéo, format audio, canaux, classification et édition, dans l’ordre choisi, dans n’importe quel coin, en trois tailles.
+- **Changer les images** : les **administrateurs** choisissent l’affiche, le fond, le logo ou la miniature d’un titre parmi tout ce que proposent TMDB et fanart.tv, via **Plus → Changer les images**. L’image choisie reste lors des actualisations des métadonnées.
+- **Des images pour les titres qui n’en ont pas** : les titres sans métadonnées affichent une image générée dans leur propre couleur. Les **administrateurs** peuvent lancer **Générer les miniatures manquantes** pour créer des affiches à partir d’une image de la vidéo. Les vraies images les remplacent dès que les métadonnées sont trouvées.
+- **Des pochettes pour tous les mix Pour vous**, Titres likés et Nouveautés.
+- **Les métadonnées qui n’ont pas pu être chargées sont redemandées** : quand TMDB est indisponible ou saturé, les titres ne restent plus sans métadonnées pour de bon. La nouvelle tâche **Compléter les métadonnées manquantes** réessaie, de moins en moins souvent.
+- **Les nouveaux médias sur les lecteurs réseau sont trouvés plus tôt** : lecteurs réseau, partages montés, dossiers WSL et Docker Desktop sont vérifiés régulièrement (toutes les 15 minutes, jusqu’à toutes les 5), là où la surveillance en direct ne voit pas les changements. **Sous Windows**, les partages réseau sont aussi surveillés en direct : les nouveaux médias apparaissent en une minute.
 
 **Des morceaux reconnus à leur son dans la 1.0.8**
 

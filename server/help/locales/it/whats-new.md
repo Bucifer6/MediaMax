@@ -1,15 +1,26 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
 
-**Porta le tue playlist da altri servizi nella 1.0.9**
+**Porta le tue playlist da altri servizi nella 1.0.10**
 
 - **Importa playlist** da Spotify, Tidal, YouTube / YouTube Music, Deezer o Plex, oppure da un file esportato (dati dell’account Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Vai in **Playlist → Importa playlist**. Puoi portare anche i tuoi **brani che ti piacciono**.
 - **Ogni brano viene abbinato a un brano della tua libreria.** Quelli che il server non ha vengono saltati ed elencati, e puoi scaricare l’elenco. Quelli con un abbinamento non sicuro (un’altra versione, solo alcuni artisti corrispondono) vengono aggiunti e mostrati in **Da controllare**.
 - **Importare di nuovo completa la playlist**: vengono aggiunti solo i brani nuovi alla fonte, e quelli che hai tolto non tornano.
 - **I tuoi accessi non vengono mai salvati**: MediaMax legge le tue playlist e dimentica l’accesso entro 30 minuti.
 - **Amministratori**: i link di Deezer e YouTube, Plex e i file funzionano subito. L’accesso con Spotify, Tidal e Google richiede un’app sviluppatore gratuita per ciascuno; **Admin → Impostazioni del server → Importazione playlist** ti guida passo per passo.
+
+**Poster, immagini e nuovi contenuti nella 1.0.9**
+
+- **Sovrapposizioni sui poster**: valutazioni e badge sui poster, per ogni profilo, in **Impostazioni → Schermo → Sovrapposizioni sui poster**, con anteprima. Attiva valutazioni e badge separatamente.
+  - **Valutazioni**: fino a quattro fonti nel tuo ordine (IMDb, Rotten Tomatoes, Metacritic, TMDB, Trakt, Letterboxd e altre), in alto o in basso, a barra, a blocchi o minimale. Un titolo senza il punteggio di una fonte scelta può mostrare il successivo che ha.
+  - **Badge**: NUOVO, risoluzione, HDR, Dolby Vision, Atmos, codec video, formato audio, canali, classificazione ed edizione, nell'ordine che scegli, in qualsiasi angolo, in tre dimensioni.
+- **Cambia immagini**: gli **amministratori** scelgono poster, sfondo, logo o miniatura di un titolo tra tutto ciò che hanno TMDB e fanart.tv, da **Altro → Cambia immagini**. L'immagine scelta resta quando i metadati vengono aggiornati.
+- **Immagini per i titoli che non ne hanno**: i titoli senza metadati mostrano un'immagine generata nel loro colore. Gli **amministratori** possono eseguire **Genera le miniature mancanti** per creare poster da un fotogramma del video. Le immagini vere li sostituiscono appena si trovano i metadati.
+- **Copertine per tutti i mix Fatto per te**, Brani che ti piacciono e Nuove uscite.
+- **I metadati che non si è riusciti a caricare vengono richiesti di nuovo**: se TMDB non risponde o è occupato, i titoli non restano più senza metadati per sempre. La nuova attività **Completa i metadati mancanti** riprova, sempre meno spesso.
+- **I nuovi contenuti sulle unità di rete vengono trovati prima**: unità mappate, condivisioni montate e cartelle di WSL e Docker Desktop vengono controllate periodicamente (ogni 15 minuti, fino a ogni 5), dove il monitoraggio in tempo reale non vede le modifiche. **Su Windows** le condivisioni di rete sono monitorate anche in tempo reale, quindi i nuovi contenuti compaiono entro un minuto.
 
 **Brani riconosciuti da come suonano nella 1.0.8**
 

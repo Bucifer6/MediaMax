@@ -7,7 +7,7 @@ import { scanLibrary } from './scanner.js';
 import { DirWatcher, folderSignatures } from './storage/dirwatch.js';
 import { getStorageSettings, noteDiskAwake, stateForKey, diskKeyForPath, MIN_POLL_MINUTES } from './storage/storage.js';
 import { inWindow } from './storage/window.js';
-import { isNetworkPath } from './storage/mounts.js';
+import { isNetworkPath, networkRootsKnown, refreshNetworkRoots } from './storage/mounts.js';
 import type { StorageLibraryInfo, StorageSettings } from '@mediamax/shared';
 
 const log = logger('watcher');
@@ -24,6 +24,20 @@ interface LibWatch { key: string; mode: PathMode; folders: Map<string, FolderWat
 export function pathWatchMode(mode: StorageSettings['watchMode'], p: string): PathMode {
   if (mode !== 'auto') return mode;
   return isNetworkPath(p) ? 'poll' : 'native';
+}
+
+/**
+ * Whether polled network shares are also watched natively (auto mode). Windows asks the file server for change
+ * notifications over SMB (Windows servers and Samba NAS boxes send them for every client's writes), so new media
+ * shows up within a minute; the poll stays as the backstop for what a dropped connection or an overflowing
+ * notification buffer misses. Elsewhere a network mount reports only this computer's own writes: polling alone.
+ */
+export const liveOnShares = (mode: StorageSettings['watchMode'], platform: NodeJS.Platform = process.platform) => mode === 'auto' && platform === 'win32';
+
+/** Whether one library folder gets a native watcher: local folders, and on Windows network shares too (liveOnShares). */
+export function nativelyWatched(mode: StorageSettings['watchMode'], p: string, platform: NodeJS.Platform = process.platform): boolean {
+  const m = pathWatchMode(mode, p);
+  return m === 'native' || (m === 'poll' && liveOnShares(mode, platform));
 }
 
 const watched = new Map<string, LibWatch>();
@@ -104,8 +118,12 @@ async function scanPaths(units: Map<string, { root: string; maybeFile: boolean }
   return out.size > MAX_PATHS ? null : [...out];
 }
 
-/** Start the native watcher of one library folder. `again`: it couldn't be watched before, so changes were missed. */
-function watchFolder(lib: { id: string; name: string }, p: string, again: boolean): FolderWatch {
+/**
+ * Start the native watcher of one library folder. `again`: it couldn't be watched before, so changes were missed —
+ * a full scan catches up, except on a polled share, whose next poll finds just the folders that changed (a NAS that
+ * sleeps or a flaky connection would otherwise start a full scan each time it came back).
+ */
+function watchFolder(lib: { id: string; name: string }, p: string, again: boolean, polled = false): FolderWatch {
   const w = new DirWatcher(p, (rel) => changed(lib.id, lib.name, p, rel));
   // The folder walk is asynchronous (a big library has tens of thousands of folders); counts fill in as it ends.
   void w.start().then((r) => {
@@ -114,7 +132,7 @@ function watchFolder(lib: { id: string; name: string }, p: string, again: boolea
     if (again && !w.failed) {
       // Back after being unreachable: whatever was added meanwhile was never reported, so scan the library.
       log.info(`Watching "${lib.name}" again (${p})`);
-      changed(lib.id, lib.name, p);
+      if (!polled) changed(lib.id, lib.name, p);
     }
   });
   return { w, since: Date.now() };
@@ -125,9 +143,17 @@ function watchFolder(lib: { id: string; name: string }, p: string, again: boolea
  * folder needs it. Runs every minute: a folder that couldn't be watched is tried again after watchTiming.retryMs.
  */
 export function syncWatchers() {
+  // Windows / macOS: which drives are network shares is asked of the system first (a mapped drive watched natively
+  // misses what other computers write to the share).
+  if (!networkRootsKnown()) {
+    void refreshNetworkRoots().then(() => syncWatchers());
+    return;
+  }
   const mode = getStorageSettings().watchMode;
   const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
-  const wanted = new Map(libs.map((l) => [l.id, `${mode}|${l.paths}`]));
+  // The key holds each folder's mode too: a drive found to be a share later (mapped meanwhile) is polled from then on.
+  const keyOf = (l: { paths: string }) => `${mode}|${l.paths}|${parseJson<string[]>(l.paths, []).map((p) => pathWatchMode(mode, p)).join(',')}`;
+  const wanted = new Map(libs.map((l) => [l.id, keyOf(l)]));
   for (const [id, w] of watched) {
     if (wanted.get(id) !== w.key) {
       for (const f of w.folders.values()) f.w.close();
@@ -144,15 +170,17 @@ export function syncWatchers() {
       for (const [p, f] of existing.folders) {
         if (!f.w.failed || Date.now() - f.since < watchTiming.retryMs) continue;
         f.w.close();
-        existing.folders.set(p, watchFolder(lib, p, true));
+        existing.folders.set(p, watchFolder(lib, p, true, pathWatchMode(mode, p) === 'poll'));
       }
       continue;
     }
     // A library with folders on both kinds of disk shows as native (its folder count); its shares are still polled.
-    const libMode = modes.includes('native') ? 'native' : pathWatchMode(mode, paths[0] ?? '');
-    const entry: LibWatch = { key: `${mode}|${lib.paths}`, mode: libMode, folders: new Map() };
+    // On Windows shares are watched natively too (liveOnShares), so the library shows as native there.
+    const live = paths.map((p) => nativelyWatched(mode, p));
+    const libMode = live.includes(true) ? 'native' : pathWatchMode(mode, paths[0] ?? '');
+    const entry: LibWatch = { key: wanted.get(lib.id)!, mode: libMode, folders: new Map() };
     paths.forEach((p, i) => {
-      if (modes[i] === 'native') entry.folders.set(p, watchFolder(lib, p, false));
+      if (live[i]) entry.folders.set(p, watchFolder(lib, p, false, modes[i] === 'poll'));
     });
     watched.set(lib.id, entry);
   }
