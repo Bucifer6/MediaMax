@@ -129,6 +129,34 @@ async function call<T>(path: string, params: Record<string, string | number | un
 
 const img = (p: string | null | undefined, size: string) => (p ? `${IMG}${size}${p}` : null);
 
+/** One image TMDB lists for a title (Choose artwork). */
+export interface TmdbImage {
+  /** Full size (original) and a small preview. */
+  url: string;
+  preview: string;
+  width: number | null;
+  height: number | null;
+  language: string | null;
+  votes: number;
+  score: number;
+}
+
+/**
+ * Every poster / backdrop / logo / still TMDB has for a movie, show, season or episode, in the metadata language,
+ * English and language-free. `path` is the title's TMDB path, e.g. `/movie/603` or `/tv/1399/season/1`.
+ */
+export async function imagesOf(path: string): Promise<{ posters: TmdbImage[]; backdrops: TmdbImage[]; logos: TmdbImage[]; stills: TmdbImage[] } | null> {
+  const lang = (getSettings().metadataLanguage || 'en').slice(0, 2);
+  const j = await call<any>(`${path}/images`, { include_image_language: [...new Set([lang, 'en', 'null'])].join(',') });
+  if (!j) return null;
+  const list = (a: any[] | undefined, preview: string): TmdbImage[] =>
+    (a ?? []).filter((x) => typeof x?.file_path === 'string' && /^\/[\w.-]+$/.test(x.file_path)).map((x) => ({
+      url: img(x.file_path, 'original')!, preview: img(x.file_path, preview)!, width: x.width ?? null, height: x.height ?? null,
+      language: x.iso_639_1 || null, votes: Number(x.vote_count) || 0, score: Number(x.vote_average) || 0,
+    }));
+  return { posters: list(j.posters, 'w342'), backdrops: list(j.backdrops, 'w780'), logos: list(j.logos, 'w500'), stills: list(j.stills, 'w300') };
+}
+
 function pickLogo(images: any): string | null {
   const logos: any[] = images?.logos ?? [];
   const lang = (getSettings().metadataLanguage || 'en').slice(0, 2);

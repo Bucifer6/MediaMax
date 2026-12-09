@@ -83,6 +83,32 @@ async function fetchArt(item: ProviderItem, cfg: MetadataProviderConfig): Promis
   return art.length ? { art } : null;
 }
 
+/** One fanart.tv image (Choose artwork). */
+export interface FanartImage {
+  url: string;
+  /** fanart.tv's own smaller copy. */
+  preview: string;
+  language: string | null;
+  likes: number;
+}
+
+/**
+ * Every poster / background / logo fanart.tv has for a movie (TMDB or IMDb id) or show (TVDB id), most liked first.
+ * Null when fanart.tv is off, has no key, or has nothing.
+ */
+export async function fanartImages(type: 'movie' | 'show', id: string, cfg: MetadataProviderConfig): Promise<{ poster: FanartImage[]; backdrop: FanartImage[]; logo: FanartImage[]; thumb: FanartImage[] } | null> {
+  if (!cfg.enabled || !cfg.apiKey) return null;
+  const j = await call(cfg, `/${type === 'movie' ? 'movies' : 'tv'}/${encodeURIComponent(id)}`).catch(() => null);
+  if (!j) return null;
+  const list = (...ls: (any[] | undefined)[]): FanartImage[] =>
+    ls.flatMap((l) => l ?? []).filter((x) => typeof x?.url === 'string' && /^https:\/\//.test(x.url))
+      .sort((a, b) => Number(b.likes ?? 0) - Number(a.likes ?? 0))
+      .map((x) => ({ url: x.url, preview: String(x.url).replace('/fanart/', '/preview/'), language: x.lang && x.lang !== '00' ? x.lang : null, likes: Number(x.likes) || 0 }));
+  return type === 'movie'
+    ? { poster: list(j.movieposter), backdrop: list(j.moviebackground), logo: list(j.hdmovielogo, j.movielogo), thumb: list(j.moviethumb) }
+    : { poster: list(j.tvposter), backdrop: list(j.showbackground), logo: list(j.hdtvlogo, j.clearlogo), thumb: list(j.tvthumb) };
+}
+
 export const fanart: BuiltinProvider = {
   id: 'fanart',
   name: 'fanart.tv',

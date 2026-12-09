@@ -6950,3 +6950,33 @@ export interface AppUpdateInfo {
   notes: string;
   releaseUrl: string;
 }
+
+/* ------------------------------------------------------------------ */
+/* Choose artwork                                                      */
+/* ------------------------------------------------------------------ */
+
+export type ArtworkKind = 'poster' | 'backdrop' | 'logo' | 'thumb';
+
+/** One alternative picture for an item's poster / backdrop / logo / thumbnail, from a metadata provider. */
+export interface ArtworkOption {
+  /** Opaque: pass it back to choose this picture (only pictures the server offered can be chosen). */
+  id: string;
+  source: 'tmdb' | 'fanart';
+  /** Small preview, served by this server. */
+  previewUrl: string;
+  width: number | null;
+  height: number | null;
+  /** ISO 639-1; null: no text on the picture. */
+  language: string | null;
+  /** Votes (TMDB) or likes (fanart.tv). */
+  votes: number;
+  /** The picture the item shows now. */
+  current: boolean;
+}
+
+export interface ArtworkOptionsResponse {
+  kind: ArtworkKind;
+  options: ArtworkOption[];
+  /** Why the list is empty: no artwork provider set up, the item isn't matched, or the providers have nothing. */
+  reason?: 'noProviders' | 'notMatched' | 'none';
+}
