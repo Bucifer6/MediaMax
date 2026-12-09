@@ -155,6 +155,11 @@ Playlist import** with the Spotify / Tidal / Google fields and step-by-step help
 - Rate limiting and paging per service (respect `Retry-After`), and the per-job caps (suggest 10k songs per playlist).
 - Whether Spotify needs the client secret with PKCE (it doesn't for PKCE; keep the field optional).
 
+Builder's choices (recorded 2026-12-09): 10,000 songs per playlist, 50 playlists per import, 25 MB per file, at most
+500 playlists read from one file (reported when exceeded), Google Takeout files resolve at most 2,500 videos per
+playlist without an admin Google API key (10,000 with one; the result says when the list was cut). File and link
+imports may run past 30 minutes; sign-ins never do.
+
 ## Testing
 
 - Connector unit tests against recorded API responses (no live calls in CI), file-parser tests per format,
