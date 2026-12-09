@@ -130,6 +130,7 @@ function Security() {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [pin, setPin] = useState('');
+  const [pinCur, setPinCur] = useState('');
   const [busy, setBusy] = useState(false);
   if (!user) return null;
   const savePw = async (e: FormEvent) => {
@@ -149,8 +150,8 @@ function Security() {
   const savePin = async (value: string) => {
     setBusy(true);
     try {
-      setUser(await api.auth.updateMe({ pin: value }));
-      setPin('');
+      setUser(await api.auth.updateMe({ pin: value, ...(user.hasPassword ? { currentPassword: pinCur } : {}) }));
+      setPin(''); setPinCur('');
       toast.success(value ? tr('settings.pinSaved') : tr('settings.pinRemoved'));
     } catch (err) {
       toast.error(err);
@@ -172,10 +173,11 @@ function Security() {
       <form className="settings-card" onSubmit={(e) => { e.preventDefault(); void savePin(pin); }}>
         <h2>{tr('settings.profilePin')}</h2>
         <p className="muted">{tr('settings.a48Digit')} {user.hasPin ? <Badge tone="success">{tr('settings.pinSet')}</Badge> : <Badge tone="muted">{tr('settings.noPin')}</Badge>}</p>
+        {user.hasPassword && <Field label={tr('settings.currentPassword')}><input className="input" type="password" value={pinCur} onChange={(e) => setPinCur(e.target.value)} autoComplete="current-password" /></Field>}
         <Field label={tr('settings.newPin')}><input className="input code-input small" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="••••" maxLength={8} /></Field>
         <div className="form-actions">
-          {user.hasPin && <button type="button" className="btn btn-ghost" onClick={() => savePin('')} disabled={busy}>{tr('settings.removePin')}</button>}
-          <button className="btn btn-primary" disabled={busy || pin.length < 4}>{tr('settings.savePin')}</button>
+          {user.hasPin && <button type="button" className="btn btn-ghost" onClick={() => savePin('')} disabled={busy || (user.hasPassword && !pinCur)}>{tr('settings.removePin')}</button>}
+          <button className="btn btn-primary" disabled={busy || pin.length < 4 || (user.hasPassword && !pinCur)}>{tr('settings.savePin')}</button>
         </div>
       </form>
       <TwoFactorCard />

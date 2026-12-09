@@ -148,3 +148,19 @@ test('image addresses are signed: a photo cannot be fetched by computing its id 
   db.run("INSERT INTO images (id, source, cached, created_at) VALUES ('sr14-remote', 'https://image.example/p.jpg', ?, '2026')", cached);
   assert.equal((await app.inject({ url: '/api/v1/images/sr14-remote' })).statusCode, 200);
 });
+
+test('a PIN can only be set or removed with the current password, and a set-password link clears it', async () => {
+  const auth = await import('../src/services/auth.ts');
+  const user = await auth.createUser({ username: 'sr14-pin', password: 'password123', showOnSignIn: true });
+  await assert.rejects(auth.updateMe(user.id, { pin: '4321' }), /current password/);
+  await assert.rejects(auth.updateMe(user.id, { pin: '4321', currentPassword: 'wrong-password' }), /current password/);
+  assert.equal((await auth.updateMe(user.id, { pin: '4321', currentPassword: 'password123' })).hasPin, true);
+  await assert.rejects(auth.updateMe(user.id, { pin: '' }), /current password/);
+  // Accounts without a password have nothing stronger to ask for.
+  const open = await auth.createUser({ username: 'sr14-nopass' });
+  assert.equal((await auth.updateMe(open.id, { pin: '1234' })).hasPin, true);
+  const { createPasswordLink, usePasswordLink } = await import('../src/services/passwordLinks.ts');
+  const { token } = createPasswordLink(user.id, 'reset', null);
+  await usePasswordLink(token, { password: 'brand-new-pass' } as never);
+  assert.equal(db.get<{ pin_hash: string | null }>('SELECT pin_hash FROM users WHERE id = ?', user.id)!.pin_hash, null);
+});

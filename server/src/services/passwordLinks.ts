@@ -60,7 +60,8 @@ export async function usePasswordLink(token: string, req: UsePasswordLinkRequest
     // Atomic: two tabs racing the same link can't both use it.
     const upd = db.run('UPDATE password_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', nowIso(), row!.token_hash);
     if (!upd.changes) throw forbidden('This link has already been used.');
-    db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, user!.id);
+    // Like any password change: a PIN set by someone else must not outlive it.
+    db.run('UPDATE users SET password_hash = ?, pin_hash = NULL, pin_length = NULL WHERE id = ?', hash, user!.id);
     db.run('DELETE FROM devices WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
     db.run('DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE id = ? OR parent_user_id = ?)', user!.id, user!.id);
   });

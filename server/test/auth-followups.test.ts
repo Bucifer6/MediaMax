@@ -74,7 +74,7 @@ test('PIN lockout: sign-in screen and profile switching share one budget; a PIN 
   await assert.rejects(profiles.switchProfile(kidCtx(), owner.id, '1111', '127.0.0.1'), (e: any) => e.statusCode === 429 && e.code === 'pin_locked');
   await assert.rejects(auth.profileLogin(owner.id, '1111', DEV, '127.0.0.1'), (e: any) => e.statusCode === 429);
   // The owner sets a new PIN: the lockout ends.
-  await auth.updateMe(owner.id, { pin: '2222' });
+  await auth.updateMe(owner.id, { pin: '2222', currentPassword: 'pass1234' });
   assert.ok((await auth.profileLogin(owner.id, '2222', DEV, '127.0.0.1')).token);
   // Admin PIN reset clears it too.
   for (let i = 0; i < 5; i++) await assert.rejects(auth.profileLogin(owner.id, '9999', DEV, '127.0.0.1'));

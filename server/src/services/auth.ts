@@ -581,7 +581,9 @@ export const MAX_PREFERENCES_BYTES = 64 * 1024;
 /** `keepDeviceRowId`: the session making the change, which stays signed in when the password changes. */
 export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceRowId?: string): Promise<User> {
   const before = getUserRow(userId);
-  const currentOk = req.password !== undefined && before.password_hash ? await verifySecret(req.currentPassword ?? '', before.password_hash) : true;
+  // A new password or PIN needs the current password: a stolen session must not plant a sign-in secret of its own.
+  const changesSecret = req.password !== undefined || req.pin !== undefined;
+  const currentOk = changesSecret && before.password_hash ? await verifySecret(req.currentPassword ?? '', before.password_hash) : true;
   const hashes = await hashUserSecrets(req);
   const cur = getUserRow(userId);
   // Profiles have no password; their name and PIN are managed by the account owner (Settings → Profiles).
@@ -601,6 +603,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     if (req.pin === undefined) Object.assign(patch, { pin_hash: null, pin_length: null });
   }
   if (req.pin !== undefined) {
+    if (cur.password_hash && (!currentOk || cur.password_hash !== before.password_hash)) throw new HttpError(403, 'Enter your current password to change your PIN', 'current_password_required');
     if (req.pin) validatePin(req.pin);
     patch.pin_hash = hashes.pin_hash ?? null;
     patch.pin_length = req.pin ? req.pin.length : null;
