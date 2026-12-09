@@ -154,3 +154,22 @@ test('Windows library junctions allow ordinary media and refuse hidden account f
     assert.equal(confinedPath(linkedFile, [library]), allowed ? linkedFile : null);
   }
 });
+
+test('a file reached through a differently spelled root is served; links to the server data stay refused', { skip: process.platform === 'win32' }, async t => {
+  const { config } = await import('../src/config.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sf2-root-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // A library configured through a link (as Windows spells a folder under a short name): the same file, not a link.
+  fs.mkdirSync(path.join(root, 'media'));
+  fs.writeFileSync(path.join(root, 'media', 'Film.mkv'), 'x');
+  fs.symlinkSync(path.join(root, 'media'), path.join(root, 'alias'));
+  assert.equal(confinedPath(path.join(root, 'alias', 'Film.mkv'), [path.join(root, 'alias')]), path.join(root, 'alias', 'Film.mkv'));
+  // A link inside a library, and one inside the data folder itself, that both lead to the database are still refused.
+  const db = path.join(config.dataDir, 'vibe.db');
+  fs.symlinkSync(db, path.join(root, 'media', 'Database.mkv'));
+  assert.equal(confinedPath(path.join(root, 'media', 'Database.mkv'), [path.join(root, 'media')]), null);
+  const inData = path.join(config.dataDir, 'sf2-link.jpg');
+  fs.symlinkSync(db, inData);
+  t.after(() => fs.rmSync(inData, { force: true }));
+  assert.equal(confinedPath(inData), null);
+});

@@ -11,15 +11,29 @@ import { parseJson } from './misc.js';
  * from the database (scanned media, registered artwork), never directly from a request, but a path outside every one
  * of these folders is refused anyway: a bad row or a future bug must not turn into reading arbitrary files.
  */
-let cached: { key: string; roots: string[] } | null = null;
+type Root = { prefix: string; real: string };
+let cached: { key: string; roots: Root[] } | null = null;
 
 const asPrefix = (root: string) => {
   const r = path.resolve(root);
   return r.endsWith(path.sep) ? r : r + path.sep;
 };
 
-/** Read on every call (a tiny table), so a library added a moment ago is served at once. */
-export function servableRoots(): string[] {
+/** A folder as written, and as the file system spells it: links followed, on Windows short names (RUNNER~1) and case undone. */
+function toRoot(root: string): Root {
+  const prefix = asPrefix(root);
+  try {
+    return { prefix, real: asPrefix(fs.realpathSync.native(root)) };
+  } catch {
+    return { prefix, real: prefix };
+  }
+}
+
+// Windows paths ignore case: "D:\Movies" and "d:\movies" are one folder.
+const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const under = (p: string, prefix: string) => fold(p).startsWith(fold(prefix));
+
+function load(): Root[] {
   const libPaths = db.all<{ paths: string }>('SELECT paths FROM libraries ORDER BY id').map((l) => l.paths);
   let recordings: string | null = null;
   try {
@@ -30,11 +44,17 @@ export function servableRoots(): string[] {
   const key = JSON.stringify([libPaths, recordings]);
   if (cached?.key === key) return cached.roots;
   const libs = libPaths.flatMap((p) => parseJson<string[]>(p, []));
-  const roots = [...libs, config.dataDir, config.recordingsDir, recordings, config.webDir, process.env.MEDIAMAX_ORT_DIR]
-    .filter((p): p is string => typeof p === 'string' && p.trim() !== '')
-    .map(asPrefix);
-  cached = { key, roots: [...new Set(roots)] };
-  return cached.roots;
+  const raw = [...libs, config.dataDir, config.recordingsDir, recordings, config.webDir, process.env.MEDIAMAX_ORT_DIR]
+    .filter((p): p is string => typeof p === 'string' && p.trim() !== '');
+  const seen = new Set<string>();
+  const roots = raw.map(toRoot).filter((r) => !seen.has(r.prefix) && !!seen.add(r.prefix));
+  cached = { key, roots };
+  return roots;
+}
+
+/** Read on every call (a tiny table), so a library added a moment ago is served at once. */
+export function servableRoots(): string[] {
+  return load().map((r) => r.prefix);
 }
 
 /** Drop the cached folder list (tests). */
@@ -48,8 +68,8 @@ export function forgetServableRoots() {
  */
 export function confinedPath(p: string, extraRoots: string[] = []): string | null {
   const resolved = path.resolve(p);
-  const roots = [...servableRoots(), ...extraRoots.map(asPrefix)];
-  if (!roots.some((prefix) => resolved.startsWith(prefix))) return null;
+  const roots = [...load(), ...extraRoots.map(toRoot)];
+  if (!roots.some((r) => under(resolved, r.prefix))) return null;
   // A symlink in a library folder may point elsewhere (another drive is fine), but never at the server's own data
   // (the database, keys, backups): those are only served from where they really are, through their own routes.
   let real = resolved;
@@ -58,13 +78,19 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
   } catch {
     return resolved; // missing file: the caller answers 404
   }
-  // Windows paths ignore case, and the real path spells each folder as it was created: image folders named from
-  // mixed-case ids ("jQ" stored, "JQ" on disk) are the same folder, not a link.
-  if (real === resolved || (process.platform === 'win32' && real.toLowerCase() === resolved.toLowerCase())) return resolved;
-  if ((real + path.sep).startsWith(asPrefix(config.dataDir)) && !roots.some((prefix) => real.startsWith(prefix) && prefix !== asPrefix(config.dataDir))) return null;
+  // Not a link at all: the same path below a root, with the root and the folder names spelled as the file system
+  // spells them (image folders named from mixed-case ids, "jQ" stored and "JQ" on disk, are one folder on Windows;
+  // so are C:\Users\RUNNER~1 and C:\Users\runneradmin).
+  const same = (r: Root) => under(resolved, r.prefix) && under(real, r.real) && fold(resolved.slice(r.prefix.length)) === fold(real.slice(r.real.length));
+  if (fold(real) === fold(resolved) || roots.some(same)) return resolved;
+  const data = toRoot(config.dataDir);
+  const isData = (prefix: string) => fold(prefix) === fold(data.prefix) || fold(prefix) === fold(data.real);
+  const prefixes = roots.flatMap((r) => [r.prefix, r.real]);
+  const inData = under(real + path.sep, data.prefix) || under(real + path.sep, data.real);
+  if (inData && !prefixes.some((prefix) => !isData(prefix) && under(real, prefix))) return null;
   // ...nor at system or account files (/etc/shadow, ~/.ssh/…) dressed up as a film: a link may lead to media on
   // another drive, but its target must be inside a library or not in a system folder or a hidden folder.
-  if (!roots.some((prefix) => real.startsWith(prefix)) && isSystemPath(real)) return null;
+  if (!prefixes.some((prefix) => under(real, prefix)) && isSystemPath(real)) return null;
   return resolved;
 }
 
