@@ -72,3 +72,15 @@ test('a file dropped straight into the library folder is scanned without reading
   assert.deepEqual(files, ['A (2000).mkv', 'B (2001).mkv']);
   assert.deepEqual(warnings, []);
 });
+
+test('Windows watches network shares live as well as polling them; other systems only poll', async () => {
+  const { nativelyWatched, liveOnShares, pathWatchMode } = await import('../src/services/watcher.ts');
+  const share = '\\\\nas\\media\\Movies';
+  assert.equal(pathWatchMode('auto', share), 'poll', 'still polled everywhere: the backstop');
+  assert.equal(nativelyWatched('auto', share, 'win32'), true);
+  assert.equal(nativelyWatched('auto', share, 'linux'), false);
+  assert.equal(nativelyWatched('auto', share, 'darwin'), false);
+  assert.equal(nativelyWatched('poll', share, 'win32'), false, 'polling only when chosen');
+  assert.equal(liveOnShares('native', 'win32'), false);
+  assert.equal(nativelyWatched('auto', '/srv/media', 'linux'), true, 'local folders are watched natively');
+});
