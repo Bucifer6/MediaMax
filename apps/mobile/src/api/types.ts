@@ -6985,6 +6985,8 @@ export interface PlaylistImportPlaylistResult {
   /** The first 100 songs not in the library (all of them: missingTotal; the full list is in job.csv). */
   missing: PlaylistImportTrackResult[];
   missingTotal: number;
+  /** The source playlist is longer than 10,000 songs: only the first 10,000 were read. */
+  truncated?: boolean;
   error?: string;
 }
 

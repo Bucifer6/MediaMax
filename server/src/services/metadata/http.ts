@@ -94,6 +94,8 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   lastfm: 250,
   acoustid: 334, // AcoustID: max 3 requests/second
   deezer: 110, // Deezer: 50 requests per 5 seconds
+  deezerLink: 250, // Deezer short links (playlist import)
+  youtubeWeb: 250, // YouTube web pages and oEmbed (playlist import: keyless reads, Google Takeout video lookups)
 };
 
 /** Hard daily caps of free tiers (counted per server process). */

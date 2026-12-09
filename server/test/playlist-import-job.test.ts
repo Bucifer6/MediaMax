@@ -11,6 +11,16 @@ import type { PlaylistImportJob, ServerEvent } from '@mediamax/shared';
 /* --------------------------------- stub --------------------------------- */
 
 const tokenCalls: string[] = [];
+const oembedCalls: string[] = [];
+/** A YouTube playlist page that answers only once `releaseSlow` is called (a link that takes long to read). */
+let releaseSlow: () => void = () => undefined;
+let slowGate: Promise<void> = Promise.resolve();
+let slowStarted: () => void = () => undefined;
+let slowSeen: Promise<void> = Promise.resolve();
+const holdSlow = () => {
+  slowGate = new Promise((r) => (releaseSlow = r));
+  slowSeen = new Promise((r) => (slowStarted = r));
+};
 const stub = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -21,8 +31,21 @@ const stub = http.createServer((req, res) => {
       tokenCalls.push(body);
       return new URLSearchParams(body).get('code') === 'good-code' ? send(200, { access_token: 'sp-token', token_type: 'Bearer', expires_in: 3600 }) : send(400, { error: 'invalid_grant' });
     }
+    if (u.pathname === '/ytweb/youtubei/v1/browse' && body.includes('VLslowlist')) {
+      slowStarted();
+      return void slowGate.then(() => send(200, {
+        metadata: { playlistMetadataRenderer: { title: 'Slow list' } },
+        contents: [{ playlistVideoListRenderer: { contents: [{ playlistVideoRenderer: { videoId: 'v1', title: { runs: [{ text: 'Alpha - One' }] }, shortBylineText: { runs: [{ text: 'Alpha' }] }, lengthSeconds: '200' } }] } }],
+      }));
+    }
+    if (u.pathname === '/spapi/v1/me') return send(200, { id: 'sp-me' });
+    if (u.pathname === '/spapi/v1/me/tracks') return send(403, { error: { status: 403, message: 'Forbidden' } });
+    if (u.pathname === '/spapi/v1/me/playlists') return send(200, { total: 1, items: [{ id: 'gym1', name: 'Gym Mix', owner: { id: 'sp-me' }, items: { total: 2 } }] });
+    if (u.pathname === '/spapi/v1/playlists/gym1/items') return send(500, { error: { status: 500, message: 'oops' } });
     if (u.pathname === '/ytweb/oembed') {
       const v = new URL(u.searchParams.get('url') ?? '').searchParams.get('v');
+      oembedCalls.push(v ?? '');
+      if (v === 'vid-broken') return send(500, {});
       if (v === 'vid-one') return send(200, { title: 'Alpha - One (Official Video)', author_name: 'AlphaVEVO' });
       if (v === 'vid-three') return send(200, { title: 'Three', author_name: 'Gamma - Topic' });
       return send(404, {});
@@ -33,6 +56,7 @@ const stub = http.createServer((req, res) => {
 await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 process.env.MEDIAMAX_SPOTIFY_ACCOUNTS_API_BASE = `${BASE}/spaccounts`;
+process.env.MEDIAMAX_SPOTIFY_API_BASE = `${BASE}/spapi`;
 process.env.MEDIAMAX_YOUTUBE_WEB_BASE = `${BASE}/ytweb`;
 
 const { db } = await import('../src/db.ts');
@@ -44,7 +68,7 @@ const { setProviderHttpOptions } = await import('../src/services/metadata/http.t
 const si = await import('../src/services/playlistImport/signin.ts');
 const job = await import('../src/services/playlistImport/index.ts');
 const { buildApp } = await import('../src/app.ts');
-for (const id of ['spotifyAccounts', 'youtubeWeb']) setProviderHttpOptions(id, { minIntervalMs: 0 });
+for (const id of ['spotifyAccounts', 'spotify', 'youtubeWeb']) setProviderHttpOptions(id, { minIntervalMs: 0 });
 const app = await buildApp();
 after(async () => {
   await app.close();
@@ -94,12 +118,13 @@ const dan = await auth.createUser({ username: 'pij-dan', password: 'pass1234' })
 const eve = await auth.createUser({ username: 'pij-eve', password: 'pass1234' });
 const fay = await auth.createUser({ username: 'pij-fay', password: 'pass1234' });
 const gus = await auth.createUser({ username: 'pij-gus', password: 'pass1234' });
+const hal = await auth.createUser({ username: 'pij-hal', password: 'pass1234' });
 const admin = await auth.createUser({ username: 'pij-admin', password: 'pass1234', isAdmin: true });
 const kidProfile = await profiles.createProfile(auth.getUser(ana.id)!, ana.id, { displayName: 'Kiddo', isKids: true });
 
 const dev = (id: string) => ({ deviceId: id, deviceName: 'test', platform: 'web' as const });
 const tok = (u: { id: string }) => auth.issueToken(u.id, dev(`dev-${u.id}`)).token;
-const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), gus: tok(gus), admin: tok(admin), kid: tok(kidProfile) };
+const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), gus: tok(gus), hal: tok(hal), admin: tok(admin), kid: tok(kidProfile) };
 const as = (t: string) => ({ authorization: `Bearer ${t}` });
 const json = (t: string) => ({ ...as(t), 'content-type': 'application/json' });
 
@@ -418,10 +443,91 @@ test('an unreadable or empty upload is a 400; the file route lists what it found
   assert.deepEqual(list.json(), up.json().playlists);
 });
 
-test('Google Takeout files: video ids are looked up before the session opens', async () => {
-  const j = await importFile(T.eve, 'Liked videos.csv', 'Video ID,Playlist Video Creation Timestamp\nvid-one,2020-01-01T00:00:00+00:00\nvid-gone,2020-01-01T00:00:00+00:00\nvid-three,2020-01-02T00:00:00+00:00\n');
+test('Google Takeout files: the upload only lists the videos; the import job looks them up', async () => {
+  oembedCalls.length = 0;
+  const up = await upload(T.eve, 'Liked videos.csv', 'Video ID,Playlist Video Creation Timestamp\nvid-one,2020-01-01T00:00:00+00:00\nvid-gone,2020-01-01T00:00:00+00:00\nvid-three,2020-01-02T00:00:00+00:00\n');
+  assert.equal(up.statusCode, 200, up.body);
+  assert.deepEqual(up.json().playlists, [{ id: 'Liked videos', name: 'Liked videos', trackCount: 3, readable: true }]);
+  assert.deepEqual(oembedCalls, [], 'no lookups during the upload');
+  assert.equal((await run(T.eve, up.json().sessionId, ['Liked videos'])).statusCode, 200);
+  const j = await waitDone(T.eve);
   assert.equal(j.state, 'done');
+  assert.deepEqual(oembedCalls.sort(), ['vid-gone', 'vid-one', 'vid-three']);
   assert.deepEqual(playlistItems(j.results[0].playlistId!), ['t-one', 't-three']);
+
+  // Every lookup failing (YouTube down) fails that playlist only, under its name.
+  const bad = await upload(T.eve, 'Broken.csv', 'Video ID,Playlist Video Creation Timestamp\nvid-broken,2020-01-01T00:00:00+00:00\n');
+  assert.equal((await run(T.eve, bad.json().sessionId, ['Broken'])).statusCode, 200);
+  const jb = await waitDone(T.eve);
+  assert.equal(jb.state, 'failed');
+  assert.equal(jb.results[0].name, 'Broken');
+  assert.match(jb.results[0].error!, /YouTube/);
+});
+
+test('one link or file read at a time per user: a second one while the first is read is a 409', async () => {
+  holdSlow();
+  const first = app.inject({ method: 'POST', url: '/api/v1/playlist-import/link', headers: json(T.dan), payload: { url: 'https://www.youtube.com/playlist?list=slowlist' } });
+  await slowSeen;
+  const again = await app.inject({ method: 'POST', url: '/api/v1/playlist-import/link', headers: json(T.dan), payload: { url: 'https://www.youtube.com/playlist?list=slowlist' } });
+  assert.equal(again.statusCode, 409);
+  assert.equal(again.json().error, 'still_reading');
+  const file = await upload(T.dan, 'x.csv', CSV5);
+  assert.equal(file.statusCode, 409);
+  assert.equal(file.json().error, 'still_reading');
+  // Someone else isn't held up.
+  assert.equal((await upload(T.fay, 'Fay.csv', CSV5)).statusCode, 200);
+  releaseSlow();
+  const done = await first;
+  assert.equal(done.statusCode, 200, done.body);
+  assert.deepEqual(done.json().playlists, [{ id: 'slowlist', name: 'Slow list', trackCount: 1, readable: true }]);
+  // Finished (or failed): the next one goes through.
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/playlist-import/link', headers: json(T.dan), payload: { url: 'https://example.com/x' } })).statusCode, 400);
+  assert.equal((await upload(T.dan, 'Dan.csv', CSV5)).statusCode, 200);
+});
+
+test('a source playlist over 10,000 songs: the first 10,000 are read and the result says so', async () => {
+  let csv = 'artist,title\n';
+  for (let i = 0; i < 10_005; i++) csv += `Nobody ${i},Song ${i}\n`;
+  const j = await importFile(T.hal, 'Huge.csv', csv);
+  const r = j.results[0];
+  assert.equal(r.truncated, true);
+  assert.equal(r.missingTotal, 10_000);
+  const small = await importFile(T.hal, 'Small.csv', CSV5);
+  assert.equal(small.results[0].truncated, undefined);
+});
+
+test('a liked list becomes "Liked Songs (<service>)" in the user\'s language; a re-import finds it again', async () => {
+  const lib = JSON.stringify({ tracks: [{ artist: 'Alpha', album: 'A1', track: 'One', uri: 'spotify:track:1' }, { artist: 'Beta', album: 'B1', track: 'Two', uri: 'spotify:track:2' }] });
+  const j = await importFile(T.ana, 'YourLibrary.json', lib);
+  const r = j.results[0];
+  assert.equal(r.sourceId, 'liked');
+  assert.equal(r.name, 'Liked Songs (Spotify)');
+  assert.equal(db.get<any>('SELECT title FROM items WHERE id = ?', r.playlistId).title, 'Liked Songs (Spotify)');
+  const again = await importFile(T.ana, 'YourLibrary.json', lib);
+  assert.equal(again.results[0].playlistId, r.playlistId);
+  assert.equal(again.results[0].created, false);
+
+  // In French for a French-speaking user.
+  assert.equal((await app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers: json(T.bob), payload: { preferences: { uiLanguage: 'fr' } } })).statusCode, 200);
+  const fr = await importFile(T.bob, 'YourLibrary.json', lib);
+  assert.equal(fr.results[0].name, 'Titres likés (Spotify)');
+});
+
+test('a signed-in playlist that can\'t be read is reported under its own name, never its id', async () => {
+  const start = (await app.inject({ method: 'POST', url: '/api/v1/playlist-import/signin/spotify', headers: as(T.cat) })).json();
+  const cb = await app.inject({
+    method: 'GET', url: `/api/v1/playlist-import/callback/spotify?state=${encodeURIComponent(new URL(start.url).searchParams.get('state')!)}&code=good-code`,
+    headers: { cookie: `mm_pi_spotify=${start.sessionId}` },
+  });
+  assert.equal(cb.headers.location, `/playlists/import?session=${encodeURIComponent(start.sessionId)}`);
+  const list = await app.inject({ method: 'GET', url: `/api/v1/playlist-import/sessions/${start.sessionId}/playlists`, headers: as(T.cat) });
+  assert.equal(list.statusCode, 200, list.body);
+  assert.deepEqual(list.json().map((p: { id: string; name: string }) => [p.id, p.name]), [['liked', 'Liked Songs'], ['gym1', 'Gym Mix']]);
+  assert.equal((await run(T.cat, start.sessionId, ['liked', 'gym1'])).statusCode, 200);
+  const j = await waitDone(T.cat);
+  assert.equal(j.state, 'failed');
+  assert.deepEqual(j.results.map((r) => [r.sourceId, r.name]), [['liked', 'Liked Songs (Spotify)'], ['gym1', 'Gym Mix']]);
+  assert.ok(j.results.every((r) => r.error));
 });
 
 /* ------------------------------ sign-in routes ------------------------------ */

@@ -626,6 +626,26 @@ test('a session is gone after 30 minutes, and its state can no longer finish', a
   assert.equal(callsTo('/spaccounts/api/token').length, 1, 'only the first sign-in exchanged a code');
 });
 
+test('a session an import is reading from outlives its 30 minutes; ending the import ends it', async () => {
+  spotifyRoutes();
+  const id = await linkedSpotify();
+  si.claimSession(ana, id);
+  clock += 45 * 60_000;
+  assert.deepEqual(await si.signInState(ana, id), { linked: true }, 'still there while the import reads from it');
+  assert.ok((await si.listSourcePlaylists(ana, id)).length > 0);
+  si.endSession(ana, id);
+  await assert.rejects(si.signInState(ana, id), (e: any) => e.statusCode === 404);
+});
+
+test('a public address that is missing or not http(s) points at Server settings → General', async () => {
+  updateSettings({ publicUrl: null } as any);
+  try {
+    await assert.rejects(si.startSignIn(ana, 'spotify', 'not a url'), (e: any) => e.statusCode === 400 && /Server settings → General → Public URL/.test(e.message));
+  } finally {
+    updateSettings({ publicUrl: 'https://media.example' } as any);
+  }
+});
+
 test('at most 3 open sessions per user (static sessions count too): a 4th evicts the oldest one not in use by a job, unlinked first', async () => {
   spotifyRoutes();
   const live = (user: typeof ana, id: string) => si.signInState(user, id).then(() => true, (e: any) => (e.statusCode === 404 ? false : Promise.reject(e)));

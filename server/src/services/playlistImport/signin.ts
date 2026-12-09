@@ -11,6 +11,7 @@ import { googleDevicePoll, googleDeviceStart, listGoogle, readGoogle } from './g
 import { listPlex, readPlex } from './plex.js';
 import { listSpotify, readSpotify } from './spotify.js';
 import { listTidal, readTidal } from './tidal.js';
+import { youTubeVideoTracks } from './youtube.js';
 
 /**
  * Playlist import sessions: a user signs in to their OWN Spotify / Tidal / Google / Plex account, lists their
@@ -24,6 +25,8 @@ import { listTidal, readTidal } from './tidal.js';
  *   The callback is unauthenticated: `state` alone identifies the session, and the session's user is returned.
  * - At most 3 open sessions per user (all kinds count). Opening a 4th drops the user's oldest one that no running
  *   import uses, sessions that never got signed in first; a session a job reads from is never dropped for this.
+ * - A session a running import reads from doesn't expire while it runs (a long import can take more than 30 minutes);
+ *   the import ends it when it is done.
  */
 
 export type SignInSource = 'spotify' | 'tidal' | 'youtube' | 'plex';
@@ -54,6 +57,8 @@ interface Session {
   /** The stable reason for `error`, for the client to translate. */
   errorCode?: PlaylistImportSignInError;
   playlists?: SourcePlaylistData[];
+  /** Google Takeout files: playlist id → its YouTube video ids, looked up when the import reads the playlist. */
+  videoIds?: Map<string, string[]>;
   /** A running import reads from this session (claimSession): it is not evicted to make room. */
   busy?: boolean;
 }
@@ -88,11 +93,28 @@ function drop(id: string) {
   s.redirect = undefined;
   s.device = undefined;
   s.playlists = undefined;
+  s.videoIds = undefined;
+}
+
+/** The session's 30 minutes are up: dropped, unless an import is reading from it (then it gets another 30 minutes). */
+function expire(id: string) {
+  const s = sessions.get(id);
+  if (!s) return;
+  if (!s.busy) return drop(id);
+  s.expires = now() + SESSION_TTL_MS;
+  clearTimeout(s.timer);
+  s.timer = arm(id);
+}
+
+function arm(id: string): NodeJS.Timeout {
+  const timer = setTimeout(() => expire(id), SESSION_TTL_MS);
+  timer.unref();
+  return timer;
 }
 
 function sweep() {
   const t = now();
-  for (const [id, s] of sessions) if (s.expires <= t) drop(id);
+  for (const [id, s] of sessions) if (s.expires <= t) expire(id);
 }
 
 export function assertAllowed(user: User) {
@@ -115,8 +137,7 @@ function open(user: User, source: PlaylistImportSource, fill: Partial<Session> =
     drop(idle[0].id);
   }
   const id = random(32);
-  const timer = setTimeout(() => drop(id), SESSION_TTL_MS);
-  timer.unref();
+  const timer = arm(id);
   const s: Session = { id, userId: user.id, source, expires: now() + SESSION_TTL_MS, timer, ctx: null, ...fill };
   sessions.set(id, s);
   return s;
@@ -144,9 +165,9 @@ function redirectUri(origin: string, source: 'spotify' | 'tidal'): string {
   try {
     u = new URL(base);
   } catch {
-    throw badRequest('Set the public address of this server first (Server settings → Network)');
+    throw badRequest('Set the public address of this server first (Server settings → General → Public URL)');
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw badRequest('Set the public address of this server first (Server settings → Network)');
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw badRequest('Set the public address of this server first (Server settings → General → Public URL)');
   return `${base}/api/v1/playlist-import/callback/${source}`;
 }
 
@@ -324,7 +345,7 @@ async function withCtx<T>(s: Session, fn: (ctx: SourceCtx) => Promise<T>): Promi
 
 export async function listSourcePlaylists(user: User, sessionId: string): Promise<SourcePlaylistInfo[]> {
   const s = own(user, sessionId);
-  if (s.playlists) return s.playlists.map((p) => ({ id: p.id, name: p.name, trackCount: p.tracks.length, readable: true }));
+  if (s.playlists) return s.playlists.map((p) => ({ id: p.id, name: p.name, trackCount: s.videoIds?.get(p.id)?.length ?? p.tracks.length, readable: true }));
   switch (s.source) {
     case 'spotify': return withCtx(s, listSpotify);
     case 'tidal': return withCtx(s, listTidal);
@@ -334,14 +355,24 @@ export async function listSourcePlaylists(user: User, sessionId: string): Promis
   }
 }
 
-export async function readSourcePlaylist(user: User, sessionId: string, playlistId: string): Promise<SourcePlaylistData> {
+/**
+ * Read one playlist of the session. `onProgress` (0 to 1) is called while a long read goes on (a Google Takeout file's
+ * video lookups, which happen here, inside the import job, rather than when the file is uploaded).
+ */
+export async function readSourcePlaylist(user: User, sessionId: string, playlistId: string, onProgress?: (part: number) => void): Promise<SourcePlaylistData> {
   const s = own(user, sessionId);
   const id = typeof playlistId === 'string' ? playlistId : '';
   if (!id || id.length > 300) throw notFound('That playlist is not in this import');
   if (s.playlists) {
     const p = s.playlists.find((x) => x.id === id);
     if (!p) throw notFound('That playlist is not in this import');
-    return p;
+    const ids = s.videoIds?.get(id);
+    if (!ids?.length) return p;
+    const tracks = await youTubeVideoTracks(ids, {
+      apiKey: getSettings().playlistImport?.google?.apiKey ?? null,
+      onProgress: onProgress && ((done, total) => onProgress(total ? done / total : 1)),
+    });
+    return { ...p, tracks };
   }
   switch (s.source) {
     case 'spotify': return withCtx(s, (c) => readSpotify(c, id));
@@ -364,10 +395,20 @@ export function claimSession(user: User, sessionId: string): PlaylistImportSourc
   return s.source;
 }
 
-/** A session over playlists already read (a pasted link or an uploaded file). */
-export function openStaticSession(user: User, source: PlaylistImportSource, playlists: SourcePlaylistData[]): string {
+/**
+ * A session over playlists already read (a pasted link or an uploaded file). `videoIds`: Google Takeout playlists
+ * whose songs are still YouTube video ids (their `tracks` are empty), looked up when the import reads them.
+ */
+export function openStaticSession(user: User, source: PlaylistImportSource, playlists: SourcePlaylistData[], videoIds?: Map<string, string[]>): string {
   assertAllowed(user);
-  return open(user, source, { playlists: [...playlists] }).id;
+  return open(user, source, { playlists: [...playlists], ...(videoIds?.size ? { videoIds: new Map(videoIds) } : {}) }).id;
+}
+
+/** The name a playlist had in the session's listing (for reporting one that then couldn't be read), else null. */
+export function sourcePlaylistName(user: User, sessionId: string, playlistId: string): string | null {
+  const s = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
+  if (!s || s.userId !== user.id) return null;
+  return s.ctx?.names.get(playlistId) ?? s.playlists?.find((p) => p.id === playlistId)?.name ?? null;
 }
 
 /** Drop the session and everything in it (only the owner can). */

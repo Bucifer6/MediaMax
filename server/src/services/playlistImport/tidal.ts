@@ -2,6 +2,7 @@ import type { SourcePlaylistData, SourcePlaylistInfo, SourceTrack } from '@media
 import { UpstreamError } from '../import/common.js';
 import { baseUrl, providerFetch, ProviderError } from '../metadata/http.js';
 import { MAX_PLAYLIST_TRACKS } from './deezer.js';
+import { clipTrack } from './normalise.js';
 import type { SourceCtx } from './signin.js';
 import { isoDurationMs } from './youtube.js';
 
@@ -87,7 +88,7 @@ function toTrack(r: Res | undefined, inc: Map<string, Res>): SourceTrack | null 
     durationMs: isoDurationMs(a.duration),
   };
   if (a.isrc) out.isrc = String(a.isrc);
-  return out;
+  return clipTrack(out);
 }
 
 /** Tracks the page did not fully describe, looked up with their artists and albums. */
@@ -140,7 +141,7 @@ export async function listTidal(ctx: SourceCtx): Promise<SourcePlaylistInfo[]> {
     for (const ref of Array.isArray(d?.data) ? d.data : []) {
       if (ref?.type !== 'playlists' || ref?.id == null) continue;
       const a = inc.get(keyOf('playlists', ref.id))?.attributes;
-      const name = String(a?.name ?? '') || 'Tidal playlist';
+      const name = String(a?.name ?? '').slice(0, 200) || 'Tidal playlist';
       ctx.names.set(String(ref.id), name);
       const n = Number(a?.numberOfItems);
       out.push({ id: String(ref.id), name, trackCount: Number.isFinite(n) && n >= 0 ? n : null, readable: true });
@@ -165,7 +166,7 @@ export async function readTidal(ctx: SourceCtx, id: string): Promise<SourcePlayl
     return { id: 'liked', name: 'Liked Songs', tracks: r.tracks, ...(r.truncated ? { truncated: true } : {}) };
   }
   if (!/^[\w-]{1,64}$/.test(id)) throw new UpstreamError('Tidal did not find this playlist', 'upstream_error', 404);
-  const name = ctx.names.get(id) ?? (String((await api(ctx, `/v2/playlists/${id}`, { countryCode: ctx.country }))?.data?.attributes?.name ?? '') || 'Tidal playlist');
+  const name = ctx.names.get(id) ?? (String((await api(ctx, `/v2/playlists/${id}`, { countryCode: ctx.country }))?.data?.attributes?.name ?? '').slice(0, 200) || 'Tidal playlist');
   const r = await readTracks(ctx, `/v2/playlists/${id}/relationships/items`, 'items,items.artists,items.albums');
   return { id, name, tracks: r.tracks, ...(r.truncated ? { truncated: true } : {}) };
 }

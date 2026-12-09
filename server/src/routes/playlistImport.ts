@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { PlaylistImportOpened, SourcePlaylistData, User } from '@mediamax/shared';
+import type { PlaylistImportOpened, User } from '@mediamax/shared';
 import { noCache, requireUser } from '../http.js';
 import { badRequest, HttpError } from '../util/errors.js';
 import { logger } from '../util/log.js';
@@ -7,7 +7,7 @@ import { getSettings } from '../services/settings.js';
 import { parsePlaylistFile } from '../services/playlistImport/files.js';
 import { parsePlaylistLink } from '../services/playlistImport/links.js';
 import { readDeezerPlaylist } from '../services/playlistImport/deezer.js';
-import { readYouTubePlaylist, youTubeVideoTracks } from '../services/playlistImport/youtube.js';
+import { readYouTubePlaylist } from '../services/playlistImport/youtube.js';
 import {
   assertAllowed, finishRedirect, listSourcePlaylists, openStaticSession, type SignInSource, signInState, startSignIn,
 } from '../services/playlistImport/signin.js';
@@ -45,6 +45,20 @@ export default async function playlistImportRoutes(app: FastifyInstance) {
     const user = me(req, opts);
     assertAllowed(user);
     return user;
+  };
+  /**
+   * One link or file being read per user at a time: a second one while the first is still going (a retry after a
+   * proxy cut the first off, a double click) is a 409, so retries don't pile up work on the server.
+   */
+  const reading = new Set<string>();
+  const oneAtATime = async <T>(user: User, fn: () => Promise<T>): Promise<T> => {
+    if (reading.has(user.id)) throw new HttpError(409, 'Your last playlist link or file is still being read: wait for it to finish', 'still_reading');
+    reading.add(user.id);
+    try {
+      return await fn();
+    } finally {
+      reading.delete(user.id);
+    }
   };
 
   app.get('/playlist-import', async (req, reply) => {
@@ -106,33 +120,31 @@ export default async function playlistImportRoutes(app: FastifyInstance) {
     const user = allowed(req);
     const raw = req.body?.url;
     if (typeof raw !== 'string' || !raw.trim() || raw.length > 2048) throw badRequest('Paste a Deezer or YouTube playlist link');
-    const link = await parsePlaylistLink(raw);
-    if (!link) throw badRequest('Paste a Deezer or YouTube playlist link');
-    const data = link.source === 'deezer'
-      ? await readDeezerPlaylist(link.id)
-      : await readYouTubePlaylist(link.id, { apiKey: getSettings().playlistImport?.google?.apiKey ?? null });
-    const sessionId = openStaticSession(user, link.source, [data]);
-    return { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+    return oneAtATime(user, async () => {
+      const link = await parsePlaylistLink(raw);
+      if (!link) throw badRequest('Paste a Deezer or YouTube playlist link');
+      const data = link.source === 'deezer'
+        ? await readDeezerPlaylist(link.id)
+        : await readYouTubePlaylist(link.id, { apiKey: getSettings().playlistImport?.google?.apiKey ?? null });
+      const sessionId = openStaticSession(user, link.source, [data]);
+      return { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+    });
   });
 
-  /** An export file (multipart field `file`). Google Takeout's video ids are looked up before the session opens. */
+  /**
+   * An export file (multipart field `file`), read a few thousand rows at a time. A Google Takeout file's YouTube video
+   * ids are not looked up here: the import job does that when it reads the playlist (so this request stays short).
+   */
   app.post('/playlist-import/file', async (req): Promise<PlaylistImportOpened> => {
     const user = allowed(req);
-    const file = await req.file();
-    if (!file) throw badRequest('No file uploaded (field "file")');
-    const bytes = await file.toBuffer();
-    const parsed = parsePlaylistFile(String(file.filename ?? '').slice(0, 300), bytes);
-    let playlists: SourcePlaylistData[] = parsed.playlists;
-    if (parsed.videoIds?.size) {
-      const apiKey = getSettings().playlistImport?.google?.apiKey ?? null;
-      playlists = [];
-      for (const p of parsed.playlists) {
-        const ids = parsed.videoIds.get(p.id);
-        playlists.push(ids?.length ? { ...p, tracks: await youTubeVideoTracks(ids, { apiKey }) } : p);
-      }
-    }
-    const sessionId = openStaticSession(user, 'file', playlists);
-    return { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+    return oneAtATime(user, async () => {
+      const file = await req.file();
+      if (!file) throw badRequest('No file uploaded (field "file")');
+      const bytes = await file.toBuffer();
+      const parsed = await parsePlaylistFile(String(file.filename ?? '').slice(0, 300), bytes);
+      const sessionId = openStaticSession(user, 'file', parsed.playlists, parsed.videoIds);
+      return { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+    });
   });
 
   app.post<{ Body: { sessionId?: unknown; playlistIds?: unknown } }>('/playlist-import/run', async (req) => {

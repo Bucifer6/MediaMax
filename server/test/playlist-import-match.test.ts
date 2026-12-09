@@ -348,3 +348,43 @@ test('a large library builds fast and matching is cheap', async () => {
   assert.ok(songs.every((s, i) => matchTrack(bigAsync, s).itemId === res[i].itemId));
   assert.ok(maxBlockMs < 150, `event loop blocked ${maxBlockMs} ms (buildAsync took ${asyncMs} ms)`);
 });
+
+test('hostile titles and names normalise fast: long blank runs, unclosed brackets, dashes, feat. chains', () => {
+  const hostile: [string, () => unknown][] = [
+    ['normKey: 40,000 spaces', () => n.normKey('x', `a${' '.repeat(40_000)}b`)],
+    ['normKey: 40,000 tabs and newlines', () => n.normKey('x', `a${'\t\n'.repeat(20_000)}b`)],
+    ['analyseTitle: 40,000 "("', () => n.analyseTitle('('.repeat(40_000))],
+    ['analyseTitle: 40,000 " ["', () => n.analyseTitle(' ['.repeat(40_000))],
+    ['analyseTitle: 40,000 " - "', () => n.analyseTitle(' - '.repeat(40_000))],
+    ['analyseTitle: 40,000 "-"', () => n.analyseTitle('-'.repeat(40_000))],
+    ['analyseTitle: feat. chain', () => n.analyseTitle(`a${' feat. b'.repeat(20_000)}`)],
+    ['normAlbum: 40,000 "("', () => n.normAlbum('('.repeat(40_000))],
+    ['albumTags: "live " x 20,000', () => n.albumTags('live '.repeat(20_000))],
+    ['normArtist: 40,000 spaces', () => n.normArtist(`a${' '.repeat(40_000)}, the`)],
+    ['splitArtists: unclosed (feat. chain', () => n.splitArtists(`a${' (feat. b'.repeat(20_000)}`)],
+    ['splitArtists: blank run before a comma', () => n.splitArtists(`a${' '.repeat(40_000)},b`)],
+    ['cleanYouTubeTitle: unclosed 『', () => n.cleanYouTubeTitle(`a『${'b'.repeat(40_000)}`, `x${' '.repeat(40_000)}`)],
+  ];
+  for (const [name, fn] of hostile) {
+    const t0 = performance.now();
+    fn();
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `${name}: ${ms.toFixed(1)} ms`);
+  }
+  // Blank runs don't change what a title means; text past 500 characters is not read.
+  assert.equal(n.normKey('Adele', 'Hello  \t (Live)'), n.normKey('Adele', 'Hello (Live)'));
+  assert.equal(n.normTitle(`${'a'.repeat(600)} b`), 'a'.repeat(n.MAX_NAME));
+});
+
+test('clipTrack cuts every text of a source song to its limit', () => {
+  const t = n.clipTrack({ key: 'k'.repeat(5000), title: 't'.repeat(5000), artists: Array.from({ length: 80 }, () => 'a'.repeat(900)), album: 'b'.repeat(900), filePath: 'p'.repeat(9000), isrc: 'i'.repeat(200), mbid: null, durationMs: 1000 });
+  assert.equal(t.key.length, 2000);
+  assert.equal(t.title.length, 500);
+  assert.equal(t.artists.length, 50);
+  assert.ok(t.artists.every((a) => a.length === 500));
+  assert.equal(t.album!.length, 500);
+  assert.equal(t.filePath!.length, 2000);
+  assert.equal(t.isrc!.length, 64);
+  assert.equal(t.mbid, null);
+  assert.equal(t.durationMs, 1000);
+});

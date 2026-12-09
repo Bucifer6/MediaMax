@@ -4,6 +4,7 @@ import { type Conn, storedConfig, UpstreamError } from '../import/common.js';
 import { type PlexContainer, type PlexMd, pms, pmsAll, plexSelfConn, plexServers } from '../import/plex.js';
 import { plexPins } from '../import/self.js';
 import { MAX_PLAYLIST_TRACKS } from './deezer.js';
+import { clipTrack } from './normalise.js';
 import type { SourceCtx } from './signin.js';
 
 /**
@@ -46,7 +47,7 @@ export async function listPlex(ctx: SourceCtx): Promise<SourcePlaylistInfo[]> {
     for (const pl of pls) {
       if (pl.ratingKey == null || (pl.playlistType && pl.playlistType !== 'audio')) continue;
       const id = `${res.id}:${pl.ratingKey}`;
-      const name = String(pl.title ?? '') || 'Plex playlist';
+      const name = String(pl.title ?? '').slice(0, 200) || 'Plex playlist';
       ctx.names.set(id, name);
       out.push({ id, name: list.length > 1 ? `${name} (${res.name})` : name, trackCount: typeof pl.leafCount === 'number' ? pl.leafCount : null, readable: true });
     }
@@ -69,7 +70,7 @@ function track(md: PlexMd): SourceTrack | null {
   if (file) out.filePath = String(file);
   const mbid = (md.Guid ?? []).map((g) => /^mbid:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(String(g?.id ?? ''))?.[1]).find(Boolean);
   if (mbid) out.mbid = mbid.toLowerCase();
-  return out;
+  return clipTrack(out);
 }
 
 export async function readPlex(ctx: SourceCtx, id: string): Promise<SourcePlaylistData> {
@@ -82,7 +83,7 @@ export async function readPlex(ctx: SourceCtx, id: string): Promise<SourcePlayli
   if (!name) {
     const head = (await pms<PlexContainer>(c.url, c.apiKey, `/playlists/${key}`, {}, pub))?.MediaContainer?.Metadata?.[0];
     if (!head) throw new UpstreamError('Plex did not find this playlist', 'plex_error', 404);
-    name = String(head.title ?? '') || 'Plex playlist';
+    name = String(head.title ?? '').slice(0, 200) || 'Plex playlist';
   }
   const items = await pmsAll(c.url, c.apiKey, `/playlists/${key}/items`, {}, pub, MAX_PLAYLIST_TRACKS + 1);
   const tracks = items.map(track).filter((t): t is SourceTrack => !!t);

@@ -2,6 +2,7 @@ import type { SourcePlaylistData, SourceTrack } from '@mediamax/shared';
 import { badRequest } from '../../util/errors.js';
 import { UpstreamError } from '../import/common.js';
 import { baseUrl, providerFetch, ProviderError, url } from '../metadata/http.js';
+import { clipTrack } from './normalise.js';
 
 export const MAX_PLAYLIST_TRACKS = 10_000;
 const PAGE = 100;
@@ -68,13 +69,13 @@ export async function readDeezerPlaylist(id: string): Promise<SourcePlaylistData
         durationMs: Number.isFinite(t.duration) && t.duration > 0 ? Math.round(t.duration * 1000) : null,
       };
       if (t.isrc) out.isrc = String(t.isrc);
-      tracks.push(out);
+      tracks.push(clipTrack(out));
     }
     if (!data.length) break;
     index += data.length;
     if (!Number.isFinite(total) && data.length < PAGE) break;
   }
-  const res: SourcePlaylistData = { id: String(id), name: String(head.title ?? 'Deezer playlist'), tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS) };
+  const res: SourcePlaylistData = { id: String(id), name: String(head.title ?? 'Deezer playlist').slice(0, 200), tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS) };
   if (truncated || tracks.length > MAX_PLAYLIST_TRACKS) res.truncated = true;
   return res;
 }

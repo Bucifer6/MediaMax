@@ -2,6 +2,7 @@ import type { SourcePlaylistData, SourcePlaylistInfo, SourceTrack } from '@media
 import { UpstreamError } from '../import/common.js';
 import { baseUrl, providerFetch, ProviderError, url } from '../metadata/http.js';
 import { MAX_PLAYLIST_TRACKS } from './deezer.js';
+import { clipTrack } from './normalise.js';
 import type { SourceCtx } from './signin.js';
 
 /**
@@ -57,7 +58,7 @@ export async function listSpotify(ctx: SourceCtx): Promise<SourcePlaylistInfo[]>
     for (const p of items) {
       if (!p?.id) continue;
       const id = String(p.id);
-      const name = String(p.name ?? '') || 'Spotify playlist';
+      const name = String(p.name ?? '').slice(0, 200) || 'Spotify playlist';
       ctx.names.set(id, name);
       const readable = (!!me && p.owner?.id === me) || p.collaborative === true;
       // Feb 2026: the playlist's `tracks` became `items` ({ href, total }); accept both.
@@ -81,7 +82,7 @@ function track(t: any): SourceTrack | null {
     durationMs: count(t.duration_ms) || null,
   };
   if (t.external_ids?.isrc) out.isrc = String(t.external_ids.isrc);
-  return out;
+  return clipTrack(out);
 }
 
 /** Page through a Spotify list of `{ item | track }` entries up to the cap. */
@@ -114,7 +115,7 @@ export async function readSpotify(ctx: SourceCtx, id: string): Promise<SourcePla
     return withTruncated({ id: 'liked', name: 'Liked Songs', tracks: r.tracks }, r.truncated);
   }
   if (!/^[A-Za-z0-9]{1,64}$/.test(id)) throw new UpstreamError('Spotify did not find this playlist', 'upstream_error', 404);
-  const name = ctx.names.get(id) ?? (String((await api(ctx, `/v1/playlists/${id}`, { fields: 'name' }))?.name ?? '') || 'Spotify playlist');
+  const name = ctx.names.get(id) ?? (String((await api(ctx, `/v1/playlists/${id}`, { fields: 'name' }))?.name ?? '').slice(0, 200) || 'Spotify playlist');
   let r;
   try {
     r = await pages(ctx, `/v1/playlists/${id}/items`, { additional_types: 'track' }, ITEMS_PAGE);

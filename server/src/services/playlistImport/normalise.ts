@@ -1,9 +1,48 @@
 // Playlist transfer: comparing song titles and artist names the way a person would ("Hello (Remastered 2011)" is
 // "Hello", "The Beatles" are "Beatles", "Café" is "Cafe"), while keeping what makes a different recording (live,
 // remix, karaoke…) apart as version tags. Also turns YouTube video titles into artist + title.
+import type { SourceTrack } from '@mediamax/shared';
 
 /** `other`: a qualifier that isn't known to keep the same recording ("Piano Version", "Taylor's Version", "BBC Session"). */
 export type VersionTag = 'live' | 'remix' | 'acoustic' | 'instrumental' | 'karaoke' | 'cover' | 'demo' | 'edit' | 'other';
+
+/** Longest title / artist / album text that is read (longer text is cut): no real name comes near it. */
+export const MAX_NAME = 500;
+
+/**
+ * Every entry point first collapses whitespace runs to one space (one linear pass) and cuts the text to MAX_NAME, so
+ * the regular expressions below only ever see short text without long blank runs: a hostile name can't make them
+ * backtrack for long (each is at worst quadratic in a 500-character string, well under a millisecond).
+ */
+function prep(s: unknown): string {
+  let t = typeof s === 'string' ? s : String(s ?? '');
+  if (t.length > MAX_NAME * 4) t = t.slice(0, MAX_NAME * 4); // blank runs could make a longer text collapse below the cap
+  t = t.replace(/\s+/g, ' ');
+  if (t.length > MAX_NAME) {
+    t = t.slice(0, MAX_NAME);
+    // Don't leave half of a surrogate pair at the end.
+    if (/[\uD800-\uDBFF]$/.test(t)) t = t.slice(0, -1);
+  }
+  return t;
+}
+
+const cut = (v: unknown, n: number): string => {
+  const t = typeof v === 'string' ? v : String(v ?? '');
+  return t.length > n ? t.slice(0, n) : t;
+};
+
+/**
+ * A source song with every text cut to a sane length (title, artists, album: MAX_NAME; key and file path: 2,000; at
+ * most 50 artists). Every reader passes its songs through this, so nothing a service or file sends can be huge.
+ */
+export function clipTrack(t: SourceTrack): SourceTrack {
+  const out: SourceTrack = { ...t, key: cut(t.key, 2000), title: cut(t.title, MAX_NAME), artists: (Array.isArray(t.artists) ? t.artists : []).slice(0, 50).map((a) => cut(a, MAX_NAME)) };
+  if (typeof t.album === 'string') out.album = cut(t.album, MAX_NAME);
+  if (typeof t.filePath === 'string') out.filePath = cut(t.filePath, 2000);
+  if (typeof t.isrc === 'string') out.isrc = cut(t.isrc, 64);
+  if (typeof t.mbid === 'string') out.mbid = cut(t.mbid, 64);
+  return out;
+}
 
 /** Lower case, accents off ("é" → "e"), letters kept whole otherwise (Japanese voicing marks, Hangul). */
 function fold(s: string): string {
@@ -118,17 +157,19 @@ function qualifierInfo(qualifiers: string[]): QualifierInfo {
 }
 
 /** Title for comparisons: no remaster / feat. / version / video qualifiers, accents or case. */
-export function normTitle(s: string): string {
+export function normTitle(raw: string): string {
+  const s = prep(raw);
   return titleWords(parts(s).name) || titleWords(s);
 }
 
 /** The title with every bracketed and " - " part removed (a loose key: matches found through it need checking). */
 export function bareTitle(s: string): string {
-  return titleWords(parts(s).bare);
+  return titleWords(parts(prep(s)).bare);
 }
 
 /** normTitle, bareTitle and the version (tags + other qualifiers) of one title at once (the index reads every title). */
-export function analyseTitle(s: string): { norm: string; bare: string } & QualifierInfo {
+export function analyseTitle(raw: string): { norm: string; bare: string } & QualifierInfo {
+  const s = prep(raw);
   const p = parts(s);
   return { norm: titleWords(p.name) || titleWords(s), bare: titleWords(p.bare), ...qualifierInfo(p.qualifiers) };
 }
@@ -158,7 +199,8 @@ const ALBUM_TAG_RES: [VersionTag, RegExp][] = [
  * Albert Hall", "Karaoke Hits Vol 3", "MTV Unplugged"), so a plain "Hello" there isn't taken for the studio take.
  * Never `other`: "Fearless (Platinum Edition)" doesn't make its songs other recordings.
  */
-export function albumTags(album: string): Set<VersionTag> {
+export function albumTags(raw: string): Set<VersionTag> {
+  const album = prep(raw);
   const out = new Set<VersionTag>([...versionTags(album)].filter((t) => t !== 'other'));
   const f = words(fold(album));
   for (const [tag, re] of ALBUM_TAG_RES) if (re.test(f)) out.add(tag);
@@ -167,7 +209,7 @@ export function albumTags(album: string): Set<VersionTag> {
 
 /** Artist name for comparisons: no leading "The", "&" / "+" = "and", accents and case off. */
 export function normArtist(s: string): string {
-  const f = fold(s).trim().replace(/,\s*the$/, '').replace(/[&+]/g, ' and ');
+  const f = fold(prep(s)).trim().replace(/,\s*the$/, '').replace(/[&+]/g, ' and ');
   return words(f).replace(/^the\s+(?=\S)/, '');
 }
 
@@ -176,7 +218,7 @@ export function normArtist(s: string): string {
  * not known to keep the same recording.
  */
 export function versionTags(title: string): Set<VersionTag> {
-  return qualifierInfo(parts(title).qualifiers).tags;
+  return qualifierInfo(parts(prep(title)).qualifiers).tags;
 }
 
 /** A stable key for a song (re-imports remember which songs were added): artist + title + version. */
@@ -193,7 +235,7 @@ const SPLIT_RE = /\u0000|\s*[,;]\s+|\s*&\s*|\s+(?:x|×|vs\.?|VS\.?|Vs\.?)\s+/;
 
 /** "A & B", "A, B", "A feat. B", "A x B", "A vs. B" → the separate names. */
 export function splitArtists(s: string): string[] {
-  const marked = s.replace(FEAT_RE, (_m, inner: string | undefined) => `\u0000${inner ?? ''}`);
+  const marked = prep(s).replace(FEAT_RE, (_m, inner: string | undefined) => `\u0000${inner ?? ''}`);
   const out: string[] = [];
   for (const p of marked.split(SPLIT_RE)) {
     const name = p.trim();
@@ -236,7 +278,8 @@ function channelArtist(channel: string | null): string | null {
  * ("(Live at …)") stay in the title. `artist` is null when neither the title nor the channel names one.
  */
 export function cleanYouTubeTitle(title: string, channel: string | null): { artist: string | null; title: string } {
-  const raw = title.replace(/\s+/g, ' ').trim();
+  const raw = prep(title).trim();
+  channel = channel === null || channel === undefined ? null : prep(channel);
   const jp = /^(.+?)\s*[『「](.+?)[』」]/.exec(raw);
   if (jp) return { artist: jp[1].trim(), title: stripNoise(jp[2]) || jp[2].trim() };
   const t = stripNoise(raw) || raw;

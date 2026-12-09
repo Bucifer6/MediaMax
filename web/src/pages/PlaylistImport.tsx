@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { t as tr } from '../i18n';
 import {
   fileTooBig, fileTooBigText, foundLine, LIKED_ID, MAX_FILE_MB, signInEndedText, signInPollEnded, signInStateText, uploadErrorText, matchNoteText, MAX_PLAYLISTS, moreText, orderPlaylists, pendingSource, percent, phaseText, playlistName, playlistResultLine,
-  rememberPending, resultName, resultsSummary, runErrorText, selectAll, serviceName, SETTINGS_PATH, signInErrorText, sourceTiles, tileHint, tileTitle,
+  rememberPending, resultName, resultsSummary, runErrorText, openErrorText, truncatedText, selectAll, serviceName, SETTINGS_PATH, signInErrorText, sourceTiles, tileHint, tileTitle,
   toggleSelected, trackLine, unreadableReason, type SourceTile, type TileId,
 } from './playlistImportModel';
 import '../styles/playlist-import.css';
@@ -184,7 +184,7 @@ export default function PlaylistImportPage() {
       opened(await api.playlistImport.link(url.trim()), null);
       setUrl('');
     } catch (err) {
-      toast.error(err);
+      toast.show(openErrorText(err), 'error');
     } finally {
       setBusy(false);
     }
@@ -484,6 +484,7 @@ function ResultCard({ r, csv }: { r: PlaylistImportPlaylistResult; csv: string }
               <Icon name={r.playlistId ? 'check' : 'info'} size={14} /> <span>{playlistResultLine(r)} <span className="muted">· {foundLine(r)}</span></span>
             </span>
           )}
+          {truncatedText(r) && <span className="muted small">{truncatedText(r)}</span>}
         </div>
         {r.playlistId && <Link className="btn btn-sm" to={`/item/${encodeURIComponent(r.playlistId)}`}>{tr('web.playlistImport.openPlaylist')}</Link>}
       </div>

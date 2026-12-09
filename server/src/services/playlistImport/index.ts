@@ -11,7 +11,9 @@ import { logActivity } from '../activity.js';
 import { events } from '../events.js';
 import { addToContainer, createContainer } from '../items.js';
 import { LibraryIndex, matchTrack } from './match.js';
-import { assertAllowed, claimSession, endSession, readSourcePlaylist, sourcesAvailable } from './signin.js';
+import { userT } from '../translate.js';
+import { assertAllowed, claimSession, endSession, readSourcePlaylist, sourcePlaylistName, sourcesAvailable } from './signin.js';
+import { clipTrack } from './normalise.js';
 import { addedKeys, clearLastJob, findImport, type ImportRows, lastJob, lastRows, markAdded, recordImport, saveLastJob, saveLastRows } from './store.js';
 
 /**
@@ -43,6 +45,16 @@ const CSV_CHUNK = 5000;
 
 /** How the description names the source: "Imported from Spotify on 2026-12-09", "Imported from a file on …". */
 const SOURCE_NAME: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'a file' };
+/** The service a liked list comes from (a file's liked list is Spotify's YourLibrary.json). */
+const LIKED_SERVICE: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'Spotify' };
+export const LIKED_ID = 'liked';
+
+/**
+ * The playlist a source's liked list becomes: "Liked Songs (Spotify)", in the user's interface language, so it isn't
+ * taken for MediaMax's own Liked Songs. (Re-imports find it by source + `liked`, whatever it is called.)
+ */
+export const likedPlaylistName = (user: User, source: PlaylistImportSource): string =>
+  userT(user)('music.playlistImport.likedName', { service: LIKED_SERVICE[source] });
 
 const running = new Map<string, PlaylistImportJob>();
 let gate: Promise<void> | null = null;
@@ -121,8 +133,11 @@ export function startPlaylistImport(user: User, sessionId: string, playlistIds: 
       job.finishedAt = nowIso();
       endSession(user, sessionId);
       try {
-        saveLastRows(user.id, rows);
-        saveLastJob(user.id, job);
+        // Not for an account deleted while its import ran (its report would outlive it).
+        if (db.get('SELECT 1 FROM users WHERE id = ?', user.id)) {
+          saveLastRows(user.id, rows);
+          saveLastJob(user.id, job);
+        }
       } catch (e) {
         log.warn(`couldn't keep the playlist import result for ${user.username}: ${(e as Error).message}`);
       }
@@ -152,16 +167,24 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
     job.phase = 'reading';
     at(i, 0);
     emit(true);
+    // A read that reports progress (a Google Takeout file's video lookups) takes the first half of the playlist's share.
+    let readShare = 0.1;
     let data: SourcePlaylistData;
     try {
-      data = await readSourcePlaylist(user, sessionId, id);
+      data = await readSourcePlaylist(user, sessionId, id, (part) => {
+        readShare = 0.5;
+        at(i, 0.5 * part);
+        emit();
+      });
     } catch (e) {
-      results.push(failedResult(id, id, e));
+      results.push(failedResult(id, id === LIKED_ID ? likedPlaylistName(user, job.source) : sourcePlaylistName(user, sessionId, id) ?? id, e));
       continue;
     }
+    if (data.id === LIKED_ID) data = { ...data, name: likedPlaylistName(user, job.source) };
+    const truncated = !!data.truncated || (Array.isArray(data.tracks) && data.tracks.length > MAX_TRACKS);
     const tracks = uniqueTracks(data.tracks);
     job.phase = 'matching';
-    at(i, 0.1);
+    at(i, readShare);
     emit(true);
     index ??= await LibraryIndex.buildAsync(user);
     const found: { key: string; itemId: string }[] = [];
@@ -175,18 +198,19 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
         if (m.status === 'check') check.push(trackResult(t, m.itemId, 'check', m.note));
         else if (m.status === 'missing') missing.push(trackResult(t, null, 'missing'));
       }
-      at(i, 0.1 + 0.8 * Math.min(1, (k + CHUNK) / tracks.length));
+      at(i, readShare + (0.9 - readShare) * Math.min(1, (k + CHUNK) / tracks.length));
       emit();
     }
     job.phase = 'saving';
     at(i, 0.9);
     emit(true);
     const lists = listed(rows, data.name, check, missing);
+    const cut = truncated ? { truncated: true } : {};
     try {
       const saved = save(user, job.source, data, found);
-      results.push({ sourceId: data.id, name: data.name, ...saved, matched: found.length, ...lists });
+      results.push({ sourceId: data.id, name: data.name, ...saved, matched: found.length, ...lists, ...cut });
     } catch (e) {
-      results.push({ ...failedResult(data.id, data.name, e), matched: found.length, ...lists });
+      results.push({ ...failedResult(data.id, data.name, e), matched: found.length, ...lists, ...cut });
     }
   }
   const ok = results.filter((r) => !r.error);
@@ -213,15 +237,15 @@ function listed(rows: ImportRows, name: string, check: PlaylistImportTrackResult
   return { check: check.slice(0, PREVIEW), checkTotal: check.length, missing: missing.slice(0, PREVIEW), missingTotal: missing.length };
 }
 
-/** At most 10,000 songs (the readers cap too), each source song once. */
+/** At most 10,000 songs (the readers cap too), each source song once, every text cut to its limit (clipTrack). */
 function uniqueTracks(tracks: SourceTrack[]): SourceTrack[] {
   const seen = new Set<string>();
   const out: SourceTrack[] = [];
   for (const t of Array.isArray(tracks) ? tracks : []) {
     if (out.length >= MAX_TRACKS) break;
-    if (!t || typeof t.key !== 'string' || seen.has(t.key)) continue;
+    if (!t || typeof t.key !== 'string' || typeof t.title !== 'string' || seen.has(t.key)) continue;
     seen.add(t.key);
-    out.push(t);
+    out.push(clipTrack(t));
   }
   return out;
 }

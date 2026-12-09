@@ -61,8 +61,14 @@ export const serviceName = (id: 'spotify' | 'tidal' | 'youtube' | 'plex'): strin
 
 /** The liked list by its name in the interface language; other playlists as they are named at the source. */
 export const playlistName = (p: { id: string; name: string }): string => (p.id === LIKED_ID ? tr('web.playlistImport.likedSongs') : p.name);
-/** For results: the same, by source id. */
-export const resultName = (r: Pick<PlaylistImportPlaylistResult, 'sourceId' | 'name'>): string => playlistName({ id: r.sourceId, name: r.name });
+/**
+ * For results: the name the import gave the playlist. A liked list becomes "Liked Songs (Spotify)" (the server names
+ * it in the person's language), so it isn't taken for MediaMax's own Liked Songs.
+ */
+export const resultName = (r: Pick<PlaylistImportPlaylistResult, 'sourceId' | 'name'>): string => r.name || playlistName({ id: r.sourceId, name: r.name });
+
+/** Under a playlist longer than the 10,000 songs an import reads: says so (null otherwise). */
+export const truncatedText = (r: Pick<PlaylistImportPlaylistResult, 'truncated'>): string | null => (r.truncated ? tr('web.playlistImport.truncated') : null);
 
 /** The liked list first (the server already sends it first; kept so for any source). */
 export function orderPlaylists(list: SourcePlaylistInfo[]): SourcePlaylistInfo[] {
@@ -121,7 +127,13 @@ export function signInStateText(st: PlaylistImportSignInState): string {
 export const MAX_FILE_MB = 25;
 export const fileTooBig = (bytes: number): boolean => bytes > MAX_FILE_MB * 1024 * 1024;
 export const fileTooBigText = (): string => tr('web.playlistImport.error.fileTooBig', { max: MAX_FILE_MB });
-export const uploadErrorText = (e: unknown): string => (e instanceof ApiRequestError && e.status === 413 ? fileTooBigText() : errorMessage(e));
+/** Reading a link or a file: one at a time per person (409), files up to MAX_FILE_MB (413); else as the server says. */
+export function openErrorText(e: unknown): string {
+  if (e instanceof ApiRequestError && e.status === 409) return tr('web.playlistImport.error.stillReading');
+  if (e instanceof ApiRequestError && e.status === 413) return fileTooBigText();
+  return errorMessage(e);
+}
+export const uploadErrorText = openErrorText;
 
 /** Starting an import: one running per person (409), a few per server (429 busy); anything else as the server says. */
 export function runErrorText(e: unknown): string {

@@ -175,3 +175,16 @@ test('export files: 25 MB at most, checked before uploading; a 413 says the same
   assert.equal(m.uploadErrorText(new ApiRequestError(413, 'FST_REQ_FILE_TOO_LARGE', 'request file too large')), m.fileTooBigText());
   assert.equal(m.uploadErrorText(new ApiRequestError(400, 'bad_request', 'No playlists found in that file')), 'No playlists found in that file');
 });
+
+test('reading a link or a file while the last one is still being read (409) is explained in the interface language', () => {
+  assert.match(m.openErrorText(new ApiRequestError(409, 'still_reading', 'Your last playlist link or file is still being read')), /still being read/);
+  assert.equal(m.openErrorText(new ApiRequestError(413, 'FST_REQ_FILE_TOO_LARGE', 'x')), m.fileTooBigText());
+  assert.equal(m.openErrorText(new ApiRequestError(400, 'bad_request', 'Paste a Deezer or YouTube playlist link')), 'Paste a Deezer or YouTube playlist link');
+});
+
+test('results: the playlist is named as the import named it (a liked list: "Liked Songs (Spotify)"); a cut playlist says so', () => {
+  assert.equal(m.resultName({ sourceId: 'liked', name: 'Liked Songs (Spotify)' }), 'Liked Songs (Spotify)');
+  assert.equal(m.resultName({ sourceId: 'gym', name: 'Gym' }), 'Gym');
+  assert.equal(m.truncatedText({ truncated: true }), 'Only the first 10,000 songs of this playlist were read.');
+  assert.equal(m.truncatedText({}), null);
+});

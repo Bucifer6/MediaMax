@@ -96,7 +96,7 @@ export async function listGoogle(ctx: SourceCtx): Promise<SourcePlaylistInfo[]> 
     const r = await api(ctx, '/playlists', { part: 'snippet,contentDetails', mine: 'true', maxResults: 50, pageToken });
     for (const p of r.data?.items ?? []) {
       if (!p?.id) continue;
-      const name = String(p.snippet?.title ?? '') || 'YouTube playlist';
+      const name = String(p.snippet?.title ?? '').slice(0, 200) || 'YouTube playlist';
       ctx.names.set(String(p.id), name);
       const n = Number(p.contentDetails?.itemCount);
       out.push({ id: String(p.id), name, trackCount: Number.isFinite(n) && n >= 0 ? n : null, readable: true });

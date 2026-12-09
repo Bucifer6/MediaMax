@@ -2,7 +2,7 @@ import type { SourcePlaylistData, SourceTrack } from '@mediamax/shared';
 import { UpstreamError } from '../import/common.js';
 import { baseUrl, providerFetch, ProviderError, url } from '../metadata/http.js';
 import { MAX_PLAYLIST_TRACKS } from './deezer.js';
-import { cleanYouTubeTitle } from './normalise.js';
+import { cleanYouTubeTitle, clipTrack } from './normalise.js';
 
 export interface YouTubeOpts {
   apiKey?: string | null;
@@ -10,6 +10,8 @@ export interface YouTubeOpts {
   /** The playlist's title when the caller already knows it (signed-in listing): skips the /playlists lookup, which
    *  does not return special lists such as liked videos (LL). */
   name?: string | null;
+  /** Video lookups (youTubeVideoTracks): called as they go, with how many of the ids are done. */
+  onProgress?: (done: number, total: number) => void;
 }
 
 const CONTEXT = { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00' } };
@@ -45,11 +47,11 @@ export function isoDurationMs(d: unknown): number | null {
 }
 
 function makeTrack(id: string, title: string | null, channel: string | null, durationMs: number | null): SourceTrack | null {
-  if (!id || !title || UNAVAILABLE.test(title.trim())) return null;
+  if (!id || typeof title !== 'string' || !title || UNAVAILABLE.test(title.trim())) return null;
   const c = cleanYouTubeTitle(title, channel);
   const t: SourceTrack = { key: id, title: c.title, artists: c.artist ? [c.artist] : [], album: null };
   if (durationMs) t.durationMs = durationMs;
-  return t;
+  return clipTrack(t);
 }
 
 interface Walk { videos: SourceTrack[]; token: string | null; found: boolean; name: string | null }
@@ -116,7 +118,7 @@ async function readKeyless(id: string): Promise<SourcePlaylistData> {
       else body = { context: CONTEXT, continuation: w.token };
     }
   }
-  const out: SourcePlaylistData = { id, name: name ?? 'YouTube playlist', tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS) };
+  const out: SourcePlaylistData = { id, name: String(name ?? 'YouTube playlist').slice(0, 200), tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS) };
   if (truncated || tracks.length > MAX_PLAYLIST_TRACKS) out.truncated = true;
   return out;
 }
@@ -156,7 +158,7 @@ async function readDataApi(id: string, o: YouTubeOpts): Promise<SourcePlaylistDa
   const kept = live.slice(0, MAX_PLAYLIST_TRACKS);
   const durations = await videoDurations(kept.map((k) => k.id), o);
   const tracks = kept.map((k) => makeTrack(k.id, k.title, k.channel, durations.get(k.id) ?? null)).filter((t): t is SourceTrack => !!t);
-  const out: SourcePlaylistData = { id, name: name ?? 'YouTube playlist', tracks };
+  const out: SourcePlaylistData = { id, name: String(name ?? 'YouTube playlist').slice(0, 200), tracks };
   if (truncated) out.truncated = true;
   return out;
 }
@@ -183,7 +185,10 @@ export async function readYouTubePlaylist(id: string, opts: YouTubeOpts): Promis
   return readDataApi(id, opts);
 }
 
-/** Resolve video ids (Google Takeout) to tracks: Data API when a key/token is available, else keyless oEmbed. */
+/**
+ * Resolve video ids (Google Takeout) to tracks: Data API when a key/token is available (50 a request), else keyless
+ * oEmbed (one a request; the youtubeWeb rate limit spaces them). Runs inside the import job, never in a request.
+ */
 export async function youTubeVideoTracks(ids: string[], opts: YouTubeOpts): Promise<SourceTrack[]> {
   if (opts.apiKey || opts.accessToken) {
     const byId = new Map<string, SourceTrack>();
@@ -203,12 +208,13 @@ export async function youTubeVideoTracks(ids: string[], opts: YouTubeOpts): Prom
         const t = makeTrack(String(v?.id ?? ''), v?.snippet?.title ?? null, v?.snippet?.channelTitle ?? null, isoDurationMs(v?.contentDetails?.duration));
         if (t) byId.set(t.key, t);
       }
+      opts.onProgress?.(Math.min(ids.length, i + 50), ids.length);
     }
     if (failures && !batches) throw lastErr;
     return ids.map((id) => byId.get(id)).filter((t): t is SourceTrack => !!t);
   }
   const out: (SourceTrack | null)[] = new Array(ids.length).fill(null);
-  let next = 0, failed = 0;
+  let next = 0, failed = 0, done = 0;
   let lastErr: unknown = null;
   const worker = async () => {
     while (next < ids.length) {
@@ -221,6 +227,7 @@ export async function youTubeVideoTracks(ids: string[], opts: YouTubeOpts): Prom
         failed++;
         lastErr = e;
       }
+      opts.onProgress?.(++done, ids.length);
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
