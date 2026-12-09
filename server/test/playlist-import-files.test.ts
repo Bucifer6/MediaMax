@@ -433,3 +433,24 @@ test('JSON strings: raw control characters are refused as JSON.parse does; strin
   assert.equal(((await parseJsonPaced(`["${'é'.repeat(70_000)}"]`)) as string[])[0].length, 65_536);
   assert.equal(((await parseJsonPaced(`["${'\\n'.repeat(70_000)}"]`)) as string[])[0].length, 65_536);
 });
+
+test('JSON strings full of escapes keep only their text: 961 strings of 13,000 "\\n" hold ~12 MB, as with JSON.parse', async () => {
+  const { setFlagsFromString } = await import('node:v8');
+  const { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const { parseJsonPaced } = await import('../src/services/playlistImport/json.ts');
+  const text = `[${Array(961).fill(`"${'\\n'.repeat(13_000)}"`).join(',')}]`;
+  gc();
+  const before = process.memoryUsage().heapUsed;
+  const gap = await longestGap(async () => {
+    const v = (await parseJsonPaced(text)) as string[];
+    gc();
+    const grew = (process.memoryUsage().heapUsed - before) / 2 ** 20;
+    console.log(`# 961 × 13,000 escapes (${(text.length / 1e6).toFixed(1)} MB): result holds ${grew.toFixed(0)} MB`);
+    assert.equal(v.length, 961);
+    assert.equal(v[0], '\n'.repeat(13_000));
+    assert.ok(grew < 100, `the result holds ${grew} MB`);
+  });
+  console.log(`# … longest block ${gap.toFixed(1)} ms (a forced GC included)`);
+});

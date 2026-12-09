@@ -51,11 +51,10 @@ export async function parseJsonPaced(text: string): Promise<unknown> {
 
   const ws = () => {
     const start = i;
-    const end = Math.min(n, i + MAX_TOKEN);
     for (;;) {
       const c = text.charCodeAt(i);
       if (c === 32 || c === 10 || c === 13 || c === 9) {
-        if (++i >= end && i < n) throw tooComplex();
+        if (++i - start > MAX_TOKEN) throw tooComplex();
       } else break;
     }
     work += (i - start) >> 6;
@@ -69,7 +68,10 @@ export async function parseJsonPaced(text: string): Promise<unknown> {
   const readString = (): string => {
     let j = i + 1;
     let from = j;
-    let out = '';
+    // With escapes, the kept text is gathered as pieces and joined once at the end: adding to one string per escape
+    // would keep every step of it alive as a piece of the result (~30 bytes per escape).
+    let pieces: string[] | null = null;
+    let kept = 0;
     const end = Math.min(n, i + MAX_TOKEN);
     for (;;) {
       if (j >= end) {
@@ -78,27 +80,37 @@ export async function parseJsonPaced(text: string): Promise<unknown> {
       }
       const c = text.charCodeAt(j);
       if (c === 34 /* " */) {
-        if (out.length < MAX_STRING) out = out ? out + text.slice(from, Math.min(j, from + MAX_STRING)) : text.slice(from, Math.min(j, from + MAX_STRING));
         work += (j - i) >> 6; // escapes included: at most MAX_TOKEN / 64 for one string
         i = j + 1;
-        return out.length > MAX_STRING ? out.slice(0, MAX_STRING) : out;
+        if (!pieces) return text.slice(from, Math.min(j, from + MAX_STRING));
+        if (kept < MAX_STRING && j > from) pieces.push(text.slice(from, Math.min(j, from + MAX_STRING - kept)));
+        return pieces.join('');
       }
       if (c !== 92 /* \ */) {
         if (c < 32) throw new Invalid('control character in a string'); // as JSON.parse
         j++;
         continue;
       }
-      const keep = out.length < MAX_STRING;
-      if (keep) out += text.slice(from, Math.min(j, from + MAX_STRING));
+      const keep = kept < MAX_STRING;
+      if (keep && j > from) {
+        const piece = text.slice(from, Math.min(j, from + MAX_STRING - kept));
+        (pieces ??= []).push(piece);
+        kept += piece.length;
+      }
       const e = text[j + 1];
+      let ch: string;
       if (e === 'u') {
         if (!(isHex(text.charCodeAt(j + 2)) && isHex(text.charCodeAt(j + 3)) && isHex(text.charCodeAt(j + 4)) && isHex(text.charCodeAt(j + 5)))) throw new Invalid('bad escape');
-        if (keep) out += String.fromCharCode(parseInt(text.slice(j + 2, j + 6), 16));
+        ch = keep && kept < MAX_STRING ? String.fromCharCode(parseInt(text.slice(j + 2, j + 6), 16)) : '';
         j += 6;
       } else if (e !== undefined && ESC[e] !== undefined) {
-        if (keep) out += ESC[e];
+        ch = ESC[e];
         j += 2;
       } else throw new Invalid('bad escape');
+      if (keep && kept < MAX_STRING) {
+        (pieces ??= []).push(ch);
+        kept++;
+      } else pieces ??= [];
       from = j;
     }
   };
