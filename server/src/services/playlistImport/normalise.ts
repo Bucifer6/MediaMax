@@ -2,7 +2,8 @@
 // "Hello", "The Beatles" are "Beatles", "Café" is "Cafe"), while keeping what makes a different recording (live,
 // remix, karaoke…) apart as version tags. Also turns YouTube video titles into artist + title.
 
-export type VersionTag = 'live' | 'remix' | 'acoustic' | 'instrumental' | 'karaoke' | 'cover' | 'demo' | 'edit';
+/** `other`: a qualifier that isn't known to keep the same recording ("Piano Version", "Taylor's Version", "BBC Session"). */
+export type VersionTag = 'live' | 'remix' | 'acoustic' | 'instrumental' | 'karaoke' | 'cover' | 'demo' | 'edit' | 'other';
 
 /** Lower case, accents off ("é" → "e"), letters kept whole otherwise (Japanese voicing marks, Hangul). */
 function fold(s: string): string {
@@ -83,6 +84,39 @@ function parts(title: string): { name: string; qualifiers: string[]; bare: strin
 
 const titleWords = (s: string) => words(fold(s.replace(/&/g, ' and ')));
 
+/** Qualifiers about the release or the video, not the recording: "feat. X", "with X", "From 'Film'", "prod. X". */
+const CREDIT_QUALIFIER_RE = /^\s*[-–—]?\s*(feat\.?|ft\.|featuring|with|from|prod\.?|produced by)\s/;
+/**
+ * Words of a qualifier that keep the same recording (remaster, year, mono/stereo, radio edit, album/single/original
+ * version, explicit/clean, edition and video noise). A qualifier with any other word left is another recording.
+ */
+const SAME_RECORDING_RE = new RegExp(`\\b(${[
+  're-?master\\w*', 'digital(ly)?', '\\d+(st|nd|rd|th)?', 'mono', 'stereo', 'mix', 'radio', 'edit', 'album', 'single', 'original', 'lp', 'ep',
+  'version', 'edition', 'deluxe', 'expanded', 'special', 'anniversary', 'bonus', 'track', 'explicit', 'clean', 'official', 'music',
+  'video', 'audio', 'lyrics?', 'visuali[sz]er', 'hd', 'hq', '4k', 'soundtrack', 'ost', 'the', 'a', 'of', 'and',
+].join('|')})\\b`, 'g');
+
+interface QualifierInfo {
+  tags: Set<VersionTag>;
+  /** What's left of the qualifiers that aren't known to keep the same recording, sorted ("" when none). */
+  other: string;
+}
+
+function qualifierInfo(qualifiers: string[]): QualifierInfo {
+  const tags = new Set<VersionTag>();
+  const other: string[] = [];
+  for (const q of qualifiers) {
+    const f = fold(q);
+    const known = tagsIn(f);
+    for (const t of known) tags.add(t);
+    if (known.size || CREDIT_QUALIFIER_RE.test(`${f.trim()} `)) continue;
+    const rest = words(f).replace(SAME_RECORDING_RE, ' ').replace(/\s+/g, ' ').trim();
+    if (rest) other.push(rest);
+  }
+  if (other.length) tags.add('other');
+  return { tags, other: [...new Set(other)].sort().join(' / ') };
+}
+
 /** Title for comparisons: no remaster / feat. / version / video qualifiers, accents or case. */
 export function normTitle(s: string): string {
   return titleWords(parts(s).name) || titleWords(s);
@@ -93,14 +127,43 @@ export function bareTitle(s: string): string {
   return titleWords(parts(s).bare);
 }
 
-/** normTitle, bareTitle and versionTags of one title at once (the library index reads every track's title). */
-export function analyseTitle(s: string): { norm: string; bare: string; tags: Set<VersionTag> } {
+/** normTitle, bareTitle and the version (tags + other qualifiers) of one title at once (the index reads every title). */
+export function analyseTitle(s: string): { norm: string; bare: string } & QualifierInfo {
   const p = parts(s);
-  return { norm: titleWords(p.name) || titleWords(s), bare: titleWords(p.bare), tags: tagsOf(p.qualifiers) };
+  return { norm: titleWords(p.name) || titleWords(s), bare: titleWords(p.bare), ...qualifierInfo(p.qualifiers) };
 }
 
-/** Album name for comparisons ("Abbey Road (Remastered)" = "Abbey Road", "25 (Deluxe Edition)" = "25"). */
-export const normAlbum = normTitle;
+/**
+ * Album name for comparisons: "Abbey Road (Remastered)" = "Abbey Road", "25 (Deluxe Edition)" = "25", but
+ * "Fearless (Taylor's Version)" and "25 (Live)" stay apart from "Fearless" and "25".
+ */
+export function normAlbum(s: string): string {
+  const a = analyseTitle(s);
+  const tags = [...a.tags].filter((t) => t !== 'other').sort();
+  return [a.norm, ...tags, a.other].filter(Boolean).join(' ');
+}
+
+const ALBUM_TAG_RES: [VersionTag, RegExp][] = [
+  ['live', /\blive (at|in|from|on|aus|au|a|en|bei|im|recordings?|sessions?|album)\b|^live$|\blive$|^live \d|\blive (19|20)\d\d\b|\b(unplugged|in concert)\b/],
+  ['acoustic', /\b(acoustic|unplugged)\b/],
+  ['karaoke', /\b(karaoke|in the style of)\b/],
+  ['instrumental', /\binstrumentals?\b/],
+  ['cover', /\b(covers|tribute to|a tribute)\b/],
+  ['remix', /\b(remix(es|ed)?|the remixes)\b/],
+  ['demo', /\bdemos\b/],
+];
+
+/**
+ * Version tags an album gives its tracks: from its qualifiers ("25 (Live)") and its whole name ("Live at the Royal
+ * Albert Hall", "Karaoke Hits Vol 3", "MTV Unplugged"), so a plain "Hello" there isn't taken for the studio take.
+ * Never `other`: "Fearless (Platinum Edition)" doesn't make its songs other recordings.
+ */
+export function albumTags(album: string): Set<VersionTag> {
+  const out = new Set<VersionTag>([...versionTags(album)].filter((t) => t !== 'other'));
+  const f = words(fold(album));
+  for (const [tag, re] of ALBUM_TAG_RES) if (re.test(f)) out.add(tag);
+  return out;
+}
 
 /** Artist name for comparisons: no leading "The", "&" / "+" = "and", accents and case off. */
 export function normArtist(s: string): string {
@@ -108,21 +171,20 @@ export function normArtist(s: string): string {
   return words(f).replace(/^the\s+(?=\S)/, '');
 }
 
-/** Version tags of a title, read from its qualifiers only ("Live and Let Die" is not live). */
+/**
+ * Version tags of a title, read from its qualifiers only ("Live and Let Die" is not live); `other` for a qualifier
+ * not known to keep the same recording.
+ */
 export function versionTags(title: string): Set<VersionTag> {
-  return tagsOf(parts(title).qualifiers);
-}
-
-function tagsOf(qualifiers: string[]): Set<VersionTag> {
-  const out = new Set<VersionTag>();
-  for (const q of qualifiers) for (const t of tagsIn(fold(q))) out.add(t);
-  return out;
+  return qualifierInfo(parts(title).qualifiers).tags;
 }
 
 /** A stable key for a song (re-imports remember which songs were added): artist + title + version. */
 export function normKey(artist: string, title: string): string {
-  const tags = [...versionTags(title)].sort();
-  return `${normArtist(artist)}|${normTitle(title)}${tags.length ? `|${tags.join(',')}` : ''}`;
+  const a = analyseTitle(title);
+  const tags = [...a.tags].filter((t) => t !== 'other').sort();
+  const version = [...tags, a.other].filter(Boolean).join(',');
+  return `${normArtist(artist)}|${a.norm}${version ? `|${version}` : ''}`;
 }
 
 const FEAT_RE = /\s*[([]\s*(?:feat\.?|ft\.|featuring)\s+([^)\]]+)[)\]]|\s+(?:feat\.?|ft\.|featuring)\s+/gi;

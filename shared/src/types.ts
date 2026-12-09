@@ -6953,13 +6953,20 @@ export interface SourcePlaylistData {
   truncated?: boolean;
 }
 
+/**
+ * Why a match needs checking (translated by the client): another version (live, remix, "Piano Version"…), the artist
+ * matched only partly, the title only loosely, another album with no length to confirm it, a length more than 10 s
+ * off, or several library tracks that nothing tells apart.
+ */
+export type PlaylistImportMatchNote = 'version' | 'artistPartial' | 'titleLoose' | 'album' | 'length' | 'ambiguous';
+
 export interface PlaylistImportTrackResult {
   title: string;
   artists: string[];
   album: string | null;
   itemId: string | null;
   status: 'matched' | 'check' | 'missing';
-  note?: string;
+  note?: PlaylistImportMatchNote;
 }
 
 export interface PlaylistImportPlaylistResult {

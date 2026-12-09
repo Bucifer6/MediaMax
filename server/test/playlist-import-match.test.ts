@@ -52,6 +52,9 @@ track({ id: 'explicit-song', lib: 'pim-a', title: 'Without Me', artist: 'Eminem'
 track({ id: 'remaster', lib: 'pim-a', title: 'Here Comes the Sun (Remastered 2009)', artist: 'The Beatles', album: 'Abbey Road', secs: 185 });
 track({ id: 'cafe', lib: 'pim-a', title: 'Café del Mar', artist: 'Energy 52', album: 'Café del Mar', secs: 400 });
 track({ id: 'other-album', lib: 'pim-a', title: 'Yellow', artist: 'Coldplay', album: 'Greatest Hits', secs: 400 });
+track({ id: 'blinding', lib: 'pim-a', title: 'Blinding Lights', artist: 'The Weeknd', album: 'After Hours', secs: 200 });
+track({ id: 'fix-choir', lib: 'pim-a', title: 'Fix You (Choir Version)', artist: 'Coldplay', album: 'Choir Sessions EP', secs: 300 });
+track({ id: 'love-story', lib: 'pim-a', title: 'Love Story', artist: 'Taylor Swift', album: 'Fearless', secs: 235 });
 
 const admin = await createUser({ username: 'pim-admin', password: 'pass1234', isAdmin: true });
 const onlyA = await createUser({ username: 'pim-onlya', password: 'pass1234', libraryIds: ['pim-a'] });
@@ -87,6 +90,15 @@ test('normKey is stable across spellings and keeps versions apart', () => {
   assert.equal(n.normKey('The Beatles', 'Here Comes the Sun - Remastered 2009'), n.normKey('Beatles', 'Here comes the sun'));
   assert.notEqual(n.normKey('Adele', 'Hello'), n.normKey('Adele', 'Hello - Live'));
   assert.notEqual(n.normKey('Adele', 'Hello'), n.normKey('Lionel Richie', 'Hello'));
+  assert.notEqual(n.normKey('The Weeknd', 'Blinding Lights (Piano Version)'), n.normKey('The Weeknd', 'Blinding Lights (Spanish Version)'));
+  assert.notEqual(n.normKey('The Weeknd', 'Blinding Lights (Piano Version)'), n.normKey('The Weeknd', 'Blinding Lights'));
+});
+
+test('normAlbum drops edition noise but keeps other versions apart', () => {
+  assert.equal(n.normAlbum('25 (Deluxe Edition)'), n.normAlbum('25'));
+  assert.equal(n.normAlbum('Abbey Road (Remastered)'), n.normAlbum('Abbey Road'));
+  assert.equal(n.normAlbum('Hello - Single'), n.normAlbum('Hello'));
+  assert.notEqual(n.normAlbum("Fearless (Taylor's Version)"), n.normAlbum('Fearless'));
 });
 
 test('splitArtists', () => {
@@ -113,6 +125,27 @@ test('versionTags reads only the qualifiers, not the song name', () => {
   assert.deepEqual(n.versionTags('Song (Remastered 2011)'), new Set());
   assert.deepEqual(n.versionTags('Live and Let Die'), new Set(), 'the word in the name is not a tag');
   assert.deepEqual(n.versionTags('Live Forever (Remastered)'), new Set());
+  // Qualifiers that keep the same recording.
+  for (const t of ['Song (Remastered 2009)', 'Song - 2011 Remaster', 'Song (Mono)', 'Song - Stereo', 'Song (Album Version)', 'Song - Single Version',
+    'Song (Original Version)', 'Song (Explicit)', 'Song [Clean]', 'Song (feat. Someone)', 'Song (with Someone)', 'Song [Official Video]',
+    'Song (Bonus Track)', 'Song (Deluxe)', 'Song - Radio Edit', 'Song (From "Some Film")', 'Song - Remastered Version']) {
+    assert.deepEqual(n.versionTags(t), new Set(), t);
+  }
+  // Any other qualifier is another recording.
+  for (const t of ['Song (Piano Version)', 'Song (Spanish Version)', 'Song (Extended Version)', 'Song - Re-Recorded', 'Song (BBC Session)', "Song (Taylor's Version)"]) {
+    assert.deepEqual(n.versionTags(t), new Set(['other']), t);
+  }
+});
+
+test('versionTags of an album reads its whole name', () => {
+  assert.deepEqual(n.albumTags('Live at the Royal Albert Hall'), new Set(['live']));
+  assert.deepEqual(n.albumTags('Karaoke Hits Vol 3'), new Set(['karaoke']));
+  assert.deepEqual(n.albumTags('MTV Unplugged'), new Set(['live', 'acoustic']));
+  assert.deepEqual(n.albumTags('Instrumentals'), new Set(['instrumental']));
+  assert.deepEqual(n.albumTags('25 (Live)'), new Set(['live']));
+  assert.deepEqual(n.albumTags('25'), new Set());
+  assert.deepEqual(n.albumTags('Live Through This'), new Set(), 'an album name starting with "Live"');
+  assert.deepEqual(n.albumTags('Alive'), new Set());
 });
 
 test('cleanYouTubeTitle', () => {
@@ -177,26 +210,72 @@ test('remasters, accents and "The" are the same song', () => {
 
 test('a partial artist match is kept but flagged', () => {
   const r = matchTrack(index, src('Dog Days Are Over', ['Florence']));
-  assert.equal(r.itemId, 'florence-dog');
-  assert.equal(r.status, 'check');
-  assert.ok(r.note);
+  assert.deepEqual(r, { itemId: 'florence-dog', status: 'check', note: 'artistPartial' });
 });
 
 test('only a different version in the library: kept, flagged', () => {
   const r = matchTrack(index, src('Hello (Live at the Royal Albert Hall)', ['Lionel Richie']));
-  assert.equal(r.itemId, 'lionel-hello');
-  assert.equal(r.status, 'check');
-  assert.ok(r.note);
+  assert.deepEqual(r, { itemId: 'lionel-hello', status: 'check', note: 'version' });
 });
 
-test('album differs and duration off by more than 10 s: flagged', () => {
-  const r = matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Parachutes', durationMs: 269_000 }));
-  assert.equal(r.itemId, 'other-album');
+test('an unknown qualifier is another recording: flagged, never passed off as the same one', () => {
+  for (const t of ['Blinding Lights (Piano Version)', 'Blinding Lights (Spanish Version)', 'Blinding Lights (Extended Version)', 'Blinding Lights - Re-Recorded', 'Blinding Lights (BBC Session)']) {
+    assert.deepEqual(matchTrack(index, src(t, ['The Weeknd'], { durationMs: 200_000 })), { itemId: 'blinding', status: 'check', note: 'version' }, t);
+  }
+  assert.deepEqual(matchTrack(index, src('Blinding Lights - 2020 Remaster', ['The Weeknd'], { durationMs: 200_000 })), { itemId: 'blinding', status: 'matched' });
+  // The same qualifier on both sides is an exact match; a different one isn't.
+  assert.deepEqual(matchTrack(index, src('Fix You (Choir Version)', ['Coldplay'])), { itemId: 'fix-choir', status: 'matched' });
+  assert.deepEqual(matchTrack(index, src('Fix You (Piano Version)', ['Coldplay'])), { itemId: 'fix-choir', status: 'check', note: 'version' });
+  assert.deepEqual(matchTrack(index, src('Fix You', ['Coldplay'])), { itemId: 'fix-choir', status: 'check', note: 'version' });
+});
+
+test("Taylor's Version is not the 2008 recording", () => {
+  const tv = src("Love Story (Taylor's Version)", ['Taylor Swift'], { album: "Fearless (Taylor's Version)", durationMs: 236_000 });
+  assert.deepEqual(matchTrack(index, tv), { itemId: 'love-story', status: 'check', note: 'version' });
+  track({ id: 'love-story-tv', lib: 'pim-a', title: "Love Story (Taylor's Version)", artist: 'Taylor Swift', album: "Fearless (Taylor's Version)", secs: 236 });
+  const idx = LibraryIndex.build(admin);
+  assert.deepEqual(matchTrack(idx, tv), { itemId: 'love-story-tv', status: 'matched' });
+  assert.deepEqual(matchTrack(idx, src('Love Story', ['Taylor Swift'], { album: 'Fearless', durationMs: 235_000 })), { itemId: 'love-story', status: 'matched' });
+});
+
+test('a plain title on a live album or karaoke compilation does not win over the studio take', async () => {
+  lib('pim-c');
+  track({ id: 'a-live', lib: 'pim-c', title: 'Hello', artist: 'Adele', album: 'Live at the Royal Albert Hall', secs: 330 });
+  track({ id: 'a-karaoke', lib: 'pim-c', title: 'Hello', artist: 'Adele', album: 'Karaoke Hits Vol 3', secs: 290 });
+  track({ id: 'b-studio', lib: 'pim-c', title: 'Hello', artist: 'Adele', album: '25', secs: 295 });
+  const user = await createUser({ username: 'pim-c-user', password: 'pass1234', libraryIds: ['pim-c'] });
+  const idx = LibraryIndex.build(user);
+  assert.deepEqual(matchTrack(idx, src('Hello', ['Adele'])), { itemId: 'b-studio', status: 'matched' });
+  assert.deepEqual(matchTrack(idx, src('Hello - Live', ['Adele'])), { itemId: 'a-live', status: 'matched' });
+});
+
+test('candidates that only id order would tell apart: flagged as ambiguous', async () => {
+  lib('pim-d');
+  track({ id: 'd-greatest', lib: 'pim-d', title: 'Hello', artist: 'Adele', album: 'Greatest Hits', secs: 280 });
+  track({ id: 'd-studio', lib: 'pim-d', title: 'Hello', artist: 'Adele', album: '25', secs: 295 });
+  const user = await createUser({ username: 'pim-d-user', password: 'pass1234', libraryIds: ['pim-d'] });
+  const idx = LibraryIndex.build(user);
+  const r = matchTrack(idx, src('Hello', ['Adele']));
   assert.equal(r.status, 'check');
-  assert.ok(r.note);
-  // Same album: no doubt. Close duration: no doubt either.
-  assert.equal(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Greatest Hits', durationMs: 269_000 })).status, 'matched');
-  assert.equal(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Parachutes', durationMs: 395_000 })).status, 'matched');
+  assert.equal(r.note, 'ambiguous');
+  assert.ok(r.itemId === 'd-greatest' || r.itemId === 'd-studio');
+  // Any evidence settles it.
+  assert.deepEqual(matchTrack(idx, src('Hello', ['Adele'], { durationMs: 295_000 })), { itemId: 'd-studio', status: 'matched' });
+  assert.deepEqual(matchTrack(idx, src('Hello', ['Adele'], { album: 'Greatest Hits' })), { itemId: 'd-greatest', status: 'matched' });
+  // The same recording twice (same length): either is right.
+  track({ id: 'd-copy', lib: 'pim-d', title: 'Hello', artist: 'Adele', album: 'Hits Of 2015', secs: 295 });
+  const idx2 = LibraryIndex.build(user);
+  assert.equal(matchTrack(idx2, src('Hello', ['Adele'], { durationMs: 295_000 })).status, 'matched');
+});
+
+test('duration off by more than 10 s, or another album without a length to confirm it: flagged', () => {
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Parachutes', durationMs: 269_000 })), { itemId: 'other-album', status: 'check', note: 'length' });
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Greatest Hits', durationMs: 269_000 })), { itemId: 'other-album', status: 'check', note: 'length' }, 'even on the same album');
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Parachutes' })), { itemId: 'other-album', status: 'check', note: 'album' });
+  // A close length confirms another album; no album and no length is no reason for doubt.
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Parachutes', durationMs: 395_000 })), { itemId: 'other-album', status: 'matched' });
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'], { album: 'Greatest Hits' })), { itemId: 'other-album', status: 'matched' });
+  assert.deepEqual(matchTrack(index, src('Yellow', ['Coldplay'])), { itemId: 'other-album', status: 'matched' });
 });
 
 test('only tracks the user may access are indexed', async () => {
@@ -208,7 +287,7 @@ test('only tracks the user may access are indexed', async () => {
   assert.deepEqual(matchTrack(aAsync, src('Rolling in the Deep', ['Adele'])), { itemId: null, status: 'missing' });
   assert.equal(matchTrack(aAsync, src('Hello', ['Adele'])).itemId, 'adele-hello');
   assert.equal(matchTrack(a, src('Hello', ['Adele'])).itemId, 'adele-hello');
-  assert.ok(a.size < index.size);
+  assert.ok(a.size < LibraryIndex.build(admin).size);
   // An MBID or file path of a track in a library the user can't access doesn't leak it either.
   db.run("UPDATE items SET external_ids = ? WHERE id = 'only-b'", JSON.stringify({ musicbrainzRecording: '11111111-2222-3333-4444-555555555555' }));
   const a2 = LibraryIndex.build(onlyA);
@@ -254,7 +333,6 @@ test('a large library builds fast and matching is cheap', async () => {
   const matchMs = performance.now() - t1;
   const wrong = res.findIndex((r, i) => r.status !== 'matched' || r.itemId !== `big-${(i * 7) % (N / 10)}-${i % 10}`);
   assert.equal(wrong, -1, `song ${wrong}: ${JSON.stringify(res[wrong])}`);
-  console.log(`# LibraryIndex.build: ${big.size} tracks in ${buildMs.toFixed(0)} ms; 5000 matches in ${matchMs.toFixed(0)} ms`);
   assert.ok(buildMs < 2000, `build took ${buildMs} ms`);
   assert.ok(matchMs < 1000, `matching took ${matchMs} ms`);
 
@@ -266,8 +344,7 @@ test('a large library builds fast and matching is cheap', async () => {
   const asyncMs = performance.now() - t2;
   h.disable();
   const maxBlockMs = h.max / 1e6;
-  console.log(`# LibraryIndex.buildAsync: ${bigAsync.size} tracks in ${asyncMs.toFixed(0)} ms, longest event-loop block ${maxBlockMs.toFixed(0)} ms`);
   assert.equal(bigAsync.size, big.size);
   assert.ok(songs.every((s, i) => matchTrack(bigAsync, s).itemId === res[i].itemId));
-  assert.ok(maxBlockMs < 150, `event loop blocked ${maxBlockMs} ms`);
+  assert.ok(maxBlockMs < 150, `event loop blocked ${maxBlockMs} ms (buildAsync took ${asyncMs} ms)`);
 });

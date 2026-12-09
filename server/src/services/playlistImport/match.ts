@@ -6,32 +6,35 @@
 // the track's credited artists (album artist included), tie-broken by version (no unrequested live / karaoke / remix…),
 // album, then duration. A hit that needed a loose step is kept but flagged `check`; no credited artist in common is
 // never a match.
-import type { SourceTrack, User } from '@mediamax/shared';
+import type { PlaylistImportMatchNote, SourceTrack, User } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { accessClause } from '../items.js';
-import { analyseTitle, bareTitle, normAlbum, normArtist, normTitle, splitArtists, versionTags, type VersionTag } from './normalise.js';
+import { albumTags, analyseTitle, bareTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
+
+/** Why a `check` match needs checking: a stable code the client translates. */
+export type MatchNote = PlaylistImportMatchNote;
 
 export interface MatchResult {
   itemId: string | null;
   status: 'matched' | 'check' | 'missing';
-  note?: string;
+  note?: MatchNote;
 }
 
 interface Candidate {
   id: string;
-  title: string;
-  /** Version tags as a bit mask (TAG_BITS). */
+  /** Version tags of the title and the album, as a bit mask (TAG_BITS, without `other`). */
   tags: number;
+  /** The title's qualifiers not known to keep the same recording ("piano", "taylors"), "" when none. */
+  other: string;
   /** Credited artists, normalised (spaced) — compared spaced for prefixes, unspaced for equality. */
   artists: string[];
   compact: string[];
-  /** Display name of the first credited artist (for notes). */
-  artistName: string;
   album: string;
   durMs: number | null;
 }
 
-const TAG_BITS: Record<VersionTag, number> = { live: 1, remix: 2, acoustic: 4, instrumental: 8, karaoke: 16, cover: 32, demo: 64, edit: 128 };
+// `other` is compared as text (Candidate.other), not as a bit: "Piano Version" and "Spanish Version" differ.
+const TAG_BITS: Record<VersionTag, number> = { live: 1, remix: 2, acoustic: 4, instrumental: 8, karaoke: 16, cover: 32, demo: 64, edit: 128, other: 0 };
 const tagMask = (tags: Set<VersionTag>) => {
   let m = 0;
   for (const t of tags) m |= TAG_BITS[t];
@@ -72,7 +75,7 @@ export class LibraryIndex {
   private readonly byPath = new Map<string, string>();
   // Names repeat across an artist's tracks and albums: normalise each once.
   private readonly artistCache = new Map<string, string[]>();
-  private readonly albumCache = new Map<string, string>();
+  private readonly albumCache = new Map<string, { norm: string; tags: number }>();
   private count = 0;
 
   get size(): number {
@@ -130,18 +133,26 @@ export class LibraryIndex {
     for (const c of credits) push(this.artistsOf(c, credits.length === 1));
     if (r.tag_artist) push(this.artistsOf(r.tag_artist, true));
     if (r.album_artist) push(this.artistsOf(r.album_artist, false));
-    let album = this.albumCache.get(r.album ?? '');
-    if (album === undefined) this.albumCache.set(r.album ?? '', (album = r.album ? normAlbum(r.album) : ''));
+    const album = this.albumOf(r.album);
     const t = analyseTitle(r.title);
     const c: Candidate = {
-      id: r.id, title: r.title, tags: tagMask(t.tags), artists, compact: artists.map(compact),
-      artistName: credits[0] || r.tag_artist || r.album_artist || '', album, durMs: r.d && r.d > 0 ? r.d : null,
+      id: r.id, tags: tagMask(t.tags) | album.tags, other: t.other, artists, compact: artists.map(compact),
+      album: album.norm, durMs: r.d && r.d > 0 ? r.d : null,
     };
     this.add(this.byTitle, t.norm, c);
     this.add(this.byBare, t.bare, c);
     if (r.mbid) this.byMbid.set(String(r.mbid).toLowerCase(), r.id);
     if (r.path) this.byPath.set(r.path, r.id);
     this.count++;
+  }
+
+  private albumOf(name: string | null): { norm: string; tags: number } {
+    let v = this.albumCache.get(name ?? '');
+    if (!v) {
+      v = name ? { norm: normAlbum(name), tags: tagMask(albumTags(name)) } : { norm: '', tags: 0 };
+      this.albumCache.set(name ?? '', v);
+    }
+    return v;
   }
 
   /** Name caches are only needed while building. */
@@ -219,39 +230,55 @@ interface Scored {
   durDiff: number;
 }
 
-function better(a: Scored, b: Scored): boolean {
-  const confA = a.level >= 2 ? 1 : 0;
-  const confB = b.level >= 2 ? 1 : 0;
-  if (confA !== confB) return confA > confB;
-  if (a.tagDiff !== b.tagDiff) return a.tagDiff < b.tagDiff;
-  if (a.album !== b.album) return a.album;
-  if (a.dur !== b.dur) return a.dur > b.dur;
-  if (a.level !== b.level) return a.level > b.level;
-  if (a.durDiff !== b.durDiff) return a.durDiff < b.durDiff;
-  return a.c.id < b.c.id;
+interface SourceVersion {
+  tags: number;
+  other: string;
+  album: string;
+  durMs: number | null;
 }
 
-function best(cands: Candidate[], src: SourceArtist[], tags: number, album: string, durMs: number | null): Scored | null {
+/** Compares two candidates on the evidence only (no id order): > 0 when `a` is better. */
+function compare(a: Scored, b: Scored): number {
+  const confA = a.level >= 2 ? 1 : 0;
+  const confB = b.level >= 2 ? 1 : 0;
+  if (confA !== confB) return confA - confB;
+  if (a.tagDiff !== b.tagDiff) return b.tagDiff - a.tagDiff;
+  if (a.album !== b.album) return a.album ? 1 : -1;
+  if (a.dur !== b.dur) return a.dur - b.dur;
+  if (a.level !== b.level) return a.level - b.level;
+  if (a.durDiff !== b.durDiff) return a.durDiff < b.durDiff ? 1 : -1;
+  return 0;
+}
+
+/** Two library tracks that are evidently the same recording (same version and length): either one is right. */
+const sameRecording = (a: Candidate, b: Candidate) =>
+  a.tags === b.tags && a.other === b.other && a.durMs !== null && b.durMs !== null && Math.abs(a.durMs - b.durMs) <= 1000;
+
+/** The best candidate, and whether another one ties with it on all the evidence (only id order would pick). */
+function best(cands: Candidate[], src: SourceArtist[], v: SourceVersion): { hit: Scored; ambiguous: boolean } | null {
   let top: Scored | null = null;
+  let ties: Scored[] = [];
   for (const c of cands) {
     const level = artistLevel(src, c);
     if (!level) continue;
-    const durDiff = durMs && c.durMs ? Math.abs(durMs - c.durMs) : Infinity;
+    const durDiff = v.durMs && c.durMs ? Math.abs(v.durMs - c.durMs) : Infinity;
     const s: Scored = {
-      c, level, tagDiff: bitCount(tags ^ c.tags), album: !!album && album === c.album,
+      c, level, tagDiff: bitCount(v.tags ^ c.tags) + (v.other === c.other ? 0 : 1), album: !!v.album && v.album === c.album,
       dur: durDiff === Infinity ? 1 : durDiff <= 3000 ? 2 : durDiff <= 10_000 ? 1 : 0, durDiff,
     };
-    if (!top || better(s, top)) top = s;
+    const cmp = top ? compare(s, top) : 1;
+    if (cmp > 0 || (cmp === 0 && s.c.id < top!.c.id)) {
+      if (cmp > 0) ties = [];
+      else ties.push(top!);
+      top = s;
+    } else if (cmp === 0) ties.push(s);
   }
-  return top;
+  if (!top) return null;
+  const t = top;
+  return { hit: t, ambiguous: ties.some((x) => !sameRecording(x.c, t.c)) };
 }
 
-const mmss = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
-/** The library track for a source song, `check` when the match needed a loose step, else `missing`. */
+/** The library track for a source song, `check` (with why) when the match needed a loose step, else `missing`. */
 export function matchTrack(index: LibraryIndex, t: SourceTrack): MatchResult {
   if (t.mbid) {
     const id = index.byId('mbid', t.mbid.trim().toLowerCase());
@@ -263,20 +290,29 @@ export function matchTrack(index: LibraryIndex, t: SourceTrack): MatchResult {
   }
   const src = sourceArtists(t);
   if (!src.length || !t.title) return { itemId: null, status: 'missing' };
-  const tags = tagMask(versionTags(t.title));
-  const album = t.album ? normAlbum(t.album) : '';
-  const durMs = t.durationMs && t.durationMs > 0 ? t.durationMs : null;
-  let hit = best(index.lookup('title', normTitle(t.title)), src, tags, album, durMs);
+  const title = analyseTitle(t.title);
+  // The source's album counts as for library tracks: a plain "Hello" from "Live at the Royal Albert Hall" is live.
+  const v: SourceVersion = {
+    tags: tagMask(title.tags) | (t.album ? tagMask(albumTags(t.album)) : 0), other: title.other,
+    album: t.album ? normAlbum(t.album) : '', durMs: t.durationMs && t.durationMs > 0 ? t.durationMs : null,
+  };
+  let found = best(index.lookup('title', title.norm), src, v);
   let loose = false;
-  if (!hit) {
-    hit = best(index.lookup('bare', bareTitle(t.title)), src, tags, album, durMs);
-    loose = !!hit;
+  if (!found) {
+    found = best(index.lookup('bare', title.bare), src, v);
+    loose = !!found;
   }
-  if (!hit) return { itemId: null, status: 'missing' };
-  const notes: string[] = [];
-  if (hit.level < 2) notes.push(`Artist only partly matches: "${hit.c.artistName}"`);
-  if (loose) notes.push(`Title differs: "${hit.c.title}"`);
-  else if (hit.tagDiff) notes.push(`Different version: "${hit.c.title}"`);
-  if (!hit.album && hit.dur === 0 && durMs && hit.c.durMs) notes.push(`Different album and length (${mmss(hit.c.durMs)} instead of ${mmss(durMs)})`);
-  return notes.length ? { itemId: hit.c.id, status: 'check', note: notes.join('; ') } : { itemId: hit.c.id, status: 'matched' };
+  if (!found) return { itemId: null, status: 'missing' };
+  const { hit, ambiguous } = found;
+  const lengthOff = hit.dur === 0; // both lengths known, more than 10 s apart
+  const lengthConfirms = hit.durDiff <= 10_000;
+  // Most important first; "album" only when the source named one and no length confirms the other album.
+  const note: MatchNote | null = hit.level < 2 ? 'artistPartial'
+    : loose ? 'titleLoose'
+    : hit.tagDiff ? 'version'
+    : ambiguous ? 'ambiguous'
+    : lengthOff ? 'length'
+    : v.album && !hit.album && !lengthConfirms ? 'album'
+    : null;
+  return note ? { itemId: hit.c.id, status: 'check', note } : { itemId: hit.c.id, status: 'matched' };
 }
