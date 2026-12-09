@@ -6,6 +6,7 @@ version: 1.0.14
 **Security fixes in 1.0.14**
 
 - **Plugin pages and media links**: plugin admin pages use short-lived credentials that only work for that plugin. Media links (the ones players and Cast devices open) can no longer edit profiles or avatars, or do anything only an administrator may do.
+- **Pictures**: picture addresses can no longer be worked out from file names, so photos and other artwork from your folders can't be opened by guessing. Apps pick up the new addresses by themselves.
 - **Subtitles**: a downloaded or sidecar subtitle file that is not really a subtitle is refused instead of being opened.
 - **Signing in on the home network**: profiles without a password are only offered on the server's own page, reached by its IP address, a home-network name (such as nas.local) or the public address set in Settings. Other names ask for the password. A new server can only be set up from its own page.
 - **Limits**: a podcast keeps its newest 5,000 episodes, and importing your history from your own Plex, Jellyfin or Emby server reads a bounded amount of data.

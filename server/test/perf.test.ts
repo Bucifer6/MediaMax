@@ -9,6 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const { db } = await import('../src/db.ts');
+const { imageUrl } = await import('../src/services/images.ts');
 const { config } = await import('../src/config.ts');
 const items = await import('../src/services/items.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
@@ -106,18 +107,18 @@ test('artwork: ETag revalidation answers 304 without a body', async () => {
   // 1×1 PNG
   fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
   db.run('INSERT INTO images (id, source, cached, created_at) VALUES (?, ?, ?, ?)', 'perfimg', file, file, now);
-  const first = await app.inject({ method: 'GET', url: '/api/v1/images/perfimg' });
+  const first = await app.inject({ method: 'GET', url: imageUrl('perfimg')! });
   assert.equal(first.statusCode, 200);
   assert.equal(first.headers['content-type'], 'image/png');
   const etag = String(first.headers.etag);
   assert.match(etag, /^W\/".+"$/);
   assert.match(String(first.headers['cache-control']), /max-age=604800/);
-  const again = await app.inject({ method: 'GET', url: '/api/v1/images/perfimg', headers: { 'if-none-match': etag } });
+  const again = await app.inject({ method: 'GET', url: imageUrl('perfimg')!, headers: { 'if-none-match': etag } });
   assert.equal(again.statusCode, 304);
   assert.equal(again.rawPayload.length, 0);
   // A changed file gets a new ETag.
   fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
-  const changed = await app.inject({ method: 'GET', url: '/api/v1/images/perfimg', headers: { 'if-none-match': etag } });
+  const changed = await app.inject({ method: 'GET', url: imageUrl('perfimg')!, headers: { 'if-none-match': etag } });
   assert.equal(changed.statusCode, 200);
 });
 

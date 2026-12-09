@@ -117,3 +117,34 @@ test('library links may not lead to macOS system or account folders, or to Windo
   assert.ok(!isSystemPath('\\\\nas\\media\\Film.mkv', 'win32') && !isSystemPath('D:\\Films\\Film.mkv', 'win32'));
   assert.ok(!isSystemPath('/private/x', 'linux'), 'other systems are unchanged');
 });
+
+test('image addresses are signed: a photo cannot be fetched by computing its id from a guessed path', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { registerImage, imageUrl } = await import('../src/services/images.ts');
+  const { stableId } = await import('../src/util/ids.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr14-photos-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const photo = path.join(dir, 'IMG_0001.jpg');
+  fs.writeFileSync(photo, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1), Buffer.from([0xff, 0xd9])]));
+  db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('sr14-photos', 'Photos', 'photos', ?, 0, '2026-01-01')", JSON.stringify([dir]));
+  const { forgetServableRoots } = await import('../src/util/servablePaths.ts');
+  forgetServableRoots();
+  const id = registerImage(photo)!;
+  assert.equal(id, stableId('img', photo), 'ids are still derived from the path');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await app.inject({ url: `/api/v1/images/${id}` })).statusCode, 404, 'the bare id is refused');
+  assert.equal((await app.inject({ url: `/api/v1/images/${id}.${'A'.repeat(22)}` })).statusCode, 404, 'a made-up signature is refused');
+  const url = imageUrl(id)!;
+  assert.match(url, /^\/api\/v1\/images\/[\w-]{16}\.[\w-]{22}$/);
+  assert.equal(imageUrl(id), url, 'the same address every time');
+  const ok = await app.inject({ url });
+  assert.equal(ok.statusCode, 200);
+  assert.equal((await app.inject({ url: `${url}?w=64` })).statusCode, 200, 'resizing still works');
+  // Artwork downloaded from the web is public anyway: older clients holding a bare id keep working.
+  const cached = path.join(dir, 'remote.jpg');
+  fs.copyFileSync(photo, cached);
+  db.run("INSERT INTO images (id, source, cached, created_at) VALUES ('sr14-remote', 'https://image.example/p.jpg', ?, '2026')", cached);
+  assert.equal((await app.inject({ url: '/api/v1/images/sr14-remote' })).statusCode, 200);
+});

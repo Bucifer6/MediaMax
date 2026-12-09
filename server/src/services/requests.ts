@@ -14,7 +14,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../util/er
 import { nowIso, parseJson } from '../util/misc.js';
 import { getSettings } from './settings.js';
 import { getBranding } from './branding.js';
-import { registerImage, registerRemoteImage, imageUrl } from './images.js';
+import { registerImage, registerRemoteImage, imageUrl, imageIdFromUrl } from './images.js';
 import { bus, events } from './events.js';
 import { logActivity } from './activity.js';
 import { logger } from '../util/log.js';
@@ -440,7 +440,7 @@ export async function createRequest(user: User, req: CreateMediaRequest, via: 'u
     const x = await lookupOne(inst, type as 'artist' | 'album' | 'book', extId, req.title);
     const m = x ? mapLookup(type as 'artist' | 'album' | 'book', x) : null;
     if (!m) throw notFound(`${ARR_LABEL[arrKindFor(type)]} couldn't find that ${type}`);
-    meta = { title: m.title, subtitle: type === 'artist' ? null : m.subtitle ?? null, year: m.year, poster: m.posterUrl?.split('/').pop() ?? null };
+    meta = { title: m.title, subtitle: type === 'artist' ? null : m.subtitle ?? null, year: m.year, poster: imageIdFromUrl(m.posterUrl) };
   }
 
   if (type === 'show') {

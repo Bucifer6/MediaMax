@@ -6,6 +6,7 @@ version: 1.0.14
 **Correcciones de seguridad en 1.0.14**
 
 - **Páginas de complementos y enlaces multimedia**: las páginas de administración de los complementos usan credenciales temporales que solo sirven para ese complemento. Los enlaces multimedia (los que abren los reproductores y los dispositivos Cast) ya no permiten modificar perfiles ni avatares, ni hacer nada que solo pueda hacer un administrador.
+- **Imágenes**: las direcciones de las imágenes ya no se pueden deducir de los nombres de archivo, así que las fotos y demás imágenes de tus carpetas no se pueden abrir adivinando. Las aplicaciones usan las nuevas direcciones por sí solas.
 - **Subtítulos**: un archivo de subtítulos descargado o junto al vídeo que en realidad no es un subtítulo se rechaza en lugar de abrirse.
 - **Inicio de sesión en la red doméstica**: los perfiles sin contraseña solo se ofrecen en la página del propio servidor, abierta con su dirección IP, un nombre de la red doméstica (como nas.local) o la dirección pública configurada en Ajustes. Con otros nombres se pide la contraseña. Un servidor nuevo solo se puede configurar desde su propia página.
 - **Límites**: un pódcast conserva sus 5000 episodios más recientes, y la importación de tu historial desde tu propio servidor Plex, Jellyfin o Emby lee una cantidad de datos limitada.

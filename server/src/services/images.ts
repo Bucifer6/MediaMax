@@ -1,5 +1,6 @@
 import { USER_AGENT } from '../util/userAgent.js';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -13,6 +14,7 @@ import { readLimited, safeFetch } from '../util/net.js';
 import { imageDemuxer } from '../util/sniff.js';
 import { fileExists } from '../util/fileAsync.js';
 import { confinedPath } from '../util/servablePaths.js';
+import { getKv, setKv } from './settings.js';
 
 const log = logger('images');
 
@@ -131,7 +133,54 @@ export function registerRemoteImage(url: string | null | undefined, opts: { untr
 /** Async existence check: the image route runs for every card on screen, so it never blocks on the disk. */
 const exists = (p: string) => fs.promises.access(p).then(() => true, () => false);
 
-export const imageUrl = (id: string | null | undefined): string | null => (id ? `/api/v1/images/${id}` : null);
+/*
+ * Image addresses carry a signature: `/api/v1/images/<id>.<signature>`. Ids are derived from where the image comes
+ * from (a hash of a file path or URL), and the route needs no sign-in (every client loads artwork by URL), so without
+ * it anyone who guessed a path (a photo library's IMG_0001.JPG) could compute the id and fetch the photo. Addresses
+ * are handed out only in answers that already checked what the person may see. The key lives in the database, so
+ * addresses stay the same across restarts (and caches keep working).
+ */
+const IMAGE_KEY = 'imageUrlKey';
+let imageKey: Buffer | null = null;
+function signingKey(): Buffer {
+  if (imageKey) return imageKey;
+  let k = getKv<string | null>(IMAGE_KEY, null);
+  if (typeof k !== 'string' || k.length < 32) {
+    k = crypto.randomBytes(32).toString('base64url');
+    setKv(IMAGE_KEY, k);
+  }
+  return (imageKey = Buffer.from(k, 'base64url'));
+}
+/** Forget the cached key (tests, a restored database). */
+export function forgetImageKey() {
+  imageKey = null;
+}
+const signatureOf = (id: string) => crypto.createHmac('sha256', signingKey()).update(`image:${id}`).digest('base64url').slice(0, 22);
+
+export const imageUrl = (id: string | null | undefined): string | null => (id ? `/api/v1/images/${id}.${signatureOf(id)}` : null);
+
+/** The image id inside an address imageUrl made (or a bare id): for code that is handed a URL and needs the id. */
+export function imageIdFromUrl(url: string | null | undefined): string | null {
+  const last = url?.split(/[?#]/)[0].split('/').pop();
+  return last ? last.split('.')[0] || null : null;
+}
+
+/**
+ * An image as the public route names it. Only artwork downloaded from the web (already public) is served by its bare
+ * id, which older clients may still hold; anything from a file (library folders, uploads, frames from videos) needs
+ * the signature.
+ */
+export async function resolvePublicImage(ref: string, width?: number): Promise<{ path: string; mime: string }> {
+  const [id, sig, ...rest] = ref.split('.');
+  if (!id || rest.length) throw notFound('Image not found');
+  const expected = Buffer.from(signatureOf(id));
+  const signed = !!sig && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), expected);
+  if (!signed) {
+    const row = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', id);
+    if (!row || !/^https?:\/\//i.test(row.source)) throw notFound('Image not found');
+  }
+  return resolveImage(id, width);
+}
 
 const inflight = new Map<string, Promise<string>>();
 

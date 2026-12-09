@@ -162,7 +162,7 @@ test('rating posters: proxied image URL only when configured; template validated
   assert.throws(() => updateSettings({ ratingPosters: { urlTemplate: 'https://posters.example/{nothing}.jpg' } as never }), /contain \{imdb\} or \{tmdb\}/);
   updateSettings({ ratingPosters: { urlTemplate: 'https://posters.example/KEY/imdb/{imdb}.jpg', home: true, search: false, detail: true } });
   const url = items.getItem(user, 'tr-matrix', false).ratingPosterUrl;
-  assert.match(url ?? '', /^\/api\/v1\/images\/[\w-]+$/, 'the key never reaches the client');
+  assert.match(url ?? '', /^\/api\/v1\/images\/[\w-]+\.[\w-]+$/, 'the key never reaches the client');
   assert.equal(publicSettings().ratingPosters?.urlTemplate, SECRET_MASK);
 });
 

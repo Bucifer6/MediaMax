@@ -47,7 +47,7 @@ db.run(
 );
 db.run("INSERT INTO items (id, library_id, type, title, sort_title, added_at, updated_at) VALUES ('m2', 'ao', 'movie', 'Home Video', 'Home Video', '2026-01-01', '2026-01-01')");
 const row = (id: string) => db.get<{ poster: string | null; backdrop: string | null; locked_fields: string }>('SELECT poster, backdrop, locked_fields FROM items WHERE id = ?', id)!;
-const sourceOf = (imageId: string | null) => db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', imageId)?.source;
+const sourceOf = (imageId: string | null) => db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', imageId?.split('.')[0] ?? null)?.source;
 
 test.after(() => tmdbMock.close());
 

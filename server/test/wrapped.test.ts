@@ -4,6 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { db } = await import('../src/db.ts');
+const { imageUrl } = await import('../src/services/images.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { buildWrapped, filmPersonality } = await import('../src/services/wrapped.ts');
 const { buildApp } = await import('../src/app.ts');
@@ -49,7 +50,7 @@ test('year story: totals, top titles, people, binge, heatmap, music', () => {
   assert.equal(w.tracksPlayed, 3);
   assert.equal(w.activeDays, 6);
   assert.deepEqual(w.topTitles.map((t) => [t.title, t.minutes, t.subtitle]), [['Box Set', 270, 'Series'], ['Space Saga', 120, 'Movie'], ['Space Saga II', 100, 'Movie']]);
-  assert.equal(w.topTitles[0].posterUrl, '/api/v1/images/p-show');
+  assert.equal(w.topTitles[0].posterUrl, imageUrl('p-show'));
   // People: in two titles beats one; ties by time.
   assert.deepEqual(w.topPeople.slice(0, 2).map((p) => [p.name, p.titles, p.minutes]), [['Ava Star', 2, 220], ['Dee Rector', 2, 220]]);
   assert.equal(w.topPeople[0].imageUrl, '/api/v1/images/ava');

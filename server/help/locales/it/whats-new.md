@@ -6,6 +6,7 @@ version: 1.0.14
 **Correzioni di sicurezza nella versione 1.0.14**
 
 - **Pagine dei plugin e collegamenti multimediali**: le pagine di amministrazione dei plugin usano credenziali temporanee valide solo per quel plugin. I collegamenti multimediali (quelli aperti dai lettori e dai dispositivi Cast) non consentono più di modificare profili o avatar, né di fare ciò che può fare solo un amministratore.
+- **Immagini**: gli indirizzi delle immagini non si possono più ricavare dai nomi dei file, quindi foto e altre immagini delle tue cartelle non si possono aprire tirando a indovinare. Le app usano i nuovi indirizzi da sole.
 - **Sottotitoli**: un file di sottotitoli scaricato o accanto al video che in realtà non è un sottotitolo viene rifiutato invece di essere aperto.
 - **Accesso dalla rete domestica**: i profili senza password vengono proposti solo nella pagina del server stesso, aperta con il suo indirizzo IP, un nome della rete domestica (come nas.local) o l’indirizzo pubblico impostato nelle Impostazioni. Con altri nomi viene chiesta la password. Un nuovo server si può configurare solo dalla sua pagina.
 - **Limiti**: un podcast conserva i suoi 5.000 episodi più recenti e l’importazione della tua cronologia dal tuo server Plex, Jellyfin o Emby legge una quantità di dati limitata.
