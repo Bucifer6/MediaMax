@@ -9,6 +9,32 @@ import { db } from '../db.js';
  * While any member is buffering the room waits: its clock is held, and resumes for everyone once all are ready.
  */
 const rooms = new Map<string, SyncPlayRoom>();
+const roomsByCode = new Map<string, SyncPlayRoom>();
+const ownerRooms = new Map<string, number>();
+const creationWindows = new Map<string, { count: number; until: number }>();
+
+function reserveRoom(owner: string): boolean {
+  if ((ownerRooms.get(owner) ?? 0) >= 4) return false;
+  const now = Date.now();
+  for (const [id, window] of creationWindows) {
+    if (window.until > now) break;
+    creationWindows.delete(id);
+  }
+  const window = creationWindows.get(owner) ?? { count: 0, until: now + 60_000 };
+  if (window.count >= 10) return false;
+  window.count++;
+  creationWindows.set(owner, window);
+  return true;
+}
+
+function removeRoom(room: SyncPlayRoom) {
+  rooms.delete(room.id);
+  roomsByCode.delete(room.code);
+  const remaining = (ownerRooms.get(room.ownerId) ?? 1) - 1;
+  if (remaining) ownerRooms.set(room.ownerId, remaining);
+  else ownerRooms.delete(room.ownerId);
+}
+
 const memberSockets = new Map<string, Set<WsClient>>();
 /** Sockets (devices) currently buffering, per room: a user with two devices is buffering while either one is. */
 const bufferingSockets = new Map<string, Set<WsClient>>();
@@ -45,7 +71,7 @@ export function leaveAll(c: WsClient) {
     if (!room) continue;
     if (![...set].some((x) => x.userId === c.userId)) room.members = room.members.filter((m) => m.userId !== c.userId);
     if (!set.size) {
-      rooms.delete(id);
+      removeRoom(room);
       memberSockets.delete(id);
       bufferingSockets.delete(id);
       clearTimeout(holdTimers.get(id));
@@ -120,10 +146,13 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
       break;
     }
     case 'syncplay.create': {
+      if (!reserveRoom(c.userId)) return c.send({ type: 'error', message: 'Room limit reached. Close a room or try again in a minute.' });
       let code = shortCode(ROOM_CODE_LENGTH);
-      while ([...rooms.values()].some((r) => r.code === code)) code = shortCode(ROOM_CODE_LENGTH);
+      while (roomsByCode.has(code)) code = shortCode(ROOM_CODE_LENGTH);
       const room: SyncPlayRoom = { id: newId(), code, ownerId: c.userId, members: [], itemId: ev.itemId ?? null, state: 'paused', positionMs: 0, updatedAt: Date.now() };
       rooms.set(room.id, room);
+      roomsByCode.set(code, room);
+      ownerRooms.set(c.userId, (ownerRooms.get(c.userId) ?? 0) + 1);
       join(room, c);
       break;
     }
@@ -131,7 +160,7 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
       const now = Date.now();
       const misses = (joinMisses.get(c.userId) ?? []).filter((t) => now - t < JOIN_MISS_WINDOW_MS);
       if (misses.length >= JOIN_MISS_LIMIT) return c.send({ type: 'error', message: 'Too many wrong room codes. Try again in a few minutes.' });
-      const room = rooms.get(ev.room) ?? [...rooms.values()].find((r) => r.code === String(ev.room).toUpperCase());
+      const room = rooms.get(ev.room) ?? roomsByCode.get(String(ev.room).toUpperCase());
       if (!room) {
         // Codes can't be guessed by trying them all: each person gets a few wrong ones per window.
         if (joinMisses.size > 10_000) joinMisses.clear();
@@ -150,7 +179,7 @@ export function handleSyncPlay(c: WsClient, ev: ClientEvent) {
         if (room) {
           room.members = room.members.filter((m) => m.userId !== c.userId || [...set].some((x) => x.userId === c.userId));
           if (!set.size) {
-            rooms.delete(ev.room);
+            removeRoom(room);
             memberSockets.delete(ev.room);
             bufferingSockets.delete(ev.room);
             const t = holdTimers.get(ev.room);

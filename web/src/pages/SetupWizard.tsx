@@ -51,7 +51,7 @@ export function SetupWizard() {
   };
 
   const finish = async () => {
-    if (auth) login(auth);
+    if (auth) await login(auth);
     await Promise.all([refreshSystem(), refreshBranding(), refreshLibraries()]);
   };
 

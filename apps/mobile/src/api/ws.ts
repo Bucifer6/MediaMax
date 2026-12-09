@@ -1,4 +1,4 @@
-/** Auto-reconnecting realtime socket (`/api/v1/ws?token=`). */
+/** Auto-reconnecting realtime socket (`/api/v1/ws?ticket=`). */
 import type { ClientEvent, ServerEvent } from './types';
 
 type Listener = (e: ServerEvent) => void;
@@ -21,20 +21,29 @@ export class RealtimeSocket {
    * `onUnauthorized`: the server closed the socket with WS_UNAUTHORIZED. The socket stops reconnecting (it would be
    * rejected forever) until `resume()`; the owner checks the session (sign out on 401, else resume).
    */
-  constructor(private url: string, private opts: { onUnauthorized?: () => void } = {}) {}
+  constructor(private url: string | (() => Promise<string>), private opts: { onUnauthorized?: () => void } = {}) {}
 
   start() {
     this.closed = false;
     this.open();
   }
 
-  private open() {
-    if (this.closed) return;
+  private opening = false;
+  private generation = 0;
+
+  private async open() {
+    if (this.closed || this.opening) return;
+    this.opening = true;
+    const generation = this.generation;
     try {
-      this.ws = new WebSocket(this.url);
+      const url = typeof this.url === 'string' ? this.url : await this.url();
+      if (generation !== this.generation || this.closed) return;
+      this.ws = new WebSocket(url);
     } catch {
-      this.scheduleReconnect();
+      if (generation === this.generation) this.scheduleReconnect();
       return;
+    } finally {
+      if (generation === this.generation) this.opening = false;
     }
     this.ws.onopen = () => {
       this.retry = 0;
@@ -117,6 +126,8 @@ export class RealtimeSocket {
 
   stop() {
     this.closed = true;
+    this.generation++;
+    this.opening = false;
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.ws?.close();

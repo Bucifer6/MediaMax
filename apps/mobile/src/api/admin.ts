@@ -165,7 +165,10 @@ export function adminApi(api: MediaMaxClient) {
     deleteBackup: (id: string) => api.del<Ok>(`/admin/backups/${enc(id)}`),
     restoreBackup: (id: string) => api.post<{ restartRequired: boolean }>(`/admin/backups/${enc(id)}/restore`),
     restoreUpload: (file: PickedFile) => uploadFile<{ restartRequired: boolean }>(api, '/admin/backups/restore-upload', file),
-    backupDownloadUrl: (id: string) => api.withAuthQuery(`${API_PREFIX}/admin/backups/${enc(id)}/download`),
+    backupDownloadUrl: async (id: string) => {
+      const { ticket } = await api.post<{ ticket: string }>(`/admin/backups/${enc(id)}/download-ticket`);
+      return api.absolute(`${API_PREFIX}/admin/backups/${enc(id)}/download?ticket=${enc(ticket)}`);
+    },
     updates: () => api.get<UpdateStatus>('/admin/updates'),
     checkUpdates: () => api.post<UpdateStatus>('/admin/updates/check'),
     installUpdate: () => api.post<UpdateStatus>('/admin/updates/install'),

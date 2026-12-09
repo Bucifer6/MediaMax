@@ -692,7 +692,32 @@ export function authenticate(token: string | undefined | null): AuthContext | nu
   return deviceContext(sha256(token), 'd.token_hash');
 }
 
-function deviceContext(key: string, column: 'd.token_hash' | 'd.id', viaUrlToken = false): AuthContext | null {
+// Tickets are single-use and bound to both the device session and the requested operation.
+const tickets = new Map<string, { device: string; purpose: string; expires: number }>();
+export function issueDeviceTicket(ctx: AuthContext, purpose: string): string {
+  if (ctx.viaUrlToken || ctx.deviceRowId.startsWith('apikey:')) throw forbidden('Device sign-in required');
+  const now = Date.now();
+  for (const [id, value] of tickets) {
+    if (value.expires > now) break;
+    tickets.delete(id);
+  }
+  if (tickets.size >= 4096) throw new HttpError(429, 'Too many pending tickets', 'rate_limited');
+  const ticket = newToken();
+  tickets.set(ticket, { device: ctx.deviceRowId, purpose, expires: now + 30_000 });
+  return ticket;
+}
+
+export function consumeDeviceTicket(ticket: unknown, purpose: string): AuthContext | null {
+  if (typeof ticket !== 'string') return null;
+  const value = tickets.get(ticket);
+  if (!value || value.purpose !== purpose) return null;
+  tickets.delete(ticket);
+  return value.expires > Date.now() ? currentDeviceSession(value.device) : null;
+}
+
+export const currentDeviceSession = (id: string) => deviceContext(id, 'd.id');
+
+function deviceContext(key: string, column: 'd.token_hash' | 'd.id', incomingToken?: string): AuthContext | null {
   const row = db.get(
     `SELECT d.id did, d.device_id, d.device_name, d.platform, d.app_version, d.last_seen_at dlast, u.*
      FROM devices d JOIN users u ON u.id = d.user_id WHERE ${column} = ?`, key);
@@ -715,8 +740,8 @@ function deviceContext(key: string, column: 'd.token_hash' | 'd.id', viaUrlToken
   return {
     user,
     deviceRowId: row.did,
-    token: deviceUrlToken(row.did),
-    ...(viaUrlToken ? { viaUrlToken } : {}),
+    token: incomingToken ?? deviceUrlToken(row.did),
+    ...(incomingToken ? { viaUrlToken: true } : {}),
     device: { deviceId: row.device_id, deviceName: row.device_name, platform: row.platform, appVersion: row.app_version ?? undefined },
   };
 }
@@ -747,7 +772,7 @@ function authenticateDeviceUrlToken(token: string): AuthContext | null {
     const last = db.get<{ last_seen_at: string }>('SELECT last_seen_at FROM devices WHERE id = ?', m[1])?.last_seen_at;
     if (Date.now() > exp + URL_TOKEN_MAX_EXTENSION_MS || !last || Date.now() - Date.parse(last) > URL_TOKEN_IDLE_MS) return null;
   }
-  return deviceContext(m[1], 'd.id', true);
+  return deviceContext(m[1], 'd.id', token);
 }
 
 /*
@@ -971,7 +996,7 @@ function authenticateApiUrlToken(token: string): AuthContext | null {
   const expected = Buffer.from(urlTokenSig(`${m[1]}.${m[2]}`));
   if (!crypto.timingSafeEqual(expected, Buffer.from(m[3])) || parseInt(m[2], 36) * 1000 < Date.now()) return null;
   const ctx = apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', m[1]));
-  return ctx && { ...ctx, viaUrlToken: true };
+  return ctx && { ...ctx, token, viaUrlToken: true };
 }
 
 /**

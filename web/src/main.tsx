@@ -33,7 +33,7 @@ installPrefetch();
 registerServiceWorker();
 
 // A short-lived media token for ?token= URLs, ready before the first poster or stream asks for one.
-void refreshUrlToken();
+const mediaReady = refreshUrlToken();
 
 const mount = () => {
   createRoot(document.getElementById('root')!).render(
@@ -46,5 +46,4 @@ const mount = () => {
 };
 // English is synchronous (bundled); non-English fetches only the active language chunk before first paint.
 const initialLocale = getLocale();
-if (hasLocaleCatalog(initialLocale)) mount();
-else void ensureLocale(initialLocale).finally(mount);
+void Promise.all([mediaReady, hasLocaleCatalog(initialLocale) || ensureLocale(initialLocale)]).finally(mount);
