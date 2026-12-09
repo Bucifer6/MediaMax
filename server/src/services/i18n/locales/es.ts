@@ -5977,7 +5977,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'server.task.refresh-metadata.name': 'Actualizar todos los metadatos',
   'server.task.refresh-metadata.description': 'Vuelve a obtener los metadatos y las imágenes de todas las películas, series, artistas, álbumes y audiolibros desde TMDB y los proveedores activados en Ajustes del servidor → Metadatos.',
   'server.task.missing-metadata.name': 'Completar metadatos que faltan',
-  'server.task.missing-metadata.description': 'Vuelve a consultar a TMDB y a los proveedores de metadatos por las películas y series que aún no tienen coincidencia o póster (al cabo de un día y después cada vez con menos frecuencia).',
+  'server.task.missing-metadata.description': 'Vuelve a consultar a TMDB y a los proveedores de metadatos por las películas y series que aún no tienen coincidencia o póster, y por los artistas y álbumes sin imagen (al cabo de un día y después cada vez con menos frecuencia).',
   'server.task.detect-intros.name': 'Detectar intros y créditos',
   'server.task.detect-intros.description': 'Analiza la huella de audio de los episodios para encontrar intros y créditos finales para los botones Omitir.',
   'server.task.episode-thumbnails.name': 'Generar las miniaturas que faltan',

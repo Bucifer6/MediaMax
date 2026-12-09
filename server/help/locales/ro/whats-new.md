@@ -1,7 +1,14 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.10
+version: 1.0.12
 ---
+
+**Remedieri de imagini în 1.0.12**
+
+- **Fotografiile artiștilor se completează singure**: pentru artiștii și albumele fără imagine se caută din nou una, după o zi, apoi tot mai rar. Bibliotecile preluate înainte de apariția fotografiilor de artiști de la Deezer se actualizează în următoarele zile.
+- **Albumele creditate mai multor artiști** („J Balvin; Bad Bunny”) arată imaginea primului artist din biblioteca ta până când se găsește una proprie.
+- **Postere pe Windows**: imaginile salvate lângă fișierele tale se văd din nou când literele mari și mici ale dosarului diferă de calea bibliotecii.
+- **Conținutul nou este găsit din nou cu verificarea automată sau programată**: o repornire nu mai face serverul să rateze ce s-a schimbat cât a fost oprit.
 
 **Adu-ți playlisturile din alte servicii în 1.0.10**
 

@@ -24,7 +24,7 @@ import { pruneImageCache, registerImage } from './images.js';
 import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
 import { detectAll } from './introdetect.js';
-import { enrichLibrary, retryMissingMetadata } from './metadata/index.js';
+import { enrichLibrary, retryMissingMetadata, retryMissingMusicArt } from './metadata/index.js';
 import { fillFallbackArt } from './fallbackArt.js';
 import { syncWatchers } from './watcher.js';
 import { generateMissing } from './trickplay.js';
@@ -150,10 +150,12 @@ const DEFS: TaskDef[] = [
   },
   {
     id: 'missing-metadata', name: 'Fill in missing metadata',
-    description: 'Ask TMDB and the metadata providers again for movies and shows that have no match or no poster yet (after a day, then less and less often).',
+    description: 'Ask TMDB and the metadata providers again for movies and shows that have no match or no poster yet, and for artists and albums without a picture (after a day, then less and less often).',
     interval: () => 6 * 60,
     run: async (progress) => {
-      await retryMissingMetadata((d, t) => progress(Math.round((d / Math.max(t, 1)) * 100)));
+      await retryMissingMetadata((d, t) => progress(Math.round((d / Math.max(t, 1)) * 50)));
+      progress(50); // movies and shows done (also when there were none)
+      await retryMissingMusicArt((d, t) => progress(50 + Math.round((d / Math.max(t, 1)) * 50)));
     },
   },
   {

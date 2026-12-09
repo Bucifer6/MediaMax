@@ -178,6 +178,19 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 
+### Metadata retries (`server/src/services/metadata/index.ts`, task `missing-metadata` every 6 h)
+- Does: a fetch runs once per title (`providers_fetched_at`); the task asks again for what never arrived, after a day
+  then doubling to a month (`retryDelayMs`): `retryMissingMetadata` (movies/shows without a TMDB match or poster,
+  counter `extra.metaRetries`) and `retryMissingMusicArt` (artists/albums without a poster, only the providers that give
+  that type artwork plus MusicBrainz for an artist without its id, oldest first, at most 1000 or 30 min a run
+  (`musicArtRetryLimits`), counter `extra.artRetries` written in SQL, cached answers skipped via `http.ts askedAgain`).
+- Watch out: a provider added in an update reaches already-fetched titles only through these retries (or Refresh all
+  metadata). An album-artist tag naming several artists ("A; B", split by `music/credits.ts splitArtistString`)
+  borrows the first artist's poster from the same library (`builtin.ts borrowFirstArtistPoster`, marked
+  `provider_meta.borrowedPoster`): any provider's own picture replaces it, and the retry keeps asking. Nothing is
+  searched online by a split name (a Deezer "Simon" must never stand in for "Simon and Garfunkel").
+  Test: `music-art-retry.test.ts`.
+
 ### Music player extras (web `web/src/player/`, app `apps/mobile/src/state/music.tsx`)
 - EQ: `eq.ts` (bands, presets, per-device storage; test `web/test/eq.test.ts`) + `EqPanel.tsx`, wired in `musicOutput.ts`. Web/TV only.
 - Normal / DJ mix switch: `NowPlayingScreen.tsx` (web), `app/music.tsx` (app); the mix itself is `djEngine.ts` / `state/dj.tsx`.
@@ -268,6 +281,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts` |
 | `util/servablePaths.ts confinedPath` | artwork in the data folder on Windows (shard folders differ only in case: `jQ` vs `JQ`), a library symlink to `/etc` (Linux) | `security-fixes-2.test.ts`, `nas-artwork.test.ts`, `security.test.ts` |
 | MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
+| `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 

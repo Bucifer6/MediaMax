@@ -1,7 +1,14 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.10
+version: 1.0.12
 ---
+
+**Corrections d’images dans 1.0.12**
+
+- **Les photos d’artistes se complètent toutes seules** : les artistes et albums sans image sont de nouveau recherchés, après un jour, puis de moins en moins souvent. Les bibliothèques récupérées avant l’arrivée des photos d’artistes de Deezer se mettent à jour dans les prochains jours.
+- **Les albums crédités à plusieurs artistes** (« J Balvin; Bad Bunny ») affichent l’image du premier artiste de votre bibliothèque jusqu’à ce qu’une image propre soit trouvée.
+- **Affiches sous Windows** : les images enregistrées à côté de vos médias s’affichent de nouveau quand la casse du dossier diffère du chemin de la bibliothèque.
+- **Les nouveaux médias sont de nouveau trouvés avec la vérification automatique ou planifiée** : un redémarrage ne fait plus manquer au serveur ce qui a changé pendant qu’il était arrêté.
 
 **Apportez vos playlists d’autres services dans la 1.0.10**
 

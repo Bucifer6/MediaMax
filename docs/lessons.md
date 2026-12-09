@@ -53,5 +53,9 @@
 - Do: compare Windows paths case-insensitively, and run any path-confinement change on Windows against real folders (ids with mixed case).
 - Why: `confinedPath` compared `realpath` with `===`; on Windows it returned `…\JQ\…` for a stored `…\jQ\…`, so 1,173 artworks answered 404 for three days (0.9.21 → 1.0.11, found 2026-12-09).
 - Areas: server/src/util/servablePaths.ts, services/images.ts | Added 2026-12-09 | Last confirmed 2026-12-09
+### L12: A new metadata source needs a way to reach titles that were already fetched
+- Do: when adding a provider (or a new kind of data from one), check which existing titles it must reach and make a retry or backfill cover them.
+- Why: Deezer artist photos (0.9.18) never reached ~14,000 artists fetched before it, because providers run once per title and the missing-metadata retry covered only movies and shows (found 2026-12-09). A retry also has to skip the HTTP cache, or it re-reads the same cached "nothing found".
+- Areas: server/src/services/metadata | Added 2026-12-09 | Last confirmed 2026-12-09
 
 ## Retired
