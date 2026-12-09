@@ -6531,6 +6531,8 @@ export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
 export interface NewReleaseSummary {
   count: number;
   updatedAt: string;
+  /** The card's drawn cover (the listener's artists with new releases); missing until it has been drawn. */
+  artUrl?: string;
 }
 
 /** One album / EP / single on a listener's weekly New releases list (MusicBrainz release group the server lacks). */

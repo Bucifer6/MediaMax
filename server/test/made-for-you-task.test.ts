@@ -16,7 +16,8 @@ const { refreshFeatureMap, getFeatureMap } = await import('../src/services/music
 const { allowedTracks } = await import('../src/services/music/allowed.ts');
 const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { newOnServer } = await import('../src/services/music/madeForYou.ts');
-const { publishGenerated, mixCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
+const { coverArt, coverFilter, likedCover } = await import('../src/services/music/covers.ts');
 const { registerImage } = await import('../src/services/images.ts');
 const { buildApp } = await import('../src/app.ts');
 
@@ -121,35 +122,68 @@ test('titles, overview and artwork', async () => {
   assert.equal(getItem(ro, publishGenerated(ro.id, 'on-repeat', tracks(2), {}), false).overview, 'Artist mft-a2 și alții');
 });
 
-test('Daily Mix cover is a 2×2 of artist art', { skip: spawnSync(config.ffmpeg, ['-version']).status !== 0 && 'no ffmpeg' }, async () => {
+const noFfmpeg = spawnSync(config.ffmpeg, ['-version']).status !== 0 && 'no ffmpeg';
+/** Width × height of a JPEG/PNG through ffprobe. */
+const sizeOf = (f: string) => String(spawnSync(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f]).stdout).trim();
+
+test('generated covers: artist pictures for a Daily Mix, album covers for the others, one picture under four', () => {
+  assert.deepEqual(coverArt('daily-mix-1', tracks(0), ['mft-a1', 'mft-a0', 'mft-a2', 'mft-a3', 'mft-a4']), ['art-mft-a1', 'art-mft-a0', 'art-mft-a2', 'art-mft-a3']);
+  assert.deepEqual(coverArt('on-repeat', [...tracks(0), ...tracks(1), ...tracks(2), ...tracks(3)]), ['cover-mft-a0', 'cover-mft-a1', 'cover-mft-a2', 'cover-mft-a3']);
+  assert.deepEqual(coverArt('on-repeat', [...tracks(0), ...tracks(1)]), ['cover-mft-a0'], 'two pictures: the first alone');
+  // The graph: a 2×2, one picture or a gradient; the title only when the font is there.
+  assert.match(coverFilter(4, 'E8457A', 'Daily Mix 1', true), /xstack=inputs=4/);
+  assert.match(coverFilter(4, 'E8457A', 'Daily Mix 1', true), /drawtext=fontfile=Outfit-Bold\.ttf:expansion=none:textfile=title\.txt/);
+  assert.doesNotMatch(coverFilter(1, 'E8457A', 'Daily Mix 1', false), /drawtext|xstack/);
+  assert.match(coverFilter(0, 'E8457A', null, true), /geq=/);
+});
+
+test('generated covers are drawn in the owner\'s language and reused for the same inputs', { skip: noFfmpeg }, async () => {
   const dir = path.join(config.dataDir, 'mft-art');
   fs.mkdirSync(dir, { recursive: true });
-  const ids: string[] = [];
   for (const [i, colour] of ['red', 'green', 'blue', 'yellow'].entries()) {
     const f = path.join(dir, `${colour}.jpg`);
     assert.equal(spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=${colour}:s=${64 + i * 16}x64`, '-frames:v', '1', f]).status, 0);
-    const img = registerImage(f)!;
-    db.run('UPDATE items SET poster = ? WHERE id = ?', img, `mft-a${i}`);
-    ids.push(img);
+    db.run('UPDATE items SET poster = ? WHERE id = ?', registerImage(f)!, `mft-a${i}`);
   }
-  const cover = await mixCover(['mft-a0', 'mft-a1', 'mft-a2', 'mft-a3', 'mft-a4']);
-  assert.ok(cover);
-  const src = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', cover)!.source;
-  assert.ok(src.startsWith(path.join(config.imageCacheDir, 'mixes')), src);
-  assert.ok(fs.statSync(src).size > 0);
-  assert.equal(await mixCover(['mft-a0', 'mft-a1', 'mft-a2', 'mft-a3']), cover, 'same artists, same cover');
-  assert.equal(await mixCover(['mft-a0', 'mft-a1']), null, 'fewer than four pictures: no collage');
+  try {
+    const u = await newUser();
+    const artists = ['mft-a0', 'mft-a1', 'mft-a2', 'mft-a3', 'mft-a4'];
+    const cover = await coverFor(u.id, 'daily-mix-1', tracks(0), artists);
+    assert.ok(cover);
+    const src = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', cover)!.source;
+    assert.ok(src.startsWith(path.join(config.imageCacheDir, 'mixes')), src);
+    assert.equal(sizeOf(src), '600,600');
+    assert.equal(await coverFor(u.id, 'daily-mix-1', tracks(0), artists), cover, 'same inputs, same cover');
+    // A Romanian listener's title differs, so their cover is another file.
+    const ro = await newUser();
+    db.run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify({ uiLanguage: 'ro' }), ro.id);
+    assert.notEqual(await coverFor(ro.id, 'daily-mix-1', tracks(0), artists), cover);
+    // A playlist without any art still gets a cover (a gradient); an empty one none.
+    assert.ok(await coverFor(u.id, 'discover-weekly', ['mft-none']));
+    assert.equal(await coverFor(u.id, 'discover-weekly', []), null);
 
+    const id = publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a0'], cover });
+    assert.equal(getItem(u, id, false).posterUrl, `/api/v1/images/${cover}`);
+    // The cover nobody uses any more is removed with its image row.
+    const other = await coverFor(u.id, 'daily-mix-1', tracks(0), ['mft-a3', 'mft-a2', 'mft-a1', 'mft-a0']);
+    assert.ok(other && other !== cover);
+    publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a3'], cover: other });
+    assert.equal(fs.existsSync(src), false);
+    assert.equal(db.get('SELECT 1 FROM images WHERE id = ?', cover), undefined);
+  } finally {
+    for (let i = 0; i < 4; i++) db.run('UPDATE items SET poster = ? WHERE id = ?', `art-mft-a${i}`, `mft-a${i}`);
+  }
+});
+
+test('Liked Songs has a cover of its own', { skip: noFfmpeg }, async () => {
+  const img = await likedCover();
+  assert.ok(img);
+  assert.equal(sizeOf(db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', img)!.source), '600,600');
   const u = await newUser();
-  const id = publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a0'], cover });
-  assert.equal(getItem(u, id, false).posterUrl, `/api/v1/images/${cover}`);
-  // The collage nobody uses any more is removed with its image row.
-  const other = await mixCover(['mft-a3', 'mft-a2', 'mft-a1', 'mft-a0']);
-  assert.notEqual(other, cover);
-  publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a3'], cover: other });
-  assert.equal(fs.existsSync(src), false);
-  assert.equal(db.get('SELECT 1 FROM images WHERE id = ?', cover), undefined);
-  for (let i = 0; i < 4; i++) db.run('UPDATE items SET poster = ? WHERE id = ?', `art-mft-a${i}`, `mft-a${i}`);
+  db.insert('items', { id: 'mft-liked', library_id: null, type: 'playlist', title: 'Liked Songs', sort_title: 'Liked Songs', added_at: OLD, updated_at: OLD, owner_id: u.id, generated: 'liked', generated_at: OLD });
+  await setLikedCover(u.id);
+  assert.equal(getItem(u, 'mft-liked', false).posterUrl, `/api/v1/images/${img}`);
+  db.run("DELETE FROM items WHERE id = 'mft-liked'");
 });
 
 test('empty result removes the playlist', async () => {

@@ -107,6 +107,12 @@ html.tv .track-hit:focus { outline-offset: -4px; }
 .mfy-art { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 14px; color: var(--text); }
 .mfy-new .mfy-art { align-items: center; }
 .mfy-new-count { font-size: var(--t-2xl); font-weight: 800; line-height: 1; }
+/* New releases count over the drawn cover (top right, clear of the title along the bottom). */
+.mfy-new-badge {
+  position: absolute; top: 8px; right: 8px; min-width: 26px; height: 26px; padding: 0 8px; border-radius: 13px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: var(--t-sm); font-weight: 800;
+  background: rgba(0, 0, 0, 0.62); color: #fff; backdrop-filter: blur(6px);
+}
 .card.mfy-explainer { width: calc(var(--card-w) * 1.72); }
 .card.mfy-explainer .card-art { aspect-ratio: auto; min-height: var(--card-w); align-items: flex-start; }
 .mfy-explainer-title { font-size: var(--t-base); }

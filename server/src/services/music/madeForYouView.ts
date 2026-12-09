@@ -12,6 +12,10 @@ import { allowedLibraryIds, GENERATED_ORDER, homeHooks, selectItems } from '../i
 import { DW_MIN_PLAYS, MIX_MIN_ARTIST_PLAYS, MIX_MIN_ARTISTS, ON_REPEAT_DAYS, ON_REPEAT_MIN_PLAYS } from './madeForYou.js';
 import { MIN_PLAY_MS, WINDOW_DAYS } from './profile.js';
 import { currentReleases } from './newReleases.js';
+import { cachedCover } from './covers.js';
+import { imageUrl } from '../images.js';
+import { translator, userT } from '../translate.js';
+import type { Translate } from '../i18n/core.js';
 
 const DAY = 86400000;
 
@@ -28,10 +32,19 @@ function ownGenerated(user: User, limit: number): Item[] {
 }
 
 /** The stored New releases list (what is still within 28 days), in short; null when there is none or it is empty. */
-export function newReleaseSummary(userId: string): NewReleaseSummary | null {
+export function newReleaseSummary(userId: string, t: Translate = translator('en')): NewReleaseSummary | null {
   const r = db.get<{ data: string; updated_at: string }>('SELECT data, updated_at FROM music_new_releases WHERE user_id = ?', userId);
-  const count = currentReleases(parseJson<unknown>(r?.data, null)).length;
-  return r && count ? { count, updatedAt: r.updated_at } : null;
+  const releases = currentReleases(parseJson<unknown>(r?.data, null));
+  if (!r || !releases.length) return null;
+  // The card's cover: the library's pictures of the artists with new releases (no outside images needed).
+  const art: string[] = [];
+  for (const id of new Set(releases.map((x) => x.artistId))) {
+    const p = db.get<{ poster: string | null }>('SELECT poster FROM items WHERE id = ?', id)?.poster;
+    if (p && !art.includes(p)) art.push(p);
+    if (art.length === 4) break;
+  }
+  const cover = cachedCover('new-releases', t('music.made.newReleases'), art.length >= 4 ? art : art.slice(0, 1));
+  return { count: releases.length, updatedAt: r.updated_at, ...(cover ? { artUrl: imageUrl(cover)! } : {}) };
 }
 
 /** Mixes the person can't have yet for want of listening, in the order dailyMix, discoverWeekly, onRepeat. */
@@ -68,7 +81,7 @@ export function lockedKinds(userId: string, now: number = Date.now()): MadeForYo
 /** GET /music/made-for-you. Someone without music gets an empty answer. */
 export function madeForYou(user: User, limit = 60): MadeForYouResponse {
   if (!hasMusicAccess(user)) return { playlists: [], newReleases: null, locked: [] };
-  return { playlists: ownGenerated(user, limit), newReleases: newReleaseSummary(user.id), locked: lockedKinds(user.id) };
+  return { playlists: ownGenerated(user, limit), newReleases: newReleaseSummary(user.id, userT(user)), locked: lockedKinds(user.id) };
 }
 
 /** The Home row: shown to people with music while there is anything to show (playlists, the card or the explainer). */
