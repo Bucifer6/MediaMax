@@ -95,7 +95,11 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
 }
 
 const POSIX_SYSTEM = ['/etc/', '/proc/', '/sys/', '/dev/', '/root/', '/boot/', '/run/', '/var/lib/', '/var/log/', '/usr/', '/bin/', '/sbin/', '/lib/', '/lib64/'];
-const WINDOWS_SYSTEM = [/^[a-z]:\\windows\\/i, /^[a-z]:\\programdata\\/i, /\\appdata\\/i];
+// Also administrative shares (\\host\C$\…, the same disk by another name) and \\?\ device paths.
+const WINDOWS_SYSTEM = [/^[a-z]:\\windows\\/i, /^[a-z]:\\programdata\\/i, /\\appdata\\/i, /^\\\\[^\\]+\\[a-z]\$(\\|$)/i, /^\\\\[?.]\\/];
+// macOS spells /etc, /var and /tmp as /private/…; account data lives in ~/Library (keychains, browser cookies).
+const MAC_SYSTEM = ['/private/', '/System/', '/Library/'];
+const MAC_ACCOUNT = /^\/Users\/[^/]+\/Library\//;
 
 /** A path in an operating-system folder, or under any hidden (dot) folder such as ~/.ssh or ~/.config. */
 export function isSystemPath(p: string, platform: NodeJS.Platform = process.platform): boolean {
@@ -103,5 +107,7 @@ export function isSystemPath(p: string, platform: NodeJS.Platform = process.plat
   const normalized = windows ? path.win32.normalize(p) : p;
   const parts = normalized.split(windows ? path.win32.sep : path.posix.sep);
   if (parts.some(part => part.startsWith('.') && part !== '.' && part !== '..')) return true;
-  return windows ? WINDOWS_SYSTEM.some(rule => rule.test(normalized)) : POSIX_SYSTEM.some(dir => (normalized + '/').startsWith(dir));
+  if (windows) return WINDOWS_SYSTEM.some(rule => rule.test(normalized));
+  if (platform === 'darwin' && (MAC_SYSTEM.some((dir) => (normalized + '/').startsWith(dir)) || MAC_ACCOUNT.test(normalized))) return true;
+  return POSIX_SYSTEM.some(dir => (normalized + '/').startsWith(dir));
 }

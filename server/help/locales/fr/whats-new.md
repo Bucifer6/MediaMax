@@ -1,11 +1,19 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.13
+version: 1.0.14
 ---
 
-**Correctifs de sécurité de la version 1.0.13**
+**Correctifs de sécurité de la version 1.0.14**
 
-Les pages d’administration des extensions utilisent désormais des autorisations temporaires propres à chaque extension. Les liens multimédias ne permettent plus de modifier les profils ni les avatars. Sous Windows, les liens vers des dossiers de compte cachés situés hors des bibliothèques configurées sont bloqués.
+- **Pages des extensions et liens multimédias** : les pages d’administration des extensions utilisent des autorisations temporaires valables uniquement pour cette extension. Les liens multimédias (ceux qu’ouvrent les lecteurs et les appareils Cast) ne permettent plus de modifier les profils ni les avatars, ni de faire ce que seul un administrateur peut faire.
+- **Images** : les adresses des images ne peuvent plus être déduites des noms de fichiers, donc les photos et autres images de vos dossiers ne peuvent plus être ouvertes en devinant. Les applications utilisent les nouvelles adresses d’elles-mêmes.
+- **Sous-titres** : un fichier de sous-titres téléchargé ou placé à côté de la vidéo qui n’est pas vraiment un sous-titre est refusé au lieu d’être ouvert.
+- **Connexion sur le réseau domestique** : les profils sans mot de passe ne sont proposés que sur la page du serveur lui-même, ouverte par son adresse IP, un nom du réseau domestique (comme nas.local) ou l’adresse publique définie dans les Réglages. Avec d’autres noms, le mot de passe est demandé. Un nouveau serveur ne peut être configuré que depuis sa propre page.
+- **Limites** : un podcast conserve ses 5 000 épisodes les plus récents, et l’importation de votre historique depuis votre propre serveur Plex, Jellyfin ou Emby lit une quantité de données limitée.
+- **Liens dans les bibliothèques** : sous Windows, les liens vers des dossiers de compte cachés, des partages administratifs (C$) et des chemins de périphérique sont bloqués ; sous macOS, les liens vers les dossiers système et ~/Library le sont aussi.
+- **Code PIN** : définir ou changer un code PIN demande désormais votre mot de passe actuel, pour que personne ne puisse définir son propre code sur une session restée ouverte. Un lien de réinitialisation du mot de passe efface aussi le code PIN.
+- **Fichiers du serveur** : sous Linux et Docker, la base de données et les sauvegardes ne sont lisibles que par le compte qui exécute Vibe.
+- **Installateur Docker** : avec Caddy, nginx ou un tunnel Cloudflare, Vibe ne croit plus que les adresses client transmises par ce proxy, et non celles de n'importe quel conteneur du même réseau Docker. Lancez l'installateur avec --upgrade pour l'appliquer.
 
 **Corrections d’images dans 1.0.12**
 

@@ -687,9 +687,26 @@ has_crowdsec() { [ "$SECURITY" = crowdsec ] || [ "$SECURITY" = both ]; }
 has_fail2ban() { [ "$SECURITY" = fail2ban ] || [ "$SECURITY" = both ]; }
 dc_ps_quiet() { [ -f "$DIR/docker-compose.yml" ] && dc ps -q 2>/dev/null || true; }
 
+# A fixed address for the bundled proxy on the mediamax network, high in the range so Docker's
+# own allocation (which counts up from .2) never hands it to another container. Empty when the
+# subnet isn't an IPv4 network of /28 or larger.
+proxy_addr() {
+  local ip="${1%/*}" bits="${1#*/}" a b c d n size
+  case "$1" in */*) ;; *) return 0 ;; esac
+  case "$bits" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$bits" -ge 8 ] && [ "$bits" -le 28 ] || return 0
+  IFS=. read -r a b c d <<<"$ip"
+  for n in "$a" "$b" "$c" "$d"; do case "$n" in ''|*[!0-9]*) return 0 ;; esac; [ "$n" -le 255 ] || return 0; done
+  size=$(( 1 << (32 - bits) ))
+  n=$(( ((a << 24) | (b << 16) | (c << 8) | d) & ~(size - 1) & 0xFFFFFFFF ))
+  n=$(( n + size - 6 ))
+  printf '%d.%d.%d.%d' $(( (n >> 24) & 255 )) $(( (n >> 16) & 255 )) $(( (n >> 8) & 255 )) $(( n & 255 ))
+}
+
 # Values that follow from the answers.
 derive() {
   SUBNET="$(env_get MEDIAMAX_SUBNET)"; : "${SUBNET:=172.30.84.0/24}"
+  PROXY_ADDR="$(proxy_addr "$SUBNET")"
   TRANSCODE_SIZE="$(env_get MEDIAMAX_TRANSCODE_SIZE)"; : "${TRANSCODE_SIZE:=4g}"
   LAPI_PORT="$(env_get CROWDSEC_LAPI_PORT)"; : "${LAPI_PORT:=8090}"
   BOUNCER_KEY="$(env_get CROWDSEC_BOUNCER_KEY)"
@@ -700,10 +717,12 @@ derive() {
     caddy|nginx)
       # Only the proxy is reachable from outside; Vibe is on the internal network (and on loopback
       # when the proxy doesn't need port 8484 itself).
-      TRUSTED="loopback,$SUBNET"
+      # Only the proxy's own fixed address is believed, not every container on the network.
+      TRUSTED="loopback,${PROXY_ADDR:-$SUBNET}"
       if [ -n "$DOMAIN" ]; then BIND="127.0.0.1"; else BIND=""; fi ;;
-    tunnel) TRUSTED="loopback,$SUBNET"; BIND="127.0.0.1" ;;
+    tunnel) TRUSTED="loopback,${PROXY_ADDR:-$SUBNET}"; BIND="127.0.0.1" ;;
     existing)
+      # A proxy of your own joined to the network has no fixed address, so the network is trusted.
       TRUSTED="loopback,$SUBNET"; [ -n "$PROXY_IP" ] && TRUSTED="$TRUSTED,$PROXY_IP"
       : "${BIND:=127.0.0.1}" ;;
     none)
@@ -797,6 +816,17 @@ write_env() {
 
 # YAML double-quoted string.
 yq() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+
+# The networks block of the bundled proxy: its fixed address, the only one Vibe trusts (derive).
+proxy_networks() {
+  if [ -n "$PROXY_ADDR" ]; then
+    say "    networks:"
+    say "      mediamax:"
+    say "        ipv4_address: $PROXY_ADDR"
+  else
+    say "    networks: [mediamax]"
+  fi
+}
 
 write_compose() {
   local f="$DIR/docker-compose.yml" tmp
@@ -949,7 +979,9 @@ EOF
     container_name: mediamax-caddy
     profiles: [caddy]
     restart: unless-stopped
-    networks: [mediamax]
+EOF
+      proxy_networks
+      cat <<'EOF'
     depends_on:
       mediamax:
         condition: service_healthy
@@ -1003,7 +1035,9 @@ EOF
     container_name: mediamax-nginx
     profiles: [nginx]
     restart: unless-stopped
-    networks: [mediamax]
+EOF
+      proxy_networks
+      cat <<'EOF'
     depends_on:
       mediamax:
         condition: service_healthy
@@ -1165,7 +1199,9 @@ EOF
     container_name: mediamax-cloudflared
     profiles: [tunnel]
     restart: unless-stopped
-    networks: [mediamax]
+EOF
+      proxy_networks
+      cat <<'EOF'
     depends_on:
       mediamax:
         condition: service_healthy

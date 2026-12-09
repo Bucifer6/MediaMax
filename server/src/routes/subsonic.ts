@@ -8,7 +8,7 @@ import { db } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
 import { assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
-import { resolveImage } from '../services/images.js';
+import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
 import { similarSongs } from '../services/dj/mix.js';
@@ -502,7 +502,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     let imgId: string | null = null;
     try {
       const it = getItem(u, id.replace(/^(al|ar|tr|pl)-/, ''), false);
-      imgId = (it.posterUrl ?? it.thumbUrl)?.split('/').pop() ?? null;
+      imgId = imageIdFromUrl(it.posterUrl ?? it.thumbUrl);
     } catch {
       /* fall through */
     }

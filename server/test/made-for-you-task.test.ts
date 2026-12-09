@@ -18,7 +18,7 @@ const { listeningProfile } = await import('../src/services/music/profile.ts');
 const { newOnServer } = await import('../src/services/music/madeForYou.ts');
 const { publishGenerated, coverFor, setLikedCover, dueSteps, refreshMadeForYou } = await import('../src/services/music/publish.ts');
 const { coverArt, coverFilter, likedCover } = await import('../src/services/music/covers.ts');
-const { registerImage } = await import('../src/services/images.ts');
+const { registerImage, imageUrl } = await import('../src/services/images.ts');
 const { buildApp } = await import('../src/app.ts');
 
 const DAY = 86400000;
@@ -102,14 +102,14 @@ test('titles, overview and artwork', async () => {
   assert.equal(it.titleKey, 'music.made.dailyMix');
   assert.deepEqual(it.titleVars, { n: '2' });
   assert.equal(it.overview, 'Artist mft-a1, Artist mft-a0, Artist mft-a2 and more');
-  assert.equal(it.posterUrl, '/api/v1/images/art-mft-a1', 'no collage given: the first artist');
+  assert.equal(it.posterUrl, imageUrl('art-mft-a1'), 'no collage given: the first artist');
   assert.equal(it.generated, 'daily-mix-2');
   assert.equal(it.shared, false);
 
   const nos = getItem(u, publishGenerated(u.id, 'new-on-server', ['mft-new0', 'mft-new1', 'mft-a4-t0'], {}), false);
   assert.equal(nos.titleKey, 'music.made.newOnServer');
   assert.ok(nos.titleVars?.server, 'server name filled in when read');
-  assert.equal(nos.posterUrl, '/api/v1/images/cover-mft-newart', 'first track’s album art');
+  assert.equal(nos.posterUrl, imageUrl('cover-mft-newart'), 'first track’s album art');
   assert.equal(nos.overview, 'Artist mft-newart, Artist mft-a4 and more');
 
   const dw = getItem(u, publishGenerated(u.id, 'discover-weekly', tracks(4), {}), false);
@@ -163,7 +163,7 @@ test('generated covers are drawn in the owner\'s language and reused for the sam
     assert.equal(await coverFor(u.id, 'discover-weekly', []), null);
 
     const id = publishGenerated(u.id, 'daily-mix-1', tracks(0), { artistIds: ['mft-a0'], cover });
-    assert.equal(getItem(u, id, false).posterUrl, `/api/v1/images/${cover}`);
+    assert.equal(getItem(u, id, false).posterUrl, imageUrl(cover));
     // The cover nobody uses any more is removed with its image row.
     const other = await coverFor(u.id, 'daily-mix-1', tracks(0), ['mft-a3', 'mft-a2', 'mft-a1', 'mft-a0']);
     assert.ok(other && other !== cover);
@@ -182,7 +182,7 @@ test('Liked Songs has a cover of its own', { skip: noFfmpeg }, async () => {
   const u = await newUser();
   db.insert('items', { id: 'mft-liked', library_id: null, type: 'playlist', title: 'Liked Songs', sort_title: 'Liked Songs', added_at: OLD, updated_at: OLD, owner_id: u.id, generated: 'liked', generated_at: OLD });
   await setLikedCover(u.id);
-  assert.equal(getItem(u, 'mft-liked', false).posterUrl, `/api/v1/images/${img}`);
+  assert.equal(getItem(u, 'mft-liked', false).posterUrl, imageUrl(img));
   db.run("DELETE FROM items WHERE id = 'mft-liked'");
 });
 

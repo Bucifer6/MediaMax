@@ -4,6 +4,8 @@ import { config } from '../config.js';
 import { getSettings } from './settings.js';
 import { lanAddress } from './dlna.js';
 import { logger } from '../util/log.js';
+import { textLimited } from '../util/net.js';
+import { deviceFetch, isLanAddress } from './renderers/lan.js';
 
 /**
  * Remote access helper: asks the router (UPnP IGD) to forward a port to this server, renews the
@@ -12,7 +14,7 @@ import { logger } from '../util/log.js';
 const log = logger('remote');
 const status: RemoteAccessStatus['upnp'] = { enabled: false, mapped: false, externalIp: null, externalPort: null, router: null, error: null, lastCheckedAt: null };
 let timer: NodeJS.Timeout | null = null;
-let control: { url: string; service: string } | null = null;
+let control: { url: string; host: string; service: string } | null = null;
 
 function discoverGateway(timeoutMs = 3000): Promise<string | null> {
   return new Promise((resolve) => {
@@ -27,9 +29,16 @@ function discoverGateway(timeoutMs = 3000): Promise<string | null> {
       resolve(v);
     };
     const t = setTimeout(() => done(null), timeoutMs);
-    s.on('message', (m) => {
+    s.on('message', (m, rinfo) => {
       const loc = m.toString().match(/^LOCATION:\s*(\S+)/im)?.[1];
-      if (loc) done(loc);
+      // Only a router on the LAN, describing itself: another device's answer must not point the server elsewhere.
+      if (!loc || !isLanAddress(rinfo.address)) return;
+      try {
+        if (new URL(loc).hostname.replace(/^\[|\]$/g, '') !== rinfo.address.replace(/^::ffff:/i, '')) return;
+      } catch {
+        return;
+      }
+      done(loc);
     });
     s.on('error', () => done(null));
     s.bind(() => {
@@ -40,15 +49,17 @@ function discoverGateway(timeoutMs = 3000): Promise<string | null> {
   });
 }
 
-async function findControl(location: string): Promise<{ url: string; service: string; name: string } | null> {
-  const xml = await (await fetch(location, { signal: AbortSignal.timeout(5000) })).text();
+async function findControl(location: string): Promise<{ url: string; host: string; service: string; name: string } | null> {
+  // Every request stays on the router's own host, without redirects, and reads a bounded answer.
+  const host = new URL(location).hostname;
+  const xml = await textLimited(await deviceFetch(location, host), 1024 * 1024);
   const name = xml.match(/<friendlyName>([^<]+)<\/friendlyName>/)?.[1] ?? 'Router';
   for (const service of ['urn:schemas-upnp-org:service:WANIPConnection:2', 'urn:schemas-upnp-org:service:WANIPConnection:1', 'urn:schemas-upnp-org:service:WANPPPConnection:1']) {
     const i = xml.indexOf(`<serviceType>${service}</serviceType>`);
     if (i < 0) continue;
     const block = xml.slice(i, xml.indexOf('</service>', i));
     const ctl = block.match(/<controlURL>([^<]+)<\/controlURL>/)?.[1];
-    if (ctl) return { url: new URL(ctl, location).toString(), service, name };
+    if (ctl) return { url: new URL(ctl, location).toString(), host, service, name };
   }
   return null;
 }
@@ -56,8 +67,8 @@ async function findControl(location: string): Promise<{ url: string; service: st
 async function soap(action: string, args: Record<string, string | number>): Promise<string> {
   if (!control) throw new Error('No router');
   const body = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="${control.service}">${Object.entries(args).map(([k, v]) => `<${k}>${v}</${k}>`).join('')}</u:${action}></s:Body></s:Envelope>`;
-  const res = await fetch(control.url, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset="utf-8"', SOAPAction: `"${control.service}#${action}"` }, body, signal: AbortSignal.timeout(5000) });
-  const text = await res.text();
+  const res = await deviceFetch(control.url, control.host, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset="utf-8"', SOAPAction: `"${control.service}#${action}"` }, body });
+  const text = await textLimited(res, 1024 * 1024);
   if (!res.ok) throw new Error(text.match(/<errorDescription>([^<]+)/)?.[1] ?? `Router returned HTTP ${res.status}`);
   return text;
 }

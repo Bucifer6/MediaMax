@@ -1,11 +1,19 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.13
+version: 1.0.14
 ---
 
-**Correzioni di sicurezza nella versione 1.0.13**
+**Correzioni di sicurezza nella versione 1.0.14**
 
-Le pagine di amministrazione dei plugin usano credenziali temporanee specifiche per ciascun plugin. I collegamenti multimediali non consentono più di modificare profili o avatar. Su Windows vengono bloccati i collegamenti a cartelle nascoste degli account al di fuori delle raccolte configurate.
+- **Pagine dei plugin e collegamenti multimediali**: le pagine di amministrazione dei plugin usano credenziali temporanee valide solo per quel plugin. I collegamenti multimediali (quelli aperti dai lettori e dai dispositivi Cast) non consentono più di modificare profili o avatar, né di fare ciò che può fare solo un amministratore.
+- **Immagini**: gli indirizzi delle immagini non si possono più ricavare dai nomi dei file, quindi foto e altre immagini delle tue cartelle non si possono aprire tirando a indovinare. Le app usano i nuovi indirizzi da sole.
+- **Sottotitoli**: un file di sottotitoli scaricato o accanto al video che in realtà non è un sottotitolo viene rifiutato invece di essere aperto.
+- **Accesso dalla rete domestica**: i profili senza password vengono proposti solo nella pagina del server stesso, aperta con il suo indirizzo IP, un nome della rete domestica (come nas.local) o l’indirizzo pubblico impostato nelle Impostazioni. Con altri nomi viene chiesta la password. Un nuovo server si può configurare solo dalla sua pagina.
+- **Limiti**: un podcast conserva i suoi 5.000 episodi più recenti e l’importazione della tua cronologia dal tuo server Plex, Jellyfin o Emby legge una quantità di dati limitata.
+- **Collegamenti nelle raccolte**: su Windows vengono bloccati i collegamenti a cartelle nascoste degli account, condivisioni amministrative (C$) e percorsi di dispositivo; su macOS anche quelli verso le cartelle di sistema e ~/Library.
+- **PIN**: per impostare o cambiare un PIN ora serve la password attuale, così nessuno può impostare un proprio PIN su una sessione rimasta aperta. Un link per reimpostare la password cancella anche il PIN.
+- **File del server**: su Linux e Docker il database e i backup sono leggibili solo dall'account con cui gira Vibe.
+- **Installer Docker**: con Caddy, nginx o un tunnel Cloudflare, Vibe accetta gli indirizzi dei client solo da quel proxy, non da qualsiasi container sulla stessa rete Docker. Esegui l'installer con --upgrade per applicarlo.
 
 **Correzioni delle immagini in 1.0.12**
 

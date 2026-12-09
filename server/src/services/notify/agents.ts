@@ -43,6 +43,10 @@ const COLORS: Partial<Record<NotifyEvent, number>> = {
 
 const plain = (m: NotifyMessage) => [m.body, ...(m.fields ?? []).map((f) => `${f.name}: ${f.value}`), m.url ?? ''].filter(Boolean).join('\n');
 const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Messages carry text people typed (issue reports, request notes): it must not turn into a link with other words on
+// it in an admin's chat. Slack links are <url|text> (escaped like HTML); Discord's are [text](url) (backslash).
+const escSlack = escHtml;
+const escDiscord = (s: string) => s.replace(/[\\[\]()<>]/g, '\\$&');
 
 /** The server's app icon (uploaded in Branding, else the stock Vibe icon) as an absolute URL, when the public URL is known. */
 function avatarUrl(): string | null {
@@ -61,13 +65,13 @@ export async function sendWith(agent: NotificationAgent, m: NotifyMessage): Prom
         username: c.username || getSettings().serverName || 'Vibe',
         ...(avatarUrl() ? { avatar_url: avatarUrl() } : {}),
         embeds: [{
-          title: m.title, description: m.body, url: m.url || undefined, color: COLORS[m.event] ?? 0xd23a72,
-          fields: (m.fields ?? []).slice(0, 10).map((f) => ({ name: f.name, value: f.value.slice(0, 1000) || '—', inline: true })),
+          title: m.title, description: m.body == null ? m.body : escDiscord(m.body), url: m.url || undefined, color: COLORS[m.event] ?? 0xd23a72,
+          fields: (m.fields ?? []).slice(0, 10).map((f) => ({ name: f.name, value: escDiscord(f.value.slice(0, 1000)) || '—', inline: true })),
           ...(m.imageUrl ? { thumbnail: { url: m.imageUrl } } : {}), timestamp: new Date().toISOString(),
         }],
       });
     case 'slack':
-      return post(c.webhookUrl, { text: `*${m.title}*\n${plain(m)}` });
+      return post(c.webhookUrl, { text: `*${escSlack(m.title)}*\n${escSlack(plain(m))}` });
     case 'telegram':
       return post(`https://api.telegram.org/bot${encodeURIComponent(c.botToken)}/sendMessage`, {
         chat_id: c.chatId, parse_mode: 'HTML', disable_web_page_preview: true,

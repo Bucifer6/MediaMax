@@ -1,11 +1,19 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.13
+version: 1.0.14
 ---
 
-**Remedieri de securitate în versiunea 1.0.13**
+**Remedieri de securitate în versiunea 1.0.14**
 
-Paginile de administrare ale extensiilor folosesc acum credențiale temporare, valabile doar pentru extensia respectivă. Linkurile media nu mai permit modificarea profilurilor sau a avatarurilor. Pe Windows sunt blocate legăturile către directoare ascunse ale conturilor aflate în afara bibliotecilor configurate.
+- **Paginile extensiilor și linkurile media**: paginile de administrare ale extensiilor folosesc credențiale temporare, valabile doar pentru extensia respectivă. Linkurile media (cele deschise de playere și de dispozitivele Cast) nu mai permit modificarea profilurilor sau a avatarurilor și nici acțiuni rezervate administratorilor.
+- **Imagini**: adresele imaginilor nu mai pot fi deduse din numele fișierelor, așa că fotografiile și celelalte imagini din directoarele tale nu mai pot fi deschise prin ghicire. Aplicațiile folosesc singure noile adrese.
+- **Subtitrări**: un fișier de subtitrare descărcat sau aflat lângă videoclip care nu este de fapt o subtitrare este refuzat în loc să fie deschis.
+- **Conectarea din rețeaua de acasă**: profilurile fără parolă sunt oferite doar pe pagina serverului însuși, deschisă prin adresa IP, un nume din rețeaua de acasă (de exemplu nas.local) sau adresa publică setată în Setări. Cu alte nume se cere parola. Un server nou poate fi configurat doar de pe propria pagină.
+- **Limite**: un podcast păstrează cele mai noi 5.000 de episoade, iar importul istoricului din propriul server Plex, Jellyfin sau Emby citește o cantitate limitată de date.
+- **Legături în biblioteci**: pe Windows sunt blocate legăturile către directoare ascunse ale conturilor, partajări administrative (C$) și căi de dispozitiv; pe macOS, și cele către directoarele sistemului și ~/Library.
+- **PIN**: setarea sau schimbarea unui PIN cere acum parola actuală, ca nimeni să nu-și poată seta propriul PIN într-o sesiune rămasă deschisă. Un link de resetare a parolei șterge și PIN-ul.
+- **Fișierele serverului**: pe Linux și Docker baza de date și copiile de rezervă pot fi citite doar de contul sub care rulează Vibe.
+- **Instalatorul Docker**: cu Caddy, nginx sau un tunel Cloudflare, Vibe crede adresele clienților doar de la acel proxy, nu de la orice container din aceeași rețea Docker. Rulează instalatorul cu --upgrade ca să se aplice.
 
 **Remedieri de imagini în 1.0.12**
 

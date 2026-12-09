@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
-import { requireAdmin, requireUser } from '../http.js';
+import { requireAdmin, requireUser, requireActingUser } from '../http.js';
 import { assertCanSee, getItem, queryItems } from '../services/items.js';
 import { sheetPath, trickplayInfo } from '../services/trickplay.js';
 import { serverStats, userStats } from '../services/stats.js';
@@ -77,7 +77,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     return smart.evaluateSmart(user, smart.normaliseFilter(req.body?.filter), toInt(req.body?.limit, 50, 1, 200), 0);
   });
   app.post<{ Body: CreateSmartListRequest }>('/smart', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     const b = req.body ?? ({} as CreateSmartListRequest);
     if (b.kind === 'collection' && !user.isAdmin) throw forbidden('Only administrators can create smart collections');
     if (b.kind !== 'collection' && b.kind !== 'playlist') throw badRequest('kind must be collection or playlist');
@@ -92,7 +92,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     return getItem(user, id, false);
   });
   app.put<{ Params: { id: string }; Body: { title?: string; overview?: string; filter?: SmartFilter } }>('/smart/:id', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     const row = db.get('SELECT * FROM items WHERE id = ? AND smart IS NOT NULL', req.params.id);
     if (!row) throw notFound('Smart list not found');
     // Smart collections: admins. Smart playlists: their owner only (no admin exception).
@@ -123,7 +123,7 @@ export default async function extraRoutes(app: FastifyInstance) {
 
   /* ------------------------------- podcasts ------------------------- */
   app.get('/podcasts', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     return podcasts.listSubscriptions({ userId: user.id, isAdmin: user.isAdmin });
   });
   app.get<{ Querystring: { q?: string } }>('/podcasts/search', async (req) => {
@@ -131,13 +131,13 @@ export default async function extraRoutes(app: FastifyInstance) {
     return podcasts.searchDirectory(req.query.q ?? '');
   });
   app.post<{ Body: SubscribePodcastRequest }>('/podcasts', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     if (user.isKids) throw forbidden('Kids profiles cannot manage podcasts');
     if (!req.body?.feedUrl) throw badRequest('feedUrl required');
     return podcasts.subscribe(user.id, req.body.feedUrl, !!req.body.autoDownload, user.isAdmin);
   });
   app.post<{ Body: { opml: string } }>('/podcasts/import', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     if (user.isKids) throw forbidden('Kids profiles cannot manage podcasts');
     const urls = podcasts.parseOpml(req.body?.opml ?? '');
     if (!urls.length) throw badRequest('No podcast feeds found in that OPML file');
@@ -159,17 +159,17 @@ export default async function extraRoutes(app: FastifyInstance) {
     if (!podcasts.canManageFeed(r, { userId, isAdmin })) throw forbidden('Only the person who subscribed (or an admin) can change this podcast');
   };
   app.patch<{ Params: { id: string }; Body: { autoDownload?: boolean } }>('/podcasts/:id', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     canManage(user.id, user.isAdmin, req.params.id);
     return podcasts.updateSubscription(req.params.id, req.body ?? {}, { userId: user.id, isAdmin: user.isAdmin });
   });
   app.post<{ Params: { id: string } }>('/podcasts/:id/refresh', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     canManage(user.id, user.isAdmin, req.params.id);
     return { newEpisodes: await podcasts.refreshFeed(req.params.id) };
   });
   app.delete<{ Params: { id: string } }>('/podcasts/:id', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireActingUser(req);
     canManage(user.id, user.isAdmin, req.params.id);
     podcasts.unsubscribe(req.params.id);
     return { ok: true };
@@ -325,7 +325,7 @@ export default async function extraRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string }; Body: SubmitMarkerRequest }>('/items/:id/markers', async (req) => {
     const { user } = requireUser(req);
     assertCanSee(user, req.params.id);
-    return submitMarker(user, req.params.id, req.body);
+    return submitMarker(requireActingUser(req).user, req.params.id, req.body);
   });
   app.get<{ Params: { id: string } }>('/items/:id/parental-guide', async (req) => {
     const { user } = requireUser(req);

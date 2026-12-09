@@ -23,6 +23,7 @@ import * as updates from '../services/updates.js';
 import { mappedDrives, networkPathHint, serverAccount, statWithin } from '../util/winpaths.js';
 import { recentLogLines } from '../util/log.js';
 import { badRequest, forbidden } from '../util/errors.js';
+import { assertNotCrossSite } from '../util/crossSite.js';
 import { toInt } from '../util/misc.js';
 
 const ACCESS_SETTINGS = ['oidc', 'signInScreen', 'allowPasswordlessProfiles', 'remoteAccess', 'dlna', 'plugins'] as const;
@@ -41,6 +42,8 @@ export default async function systemRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Body: SetupRequest }>('/setup', async (req) => {
+    // Claiming a fresh server is for whoever opened its own page, not for a website a person on the network visits.
+    assertNotCrossSite(req);
     if (userCount() > 0) throw forbidden('Setup has already been completed');
     const b = req.body ?? ({} as SetupRequest);
     if (!b.username || !b.password) throw badRequest('Username and password are required');

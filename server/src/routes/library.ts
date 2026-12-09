@@ -12,7 +12,7 @@ import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from 
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
 import { ARTWORK_KINDS, artworkOptions, chooseArtwork } from '../services/metadata/artworkOptions.js';
-import { registerImage, resolveImage } from '../services/images.js';
+import { registerImage, resolvePublicImage } from '../services/images.js';
 import { ensureIptvDetails, searchLive } from '../services/livetv/livetv.js';
 import { logActivity } from '../services/activity.js';
 import { badRequest, notFound } from '../util/errors.js';
@@ -285,7 +285,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { id: string }; Querystring: { w?: string } }>('/images/:id', async (req, reply) => {
-    const img = await resolveImage(req.params.id, req.query.w ? toInt(req.query.w, 0, 0, 4000) : undefined);
+    const img = await resolvePublicImage(req.params.id, req.query.w ? toInt(req.query.w, 0, 0, 4000) : undefined);
     // Artwork ids are stable while the file behind them can be refreshed: cache for a week, then revalidate by ETag.
     const st = await fs.promises.stat(img.path);
     const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;

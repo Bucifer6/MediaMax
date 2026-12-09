@@ -19,6 +19,7 @@ import { logger } from '../util/log.js';
 import { decodeAs, detectEncoding } from './subtitleProviders/cleanup.js';
 import crypto from 'node:crypto';
 import { ffmpegInput } from './untrustedMedia.js';
+import { opensOtherSources, PROBE_WINDOW } from '../util/sniff.js';
 
 const log = logger('subtitles');
 
@@ -114,6 +115,7 @@ const TEXT_SIDECAR = /\.(srt|vtt|ass|ssa|sub|txt)$/i;
  * ISO-8859 .srt lost every line with an accented letter, and that truncated result was cached.
  */
 export function utf8Sidecar(file: string, language: string | null = null): string {
+  assertPlainSidecar(file);
   if (!TEXT_SIDECAR.test(file)) return file;
   try {
     const st = fs.statSync(file);
@@ -133,6 +135,36 @@ export function utf8Sidecar(file: string, language: string | null = null): strin
   } catch {
     return file;
   }
+}
+
+/**
+ * A sidecar that FFmpeg would open as a manifest (DASH, HLS, concat, SDP…) rather than as subtitles is refused before
+ * it reaches FFmpeg: the probe goes by content, not by name, and would fetch the URLs inside it.
+ */
+export function assertPlainSidecar(file: string) {
+  let head: Buffer;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      head = Buffer.alloc(PROBE_WINDOW);
+      head = head.subarray(0, fs.readSync(fd, head, 0, PROBE_WINDOW, 0));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return; // missing or unreadable: FFmpeg reports it
+  }
+  if (opensOtherSources(head)) throw badRequest('This subtitle file is not a subtitle');
+}
+
+/** FFmpeg input format for a subtitle file, so it is never guessed from the file's content. */
+export function sidecarDemuxer(codec: string): string[] {
+  const c = codec.toLowerCase();
+  if (c === 'subrip' || c === 'srt') return ['-f', 'srt'];
+  if (c === 'ass' || c === 'ssa') return ['-f', 'ass'];
+  if (c === 'webvtt' || c === 'vtt') return ['-f', 'webvtt'];
+  if (c === 'hdmv_pgs_subtitle' || c === 'pgs' || c === 'sup') return ['-f', 'sup'];
+  return [];
 }
 
 interface MediaRowLite { id: string; item_id: string | null; path: string | null; remote_url: string | null; subs: string | null; mtime: number | null; duration_ms: number | null }
@@ -200,6 +232,7 @@ export function extractArgs(input: string, streamIndex: number | null, ext: RawE
   // Only the subtitle stream is wanted: let the demuxer drop audio/video packets early.
   if (streamIndex != null) args.push('-discard:v', 'all', '-discard:a', 'all');
   if (srcCodec === 'dvb_teletext') args.push('-txt_format', 'text');
+  if (streamIndex == null) args.push(...sidecarDemuxer(srcCodec));
   args.push('-i', input);
   if (streamIndex != null) args.push('-map', `0:${streamIndex}`);
   else args.push('-map', '0:s:0');

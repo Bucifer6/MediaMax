@@ -20,7 +20,7 @@ import { parseJson } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { getSettings } from '../settings.js';
 import { lang2 } from '../playerPrefs.js';
-import { formatForCodec, isImageFormat } from '../subtitles.js';
+import { assertPlainSidecar, formatForCodec, isImageFormat } from '../subtitles.js';
 import { cleanSubtitle } from '../subtitleProviders/cleanup.js';
 import { refreshMediaSubs, saveSubtitle, setProviderLabel } from '../subtitleProviders/storage.js';
 import type { PathFilter } from '../storage/storage.js';
@@ -224,6 +224,13 @@ export async function processOcrJob(jobId: string, deps: OcrDeps = defaultOcrDep
     if (!track || !isImageFormat(formatForCodec(track.codec))) throw new SkipJob('The bitmap subtitle track is gone');
     const input = track.external ? track.path : media.path;
     if (!input || !fs.existsSync(input)) throw new SkipJob('The subtitle file is missing');
+    if (track.external) {
+      try {
+        assertPlainSidecar(input);
+      } catch {
+        throw new SkipJob('The subtitle file is not a subtitle');
+      }
+    }
     const pick = pickTesseractLanguage(track.language, await deps.languages());
     if (!pick.code) throw new Error('Tesseract has no language data installed');
     const note = pick.missing ? `Tesseract has no "${pick.missing}" language data; read with "${pick.code}" instead` : null;

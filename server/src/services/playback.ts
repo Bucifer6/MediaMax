@@ -28,7 +28,7 @@ import { isLocalAddress } from './dlna.js';
 import { outputRange, rangeDecision, type RangeDecision } from './hdr.js';
 import { doviCodecStyle, doviMuxCapability, doviMuxSupported, doviSignal, type DoviSignal } from './dovi.js';
 import { refreshVideoRange } from './hdrBackfill.js';
-import { prefetchSubtitle, sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
+import { prefetchSubtitle, sidecarDemuxer, sidecarStamp, subtitleCacheName, subtitleTrackList, utf8Sidecar } from './subtitles.js';
 /** Platforms of the phone / TV app, which loads subtitle tracks as .vtt (the web player loads them in their own format). */
 const APP_PLATFORMS = new Set(['ios', 'android', 'androidtv', 'tvos']);
 import { anyComfort, decisionInfo, masterAudioFor, normalizeComforts, planAudio, refreshAudioStreams, type AudioPlan } from './audio.js';
@@ -1014,7 +1014,7 @@ export async function subtitleVtt(mediaId: string, index: number): Promise<strin
   if (!p) {
     p = new Promise<string>((resolve, reject) => {
       const input = s.external ? utf8Sidecar(s.path!, s.language ?? null) : ffmpegInput(m)!;
-      const args = ['-v', 'error', '-y', ...(path.isAbsolute(input) ? [] : REMOTE_PROTOCOLS), '-i', input];
+      const args = ['-v', 'error', '-y', ...(path.isAbsolute(input) ? [] : REMOTE_PROTOCOLS), ...(s.external ? sidecarDemuxer(s.codec) : []), '-i', input];
       if (!s.external) args.push('-map', `0:${s.index}`);
       args.push('-f', 'webvtt', out + '.tmp');
       const proc = spawn(config.ffmpeg, args);

@@ -476,9 +476,11 @@ The generated `docker-compose.yml`:
 
 - **Vibe is not reachable from outside when a proxy is used**: it publishes no port, or only
   `127.0.0.1:8484`. Without a proxy it listens on `0.0.0.0:8484`.
-- **`VIBE_TRUSTED_PROXIES`** is set to `loopback` plus the fixed `mediamax` network (`172.30.84.0/24`, change
-  `MEDIAMAX_SUBNET` in `.env` if it clashes with your LAN), so only the proxy can tell Vibe a client address.
-  Without a proxy it is `loopback` only: nobody can fake an address with `X-Forwarded-For`.
+- **`VIBE_TRUSTED_PROXIES`** is set to `loopback` plus the bundled proxy's fixed address on the `mediamax`
+  network (`172.30.84.250`; the network is `172.30.84.0/24`, change `MEDIAMAX_SUBNET` in `.env` if it clashes
+  with your LAN), so only the proxy can tell Vibe a client address: other containers on the network can't.
+  With `--proxy existing` it is the whole `mediamax` network (your proxy joins it with no fixed address) plus
+  the IP you gave. Without a proxy it is `loopback` only: nobody can fake an address with `X-Forwarded-For`.
 - Media folders are mounted **read-only** unless you asked for `:rw`.
 - `no-new-privileges` on every container. Vibe's entrypoint starts as root only to fix the owner of `/config`
   and then drops to PUID/PGID with `setpriv`, which `no-new-privileges` allows; GPU access works through group

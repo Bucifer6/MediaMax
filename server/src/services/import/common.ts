@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type {
   CreateUserRequest, ImportConfig, ImportLibraryMapping, ImportMatchCount, ImportPathMapping, ImportSource, ImportTestResult, User,
 } from '@mediamax/shared';
@@ -6,7 +7,7 @@ import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
 import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
-import { safeFetch } from '../../util/net.js';
+import { safeFetch, textLimited, TooLargeError } from '../../util/net.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
 import { syncLiked } from '../music/liked.js';
@@ -77,6 +78,30 @@ export interface Conn { source: ImportSource; url: string; apiKey: string; publi
  * small compressed reply must not be able to inflate into gigabytes in memory.
  */
 export const IMPORT_MAX_BODY = 64 * 1024 * 1024;
+
+const readBudget = new AsyncLocalStorage<{ left: number }>();
+
+/**
+ * Run `fn` with at most `bytes` of answers read across all its requests. An import a user points at a server of
+ * their own must not be able to fill the server's memory page by page (each page stays under IMPORT_MAX_BODY).
+ */
+export function withReadBudget<T>(bytes: number, fn: () => Promise<T>): Promise<T> {
+  return readBudget.run({ left: bytes }, fn);
+}
+
+/** An import answer's text: at most IMPORT_MAX_BODY, and within the running import's read budget if it has one. */
+export async function importText(res: Response): Promise<string> {
+  const budget = readBudget.getStore();
+  const max = budget ? Math.max(0, Math.min(IMPORT_MAX_BODY, budget.left)) : IMPORT_MAX_BODY;
+  try {
+    const text = await textLimited(res, max);
+    if (budget) budget.left -= Buffer.byteLength(text);
+    return text;
+  } catch (e) {
+    if (e instanceof TooLargeError && budget && max < IMPORT_MAX_BODY) throw new HttpError(502, 'The server sent more data than an import may read', 'import_too_large');
+    throw e;
+  }
+}
 
 export function sourceFetch(c: Pick<Conn, 'publicOnly'>, url: string, init: RequestInit): Promise<Response> {
   return safeFetch(url, init, 5, { allowPrivate: !c.publicOnly });

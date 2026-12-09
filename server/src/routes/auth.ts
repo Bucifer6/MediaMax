@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateUserRequest, LoginRequest, PinLoginRequest, UpdateMeRequest, UpdateUserRequest } from '@mediamax/shared';
-import { requireAdmin, requireAdminDevice, requireDeviceSession, requireProfileEditor, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireDeviceSession, requireProfileEditor, requireUser, deviceFromRequest, remoteAddr, noCache, requireActingUser } from '../http.js';
 import * as auth from '../services/auth.js';
 import * as oidc from '../services/oidc.js';
 import * as invites from '../services/invites.js';
@@ -18,7 +18,7 @@ import { db } from '../db.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
 import { imageExtension } from '../util/sniff.js';
-import { assertNotCrossSite, isCrossSiteBrowserRequest } from '../util/crossSite.js';
+import { isLanTrustedRequest } from '../util/crossSite.js';
 
 export async function saveAvatar(req: FastifyRequest, requestedUserId: string): Promise<string> {
   // The id as stored (callers pass route parameters): file names never carry request text.
@@ -77,20 +77,20 @@ export default async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: LoginRequest }>('/auth/login', async (req) => {
     const ip = remoteAddr(req);
     // Passwordless profiles trust the home network: never on behalf of another website a LAN visitor has open.
-    const lanTrusted = !isCrossSiteBrowserRequest(req);
+    const lanTrusted = isLanTrustedRequest(req);
     return limited(ip, () => auth.login(req.body?.username, req.body?.password, deviceFromRequest(req, req.body), ip ?? undefined, req.body?.totpCode, lanTrusted));
   });
 
   app.get('/auth/profiles', async (req, reply) => {
     noCache(reply);
-    if (isCrossSiteBrowserRequest(req)) return [];
+    if (!isLanTrustedRequest(req)) return [];
     return auth.publicProfiles(remoteAddr(req));
   });
 
   app.post<{ Body: PinLoginRequest }>('/auth/profile-login', async (req) => {
     const ip = remoteAddr(req);
     rateLimit(ip);
-    assertNotCrossSite(req);
+    if (!isLanTrustedRequest(req)) throw forbidden('Not available to other websites');
     if (!req.body?.userId || typeof req.body.userId !== 'string') throw badRequest('userId required');
     return limited(ip, () => auth.profileLogin(req.body.userId, req.body.pin, deviceFromRequest(req, req.body), ip ?? undefined, req.body.totpCode));
   });
@@ -240,7 +240,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return limited(ip, () => passwordLinks.usePasswordLink(req.params.token, { ...(req.body ?? ({} as UsePasswordLinkRequest)), ...deviceFromRequest(req, req.body) }, ip ?? undefined));
   });
 
-  app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireUser(req), req.query.all === 'true'));
+  app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireActingUser(req), req.query.all === 'true'));
   app.delete<{ Params: { id: string } }>('/auth/devices/:id', async (req) => {
     auth.revokeDevice(requireDeviceSession(req), req.params.id);
     return { ok: true };

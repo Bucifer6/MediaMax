@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { HomeAssistantSettings, StorageSettings, Webhook, WebhookEvent } from '@mediamax/shared';
-import { noCache, requireAdmin, requireUser } from '../http.js';
+import { noCache, requireAdmin, requireUser, requireActingUser } from '../http.js';
 import { badRequest } from '../util/errors.js';
 import { newId } from '../util/ids.js';
 import { getSettings, updateSettings } from '../services/settings.js';
@@ -20,7 +20,7 @@ export default async function smartHomeRoutes(app: FastifyInstance) {
   // For Home Assistant's REST sensor, Homepage/Homarr widgets…: authenticate with an API key
   // (X-Api-Key header or ?api_key=). Admin keys see every stream, other users only their own.
   app.get('/status/now-playing', async (req, reply) => {
-    const a = requireUser(req);
+    const a = requireActingUser(req);
     noCache(reply);
     return nowPlaying(a.user.isAdmin ? undefined : a.user.id);
   });

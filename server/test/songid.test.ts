@@ -20,6 +20,7 @@ fs.writeFileSync(fpcalc, '#!/bin/sh\nif [ "$1" = "-version" ]; then echo "fpcalc
 process.env.MEDIAMAX_FPCALC = fpcalc;
 
 const { db } = await import('../src/db.ts');
+const { imageUrl } = await import('../src/services/images.ts');
 const { config } = await import('../src/config.ts');
 (config as { ffmpeg: string }).ffmpeg = ffmpeg;
 const { createUser, issueToken, authenticate } = await import('../src/services/auth.ts');
@@ -91,7 +92,7 @@ test('file pipeline: 12 s centred on the position, selected audio track, AcoustI
   assert.deepEqual(r.match && { title: r.match.title, artists: r.match.artists, album: r.match.album, mbid: r.match.recordingMbid }, { title: 'Song In The Film', artists: ['The Band'], album: 'Soundtrack', mbid: REC });
   assert.equal(r.match!.libraryTrack?.id, 's-trk');
   assert.equal(r.match!.libraryTrack?.albumId, 's-alb');
-  assert.equal(r.match!.coverUrl, '/api/v1/images/albumart', 'your library’s album art first');
+  assert.equal(r.match!.coverUrl, imageUrl('albumart'), 'your library’s album art first');
   // Same title, same moment: cached (no second ffmpeg run).
   const runs = fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').length;
   const again = await songid.identifyAt(viewer, viewer, 's-film', 3_605_000, 2);

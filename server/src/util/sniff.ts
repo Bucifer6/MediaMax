@@ -50,9 +50,16 @@ export function isPlainMedia(head: Uint8Array): boolean {
     (b[0] === 0x30 && b[1] === 0x26 && b[2] === 0xb2 && b[3] === 0x75) || // ASF
     (b[0] === 0x47 && b.length > 188 && b[188] === 0x47); // MPEG-TS
   if (!plain) return false;
+  return !opensOtherSources(head);
+}
+
+/**
+ * True when FFmpeg's probe could take these bytes for a manifest or session description that makes it open other
+ * URLs, files or network ports (DASH, HLS, concat, SDP, IMF), whatever the file is named.
+ */
+export function opensOtherSources(head: Uint8Array): boolean {
   const text = Buffer.from(head.buffer, head.byteOffset, head.byteLength).toString('latin1').toLowerCase();
-  // Manifests and session descriptions that make FFmpeg open other URLs, files or network ports.
-  return !['<mpd', '#extm3u', 'ffconcat', 'c=in ip', '<compositionplaylist', '<assetmap'].some((m) => text.includes(m));
+  return ['<mpd', '#extm3u', 'ffconcat', 'c=in ip', '<compositionplaylist', '<assetmap'].some((m) => text.includes(m));
 }
 
 /** How much of a file to read for `isPlainMedia` (FFmpeg's probe buffer tops out at 1 MiB). */

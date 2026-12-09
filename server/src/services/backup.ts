@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { BackupInfo, User } from '@mediamax/shared';
 import { config, DB_FILE, LEGACY_DB_FILES } from '../config.js';
 import { db } from '../db.js';
+import { ownerOnly } from '../util/ownerOnly.js';
 import { getSettings, serverId } from './settings.js';
 import { createTarGz, extractTarGz, walkFiles } from '../util/tar.js';
 import { badRequest, notFound } from '../util/errors.js';
@@ -15,7 +16,8 @@ const log = logger('backup');
 export const BACKUP_DIRS = restoreFolders;
 const backupsDir = () => {
   const d = path.join(config.dataDir, 'backups');
-  fs.mkdirSync(d, { recursive: true });
+  fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  ownerOnly(d, 0o700);
   return d;
 };
 // New downloads use Vibe; archives made before the rename remain listed and usable.
@@ -51,7 +53,8 @@ export function createBackup(reason: 'manual' | 'scheduled' | 'pre-restore' = 'm
       ...BACKUP_DIRS.flatMap((d) => walkFiles(path.join(config.dataDir, d), d)),
     ];
     const id = `vibe-${stamp}-${reason}.tar.gz`;
-    fs.writeFileSync(path.join(backupsDir(), id), createTarGz(entries));
+    // A backup holds the database (password hashes, two-factor secrets, service keys): for the server's account only.
+    fs.writeFileSync(path.join(backupsDir(), id), createTarGz(entries), { mode: 0o600 });
     logActivity('backup', `Backup created (${reason})`, { userId: actor?.id, userName: actor?.displayName });
     pruneAutomatic();
     return listBackups().find((b) => b.id === id)!;

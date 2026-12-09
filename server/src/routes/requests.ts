@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type {
   BulkRequestAction, BulkUpdateUsersRequest, CreateIssueRequest, CreateMediaRequest, EditMediaRequest, NotificationAgent, RequestListQuery, RequestMediaType, User,
 } from '@mediamax/shared';
-import { requireAdmin, requireUser } from '../http.js';
+import { requireAdmin, requireUser, requireActingUser } from '../http.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 import { db } from '../db.js';
@@ -29,30 +29,30 @@ export default async function requestRoutes(app: FastifyInstance) {
 
   /* ------------------------------ Discover ------------------------------ */
   app.get<{ Querystring: { q?: string; type?: 'movie' | 'show' | 'all'; page?: string; hideAvailable?: string } }>('/discover', async (req) =>
-    requests.discover(requireUser(req).user, req.query.q ?? '', req.query.type ?? 'all', toInt(req.query.page, 1, 1, 50), { hideAvailable: bool(req.query.hideAvailable) }));
-  app.get<{ Querystring: { hideAvailable?: string } }>('/discover/sliders', async (req) => discoverPlus.sliders(requireUser(req).user, bool(req.query.hideAvailable)));
+    requests.discover(requireActingUser(req).user, req.query.q ?? '', req.query.type ?? 'all', toInt(req.query.page, 1, 1, 50), { hideAvailable: bool(req.query.hideAvailable) }));
+  app.get<{ Querystring: { hideAvailable?: string } }>('/discover/sliders', async (req) => discoverPlus.sliders(requireActingUser(req).user, bool(req.query.hideAvailable)));
   app.get<{ Params: { key: string }; Querystring: { page?: string; hideAvailable?: string } }>('/discover/list/:key', async (req) =>
-    discoverPlus.listPage(requireUser(req).user, req.params.key, toInt(req.query.page, 1, 1, 50), bool(req.query.hideAvailable)));
+    discoverPlus.listPage(requireActingUser(req).user, req.params.key, toInt(req.query.page, 1, 1, 50), bool(req.query.hideAvailable)));
   app.get('/discover/genres', async (req) => {
-    requireUser(req);
+    requireActingUser(req);
     return discoverPlus.genres();
   });
-  app.get<{ Params: { id: string } }>('/discover/person/:id', async (req) => discoverPlus.personPage(requireUser(req).user, req.params.id));
+  app.get<{ Params: { id: string } }>('/discover/person/:id', async (req) => discoverPlus.personPage(requireActingUser(req).user, req.params.id));
   app.get<{ Querystring: { q?: string } }>('/discover/people', async (req) => {
-    requireUser(req);
+    requireActingUser(req);
     return discoverPlus.searchPeople(String(req.query.q ?? '').slice(0, 200));
   });
   // Trailer of a Discover title (not in the library yet): a YouTube link from TMDB, or null.
   app.get<{ Params: { type: string; tmdbId: string } }>('/discover/trailer/:type/:tmdbId', async (req) => {
-    requireUser(req);
+    requireActingUser(req);
     const { type, tmdbId } = req.params;
     if ((type !== 'movie' && type !== 'show') || !/^\d{1,10}$/.test(tmdbId)) throw badRequest('Unknown title');
     return { url: await trailerOf(type, tmdbId) };
   });
-  app.get('/discover/watchlist', async (req) => discoverPlus.watchlist(requireUser(req).user));
-  app.post<{ Body: { mediaType: 'movie' | 'show'; tmdbId: string } }>('/discover/watchlist', async (req) => discoverPlus.addToWatchlist(requireUser(req).user, req.body));
+  app.get('/discover/watchlist', async (req) => discoverPlus.watchlist(requireActingUser(req).user));
+  app.post<{ Body: { mediaType: 'movie' | 'show'; tmdbId: string } }>('/discover/watchlist', async (req) => discoverPlus.addToWatchlist(requireActingUser(req).user, req.body));
   app.delete<{ Params: { type: string; id: string } }>('/discover/watchlist/:type/:id', async (req) => {
-    discoverPlus.removeFromWatchlist(requireUser(req).user, req.params.type, req.params.id);
+    discoverPlus.removeFromWatchlist(requireActingUser(req).user, req.params.type, req.params.id);
     return { ok: true };
   });
 
@@ -63,47 +63,47 @@ export default async function requestRoutes(app: FastifyInstance) {
       status: (q.status || undefined) as RequestListQuery['status'], mine: q.mine === 'true', mediaType: (q.mediaType || undefined) as RequestMediaType | undefined,
       userId: q.userId || undefined, sort: (q.sort || undefined) as RequestListQuery['sort'], order: (q.order || undefined) as RequestListQuery['order'],
     };
-    return requests.listRequests(requireUser(req).user, filter);
+    return requests.listRequests(requireActingUser(req).user, filter);
   });
-  app.get('/requests/quota', async (req) => allQuotaStatus(requireUser(req).user));
+  app.get('/requests/quota', async (req) => allQuotaStatus(requireActingUser(req).user));
   app.get<{ Params: { tmdbId: string } }>('/requests/tv/:tmdbId', async (req) => {
-    requireUser(req);
+    requireActingUser(req);
     return requests.tvInfo(req.params.tmdbId);
   });
-  app.post<{ Body: CreateMediaRequest }>('/requests', async (req) => requests.createRequest(requireUser(req).user, req.body ?? ({} as CreateMediaRequest)));
-  app.post<{ Body: BulkRequestAction }>('/requests/bulk', async (req) => requests.bulkRequests(requireUser(req).user, req.body ?? ({} as BulkRequestAction)));
+  app.post<{ Body: CreateMediaRequest }>('/requests', async (req) => requests.createRequest(requireActingUser(req).user, req.body ?? ({} as CreateMediaRequest)));
+  app.post<{ Body: BulkRequestAction }>('/requests/bulk', async (req) => requests.bulkRequests(requireActingUser(req).user, req.body ?? ({} as BulkRequestAction)));
 
-  app.get('/requests/blacklist', async (req) => requests.listBlacklist(requireUser(req).user));
+  app.get('/requests/blacklist', async (req) => requests.listBlacklist(requireActingUser(req).user));
   app.post<{ Body: { mediaType: RequestMediaType; externalId: string; title?: string; reason?: string } }>('/requests/blacklist', async (req) =>
-    requests.addToBlacklist(requireUser(req).user, req.body ?? ({} as never)));
+    requests.addToBlacklist(requireActingUser(req).user, req.body ?? ({} as never)));
   app.delete<{ Params: { type: string; id: string } }>('/requests/blacklist/:type/:id', async (req) => {
-    requests.removeFromBlacklist(requireUser(req).user, req.params.type, req.params.id);
+    requests.removeFromBlacklist(requireActingUser(req).user, req.params.type, req.params.id);
     return { ok: true };
   });
 
-  app.get<{ Params: { id: string } }>('/requests/:id', async (req) => requests.getRequest(requireUser(req).user, req.params.id));
-  app.patch<{ Params: { id: string }; Body: EditMediaRequest }>('/requests/:id', async (req) => requests.editRequest(requireUser(req).user, req.params.id, req.body ?? {}));
-  app.post<{ Params: { id: string }; Body: EditMediaRequest | undefined }>('/requests/:id/approve', async (req) => requests.approveRequest(requireUser(req).user, req.params.id, req.body ?? undefined));
-  app.post<{ Params: { id: string } }>('/requests/:id/retry', async (req) => requests.approveRequest(requireUser(req).user, req.params.id));
+  app.get<{ Params: { id: string } }>('/requests/:id', async (req) => requests.getRequest(requireActingUser(req).user, req.params.id));
+  app.patch<{ Params: { id: string }; Body: EditMediaRequest }>('/requests/:id', async (req) => requests.editRequest(requireActingUser(req).user, req.params.id, req.body ?? {}));
+  app.post<{ Params: { id: string }; Body: EditMediaRequest | undefined }>('/requests/:id/approve', async (req) => requests.approveRequest(requireActingUser(req).user, req.params.id, req.body ?? undefined));
+  app.post<{ Params: { id: string } }>('/requests/:id/retry', async (req) => requests.approveRequest(requireActingUser(req).user, req.params.id));
   app.post<{ Params: { id: string }; Body: { note?: string; reason?: string } }>('/requests/:id/decline', async (req) =>
-    requests.declineRequest(requireUser(req).user, req.params.id, req.body?.reason ?? req.body?.note));
+    requests.declineRequest(requireActingUser(req).user, req.params.id, req.body?.reason ?? req.body?.note));
   app.delete<{ Params: { id: string }; Querystring: { removeFromArr?: string } }>('/requests/:id', async (req) =>
-    requests.deleteRequest(requireUser(req).user, req.params.id, { removeFromArr: req.query.removeFromArr === 'true' }));
-  app.get<{ Params: { id: string } }>('/requests/:id/activity', async (req) => requests.requestActivity(requireUser(req).user, req.params.id));
-  app.post<{ Params: { id: string }; Body: { body: string } }>('/requests/:id/comments', async (req) => requests.addComment(requireUser(req).user, req.params.id, req.body?.body));
-  app.get<{ Params: { id: string } }>('/requests/:id/arr-options', async (req) => requests.requestArrChoices(requireUser(req).user, req.params.id));
+    requests.deleteRequest(requireActingUser(req).user, req.params.id, { removeFromArr: req.query.removeFromArr === 'true' }));
+  app.get<{ Params: { id: string } }>('/requests/:id/activity', async (req) => requests.requestActivity(requireActingUser(req).user, req.params.id));
+  app.post<{ Params: { id: string }; Body: { body: string } }>('/requests/:id/comments', async (req) => requests.addComment(requireActingUser(req).user, req.params.id, req.body?.body));
+  app.get<{ Params: { id: string } }>('/requests/:id/arr-options', async (req) => requests.requestArrChoices(requireActingUser(req).user, req.params.id));
 
   /* ------------------------------ issues ------------------------------ */
   app.get<{ Querystring: { status?: string; mine?: string; kind?: string } }>('/issues', async (req) =>
-    issues.listIssues(requireUser(req).user, { status: req.query.status, mine: req.query.mine === 'true', kind: req.query.kind }));
-  app.get('/issues/count', async (req) => ({ open: issues.openIssueCount(requireUser(req).user) }));
-  app.post<{ Body: CreateIssueRequest }>('/issues', async (req) => issues.createIssue(requireUser(req).user, req.body ?? ({} as CreateIssueRequest)));
-  app.get<{ Params: { id: string } }>('/issues/:id', async (req) => issues.getIssue(requireUser(req).user, req.params.id));
-  app.post<{ Params: { id: string }; Body: { body: string } }>('/issues/:id/comments', async (req) => issues.commentIssue(requireUser(req).user, req.params.id, req.body?.body));
-  app.post<{ Params: { id: string } }>('/issues/:id/resolve', async (req) => issues.setIssueStatus(requireUser(req).user, req.params.id, 'resolved'));
-  app.post<{ Params: { id: string } }>('/issues/:id/reopen', async (req) => issues.setIssueStatus(requireUser(req).user, req.params.id, 'open'));
+    issues.listIssues(requireActingUser(req).user, { status: req.query.status, mine: req.query.mine === 'true', kind: req.query.kind }));
+  app.get('/issues/count', async (req) => ({ open: issues.openIssueCount(requireActingUser(req).user) }));
+  app.post<{ Body: CreateIssueRequest }>('/issues', async (req) => issues.createIssue(requireActingUser(req).user, req.body ?? ({} as CreateIssueRequest)));
+  app.get<{ Params: { id: string } }>('/issues/:id', async (req) => issues.getIssue(requireActingUser(req).user, req.params.id));
+  app.post<{ Params: { id: string }; Body: { body: string } }>('/issues/:id/comments', async (req) => issues.commentIssue(requireActingUser(req).user, req.params.id, req.body?.body));
+  app.post<{ Params: { id: string } }>('/issues/:id/resolve', async (req) => issues.setIssueStatus(requireActingUser(req).user, req.params.id, 'resolved'));
+  app.post<{ Params: { id: string } }>('/issues/:id/reopen', async (req) => issues.setIssueStatus(requireActingUser(req).user, req.params.id, 'open'));
   app.delete<{ Params: { id: string } }>('/issues/:id', async (req) => {
-    issues.deleteIssue(requireUser(req).user, req.params.id);
+    issues.deleteIssue(requireActingUser(req).user, req.params.id);
     return { ok: true };
   });
 

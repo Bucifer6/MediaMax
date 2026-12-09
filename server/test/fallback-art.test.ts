@@ -14,14 +14,14 @@ const settings = await import('../src/services/settings.ts');
 const { fillFallbackArt } = await import('../src/services/fallbackArt.ts');
 const { wrapTitle, framePoster } = await import('../src/services/music/covers.ts');
 const { rowToItem } = await import('../src/services/items.ts');
-const { registerImage } = await import('../src/services/images.ts');
+const { registerImage, imageUrl } = await import('../src/services/images.ts');
 
 const noFfmpeg = spawnSync(config.ffmpeg, ['-version']).status !== 0 && 'no ffmpeg';
 const sizeOf = (f: string) => String(spawnSync(config.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f]).stdout).trim();
 const grab = async (file: string, at: number, dest: string) =>
   spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-ss', String(at), '-i', file, '-frames:v', '1', dest]).status === 0 && fs.existsSync(dest);
 const item = (id: string) => rowToItem(db.get('SELECT * FROM items WHERE id = ?', id)!);
-const sourceOf = (url: string | null) => db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', url!.split('/').pop())!.source;
+const sourceOf = (url: string | null) => db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', url!.split('/').pop()!.split('.')[0])!.source;
 
 test('titles are wrapped over at most three lines', () => {
   assert.deepEqual(wrapTitle('Sintel'), ['Sintel']);
@@ -55,13 +55,13 @@ test('movies and videos without artwork get a frame backdrop and a drawn poster;
   assert.equal(sizeOf(sourceOf(bbb.posterUrl)), '400,600', 'a 2:3 poster');
   assert.equal(sizeOf(sourceOf(bbb.backdropUrl)), '320,180', 'the frame as backdrop');
   assert.ok(item('fa-vid').posterUrl);
-  assert.equal(item('fa-real').posterUrl, `/api/v1/images/${real}`, 'real artwork untouched');
+  assert.equal(item('fa-real').posterUrl, imageUrl(real), 'real artwork untouched');
   assert.equal(db.get<{ poster: string | null }>("SELECT poster FROM items WHERE id = 'fa-bbb'")!.poster, null, 'the poster column stays empty for metadata retries');
 
   // Nothing left to do on the next run; artwork found later replaces the fallback.
   assert.equal(await fillFallbackArt(grab), 0);
   db.run("UPDATE items SET poster = ? WHERE id = 'fa-bbb'", real);
-  assert.equal(item('fa-bbb').posterUrl, `/api/v1/images/${real}`);
+  assert.equal(item('fa-bbb').posterUrl, imageUrl(real));
 });
 
 test('a movie still waiting for its metadata is left until the lookup has run', { skip: noFfmpeg }, async () => {
