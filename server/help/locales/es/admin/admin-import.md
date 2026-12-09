@@ -164,5 +164,5 @@ Las personas inician sesión introduciendo un código en google.com/device.
 
 ### Privacidad {#playlist-import-privacy}
 
-Los tokens de inicio de sesión permanecen en la memoria del servidor durante la importación (30 minutos como máximo)
+Los tokens de inicio de sesión permanecen en la memoria del servidor durante la importación (30 minutos, o hasta que termine una importación que aún los esté usando)
 y nunca se guardan. Los secretos que introduces aquí se almacenan en el servidor y no se vuelven a mostrar.

@@ -20,9 +20,9 @@ Choisissez où se trouvent vos playlists :
 - **Lien Deezer ou YouTube** : collez le lien d’une playlist **publique** (une playlist YouTube peut aussi être non répertoriée). Une playlist Deezer privée doit d’abord être rendue publique.
 - **Fichier d’export** : envoyez un fichier quand vous ne pouvez pas vous connecter. Sont compris : les données de compte Spotify (les `.json` de playlists, et `YourLibrary.json` pour vos titres likés), les CSV Exportify, TuneMyMusic ou Soundiiz, un CSV de playlist YouTube de Google Takeout, tout CSV avec des colonnes artiste et titre, et les playlists M3U, M3U8, XSPF ou JSPF.
 
-Limites : 25 Mo par fichier, 50 playlists par import et 10 000 morceaux par playlist.
+Limites : 25 Mo par fichier, 50 playlists par import et 10 000 morceaux par playlist (le résultat indique quand une playlist était plus longue). Les titres d’un fichier Google Takeout sont recherchés sur YouTube pendant l’import : pour un long fichier, cela peut prendre quelques minutes.
 
-**Titres likés** apparaît en premier dans la liste quand vous vous connectez avec Spotify, Tidal ou YouTube, et s’importe comme n’importe quelle playlist. Plex n’a pas de liste de titres likés.
+**Titres likés** apparaît en premier dans la liste quand vous vous connectez avec Spotify, Tidal ou YouTube, et s’importe comme n’importe quelle playlist. Elle devient une playlist nommée *Titres likés (Spotify)* (ou Tidal, YouTube), pour ne pas la confondre avec vos propres titres likés. Plex n’a pas de liste de titres likés.
 
 ## Spotify : seulement vos playlists et celles où vous collaborez {#spotify-limits}
 
@@ -57,7 +57,7 @@ Relancez le même import quand vous voulez, par exemple quand la bibliothèque s
 
 ## Votre vie privée {#privacy}
 
-Les connexions ne sont gardées que dans la mémoire du serveur pendant l’import (30 minutes au plus) et ne sont jamais enregistrées. {{product}} ne lit que vos playlists (et vos titres likés), rien d’autre de votre compte.
+Les connexions ne sont gardées que dans la mémoire du serveur pendant l’import (30 minutes, ou jusqu’à la fin d’un import qui s’en sert encore) et ne sont jamais enregistrées. {{product}} ne lit que vos playlists (et vos titres likés), rien d’autre de votre compte.
 
 ## Problèmes de connexion {#trouble}
 

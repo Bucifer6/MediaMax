@@ -20,9 +20,9 @@ Scegli dove si trovano le tue playlist:
 - **Link Deezer o YouTube**: incolla il link di una playlist **pubblica** (una playlist di YouTube può essere anche non in elenco). Una playlist Deezer privata va prima resa pubblica.
 - **File di esportazione**: carica un file quando non puoi accedere. Sono riconosciuti: i dati dell’account Spotify (i `.json` delle playlist e `YourLibrary.json` per i brani che ti piacciono), i CSV di Exportify, TuneMyMusic o Soundiiz, un CSV di playlist YouTube di Google Takeout, qualsiasi CSV con colonne artista e titolo, e playlist M3U, M3U8, XSPF o JSPF.
 
-Limiti: 25 MB per file, 50 playlist per importazione e 10.000 brani per playlist.
+Limiti: 25 MB per file, 50 playlist per importazione e 10.000 brani per playlist (il risultato avvisa se una playlist era più lunga). I brani di un file di Google Takeout vengono cercati su YouTube durante l’importazione, quindi uno lungo può richiedere qualche minuto.
 
-**Brani che ti piacciono** compare per primo nell’elenco quando accedi con Spotify, Tidal o YouTube, e si importa come qualsiasi playlist. Plex non ha un elenco simile.
+**Brani che ti piacciono** compare per primo nell’elenco quando accedi con Spotify, Tidal o YouTube, e si importa come qualsiasi playlist. Diventa una playlist chiamata *Brani che ti piacciono (Spotify)* (o Tidal, YouTube), per non confonderla con i tuoi Brani che ti piacciono. Plex non ha un elenco simile.
 
 ## Spotify: solo playlist tue o in collaborazione {#spotify-limits}
 
@@ -57,7 +57,7 @@ Puoi ripetere la stessa importazione quando vuoi, ad esempio dopo che la libreri
 
 ## La tua privacy {#privacy}
 
-Gli accessi restano solo nella memoria del server durante l’importazione (al massimo 30 minuti) e non vengono mai salvati. {{product}} legge soltanto le tue playlist (e i brani piaciuti), nient’altro del tuo account.
+Gli accessi restano solo nella memoria del server durante l’importazione (30 minuti, o finché non termina un’importazione che li sta ancora usando) e non vengono mai salvati. {{product}} legge soltanto le tue playlist (e i brani piaciuti), nient’altro del tuo account.
 
 ## Problemi di accesso {#trouble}
 

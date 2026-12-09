@@ -162,5 +162,5 @@ People sign in by entering a code at google.com/device.
 
 ### Privacy {#playlist-import-privacy}
 
-Sign-in tokens stay in the server's memory for the import (30 minutes at most) and are never saved. Secrets you enter
+Sign-in tokens stay in the server's memory for the import (30 minutes, or until an import that is still reading with them ends) and are never saved. Secrets you enter
 here are stored on the server and never shown again.

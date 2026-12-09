@@ -164,5 +164,5 @@ Oamenii se autentifică introducând un cod la google.com/device.
 
 ### Confidențialitate {#playlist-import-privacy}
 
-Tokenurile de autentificare rămân în memoria serverului pe durata importului (cel mult 30 de minute) și nu sunt
+Tokenurile de autentificare rămân în memoria serverului pe durata importului (30 de minute sau până se termină un import care încă le folosește) și nu sunt
 salvate niciodată. Secretele introduse aici sunt stocate pe server și nu mai sunt afișate.

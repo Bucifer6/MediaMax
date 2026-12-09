@@ -166,5 +166,5 @@ Les personnes se connectent en saisissant un code sur google.com/device.
 
 ### Confidentialité {#playlist-import-privacy}
 
-Les jetons de connexion restent dans la mémoire du serveur pendant l’import (30 minutes au plus) et ne sont jamais
+Les jetons de connexion restent dans la mémoire du serveur pendant l’import (30 minutes, ou jusqu’à la fin d’un import qui s’en sert encore) et ne sont jamais
 enregistrés. Les secrets saisis ici sont stockés sur le serveur et ne sont plus jamais affichés.

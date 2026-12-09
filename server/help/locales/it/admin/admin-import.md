@@ -164,5 +164,5 @@ Le persone accedono inserendo un codice su google.com/device.
 
 ### Privacy {#playlist-import-privacy}
 
-I token di accesso restano nella memoria del server durante l’importazione (al massimo 30 minuti) e non vengono mai
+I token di accesso restano nella memoria del server durante l’importazione (30 minuti, o finché non termina un’importazione che li sta ancora usando) e non vengono mai
 salvati. I segreti inseriti qui sono memorizzati sul server e non vengono più mostrati.
