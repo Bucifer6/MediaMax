@@ -41,8 +41,9 @@ export interface ParsedMovie {
 }
 
 /** Parses "Movie Title (2010)", "Movie.Title.2010.1080p.BluRay", "Title [tmdbid-123]" etc. */
-export function parseMovieName(name: string): ParsedMovie {
-  let s = stripExt(name);
+/** `folder`: `name` is a folder's, with no extension: "Guardians of the Galaxy Vol. 2 (2017)" keeps " 2 (2017)". */
+export function parseMovieName(name: string, opts: { folder?: boolean } = {}): ParsedMovie {
+  let s = opts.folder ? name : stripExt(name);
   const tmdb = s.match(/[[{(]tmdb(?:id)?[-=](\d+)[\]})]/i)?.[1] ?? null;
   const imdb = s.match(/\b(tt\d{7,9})\b/i)?.[1] ?? null;
   const edition = s.match(/\{edition-([^}]+)\}/i)?.[1] ?? s.match(/\b(director'?s cut|extended edition|theatrical cut|ultimate edition)\b/i)?.[1] ?? null;

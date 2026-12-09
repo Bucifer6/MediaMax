@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.14
+version: 1.0.15
 ---
+
+**Vos propres images pour plus de films dans 1.0.15**
+
+- **Les dossiers de films avec un point dans leur nom** (« Guardians of the Galaxy Vol. 2 (2017) », « U.S. Marshals (1998) », « J. Edgar (2011) ») utilisent désormais l’affiche, le fond, le logo et le movie.nfo de ce dossier au lieu des images en ligne. L’historique de visionnage est conservé. Ils se mettent à jour à la prochaine analyse de la bibliothèque.
 
 **Correctifs de sécurité de la version 1.0.14**
 

@@ -58,4 +58,9 @@
 - Why: Deezer artist photos (0.9.18) never reached ~14,000 artists fetched before it, because providers run once per title and the missing-metadata retry covered only movies and shows (found 2026-12-09). A retry also has to skip the HTTP cache, or it re-reads the same cached "nothing found".
 - Areas: server/src/services/metadata | Added 2026-12-09 | Last confirmed 2026-12-09
 
+### L13: Check a parse change against the user's real names, and what an id derived from it keys
+- Do: run name-parsing changes on a sample of real folder and file names, and when a key feeds a stable id, carry the old item's user data over on change (both directions).
+- Why: stripExt on folder names turned "Vol. 2 (2017)" into "Vol" with no year, so 33 movies ignored their own poster and NFO (found 2026-12-09); fixing it moves their key and id.
+- Areas: server/src/services/parser.ts, scanner.ts | Added 2026-12-09 | Last confirmed 2026-12-09
+
 ## Retired
