@@ -39,6 +39,17 @@ export function markAdded(importId: number, keys: string[]): void {
 }
 
 const lastKey = (userId: string) => `playlistImport:last:${userId}`;
+const rowsKey = (userId: string) => `playlistImport:lastRows:${userId}`;
 export const saveLastJob = (userId: string, job: PlaylistImportJob): void => setKv(lastKey(userId), job);
 export const lastJob = (userId: string): PlaylistImportJob | null => getKv<PlaylistImportJob | null>(lastKey(userId), null);
-export const clearLastJob = (userId: string): void => void db.run('DELETE FROM settings WHERE key = ?', lastKey(userId));
+
+/**
+ * The last job's full "check" and "missing" lists, as CSV rows (playlist, status, artist, title, album), kept apart
+ * from the job (which carries the first 100 of each) and read only by the CSV download. `dropped`: rows over the cap.
+ */
+export interface ImportRows { rows: string[][]; dropped: number }
+export const saveLastRows = (userId: string, rows: ImportRows): void => setKv(rowsKey(userId), rows);
+export const lastRows = (userId: string): ImportRows | null => getKv<ImportRows | null>(rowsKey(userId), null);
+
+/** Dismiss: the job and its rows. */
+export const clearLastJob = (userId: string): void => void db.run('DELETE FROM settings WHERE key IN (?, ?)', lastKey(userId), rowsKey(userId));

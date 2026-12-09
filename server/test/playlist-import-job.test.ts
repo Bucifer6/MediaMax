@@ -93,12 +93,13 @@ const cat = await auth.createUser({ username: 'pij-cat', password: 'pass1234' })
 const dan = await auth.createUser({ username: 'pij-dan', password: 'pass1234' });
 const eve = await auth.createUser({ username: 'pij-eve', password: 'pass1234' });
 const fay = await auth.createUser({ username: 'pij-fay', password: 'pass1234' });
+const gus = await auth.createUser({ username: 'pij-gus', password: 'pass1234' });
 const admin = await auth.createUser({ username: 'pij-admin', password: 'pass1234', isAdmin: true });
 const kidProfile = await profiles.createProfile(auth.getUser(ana.id)!, ana.id, { displayName: 'Kiddo', isKids: true });
 
 const dev = (id: string) => ({ deviceId: id, deviceName: 'test', platform: 'web' as const });
 const tok = (u: { id: string }) => auth.issueToken(u.id, dev(`dev-${u.id}`)).token;
-const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), admin: tok(admin), kid: tok(kidProfile) };
+const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), gus: tok(gus), admin: tok(admin), kid: tok(kidProfile) };
 const as = (t: string) => ({ authorization: `Bearer ${t}` });
 const json = (t: string) => ({ ...as(t), 'content-type': 'application/json' });
 
@@ -165,7 +166,9 @@ test('import a file: matched songs become a playlist in order, the rest are repo
   assert.equal(r.matched, 3);
   assert.deepEqual(r.missing.map((m) => m.title), ['Not Here', 'Four']);
   assert.deepEqual(r.missing[0], { title: 'Not Here', artists: ['Zeta'], album: 'Z1', itemId: null, status: 'missing' });
+  assert.equal(r.missingTotal, 2);
   assert.deepEqual(r.check, []);
+  assert.equal(r.checkTotal, 0);
   const pl = db.get<any>('SELECT * FROM items WHERE id = ?', r.playlistId);
   assert.equal(pl.type, 'playlist');
   assert.equal(pl.owner_id, ana.id);
@@ -238,6 +241,7 @@ test('"check" matches are added and listed with their note; job.csv lists missin
   const j = await importFile(T.dan, 'Mixed.csv', 'artist,title,album\nColdplay,Fix You,X&Y\nAlpha,One,A1\n"Band, The","=Evil ""Song""",Z\n');
   const r = j.results[0];
   assert.equal(r.check.length, 1);
+  assert.equal(r.checkTotal, 1);
   assert.equal(r.check[0].status, 'check');
   assert.equal(r.check[0].itemId, 't-fix-live');
   assert.equal(r.check[0].note, 'version');
@@ -248,7 +252,8 @@ test('"check" matches are added and listed with their note; job.csv lists missin
   assert.equal(csv.statusCode, 200);
   assert.match(String(csv.headers['content-type']), /^text\/csv/);
   assert.match(String(csv.headers['content-disposition']), /attachment/);
-  const lines = csv.body.replace(/^﻿/, '').trim().split(/\r\n/);
+  assert.ok(csv.body.startsWith('\uFEFF'), 'UTF-8 BOM for spreadsheets');
+  const lines = csv.body.slice(1).trim().split(/\r\n/);
   assert.deepEqual(lines, [
     'playlist,status,artist,title,album',
     'Mixed,check,Coldplay,Fix You,X&Y',
@@ -256,6 +261,14 @@ test('"check" matches are added and listed with their note; job.csv lists missin
     'Mixed,missing,"Band, The","\'=Evil ""Song""",Z',
   ]);
   assert.equal((await app.inject({ method: 'GET', url: '/api/v1/playlist-import/job.csv', headers: as(T.eve) })).statusCode, 404);
+});
+
+test('CSV cells a spreadsheet would run as a formula are defused, after blanks and in full-width forms too', () => {
+  for (const v of ['=1+1', '+1', '-1', '@SUM(A1)', ' =1+1', '\u3000 -2', '\t=x', '\r=x', '\uFF1DSUM(A1)', '\uFF0B1', '\uFF0D1', '\uFF20x', '  \uFF1Dx']) {
+    assert.ok(job.csvCell(v).replace(/^"/, '').startsWith(`'`), JSON.stringify(v));
+  }
+  for (const v of ['plain', 'a=b', 'x-y', 'AC/DC', '']) assert.equal(job.csvCell(v), v);
+  assert.equal(job.csvCell(' =a,"b"'), `"' =a,""b"""`);
 });
 
 test('progress goes out to the user\'s own devices; the finished job stays until dismissed; the session is ended', async () => {
@@ -437,10 +450,17 @@ test('redirect sign-in: a per-service browser cookie binds the callback to the b
   assert.ok(cookieOf(tidal, 'mm_pi_tidal'));
   assert.equal(cookieOf(tidal, 'mm_pi_spotify'), null);
 
-  // Another browser (no cookie) follows the link: not linked, no code exchanged, nothing secret in the redirect.
-  const stray = await app.inject({ method: 'GET', url: `/api/v1/playlist-import/callback/spotify?state=${encodeURIComponent(state)}&code=good-code` });
+  // A forged callback with a junk state, sent through the user's browser, leaves its cookie alone.
+  const junk = await app.inject({ method: 'GET', url: '/api/v1/playlist-import/callback/spotify?state=junk&code=x', headers: { cookie: `mm_pi_spotify=${s.sessionId}` } });
+  assert.equal(junk.headers.location, '/playlists/import?error=expired');
+  assert.equal(cookieOf(junk, 'mm_pi_spotify'), null, 'cookie not cleared by a state that matched nothing');
+
+  // Another browser (no cookie, or a cookie of its own sign-in) follows the link: not linked, no code exchanged,
+  // nothing secret in the redirect, and that browser's own cookie is left alone.
+  const stray = await app.inject({ method: 'GET', url: `/api/v1/playlist-import/callback/spotify?state=${encodeURIComponent(state)}&code=good-code`, headers: { cookie: 'mm_pi_spotify=someone-elses-session' } });
   assert.equal(stray.statusCode, 302);
   assert.equal(stray.headers.location, '/playlists/import?error=other_browser');
+  assert.equal(cookieOf(stray, 'mm_pi_spotify'), null);
   assert.equal(tokenCalls.length, 0);
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/playlist-import/signin/${s.sessionId}`, headers: as(T.ana) })).json().linked, false);
 
@@ -463,6 +483,7 @@ test('redirect sign-in: a per-service browser cookie binds the callback to the b
     headers: { cookie: `mm_pi_spotify=${denied.sessionId}` },
   });
   assert.equal(d.headers.location, '/playlists/import?error=denied');
+  assert.match(cookieOf(d, 'mm_pi_spotify')!, /Max-Age=0/, 'a provider error for this browser\'s own state clears its cookie');
   const bad = (await app.inject({ method: 'POST', url: '/api/v1/playlist-import/signin/spotify', headers: as(T.ana) })).json();
   const b = await app.inject({
     method: 'GET', url: `/api/v1/playlist-import/callback/spotify?state=${encodeURIComponent(new URL(bad.url).searchParams.get('state')!)}&code=bad-code`,
@@ -479,6 +500,62 @@ test('GET /playlist-import: enabled, the sources the admin set up, and my job', 
   assert.equal(i.enabled, true);
   assert.deepEqual(i.sources, { spotify: true, tidal: true, youtube: false, deezer: true, plex: true, file: true });
   assert.equal(i.job, null);
+});
+
+/* ------------------------------- big results ------------------------------- */
+
+test('big results stay small in the job: 100 songs per list with totals; the CSV has 50,000 rows and a note', async () => {
+  const P = 6;
+  const rows = ['Track name,Artist name,Album,Playlist name'];
+  for (let p = 0; p < P; p++) for (let i = 0; i < 10_000; i++) rows.push(`Lost ${p}-${i},Nobody ${i},Gone,List ${p}`);
+  const up = await upload(T.gus, 'Lost.csv', `${rows.join('\n')}\n`);
+  assert.equal(up.statusCode, 200, up.body);
+  const { sessionId, playlists } = up.json();
+  assert.equal(playlists.length, P);
+  const hj = monitorEventLoopDelay({ resolution: 10 });
+  hj.enable();
+  assert.equal((await run(T.gus, sessionId, playlists.map((x: { id: string }) => x.id))).statusCode, 200);
+  const j = await waitDone(T.gus);
+  hj.disable();
+  const jobBlockMs = hj.max / 1e6;
+  assert.ok(jobBlockMs < 150, `the job blocked the event loop ${jobBlockMs} ms`);
+  assert.equal(j.state, 'done');
+  for (const r of j.results) {
+    assert.equal(r.playlistId, null);
+    assert.equal(r.missing.length, job.PREVIEW);
+    assert.equal(r.missingTotal, 10_000);
+    assert.equal(r.checkTotal, 0);
+  }
+
+  const t0 = performance.now();
+  const res = await app.inject({ method: 'GET', url: '/api/v1/playlist-import', headers: as(T.gus) });
+  const getMs = performance.now() - t0;
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.job.results.length, P);
+  assert.equal(body.job.results.reduce((n: number, r: any) => n + r.missing.length + r.check.length, 0), P * job.PREVIEW);
+  assert.ok(res.body.length < 200_000, `GET body ${res.body.length} bytes`);
+
+  const h = monitorEventLoopDelay({ resolution: 10 });
+  h.enable();
+  const t1 = performance.now();
+  const csv = await app.inject({ method: 'GET', url: '/api/v1/playlist-import/job.csv', headers: as(T.gus) });
+  const csvMs = performance.now() - t1;
+  h.disable();
+  const csvBlockMs = h.max / 1e6;
+  console.log(`# results ${P} x 10,000 missing: GET ${getMs.toFixed(1)} ms (${res.body.length} bytes); CSV ${csvMs.toFixed(1)} ms (${csv.body.length} bytes), longest block ${csvBlockMs.toFixed(1)} ms; job longest block ${jobBlockMs.toFixed(1)} ms`);
+  assert.ok(getMs < 50, `GET took ${getMs} ms`);
+  assert.ok(csvBlockMs < 150, `CSV blocked the event loop ${csvBlockMs} ms`);
+  const lines = csv.body.slice(1).replace(/\r\n$/, '').split('\r\n');
+  assert.equal(lines.length, 1 + job.MAX_ROWS + 1);
+  assert.equal(lines[1], 'List 0,missing,Nobody 0,Lost 0-0,Gone');
+  assert.equal(lines[job.MAX_ROWS], 'List 4,missing,Nobody 9999,Lost 4-9999,Gone');
+  assert.equal(lines[lines.length - 1], ',note,,10000 more songs were left out of this list,');
+
+  // Dismissing drops the job and its rows.
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/v1/playlist-import/job', headers: as(T.gus) })).statusCode, 200);
+  assert.equal(db.get<{ n: number }>("SELECT COUNT(*) n FROM settings WHERE key LIKE 'playlistImport:%' AND key LIKE ?", `%${gus.id}`)!.n, 0);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/v1/playlist-import/job.csv', headers: as(T.gus) })).statusCode, 404);
 });
 
 /* ------------------------------- timing ------------------------------- */
@@ -522,7 +599,8 @@ test('a 5,000-song file against a 50,000-track library: under 15 s, never blocki
   assert.equal(j.state, 'done');
   const r = j.results[0];
   assert.equal(r.matched, 4500);
-  assert.equal(r.missing.length, 500);
+  assert.equal(r.missingTotal, 500);
+  assert.equal(r.missing.length, job.PREVIEW);
   assert.equal(r.added, 4500);
   assert.equal(playlistItems(r.playlistId!).length, 4500);
   assert.ok(ms < 15_000, `took ${ms} ms`);

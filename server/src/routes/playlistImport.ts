@@ -80,10 +80,12 @@ export default async function playlistImportRoutes(app: FastifyInstance) {
     const source = req.params.source === 'spotify' || req.params.source === 'tidal' ? req.params.source : null;
     if (!source) return back('error=expired');
     const browser = readCookie(req, cookieName(source));
-    reply.header('Set-Cookie', `${cookieName(source)}=; Path=${COOKIE_PATH}; HttpOnly; SameSite=Lax; Max-Age=0`);
     if (getSettings().playlistImport?.enabled === false) return back('error=disabled');
     try {
       const r = await finishRedirect(source, str(req.query.state) ?? '', str(req.query.code), str(req.query.error), browser);
+      // The state was this browser's own sign-in: its cookie has done its job. (A stray or forged callback, whose state
+      // doesn't match or belongs to another browser's sign-in, leaves the cookie alone, so it can't spoil a sign-in.)
+      reply.header('Set-Cookie', `${cookieName(source)}=; Path=${COOKIE_PATH}; HttpOnly; SameSite=Lax; Max-Age=0`);
       if (r.error) return back(`error=${r.error === 'denied' ? 'denied' : 'signin_failed'}`);
       return back(`session=${encodeURIComponent(r.sessionId)}`);
     } catch (e) {
@@ -145,7 +147,7 @@ export default async function playlistImportRoutes(app: FastifyInstance) {
 
   app.get('/playlist-import/job.csv', async (req, reply: FastifyReply) => {
     noCache(reply);
-    const csv = jobCsv(allowed(req, { urlToken: true }));
+    const csv = await jobCsv(allowed(req, { urlToken: true }));
     return reply.type('text/csv; charset=utf-8').header('Content-Disposition', 'attachment; filename="playlist-import.csv"').send(csv);
   });
 }

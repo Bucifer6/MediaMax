@@ -6979,8 +6979,12 @@ export interface PlaylistImportPlaylistResult {
   created: boolean;
   added: number;
   matched: number;
+  /** The first 100 "check this" songs (all of them: checkTotal; the full list is in job.csv). */
   check: PlaylistImportTrackResult[];
+  checkTotal: number;
+  /** The first 100 songs not in the library (all of them: missingTotal; the full list is in job.csv). */
   missing: PlaylistImportTrackResult[];
+  missingTotal: number;
   error?: string;
 }
 

@@ -12,7 +12,7 @@ import { events } from '../events.js';
 import { addToContainer, createContainer } from '../items.js';
 import { LibraryIndex, matchTrack } from './match.js';
 import { assertAllowed, claimSession, endSession, readSourcePlaylist, sourcesAvailable } from './signin.js';
-import { addedKeys, clearLastJob, findImport, lastJob, markAdded, recordImport, saveLastJob } from './store.js';
+import { addedKeys, clearLastJob, findImport, type ImportRows, lastJob, lastRows, markAdded, recordImport, saveLastJob, saveLastRows } from './store.js';
 
 /**
  * - One running job per user (409), 3 server-wide (429); at most 50 playlists per job and 10,000 songs per playlist.
@@ -24,7 +24,9 @@ import { addedKeys, clearLastJob, findImport, lastJob, markAdded, recordImport, 
  * - One playlist that can't be read or saved is reported in its result and the job goes on; the job fails only when
  *   none could be imported. The session (and the sign-in token in it) is ended when the job ends, either way.
  * - While running, the job's `results` stay empty (progress only); they come with the finished job, which is kept
- *   until the user dismisses it.
+ *   until the user dismisses it. A result carries the first 100 "check" and "missing" songs and their totals; the full
+ *   lists (at most 50,000 rows a job) are kept apart and read only by the CSV download, so neither the job nor its
+ *   events grow with the size of the import.
  */
 
 const log = logger('playlist-import');
@@ -33,6 +35,11 @@ const MAX_TRACKS = 10_000;
 const MAX_RUNNING = 3;
 const CHUNK = 200;
 const EMIT_EVERY_MS = 250;
+/** "check" / "missing" songs carried per playlist result (the rest are counted, and listed in the CSV). */
+export const PREVIEW = 100;
+/** Rows kept for the CSV per job. */
+export const MAX_ROWS = 50_000;
+const CSV_CHUNK = 5000;
 
 /** How the description names the source: "Imported from Spotify on 2026-12-09", "Imported from a file on …". */
 const SOURCE_NAME: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'a file' };
@@ -94,6 +101,7 @@ export function startPlaylistImport(user: User, sessionId: string, playlistIds: 
     id: crypto.randomBytes(6).toString('hex'), source, state: 'running', phase: 'reading', progress: 0, startedAt: nowIso(), finishedAt: null, results: [], error: null,
   };
   running.set(user.id, job);
+  const rows: ImportRows = { rows: [], dropped: 0 };
   let lastEmit = 0;
   const emit = (force = false) => {
     const t = Date.now();
@@ -102,7 +110,7 @@ export function startPlaylistImport(user: User, sessionId: string, playlistIds: 
     events.toUser(user.id, { type: 'playlistImport.updated', job: snapshot(job) });
   };
   emit(true);
-  void runJob(user, sessionId, ids, job, emit)
+  void runJob(user, sessionId, ids, job, rows, emit)
     .catch((e) => {
       job.state = 'failed';
       job.error = messageOf(e);
@@ -113,6 +121,7 @@ export function startPlaylistImport(user: User, sessionId: string, playlistIds: 
       job.finishedAt = nowIso();
       endSession(user, sessionId);
       try {
+        saveLastRows(user.id, rows);
         saveLastJob(user.id, job);
       } catch (e) {
         log.warn(`couldn't keep the playlist import result for ${user.username}: ${(e as Error).message}`);
@@ -130,7 +139,7 @@ function messageOf(e: unknown): string {
   return 'Something went wrong on the server';
 }
 
-async function runJob(user: User, sessionId: string, ids: string[], job: PlaylistImportJob, emit: (force?: boolean) => void) {
+async function runJob(user: User, sessionId: string, ids: string[], job: PlaylistImportJob, rows: ImportRows, emit: (force?: boolean) => void) {
   if (gate) await gate;
   const results = job.results; // filled as playlists finish (kept if the job fails part way)
   const n = ids.length;
@@ -172,11 +181,12 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
     job.phase = 'saving';
     at(i, 0.9);
     emit(true);
+    const lists = listed(rows, data.name, check, missing);
     try {
       const saved = save(user, job.source, data, found);
-      results.push({ sourceId: data.id, name: data.name, ...saved, matched: found.length, check, missing });
+      results.push({ sourceId: data.id, name: data.name, ...saved, matched: found.length, ...lists });
     } catch (e) {
-      results.push({ ...failedResult(data.id, data.name, e), matched: found.length, check, missing });
+      results.push({ ...failedResult(data.id, data.name, e), matched: found.length, ...lists });
     }
   }
   const ok = results.filter((r) => !r.error);
@@ -191,7 +201,16 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
 }
 
 function failedResult(sourceId: string, name: string, e: unknown): PlaylistImportPlaylistResult {
-  return { sourceId, name, playlistId: null, created: false, added: 0, matched: 0, check: [], missing: [], error: messageOf(e) };
+  return { sourceId, name, playlistId: null, created: false, added: 0, matched: 0, check: [], checkTotal: 0, missing: [], missingTotal: 0, error: messageOf(e) };
+}
+
+/** A playlist's lists for its result (the first PREVIEW of each, with totals); every song goes to the CSV rows (capped). */
+function listed(rows: ImportRows, name: string, check: PlaylistImportTrackResult[], missing: PlaylistImportTrackResult[]) {
+  for (const t of [...check, ...missing]) {
+    if (rows.rows.length >= MAX_ROWS) rows.dropped++;
+    else rows.rows.push([name, t.status, t.artists.join(', '), t.title, t.album ?? '']);
+  }
+  return { check: check.slice(0, PREVIEW), checkTotal: check.length, missing: missing.slice(0, PREVIEW), missingTotal: missing.length };
 }
 
 /** At most 10,000 songs (the readers cap too), each source song once. */
@@ -245,20 +264,32 @@ function save(user: User, source: PlaylistImportSource, data: SourcePlaylistData
 
 /* ---------------------------------- CSV ---------------------------------- */
 
-/** A CSV cell: quoted when needed; a leading =, +, -, @ (a spreadsheet formula) is defused with an apostrophe. */
-function cell(v: string): string {
+/**
+ * A CSV cell: quoted when needed. A cell a spreadsheet would run as a formula (first non-blank character = + - @, or
+ * their full-width forms, or a leading tab / carriage return) is defused with an apostrophe.
+ */
+export function csvCell(v: string): string {
   let s = String(v ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/^[\t\r]|^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-/** The songs to look at from the current or last job: `check` and `missing`, per playlist. */
-export function jobCsv(user: User): string {
-  const job = running.get(user.id) ?? lastJob(user.id);
-  if (!job || job.state === 'running') throw new HttpError(404, 'No finished playlist import', 'not_found');
-  const lines = ['playlist,status,artist,title,album'];
-  for (const r of job.results) {
-    for (const t of [...r.check, ...r.missing]) lines.push([r.name, t.status, t.artists.join(', '), t.title, t.album ?? ''].map(cell).join(','));
+/**
+ * The finished job's "check" and "missing" songs, every playlist (`playlist,status,artist,title,album`), built a few
+ * thousand rows per turn of the event loop. Rows over the cap are counted in a last note row.
+ */
+export async function jobCsv(user: User): Promise<string> {
+  const job = running.has(user.id) ? null : lastJob(user.id);
+  if (!job) throw new HttpError(404, 'No finished playlist import', 'not_found');
+  const stored = lastRows(user.id);
+  const rows = stored?.rows ?? job.results.flatMap((r) => [...r.check, ...r.missing].map((t) => [r.name, t.status, t.artists.join(', '), t.title, t.album ?? '']));
+  const parts = ['\uFEFFplaylist,status,artist,title,album\r\n'];
+  for (let k = 0; k < rows.length; k += CSV_CHUNK) {
+    if (k) await new Promise((r) => setImmediate(r));
+    let chunk = '';
+    for (const row of rows.slice(k, k + CSV_CHUNK)) chunk += `${row.map(csvCell).join(',')}\r\n`;
+    parts.push(chunk);
   }
-  return `﻿${lines.join('\r\n')}\r\n`;
+  if (stored?.dropped) parts.push(`,note,,${stored.dropped} more songs were left out of this list,\r\n`);
+  return parts.join('');
 }
