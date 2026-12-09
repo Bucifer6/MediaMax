@@ -5942,7 +5942,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.task.detect-intros.name': 'Detectează introducerile și genericele',
   'server.task.detect-intros.description': 'Analizează amprenta audio a episoadelor pentru a găsi introducerile și genericele de final pentru butoanele Sari peste.',
   'server.task.episode-thumbnails.name': 'Generează miniaturile lipsă',
-  'server.task.episode-thumbnails.description': 'Extrage imagini de previzualizare pentru episoadele și videoclipurile care nu au.',
+  'server.task.episode-thumbnails.description': 'Extrage imagini de previzualizare pentru episoadele și videoclipurile care nu au și creează postere dintr-un cadru pentru filmele, videoclipurile și serialele cărora metadatele nu le-au dat nicio imagine.',
   'server.task.trickplay.name': 'Generează previzualizările de derulare',
   'server.task.trickplay.description': 'Creează miniaturile de previzualizare pentru bara de derulare (trickplay) pentru filme și episoade. Se activează în Setări → Trickplay.',
   'server.task.subtitles.name': 'Descarcă subtitrările lipsă',

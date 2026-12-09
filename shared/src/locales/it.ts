@@ -5747,7 +5747,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'server.task.detect-intros.name': 'Rileva intro e titoli di coda',
   'server.task.detect-intros.description': 'Analizza l\'impronta audio degli episodi TV per trovare intro e titoli di coda per i pulsanti Salta.',
   'server.task.episode-thumbnails.name': 'Genera le miniature mancanti',
-  'server.task.episode-thumbnails.description': 'Estrae immagini di anteprima per episodi e video che non ne hanno.',
+  'server.task.episode-thumbnails.description': 'Estrae immagini di anteprima per episodi e video che non ne hanno e crea poster da un fotogramma per film, video e serie TV a cui i metadati non hanno dato alcuna immagine.',
   'server.task.trickplay.name': 'Genera anteprime di scorrimento',
   'server.task.trickplay.description': 'Crea le miniature di anteprima della barra di avanzamento (trickplay) per film ed episodi. Attivale in Impostazioni → Trickplay.',
   'server.task.subtitles.name': 'Scarica i sottotitoli mancanti',

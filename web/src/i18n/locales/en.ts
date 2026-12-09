@@ -6089,7 +6089,7 @@ export const en = {
   'server.task.detect-intros.name': 'Detect intros & credits',
   'server.task.detect-intros.description': 'Audio-fingerprint TV episodes to find intros and end credits for Skip buttons.',
   'server.task.episode-thumbnails.name': 'Generate missing thumbnails',
-  'server.task.episode-thumbnails.description': 'Extract preview images for episodes and videos that have none.',
+  'server.task.episode-thumbnails.description': 'Extract preview images for episodes and videos that have none, and draw posters from a frame for movies, videos and shows that no metadata gave any artwork.',
   'server.task.trickplay.name': 'Generate scrub previews',
   'server.task.trickplay.description': 'Build seek-bar preview thumbnails (trickplay) for movies and episodes. Enable in Settings → Trickplay.',
   'server.task.subtitles.name': 'Download missing subtitles',

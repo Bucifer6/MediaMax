@@ -209,3 +209,82 @@ export async function likedCover(): Promise<string | null> {
   }
   return registerImage(dest);
 }
+
+/* ------------------------------ posters from a video frame ------------------------------ */
+
+export const POSTER_W = 400;
+export const POSTER_H = 600;
+/** Drawn fallback posters (and the frames they come from) live here; nothing else writes into it. */
+export const FALLBACK_ART_DIR = () => path.join(config.imageCacheDir, 'fallback');
+
+/** A title broken into at most `maxLines` lines of about `width` characters (the last one shortened with "…"). Pure. */
+export function wrapTitle(title: string, width = 14, maxLines = 3): string[] {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) cur = w;
+    else if ((cur + ' ' + w).length <= width) cur += ' ' + w;
+    else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length <= maxLines) return lines.map((l) => (l.length > width + 6 ? l.slice(0, width + 5) + '…' : l));
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = kept[maxLines - 1].slice(0, width - 1).replace(/\s+$/, '') + '…';
+  return kept;
+}
+
+/** The graph of a 2:3 poster from one frame (input 0): cropped, darkened at the bottom, title (and year) from files. Pure. */
+export function framePosterFilter(lines: number, hasYear: boolean, hasFont: boolean): string {
+  const W = POSTER_W;
+  const H = POSTER_H;
+  const parts = [
+    `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=rgb24[bg0]`,
+    `color=c=black:s=${W}x${H},format=rgba,geq=r=0:g=0:b=0:a='40+if(gt(Y,${H * 0.35}),pow((Y-${H * 0.35})/${H * 0.65},1.2)*195,0)'[shade]`,
+    '[bg0][shade]overlay=format=auto[bg1]',
+  ];
+  let last = '[bg1]null';
+  if (hasFont && lines > 0) {
+    const size = 42;
+    const yearGap = hasYear ? 40 : 0;
+    last += `,drawtext=fontfile=${FONT}:expansion=none:textfile=${TITLE_FILE}:fontcolor=white:fontsize=${size}:line_spacing=6:x=26:y=${H - 30 - yearGap}-text_h`
+      + ':shadowcolor=black@0.5:shadowx=0:shadowy=2';
+    if (hasYear) last += `,drawtext=fontfile=${FONT}:expansion=none:textfile=year.txt:fontcolor=white@0.75:fontsize=24:x=26:y=${H - 30}-text_h`;
+  }
+  parts.push(`${last},format=yuvj420p[out]`);
+  return parts.join(';');
+}
+
+/**
+ * A fallback poster drawn from a video frame (an image file) with the title and year, registered as an image, or
+ * null when it can't be drawn. Reused for the same frame, title and year.
+ */
+export async function framePoster(frame: string, title: string, year: number | null): Promise<string | null> {
+  const font = hasFont();
+  const lines = wrapTitle(title);
+  const st = await fs.promises.stat(frame).catch(() => null);
+  if (!st) return null;
+  const dest = path.join(FALLBACK_ART_DIR(), `${stableId('frame-poster', String(COVER_VERSION), frame, String(st.mtimeMs), title, String(year ?? ''), String(font))}.jpg`);
+  if (!fs.existsSync(dest)) {
+    const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vibe-poster-'));
+    try {
+      await fs.promises.writeFile(path.join(work, TITLE_FILE), lines.join('\n'));
+      if (year) await fs.promises.writeFile(path.join(work, 'year.txt'), String(year));
+      const fontFile = path.join(config.fontsDir, FONT);
+      if (font) await fs.promises.copyFile(fontFile, path.join(work, FONT));
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      const part = dest.replace(/\.jpg$/, `.${process.pid}.part.jpg`);
+      await runFfmpeg(['-v', 'error', '-y', '-i', frame, '-filter_complex', framePosterFilter(lines.length, !!year, font), '-map', '[out]', '-frames:v', '1', '-q:v', '3', part], work);
+      fs.renameSync(part, dest);
+    } catch (e) {
+      log.debug(`Fallback poster for ${title} failed`, e);
+      return null;
+    } finally {
+      await fs.promises.rm(work, { recursive: true, force: true });
+    }
+  }
+  return registerImage(dest);
+}

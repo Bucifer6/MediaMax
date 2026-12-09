@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from 'react';
 import { TrailerPreview } from './Preview';
 import { Link, useNavigate } from 'react-router-dom';
 import type { CalendarEntry, Channel, Item } from '@mediamax/shared';
@@ -113,11 +113,19 @@ export function remainingLabel(item: Item): string | null {
   return left >= 60 ? tr('web.cards.hMinLeft', { value: Math.floor(left / 60), value2: left % 60 }) : tr('web.cards.minLeft', { left });
 }
 
-function Fallback({ title, icon = 'film' }: { title: string; icon?: Parameters<typeof Icon>[0]['name'] }) {
+/** A stable hue (0–359) for a title, so the same title always gets the same generic artwork. */
+export function artHue(title: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < title.length; i++) h = Math.imul(h ^ title.charCodeAt(i), 16777619);
+  return (h >>> 0) % 360;
+}
+
+/** Generic artwork for a title without any: a gradient in the title's own colour, its kind's icon and its name. */
+export function Fallback({ title, icon = 'film' }: { title: string; icon?: Parameters<typeof Icon>[0]['name'] }) {
   return (
-    <div className="card-fallback">
-      <Icon name={icon} size={28} />
-      <span>{title}</span>
+    <div className="card-fallback card-fallback-art" style={{ '--fb-h': artHue(title) } as CSSProperties} aria-hidden>
+      <Icon name={icon} size={22} />
+      <span className="card-fallback-title">{title}</span>
     </div>
   );
 }

@@ -5769,7 +5769,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.task.detect-intros.name': 'Détecter les génériques',
   'server.task.detect-intros.description': 'Analyser l’empreinte audio des épisodes de séries pour trouver les génériques de début et de fin pour les boutons Passer.',
   'server.task.episode-thumbnails.name': 'Générer les miniatures manquantes',
-  'server.task.episode-thumbnails.description': 'Extraire des images d’aperçu pour les épisodes et vidéos qui n’en ont pas.',
+  'server.task.episode-thumbnails.description': 'Extraire des images d’aperçu pour les épisodes et vidéos qui n’en ont pas, et créer des affiches à partir d’une image pour les films, vidéos et séries auxquels les métadonnées n’ont donné aucune illustration.',
   'server.task.trickplay.name': 'Générer les aperçus de défilement',
   'server.task.trickplay.description': 'Créer les miniatures d’aperçu de la barre de lecture (trickplay) pour les films et épisodes. À activer dans Paramètres → Trickplay.',
   'server.task.subtitles.name': 'Télécharger les sous-titres manquants',

@@ -5817,7 +5817,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'server.task.detect-intros.name': 'Detectar intros y créditos',
   'server.task.detect-intros.description': 'Analiza la huella de audio de los episodios para encontrar intros y créditos finales para los botones Omitir.',
   'server.task.episode-thumbnails.name': 'Generar las miniaturas que faltan',
-  'server.task.episode-thumbnails.description': 'Extrae imágenes de vista previa para los episodios y vídeos que no tienen.',
+  'server.task.episode-thumbnails.description': 'Extrae imágenes de vista previa para los episodios y vídeos que no tienen, y crea pósters a partir de un fotograma para las películas, vídeos y series a los que los metadatos no dieron ninguna imagen.',
   'server.task.trickplay.name': 'Generar vistas previas de desplazamiento',
   'server.task.trickplay.description': 'Crea miniaturas de vista previa para la barra de progreso (trickplay) de películas y episodios. Actívalo en Ajustes → Trickplay.',
   'server.task.subtitles.name': 'Descargar los subtítulos que faltan',

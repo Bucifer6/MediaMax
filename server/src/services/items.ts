@@ -228,9 +228,11 @@ function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
 export function rowToItem(r: Row): Item {
   const isEpisodeLike = r.type === 'episode' || r.type === 'track' || r.type === 'bookpart' || r.type === 'podcastepisode';
   const isSeason = r.type === 'season';
-  const poster = r.poster ?? (isSeason ? r.p_poster : null) ?? (isEpisodeLike ? (r.type === 'episode' ? r.g_poster ?? r.p_poster : r.p_poster) : null);
-  const backdrop = r.backdrop ?? r.p_backdrop ?? r.g_backdrop ?? null;
   const extra = parseJson<Record<string, unknown>>(r.extra, {});
+  // Drawn from a video frame when no artwork was found (tasks.ts episode-thumbnails); real artwork always wins.
+  const fb = (extra.fallbackArt ?? null) as { poster?: string; backdrop?: string } | null;
+  const poster = r.poster ?? (isSeason ? r.p_poster : null) ?? (isEpisodeLike ? (r.type === 'episode' ? r.g_poster ?? r.p_poster : r.p_poster) : null) ?? fb?.poster ?? null;
+  const backdrop = r.backdrop ?? r.p_backdrop ?? r.g_backdrop ?? fb?.backdrop ?? null;
   return {
     id: r.id,
     libraryId: r.library_id,
