@@ -304,8 +304,10 @@ test('YouTube Data API: truncated when the last page overflows the cap', async (
     if (u.pathname === '/yt/v3/playlists') return { body: { items: [{ snippet: { title: 'Huge' } }] } };
     if (u.pathname === '/yt/v3/playlistItems') {
       const tok = Number(u.searchParams.get('pageToken') ?? 0);
-      const items = Array.from({ length: 50 }, (_, i) => ({ snippet: { title: `T${tok + i}`, resourceId: { videoId: `h${tok + i}` } } }));
-      return { body: { items: tok + 50 < 10025 ? items : items.slice(0, 25), nextPageToken: tok + 50 < 10025 ? String(tok + 50) : undefined } };
+      // 50-item pages up to 9,950 items, then a 60-item final page without a token (10,010 in all).
+      const last = tok === 9950;
+      const items = Array.from({ length: last ? 60 : 50 }, (_, i) => ({ snippet: { title: `T${tok + i}`, resourceId: { videoId: `h${tok + i}` } } }));
+      return { body: { items, nextPageToken: last ? undefined : String(tok + 50) } };
     }
     return { body: { items: [] } };
   });
