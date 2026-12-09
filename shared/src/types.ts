@@ -6917,3 +6917,83 @@ export interface AppUpdateInfo {
   notes: string;
   releaseUrl: string;
 }
+
+/* ------------------------------------------------------------------ */
+/* Playlist transfer: bring playlists from other services              */
+/* ------------------------------------------------------------------ */
+
+export type PlaylistImportSource = 'spotify' | 'tidal' | 'youtube' | 'deezer' | 'plex' | 'file';
+
+/** One track as the source describes it. `key` is the service's track id, else a normalised artist + title. */
+export interface SourceTrack {
+  key: string;
+  title: string;
+  artists: string[];
+  album?: string | null;
+  durationMs?: number | null;
+  isrc?: string | null;
+  mbid?: string | null;
+  filePath?: string | null;
+}
+
+/** A playlist the source offers; `readable` false (with a `reason`) when the service won't hand over its tracks. */
+export interface SourcePlaylistInfo {
+  id: string;
+  name: string;
+  trackCount: number | null;
+  readable: boolean;
+  reason?: string;
+}
+
+export interface SourcePlaylistData {
+  id: string;
+  name: string;
+  tracks: SourceTrack[];
+  /** The source stopped before the end of the playlist. */
+  truncated?: boolean;
+}
+
+export interface PlaylistImportTrackResult {
+  title: string;
+  artists: string[];
+  album: string | null;
+  itemId: string | null;
+  status: 'matched' | 'check' | 'missing';
+  note?: string;
+}
+
+export interface PlaylistImportPlaylistResult {
+  sourceId: string;
+  name: string;
+  playlistId: string | null;
+  /** The MediaMax playlist was made by this import (false: an earlier import was topped up). */
+  created: boolean;
+  added: number;
+  matched: number;
+  check: PlaylistImportTrackResult[];
+  missing: PlaylistImportTrackResult[];
+  error?: string;
+}
+
+export interface PlaylistImportJob {
+  id: string;
+  source: PlaylistImportSource;
+  state: 'running' | 'done' | 'failed';
+  phase: 'reading' | 'matching' | 'saving';
+  /** 0 to 1. */
+  progress: number;
+  startedAt: string;
+  finishedAt: string | null;
+  results: PlaylistImportPlaylistResult[];
+  error: string | null;
+}
+
+export interface ServerSettings {
+  /** Playlist transfer (Settings → Import playlists). Client secrets and the API key are write-only. */
+  playlistImport: {
+    enabled: boolean;
+    spotify: { clientId: string | null; clientSecret: string | null };
+    tidal: { clientId: string | null; clientSecret: string | null };
+    google: { clientId: string | null; clientSecret: string | null; apiKey: string | null };
+  };
+}

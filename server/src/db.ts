@@ -793,6 +793,23 @@ const MIGRATIONS: string[] = [
   );
   `,
   UNKNOWN_DURATION_RETRY,
+  /* Playlist transfer: which MediaMax playlist an imported source playlist became, and the tracks already added (re-import top-ups). */ `
+  CREATE TABLE playlist_imports (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    playlist_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, source, source_id)
+  );
+  CREATE TABLE playlist_import_keys (
+    import_id INTEGER NOT NULL REFERENCES playlist_imports(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    PRIMARY KEY (import_id, key)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 function migrate(db: Database) {

@@ -102,6 +102,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
   simkl: { clientId: null },
   mdblist: { apiKey: null, ratings: false },
   ratingPosters: { urlTemplate: null, home: false, search: false, detail: false },
+  playlistImport: { enabled: true, spotify: { clientId: null, clientSecret: null }, tidal: { clientId: null, clientSecret: null }, google: { clientId: null, clientSecret: null, apiKey: null } },
   ai: DEFAULT_AI,
 };
 
@@ -201,6 +202,7 @@ export function getSettings(): ServerSettings {
     simkl: { ...DEFAULT_SETTINGS.simkl!, ...(stored.simkl ?? {}) },
     mdblist: { ...DEFAULT_SETTINGS.mdblist!, ...(stored.mdblist ?? {}) },
     ratingPosters: { ...DEFAULT_SETTINGS.ratingPosters!, ...(stored.ratingPosters ?? {}) },
+    playlistImport: mergePlaylistImport(DEFAULT_SETTINGS.playlistImport, stored.playlistImport),
     webhooks: stored.webhooks ?? [],
     arr: Array.isArray(stored.arr) ? stored.arr : legacyArrInstances(stored.requests),
     notificationAgents: Array.isArray(stored.notificationAgents) ? stored.notificationAgents : [],
@@ -215,6 +217,25 @@ export function getSettings(): ServerSettings {
 
 export const SECRET_MASK = '••••';
 
+type PlaylistImportSettings = ServerSettings['playlistImport'];
+const PLAYLIST_IMPORT_SECRETS: [keyof Omit<PlaylistImportSettings, 'enabled'>, string][] = [['spotify', 'clientSecret'], ['tidal', 'clientSecret'], ['google', 'clientSecret'], ['google', 'apiKey']];
+
+/** Playlist transfer settings: each service merged over what is stored; a masked secret in the patch keeps the stored one. */
+function mergePlaylistImport(cur: PlaylistImportSettings, patch?: Partial<{ [K in keyof PlaylistImportSettings]: PlaylistImportSettings[K] extends object ? Partial<PlaylistImportSettings[K]> : PlaylistImportSettings[K] }>): PlaylistImportSettings {
+  const text = (v: unknown, old: string | null): string | null => (v === undefined ? old : String(v ?? '').trim().slice(0, 400) || null);
+  const out: Record<string, any> = { enabled: typeof patch?.enabled === 'boolean' ? patch.enabled : cur.enabled !== false };
+  for (const sec of ['spotify', 'tidal', 'google'] as const) {
+    const o: Record<string, string | null> = {};
+    for (const key of Object.keys(DEFAULT_SETTINGS.playlistImport[sec])) {
+      const old = (cur[sec] as Record<string, string | null> | undefined)?.[key] ?? null;
+      const v = (patch?.[sec] as Record<string, unknown> | undefined)?.[key];
+      o[key] = v === SECRET_MASK ? old : text(v, old);
+    }
+    out[sec] = o;
+  }
+  return out as PlaylistImportSettings;
+}
+
 /** Other write-only secrets: [section, key] (section null = top level). Sent masked, a masked value back keeps them. */
 const SECRET_FIELDS: [keyof ServerSettings | null, string][] = [
   [null, 'tmdbApiKey'], ['openSubtitles', 'apiKey'], ['openSubtitles', 'password'], ['trakt', 'clientSecret'], ['lastfm', 'sharedSecret'], ['oidc', 'clientSecret'],
@@ -228,6 +249,11 @@ export function publicSettings(s: ServerSettings = getSettings()): ServerSetting
   for (const [sec, key] of SECRET_FIELDS) {
     if (sec === null) masked[key] = masked[key] ? SECRET_MASK : masked[key];
     else if (masked[sec]?.[key]) masked[sec] = { ...masked[sec], [key]: SECRET_MASK };
+  }
+  const pi = s.playlistImport;
+  for (const [sec, key] of PLAYLIST_IMPORT_SECRETS) {
+    const svc = (masked.playlistImport as Record<string, any>)[sec];
+    if (pi && svc?.[key]) masked.playlistImport = { ...masked.playlistImport, [sec]: { ...svc, [key]: SECRET_MASK } };
   }
   return {
     ...(masked as ServerSettings),
@@ -300,6 +326,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
       ratings: typeof patch.mdblist?.ratings === 'boolean' ? patch.mdblist.ratings : !!cur.mdblist?.ratings,
     },
     ratingPosters: normaliseRatingPosters(cur.ratingPosters ?? DEFAULT_SETTINGS.ratingPosters!, patch.ratingPosters),
+    playlistImport: mergePlaylistImport(cur.playlistImport ?? DEFAULT_SETTINGS.playlistImport, patch.playlistImport),
     webhooks: (patch.webhooks ?? cur.webhooks).map((w) => ({ ...w, id: w.id || newId() })),
     arr: patch.arr !== undefined ? normaliseArr(patch.arr, cur.arr) : cur.arr,
     notificationAgents: patch.notificationAgents !== undefined ? mergeAgents(patch.notificationAgents, cur.notificationAgents, newId) : cur.notificationAgents ?? [],
