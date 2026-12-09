@@ -201,6 +201,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register((await import('./routes/music.js')).default);
     await api.register((await import('./routes/karaoke.js')).default);
     await api.register((await import('./routes/serverImport.js')).default);
+    await api.register((await import('./routes/playlistImport.js')).default);
     await api.register((await import('./routes/pair.js')).default);
     await api.register((await import('./routes/wrapped.js')).default);
     await api.register((await import('./routes/decide.js')).default);

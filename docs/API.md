@@ -78,6 +78,36 @@ The original Emby paths still work as aliases for `:source = emby`: `/admin/emby
 `{ type: 'import.updated', job }` (Emby imports also send the older `{ type: 'embyImport.updated', job }`).
 `allowRequest4k` (default false) lets a non-admin tick "Also request in 4K" when a 4K Radarr/Sonarr exists.
 
+## Playlist import
+Each person imports their own music playlists (Playlists → Import playlists). Except the sign-in callback (see below), every route needs a signed-in user: a session token, or an API key (`X-Api-Key` or `?api_key=`, acting as its user); a media-URL `?token=` is refused with 403 `api_key_not_allowed` everywhere but `job.csv`. Except `GET /playlist-import`, the user must not be a
+kids profile and the admin switch `playlistImport.enabled` (default on) must be on; otherwise 403 `forbidden`. `GET /playlist-import` always answers for a signed-in user: with the switch off or on a kids profile it returns 200 with `enabled: false`. The settings
+live in `PUT /settings` under `playlistImport` (`enabled`, `spotify.clientId`, `tidal.clientId` / `clientSecret`,
+`google.clientId` / `clientSecret` / `apiKey`; secrets are write-only, `••••` keeps the stored value). Sources
+(`PlaylistImportSource`, the job's `source`): `spotify`, `tidal`, `youtube`, `plex` (sign-in), `deezer` / `youtube` (a pasted
+link: the link's service) and `file`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/playlist-import` | | `PlaylistImportInfo` (which sources are set up, whether the user may import, the last job result) |
+| POST | `/playlist-import/signin/:source` | | `:source` is `spotify`, `tidal`, `youtube` or `plex`. Redirect sources return `{ kind: 'redirect', url, sessionId }` and set an HttpOnly cookie (`mm_pi_<source>`) so only the same browser can finish; `youtube` / `plex` return a device code and `sessionId` |
+| GET | `/playlist-import/signin/:sessionId` | | Sign-in state (waiting, ready, or an error code); polled for device-code sign-ins |
+| GET | `/playlist-import/callback/:source` | `?code&state&error` | No MediaMax sign-in: Spotify / Tidal send the browser here (`state` plus the cookie identify the session). Redirects to `/playlists/import?session=<id>` or `?error=<denied\|expired\|other_browser\|signin_failed\|disabled>`; never a token |
+| GET | `/playlist-import/sessions/:sessionId/playlists` | | The playlists of a signed-in or opened source: name, song count, and whether each can be read (with a reason) |
+| POST | `/playlist-import/link` | `{ url }` | `PlaylistImportOpened` (`{ sessionId, playlists }`) for a public Deezer or YouTube / YouTube Music playlist (read during the request). 409 `still_reading` while another link or file of the same user is being read |
+| POST | `/playlist-import/file` | multipart field `file` (25 MB; larger is a 413) | `PlaylistImportOpened` for an export file (CSV, JSON, M3U, M3U8, XSPF, JSPF). A JSON file is read in slices and refused (400, "too large or complex") over 600,000 objects/arrays, 3,000,000 values, 10,000 keys in one object or 64 levels of nesting. At most 500 playlists are read from one file; a file with more gets `playlistsCut: 500` (the page says so). A Google Takeout playlist CSV lists its video count; the videos are looked up by the import job. 409 `still_reading` as for `link` |
+| POST | `/playlist-import/run` | `{ sessionId, playlistIds }` (at most 50; more is a 400) | The running job; 409 `conflict` if the user already has one running (or the session is already being imported), 429 `busy` when the server has 3 running. Progress is pushed to that user as the WebSocket event `{ type: 'playlistImport.updated', job }`. A finished playlist's result has `truncated: true` when the source had more than the 10,000 songs that are read, or, with `lookupLimit: 2500` too, when a Google Takeout playlist had more videos than are looked up without the admin's Google API key (one oEmbed request each, about 10 minutes; with the key, 50 a request and up to 10,000) |
+| DELETE | `/playlist-import/job` | | `{ ok: true }` (dismisses the last result); 409 `conflict` while the job runs |
+| GET | `/playlist-import/job.csv` | | CSV of the last job's check-these and missing songs; also accepts a media-URL `?token=` so the browser can open it |
+
+Sessions hold the sign-in in server memory for at most 30 minutes, even while an import reads from them (the import then
+reports the playlists it hadn't read yet as ended); a file or link session, which holds no token, lasts while its import
+runs. Sessions belong to one user; another user's or an unknown session id is a 404 `not_found`. Opening a fourth session while three are in
+use is a 429 `rate_limited`. Errors carry a stable code (the body's `error` field) that clients translate: `bad_request`, `forbidden`,
+`api_key_not_allowed`, `not_found`, `conflict`, `still_reading`, `busy`, `rate_limited`, and 502 for a service that
+failed (`upstream_error`, `signin_expired` — the sign-in must be done again — `source_unreadable`, `plex_error`). The
+sign-in state's `code` is `denied`, `expired` or `failed`; the callback's `?error=` is `denied`, `expired`,
+`other_browser`, `signin_failed` or `disabled`.
+
 ## Libraries
 | Method | Path | Body | Returns |
 |---|---|---|---|

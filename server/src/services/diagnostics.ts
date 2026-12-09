@@ -34,6 +34,8 @@ export const REDACTED = '[redacted]';
 
 /** Setting keys that are dropped outright (signing secrets with no diagnostic value). */
 const DROP_KEYS = new Set(['renderers.secret', 'arrWebhookToken', 'serverId']);
+/** Settings rows that hold one person's own data (`playlistImport:last:<userId>`, `playlistImport:lastRows:<userId>`). */
+const PER_USER_PREFIXES = ['playlistImport:'];
 /** Object keys whose values are secrets. */
 const SECRET_KEY = /(pass(word|wd|phrase)?|secret|token|key$|apikey|credential|hash|cookie|signature|^pin$|authorization|^auth$|auth[-_]?header|webhook[-_]?(url|id)?$|^dsn$)/i;
 /** Long random-looking strings (tokens, keys) inside free text. */
@@ -194,6 +196,9 @@ function settingsDump() {
   const out: Record<string, unknown> = {};
   for (const r of rows) {
     if (DROP_KEYS.has(r.key) || SECRET_KEY.test(r.key)) continue;
+    // Per-user data kept in the settings table (each person's last playlist import report and its song lists) is
+    // theirs alone: never in a bundle that gets attached to bug reports.
+    if (PER_USER_PREFIXES.some((p) => r.key.startsWith(p))) continue;
     let v: unknown;
     try {
       // Reuse the existing write-only masking first, then redact by key name on top (belt and braces).

@@ -3,8 +3,8 @@ title: Trecerea de la Emby, Jellyfin sau Plex
 summary: Importă utilizatorii, permisiunile lor, istoricul de vizionare, punctele de reluare, favoritele, playlisturile și colecțiile din Emby, Jellyfin sau Plex și trimite fiecărei persoane un link de setare a parolei.
 section: admin
 audience: admin
-keywords: emby, jellyfin, plex, migrare, migrate, migration, import, importare, mutare, trecere, schimbare, utilizatori, vizionate, watched, istoric, history, reluare, resume, favorite, favourites, favorites, playlisturi, playlists, colecții, collections, boxsets, parolă, password, cheie api, api key, plex token, x-plex-token, mapare căi, path mapping, playback reporting
-related: admin-users, admin-libraries, admin-backups
+keywords: emby, jellyfin, plex, migrare, migrate, migration, import, importare, mutare, trecere, schimbare, utilizatori, vizionate, watched, istoric, history, reluare, resume, favorite, favourites, favorites, playlisturi, playlists, colecții, collections, boxsets, parolă, password, cheie api, api key, plex token, x-plex-token, mapare căi, path mapping, playback reporting, import playlisturi, spotify, tidal, youtube, google cloud, client id, uri de redirecționare
+related: admin-users, admin-libraries, admin-backups, playlist-import
 order: 18
 ---
 
@@ -113,3 +113,58 @@ Importul rulează în fundal, cu progres pentru fiecare pas; poți părăsi pagi
 vrei, de exemplu după o scanare a bibliotecii ca să preia titlurile care lipseau: conturile nu sunt duplicate, playlisturile și
 colecțiile sunt completate, nu copiate de două ori, rândurile de istoric nu sunt adăugate de două ori și nimic deja vizionat nu este
 resetat vreodată. Rulează un singur import odată. Fiecare rulare este înregistrată în **Administrare → Activitate și jurnale**.
+
+## Import de playlisturi {#playlist-import}
+
+Separat de importul de server de mai sus, fiecare utilizator își poate aduce propriile playlisturi din Spotify,
+Tidal, YouTube / YouTube Music, Deezer, Plex sau dintr-un fișier de export (**Playlisturi → Importă playlisturi**,
+vezi *Adu-ți playlisturile*). În **Setări server → Import playlisturi** se află comutatorul și datele de
+autentificare. **Import playlisturi** (activat implicit) este independent de comutatorul importului de istoric;
+profilurile de copii nu îl văd niciodată.
+
+Deezer, Plex și fișierele de export nu necesită configurare (linkurile Deezer trebuie să fie de playlisturi
+publice). Autentificarea cu Spotify, Tidal sau Google cere o aplicație proprie la serviciul respectiv. Mai întâi
+setează **URL-ul public** al serverului (**General**): este baza adreselor de redirecționare de mai jos. Dacă lipsește,
+se folosește adresa prin care a ajuns browserul. Autentificările trebuie pornite și terminate în același browser,
+la acea adresă.
+
+### Spotify {#playlist-import-spotify}
+
+Din februarie 2026, o aplicație Spotify în Development Mode trebuie să aparțină unui cont **Spotify Premium** și
+acceptă **cel mult 5 utilizatori**.
+
+1. Deschide **developer.spotify.com/dashboard** cu contul Premium și creează o aplicație. Alege **Web API**.
+2. Adaugă exact URI-ul de redirecționare `<URL-ul tău public>/api/v1/playlist-import/callback/spotify`. Spotify cere
+   https (cu excepția adreselor loopback).
+3. La **User Management**, adaugă e-mailul contului Spotify al fiecărei persoane.
+4. Copiază **Client ID** în {{product}}. Secretul este opțional: autentificarea folosește PKCE.
+
+Se pot importa doar playlisturi proprii sau la care se colaborează, plus melodiile apreciate. Pentru celelalte se
+pot copia melodiile într-un playlist propriu sau se poate exporta cu TuneMyMusic ori Exportify și încărca fișierul.
+
+### Tidal {#playlist-import-tidal}
+
+1. Creează o aplicație la **developer.tidal.com**.
+2. Adaugă URI-ul de redirecționare `<URL-ul tău public>/api/v1/playlist-import/callback/tidal` și scope-urile
+   `playlists.read collection.read`.
+3. Copiază **client id** și **client secret** în {{product}}.
+
+### Google: YouTube și YouTube Music {#playlist-import-google}
+
+1. În **consola Google Cloud**, creează un proiect nou.
+2. Activează **YouTube Data API v3**.
+3. Configurează **ecranul de consimțământ OAuth** ca *Extern*, în *Testare*, și adaugă contul Google al fiecărei
+   persoane ca **utilizator de test** (până la 100).
+4. La **Credențiale**, creează un **ID de client OAuth** de tipul **TV-uri și dispozitive cu intrare limitată** și
+   copiază **client id** și **client secret** în {{product}}.
+5. Opțional: creează o **cheie API** (Credențiale → Cheie API), restricționeaz-o la YouTube Data API v3 și lipește-o
+   și pe ea. Servește ca alternativă pentru citirea linkurilor YouTube publice și caută videoclipurile din fișierele
+   Google Takeout ale utilizatorilor câte 50 o dată: fără ea sunt căutate cel mult 2.500 de videoclipuri pe playlist,
+   unul câte unul (aproximativ 10 minute).
+
+Oamenii se autentifică introducând un cod la google.com/device.
+
+### Confidențialitate {#playlist-import-privacy}
+
+Tokenurile de autentificare rămân în memoria serverului pe durata importului (cel mult 30 de minute) și nu sunt
+salvate niciodată. Secretele introduse aici sunt stocate pe server și nu mai sunt afișate.

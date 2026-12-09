@@ -24,6 +24,7 @@ import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { invalidateAllowed } from './music/allowed.js';
+import { clearLastJob } from './playlistImport/store.js';
 
 /* ----------------------------- hashing ----------------------------- */
 
@@ -522,14 +523,18 @@ const adminCount = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHE
 
 /**
  * Inside an account/profile delete: the people's playlists (shared ones included, which would otherwise stay public
- * and un-removable; members and user data go with them by cascade) and their Made-for-you schedule keys.
+ * and un-removable; members and user data go with them by cascade), their Made-for-you schedule keys and their last
+ * playlist import report (the import records themselves go by cascade with the user row).
  * `ownerSql` is the condition on owner_id (e.g. `= ?`), with its parameters.
  */
 export function deleteOwnedPlaylists(ownerSql: string, params: string[]) {
   const ids = db.all<{ id: string }>(`SELECT id FROM users WHERE id ${ownerSql}`, ...params).map((r) => r.id);
   db.run(`DELETE FROM items WHERE type = 'playlist' AND owner_id ${ownerSql}`, ...params);
   // Keys `mfy:<id>:<step>` as a range (';' sorts right after ':'), so no LIKE escaping is needed.
-  for (const u of ids) db.run('DELETE FROM settings WHERE key >= ? AND key < ?', `mfy:${u}:`, `mfy:${u};`);
+  for (const u of ids) {
+    db.run('DELETE FROM settings WHERE key >= ? AND key < ?', `mfy:${u}:`, `mfy:${u};`);
+    clearLastJob(u);
+  }
 }
 
 export function deleteUser(id: string, actorId: string) {

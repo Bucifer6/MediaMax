@@ -211,6 +211,17 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   same-family shares and Christmas picks; exits non-zero when a non-Christmas seed picks a carol. Test: `server/test/music-recognition.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 
+### Playlist import (`server/src/services/playlistImport/`, `routes/playlistImport.ts`, `web/src/pages/PlaylistImport.tsx`)
+- Key files: `signin.ts` (in-memory sessions, 30 min; Spotify / Tidal PKCE redirects, Google and Plex device codes), `spotify.ts`
+  `tidal.ts` `google.ts` `youtube.ts` `deezer.ts` `plex.ts` (one reader per source, all yield `SourcePlaylistData`), `links.ts` and
+  `files.ts` (link and export-file parsers), `normalise.ts` + `match.ts` (title / artist cleaning, one in-memory index per job,
+  confident vs "check" notes), `index.ts` (the job: caps, progress, re-import top-up, CSV), `store.ts` (the last result in kv, per-playlist
+  add records). Settings under `playlistImport` (admin tab `playlistImport` in `web/src/admin/ServerSettings.tsx`); help in
+  `server/help/watching/playlist-import.md` and the *Playlist import* section of `admin/admin-import.md`.
+- Watch out: tokens are never stored (memory only); matching only sees libraries the user can access; a media-URL token reaches the
+  CSV route only; the redirect callback has no MediaMax sign-in (state + cookie prove the browser).
+- Tests: `server/test/playlist-import-{files,job,links,match,signin,store}.test.ts`.
+
 ### Mobile/TV app (`apps/mobile/`)
 - Key files: `src/player/VideoPlayerScreen.tsx` (player, own VTT overlay; speed / fit / rotation lock / episodes sheet / pause
   overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,

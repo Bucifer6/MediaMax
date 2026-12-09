@@ -58,6 +58,7 @@ const GuidePage = lazyPage(() => import('./pages/Guide'));
 const DvrPage = lazyPage(() => import('./pages/Dvr'));
 const SettingsPage = lazyPage(() => import('./pages/Settings'));
 const ContainersPage = lazyPage(() => import('./pages/Containers'));
+const PlaylistImportPage = lazyPage(() => import('./pages/PlaylistImport'));
 const WrappedPage = lazyPage(() => import('./pages/Wrapped'));
 const PodcastsPage = lazyPage(() => import('./pages/Podcasts'));
 const DjPage = lazyPage(() => import('./pages/Dj'));
@@ -190,6 +191,7 @@ function Gate() {
           <Route path="livetv/guide" element={<GuidePage />} />
           <Route path="dvr" element={<DvrPage />} />
           <Route path="playlists" element={<ContainersPage kind="playlists" />} />
+          <Route path="playlists/import" element={<PlaylistImportPage />} />
           <Route path="collections" element={<ContainersPage kind="collections" />} />
           <Route path="link" element={<LinkDevicePage />} />
           <Route path="wrapped" element={<WrappedPage />} />

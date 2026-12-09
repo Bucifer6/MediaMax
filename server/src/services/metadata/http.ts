@@ -32,7 +32,16 @@ const DEFAULT_BASE: Record<string, string> = {
   aniskip: 'https://api.aniskip.com/v2',
   mdblist: 'https://api.mdblist.com',
   deezer: 'https://api.deezer.com',
+  deezerLink: 'https://link.deezer.com',
+  youtubeWeb: 'https://www.youtube.com',
+  youtube: 'https://www.googleapis.com/youtube/v3',
   trakt: 'https://api.trakt.tv',
+  spotify: 'https://api.spotify.com',
+  spotifyAccounts: 'https://accounts.spotify.com',
+  tidal: 'https://openapi.tidal.com',
+  tidalAuth: 'https://login.tidal.com',
+  tidalToken: 'https://auth.tidal.com',
+  googleOauth: 'https://oauth2.googleapis.com',
 };
 
 /** Env overrides, e.g. MEDIAMAX_TVDB_API_BASE (used by tests and for self-hosted mirrors). */
@@ -56,7 +65,16 @@ const ENV: Record<string, string> = {
   aniskip: 'MEDIAMAX_ANISKIP_API_BASE',
   mdblist: 'MEDIAMAX_MDBLIST_API_BASE',
   deezer: 'MEDIAMAX_DEEZER_API_BASE',
+  deezerLink: 'MEDIAMAX_DEEZER_LINK_BASE',
+  youtubeWeb: 'MEDIAMAX_YOUTUBE_WEB_BASE',
+  youtube: 'MEDIAMAX_YOUTUBE_API_BASE',
   trakt: 'MEDIAMAX_TRAKT_API_BASE',
+  spotify: 'MEDIAMAX_SPOTIFY_API_BASE',
+  spotifyAccounts: 'MEDIAMAX_SPOTIFY_ACCOUNTS_API_BASE',
+  tidal: 'MEDIAMAX_TIDAL_API_BASE',
+  tidalAuth: 'MEDIAMAX_TIDAL_AUTH_API_BASE',
+  tidalToken: 'MEDIAMAX_TIDAL_TOKEN_API_BASE',
+  googleOauth: 'MEDIAMAX_GOOGLE_OAUTH_API_BASE',
 };
 
 /** Minimum gap between two requests to the same service (client-side rate limit). */
@@ -76,6 +94,8 @@ const MIN_INTERVAL_MS: Record<string, number> = {
   lastfm: 250,
   acoustid: 334, // AcoustID: max 3 requests/second
   deezer: 110, // Deezer: 50 requests per 5 seconds
+  deezerLink: 250, // Deezer short links (playlist import)
+  youtubeWeb: 250, // YouTube web pages and oEmbed (playlist import: keyless reads, Google Takeout video lookups)
 };
 
 /** Hard daily caps of free tiers (counted per server process). */
@@ -124,6 +144,10 @@ export interface FetchOptions {
   method?: 'GET' | 'POST' | 'HEAD';
   headers?: Record<string, string>;
   body?: unknown;
+  /** Send these fields as an application/x-www-form-urlencoded body (OAuth token requests) instead of `body`. */
+  form?: Record<string, string>;
+  /** Return 4xx answers with their JSON body (null when none) instead of throwing: OAuth errors carry their reason there. */
+  errorBodies?: boolean;
   /** Cache lifetime in hours; 0 disables the cache (tests, logins). Defaults to the admin setting. */
   ttlHours?: number;
   timeoutMs?: number;
@@ -172,8 +196,9 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
   const service = opts.service ?? provider;
   const targetUrl = allowedProviderUrl(service, url, opts.allowedBase);
   const method = opts.method ?? 'GET';
-  const ttl = opts.ttlHours ?? defaultTtlHours;
-  const key = cacheKey(service, method, targetUrl, opts.body);
+  // Form bodies are sign-in requests: their answers (tokens) are never cached.
+  const ttl = opts.form ? 0 : opts.ttlHours ?? defaultTtlHours;
+  const key = cacheKey(service, method, targetUrl, opts.form ?? opts.body);
   if (ttl > 0) {
     const row = db.get<{ status: number; body: string | null; expires_at: number }>('SELECT status, body, expires_at FROM metadata_cache WHERE key = ?', key);
     if (row && row.expires_at > Date.now()) {
@@ -196,18 +221,24 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
     if (daily.get(service)!.n >= cap) throw new ProviderError(`${service}: daily request limit (${cap}) reached`, 429);
   }
   const headers: Record<string, string> = { 'User-Agent': userAgent(), Accept: 'application/json', ...(opts.headers ?? {}) };
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  const payload = opts.form ? new URLSearchParams(opts.form).toString() : opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+  if (opts.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  else if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   let lastErr: Error | null = null;
+  // A form POST (an OAuth code or token exchange) is sent again only after a 429, which turns it away unprocessed:
+  // after a timeout, a dropped connection or a 5xx it may have been used, and re-sending a code gets invalid_grant
+  // (some services then revoke the tokens issued for it).
+  const once = !!opts.form;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await gate(service, () => {
         if (cap) daily.get(service)!.n++;
         return fetch(targetUrl, {
-          method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+          method, headers, body: payload,
           redirect: opts.manualRedirect ? 'manual' : 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
         });
       });
-      if (res.status === 429 || res.status === 503) {
+      if (res.status === 429 || (res.status === 503 && !once)) {
         const ra = Number(res.headers.get('retry-after'));
         await sleep(Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** attempt, 10000));
         lastErr = new ProviderError(`${service}: rate limited (HTTP ${res.status})`, res.status);
@@ -218,6 +249,16 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
         const out = { __location: location };
         if (ttl > 0) store(key, service, 200, out, ttl);
         return { status: res.status, data: out as T, cached: false, location };
+      }
+      if (opts.errorBodies && res.status >= 400 && res.status < 500) {
+        const text = await res.text().catch(() => '');
+        let data: T | null = null;
+        try {
+          data = text ? (JSON.parse(text) as T) : null;
+        } catch {
+          /* not JSON: no reason to report */
+        }
+        return { status: res.status, data, cached: false };
       }
       if (res.status === 404) {
         await res.body?.cancel().catch(() => undefined);
@@ -240,6 +281,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
       return { status: res.status, data, cached: false };
     } catch (e) {
       if (e instanceof ProviderError && e.status !== null && e.status !== 429 && e.status !== 503 && e.status < 500) throw e;
+      if (once) throw e instanceof ProviderError ? e : new ProviderError(`${service}: ${(e as Error)?.message ?? 'request failed'}`);
       lastErr = e as Error;
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }

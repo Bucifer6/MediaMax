@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
+
+**Bring your playlists from other services in 1.0.10**
+
+- **Import playlists** from Spotify, Tidal, YouTube / YouTube Music, Deezer or Plex, or from an export file (Spotify account data, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Go to **Playlists → Import playlists**. Your **Liked Songs** can come too.
+- **Each song is matched to a song in your library.** Songs the server doesn't have are skipped and listed, so you can download the list. Songs that aren't a sure match (another version, only some artists match) are added and shown under **Check these**.
+- **Importing again tops the playlist up**: only songs that are new at the source are added, and songs you removed don't come back.
+- **Your sign-ins are never saved**: MediaMax reads your playlists and forgets the sign-in within 30 minutes.
+- **Admins**: Deezer and YouTube links, Plex and files work straight away. Sign in with Spotify, Tidal and Google needs a free developer app for each; **Admin → Server settings → Playlist import** walks you through it.
 
 **Posters, artwork and new media in 1.0.9**
 

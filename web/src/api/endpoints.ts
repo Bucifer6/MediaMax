@@ -16,6 +16,7 @@ import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@media
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
+import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInStart, PlaylistImportSignInState, SourcePlaylistInfo } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
 import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
@@ -26,10 +27,11 @@ import type {
 } from '@mediamax/shared';
 import type { DjBreakRequest, DjBreakResponse, DjRulesResponse, DjSession, DjSessionStartRequest, DjSuggestions } from '@mediamax/shared';
 import type { DjRequestResult } from '../player/djTypes';
-import { http, request, upload } from './client';
+import { API_BASE, http, request, upload } from './client';
 import { deviceInfo } from './device';
 
 type Ok = { ok: true };
+export type PlaylistImportSignIn = PlaylistImportSignInStart;
 const enc = encodeURIComponent;
 
 export const api = {
@@ -214,6 +216,22 @@ export const api = {
     plexPin: () => http.post<SelfImportPlexPin>('/me/history-import/plex/pin'),
     plexPinState: (pinId: string) => http.get<SelfImportPlexPinState>(`/me/history-import/plex/pin/${encodeURIComponent(pinId)}`),
     run: (body: SelfImportRequest) => http.post<SelfImportJob>('/me/history-import/run', body),
+  },
+
+  /** Playlists → Import playlists (your own, from Spotify, Tidal, YouTube, Deezer, Plex or an export file). */
+  playlistImport: {
+    info: () => http.get<PlaylistImportInfo>('/playlist-import'),
+    /** Start a sign-in: redirect (Spotify, Tidal), a device code (Google) or a plex.tv PIN. */
+    signIn: (source: 'spotify' | 'tidal' | 'youtube' | 'plex') => http.post<PlaylistImportSignIn>(`/playlist-import/signin/${enc(source)}`),
+    signInState: (sessionId: string) => http.get<PlaylistImportSignInState>(`/playlist-import/signin/${enc(sessionId)}`),
+    playlists: (sessionId: string) => http.get<SourcePlaylistInfo[]>(`/playlist-import/sessions/${enc(sessionId)}/playlists`),
+    link: (url: string) => http.post<PlaylistImportOpened>('/playlist-import/link', { url }),
+    file: (file: File) => upload<PlaylistImportOpened>('/playlist-import/file', file),
+    run: (sessionId: string, playlistIds: string[]) => http.post<PlaylistImportJob>('/playlist-import/run', { sessionId, playlistIds }),
+    /** Dismiss the finished import's results. */
+    dismiss: () => http.del<Ok>('/playlist-import/job'),
+    /** The full "check" / "missing" lists (open with withToken()). */
+    csvUrl: () => `${API_BASE}/playlist-import/job.csv`,
   },
 
   simkl: {

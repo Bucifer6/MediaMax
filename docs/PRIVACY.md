@@ -11,3 +11,23 @@ the user's own server, update the policy and the stores' privacy forms (App Stor
 Outside services a server uses (metadata, artwork, lyrics, song recognition) are contacted by the server, not the app,
 and carry no personal data. Song recognition sends only song identities: sound fingerprints, MusicBrainz ids, artist and
 title, never history, likes or user ids (details in [METADATA.md](METADATA.md#privacy-and-network-use)).
+
+## Playlist import
+
+**Playlists → Import playlists** runs on the server, never in the apps, and only when a user starts it.
+
+* What each service receives: **Spotify**, **Tidal** and **Google / YouTube** get the sign-in itself (the admin's client
+  id, the redirect or device-code exchange, and then requests that read the user's playlists and liked songs). Scopes are
+  read-only: Spotify `playlist-read-private playlist-read-collaborative user-library-read` (the last reads Liked Songs), Tidal `playlists.read collection.read`, Google
+  `youtube.readonly`. **plex.tv** and the user's Plex servers get the existing PIN sign-in and a read of audio playlists.
+  **Deezer** and public **YouTube** links are fetched without sign-in (the playlist id; the admin's optional YouTube API key
+  is sent only as a fallback for YouTube links). Uploaded files are parsed on the server and not sent anywhere; only a
+  Google Takeout playlist's YouTube video ids are looked up at YouTube (with the admin's API key when set, else one at a
+  time through YouTube's public oEmbed address) while the import runs.
+* Song matching happens entirely on the server against its own library: titles and artists from the source are never
+  sent to another service.
+* The user's access tokens are kept in memory only while the import runs (30 minutes at most, even if the import is
+  still running then) and are never saved to the database, logs or backups. The admin's client secrets and API key are write-only settings, like the other stored keys.
+* Nothing about MediaMax users (names, history, ids) is sent to these services. The last report (matched, check-these
+  and missing songs) is kept in the user's own account until they dismiss it or the account or profile is deleted; it is
+  left out of the admin's diagnostics bundle.

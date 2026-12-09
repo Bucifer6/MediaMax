@@ -36,8 +36,8 @@ const SAMPLE_MAX = 30;
 
 const jobs = new Map<string, SelfImportJob>();
 const signIns = new Map<string, number[]>();
-interface Pin { userId: string; id: string; token: string | null; expires: number }
-const pins = new Map<string, Pin>();
+export interface PlexPin { userId: string; id: string; token: string | null; expires: number }
+const pins = new Map<string, PlexPin>();
 
 /** The plex.tv client id this server signs users in as (stable per server, so Plex lists one "Vibe history import"). */
 function plexClientId(): string {
@@ -48,14 +48,47 @@ function plexClientId(): string {
   return id;
 }
 
-function assertEnabled(user: User) {
-  if (getSettings().allowSelfImport === false) throw forbidden('Importing your own watch history is turned off on this server');
-  if (user.isKids) throw forbidden('Kids profiles cannot import watch history');
-}
-
 function sweepPins() {
   const now = Date.now();
   for (const [k, p] of pins) if (p.expires < now) pins.delete(k);
+}
+
+/**
+ * The plex.tv PIN sign-in, shared by "Import my watch history" and playlist import. It is shared code, not shared
+ * permission: each caller checks its own switch before using it. A PIN belongs to the user who started it; the account
+ * token it yields stays in memory until the PIN is dropped or 30 minutes pass.
+ */
+export const plexPins = {
+  clientId: plexClientId,
+  async start(userId: string): Promise<SelfImportPlexPin> {
+    sweepPins();
+    if ([...pins.values()].filter((p) => p.userId === userId).length >= 5) throw new HttpError(429, 'Too many Plex sign-ins started: wait a few minutes', 'rate_limited');
+    const clientId = plexClientId();
+    const pin = await plexCreatePin(clientId);
+    pins.set(`${userId}:${pin.id}`, { userId, id: pin.id, token: null, expires: Date.now() + PIN_TTL_MS });
+    const authUrl = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(clientId)}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=Vibe`;
+    return { pinId: pin.id, code: pin.code, authUrl, expiresAt: pin.expiresAt };
+  },
+  /** The user's own PIN, or null (unknown, someone else's or expired). */
+  get(userId: string, pinId: string): PlexPin | null {
+    sweepPins();
+    return pins.get(`${userId}:${String(pinId)}`) ?? null;
+  },
+  /** The account token once the user has linked the PIN (asks plex.tv while waiting); null while not linked. */
+  async token(userId: string, pinId: string): Promise<string | null> {
+    const p = plexPins.get(userId, pinId);
+    if (!p) return null;
+    if (!p.token) p.token = await plexPinToken(plexClientId(), p.id);
+    return p.token;
+  },
+  drop(userId: string, pinId: string) {
+    pins.delete(`${userId}:${String(pinId)}`);
+  },
+};
+
+function assertEnabled(user: User) {
+  if (getSettings().allowSelfImport === false) throw forbidden('Importing your own watch history is turned off on this server');
+  if (user.isKids) throw forbidden('Kids profiles cannot import watch history');
 }
 
 export function selfImportInfo(user: User): SelfImportInfo {
@@ -68,19 +101,11 @@ export function selfImportInfo(user: User): SelfImportInfo {
 
 export async function startPlexPin(user: User): Promise<SelfImportPlexPin> {
   assertEnabled(user);
-  sweepPins();
-  if ([...pins.values()].filter((p) => p.userId === user.id).length >= 5) throw new HttpError(429, 'Too many Plex sign-ins started: wait a few minutes', 'rate_limited');
-  const clientId = plexClientId();
-  const pin = await plexCreatePin(clientId);
-  const key = `${user.id}:${pin.id}`;
-  pins.set(key, { userId: user.id, id: pin.id, token: null, expires: Date.now() + PIN_TTL_MS });
-  const authUrl = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(clientId)}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=Vibe`;
-  return { pinId: pin.id, code: pin.code, authUrl, expiresAt: pin.expiresAt };
+  return plexPins.start(user.id);
 }
 
-function ownPin(user: User, pinId: string): Pin {
-  sweepPins();
-  const p = pins.get(`${user.id}:${String(pinId)}`);
+function ownPin(user: User, pinId: string): PlexPin {
+  const p = plexPins.get(user.id, pinId);
   if (!p) throw badRequest('That Plex sign-in has expired: start again');
   return p;
 }
@@ -88,10 +113,9 @@ function ownPin(user: User, pinId: string): Pin {
 export async function plexPinState(user: User, pinId: string): Promise<SelfImportPlexPinState> {
   assertEnabled(user);
   const p = ownPin(user, pinId);
-  const clientId = plexClientId();
-  if (!p.token) p.token = await plexPinToken(clientId, p.id);
-  if (!p.token) return { linked: false, servers: [] };
-  const servers = await plexServers(clientId, p.token);
+  const token = await plexPins.token(user.id, p.id);
+  if (!token) return { linked: false, servers: [] };
+  const servers = await plexServers(plexClientId(), token);
   return { linked: true, servers: servers.map((x) => ({ id: x.id, name: x.name, owned: x.owned })) };
 }
 
@@ -131,7 +155,7 @@ export function startSelfImport(user: User, req: SelfImportRequest): SelfImportJ
     if (!p.token) throw badRequest('Finish signing in to Plex first');
     const token = p.token;
     const serverId = String(req.serverId ?? '');
-    pins.delete(`${user.id}:${p.id}`);
+    plexPins.drop(user.id, p.id);
     prepare = async () => {
       const res = (await plexServers(plexClientId(), token)).find((x) => x.id === serverId);
       if (!res) throw badRequest('That Plex server is not available to your account');

@@ -1,7 +1,15 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
+
+**Trae tus listas de otros servicios en 1.0.10**
+
+- **Importa listas** de Spotify, Tidal, YouTube / YouTube Music, Deezer o Plex, o desde un archivo exportado (datos de la cuenta de Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Ve a **Listas de reproducción → Importar listas**. También puedes traer tus **canciones que te gustan**.
+- **Cada canción se empareja con una de tu biblioteca.** Las que el servidor no tiene se omiten y se listan, y puedes descargar la lista. Las que no son una coincidencia segura (otra versión, solo coinciden algunos artistas) se añaden y aparecen en **Revisa estas**.
+- **Importar de nuevo completa la lista**: solo se añaden las canciones nuevas en el origen, y las que quitaste no vuelven.
+- **Tus inicios de sesión nunca se guardan**: MediaMax lee tus listas y olvida el inicio de sesión en 30 minutos como máximo.
+- **Administradores**: los enlaces de Deezer y YouTube, Plex y los archivos funcionan sin más. Iniciar sesión con Spotify, Tidal y Google requiere una app de desarrollador gratuita para cada uno; **Admin → Ajustes del servidor → Importar listas** te guía paso a paso.
 
 **Pósteres, imágenes y contenido nuevo en la 1.0.9**
 

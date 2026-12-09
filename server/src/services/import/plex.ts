@@ -34,7 +34,7 @@ const OWNER_ACCOUNT = 1; // The owner's accountID in the server's own history.
 
 /* ------------------------------ DTOs ------------------------------ */
 
-interface PlexMd {
+export interface PlexMd {
   ratingKey?: string; key?: string; type?: string; title?: string; year?: number; guid?: string; Guid?: { id: string }[];
   Media?: { Part?: { file?: string }[] }[]; Location?: { path?: string }[];
   grandparentRatingKey?: string; grandparentTitle?: string; grandparentGuid?: string; parentIndex?: number; index?: number;
@@ -44,9 +44,11 @@ interface PlexMd {
   originallyAvailableAt?: string; thumb?: string; art?: string; parentRatingKey?: string;
   Genre?: { tag?: string }[]; Role?: { tag?: string; role?: string }[]; Director?: { tag?: string }[]; Writer?: { tag?: string }[];
   Image?: { type?: string; url?: string }[];
+  /** Music and playlists (playlist import). */
+  parentTitle?: string; duration?: number; leafCount?: number; playlistType?: string;
 }
 interface PlexSection { key: string; title: string; type: string; Location?: { path?: string }[] }
-interface PlexContainer { MediaContainer?: { size?: number; totalSize?: number; Metadata?: PlexMd[]; Directory?: PlexSection[]; machineIdentifier?: string; friendlyName?: string; version?: string } }
+export interface PlexContainer { MediaContainer?: { size?: number; totalSize?: number; Metadata?: PlexMd[]; Directory?: PlexSection[]; machineIdentifier?: string; friendlyName?: string; version?: string } }
 
 /** A plex.tv user, plus what the server's shared-server list says about them. */
 export interface PlexRawUser {
@@ -57,7 +59,8 @@ export interface PlexRawUser {
 
 /* ------------------------------ clients ------------------------------ */
 
-async function pms<T>(url: string, token: string, path: string, query: Query = {}, publicOnly = false): Promise<T> {
+/** One Plex Media Server request (JSON), with the token in a header. */
+export async function pms<T>(url: string, token: string, path: string, query: Query = {}, publicOnly = false): Promise<T> {
   let res: Response;
   try {
     res = await sourceFetch({ publicOnly }, `${url}${path}${qs(query)}`, { headers: { ...CLIENT, 'X-Plex-Token': token, Accept: 'application/json' }, signal: AbortSignal.timeout(120000) });
@@ -76,12 +79,13 @@ async function pms<T>(url: string, token: string, path: string, query: Query = {
 
 const mcItems = (r: PlexContainer) => r?.MediaContainer?.Metadata ?? [];
 
-function pmsAll(url: string, token: string, path: string, query: Query = {}, publicOnly = false): Promise<PlexMd[]> {
+/** Every entry of a paged Plex list (`cap`: stop after about this many). */
+export function pmsAll(url: string, token: string, path: string, query: Query = {}, publicOnly = false, cap?: number): Promise<PlexMd[]> {
   return allPages(async (start, size) => {
     const r = await pms<PlexContainer>(url, token, path, { ...query, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': size }, publicOnly);
     const mc = r?.MediaContainer;
     return { items: mcItems(r), total: typeof mc?.totalSize === 'number' ? mc.totalSize : null };
-  }, PAGE);
+  }, PAGE, 3, cap);
 }
 
 async function pmsCount(url: string, token: string, path: string, query: Query = {}): Promise<number> {

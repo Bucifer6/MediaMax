@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
+
+**Apportez vos playlists d’autres services dans la 1.0.10**
+
+- **Importez des playlists** depuis Spotify, Tidal, YouTube / YouTube Music, Deezer ou Plex, ou depuis un fichier d’export (données de compte Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Allez dans **Playlists → Importer des playlists**. Vos **titres likés** peuvent venir aussi.
+- **Chaque titre est rapproché d’un titre de votre bibliothèque.** Ceux que le serveur n’a pas sont ignorés et listés, et la liste peut être téléchargée. Ceux dont la correspondance n’est pas sûre (autre version, seuls certains artistes correspondent) sont ajoutés et affichés sous **À vérifier**.
+- **Importer à nouveau complète la playlist** : seuls les titres nouveaux à la source sont ajoutés, et ceux que vous avez retirés ne reviennent pas.
+- **Vos connexions ne sont jamais enregistrées** : MediaMax lit vos playlists et oublie la connexion en 30 minutes au plus.
+- **Administrateurs** : les liens Deezer et YouTube, Plex et les fichiers fonctionnent tout de suite. La connexion avec Spotify, Tidal et Google demande une application développeur gratuite pour chacun ; **Admin → Paramètres du serveur → Import de playlists** vous guide pas à pas.
 
 **Affiches, images et nouveaux médias dans la 1.0.9**
 

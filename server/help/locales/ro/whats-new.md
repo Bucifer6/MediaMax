@@ -1,7 +1,15 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.9
+version: 1.0.10
 ---
+
+**Adu-ți playlisturile din alte servicii în 1.0.10**
+
+- **Importă playlisturi** din Spotify, Tidal, YouTube / YouTube Music, Deezer sau Plex, ori dintr-un fișier exportat (datele contului Spotify, Exportify, TuneMyMusic, Soundiiz, Google Takeout, CSV, M3U, XSPF). Mergi la **Playlisturi → Importă playlisturi**. Poți aduce și **melodiile apreciate**.
+- **Fiecare melodie e potrivită cu una din biblioteca ta.** Cele pe care serverul nu le are sunt sărite și listate, iar lista se poate descărca. Cele care nu sunt o potrivire sigură (altă versiune, se potrivesc doar unii artiști) sunt adăugate și apar la **De verificat**.
+- **Un import nou completează playlistul**: se adaugă doar melodiile noi la sursă, iar cele scoase de tine nu revin.
+- **Autentificările tale nu sunt salvate niciodată**: MediaMax îți citește playlisturile și uită autentificarea în cel mult 30 de minute.
+- **Administratori**: linkurile Deezer și YouTube, Plex și fișierele funcționează imediat. Autentificarea cu Spotify, Tidal și Google necesită câte o aplicație de dezvoltator gratuită; **Admin → Setări server → Import playlisturi** te ghidează pas cu pas.
 
 **Postere, imagini și conținut nou în 1.0.9**
 

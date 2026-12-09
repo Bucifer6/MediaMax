@@ -2223,6 +2223,8 @@ export type ServerEvent =
   /** Admins: progress of an import from another server (Admin → Import from another server). */
   | { type: 'import.updated'; job: ImportJob }
   | { type: 'selfImport.updated'; job: SelfImportJob }
+  /** The user's playlist import (Playlists → Import playlists): progress and, at the end, the results. */
+  | { type: 'playlistImport.updated'; job: PlaylistImportJob }
   /** Same, for older clients (Emby imports only). */
   | { type: 'embyImport.updated'; job: EmbyImportJob }
   | { type: 'recording.updated'; recording: Recording }
@@ -6981,6 +6983,137 @@ export interface AppUpdateInfo {
   sizeBytes: number | null;
   notes: string;
   releaseUrl: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Playlist transfer: bring playlists from other services              */
+/* ------------------------------------------------------------------ */
+
+export type PlaylistImportSource = 'spotify' | 'tidal' | 'youtube' | 'deezer' | 'plex' | 'file';
+
+/** One track as the source describes it. `key` is the service's track id, else a normalised artist + title. */
+export interface SourceTrack {
+  key: string;
+  title: string;
+  artists: string[];
+  album?: string | null;
+  durationMs?: number | null;
+  isrc?: string | null;
+  mbid?: string | null;
+  filePath?: string | null;
+}
+
+/** A playlist the source offers; `readable` false (with a `reason`) when the service won't hand over its tracks. */
+export interface SourcePlaylistInfo {
+  id: string;
+  name: string;
+  trackCount: number | null;
+  readable: boolean;
+  reason?: string;
+}
+
+export interface SourcePlaylistData {
+  id: string;
+  name: string;
+  tracks: SourceTrack[];
+  /** The source stopped before the end of the playlist. */
+  truncated?: boolean;
+  /** Google Takeout without the admin's Google API key: only this many of its videos were looked up (truncated too). */
+  lookupLimit?: number;
+}
+
+/**
+ * Why a match needs checking (translated by the client): another version (live, remix, "Piano Version"…), the artist
+ * matched only partly, the title only loosely, another album with no length to confirm it, a length more than 10 s
+ * off, or several library tracks that nothing tells apart.
+ */
+export type PlaylistImportMatchNote = 'version' | 'artistPartial' | 'titleLoose' | 'album' | 'length' | 'ambiguous';
+
+export interface PlaylistImportTrackResult {
+  title: string;
+  artists: string[];
+  album: string | null;
+  itemId: string | null;
+  status: 'matched' | 'check' | 'missing';
+  note?: PlaylistImportMatchNote;
+}
+
+export interface PlaylistImportPlaylistResult {
+  sourceId: string;
+  name: string;
+  playlistId: string | null;
+  /** The MediaMax playlist was made by this import (false: an earlier import was topped up). */
+  created: boolean;
+  added: number;
+  matched: number;
+  /** The first 100 "check this" songs (all of them: checkTotal; the full list is in job.csv). */
+  check: PlaylistImportTrackResult[];
+  checkTotal: number;
+  /** The first 100 songs not in the library (all of them: missingTotal; the full list is in job.csv). */
+  missing: PlaylistImportTrackResult[];
+  missingTotal: number;
+  /** The source playlist is longer than 10,000 songs: only the first 10,000 were read. */
+  truncated?: boolean;
+  /**
+   * With `truncated`: a Google Takeout playlist read without the admin's Google API key, of which only this many videos
+   * were looked up (a key lifts this).
+   */
+  lookupLimit?: number;
+  error?: string;
+}
+
+export interface PlaylistImportJob {
+  id: string;
+  source: PlaylistImportSource;
+  state: 'running' | 'done' | 'failed';
+  phase: 'reading' | 'matching' | 'saving';
+  /** 0 to 1. */
+  progress: number;
+  startedAt: string;
+  finishedAt: string | null;
+  results: PlaylistImportPlaylistResult[];
+  error: string | null;
+}
+
+/** `GET /playlist-import`: whether this user may import, which sources the admin set up, and the running or last job. */
+export interface PlaylistImportInfo {
+  enabled: boolean;
+  sources: Record<PlaylistImportSource, boolean>;
+  job: PlaylistImportJob | null;
+}
+
+/** `POST /playlist-import/signin/:source`: go to the service (Spotify, Tidal), a Google device code, or a plex.tv PIN. */
+export type PlaylistImportSignInStart =
+  | { kind: 'redirect'; sessionId: string; url: string }
+  | { kind: 'device'; sessionId: string; userCode: string; verificationUrl: string; expiresAt: string }
+  | { kind: 'plex'; sessionId: string; code: string; authUrl: string; expiresAt: string };
+
+/** Why a sign-in ended without linking (the client translates it): refused, the code ran out, or anything else. */
+export type PlaylistImportSignInError = 'denied' | 'expired' | 'failed';
+
+/** `GET /playlist-import/signin/:sessionId`: linked yet? `error` is English text, `code` the stable reason. */
+export interface PlaylistImportSignInState {
+  linked: boolean;
+  error?: string;
+  code?: PlaylistImportSignInError;
+}
+
+/** A pasted link or an uploaded file, read and waiting in an import session: tick playlists and run it. */
+export interface PlaylistImportOpened {
+  sessionId: string;
+  playlists: SourcePlaylistInfo[];
+  /** Export files: the file has more playlists than are read from one file; only this many (the first) were read. */
+  playlistsCut?: number;
+}
+
+export interface ServerSettings {
+  /** Playlist transfer (Settings → Import playlists). Client secrets and the API key are write-only. */
+  playlistImport: {
+    enabled: boolean;
+    spotify: { clientId: string | null; clientSecret: string | null };
+    tidal: { clientId: string | null; clientSecret: string | null };
+    google: { clientId: string | null; clientSecret: string | null; apiKey: string | null };
+  };
 }
 
 /* ------------------------------------------------------------------ */

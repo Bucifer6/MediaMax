@@ -388,6 +388,32 @@ Vibe can be the hub of a Radarr/Sonarr/Lidarr/Readarr/Bazarr setup (**Admin → 
 * For item pages there is a ready-made admin component (`web/src/components/ArrItemActions.tsx`): "Open in Radarr/Sonarr/Lidarr",
   "Search for upgrade" and "Find subtitles with Bazarr", backed by `GET /arr/item/:id` and `POST /arr/item/:id/subtitles`.
 
+### Playlist import (Spotify, Tidal, YouTube, Deezer, Plex, files)
+**Playlists → Import playlists** (Help Centre: *Bringing your playlists from Spotify, Tidal, YouTube and more*; admin
+setup under *Moving over from Emby, Jellyfin or Plex → Playlist import*). Every signed-in user imports their own
+playlists; each song is matched to a song in the libraries that user can access and becomes a normal playlist in the
+original order. Songs the library lacks are skipped and listed.
+
+* **Ways in**: sign in with Spotify or Tidal (redirect, PKCE), Google for YouTube / YouTube Music (device code at
+  google.com/device) or Plex (plex.tv PIN); paste a public Deezer or YouTube / YouTube Music playlist link; or upload
+  an export file: Spotify account data JSON (`YourLibrary.json` gives Liked Songs), Exportify / TuneMyMusic / Soundiiz
+  CSV, Google Takeout YouTube playlist CSV, any CSV with artist and title columns, M3U / M3U8, XSPF, JSPF. Limits:
+  25 MB per file, 50 playlists per import, 10,000 songs per playlist. *Liked Songs* comes first for Spotify, Tidal and
+  YouTube sign-ins.
+* **Matching**: MusicBrainz id, ISRC and Plex file path first, then normalised artist + title (accents, "feat.",
+  brackets, "Official Video" noise), tie-broken by album, length and studio-over-live. A hit that needed a loose step is
+  added but listed under **Check these** with a reason (other version, partial artist, loose title, other album, length
+  more than 10 s off, several copies).
+* **Report** per playlist: matched, check-these and not-in-library lists, downloadable as CSV, kept until dismissed.
+* **Re-import** adds only songs new at the source, at the end (songs missing last time that are in the library now
+  come in; songs the user removed don't return); order and name are kept; a deleted playlist is made again; each kind
+  of source (sign-in, link, file) is separate.
+* **Spotify** only shares playlists the user owns or collaborates on; the page says how to work round it.
+* **Admin**: *Server settings → Playlist import* has the switch (default on, separate from history import; kids profiles
+  never see it) and the Spotify / Tidal / Google client details (secrets write-only) with step-by-step help.
+* **Privacy**: sign-in tokens live in memory for the import (30 minutes at most) and are never stored; only playlists
+  are read.
+
 ## Help us decide: Movie Match, Roulette, Random marathon
 Server: `server/src/services/decide/` (in memory, no database tables), routes in `server/src/routes/decide.ts`.
 Web/TV: `web/src/pages/Match.tsx`, `web/src/pages/Roulette.tsx`, `web/src/player/Marathon.tsx`. Mobile:

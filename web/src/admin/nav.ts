@@ -38,7 +38,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
 
   { to: '/admin/branding', get label() { return tr('admin.branding.brandingStudio'); }, icon: 'palette', group: 'Look & feel', keywords: 'theme colours logo fonts home rows features custom css login' },
 
-  { to: '/admin/settings', get label() { return tr('admin.serverSettings.serverSettings'); }, icon: 'server', group: 'System', keywords: 'general metadata tmdb cinema dvr requests notifications arr sonarr radarr sso trickplay subtitles trakt lastfm dlna webhooks karaoke' },
+  { to: '/admin/settings', get label() { return tr('admin.serverSettings.serverSettings'); }, icon: 'server', group: 'System', keywords: 'general metadata tmdb cinema dvr requests notifications arr sonarr radarr sso trickplay subtitles trakt lastfm playlist import spotify tidal youtube google dlna webhooks karaoke' },
   { to: '/admin/network', get label() { return tr('admin.nav.networkHttps'); }, icon: 'link', group: 'System', keywords: 'ports certificate tls proxy' },
   { to: '/admin/remote', get label() { return tr('admin.remoteAccess.remoteAccess'); }, icon: 'globe', group: 'System', keywords: 'upnp port forwarding outside' },
   { to: '/admin/security', get label() { return tr('settings.security'); }, icon: 'shield', group: 'System', keywords: 'ban ip failed logins fail2ban' },
