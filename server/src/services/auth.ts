@@ -3,8 +3,9 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, MusicEq, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadges, PosterRatingSource, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
+import { POSTER_RATING_SOURCES } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, retryLater, unauthorized } from '../util/errors.js';
@@ -214,6 +215,15 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
   if (prefs.sourceAutoplayRegex !== undefined && prefs.sourceAutoplayRegex !== null) prefs.sourceAutoplayRegex = String(prefs.sourceAutoplayRegex).slice(0, 200);
   for (const k of ['showOnlyPreferredSubtitles', 'blurUnwatchedEpisodes', 'blurNextUp', 'parentalGuideOverlay', 'focusTrailers', 'trailerSound', 'themeSongs', 'themeVideos'] as const) {
     if (prefs[k] !== undefined && typeof prefs[k] !== 'boolean') delete prefs[k];
+  }
+  // Poster badges: known rating sources only (no repeats, at most 3), two switches; anything else removes it.
+  if (prefs.posterBadges !== undefined) {
+    const pb = prefs.posterBadges as Partial<PosterBadges> | null;
+    if (!pb || typeof pb !== 'object') delete prefs.posterBadges;
+    else {
+      const ratings = Array.isArray(pb.ratings) ? [...new Set(pb.ratings.filter((r): r is PosterRatingSource => POSTER_RATING_SOURCES.includes(r as PosterRatingSource)))].slice(0, 3) : [];
+      prefs.posterBadges = { ratings, quality: pb.quality === true, newTag: pb.newTag === true };
+    }
   }
   const xf = Number(prefs.musicCrossfadeSec);
   prefs.musicCrossfadeSec = Number.isFinite(xf) ? Math.max(0, Math.min(12, Math.round(xf))) : 0;

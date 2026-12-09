@@ -2581,6 +2581,37 @@ export interface UserPreferences {
   subtitleFilter?: SubtitleTextFilter;
 }
 
+/** Rating sources a poster badge can show (ItemRatings keys, plus `community` = the title's own community rating). */
+export type PosterRatingSource = 'imdb' | 'tmdb' | 'rottenTomatoes' | 'audience' | 'metacritic' | 'trakt' | 'letterboxd' | 'mal' | 'community';
+export const POSTER_RATING_SOURCES: readonly PosterRatingSource[] = ['imdb', 'tmdb', 'rottenTomatoes', 'audience', 'metacritic', 'trakt', 'letterboxd', 'mal', 'community'];
+
+/** Badges drawn on posters (web and apps), per profile. Absent: none beyond the hover badges. */
+export interface PosterBadges {
+  /** Rating sources shown in a strip along the poster's bottom, in this order (at most 3; titles without them show fewer). */
+  ratings: PosterRatingSource[];
+  /** 4K / HDR / Dolby Vision / Atmos in the top corner. */
+  quality: boolean;
+  /** NEW on titles added in the last two weeks and not started. */
+  newTag: boolean;
+}
+
+export interface UserPreferences {
+  posterBadges?: PosterBadges;
+}
+
+/** Compact video quality of a movie / episode / video in list responses (from its best file). */
+export interface ItemQuality {
+  /** 2160 → '4K', 1080 → '1080p', 720 → '720p', else 'SD'. */
+  res: '4K' | '1080p' | '720p' | 'SD' | null;
+  hdr: 'dv' | 'hdr' | null;
+  atmos: boolean;
+}
+
+export interface Item {
+  /** Movies, episodes and videos: their best file's quality (list responses included). */
+  quality?: ItemQuality;
+}
+
 /* ------------------------------------------------------------------ */
 /* Trakt                                                               */
 /* ------------------------------------------------------------------ */

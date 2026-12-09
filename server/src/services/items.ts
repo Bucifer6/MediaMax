@@ -89,7 +89,9 @@ const SELECT_COLS = (userParam = '?') => `
          WHEN i.type IN ('show','season','artist','album','audiobook','podcast') THEN (SELECT COUNT(*) FROM items c WHERE c.parent_id = i.id) ELSE 0 END child_count,
     CASE WHEN i.type = 'show' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.grandparent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
          WHEN i.type = 'season' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.parent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
-         ELSE NULL END unplayed`;
+         ELSE NULL END unplayed,
+    CASE WHEN i.type IN ('movie','episode','video') THEN (SELECT json_array(m.width, m.height, m.hdr, json_extract(m.video_range, '$.hdrFormat'), instr(m.audio, '"atmos":true') > 0)
+      FROM media m WHERE m.item_id = i.id ORDER BY COALESCE(m.height, 0) DESC LIMIT 1) END q_media`;
 
 /** The joins every item query uses: parent/grandparent (art, titles), the viewer's user data (`ud`) and watchlist (`wl`). Binds the user id twice. */
 const JOINS = (userParam = '?') => `
@@ -225,6 +227,18 @@ function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
   return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
 }
 
+/** The best file's quality from the q_media column ([width, height, hdr, hdrFormat, atmos]); nothing without a file. */
+export function qualityOf(q: string | null | undefined): Pick<Item, 'quality'> {
+  const a = q ? parseJson<[number | null, number | null, number | null, string | null, number | null] | null>(q, null) : null;
+  if (!a) return {};
+  const [w, h, hdr, fmt, atmos] = a;
+  const height = h ?? 0;
+  const width = w ?? 0;
+  const res = height >= 1600 || width >= 3200 ? '4K' : height >= 1000 || width >= 1800 ? '1080p' : height >= 700 || width >= 1200 ? '720p' : height || width ? 'SD' : null;
+  const range = fmt === 'dolbyvision' ? 'dv' : hdr || (fmt && fmt !== 'sdr') ? 'hdr' : null;
+  return { quality: { res, hdr: range, atmos: !!atmos } };
+}
+
 export function rowToItem(r: Row): Item {
   const isEpisodeLike = r.type === 'episode' || r.type === 'track' || r.type === 'bookpart' || r.type === 'podcastepisode';
   const isSeason = r.type === 'season';
@@ -274,6 +288,7 @@ export function rowToItem(r: Row): Item {
     ...((extra as any).replayGain ? { replayGain: (extra as any).replayGain } : {}),
     ...(!(extra as any).series && r.provider_meta && r.provider_meta !== '{}' && parseJson<any>(r.provider_meta, {}).series ? { series: parseJson<any>(r.provider_meta, {}).series } : {}),
     ...(r.ratings ? { ratings: parseJson(r.ratings, null) } : {}),
+    ...qualityOf(r.q_media),
     ...(typeof extra.originalLanguage === 'string' ? { originalLanguage: extra.originalLanguage } : {}),
     ...(Array.isArray(extra.companies) ? { companies: (extra.companies as { id: string; name: string; kind: 'studio' | 'network'; logo: string | null }[]).map((c) => ({ id: c.id, name: c.name, kind: c.kind, logoUrl: imageUrl(c.logo) })) } : {}),
     ...ratingPoster(r),

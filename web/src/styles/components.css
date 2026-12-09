@@ -593,3 +593,35 @@
 .server-message strong { display: block; margin-bottom: 2px; }
 .server-message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .server-message.tone-warning > .icon { color: var(--c-warning, #f5a524); }
+
+/* ---------------- Poster badges (Settings → Display → Poster badges) ---------------- */
+/* Quality and NEW top left; ratings in a strip along the bottom (hidden under the hover actions). */
+.poster-badges-top { position: absolute; top: 6px; left: 6px; right: 34px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.pb-chip {
+  height: 18px; padding: 0 5px; border-radius: 4px; display: inline-flex; align-items: center; font-size: 10px; font-weight: 800;
+  letter-spacing: 0.04em; color: #fff; background: rgb(10 10 14 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22); backdrop-filter: blur(4px);
+}
+.pb-chip.pb-new { background: var(--accent); color: var(--on-accent); box-shadow: none; text-transform: uppercase; }
+.poster-ratings {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-evenly; gap: 4px;
+  padding: 18px 4px 6px; pointer-events: none; color: #fff; font-size: 11px; font-weight: 700;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.55) 60%, transparent);
+  transition: opacity var(--dur-hover) var(--ease);
+}
+.card:has(.card-progress) .poster-ratings { bottom: 4px; padding-bottom: 4px; }
+.card:hover .poster-ratings, .card:focus-visible .poster-ratings { opacity: 0; }
+/* Generated artwork under badges: the chips take the icon's corner, the title sits above the ratings strip. */
+.card:has(.poster-badges-top) .card-fallback-art > svg { visibility: hidden; }
+.card:has(.poster-ratings) .card-fallback-art { padding-bottom: 36px; }
+.rb { display: inline-flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; }
+.rb-val { text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
+.rb-glyph { width: 13px; height: 13px; flex: none; }
+.rb-glyph.rb-wide { width: 18px; height: 9px; }
+.rb-mark { flex: none; display: inline-flex; align-items: center; height: 13px; padding: 0 2px; border-radius: 2px; font-size: 8px; font-weight: 900; letter-spacing: 0; line-height: 1; }
+.rb-imdb { background: #F5C518; color: #000; }
+.rb-tmdb { background: linear-gradient(90deg, #90CEA1, #01B4E4); color: #0D253F; }
+.rb-mal { background: #2E51A2; color: #fff; }
+.rb-meta { width: 13px; justify-content: center; color: #fff; }
+.rb-meta.rb-good { background: #54A72A; }
+.rb-meta.rb-mixed { background: #FFBD3F; color: #222; }
+.rb-meta.rb-bad { background: #FF6874; }

@@ -13,6 +13,8 @@ import { episodeCode, isSquare, itemTitle, itemLink, itemSubtitle, landscapeFor,
 import { formatTime } from '../utils/format';
 import { t as tr } from '../i18n';
 import { stationItem } from '../player/station';
+import { useApp } from '../state/app';
+import { PosterOverlay } from './PosterBadges';
 
 /** Kinds of item that can go on My List. */
 export const canWatchlist = (item: Pick<Item, 'type' | 'parentId'>) =>
@@ -204,8 +206,11 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
     play(item);
   };
   const tv = isTv();
-  const fresh = !tv && isNewItem(item);
-  const quality = tv ? [] : qualityTags(item.media);
+  // The profile's poster badges (Settings → Display); they replace the hover's NEW and quality badges.
+  const badges = useApp().user?.preferences.posterBadges ?? null;
+  const isNew = isNewItem(item);
+  const fresh = !tv && isNew && !badges?.newTag;
+  const quality = tv || badges?.quality ? [] : qualityTags(item.media);
   const canPlay = item.type !== 'photo';
   return (
     <Link
@@ -228,6 +233,7 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
       <div className="card-art">
         <Img src={img} width={s === 'landscape' ? 400 : 260} alt={itemTitle(item)} fallback={<Fallback title={itemTitle(item)} icon={fallbackIcon(item)} />} />
         {trailerOn && <TrailerPreview itemId={item.id} active muted={!focusTrailer?.sound} onEnded={() => setTrailerOn(false)} />}
+        {s !== 'landscape' && <PosterOverlay item={item} prefs={badges} fresh={isNew} />}
         {quickActions && !tv && (
           <div className="card-hover">
             <div className="card-hover-badges">

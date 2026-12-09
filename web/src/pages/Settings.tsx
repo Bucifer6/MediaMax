@@ -5,7 +5,8 @@ import { DeviceCapabilitiesCard } from '../components/DeviceCapabilities';
 import { AudioSettingsCard } from '../components/AudioSettings';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { SimklPin, TrackingSyncResult } from '@mediamax/shared';
-import type { Device, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
+import type { Device, PosterBadges, PosterRatingSource, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
+import { POSTER_RATING_SOURCES } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { safeExternalUrl } from '../api/client';
 import { useApp } from '../state/app';
@@ -328,6 +329,7 @@ function Display() {
           <ThemeMediaSettings />
         </div>
       </div>
+      <PosterBadgeSettings prefs={prefs} save={save} />
     </>
   );
 }
@@ -465,6 +467,44 @@ function Playback() {
 }
 
 const SKIP_SEGMENTS: SkipType[] = ['intro', 'recap', 'commercial', 'preview', 'credits'];
+
+/** Rating source names for the poster badge chooser (brands stay untranslated; `community` is the title's own rating). */
+const RATING_SOURCE_NAMES: Record<PosterRatingSource, string> = {
+  imdb: 'IMDb', tmdb: 'TMDB', rottenTomatoes: 'Rotten Tomatoes', audience: '', metacritic: 'Metacritic', trakt: 'Trakt', letterboxd: 'Letterboxd', mal: 'MyAnimeList', community: '',
+};
+const sourceName = (s: PosterRatingSource) => (s === 'audience' ? tr('web.posterBadges.audience') : s === 'community' ? tr('web.posterBadges.rating') : RATING_SOURCE_NAMES[s]);
+
+/** Settings → Display → Poster badges: ratings strip (up to three sources, in the order picked), quality, NEW. */
+function PosterBadgeSettings({ prefs, save }: { prefs: UserPreferences; save: (p: Partial<UserPreferences>) => unknown }) {
+  const cur: PosterBadges = prefs.posterBadges ?? { ratings: [], quality: false, newTag: false };
+  const set = (patch: Partial<PosterBadges>) => save({ posterBadges: { ...cur, ...patch } });
+  const toggle = (src: PosterRatingSource) => {
+    const on = cur.ratings.includes(src);
+    if (!on && cur.ratings.length >= 3) return;
+    set({ ratings: on ? cur.ratings.filter((r) => r !== src) : [...cur.ratings, src] });
+  };
+  return (
+    <div className="settings-card" id="poster-badges">
+      <h2>{tr('web.posterBadges.title')}</h2>
+      <Field label={tr('web.posterBadges.ratings')} hint={tr('web.posterBadges.ratingsHint')}>
+        <div className="chip-row" role="group" aria-label={tr('web.posterBadges.ratings')}>
+          {POSTER_RATING_SOURCES.map((src) => {
+            const on = cur.ratings.includes(src);
+            return (
+              <button key={src} type="button" className="chip chip-sm" aria-pressed={on} disabled={!on && cur.ratings.length >= 3} onClick={() => toggle(src)}>
+                {on ? `${cur.ratings.indexOf(src) + 1}. ` : ''}{sourceName(src)}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+      <div className="switch-group">
+        <Switch checked={cur.quality} onChange={(v) => set({ quality: v })} label={tr('web.posterBadges.quality')} hint={tr('web.posterBadges.qualityHint')} />
+        <Switch checked={cur.newTag} onChange={(v) => set({ newTag: v })} label={tr('web.posterBadges.newTag')} hint={tr('web.posterBadges.newTagHint')} />
+      </div>
+    </div>
+  );
+}
 
 /** Subtitle appearance with a live preview (applies to the video and live TV players). */
 function SubtitleSettings() {
@@ -1127,7 +1167,7 @@ export default function SettingsPage() {
     ...(features.linkCodes && !profileSession ? [{ to: 'link', get label() { return tr('settings.linkADevice'); }, icon: 'link' as IconName, keywords: 'code tv sign in pair', get subtitle() { return tr('settings.signInOnA'); } }] : []),
   ];
   const prefsGroup: Section[] = [
-    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
+    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite poster badges ratings imdb rotten tomatoes 4k hdr quality', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
     { to: 'appearance', get label() { return tr('settings.themes'); }, icon: 'palette', keywords: 'appearance colours colors look theme', get subtitle() { return tr('settings.pickHowLooks', { server: branding.serverName }); } },
     { to: 'playback', get label() { return tr('player.stat.playback'); }, icon: 'play', keywords: 'quality bitrate audio subtitles language captions autoplay next skip intro music crossfade replaygain lyrics karaoke visualiser night mode dialogue device codecs radio host dj your dj voice commentary play rules', get subtitle() { return tr('settings.qualityLanguagesSubtitlesAudio'); } },
     ...(features.downloads && (user?.allowDownloads || user?.isAdmin) ? [{ to: 'downloads', get label() { return tr('settings.downloads'); }, icon: 'download' as IconName, keywords: 'offline sync auto download rules', get subtitle() { return tr('settings.keepTitlesOnYour'); } }] : []),
