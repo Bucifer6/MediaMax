@@ -1,6 +1,6 @@
 # Playlist transfer — design
 
-Status: draft for the owner's approval. Date: 2026-12-09.
+Status: for the owner's approval. Date: 2026-12-09.
 
 ## Intent
 
@@ -53,7 +53,10 @@ library doesn't have are skipped and listed in a report.
 
 - **Spotify (Feb 2026 rules):** development-mode app owned by a Premium account, at most **5 allowlisted Spotify
   accounts** (added by e-mail in Spotify's dashboard), Authorization Code + PKCE, redirect to an `https://` address
-  registered in the app. Scopes: `playlist-read-private playlist-read-collaborative`. Spotify returns ISRCs for tracks.
+  registered in the app. Scopes: `playlist-read-private playlist-read-collaborative`. Items come from
+  `/playlists/{id}/items` and only for playlists the user **owns or collaborates on**; followed playlists by others
+  and Spotify-made ones can't be read. Tracks carry ISRCs (`external_ids`, removed in Feb 2026 and restored in March
+  2026); the matcher must still work without them.
 - **Google / YouTube:** OAuth **device flow** ("enter this code at google.com/device"), client type "TVs and Limited
   Input devices", scope `youtube.readonly`. Unverified apps: users added as test users (≤ 100), refresh tokens last
   7 days (irrelevant: tokens are used once). YouTube Music playlists are YouTube playlists (same ids). Video titles
@@ -116,11 +119,26 @@ Order, stopping at the first confident hit, only among tracks the user may see:
 ### Import job
 
 - One job per user at a time, a few server-wide; runs in the background with progress (reading, matching, saving).
-- Creates a playlist named as at the source (description: "Imported from Spotify on 2026-12-09"); re-import of the
-  same source playlist (source + sourceId remembered per user) adds new songs to that playlist instead of
-  duplicating it, keeping the user's own edits.
+- Creates a playlist named as at the source (description: "Imported from Spotify on 2026-12-09").
+- **Re-import (Claude's call):** each user's imports remember the source playlist (source + its id; for files and
+  links without an id, source + playlist name) and which source songs were already added. Importing it again:
+  - adds only source songs not added before, at the end: songs that were missing last time and are now in the
+    library come in; songs the user removed from the MediaMax playlist do **not** come back;
+  - leaves songs that were removed from the source playlist, the user's order and the name alone;
+  - makes a new playlist if the user deleted the earlier one;
+  - is per kind of source: a Spotify sign-in import and a Spotify file import of the same playlist are separate.
+- **Playlists that can't be read (Claude's call):** sign-in sources list them greyed out with the reason and a way
+  round it (Spotify: "copy it into a playlist of your own in Spotify, or export it with TuneMyMusic and upload the
+  file").
 - Result per playlist: matched count, "check this" list, missing list (title, artist, album) — viewable, copyable,
   downloadable as CSV — kept until the user dismisses it.
+
+### Who can use it (Claude's call)
+
+- Every signed-in user, for themselves, behind its own admin switch **Playlist import** (default on), separate from
+  "Import my watch history" (`allowSelfImport`): the Plex PIN sign-in is shared code, not shared permission.
+- Kids profiles can't use it (as with history import): the profile owner imports instead.
+- Matching only sees tracks the user may access, so songs outside their libraries count as missing.
 
 ### Web UI
 
