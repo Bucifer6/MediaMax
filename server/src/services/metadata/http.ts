@@ -223,6 +223,10 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
   if (opts.form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
   else if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   let lastErr: Error | null = null;
+  // A form POST (an OAuth code or token exchange) is sent again only after a 429, which turns it away unprocessed:
+  // after a timeout, a dropped connection or a 5xx it may have been used, and re-sending a code gets invalid_grant
+  // (some services then revoke the tokens issued for it).
+  const once = !!opts.form;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await gate(service, () => {
@@ -232,7 +236,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
           redirect: opts.manualRedirect ? 'manual' : 'follow', signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
         });
       });
-      if (res.status === 429 || res.status === 503) {
+      if (res.status === 429 || (res.status === 503 && !once)) {
         const ra = Number(res.headers.get('retry-after'));
         await sleep(Math.min(Number.isFinite(ra) && ra > 0 ? ra * 1000 : 1000 * 2 ** attempt, 10000));
         lastErr = new ProviderError(`${service}: rate limited (HTTP ${res.status})`, res.status);
@@ -275,6 +279,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
       return { status: res.status, data, cached: false };
     } catch (e) {
       if (e instanceof ProviderError && e.status !== null && e.status !== 429 && e.status !== 503 && e.status < 500) throw e;
+      if (once) throw e instanceof ProviderError ? e : new ProviderError(`${service}: ${(e as Error)?.message ?? 'request failed'}`);
       lastErr = e as Error;
       if (attempt < 2) await sleep(300 * (attempt + 1));
     }

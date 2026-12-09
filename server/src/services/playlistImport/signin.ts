@@ -22,7 +22,8 @@ import { listTidal, readTidal } from './tidal.js';
  * - Redirect sign-ins (Spotify, Tidal) use Authorization Code + PKCE (S256). The verifier never leaves the server;
  *   `state` is 256 random bits, single use, valid only for its own service and session, and compared in constant time.
  *   The callback is unauthenticated: `state` alone identifies the session, and the session's user is returned.
- * - At most 3 open sessions per user (all kinds count).
+ * - At most 3 open sessions per user (all kinds count). Opening a 4th drops the user's oldest one that no running
+ *   import uses, sessions that never got signed in first; a session a job reads from is never dropped for this.
  */
 
 export type SignInSource = 'spotify' | 'tidal' | 'youtube' | 'plex';
@@ -54,6 +55,8 @@ interface Session {
   ctx: SourceCtx | null;
   error?: string;
   playlists?: SourcePlaylistData[];
+  /** A running import reads from this session (claimSession): it is not evicted to make room. */
+  busy?: boolean;
 }
 
 const SESSION_TTL_MS = 30 * 60_000;
@@ -93,17 +96,25 @@ function sweep() {
   for (const [id, s] of sessions) if (s.expires <= t) drop(id);
 }
 
-function assertAllowed(user: User) {
+export function assertAllowed(user: User) {
   if (getSettings().playlistImport?.enabled === false) throw forbidden('Playlist import is turned off on this server');
   if (user.isKids) throw forbidden('Kids profiles cannot import playlists');
 }
 
-/** Reserve a session for the user (before any outbound call, so the per-user cap can't be raced). */
+const isLinked = (s: Session) => !!(s.ctx || s.playlists);
+
+/**
+ * Reserve a session for the user (before any outbound call, so the per-user cap can't be raced). At the cap, the
+ * user's oldest idle session goes (one never signed in before a signed-in or file one); never one a job is using.
+ */
 function open(user: User, source: PlaylistImportSource, fill: Partial<Session> = {}): Session {
   sweep();
-  let mine = 0;
-  for (const s of sessions.values()) if (s.userId === user.id) mine++;
-  if (mine >= MAX_PER_USER) throw new HttpError(429, 'You already have 3 imports open: finish or close one first', 'rate_limited');
+  const mine = [...sessions.values()].filter((s) => s.userId === user.id);
+  if (mine.length >= MAX_PER_USER) {
+    const idle = mine.filter((s) => !s.busy).sort((a, b) => Number(isLinked(a)) - Number(isLinked(b)) || a.expires - b.expires);
+    if (!idle.length) throw new HttpError(429, 'You already have 3 imports open: finish or close one first', 'rate_limited');
+    drop(idle[0].id);
+  }
   const id = random(32);
   const timer = setTimeout(() => drop(id), SESSION_TTL_MS);
   timer.unref();
@@ -194,31 +205,32 @@ export async function startSignIn(user: User, source: SignInSource, origin: stri
  * burnt. This stops someone forwarding their own sign-in link to another person and so linking that person's account
  * into their session (the service may skip its consent screen for an app the person already allowed).
  */
-export async function finishRedirect(source: 'spotify' | 'tidal', state: string, code: string | null, error: string | null, browserSessionId?: string | null): Promise<{ userId: string; sessionId: string }> {
+export async function finishRedirect(source: 'spotify' | 'tidal', state: string, code: string | null, error: string | null, browserSessionId?: string | null): Promise<{ userId: string; sessionId: string; error?: 'denied' | 'failed' }> {
   sweep();
   const given = typeof state === 'string' ? state : '';
   let s: Session | undefined;
   if (given && given.length <= 200 && (source === 'spotify' || source === 'tidal')) {
     for (const x of sessions.values()) if (x.source === source && x.redirect?.state && sameSecret(x.redirect.state, given)) s = x;
   }
-  if (!s || !s.redirect) throw badRequest('This sign-in has expired or was already used: start again');
+  if (!s || !s.redirect) throw new HttpError(400, 'This sign-in has expired or was already used: start again', 'signin_expired');
   const r = s.redirect;
   const verifier = r.verifier;
   r.state = null;
   r.verifier = null;
   const label = LABEL[source];
   const done = { userId: s.userId, sessionId: s.id };
+  const failed = { ...done, error: 'failed' as const };
   if (browserSessionId !== undefined && !(typeof browserSessionId === 'string' && sameSecret(browserSessionId, s.id))) {
     s.error = 'Finish signing in in the same browser you started in: start again';
-    throw badRequest(s.error);
+    throw new HttpError(400, s.error, 'other_browser');
   }
   if (error) {
     s.error = error === 'access_denied' ? DENIED : `${label} sign-in failed (${clean(error) || 'unknown error'})`;
-    return done;
+    return error === 'access_denied' ? { ...done, error: 'denied' } : failed;
   }
   if (!code || typeof code !== 'string' || code.length > 4096 || !verifier) {
     s.error = `${label} sign-in failed: no sign-in code came back`;
-    return done;
+    return failed;
   }
   const pi = getSettings().playlistImport;
   const form: Record<string, string> = { grant_type: 'authorization_code', code, redirect_uri: r.redirectUri, client_id: pi?.[source]?.clientId ?? '', code_verifier: verifier };
@@ -237,12 +249,14 @@ export async function finishRedirect(source: 'spotify' | 'tidal', state: string,
     if (!(e instanceof ProviderError)) throw e;
     why = `${label} did not answer`;
   }
-  if (sessions.get(s.id) !== s) return done; // ended meanwhile: keep nothing
+  if (sessions.get(s.id) !== s) return failed; // ended meanwhile: keep nothing
   if (token) {
     s.ctx = linked(token);
     s.error = undefined;
-  } else s.error = `${label} sign-in failed (${why}): start again`;
-  return done;
+    return done;
+  }
+  s.error = `${label} sign-in failed (${why}): start again`;
+  return failed;
 }
 
 const state = (s: Session): { linked: boolean; error?: string } => (s.ctx || s.playlists ? { linked: true } : s.error ? { linked: false, error: s.error } : { linked: false });
@@ -327,6 +341,18 @@ export async function readSourcePlaylist(user: User, sessionId: string, playlist
     case 'plex': return withCtx(s, (c) => readPlex(c, id));
     default: throw notFound('That import has ended: start again');
   }
+}
+
+/**
+ * Mark the user's session as read by a starting import (until endSession): it must be signed in (or hold a link /
+ * file), and only one import can use it. Returns its source.
+ */
+export function claimSession(user: User, sessionId: string): PlaylistImportSource {
+  const s = own(user, sessionId);
+  if (s.busy) throw new HttpError(409, 'This import is already running', 'conflict');
+  if (!isLinked(s)) throw badRequest(s.error ?? 'Finish signing in first');
+  s.busy = true;
+  return s.source;
 }
 
 /** A session over playlists already read (a pasted link or an uploaded file). */

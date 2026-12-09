@@ -2223,6 +2223,8 @@ export type ServerEvent =
   /** Admins: progress of an import from another server (Admin → Import from another server). */
   | { type: 'import.updated'; job: ImportJob }
   | { type: 'selfImport.updated'; job: SelfImportJob }
+  /** The user's playlist import (Playlists → Import playlists): progress and, at the end, the results. */
+  | { type: 'playlistImport.updated'; job: PlaylistImportJob }
   /** Same, for older clients (Emby imports only). */
   | { type: 'embyImport.updated'; job: EmbyImportJob }
   | { type: 'recording.updated'; recording: Recording }
@@ -6993,6 +6995,19 @@ export interface PlaylistImportJob {
   finishedAt: string | null;
   results: PlaylistImportPlaylistResult[];
   error: string | null;
+}
+
+/** `GET /playlist-import`: whether this user may import, which sources the admin set up, and the running or last job. */
+export interface PlaylistImportInfo {
+  enabled: boolean;
+  sources: Record<PlaylistImportSource, boolean>;
+  job: PlaylistImportJob | null;
+}
+
+/** A pasted link or an uploaded file, read and waiting in an import session: tick playlists and run it. */
+export interface PlaylistImportOpened {
+  sessionId: string;
+  playlists: SourcePlaylistInfo[];
 }
 
 export interface ServerSettings {

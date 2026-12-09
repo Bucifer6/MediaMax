@@ -21,7 +21,10 @@ const server = http.createServer((req, res) => {
     let r: Reply;
     for (const h of routes) if ((r = h(req, u, body))) break;
     r ??= { status: 404, body: { error: 'nope' } };
-    res.writeHead(r.status ?? 200, { 'content-type': 'application/json', ...(r.headers ?? {}) }).end(r.body === undefined ? '' : JSON.stringify(r.body));
+    const reply = r;
+    const send = () => void res.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...(reply.headers ?? {}) }).end(reply.body === undefined ? '' : JSON.stringify(reply.body));
+    if (reply.headers?.['x-delay']) setTimeout(send, 500);
+    else send();
   });
 });
 await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -606,15 +609,80 @@ test('a session is gone after 30 minutes, and its state can no longer finish', a
   assert.equal(callsTo('/spaccounts/api/token').length, 1, 'only the first sign-in exchanged a code');
 });
 
-test('at most 3 open sessions per user (static sessions count too); ending one frees a slot', async () => {
-  const a = await si.startSignIn(ana, 'spotify', ORIGIN);
-  await si.startSignIn(ana, 'tidal', ORIGIN);
-  si.openStaticSession(ana, 'file', [{ id: 'x', name: 'X', tracks: [] }]);
-  await assert.rejects(si.startSignIn(ana, 'spotify', ORIGIN), (e: any) => e.statusCode === 429);
-  assert.throws(() => si.openStaticSession(ana, 'deezer', []), (e: any) => e.statusCode === 429);
-  await si.startSignIn(bob, 'spotify', ORIGIN); // other users are not affected
-  si.endSession(ana, a.sessionId);
-  await si.startSignIn(ana, 'spotify', ORIGIN);
+test('at most 3 open sessions per user (static sessions count too): a 4th evicts the oldest one not in use by a job, unlinked first', async () => {
+  spotifyRoutes();
+  const live = (user: typeof ana, id: string) => si.signInState(user, id).then(() => true, (e: any) => (e.statusCode === 404 ? false : Promise.reject(e)));
+  const linkedId = await linkedSpotify(); // oldest, signed in
+  const pending = await si.startSignIn(ana, 'tidal', ORIGIN); // not signed in
+  const file = si.openStaticSession(ana, 'file', [{ id: 'x', name: 'X', tracks: [] }]);
+  const bobs = await si.startSignIn(bob, 'spotify', ORIGIN); // other users are not affected
+
+  clock += 1000;
+  const fourth = si.openStaticSession(ana, 'deezer', []);
+  assert.equal(await live(ana, pending.sessionId), false, 'the unlinked sign-in goes first');
+  assert.ok(await live(ana, linkedId) && await live(ana, file) && await live(ana, fourth));
+
+  // A session a running job reads from is never evicted: the oldest idle one goes instead.
+  si.claimSession(ana, linkedId);
+  clock += 1000;
+  const fifth = await si.startSignIn(ana, 'spotify', ORIGIN);
+  assert.equal(await live(ana, file), false);
+  assert.ok(await live(ana, linkedId), 'in use by a job');
+  clock += 1000;
+  si.openStaticSession(ana, 'file', []);
+  assert.equal(await live(ana, fifth.sessionId), false, 'the unlinked one again, before older linked or static ones');
+  assert.ok(await live(ana, fourth));
+  assert.ok(await live(ana, linkedId));
+  assert.ok(await live(bob, bobs.sessionId));
+  si.endSession(ana, linkedId);
+  assert.equal(await live(ana, linkedId), false);
+});
+
+test('a session in use by a job: claimed once, only by its owner, and only when signed in', async () => {
+  spotifyRoutes();
+  const id = await linkedSpotify();
+  await assert.rejects(async () => si.claimSession(bob, id), (e: any) => e.statusCode === 404);
+  assert.equal(si.claimSession(ana, id), 'spotify');
+  await assert.rejects(async () => si.claimSession(ana, id), (e: any) => e.statusCode === 409);
+  const pending = await si.startSignIn(ana, 'tidal', ORIGIN);
+  await assert.rejects(async () => si.claimSession(ana, pending.sessionId), (e: any) => e.statusCode === 400);
+});
+
+test('a token exchange is never re-sent after a server error or a timeout (the code may have been used); 429 is retried', async () => {
+  let n = 0;
+  let mode: 'error' | 'slow' | 'limited' = 'error';
+  routes.push((req, u) => {
+    if (u.pathname !== '/spaccounts/api/token') return undefined;
+    n++;
+    if (mode === 'error') return { status: 502, body: { error: 'bad gateway' } };
+    if (mode === 'limited' && n === 1) return { status: 429, body: {}, headers: { 'retry-after': '1' } };
+    if (mode === 'slow') return { status: 200, body: { access_token: 'late' }, headers: { 'x-delay': '1' } };
+    return { body: { access_token: 'sp-token' } };
+  });
+  const s1 = await si.startSignIn(ana, 'spotify', ORIGIN);
+  await si.finishRedirect('spotify', q((s1 as any).url).get('state')!, 'good-code', null);
+  assert.equal(n, 1, 'one exchange after a 502');
+  assert.match((await si.signInState(ana, s1.sessionId)).error!, /did not answer/);
+
+  // A plain GET is still retried after a 5xx.
+  const { providerFetch } = await import('../src/services/metadata/http.ts');
+  n = 0;
+  await assert.rejects(providerFetch('spotifyAccounts', `${BASE}/spaccounts/api/token`, { ttlHours: 0 }));
+  assert.equal(n, 3, 'GET retried');
+
+  // A form POST that times out is not re-sent.
+  n = 0;
+  mode = 'slow';
+  await assert.rejects(providerFetch('spotifyAccounts', `${BASE}/spaccounts/api/token`, { method: 'POST', form: { code: 'c' }, timeoutMs: 100 }));
+  assert.equal(n, 1, 'form POST not retried after a timeout');
+
+  // 429 with Retry-After: the request was turned away unprocessed, so it is sent again.
+  n = 0;
+  mode = 'limited';
+  const s2 = await si.startSignIn(ana, 'spotify', ORIGIN);
+  await si.finishRedirect('spotify', q((s2 as any).url).get('state')!, 'good-code', null);
+  assert.equal(n, 2);
+  assert.deepEqual(await si.signInState(ana, s2.sessionId), { linked: true });
 });
 
 test('static (link / file) sessions: list and read their playlists, owner only', async () => {
