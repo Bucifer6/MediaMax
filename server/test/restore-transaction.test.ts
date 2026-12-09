@@ -34,6 +34,11 @@ test('restore validates before replacement and recovers an interrupted filesyste
   }));
   fs.renameSync(live, live + '.restore-old-' + id);
   fs.writeFileSync(live, 'partial swap');
+  const valid = fs.readFileSync(pending);
+  fs.writeFileSync(pending, 'incomplete archive');
+  assert.throws(apply);
+  assert.equal(fs.readFileSync(live, 'utf8'), 'previous');
+  fs.writeFileSync(pending, valid);
   apply();
   assert.deepEqual(fs.readFileSync(live), fs.readFileSync(incoming));
   assert.equal(fs.existsSync(live + '.restore-old-' + id), false);

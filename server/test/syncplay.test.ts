@@ -95,3 +95,22 @@ test('server: one user on two devices — the buffering device leaving releases 
   leaveAll(phone);
   leaveAll(host);
 });
+
+test('room capacity is shared by a user’s devices and released on disconnect', async () => {
+  const user = await createUser({ username: 'sp-limit', password: 'pass1234' });
+  const replies: Array<{ type: string }> = [];
+  const first = { userId: user.id, send: (m: { type: string }) => replies.push(m) } as any;
+  const second = { ...first };
+  try {
+    for (let i = 0; i < 4; i++) handleSyncPlay(first, { type: 'syncplay.create', itemId: null });
+    assert.equal(replies.filter(m => m.type === 'syncplay.state').length, 4);
+    handleSyncPlay(second, { type: 'syncplay.create', itemId: null });
+    assert.equal(replies.at(-1)?.type, 'error');
+    leaveAll(first);
+    handleSyncPlay(second, { type: 'syncplay.create', itemId: null });
+    assert.equal(replies.at(-1)?.type, 'syncplay.state');
+  } finally {
+    leaveAll(first);
+    leaveAll(second);
+  }
+});

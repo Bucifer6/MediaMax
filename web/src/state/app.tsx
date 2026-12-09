@@ -107,6 +107,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         api.branding.get(),
         hadToken ? api.auth.me() : Promise.resolve(null),
         hadToken ? api.libraries.list() : Promise.resolve(null),
+        hadToken ? refreshUrlToken() : Promise.resolve(),
       ]);
       if (cancelled) return;
       if (brand.status === 'fulfilled') {

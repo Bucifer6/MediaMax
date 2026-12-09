@@ -2,7 +2,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
-import { refreshUrlToken } from './api/client';
 import './styles/fonts.css';
 import './styles/base.css';
 import './styles/components.css';
@@ -32,9 +31,6 @@ installPrefetch();
 // Offline page on reload/fresh open while the server is down (production builds, browsers only).
 registerServiceWorker();
 
-// A short-lived media token for ?token= URLs, ready before the first poster or stream asks for one.
-const mediaReady = refreshUrlToken();
-
 const mount = () => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
@@ -46,4 +42,5 @@ const mount = () => {
 };
 // English is synchronous (bundled); non-English fetches only the active language chunk before first paint.
 const initialLocale = getLocale();
-void Promise.all([mediaReady, hasLocaleCatalog(initialLocale) || ensureLocale(initialLocale)]).finally(mount);
+if (hasLocaleCatalog(initialLocale)) mount();
+else void ensureLocale(initialLocale).finally(mount);
