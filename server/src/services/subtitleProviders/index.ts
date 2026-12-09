@@ -21,6 +21,7 @@ import { subsRoProvider } from './subsro.js';
 import { parseRelease, scoreRelease } from './release.js';
 import { archiveKind, archiveUnsupportedReason, extractArchive, KEEP_EXT, pickSubtitleFile } from './archive.js';
 import { cleanSubtitle } from './cleanup.js';
+import { opensOtherSources } from '../../util/sniff.js';
 import { syncWithAlass } from './tools.js';
 import { lang2 } from './lang.js';
 import { providerLabel, refreshMediaSubs, saveSubtitle, setProviderLabel } from './storage.js';
@@ -212,6 +213,9 @@ export async function fetchProcessed(provider: SubtitleProvider, raw: ProviderSu
     if (!sniffed) throw new HttpError(422, `Unsupported subtitle file (${path.basename(name)})`, 'unsupported_subtitle');
     ext = sniffed;
   }
+  // A subtitle is plain text: one that FFmpeg would open as a DASH or HLS manifest (whatever its name) would make the
+  // server fetch the URLs inside it when the track is converted.
+  if (opensOtherSources(data)) throw new HttpError(422, `Unsupported subtitle file (${path.basename(name)})`, 'unsupported_subtitle');
   const fmt = ext as 'srt' | 'ass' | 'vtt';
   const cleaned = cleanSubtitle(data, raw.language, fmt);
   let out: Buffer = Buffer.from(cleaned.text, 'utf8');
