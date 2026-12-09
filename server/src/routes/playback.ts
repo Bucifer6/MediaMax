@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DownloadQuality, PlaybackPrepareRequest, PlaybackRequest, ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
-import { clientHints, requireAdmin, requireUser, remoteAddr } from '../http.js';
+import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
 import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, transcodeCount, getSession, listSessions, sessionProgress, startPlayback, stopSession, touchSession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
@@ -212,7 +212,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { sessionId: string } }>('/playback/sessions/:sessionId', async (req) => {
-    const a = requireUser(req);
+    const a = requireActingUser(req);
     const s = getSession(req.params.sessionId);
     if (s && s.ctx.user.id !== a.user.id && !a.user.isAdmin) throw forbidden();
     stopSession(req.params.sessionId);

@@ -42,3 +42,25 @@ test('a sidecar that is a manifest never reaches FFmpeg, and text sidecars are r
   const args = extractArgs('/x/Movie.srt', null, 'vtt', 'subrip', '/tmp/out.vtt');
   assert.deepEqual(args.slice(args.indexOf('-i') - 2, args.indexOf('-i')), ['-f', 'srt']);
 });
+
+test('behind a media-URL token an administrator acts as an ordinary user, even where the handler checks admin rights', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const admin = await createUser({ username: 'sr14-admin', password: 'password123', isAdmin: true });
+  const other = await createUser({ username: 'sr14-other', password: 'password123' });
+  const session = issueToken(admin.id, { deviceId: 'sr14-admin-device', deviceName: 'Browser', platform: 'web' }).token;
+  issueToken(other.id, { deviceId: 'sr14-other-device', deviceName: 'Other TV', platform: 'androidtv' });
+  const media = (await app.inject({ url: '/api/v1/auth/url-token', headers: bearer(session) })).json().token as string;
+  db.run("INSERT INTO items (id, type, title, sort_title, added_at, updated_at) VALUES ('sr14-movie', 'movie', 'M', 'm', '2026', '2026')");
+  const collection = { kind: 'collection', title: 'For everyone', filter: { rules: [] } };
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/smart', headers: bearer(media), payload: collection })).statusCode, 403);
+  assert.ok([403, 404].includes((await app.inject({ method: 'POST', url: '/api/v1/items/sr14-movie/markers', headers: bearer(media), payload: { type: 'intro', startMs: 0, endMs: 60000 } })).statusCode));
+  const devices = (await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(media) })).json() as { deviceName: string }[];
+  assert.ok(!devices.some((d) => d.deviceName === 'Other TV'));
+  // The administrator's own session still can.
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/smart', headers: bearer(session), payload: collection })).statusCode, 200);
+  assert.ok(((await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(session) })).json() as { deviceName: string }[]).some((d) => d.deviceName === 'Other TV'));
+});

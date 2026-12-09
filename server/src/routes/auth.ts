@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateUserRequest, LoginRequest, PinLoginRequest, UpdateMeRequest, UpdateUserRequest } from '@mediamax/shared';
-import { requireAdmin, requireAdminDevice, requireDeviceSession, requireProfileEditor, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireDeviceSession, requireProfileEditor, requireUser, deviceFromRequest, remoteAddr, noCache, requireActingUser } from '../http.js';
 import * as auth from '../services/auth.js';
 import * as oidc from '../services/oidc.js';
 import * as invites from '../services/invites.js';
@@ -240,7 +240,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return limited(ip, () => passwordLinks.usePasswordLink(req.params.token, { ...(req.body ?? ({} as UsePasswordLinkRequest)), ...deviceFromRequest(req, req.body) }, ip ?? undefined));
   });
 
-  app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireUser(req), req.query.all === 'true'));
+  app.get<{ Querystring: { all?: string } }>('/auth/devices', async (req) => auth.listDevices(requireActingUser(req), req.query.all === 'true'));
   app.delete<{ Params: { id: string } }>('/auth/devices/:id', async (req) => {
     auth.revokeDevice(requireDeviceSession(req), req.params.id);
     return { ok: true };

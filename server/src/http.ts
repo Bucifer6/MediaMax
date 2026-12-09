@@ -51,6 +51,16 @@ export function requireUser(req: FastifyRequest): AuthContext {
   return req.auth;
 }
 
+/**
+ * The signed-in user for routes that decide inside the handler what an administrator may do (manage everyone's
+ * requests, podcasts, smart collections, segment markers, devices, streams). A media-URL token is enough to stream,
+ * not to run the server (see requireAdmin), so behind one an administrator acts as an ordinary user here.
+ */
+export function requireActingUser(req: FastifyRequest): AuthContext {
+  const ctx = requireUser(req);
+  return ctx.viaUrlToken && ctx.user.isAdmin ? { ...ctx, user: { ...ctx.user, isAdmin: false } } : ctx;
+}
+
 /** Profile edits accept signed-in users and integration keys, but never a credential from a media URL. */
 export function requireProfileEditor(req: FastifyRequest): AuthContext {
   const ctx = requireUser(req);
