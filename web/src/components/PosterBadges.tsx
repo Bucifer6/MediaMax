@@ -1,4 +1,4 @@
-import type { Item, ItemQuality, PosterBadges as PosterBadgePrefs, PosterRatingSource } from '@mediamax/shared';
+import type { Item, ItemQuality, PosterBadgeKind, PosterBadges as PosterBadgePrefs, PosterRatingSource } from '@mediamax/shared';
 import { t as tr } from '../i18n';
 
 /** One rating as a poster badge shows it. */
@@ -20,13 +20,28 @@ const NAMES: Record<PosterRatingSource, string> = {
 const one = (v: number) => (Math.round(v * 10) / 10).toFixed(1);
 const pct = (v: number) => `${Math.round(v)}%`;
 
-/** The ratings a poster shows, in the profile's order, leaving out sources the title has no rating from. Pure. */
-export function ratingEntries(item: Pick<Item, 'ratings' | 'communityRating'>, sources: readonly PosterRatingSource[]): RatingEntry[] {
-  const r = item.ratings ?? {};
+/** The order "fill gaps" takes stand-ins from when a chosen rating is missing. */
+export const FILL_ORDER: readonly PosterRatingSource[] = ['imdb', 'tmdb', 'trakt', 'letterboxd', 'rottenTomatoes', 'metacritic', 'audience', 'mal', 'community'];
+
+const valueOf = (item: Pick<Item, 'ratings' | 'communityRating'>, source: PosterRatingSource) => {
+  const v = source === 'community' ? item.communityRating : (item.ratings as Record<string, number | undefined> | null | undefined)?.[source];
+  return v != null && Number.isFinite(v) && v > 0 ? v : null;
+};
+
+/**
+ * The ratings a poster shows, in the profile's order (at most 4), leaving out sources the title has no rating from —
+ * or, with `fillGaps`, standing in the next rating it does have (FILL_ORDER) that isn't shown already. Pure.
+ */
+export function ratingEntries(item: Pick<Item, 'ratings' | 'communityRating'>, sources: readonly PosterRatingSource[], fillGaps = false): RatingEntry[] {
+  const chosen = sources.slice(0, 4);
+  const used = new Set<PosterRatingSource>();
   const out: RatingEntry[] = [];
-  for (const source of sources.slice(0, 3)) {
-    const v = source === 'community' ? item.communityRating : (r as Record<string, number | undefined>)[source];
-    if (v == null || !Number.isFinite(v) || v <= 0) continue;
+  for (const want of chosen) {
+    let source: PosterRatingSource | undefined = valueOf(item, want) != null && !used.has(want) ? want : undefined;
+    if (!source && fillGaps) source = FILL_ORDER.find((s) => !used.has(s) && !chosen.includes(s) && valueOf(item, s) != null);
+    if (!source) continue;
+    used.add(source);
+    const v = valueOf(item, source)!;
     const name = source === 'community' ? tr('web.posterBadges.rating') : NAMES[source];
     switch (source) {
       case 'imdb':
@@ -48,14 +63,59 @@ export function ratingEntries(item: Pick<Item, 'ratings' | 'communityRating'>, s
   return out;
 }
 
-/** The quality chips a poster shows ("4K", "DV", "ATMOS"). Pure. */
-export function qualityChips(q: ItemQuality | null | undefined): { text: string; label: string }[] {
-  if (!q) return [];
-  const out: { text: string; label: string }[] = [];
-  if (q.res) out.push({ text: q.res, label: q.res === '4K' ? tr('web.ui.ultraHd4k') : q.res });
-  if (q.hdr === 'dv') out.push({ text: tr('web.ui.dv'), label: tr('settings.deviceCaps.dolbyVision') });
-  else if (q.hdr === 'hdr') out.push({ text: 'HDR', label: tr('web.ui.highDynamicRange') });
-  if (q.atmos) out.push({ text: tr('web.ui.atmos'), label: tr('web.ui.dolbyAtmos') });
+/** One badge as a poster shows it. */
+export interface BadgeEntry {
+  kind: PosterBadgeKind;
+  text: string;
+  label: string;
+}
+
+/**
+ * The badges a poster shows, in the profile's order, at most `max`: only those the title has (NEW only when `fresh`).
+ * With both HDR and Dolby Vision chosen, a Dolby Vision title shows DV alone. Pure.
+ */
+export function badgeEntries(
+  item: Pick<Item, 'quality' | 'contentRating'>, kinds: readonly PosterBadgeKind[], fresh: boolean, max = 8,
+): BadgeEntry[] {
+  const q: ItemQuality | null | undefined = item.quality;
+  const out: BadgeEntry[] = [];
+  for (const kind of kinds) {
+    let e: BadgeEntry | null = null;
+    switch (kind) {
+      case 'new':
+        if (fresh) e = { kind, text: tr('web.cards.new'), label: tr('web.cards.new') };
+        break;
+      case 'resolution':
+        if (q?.res) e = { kind, text: q.res, label: q.res === '4K' ? tr('web.ui.ultraHd4k') : q.res };
+        break;
+      case 'dolbyVision':
+        if (q?.hdr === 'dv') e = { kind, text: tr('web.ui.dv'), label: tr('settings.deviceCaps.dolbyVision') };
+        break;
+      case 'hdr':
+        if (q?.hdr === 'hdr' || (q?.hdr === 'dv' && !kinds.includes('dolbyVision'))) e = { kind, text: 'HDR', label: tr('web.ui.highDynamicRange') };
+        break;
+      case 'atmos':
+        if (q?.atmos) e = { kind, text: tr('web.ui.atmos'), label: tr('web.ui.dolbyAtmos') };
+        break;
+      case 'videoCodec':
+        if (q?.videoCodec) e = { kind, text: q.videoCodec, label: q.videoCodec };
+        break;
+      case 'audioCodec':
+        if (q?.audioCodec) e = { kind, text: q.audioCodec, label: q.audioCodec };
+        break;
+      case 'channels':
+        if (q?.channels) e = { kind, text: q.channels, label: q.channels };
+        break;
+      case 'certification':
+        if (item.contentRating) e = { kind, text: item.contentRating, label: item.contentRating };
+        break;
+      case 'edition':
+        if (q?.edition) e = { kind, text: q.edition, label: q.edition };
+        break;
+    }
+    if (e) out.push(e);
+    if (out.length >= max) break;
+  }
   return out;
 }
 
@@ -107,34 +167,47 @@ function Mark({ e }: { e: RatingEntry }) {
   }
 }
 
-/**
- * The badges a profile chose for posters (Settings → Display → Poster badges): quality and NEW at the top, ratings
- * in a strip along the bottom. Renders nothing without the setting.
- */
-export function PosterOverlay({ item, prefs, fresh }: { item: Item; prefs: PosterBadgePrefs | null | undefined; fresh: boolean }) {
-  if (!prefs) return null;
-  const ratings = prefs.ratings.length ? ratingEntries(item, prefs.ratings) : [];
-  const chips = prefs.quality ? qualityChips(item.quality) : [];
-  const showNew = prefs.newTag && fresh;
-  if (!ratings.length && !chips.length && !showNew) return null;
+/** The ratings overlay: a bar, a pill per rating, or bare logos and numbers. */
+function Ratings({ entries, style }: { entries: RatingEntry[]; style: PosterBadgePrefs['ratingsStyle'] }) {
   return (
-    <>
-      {(showNew || chips.length > 0) && (
-        <div className="poster-badges-top">
-          {showNew && <span className="pb-chip pb-new">{tr('web.cards.new')}</span>}
-          {chips.map((c) => <span key={c.text} className="pb-chip" title={c.label}>{c.text}</span>)}
-        </div>
-      )}
-      {ratings.length > 0 && (
-        <div className="poster-ratings" aria-label={ratings.map((r) => r.label).join(', ')}>
-          {ratings.map((r) => (
-            <span key={r.source} className="rb" title={r.label}>
-              <Mark e={r} />
-              <span className="rb-val tabular">{r.text}</span>
-            </span>
-          ))}
-        </div>
-      )}
-    </>
+    <div className={`poster-ratings pr-${style}`} aria-label={entries.map((r) => r.label).join(', ')}>
+      {entries.map((r) => (
+        <span key={r.source} className="rb" title={r.label}>
+          <Mark e={r} />
+          <span className="rb-val tabular">{r.text}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Badges({ entries, right }: { entries: BadgeEntry[]; right: boolean }) {
+  return (
+    <div className={`pb-row ${right ? 'pb-right' : 'pb-left'}`}>
+      {entries.map((b) => <span key={b.kind} className={`pb-chip ${b.kind === 'new' ? 'pb-new' : ''}`} title={b.label}>{b.text}</span>)}
+    </div>
+  );
+}
+
+/**
+ * The overlays a profile chose for posters (Settings → Display → Poster overlays): ratings at the top or bottom,
+ * badges in a corner, each on its own. Renders nothing without the setting or when the title has none of them.
+ */
+export function PosterOverlay({ item, prefs, fresh, wide = false }: { item: Item; prefs: PosterBadgePrefs | null | undefined; fresh: boolean; wide?: boolean }) {
+  if (!prefs || (wide && !prefs.landscape)) return null;
+  const ratings = prefs.ratingsOn ? ratingEntries(item, prefs.ratings, prefs.fillGaps) : [];
+  const badges = prefs.badgesOn ? badgeEntries(item, prefs.badges ?? [], fresh, prefs.maxBadges ?? 4) : [];
+  if (!ratings.length && !badges.length) return null;
+  const pos = prefs.badgePosition ?? 'topLeft';
+  const badgesTop = pos.startsWith('top');
+  const right = pos.endsWith('Right');
+  const ratingsTop = prefs.ratingsPosition === 'top';
+  const r = ratings.length > 0 && <Ratings entries={ratings} style={prefs.ratingsStyle ?? 'bar'} />;
+  const b = badges.length > 0 && <Badges entries={badges} right={right} />;
+  return (
+    <div className={`poster-overlay pb-${prefs.badgeSize ?? 'normal'}`}>
+      <div className="po-zone po-top">{ratingsTop && r}{badgesTop && b}</div>
+      <div className="po-zone po-bottom">{!badgesTop && b}{!ratingsTop && r}</div>
+    </div>
   );
 }

@@ -206,11 +206,11 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
     play(item);
   };
   const tv = isTv();
-  // The profile's poster badges (Settings → Display); they replace the hover's NEW and quality badges.
+  // The profile's poster overlays (Settings → Display); they fade under the hover, which shows its own NEW and quality.
   const badges = useApp().user?.preferences.posterBadges ?? null;
   const isNew = isNewItem(item);
-  const fresh = !tv && isNew && !badges?.newTag;
-  const quality = tv || badges?.quality ? [] : qualityTags(item.media);
+  const fresh = !tv && isNew;
+  const quality = tv ? [] : qualityTags(item.media);
   const canPlay = item.type !== 'photo';
   return (
     <Link
@@ -233,7 +233,7 @@ export const PosterCard = memo(function PosterCard({ item, shape, showProgress =
       <div className="card-art">
         <Img src={img} width={s === 'landscape' ? 400 : 260} alt={itemTitle(item)} fallback={<Fallback title={itemTitle(item)} icon={fallbackIcon(item)} />} />
         {trailerOn && <TrailerPreview itemId={item.id} active muted={!focusTrailer?.sound} onEnded={() => setTrailerOn(false)} />}
-        {s !== 'landscape' && <PosterOverlay item={item} prefs={badges} fresh={isNew} />}
+        <PosterOverlay item={item} prefs={badges} fresh={isNew} wide={s === 'landscape'} />
         {quickActions && !tv && (
           <div className="card-hover">
             <div className="card-hover-badges">

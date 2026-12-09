@@ -90,7 +90,9 @@ const SELECT_COLS = (userParam = '?') => `
     CASE WHEN i.type = 'show' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.grandparent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
          WHEN i.type = 'season' THEN (SELECT COUNT(*) FROM items e LEFT JOIN user_data eu ON eu.item_id = e.id AND eu.user_id = ${userParam} WHERE e.parent_id = i.id AND e.type = 'episode' AND COALESCE(eu.played, 0) = 0)
          ELSE NULL END unplayed,
-    CASE WHEN i.type IN ('movie','episode','video') THEN (SELECT json_array(m.width, m.height, m.hdr, json_extract(m.video_range, '$.hdrFormat'), instr(m.audio, '"atmos":true') > 0)
+    CASE WHEN i.type IN ('movie','episode','video') THEN (SELECT json_array(m.width, m.height, m.hdr, json_extract(m.video_range, '$.hdrFormat'), instr(m.audio, '"atmos":true') > 0,
+        m.video_codec, (SELECT json_array(json_extract(a.value, '$.codec'), json_extract(a.value, '$.profile'), json_extract(a.value, '$.channels'), json_extract(a.value, '$.dtsX'))
+          FROM json_each(m.audio) a ORDER BY COALESCE(json_extract(a.value, '$.channels'), 0) DESC LIMIT 1), m.edition)
       FROM media m WHERE m.item_id = i.id ORDER BY COALESCE(m.height, 0) DESC LIMIT 1) END q_media`;
 
 /** The joins every item query uses: parent/grandparent (art, titles), the viewer's user data (`ud`) and watchlist (`wl`). Binds the user id twice. */
@@ -227,16 +229,46 @@ function generatedTitle(kind: string): Pick<Item, 'titleKey' | 'titleVars'> {
   return GENERATED_TITLE_KEYS[kind] ? { titleKey: GENERATED_TITLE_KEYS[kind] } : {};
 }
 
-/** The best file's quality from the q_media column ([width, height, hdr, hdrFormat, atmos]); nothing without a file. */
+const VIDEO_CODECS: Record<string, string> = { hevc: 'HEVC', h265: 'HEVC', h264: 'H.264', avc: 'H.264', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vc1: 'VC-1' };
+const AUDIO_CODECS: Record<string, string> = { truehd: 'TrueHD', eac3: 'DD+', ac3: 'DD', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', vorbis: 'Vorbis', alac: 'ALAC' };
+
+/** Badge text for an audio track: "TrueHD", "DTS-HD MA", "DTS:X", "DD+", "PCM"… Pure. */
+export function audioLabel(codec: string | null | undefined, profile?: string | null, dtsX?: boolean | number | null): string | null {
+  const c = (codec ?? '').toLowerCase();
+  if (!c) return null;
+  if (c === 'dts') return dtsX ? 'DTS:X' : /\bMA\b|Master/i.test(profile ?? '') ? 'DTS-HD MA' : /HRA|High Res/i.test(profile ?? '') ? 'DTS-HD HRA' : 'DTS';
+  if (c.startsWith('pcm')) return 'PCM';
+  return AUDIO_CODECS[c] ?? c.toUpperCase().slice(0, 8);
+}
+
+/** "7.1", "5.1", "2.0" from a channel count. Pure. */
+export const channelLabel = (n: number | null | undefined): string | null => (!n || n < 1 ? null : n === 8 ? '7.1' : n === 6 ? '5.1' : n === 7 ? '6.1' : n <= 2 ? `${n}.0` : `${n}ch`);
+
+/**
+ * The best file's quality from the q_media column ([width, height, hdr, hdrFormat, atmos, videoCodec,
+ * [audioCodec, audioProfile, channels, dtsX], edition]); nothing without a file.
+ */
 export function qualityOf(q: string | null | undefined): Pick<Item, 'quality'> {
-  const a = q ? parseJson<[number | null, number | null, number | null, string | null, number | null] | null>(q, null) : null;
+  type Audio = [string | null, string | null, number | null, number | boolean | null] | null;
+  const a = q ? parseJson<[number | null, number | null, number | null, string | null, number | null, string | null, Audio | string, string | null] | null>(q, null) : null;
   if (!a) return {};
-  const [w, h, hdr, fmt, atmos] = a;
+  const [w, h, hdr, fmt, atmos, vcodec, audioRaw, edition] = a;
   const height = h ?? 0;
   const width = w ?? 0;
   const res = height >= 1600 || width >= 3200 ? '4K' : height >= 1000 || width >= 1800 ? '1080p' : height >= 700 || width >= 1200 ? '720p' : height || width ? 'SD' : null;
   const range = fmt === 'dolbyvision' ? 'dv' : hdr || (fmt && fmt !== 'sdr') ? 'hdr' : null;
-  return { quality: { res, hdr: range, atmos: !!atmos } };
+  // json_array nests a sub-select's JSON as text on some SQLite builds.
+  const audio: Audio = typeof audioRaw === 'string' ? parseJson<Audio>(audioRaw, null) : (audioRaw ?? null);
+  const vc = (vcodec ?? '').toLowerCase();
+  return {
+    quality: {
+      res, hdr: range, atmos: !!atmos,
+      videoCodec: vc ? VIDEO_CODECS[vc] ?? vc.toUpperCase().slice(0, 8) : null,
+      audioCodec: audio ? audioLabel(audio[0], audio[1], audio[3]) : null,
+      channels: audio ? channelLabel(audio[2]) : null,
+      edition: edition || null,
+    },
+  };
 }
 
 export function rowToItem(r: Row): Item {

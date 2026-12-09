@@ -2585,14 +2585,38 @@ export interface UserPreferences {
 export type PosterRatingSource = 'imdb' | 'tmdb' | 'rottenTomatoes' | 'audience' | 'metacritic' | 'trakt' | 'letterboxd' | 'mal' | 'community';
 export const POSTER_RATING_SOURCES: readonly PosterRatingSource[] = ['imdb', 'tmdb', 'rottenTomatoes', 'audience', 'metacritic', 'trakt', 'letterboxd', 'mal', 'community'];
 
-/** Badges drawn on posters (web and apps), per profile. Absent: none beyond the hover badges. */
+/** Badges a poster can show, beside the ratings. Quality badges come from the title's best file. */
+export type PosterBadgeKind = 'new' | 'resolution' | 'hdr' | 'dolbyVision' | 'atmos' | 'videoCodec' | 'audioCodec' | 'channels' | 'certification' | 'edition';
+export const POSTER_BADGE_KINDS: readonly PosterBadgeKind[] = ['new', 'resolution', 'hdr', 'dolbyVision', 'atmos', 'videoCodec', 'audioCodec', 'channels', 'certification', 'edition'];
+export type PosterCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
+/**
+ * Overlays drawn on posters (web and apps), per profile: a ratings overlay and a badges overlay, each on or off and
+ * tuned on its own. Absent: none beyond the hover badges.
+ */
 export interface PosterBadges {
-  /** Rating sources shown in a strip along the poster's bottom, in this order (at most 3; titles without them show fewer). */
+  /** Ratings overlay on. */
+  ratingsOn: boolean;
+  /** Rating sources in the order shown (at most 4; titles without one show fewer). */
   ratings: PosterRatingSource[];
-  /** 4K / HDR / Dolby Vision / Atmos in the top corner. */
-  quality: boolean;
-  /** NEW on titles added in the last two weeks and not started. */
-  newTag: boolean;
+  /** When a chosen rating is missing, show the next one the title has instead. */
+  fillGaps: boolean;
+  ratingsPosition: 'bottom' | 'top';
+  /** bar: one dark strip; blocks: a dark pill per rating; minimal: text and logos only. */
+  ratingsStyle: 'bar' | 'blocks' | 'minimal';
+  /** Badges overlay on. */
+  badgesOn: boolean;
+  /** Badges in the order shown. */
+  badges: PosterBadgeKind[];
+  badgePosition: PosterCorner;
+  badgeSize: 'small' | 'normal' | 'large';
+  /** Most badges on one poster (1–8). */
+  maxBadges: number;
+  /** Also on wide cards (episodes, Continue Watching). */
+  landscape: boolean;
+  /** Before overlays were split (read once, then replaced): quality chips and NEW. */
+  quality?: boolean;
+  newTag?: boolean;
 }
 
 export interface UserPreferences {
@@ -2605,6 +2629,14 @@ export interface ItemQuality {
   res: '4K' | '1080p' | '720p' | 'SD' | null;
   hdr: 'dv' | 'hdr' | null;
   atmos: boolean;
+  /** 'HEVC', 'AV1', 'H.264'… */
+  videoCodec?: string | null;
+  /** The richest audio track: 'TrueHD', 'DTS-HD MA', 'DTS:X', 'DD+', 'DD', 'AAC'… */
+  audioCodec?: string | null;
+  /** '7.1', '5.1', '2.0'… */
+  channels?: string | null;
+  /** "Director's Cut", "IMAX"… */
+  edition?: string | null;
 }
 
 export interface Item {
