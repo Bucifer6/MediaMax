@@ -1,7 +1,11 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.14
+version: 1.0.15
 ---
+
+**Le tue immagini per più film in 1.0.15**
+
+- **Le cartelle dei film con un punto nel nome** ("Guardians of the Galaxy Vol. 2 (2017)", "U.S. Marshals (1998)", "J. Edgar (2011)") ora usano il poster, lo sfondo, il logo e il movie.nfo di quella cartella invece delle immagini online. La cronologia di visione resta. Si aggiornano alla prossima scansione della libreria.
 
 **Correzioni di sicurezza nella versione 1.0.14**
 

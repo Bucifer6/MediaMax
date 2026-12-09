@@ -513,6 +513,8 @@ interface ScanCtx {
   seenItems: Set<string>;
   newItems: string[];
   force: boolean;
+  /** Movies whose files this scan gave another movie id (old → new), for carryOverRekeyed. */
+  rekeyed: Map<string, string>;
   progress: (done: number, total: number) => void;
 }
 
@@ -525,7 +527,7 @@ async function scanMovies(ctx: ScanCtx, files: FileEntry[]) {
     await prefetchListings(f);
     const dir = path.dirname(f.path);
     const inOwnFolder = dir !== f.root;
-    const folderParse = inOwnFolder ? parseMovieName(path.basename(dir)) : null;
+    const folderParse = inOwnFolder ? parseMovieName(path.basename(dir), { folder: true }) : null;
     const fileParse = parseMovieName(path.basename(f.path));
     // A folder without a year that holds several differently named videos is a shared folder ("Pixar/Cars.mkv",
     // "Pixar/Up.mkv"), not one film with versions.
@@ -538,6 +540,9 @@ async function scanMovies(ctx: ScanCtx, files: FileEntry[]) {
     const ownFolder = inOwnFolder && !!folderParse?.title && (p === folderParse || sameTitle(folderParse.title, fileParse.title));
     const key = ownFolder ? dir : `${p.title.toLowerCase()}|${p.year ?? ''}`;
     const id = stableId(ctx.lib.id, 'movie', key);
+    // The file's movie until now: when this scan keys it differently, its viewers' state follows (see carryOverRekeyed).
+    const before = db.get<{ item_id: string }>('SELECT item_id FROM media WHERE path = ?', f.path)?.item_id;
+    if (before && before !== id && !ctx.rekeyed.has(before)) ctx.rekeyed.set(before, id);
     const base = stripExt(path.basename(f.path));
     const local = await movieLocal(f.path, ownFolder);
     const ids = { ...(p.tmdbId ? { tmdb: p.tmdbId } : {}), ...(p.imdbId ? { imdb: p.imdbId } : {}) };
@@ -894,7 +899,8 @@ async function scanAudiobooks(ctx: ScanCtx, files: FileEntry[]) {
     const tags = pr?.tags ?? {};
     const rel = path.relative(first.root, key).split(path.sep);
     const isFile = key === first.path;
-    const folderTitle = stripExt(rel[rel.length - 1] ?? 'Unknown book');
+    const last = rel[rel.length - 1] ?? 'Unknown book';
+    const folderTitle = isFile ? stripExt(last) : last; // a folder's dots aren't an extension ("Vol. 2")
     // Author/Series/01 - Book  →  author = first folder, series = middle folder.
     const folderAuthor = rel.length >= 3 ? rel[0] : rel.length >= 2 ? rel[rel.length - 2] : null;
     const folderSeries = rel.length >= 3 ? rel[rel.length - 2] : null;
@@ -1235,7 +1241,7 @@ async function doScan(libId: string, opts: ScanOptions) {
   const extraFiles = type === 'movies' || type === 'shows' ? allFiles.filter((f) => isExtra(f.rel)) : [];
   let lastEmit = 0;
   const ctx: ScanCtx = {
-    lib, seenMedia: new Set(), seenItems: new Set(), newItems: [], force: !!opts.force,
+    lib, seenMedia: new Set(), seenItems: new Set(), newItems: [], force: !!opts.force, rekeyed: new Map(),
     progress: (done, total) => {
       if (Date.now() - lastEmit > 750 || done === total) {
         lastEmit = Date.now();
@@ -1247,6 +1253,7 @@ async function doScan(libId: string, opts: ScanOptions) {
     // Extras (trailers, featurettes…) are attached after the main pass so their owners exist.
     if (type === 'movies') {
       await scanMovies(ctx, files);
+      carryOverRekeyed(ctx);
       if (extraFiles.length) await scanExtras(ctx, extraFiles);
     } else if (type === 'shows') {
       await scanShows(ctx, files);
@@ -1305,6 +1312,19 @@ async function doScan(libId: string, opts: ScanOptions) {
   } finally {
     events.toAdmins({ type: 'library.scan', libraryId: libId, status: 'finished', progress: 100 });
     events.broadcast({ type: 'library.updated', libraryId: libId });
+  }
+}
+
+/**
+ * A movie whose files this scan keyed differently (a fix in how folder names are read, "Vol. 2 (2017)") is a new
+ * item: when the old one has no file left, its viewers' state moves to the new one, as for a renamed file. Run right
+ * after the movie pass, whether or not the old item is removed in this scan (its files have already left it).
+ */
+function carryOverRekeyed(ctx: ScanCtx) {
+  for (const [from, to] of ctx.rekeyed) {
+    if (ctx.seenItems.has(from) || db.get('SELECT 1 FROM media WHERE item_id = ?', from)) continue;
+    carryOver(from, to);
+    log.info(`Movie re-keyed: ${from} → ${to} (watched state, favourites and lists kept)`);
   }
 }
 

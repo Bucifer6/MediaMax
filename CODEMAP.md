@@ -178,6 +178,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 
+### Movie scanning (`server/src/services/scanner.ts scanMovies`, names `parser.ts`)
+- Does: a movie in its own folder is keyed by the folder path (item id = `stableId(lib, 'movie', key)`); one in a shared
+  folder by "title|year". Its own folder's poster/fanart/logo/movie.nfo are read only for own folders (`movieLocal`).
+- Watch out: folder names go through `parseMovieName(name, { folder: true })` (no extension stripping: "Vol. 2 (2017)"
+  lost its year before 1.0.15). A change that moves a movie's key changes its id: `carryOverRekeyed` moves the old
+  item's viewer state (`USER_ITEM_TABLES`) to the new one once the old has no file left. Test: `movie-folder-dots.test.ts`.
+
 ### Metadata retries (`server/src/services/metadata/index.ts`, task `missing-metadata` every 6 h)
 - Does: a fetch runs once per title (`providers_fetched_at`); the task asks again for what never arrived, after a day
   then doubling to a month (`retryDelayMs`): `retryMissingMetadata` (movies/shows without a TMDB match or poster,
@@ -281,6 +288,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts` |
 | `util/servablePaths.ts confinedPath` | artwork in the data folder on Windows (shard folders differ only in case: `jQ` vs `JQ`), a library symlink to `/etc` (Linux) | `security-fixes-2.test.ts`, `nas-artwork.test.ts`, `security.test.ts` |
 | MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
+| `parser.ts parseMovieName` / movie keys in `scanMovies` | movies keep their id across the change (watch history), own-folder artwork and NFO, shared folders | `movie-folder-dots.test.ts`, `local-metadata.test.ts`, `scanner-renames.test.ts`, `parser.test.ts` |
 | `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |

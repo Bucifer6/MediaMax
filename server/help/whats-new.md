@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.14
+version: 1.0.15
 ---
+
+**Your own artwork for more movies in 1.0.15**
+
+- **Movie folders with a dot in their name** ("Guardians of the Galaxy Vol. 2 (2017)", "U.S. Marshals (1998)", "J. Edgar (2011)") now use the poster, backdrop, logo and movie.nfo in that folder, instead of the online artwork. Watch history is kept. They update at the next library scan.
 
 **Security fixes in 1.0.14**
 

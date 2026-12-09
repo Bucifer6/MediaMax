@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.14
+version: 1.0.15
 ---
+
+**Propriile tale imagini pentru mai multe filme în 1.0.15**
+
+- **Dosarele de filme cu un punct în nume** („Guardians of the Galaxy Vol. 2 (2017)”, „U.S. Marshals (1998)”, „J. Edgar (2011)”) folosesc acum posterul, fundalul, logo-ul și movie.nfo din acel dosar în locul imaginilor de pe internet. Istoricul vizionărilor se păstrează. Se actualizează la următoarea scanare a bibliotecii.
 
 **Remedieri de securitate în versiunea 1.0.14**
 
