@@ -23,6 +23,7 @@ after(() => {
 const { createUser, issueToken, getUser } = await import('../src/services/auth.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { db } = await import('../src/db.ts');
+const { userAgent } = await import('../src/services/metadata/http.ts');
 const { buildApp } = await import('../src/app.ts');
 const { ANALYSIS_VERSION } = await import('../src/services/dj/analysis.ts');
 const { bus } = await import('../src/services/events.ts');
@@ -358,7 +359,9 @@ test('breaks: time checks near the hour; weather and online facts only when opte
   // MusicBrainz was asked politely (identifying UA, no contact details) for the next track's artist.
   const mbi = fetches.findIndex((f) => f.startsWith('https://musicbrainz.org/'));
   assert.ok(mbi >= 0);
-  assert.match(fetchHeaders[mbi]['user-agent'], /^Vibe\/[\w.+-]+ \(self-hosted media server\)$/);
+  // Through the metadata fetcher's MusicBrainz queue, with its User-Agent.
+  assert.equal(fetchHeaders[mbi]['user-agent'], userAgent());
+  assert.match(userAgent(), /^Vibe\/[\w.+-]+ \( self-hosted media server \)$/);
   // Cached: weather is not fetched again within 30 minutes, artist facts not again at all.
   fetches = [];
   resetHostMemory();

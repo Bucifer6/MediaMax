@@ -11,6 +11,7 @@ import { getSettings } from './settings.js';
 import { accessClause } from './items.js';
 import { parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
+import { baseUrl, providerFetch } from './metadata/http.js';
 
 const log = logger('facts');
 
@@ -79,15 +80,14 @@ const TTL = 30 * 86400000;
 const UA = () => `Vibe/${config.version} (self-hosted media server)`;
 export const onlineFactsEnabled = () => getSettings().ai?.onlineFacts === true;
 
-// One request per second to MusicBrainz (its rate limit), shared by every caller.
-let nextSlot = 0;
+// Through the metadata fetcher's MusicBrainz queue: MusicBrainz allows one request a second per address, and a
+// second queue of our own here doubled that while the library's metadata was being fetched (HTTP 503 for both).
+// Not cached there: facts have their own cache (dj_cache). While a big metadata refresh fills the queue, a lookup
+// misses artistFacts' short wait and is used the next time the artist comes up.
 async function mbFetch(pathAndQuery: string): Promise<unknown> {
-  const wait = Math.max(0, nextSlot - Date.now());
-  nextSlot = Math.max(Date.now(), nextSlot) + 1100;
-  if (wait) await new Promise((r) => setTimeout(r, wait));
-  const res = await fetch(`https://musicbrainz.org/ws/2/${pathAndQuery}`, { headers: { 'User-Agent': UA(), Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`MusicBrainz HTTP ${res.status}`);
-  return res.json();
+  const r = await providerFetch('musicbrainz', `${baseUrl('musicbrainz')}/${pathAndQuery}`, { ttlHours: 0, timeoutMs: 8000 });
+  if (r.data == null) throw new Error(`MusicBrainz HTTP ${r.status}`);
+  return r.data;
 }
 
 interface MbArtist {

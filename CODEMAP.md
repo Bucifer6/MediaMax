@@ -93,8 +93,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out: `mounts()` is Linux-only; Windows mapped drives (`net use`, else CIM DriveType 4) and macOS shares
   (`mount`) come from `networkRoots()` (refreshed every 5 min; `syncWatchers` waits for the first read). WSL `drvfs`
   and Docker Desktop `fakeowner` mounts count as shares too (changes from the host never reach inotify). On Windows (auto mode) shares are also watched natively (`liveOnShares`: SMB change notifications cover every client's writes); the poll stays as the backstop, and a share's watcher coming back doesn't start a full scan. Disk-friendly mode also gates polling of shares to the window. Polling (default every 15 min, at least 5)
-  takes its first signatures when the timer starts (boot, mode switch); signatures are per top-level folder
+  polls once when the timer starts; signatures are per top-level folder
   (`folderSignatures`), so a poll scans only the folders whose timestamps changed (plus the root's own files).
+  Signatures are kept across restarts (settings key `watch:pollSignatures`, with the watch mode they were taken in;
+  another mode starts afresh), so the first poll after a restart finds what was added while the server was down.
 - Watch out: a native watcher whose folder couldn't be reached at start (`DirWatcher.failed`) is started again by the
   every-minute `syncWatchers` after `watchTiming.retryMs` (5 min), then the library is scanned. Test: `watcher-detect.test.ts`.
 
@@ -263,7 +265,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
-| `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts` |
+| `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts` |
+| `util/servablePaths.ts confinedPath` | artwork in the data folder on Windows (shard folders differ only in case: `jQ` vs `JQ`), a library symlink to `/etc` (Linux) | `security-fixes-2.test.ts`, `nas-artwork.test.ts`, `security.test.ts` |
+| MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 

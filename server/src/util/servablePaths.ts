@@ -58,7 +58,9 @@ export function confinedPath(p: string, extraRoots: string[] = []): string | nul
   } catch {
     return resolved; // missing file: the caller answers 404
   }
-  if (real === resolved) return resolved;
+  // Windows paths ignore case, and the real path spells each folder as it was created: image folders named from
+  // mixed-case ids ("jQ" stored, "JQ" on disk) are the same folder, not a link.
+  if (real === resolved || (process.platform === 'win32' && real.toLowerCase() === resolved.toLowerCase())) return resolved;
   if ((real + path.sep).startsWith(asPrefix(config.dataDir)) && !roots.some((prefix) => real.startsWith(prefix) && prefix !== asPrefix(config.dataDir))) return null;
   // ...nor at system or account files (/etc/shadow, ~/.ssh/…) dressed up as a film: a link may lead to media on
   // another drive, but its target must be inside a library or not in a system folder or a hidden folder.

@@ -33,7 +33,8 @@ const PUBLIC_VIEWS: Record<string, () => unknown> = {
 export const REDACTED = '[redacted]';
 
 /** Setting keys that are dropped outright (signing secrets with no diagnostic value). */
-const DROP_KEYS = new Set(['renderers.secret', 'arrWebhookToken', 'serverId']);
+// watch:pollSignatures lists every library folder path: not needed for a bug report.
+const DROP_KEYS = new Set(['renderers.secret', 'arrWebhookToken', 'serverId', 'watch:pollSignatures']);
 /** Settings rows that hold one person's own data (`playlistImport:last:<userId>`, `playlistImport:lastRows:<userId>`). */
 const PER_USER_PREFIXES = ['playlistImport:'];
 /** Object keys whose values are secrets. */

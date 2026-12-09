@@ -8,8 +8,9 @@ import path from 'node:path';
 
 const { db } = await import('../src/db.ts');
 const { scanLibrary, isScanning } = await import('../src/services/scanner.ts');
-const { pollOnce, syncWatchers, watchInfo, watchTiming } = await import('../src/services/watcher.ts');
+const { pollOnce, syncWatchers, watchInfo, watchTiming, _restartPolling } = await import('../src/services/watcher.ts');
 const storage = await import('../src/services/storage/storage.ts');
+const { getKv, setKv } = await import('../src/services/settings.ts');
 
 const mkRoot = (tag: string) => fs.mkdtempSync(path.join(os.tmpdir(), `mm-wd-${tag}-`));
 function touch(p: string) {
@@ -76,6 +77,44 @@ test('a poll that finds new media scans only the folders that changed', async ()
   } finally {
     storage.saveStorageSettings({ watchMode: 'auto' });
     db.run("DELETE FROM libraries WHERE id = 'wd-poll'");
+  }
+});
+
+test('media added while the server was restarting is found by the first poll after it', async () => {
+  storage.saveStorageSettings({ watchMode: 'poll' });
+  const root = mkRoot('restart');
+  touch(path.join(root, 'Show A', 'Show A S01E01.mkv'));
+  addLib('wd-restart', 'shows', [root]);
+  try {
+    await scanLibrary('wd-restart');
+    assert.equal(await pollOnce(), 0, 'first signatures');
+    _restartPolling();
+    touch(path.join(root, 'Show D', 'Show D S01E01.mkv'));
+    bump(root);
+    db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-restart'");
+    assert.equal(await pollOnce(), 1, 'the signatures from before the restart are compared');
+    await settle('wd-restart');
+    assert.deepEqual(files('wd-restart'), ['Show A S01E01.mkv', 'Show D S01E01.mkv']);
+
+    // Signatures stored in another mode are not compared (those folders may not have been polled then): the first
+    // poll takes new ones, and the next one finds changes again.
+    const stored = getKv<{ mode: string; roots: Record<string, unknown> }>('watch:pollSignatures', { mode: '', roots: {} });
+    assert.ok(stored.roots[`wd-restart|${root}`], 'kept in the settings table');
+    setKv('watch:pollSignatures', { ...stored, mode: 'native' });
+    _restartPolling();
+    touch(path.join(root, 'Show E', 'Show E S01E01.mkv'));
+    bump(root);
+    assert.equal(await pollOnce(), 0, 'signatures from another mode are not compared');
+    touch(path.join(root, 'Show F', 'Show F S01E01.mkv'));
+    fs.utimesSync(root, new Date(), new Date(Date.now() + 10000));
+    db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-restart'");
+    assert.equal(await pollOnce(), 1);
+    await settle('wd-restart');
+    // Show E was already there when this mode's signatures were taken: the scheduled scan finds it, not a poll.
+    assert.deepEqual(files('wd-restart'), ['Show A S01E01.mkv', 'Show D S01E01.mkv', 'Show F S01E01.mkv']);
+  } finally {
+    storage.saveStorageSettings({ watchMode: 'auto' });
+    db.run("DELETE FROM libraries WHERE id = 'wd-restart'");
   }
 });
 
