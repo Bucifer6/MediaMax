@@ -1,7 +1,18 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.8
+version: 1.0.9
 ---
+
+**Posters, artwork and new media in 1.0.9**
+
+- **Poster overlays**: ratings and badges on posters, set up per profile in **Settings → Display → Poster overlays** with a live preview. Turn ratings and badges on separately.
+  - **Ratings**: up to four sources in your order (IMDb, Rotten Tomatoes, Metacritic, TMDB, Trakt, Letterboxd and more), at the top or bottom, as a bar, blocks or minimal. A title with no score from a source you picked can show its next rating instead.
+  - **Badges**: NEW, resolution, HDR, Dolby Vision, Atmos, video codec, audio format, channels, age rating and edition, in the order you pick, in any corner, in three sizes.
+- **Change artwork**: **Admins** pick a title's poster, backdrop, logo or thumbnail from everything TMDB and fanart.tv have, under **More → Change artwork**. The picture you choose stays when metadata is refreshed.
+- **Artwork for titles that have none**: titles without metadata show generated artwork in their own colour. **Admins** can run **Generate missing thumbnails** to make posters from a frame of the video. Real artwork replaces both once metadata is found.
+- **Covers for every Made for you mix**, Liked Songs and New releases.
+- **Metadata that failed to load is asked for again**: when TMDB is down or busy, titles are no longer left without metadata for good. The new **Fill in missing metadata** task tries again, less and less often.
+- **New media on network drives is found sooner**: mapped drives, mounted shares, WSL and Docker Desktop folders are now checked on a schedule (every 15 minutes, as often as every 5), where live watching misses changes. **On Windows**, network shares are also watched live, so new media shows up within a minute.
 
 **Songs recognised by how they sound in 1.0.8**
 
