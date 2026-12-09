@@ -137,3 +137,20 @@ test('Windows path checks cover dot directories on drives and shares, including 
   }
   assert.equal(isSystemPath('D:/Films/Film.2026/movie.mp4', 'win32'), false);
 });
+
+test('Windows library junctions allow ordinary media and refuse hidden account folders', { skip: process.platform !== 'win32' }, t => {
+  const root = fs.mkdtempSync(path.join(process.cwd(), 'junction-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const library = path.join(root, 'library');
+  fs.mkdirSync(library);
+  for (const [linkName, targetName, allowed] of [
+    ['album', 'ordinary music', true], ['account', '.ssh', false], ['settings', '.config', false],
+  ] as const) {
+    const target = path.join(root, targetName);
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, 'sample.txt'), 'fixture');
+    fs.symlinkSync(target, path.join(library, linkName), 'junction');
+    const linkedFile = path.join(library, linkName, 'sample.txt');
+    assert.equal(confinedPath(linkedFile, [library]), allowed ? linkedFile : null);
+  }
+});

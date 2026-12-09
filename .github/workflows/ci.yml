@@ -31,6 +31,20 @@ jobs:
       - run: npm test
       - run: npm run build -w server
 
+  windows-paths:
+    name: Windows library path checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w shared
+      - working-directory: server
+        run: node --import tsx --import ./test/setup.ts --test --test-name-pattern="Windows path checks|Windows library junctions|differs only in case" test/security-fixes-2.test.ts
+
   web:
     name: Web app build
     runs-on: ubuntu-latest

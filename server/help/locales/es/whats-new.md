@@ -1,7 +1,11 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.12
+version: 1.0.13
 ---
+
+**Correcciones de seguridad en 1.0.13**
+
+Las páginas de administración de los complementos usan credenciales temporales para cada complemento. Los enlaces multimedia ya no permiten modificar perfiles ni avatares. En Windows se bloquean los enlaces a carpetas ocultas de cuentas que estén fuera de las bibliotecas configuradas.
 
 **Arreglos de imágenes en 1.0.12**
 

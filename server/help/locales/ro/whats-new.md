@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.12
+version: 1.0.13
 ---
+
+**Remedieri de securitate în versiunea 1.0.13**
+
+Paginile de administrare ale extensiilor folosesc acum credențiale temporare, valabile doar pentru extensia respectivă. Linkurile media nu mai permit modificarea profilurilor sau a avatarurilor. Pe Windows sunt blocate legăturile către directoare ascunse ale conturilor aflate în afara bibliotecilor configurate.
 
 **Remedieri de imagini în 1.0.12**
 

@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.12
+version: 1.0.13
 ---
+
+**Security fixes in 1.0.13**
+
+Plugin admin pages now use short-lived credentials for that plugin. Media links can no longer edit profiles or avatars. On Windows, library links to hidden account folders outside the configured media roots are blocked.
 
 **Artwork fixes in 1.0.12**
 
