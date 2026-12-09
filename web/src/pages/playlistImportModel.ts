@@ -1,7 +1,7 @@
 // Playlists → Import playlists: the page's pure helpers (which sources to offer, the words for reasons, errors and
 // results). Kept apart from the React page so they are unit-tested (web/test/playlist-import.test.ts).
 import type {
-  PlaylistImportJob, PlaylistImportMatchNote, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo,
+  PlaylistImportJob, PlaylistImportSignInState, PlaylistImportMatchNote, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo,
 } from '@mediamax/shared';
 import { ApiRequestError, errorMessage } from '../api/client';
 import { t as tr, type MessageKey } from '../i18n';
@@ -102,6 +102,26 @@ const SIGN_IN_ERRORS: Record<string, MessageKey> = {
   disabled: 'web.playlistImport.error.disabled',
 };
 export const signInErrorText = (code: string): string => tr(SIGN_IN_ERRORS[code] ?? 'web.playlistImport.error.failed');
+
+/**
+ * Polling a device / Plex sign-in: a 4xx means it can't succeed any more (the session was evicted at the per-user cap
+ * or by a restart: 404; the admin turned import off: 403). Network errors and 5xx are worth waiting through.
+ */
+export const signInPollEnded = (e: unknown): boolean => e instanceof ApiRequestError && e.status >= 400 && e.status < 500;
+export const signInEndedText = (): string => tr('web.playlistImport.error.ended');
+
+/** A device / Plex sign-in that ended without linking, by its code (the server's text is English). */
+export function signInStateText(st: PlaylistImportSignInState): string {
+  if (st.code === 'denied') return tr('web.playlistImport.error.denied');
+  if (st.code === 'expired') return tr('web.playlistImport.error.codeExpired');
+  return tr('web.playlistImport.error.failed');
+}
+
+/** The server takes export files up to 25 MB (multipart limit in server/src/app.ts). */
+export const MAX_FILE_MB = 25;
+export const fileTooBig = (bytes: number): boolean => bytes > MAX_FILE_MB * 1024 * 1024;
+export const fileTooBigText = (): string => tr('web.playlistImport.error.fileTooBig', { max: MAX_FILE_MB });
+export const uploadErrorText = (e: unknown): string => (e instanceof ApiRequestError && e.status === 413 ? fileTooBigText() : errorMessage(e));
 
 /** Starting an import: one running per person (409), a few per server (429 busy); anything else as the server says. */
 export function runErrorText(e: unknown): string {

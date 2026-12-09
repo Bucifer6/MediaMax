@@ -7008,6 +7008,22 @@ export interface PlaylistImportInfo {
   job: PlaylistImportJob | null;
 }
 
+/** `POST /playlist-import/signin/:source`: go to the service (Spotify, Tidal), a Google device code, or a plex.tv PIN. */
+export type PlaylistImportSignInStart =
+  | { kind: 'redirect'; sessionId: string; url: string }
+  | { kind: 'device'; sessionId: string; userCode: string; verificationUrl: string; expiresAt: string }
+  | { kind: 'plex'; sessionId: string; code: string; authUrl: string; expiresAt: string };
+
+/** Why a sign-in ended without linking (the client translates it): refused, the code ran out, or anything else. */
+export type PlaylistImportSignInError = 'denied' | 'expired' | 'failed';
+
+/** `GET /playlist-import/signin/:sessionId`: linked yet? `error` is English text, `code` the stable reason. */
+export interface PlaylistImportSignInState {
+  linked: boolean;
+  error?: string;
+  code?: PlaylistImportSignInError;
+}
+
 /** A pasted link or an uploaded file, read and waiting in an import session: tick playlists and run it. */
 export interface PlaylistImportOpened {
   sessionId: string;

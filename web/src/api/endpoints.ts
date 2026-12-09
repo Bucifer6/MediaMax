@@ -16,7 +16,7 @@ import type { SourceCatalogRow, SourcePlay, SourceStreamsResponse } from '@media
 import type { LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
-import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, SourcePlaylistInfo } from '@mediamax/shared';
+import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInStart, PlaylistImportSignInState, SourcePlaylistInfo } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
 import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
@@ -31,11 +31,7 @@ import { API_BASE, http, request, upload } from './client';
 import { deviceInfo } from './device';
 
 type Ok = { ok: true };
-/** POST /playlist-import/signin/:source (server/src/services/playlistImport/signin.ts SignInStart). */
-export type PlaylistImportSignIn =
-  | { kind: 'redirect'; sessionId: string; url: string }
-  | { kind: 'device'; sessionId: string; userCode: string; verificationUrl: string; expiresAt: string }
-  | { kind: 'plex'; sessionId: string; code: string; authUrl: string; expiresAt: string };
+export type PlaylistImportSignIn = PlaylistImportSignInStart;
 const enc = encodeURIComponent;
 
 export const api = {
@@ -224,7 +220,7 @@ export const api = {
     info: () => http.get<PlaylistImportInfo>('/playlist-import'),
     /** Start a sign-in: redirect (Spotify, Tidal), a device code (Google) or a plex.tv PIN. */
     signIn: (source: 'spotify' | 'tidal' | 'youtube' | 'plex') => http.post<PlaylistImportSignIn>(`/playlist-import/signin/${enc(source)}`),
-    signInState: (sessionId: string) => http.get<{ linked: boolean; error?: string }>(`/playlist-import/signin/${enc(sessionId)}`),
+    signInState: (sessionId: string) => http.get<PlaylistImportSignInState>(`/playlist-import/signin/${enc(sessionId)}`),
     playlists: (sessionId: string) => http.get<SourcePlaylistInfo[]>(`/playlist-import/sessions/${enc(sessionId)}/playlists`),
     link: (url: string) => http.post<PlaylistImportOpened>('/playlist-import/link', { url }),
     file: (file: File) => upload<PlaylistImportOpened>('/playlist-import/file', file),

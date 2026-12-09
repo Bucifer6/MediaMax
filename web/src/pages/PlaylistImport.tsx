@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, Field, PageHeader, ProgressBar, Skeleton, Spinn
 import { Icon, type IconName } from '../components/Icon';
 import { t as tr } from '../i18n';
 import {
-  foundLine, LIKED_ID, matchNoteText, MAX_PLAYLISTS, moreText, orderPlaylists, pendingSource, percent, phaseText, playlistName, playlistResultLine,
+  fileTooBig, fileTooBigText, foundLine, LIKED_ID, MAX_FILE_MB, signInEndedText, signInPollEnded, signInStateText, uploadErrorText, matchNoteText, MAX_PLAYLISTS, moreText, orderPlaylists, pendingSource, percent, phaseText, playlistName, playlistResultLine,
   rememberPending, resultName, resultsSummary, runErrorText, selectAll, serviceName, SETTINGS_PATH, signInErrorText, sourceTiles, tileHint, tileTitle,
   toggleSelected, trackLine, unreadableReason, type SourceTile, type TileId,
 } from './playlistImportModel';
@@ -110,10 +110,14 @@ export default function PlaylistImportPage() {
         } else if (st.error) {
           window.clearInterval(timer);
           setFlow({ step: 'pick' });
-          setNotice(st.error);
+          setNotice(signInStateText(st));
         }
-      } catch {
-        /* keep waiting */
+      } catch (e) {
+        // Gone (evicted, server restarted) or import turned off: stop. A network blip or 5xx: keep waiting.
+        if (!live || !signInPollEnded(e)) return;
+        window.clearInterval(timer);
+        setFlow({ step: 'pick' });
+        setNotice(signInEndedText());
       }
     }, waiting.kind === 'device' ? 4000 : 3000);
     return () => {
@@ -121,6 +125,16 @@ export default function PlaylistImportPage() {
       window.clearInterval(timer);
     };
   }, [waiting]);
+
+  // Back to this page from the service through the browser's back button (restored from the back/forward cache):
+  // the "Opening Spotify…" state would otherwise stay up with nothing to do.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setFlow((f) => (f.step === 'redirecting' ? { step: 'pick' } : f));
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   // While an import runs: progress comes as events; a slow poll covers a dropped connection.
   const running = job?.state === 'running';
@@ -178,12 +192,16 @@ export default function PlaylistImportPage() {
   const readFile = async (e: FormEvent) => {
     e.preventDefault();
     if (!file) return;
+    if (fileTooBig(file.size)) {
+      toast.show(fileTooBigText(), 'error');
+      return;
+    }
     setBusy(true);
     try {
       opened(await api.playlistImport.file(file), 'file');
       setFile(null);
     } catch (err) {
-      toast.error(err);
+      toast.show(uploadErrorText(err), 'error');
     } finally {
       setBusy(false);
     }
@@ -250,17 +268,26 @@ export default function PlaylistImportPage() {
     body = (
       <form className="settings-card" onSubmit={readFile}>
         <h2>{tileTitle('file')}</h2>
-        <Field label={tr('web.playlistImport.fileLabel')} hint={tr('web.playlistImport.fileHelp')}>
-          <input className="input" type="file" accept=".csv,.json,.m3u,.m3u8,.xspf,.jspf,.txt,text/csv,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
+        <Field label={tr('web.playlistImport.fileLabel')} hint={`${tr('web.playlistImport.fileHelp')} ${tr('web.playlistImport.fileLimit', { max: MAX_FILE_MB })}`}>
+          <input
+            className="input" type="file" accept=".csv,.json,.m3u,.m3u8,.xspf,.jspf,.txt,text/csv,application/json" required
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
         </Field>
+        {file && fileTooBig(file.size) && <p className="form-error">{fileTooBigText()}</p>}
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={startOver}>{tr('web.playlistImport.startOver')}</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !file}>{busy ? <><Spinner size={16} /> {tr('web.playlistImport.reading')}</> : tr('web.playlistImport.read')}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !file || fileTooBig(file.size)}>{busy ? <><Spinner size={16} /> {tr('web.playlistImport.reading')}</> : tr('web.playlistImport.read')}</button>
         </div>
       </form>
     );
   } else if (flow.step === 'redirecting') {
-    body = <div className="settings-card"><p className="device-code-wait"><Spinner size={16} /> {tr('web.playlistImport.redirecting', { service: serviceName(flow.source) })}</p></div>;
+    body = (
+      <div className="settings-card">
+        <p className="device-code-wait"><Spinner size={16} /> {tr('web.playlistImport.redirecting', { service: serviceName(flow.source) })}</p>
+        <div className="form-actions"><button className="btn btn-ghost" onClick={startOver}>{tr('player.cancel')}</button></div>
+      </div>
+    );
   } else if (flow.step === 'device') {
     const s = flow.start;
     const link = safeExternalUrl(s.verificationUrl);
@@ -328,7 +355,7 @@ export default function PlaylistImportPage() {
       {notice && (
         <div className="pi-notice" role="alert">
           <Icon name="alert" size={18} /> <span>{notice}</span>
-          <button className="btn-icon" onClick={() => setNotice(null)} aria-label={tr('player.cancel')}><Icon name="x" size={16} /></button>
+          <button className="btn-icon" onClick={() => setNotice(null)} aria-label={tr('player.close')}><Icon name="x" size={16} /></button>
         </div>
       )}
       {body}

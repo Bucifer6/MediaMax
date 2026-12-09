@@ -228,7 +228,7 @@ test('callback with error=access_denied → the session says "You didn\'t allow 
   const s = await si.startSignIn(ana, 'spotify', ORIGIN);
   const r = await si.finishRedirect('spotify', q((s as any).url).get('state')!, null, 'access_denied');
   assert.equal(r.sessionId, s.sessionId);
-  assert.deepEqual(await si.signInState(ana, s.sessionId), { linked: false, error: "You didn't allow access" });
+  assert.deepEqual(await si.signInState(ana, s.sessionId), { linked: false, error: "You didn't allow access", code: 'denied' });
   assert.equal(callsTo('/spaccounts/api/token').length, 0);
   await assert.rejects(si.listSourcePlaylists(ana, s.sessionId), (e: any) => e.statusCode === 400);
 });
@@ -240,6 +240,7 @@ test('a refused code exchange is reported on the session', async () => {
   const st = await si.signInState(ana, s.sessionId);
   assert.equal(st.linked, false);
   assert.match(st.error!, /Spotify sign-in failed/);
+  assert.equal(st.code, 'failed');
 });
 
 test('Spotify list: Liked Songs first; playlists owned by someone else are listed unreadable with the reason', async () => {
@@ -384,7 +385,23 @@ test('Google: access_denied while polling → "You didn\'t allow access"', async
     return undefined;
   });
   const s = await si.startSignIn(ana, 'youtube', ORIGIN);
-  assert.deepEqual(await si.signInState(ana, s.sessionId), { linked: false, error: "You didn't allow access" });
+  assert.deepEqual(await si.signInState(ana, s.sessionId), { linked: false, error: "You didn't allow access", code: 'denied' });
+});
+
+test('Google: an expired device code and any other refusal carry stable codes for the page to translate', async () => {
+  let err = 'expired_token';
+  routes.push((req, u) => {
+    if (u.pathname === '/goauth/device/code') return { body: { device_code: 'd3', user_code: 'X', verification_url: 'https://www.google.com/device', expires_in: 1800, interval: 5 } };
+    if (u.pathname === '/goauth/token') return { status: 400, body: { error: err } };
+    return undefined;
+  });
+  const s = await si.startSignIn(ana, 'youtube', ORIGIN);
+  assert.deepEqual(await si.signInState(ana, s.sessionId), { linked: false, error: 'The sign-in code has expired: start again', code: 'expired' });
+  err = 'invalid_client';
+  const t = await si.startSignIn(ana, 'youtube', ORIGIN);
+  const st = await si.signInState(ana, t.sessionId);
+  assert.equal(st.code, 'failed');
+  assert.match(st.error!, /Google sign-in failed \(invalid_client\)/);
 });
 
 async function linkedGoogle() {
@@ -663,6 +680,7 @@ test('a token exchange is never re-sent after a server error or a timeout (the c
   await si.finishRedirect('spotify', q((s1 as any).url).get('state')!, 'good-code', null);
   assert.equal(n, 1, 'one exchange after a 502');
   assert.match((await si.signInState(ana, s1.sessionId)).error!, /did not answer/);
+  assert.equal((await si.signInState(ana, s1.sessionId)).code, 'failed');
 
   // A plain GET is still retried after a 5xx.
   const { providerFetch } = await import('../src/services/metadata/http.ts');

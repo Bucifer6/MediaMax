@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { PlaylistImportSource, SourcePlaylistData, SourcePlaylistInfo, User } from '@mediamax/shared';
+import type { PlaylistImportSignInError, PlaylistImportSignInStart, PlaylistImportSignInState, PlaylistImportSource, SourcePlaylistData, SourcePlaylistInfo, User } from '@mediamax/shared';
 import { badRequest, forbidden, HttpError, notFound } from '../../util/errors.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
 import { type Conn, UpstreamError } from '../import/common.js';
@@ -27,10 +27,7 @@ import { listTidal, readTidal } from './tidal.js';
  */
 
 export type SignInSource = 'spotify' | 'tidal' | 'youtube' | 'plex';
-export type SignInStart =
-  | { kind: 'redirect'; sessionId: string; url: string }
-  | { kind: 'device'; sessionId: string; userCode: string; verificationUrl: string; expiresAt: string }
-  | { kind: 'plex'; sessionId: string; code: string; authUrl: string; expiresAt: string };
+export type SignInStart = PlaylistImportSignInStart;
 
 /** What a signed-in session knows: the access token plus small per-source caches (names from the listing, ids). */
 export interface SourceCtx {
@@ -54,6 +51,8 @@ interface Session {
   plexPinId?: string;
   ctx: SourceCtx | null;
   error?: string;
+  /** The stable reason for `error`, for the client to translate. */
+  errorCode?: PlaylistImportSignInError;
   playlists?: SourcePlaylistData[];
   /** A running import reads from this session (claimSession): it is not evicted to make room. */
   busy?: boolean;
@@ -222,14 +221,17 @@ export async function finishRedirect(source: 'spotify' | 'tidal', state: string,
   const failed = { ...done, error: 'failed' as const };
   if (browserSessionId !== undefined && !(typeof browserSessionId === 'string' && sameSecret(browserSessionId, s.id))) {
     s.error = 'Finish signing in in the same browser you started in: start again';
+    s.errorCode = 'failed';
     throw new HttpError(400, s.error, 'other_browser');
   }
   if (error) {
     s.error = error === 'access_denied' ? DENIED : `${label} sign-in failed (${clean(error) || 'unknown error'})`;
+    s.errorCode = error === 'access_denied' ? 'denied' : 'failed';
     return error === 'access_denied' ? { ...done, error: 'denied' } : failed;
   }
   if (!code || typeof code !== 'string' || code.length > 4096 || !verifier) {
     s.error = `${label} sign-in failed: no sign-in code came back`;
+    s.errorCode = 'failed';
     return failed;
   }
   const pi = getSettings().playlistImport;
@@ -253,16 +255,20 @@ export async function finishRedirect(source: 'spotify' | 'tidal', state: string,
   if (token) {
     s.ctx = linked(token);
     s.error = undefined;
+    s.errorCode = undefined;
     return done;
   }
   s.error = `${label} sign-in failed (${why}): start again`;
+  s.errorCode = 'failed';
   return failed;
 }
 
-const state = (s: Session): { linked: boolean; error?: string } => (s.ctx || s.playlists ? { linked: true } : s.error ? { linked: false, error: s.error } : { linked: false });
+const state = (s: Session): PlaylistImportSignInState => (
+  s.ctx || s.playlists ? { linked: true } : s.error ? { linked: false, error: s.error, code: s.errorCode ?? 'failed' } : { linked: false }
+);
 
 /** Whether the session is signed in yet (polls Google's device flow and the Plex PIN, never faster than allowed). */
-export async function signInState(user: User, sessionId: string): Promise<{ linked: boolean; error?: string }> {
+export async function signInState(user: User, sessionId: string): Promise<PlaylistImportSignInState> {
   const s = own(user, sessionId);
   if (s.ctx || s.playlists || s.error) return state(s);
   if (s.device) {
@@ -277,6 +283,7 @@ export async function signInState(user: User, sessionId: string): Promise<{ link
       s.device = undefined;
     } else if ('error' in r) {
       s.error = r.error;
+      s.errorCode = r.code;
       s.device = undefined;
     } else if (r.slowDown) {
       d.interval += 5;
@@ -287,6 +294,7 @@ export async function signInState(user: User, sessionId: string): Promise<{ link
   if (s.plexPinId) {
     if (!plexPins.get(user.id, s.plexPinId)) {
       s.error = 'That Plex sign-in has expired: start again';
+      s.errorCode = 'expired';
       return state(s);
     }
     const token = await plexPins.token(user.id, s.plexPinId);
@@ -308,6 +316,7 @@ async function withCtx<T>(s: Session, fn: (ctx: SourceCtx) => Promise<T>): Promi
     if (e instanceof UpstreamError && e.code === 'signin_expired') {
       s.ctx = null;
       s.error = e.message;
+      s.errorCode = 'expired';
     }
     throw e;
   }

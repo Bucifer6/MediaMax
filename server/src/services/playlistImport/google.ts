@@ -1,4 +1,4 @@
-import type { SourcePlaylistData, SourcePlaylistInfo } from '@mediamax/shared';
+import type { PlaylistImportSignInError, SourcePlaylistData, SourcePlaylistInfo } from '@mediamax/shared';
 import { UpstreamError } from '../import/common.js';
 import { baseUrl, providerFetch, ProviderError, url } from '../metadata/http.js';
 import type { SourceCtx } from './signin.js';
@@ -44,7 +44,7 @@ export async function googleDeviceStart(clientId: string): Promise<DeviceStart> 
   };
 }
 
-export type DevicePoll = { token: string } | { pending: true; slowDown?: boolean } | { error: string };
+export type DevicePoll = { token: string } | { pending: true; slowDown?: boolean } | { error: string; code: PlaylistImportSignInError };
 
 /** One poll of the token endpoint. The client secret is sent only when the admin set one. */
 export async function googleDevicePoll(clientId: string, clientSecret: string | null, deviceCode: string): Promise<DevicePoll> {
@@ -55,9 +55,9 @@ export async function googleDevicePoll(clientId: string, clientSecret: string | 
   const err = String(r.data?.error ?? '');
   if (err === 'authorization_pending') return { pending: true };
   if (err === 'slow_down') return { pending: true, slowDown: true };
-  if (err === 'access_denied') return { error: "You didn't allow access" };
-  if (err === 'expired_token') return { error: 'The sign-in code has expired: start again' };
-  return { error: `Google sign-in failed (${clean(err) || `HTTP ${r.status}`}): start again` };
+  if (err === 'access_denied') return { error: "You didn't allow access", code: 'denied' };
+  if (err === 'expired_token') return { error: 'The sign-in code has expired: start again', code: 'expired' };
+  return { error: `Google sign-in failed (${clean(err) || `HTTP ${r.status}`}): start again`, code: 'failed' };
 }
 
 async function api(ctx: SourceCtx, path: string, params: Record<string, string | number | null | undefined>): Promise<{ status: number; data: any }> {

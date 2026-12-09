@@ -149,3 +149,29 @@ test('redirect sign-ins: the page remembers which source it sent away, for that 
   ss.set(m.PENDING_KEY, '{nonsense');
   assert.equal(m.pendingSource(storage, 'sess1'), null);
 });
+
+test('waiting for a device / Plex sign-in: a 4xx ends it (session gone, import turned off); network and 5xx keep waiting', () => {
+  assert.equal(m.signInPollEnded(new ApiRequestError(404, 'not_found', 'That import has ended: start again')), true);
+  assert.equal(m.signInPollEnded(new ApiRequestError(403, 'forbidden', 'Playlist import is turned off on this server')), true);
+  assert.equal(m.signInPollEnded(new ApiRequestError(400, 'bad_request', 'x')), true);
+  assert.equal(m.signInPollEnded(new ApiRequestError(0, 'network', 'Cannot reach the server')), false);
+  assert.equal(m.signInPollEnded(new ApiRequestError(502, 'http_error', 'x')), false);
+  assert.equal(m.signInPollEnded(new Error('boom')), false);
+  assert.match(m.signInEndedText(), /has ended/i);
+});
+
+test('a device / Plex sign-in that ended is explained by its code, never in the server\'s English', () => {
+  assert.equal(m.signInStateText({ linked: false, error: "You didn't allow access", code: 'denied' }), m.signInErrorText('denied'));
+  assert.match(m.signInStateText({ linked: false, error: 'x', code: 'expired' }), /expired/i);
+  assert.equal(m.signInStateText({ linked: false, error: 'Google sign-in failed (invalid_client)', code: 'failed' }), m.signInErrorText('failed'));
+  assert.equal(m.signInStateText({ linked: false, error: 'from an older server' }), m.signInErrorText('failed'));
+});
+
+test('export files: 25 MB at most, checked before uploading; a 413 says the same', () => {
+  assert.equal(m.MAX_FILE_MB, 25);
+  assert.equal(m.fileTooBig(25 * 1024 * 1024), false);
+  assert.equal(m.fileTooBig(25 * 1024 * 1024 + 1), true);
+  assert.match(m.fileTooBigText(), /25 MB/);
+  assert.equal(m.uploadErrorText(new ApiRequestError(413, 'FST_REQ_FILE_TOO_LARGE', 'request file too large')), m.fileTooBigText());
+  assert.equal(m.uploadErrorText(new ApiRequestError(400, 'bad_request', 'No playlists found in that file')), 'No playlists found in that file');
+});
