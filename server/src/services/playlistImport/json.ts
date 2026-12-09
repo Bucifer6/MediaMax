@@ -10,8 +10,11 @@ import { pacer } from './pace.js';
  * work is linear in the text and split into slices.
  *
  * Limits (a file over one is refused as "too large or complex"): 600,000 objects and arrays, 3,000,000 values,
- * 10,000 keys in one object, 64 levels of nesting. Real exports stay far under them: a 500-playlist × 100-track Spotify file has ~100,000
- * containers and ~500,000 values; 25 MB of the densest real export ~250,000 and ~1,000,000.
+ * 10,000 keys in one object, 64 levels of nesting, one string or run of whitespace over 1 MB of the text (each is read
+ * in one step). Real exports stay far under them: a 500-playlist × 100-track Spotify file has ~100,000 containers and
+ * ~500,000 values; 25 MB of the densest real export ~250,000 and ~1,000,000.
+ *
+ * Strings and keys longer than 65,536 characters are deliberately cut to their first 65,536 (MAX_STRING).
  */
 
 export const MAX_JSON_CONTAINERS = 600_000;
@@ -20,6 +23,8 @@ const MAX_DEPTH = 64;
 const MAX_MEMBERS = 10_000;
 /** Characters kept of one string (fields are cut far shorter later; a key longer than this is cut too). */
 const MAX_STRING = 65_536;
+/** Longest string (quotes and escapes included) or run of whitespace, in characters of the text: each is one step. */
+const MAX_TOKEN = 1 << 20;
 
 const tooComplex = () => badRequest("Couldn't read this file: it's too large or complex");
 class Invalid extends Error {}
@@ -27,6 +32,7 @@ class Invalid extends Error {}
 type Container = { kind: 'a'; v: unknown[] } | { kind: 'o'; v: Record<string, unknown>; key: string; members: number };
 
 const NUM = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const isHex = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
 const ESC: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
 /**
@@ -44,43 +50,50 @@ export async function parseJsonPaced(text: string): Promise<unknown> {
   const stack: Container[] = [];
 
   const ws = () => {
+    const start = i;
+    const end = Math.min(n, i + MAX_TOKEN);
     for (;;) {
       const c = text.charCodeAt(i);
-      if (c === 32 || c === 10 || c === 13 || c === 9) i++;
-      else return;
+      if (c === 32 || c === 10 || c === 13 || c === 9) {
+        if (++i >= end && i < n) throw tooComplex();
+      } else break;
     }
+    work += (i - start) >> 6;
   };
 
   /**
    * The string at `i` (its opening quote). Plain runs are found by scanning, never by searching the rest of the text.
-   * Synchronous (an await per string would cost more than the string); only the first MAX_STRING characters are kept,
-   * the rest is scanned past, so even a 25 MB string is one linear pass.
+   * Synchronous (an await per string would cost more than the string), so a string may span at most MAX_TOKEN
+   * characters of the text; only its first MAX_STRING characters are kept (past them escapes are only checked).
    */
   const readString = (): string => {
     let j = i + 1;
     let from = j;
     let out = '';
+    const end = Math.min(n, i + MAX_TOKEN);
     for (;;) {
-      if (j >= n) throw new Invalid('unterminated string');
+      if (j >= end) {
+        if (j >= n) throw new Invalid('unterminated string');
+        throw tooComplex();
+      }
       const c = text.charCodeAt(j);
       if (c === 34 /* " */) {
         if (out.length < MAX_STRING) out = out ? out + text.slice(from, Math.min(j, from + MAX_STRING)) : text.slice(from, Math.min(j, from + MAX_STRING));
-        work += (j - i) >> 6;
+        work += (j - i) >> 6; // escapes included: at most MAX_TOKEN / 64 for one string
         i = j + 1;
         return out.length > MAX_STRING ? out.slice(0, MAX_STRING) : out;
       }
       if (c !== 92 /* \ */) {
+        if (c < 32) throw new Invalid('control character in a string'); // as JSON.parse
         j++;
         continue;
       }
-      work++;
       const keep = out.length < MAX_STRING;
       if (keep) out += text.slice(from, Math.min(j, from + MAX_STRING));
       const e = text[j + 1];
       if (e === 'u') {
-        const hex = text.slice(j + 2, j + 6);
-        if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Invalid('bad escape');
-        if (keep) out += String.fromCharCode(parseInt(hex, 16));
+        if (!(isHex(text.charCodeAt(j + 2)) && isHex(text.charCodeAt(j + 3)) && isHex(text.charCodeAt(j + 4)) && isHex(text.charCodeAt(j + 5)))) throw new Invalid('bad escape');
+        if (keep) out += String.fromCharCode(parseInt(text.slice(j + 2, j + 6), 16));
         j += 6;
       } else if (e !== undefined && ESC[e] !== undefined) {
         if (keep) out += ESC[e];

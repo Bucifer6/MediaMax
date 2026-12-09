@@ -223,7 +223,6 @@ test('hostile files are read fast and their texts are cut: long blank runs in ev
     ['csv.csv', `artist,title\nx,a${big}b\n`],
     ['m3u.m3u', `#EXTM3U\n#EXTINF:1${big}x\n/a.mp3\n`],
     ['m3u2.m3u', `#EXTM3U\n#EXTINF:1,${'1'.repeat(1_000_000)}\n/a.mp3\n`],
-    ['json.json', JSON.stringify({ tracks: [{ track: `a${big}b`, artist: 'x' }] })],
     ['xspf.xspf', `<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><title>a${big}b</title></track></trackList></playlist>`],
   ];
   for (const [name, text] of files) {
@@ -234,6 +233,8 @@ test('hostile files are read fast and their texts are cut: long blank runs in ev
     const t = r.playlists[0].tracks[0];
     assert.ok(t.title.length <= 500 && t.artists.every((a) => a.length <= 500), `${name}: texts cut`);
   }
+  // JSON reads one string in one step, so one this long is refused (see the "one huge string" test).
+  await assert.rejects(parsePlaylistFile('json.json', buf(JSON.stringify({ tracks: [{ track: `a${big}b`, artist: 'x' }] }))), (e: any) => /too large or complex/.test(e.message));
   // The reviewer's 60 KB file (7.4 s before): instant.
   const t0 = performance.now();
   await parsePlaylistFile('evil.csv', buf(`artist,title\nx,a${' '.repeat(60_000)}b\n`));
@@ -386,4 +387,49 @@ test('JSON is read as JSON.parse reads it; "__proto__" is only a key', async () 
   for (const bad of ['', '[', '[1,]', '{"a":1,}', '{a:1}', '[1 2]', '"abc', '{"a" 1}', '01', '[1]x', '{,}', '[tru]', '"\\x"', '"\\u12"']) {
     await rejects('x.json', buf(bad.startsWith('[') || bad.startsWith('{') ? bad : `[${bad}]`));
   }
+});
+
+/** Runs `fn` with a 1 ms ticker going and returns the longest gap between ticks (the event loop's longest block). */
+async function longestGap(fn: () => Promise<unknown>): Promise<number> {
+  let gap = 0;
+  let last = performance.now();
+  const tick = setInterval(() => {
+    const t = performance.now();
+    gap = Math.max(gap, t - last);
+    last = t;
+  }, 1);
+  try {
+    await fn();
+    await new Promise((r) => setTimeout(r, 5));
+  } finally {
+    clearInterval(tick);
+  }
+  return gap;
+}
+
+test('JSON with one huge string or run of whitespace is refused as "too large or complex" without holding the event loop', async () => {
+  const MB25 = 25 * 1024 * 1024 - 64;
+  const shapes: [string, string][] = [
+    ['a 4.3M-character title', `{"tracks":[{"track":"${'A'.repeat(4_300_000)}"}]}`],
+    ['13M escaped backslashes', `{"tracks":[{"track":"${'\\\\'.repeat(6_500_000)}"}]}`],
+    ['one plain 25 MB string', `{"playlists":"${'x'.repeat(MB25)}"}`],
+    ['25 MB of spaces', `[1,${' '.repeat(MB25)}1]`],
+  ];
+  for (const [what, text] of shapes) {
+    const b = buf(text);
+    // A GC pause or a busy machine can stretch one run: the best of up to 3 runs counts.
+    let best = Infinity;
+    for (let run = 0; run < 3 && best >= 150; run++) {
+      best = Math.min(best, await longestGap(() => assert.rejects(parsePlaylistFile('x.json', b), (e: any) => e.statusCode === 400 && e.message === "Couldn't read this file: it's too large or complex", what)));
+    }
+    console.log(`# ${what} (${(b.length / 1e6).toFixed(1)} MB): longest block ${best.toFixed(1)} ms`);
+    assert.ok(best < 150, `${what}: event loop blocked ${best} ms`);
+  }
+});
+
+test('JSON strings: raw control characters are refused as JSON.parse does; strings over 65,536 characters are cut', async () => {
+  for (const bad of ['["a\nb"]', '["a\tb"]', '["\u0001"]', '{"a\u001f":1}']) await rejects('x.json', buf(bad));
+  const { parseJsonPaced } = await import('../src/services/playlistImport/json.ts');
+  assert.equal(((await parseJsonPaced(`["${'é'.repeat(70_000)}"]`)) as string[])[0].length, 65_536);
+  assert.equal(((await parseJsonPaced(`["${'\\n'.repeat(70_000)}"]`)) as string[])[0].length, 65_536);
 });
