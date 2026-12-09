@@ -58,3 +58,45 @@ test('uninstall refuses ids that are not plugin ids (nothing outside the plugins
   assert.ok(fs.existsSync(victim));
   assert.ok(fs.existsSync(pluginsDir()));
 });
+
+test('plugin admin pages and handlers accept the scoped page token for their own plugin', async t => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken, createApiKey, deleteApiKey } = await import('../src/services/auth.ts');
+  const { pluginsDir, loadAll } = await import('../src/services/plugins.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const admin = await createUser({ username: 'plugin-editor', password: 'password123', isAdmin: true });
+  const device = issueToken(admin.id, { deviceId: 'plugin-device' });
+  const key = createApiKey(admin.id, 'plugin-integration');
+  const ids = ['example.first', 'example.second'];
+  for (const id of ids) {
+    const dir = path.join(pluginsDir(), id);
+    fs.mkdirSync(path.join(dir, 'ui'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ id, name: id, version: '1', main: 'index.cjs', adminPage: 'ui/index.html', capabilities: ['routes', 'adminPage'] }));
+    fs.writeFileSync(path.join(dir, 'index.cjs'), "exports.activate = ctx => ctx.http.route('POST', '/check', () => ({ ok: true }), { auth: 'admin' });");
+    fs.writeFileSync(path.join(dir, 'ui/index.html'), 'Plugin page');
+  }
+  await loadAll();
+  const session = { authorization: 'Bearer ' + device.token };
+  for (const id of ids) {
+    const res = await app.inject({ method: 'POST', url: '/api/v1/admin/plugins/' + id + '/enable', headers: session });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().status, 'active');
+  }
+  for (const headers of [session, { 'x-api-key': key.key }]) {
+    const list = await app.inject({ url: '/api/v1/admin/plugins', headers });
+    const page = list.json().find((p: { manifest: { id: string } }) => p.manifest.id === ids[0]).adminPageUrl;
+    const query = new URL(page, 'http://localhost').search;
+    const route = '/api/v1/plugins/' + ids[0] + '/check';
+    assert.equal((await app.inject({ url: page })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: route + query })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/plugins/' + ids[1] + '/check' + query })).statusCode, 401);
+    assert.equal((await app.inject({ url: '/api/v1/admin/plugins' + query })).statusCode, 401);
+    const media = (await app.inject({ url: '/api/v1/auth/url-token', headers })).json().token;
+    assert.equal((await app.inject({ method: 'POST', url: route, headers: { authorization: 'Bearer ' + media } })).statusCode, 403);
+    if ('x-api-key' in headers) {
+      deleteApiKey(admin.id, key.id, true);
+      assert.equal((await app.inject({ url: page })).statusCode, 401);
+    }
+  }
+});

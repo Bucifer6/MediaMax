@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.12
+version: 1.0.13
 ---
+
+**Correctifs de sécurité de la version 1.0.13**
+
+Les pages d’administration des extensions utilisent désormais des autorisations temporaires propres à chaque extension. Les liens multimédias ne permettent plus de modifier les profils ni les avatars. Sous Windows, les liens vers des dossiers de compte cachés situés hors des bibliothèques configurées sont bloqués.
 
 **Corrections d’images dans 1.0.12**
 

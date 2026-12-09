@@ -1,7 +1,11 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.12
+version: 1.0.13
 ---
+
+**Correzioni di sicurezza nella versione 1.0.13**
+
+Le pagine di amministrazione dei plugin usano credenziali temporanee specifiche per ciascun plugin. I collegamenti multimediali non consentono più di modificare profili o avatar. Su Windows vengono bloccati i collegamenti a cartelle nascoste degli account al di fuori delle raccolte configurate.
 
 **Correzioni delle immagini in 1.0.12**
 

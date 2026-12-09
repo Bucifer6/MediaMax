@@ -153,3 +153,23 @@ test('SOAP and device-description tag readers stay linear on unclosed tags', () 
   assert.equal(xmlTag('<a:Foo x="1">bar</a:Foo>', 'Foo'), 'bar');
   assert.equal(xmlTag('<Foo/>', 'Foo'), '');
 });
+
+test('profile editing checks the credential before changing a profile or accepting an avatar', async () => {
+  const user = await createUser({ username: 'profile-editor', displayName: 'Original', password: 'password123' });
+  const { token } = issueToken(user.id, { deviceId: 'editing' });
+  const key = createApiKey(user.id, 'integration').key;
+  const keyUrl = await app.inject({ url: '/api/v1/auth/url-token', headers: { 'x-api-key': key } });
+  for (const media of [await urlTokenFor(token), keyUrl.json().token]) {
+    const headers = bearer(media);
+    const patch = await app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers, payload: { displayName: 'Changed' } });
+    assert.equal(patch.statusCode, 403);
+    for (const url of ['/api/v1/auth/me/avatar', '/api/v1/profiles/' + user.id + '/avatar']) {
+      for (const method of ['POST', 'DELETE'] as const) assert.equal((await app.inject({ method, url, headers })).statusCode, 403);
+    }
+  }
+  const me = await app.inject({ url: '/api/v1/auth/me', headers: bearer(token) });
+  assert.equal(me.json().displayName, 'Original');
+  for (const headers of [bearer(token), { 'x-api-key': key }]) {
+    assert.equal((await app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers, payload: { displayName: 'Edited' } })).statusCode, 200);
+  }
+});

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateUserRequest, LoginRequest, PinLoginRequest, UpdateMeRequest, UpdateUserRequest } from '@mediamax/shared';
-import { requireAdmin, requireAdminDevice, requireDeviceSession, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { requireAdmin, requireAdminDevice, requireDeviceSession, requireProfileEditor, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import * as auth from '../services/auth.js';
 import * as oidc from '../services/oidc.js';
 import * as invites from '../services/invites.js';
@@ -154,9 +154,9 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   // Small bodies only (preferences are capped at auth.MAX_PREFERENCES_BYTES): not the server-wide upload limit.
   app.patch<{ Body: UpdateMeRequest }>('/auth/me', { bodyLimit: 4 * auth.MAX_PREFERENCES_BYTES }, async (req) => {
-    const ctx = requireUser(req);
+    const ctx = requireProfileEditor(req);
     // Changing sign-in secrets needs a signed-in device; an API key can still edit the profile's name, avatar, etc.
-    if ((ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) && (req.body?.password !== undefined || req.body?.pin !== undefined)) requireDeviceSession(req);
+    if (req.body?.password !== undefined || req.body?.pin !== undefined) requireDeviceSession(req);
     return auth.updateMe(ctx.user.id, req.body ?? {}, ctx.deviceRowId);
   });
   // Delete my account: a signed-in device (not an API key or media-URL token) and the password, or the username
@@ -169,10 +169,10 @@ export default async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post('/auth/me/avatar', async (req) => {
-    const { user } = requireUser(req);
+    const { user } = requireProfileEditor(req);
     return auth.setAvatar(user.id, await saveAvatar(req, user.id));
   });
-  app.delete('/auth/me/avatar', async (req) => auth.setAvatar(requireUser(req).user.id, null));
+  app.delete('/auth/me/avatar', async (req) => auth.setAvatar(requireProfileEditor(req).user.id, null));
   app.post<{ Params: { id: string } }>('/users/:id/avatar', async (req) => {
     requireAdmin(req);
     auth.getUserRow(req.params.id);
