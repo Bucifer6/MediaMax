@@ -4,6 +4,7 @@
 import type { SourcePlaylistData, SourceTrack } from '@mediamax/shared';
 import { badRequest } from '../../util/errors.js';
 import { normKey } from './normalise.js';
+import { pacer } from './pace.js';
 
 export type PlaylistFileFormat = 'spotify-json' | 'spotify-library' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf';
 
@@ -12,6 +13,8 @@ export interface ParsedPlaylistFile {
   playlists: SourcePlaylistData[];
   /** Google Takeout only: playlist id → YouTube video ids, in order (resolved to tracks later). */
   videoIds?: Map<string, string[]>;
+  /** The file has more than MAX_FILE_PLAYLISTS playlists: only the first ones were read (the page says so). */
+  playlistsCut?: number;
 }
 
 const MAX_TRACKS = 10_000;
@@ -21,12 +24,8 @@ const MAX_PATH = 2000;
 const MAX_LIST_NAME = 200;
 /** Columns read per CSV row (the rest are ignored): exports have a few dozen at most. */
 const MAX_FIELDS = 200;
-/** Playlists read from one file (TuneMyMusic CSV, Spotify JSON): the rest are left out. */
-const MAX_FILE_PLAYLISTS = 500;
-/** Rows (or items, lines, tags) read between two turns of the event loop: a big file never holds the server up. */
-const YIELD_EVERY = 2000;
-/** Characters scanned by the CSV reader between two turns of the event loop (a single huge row yields too). */
-const YIELD_CHARS = 1_000_000;
+/** Playlists read from one file (TuneMyMusic CSV, Spotify JSON): the rest are left out, and the result says so. */
+export const MAX_FILE_PLAYLISTS = 500;
 const turn = () => new Promise<void>((r) => setImmediate(r));
 /**
  * The first `n` characters, as a string of its own. Fields are cut out of the file's text, and V8 keeps a cut-out piece
@@ -110,7 +109,8 @@ function mkTrack(key: string | null, title: string, artists: string[], extra: Pa
  * Rows of fields; quotes, doubled quotes, newlines inside quotes, CRLF/LF/CR. Blank rows are dropped. A field keeps
  * at most MAX_PATH characters (the rest is skipped), a row at most MAX_FIELDS fields. Fields are cut out of the text with indexOf / one regex scan,
  * not built a character at a time (a 20 MB file would otherwise make millions of short-lived strings). Yields every
- * YIELD_EVERY rows and every YIELD_CHARS characters. Each row goes to `onRow` as it is read (nothing piles up);
+ * SLICE_MS of work (pace.ts: checked after every row, and every 64 fields or "" pairs within one). Each row goes to
+ * `onRow` as it is read (nothing piles up);
  * `onRow` returning false stops the reading.
  */
 async function readCsv(text: string, delim: string, onRow: (row: string[]) => boolean | void): Promise<void> {
@@ -118,8 +118,9 @@ async function readCsv(text: string, delim: string, onRow: (row: string[]) => bo
   const stop = delim === ';' ? /[;\r\n]/g : /[,\r\n]/g;
   const delimCode = delim.charCodeAt(0);
   let row: string[] = [];
-  let pending = 0;
-  let nextYield = YIELD_CHARS;
+  const p = pacer();
+  let rowEnded = false;
+  let k = 0;
   /** Index of the next delimiter or line break at or after `from` (n when none). */
   const nextStop = (from: number) => {
     stop.lastIndex = from;
@@ -127,12 +128,14 @@ async function readCsv(text: string, delim: string, onRow: (row: string[]) => bo
   };
   let go = true;
   const endRow = () => {
-    if (row.length > 1 || row[0].trim() !== '') { pending++; if (onRow(row) === false) go = false; }
+    if (row.length > 1 || row[0].trim() !== '') { if (onRow(row) === false) go = false; }
+    rowEnded = true;
     row = [];
   };
   let i = 0;
   while (i < n && go) {
-    if (i >= nextYield || pending >= YIELD_EVERY) { nextYield = i + YIELD_CHARS; pending = 0; await turn(); }
+    if ((rowEnded || (++k & 63) === 0) && p.due()) await p.pause();
+    rowEnded = false;
     const first = text.charCodeAt(i);
     if (!row.length && (first === 10 || first === 13)) { i++; continue; } // a blank line
     let field: string;
@@ -142,7 +145,7 @@ async function readCsv(text: string, delim: string, onRow: (row: string[]) => bo
       field = '';
       let j = i + 1;
       for (;;) {
-        if (j >= nextYield) { nextYield = j + YIELD_CHARS; await turn(); } // a long run of "" pairs
+        if ((++k & 63) === 0 && p.due()) await p.pause(); // a long run of "" pairs
         const q = text.indexOf('"', j);
         if (q < 0) { if (field.length < MAX_PATH) field += text.slice(j, j + MAX_PATH); j = n; break; }
         if (field.length < MAX_PATH) field += text.slice(j, Math.min(q, j + MAX_PATH));
@@ -193,6 +196,7 @@ async function parseCsv(fileName: string, text: string): Promise<ParsedPlaylistF
   // Google Takeout: video ids only.
   const ids: string[] = [];
   let idsCut = false;
+  let playlistsCut = false;
   // Other formats: tracks by playlist name, each kept to MAX_TRACKS + 1 (the one over flags the playlist as cut).
   const byName = new Map<string, SourceTrack[]>();
 
@@ -227,7 +231,7 @@ async function parseCsv(fileName: string, text: string): Promise<ParsedPlaylistF
     const pl = format === 'tunemymusic' ? clip(cell(r, cPl), MAX_LIST_NAME).trim() || name : name;
     let list = byName.get(pl);
     if (!list) {
-      if (byName.size >= MAX_FILE_PLAYLISTS) return;
+      if (byName.size >= MAX_FILE_PLAYLISTS) { playlistsCut = true; return; }
       byName.set(pl, list = []);
     }
     if (list.length > MAX_TRACKS) return;
@@ -254,7 +258,7 @@ async function parseCsv(fileName: string, text: string): Promise<ParsedPlaylistF
     return { format, playlists: [p], videoIds: new Map([[p.id, ids]]) };
   }
   if (!byName.size) byName.set(name, []);
-  return { format, playlists: [...byName].map(([n, t]) => playlist(n, n, t)) };
+  return { format, playlists: [...byName].map(([n, t]) => playlist(n, n, t)), ...(playlistsCut ? { playlistsCut: MAX_FILE_PLAYLISTS } : {}) };
 }
 
 // ---------- JSON ----------
@@ -265,20 +269,21 @@ async function parseJson(fileName: string, text: string): Promise<ParsedPlaylist
   const o = obj(data);
   if (!o) throw unreadable('this JSON file is not a playlist export');
   await turn(); // JSON.parse was one long step: let other requests in before walking the result
-  let n = 0;
-  const pace = async () => { if (++n % YIELD_EVERY === 0) await turn(); };
+  const pace = pacer();
 
   if (Array.isArray(o.playlists)) {
     const out: SourcePlaylistData[] = [];
     const seen = new Map<string, number>();
-    for (const pl of o.playlists.slice(0, MAX_FILE_PLAYLISTS)) {
+    let playlistsCut = false;
+    for (const pl of o.playlists) {
       const p = obj(pl);
       if (!p || !Array.isArray(p.items)) continue;
+      if (out.length >= MAX_FILE_PLAYLISTS) { playlistsCut = true; break; }
       const name = clip(str(p.name), MAX_LIST_NAME).trim() || 'Untitled playlist';
       const tracks: SourceTrack[] = [];
       for (const it of p.items) {
         if (tracks.length > MAX_TRACKS) break; // one over the cap: playlist() flags it as cut
-        await pace();
+        if (pace.due()) await pace.pause();
         const t = obj(obj(it)?.track);
         const title = str(t?.trackName);
         if (!t || !title) continue;
@@ -289,14 +294,14 @@ async function parseJson(fileName: string, text: string): Promise<ParsedPlaylist
       seen.set(name, n);
       out.push(playlist(n === 1 ? name : `${name}#${n}`, name, tracks));
     }
-    return { format: 'spotify-json', playlists: out };
+    return { format: 'spotify-json', playlists: out, ...(playlistsCut ? { playlistsCut: MAX_FILE_PLAYLISTS } : {}) };
   }
 
   if (Array.isArray(o.tracks)) {
     const tracks: SourceTrack[] = [];
     for (const it of o.tracks) {
       if (tracks.length > MAX_TRACKS) break;
-      await pace();
+      if (pace.due()) await pace.pause();
       const t = obj(it);
       const title = str(t?.track);
       if (!t || !title) continue;
@@ -312,7 +317,7 @@ async function parseJson(fileName: string, text: string): Promise<ParsedPlaylist
     const tracks: SourceTrack[] = [];
     for (const it of Array.isArray(jp.track) ? jp.track : []) {
       if (tracks.length > MAX_TRACKS) break;
-      await pace();
+      if (pace.due()) await pace.pause();
       const t = obj(it);
       const title = str(t?.title);
       if (!t || !title) continue;
@@ -373,10 +378,11 @@ async function parseXspf(fileName: string, xml: string): Promise<ParsedPlaylistF
   };
   let pos = 0;
   let steps = 0;
+  const pace = pacer();
   // A field's text is kept up to MAX_PATH characters (a longer one is cut).
   const take = (s: string) => { if (buf.length < MAX_PATH) buf += s.slice(0, MAX_PATH - buf.length); };
   while (pos < xml.length) {
-    if (++steps % YIELD_EVERY === 0) await turn();
+    if ((++steps & 15) === 0 && pace.due()) await pace.pause(); // a tag, or a track read at its end
     const lt = xml.indexOf('<', pos);
     if (lt < 0) break;
     if (field && buf.length < MAX_PATH) take(xmlText(xml.slice(pos, Math.min(lt, pos + MAX_PATH * 4))));
@@ -432,13 +438,14 @@ const looksLikePath = (l: string) => /[\\/]/.test(l) || /\.(mp3|flac|m4a|aac|ogg
 
 /**
  * Each line of the text (CRLF / LF / CR), at most MAX_PATH * 2 characters of it, found with one regex scan per line
- * (never a split of the whole file), with a turn of the event loop every YIELD_EVERY lines. `fn` returning false stops.
+ * (never a split of the whole file), pausing by time (pace.ts; checked every 16 lines). `fn` returning false stops.
  */
 async function eachLine(text: string, fn: (line: string) => boolean | void): Promise<void> {
   const br = /[\r\n]/g;
+  const p = pacer();
   let n = 0;
   for (let i = 0; i <= text.length;) {
-    if (++n % YIELD_EVERY === 0) await turn();
+    if ((++n & 15) === 0 && p.due()) await p.pause();
     br.lastIndex = i;
     const e = br.exec(text)?.index ?? text.length;
     if (fn(text.slice(i, Math.min(e, i + MAX_PATH * 2))) === false || e >= text.length) return;

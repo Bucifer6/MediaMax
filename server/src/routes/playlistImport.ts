@@ -143,7 +143,9 @@ export default async function playlistImportRoutes(app: FastifyInstance) {
       const bytes = await file.toBuffer();
       const parsed = await parsePlaylistFile(String(file.filename ?? '').slice(0, 300), bytes);
       const sessionId = openStaticSession(user, 'file', parsed.playlists, parsed.videoIds);
-      return { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+      const opened: PlaylistImportOpened = { sessionId, playlists: await listSourcePlaylists(user, sessionId) };
+      if (parsed.playlistsCut) opened.playlistsCut = parsed.playlistsCut;
+      return opened;
     });
   });
 

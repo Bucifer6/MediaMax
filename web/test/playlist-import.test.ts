@@ -187,4 +187,7 @@ test('results: the playlist is named as the import named it (a liked list: "Like
   assert.equal(m.resultName({ sourceId: 'gym', name: 'Gym' }), 'Gym');
   assert.equal(m.truncatedText({ truncated: true }), 'Only the first 10,000 songs of this playlist were read.');
   assert.equal(m.truncatedText({}), null);
+  assert.equal(m.truncatedText({ truncated: true, lookupLimit: 2500 }), 'Only the first 2,500 videos of this playlist were looked up on YouTube. A Google API key set by your server admin lifts this.');
+  assert.equal(m.playlistsCutText({ playlistsCut: 500 }), 'Only the first 500 playlists in this file were read.');
+  assert.equal(m.playlistsCutText({}), null);
 });

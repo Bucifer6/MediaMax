@@ -6,6 +6,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 const { parsePlaylistFile } = await import('../src/services/playlistImport/files.ts');
 const { normKey } = await import('../src/services/playlistImport/normalise.ts');
+const { _longestSlice, _resetLongestSlice } = await import('../src/services/playlistImport/pace.ts');
 
 const buf = (s: string) => Buffer.from(s, 'utf8');
 const rejects = (name: string, b: Buffer) =>
@@ -270,4 +271,64 @@ test('a ~20 MB export file never holds the event loop for 150 ms', async () => {
   console.log(`# ${(b.length / 1e6).toFixed(1)} MB CSV: ${Math.round(ms)} ms, longest event-loop block ${maxBlockMs.toFixed(1)} ms`);
   assert.equal(r.playlists.length, 40);
   assert.ok(maxBlockMs < 150, `event loop blocked ${maxBlockMs} ms`);
+});
+
+/**
+ * Runs `fn` and returns the longest stretch the code ran between two of its own yields (pace.ts) and the longest
+ * event-loop block seen. A GC pause or a busy machine can stretch one run, so a run over `limit` is tried again
+ * (3 runs at most) and the best one is returned.
+ */
+async function bestOfRuns(fn: () => Promise<unknown>, limit = 150): Promise<{ slice: number; block: number }> {
+  let best = { slice: Infinity, block: Infinity };
+  for (let run = 0; run < 3; run++) {
+    _resetLongestSlice();
+    const h = monitorEventLoopDelay({ resolution: 10 });
+    h.enable();
+    await fn();
+    h.disable();
+    const got = { slice: _longestSlice(), block: h.max / 1e6 };
+    if (Math.max(got.slice, got.block) < Math.max(best.slice, best.block)) best = got;
+    if (Math.max(best.slice, best.block) < limit) break;
+  }
+  return best;
+}
+
+test('thousands of worst-case rows ("("×499, "ﷺ"×500, feat. and dash chains) never hold the event loop for 150 ms', async () => {
+  const hostile = [
+    (i: number) => [`a${i}`, '('.repeat(499)],
+    (i: number) => [`${'ﷺ'.repeat(500)}${i}`, 'ﷺ'.repeat(500)],
+    (i: number) => [`${'A feat. '.repeat(60)}${i}`, `${'x - '.repeat(120)}(${'[ft. '.repeat(90)}`],
+    (i: number) => [`${' ('.repeat(249)}${i}`, `${'( - [ feat. '.repeat(45)}`],
+  ];
+  const csv = ['artist,title'];
+  const m3u = ['#EXTM3U'];
+  for (let i = 0; i < 6000; i++) {
+    const [artist, title] = hostile[i % hostile.length](i);
+    csv.push(`${artist.replace(/,/g, ' ')},${title.replace(/,/g, ' ')}`);
+    m3u.push(`#EXTINF:200,${artist} - ${title}`, `/music/${i}.flac`);
+  }
+  for (const [name, text] of [['hostile.csv', csv.join('\n')], ['hostile.m3u', m3u.join('\n')]]) {
+    const b = buf(text);
+    let tracks = 0;
+    const t0 = performance.now();
+    const m = await bestOfRuns(async () => (tracks = (await parsePlaylistFile(name, b)).playlists[0].tracks.length));
+    console.log(`# ${name} (${(b.length / 1e6).toFixed(1)} MB): ${Math.round(performance.now() - t0)} ms, longest slice ${m.slice.toFixed(1)} ms, longest block ${m.block.toFixed(1)} ms`);
+    assert.equal(tracks, 6000);
+    assert.ok(m.slice < 150, `${name}: ran ${m.slice} ms without a yield`);
+    assert.ok(m.block < 150, `${name}: event loop blocked ${m.block} ms`);
+  }
+});
+
+test('a file with more than 500 playlists: the first 500 are read and the result says so', async () => {
+  const tmm = (n: number) => buf(`Track name,Artist name,Album,Playlist name\n${Array.from({ length: n }, (_, i) => `Song ${i},Artist,Album,List ${i}`).join('\n')}\n`);
+  const json = (n: number) => buf(JSON.stringify({ playlists: Array.from({ length: n }, (_, i) => ({ name: `List ${i}`, items: [{ track: { trackName: 'One', artistName: 'A', trackUri: `spotify:track:${i}` } }] })) }));
+  for (const [name, make] of [['tmm.csv', tmm], ['Playlist1.json', json]] as const) {
+    const cut = await parsePlaylistFile(name, make(501));
+    assert.equal(cut.playlists.length, 500, name);
+    assert.equal(cut.playlists[499].name, 'List 499');
+    assert.equal(cut.playlistsCut, 500, name);
+    const whole = await parsePlaylistFile(name, make(500));
+    assert.equal(whole.playlists.length, 500);
+    assert.equal(whole.playlistsCut, undefined, name);
+  }
 });

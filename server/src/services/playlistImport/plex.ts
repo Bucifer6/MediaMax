@@ -13,12 +13,16 @@ import type { SourceCtx } from './signin.js';
  * Plex has one, the MusicBrainz id, so they match the library exactly. Plex has no liked list.
  */
 
+const ended = () => new UpstreamError('Plex sign-in has expired: sign in again', 'signin_expired', 401);
+
 async function servers(ctx: SourceCtx) {
+  if (!ctx.token) throw ended(); // the session ended (30 minutes are up)
   ctx.servers ??= await plexServers(plexPins.clientId(), ctx.token);
   return ctx.servers;
 }
 
 async function conn(ctx: SourceCtx, serverId: string): Promise<Conn> {
+  if (!ctx.token) throw ended();
   ctx.conns ??= new Map();
   const have = ctx.conns.get(serverId);
   if (have) return have;
@@ -85,6 +89,7 @@ export async function readPlex(ctx: SourceCtx, id: string): Promise<SourcePlayli
     if (!head) throw new UpstreamError('Plex did not find this playlist', 'plex_error', 404);
     name = String(head.title ?? '').slice(0, 200) || 'Plex playlist';
   }
+  if (!ctx.token) throw ended();
   const items = await pmsAll(c.url, c.apiKey, `/playlists/${key}/items`, {}, pub, MAX_PLAYLIST_TRACKS + 1);
   const tracks = items.map(track).filter((t): t is SourceTrack => !!t);
   const out: SourcePlaylistData = { id, name, tracks: tracks.slice(0, MAX_PLAYLIST_TRACKS) };

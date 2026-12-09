@@ -3288,6 +3288,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.noneFound': "Niciuna dintre aceste melodii nu e în biblioteca ta, așa că nu s-a creat niciun playlist",
   'web.playlistImport.found': { one: 'În biblioteca ta: {matched} din {count} melodie', few: 'În biblioteca ta: {matched} din {count} melodii', other: 'În biblioteca ta: {matched} din {count} de melodii' },
   'web.playlistImport.truncated': "Au fost citite doar primele 10.000 de melodii din acest playlist.",
+  'web.playlistImport.truncatedVideos': "Au fost căutate pe YouTube doar primele 2.500 de videoclipuri din acest playlist. O cheie API Google setată de administratorul serverului ridică această limită.",
+  'web.playlistImport.playlistsCut': "Au fost citite doar primele 500 de playlisturi din acest fișier.",
   'web.playlistImport.openPlaylist': "Deschide playlistul",
   'web.playlistImport.checkThese': "De verificat ({count})",
   'web.playlistImport.checkHint': "Adăugate, dar potrivirea nu e sigură: aruncă o privire.",

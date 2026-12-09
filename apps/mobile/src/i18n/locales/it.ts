@@ -3165,6 +3165,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.noneFound': "Nessuno di questi brani è nella tua libreria, quindi non è stata creata nessuna playlist",
   'web.playlistImport.found': { one: 'Nella tua libreria: {matched} su {count} brano', other: 'Nella tua libreria: {matched} su {count} brani' },
   'web.playlistImport.truncated': "Sono stati letti solo i primi 10.000 brani di questa playlist.",
+  'web.playlistImport.truncatedVideos': "Su YouTube sono stati cercati solo i primi 2.500 video di questa playlist. Una chiave API di Google impostata dall’amministratore del server toglie questo limite.",
+  'web.playlistImport.playlistsCut': "Sono state lette solo le prime 500 playlist di questo file.",
   'web.playlistImport.openPlaylist': "Apri la playlist",
   'web.playlistImport.checkThese': "Da controllare ({count})",
   'web.playlistImport.checkHint': "Aggiunti, ma l'abbinamento non è sicuro: dai un'occhiata.",

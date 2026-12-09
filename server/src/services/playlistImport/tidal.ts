@@ -22,6 +22,7 @@ const expired = () => new UpstreamError('Tidal sign-in has expired: sign in agai
 type Params = Record<string, string | string[] | number | null | undefined>;
 
 async function api(ctx: SourceCtx, path: string, params: Params = {}): Promise<any> {
+  if (!ctx.token) throw expired(); // the session ended (30 minutes are up)
   const u = new URL(baseUrl('tidal') + path);
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '') continue;

@@ -3348,6 +3348,8 @@ export const en = {
   'web.playlistImport.noneFound': "None of these songs are in your library, so no playlist was made",
   'web.playlistImport.found': { one: '{matched} of {count} song found in your library', other: '{matched} of {count} songs found in your library' },
   'web.playlistImport.truncated': "Only the first 10,000 songs of this playlist were read.",
+  'web.playlistImport.truncatedVideos': "Only the first 2,500 videos of this playlist were looked up on YouTube. A Google API key set by your server admin lifts this.",
+  'web.playlistImport.playlistsCut': "Only the first 500 playlists in this file were read.",
   'web.playlistImport.openPlaylist': "Open playlist",
   'web.playlistImport.checkThese': "Check these ({count})",
   'web.playlistImport.checkHint': "Added, but not a sure match: have a look.",

@@ -11,7 +11,12 @@ import type { PlaylistImportJob, ServerEvent } from '@mediamax/shared';
 /* --------------------------------- stub --------------------------------- */
 
 const tokenCalls: string[] = [];
+/** Extra playlists in the Spotify listing, and what to do when the stub serves a page of one of them. */
+let spExtra: { id: string; name: string }[] = [];
+let onSpPage: (id: string) => void = () => undefined;
 const oembedCalls: string[] = [];
+/** Video ids asked of the YouTube Data API (/videos). */
+const dataApiIds: string[] = [];
 /** A YouTube playlist page that answers only once `releaseSlow` is called (a link that takes long to read). */
 let releaseSlow: () => void = () => undefined;
 let slowGate: Promise<void> = Promise.resolve();
@@ -40,8 +45,21 @@ const stub = http.createServer((req, res) => {
     }
     if (u.pathname === '/spapi/v1/me') return send(200, { id: 'sp-me' });
     if (u.pathname === '/spapi/v1/me/tracks') return send(403, { error: { status: 403, message: 'Forbidden' } });
-    if (u.pathname === '/spapi/v1/me/playlists') return send(200, { total: 1, items: [{ id: 'gym1', name: 'Gym Mix', owner: { id: 'sp-me' }, items: { total: 2 } }] });
+    if (u.pathname === '/spapi/v1/me/playlists') {
+      const items = [{ id: 'gym1', name: 'Gym Mix', owner: { id: 'sp-me' }, items: { total: 2 } }, ...spExtra.map((p) => ({ ...p, owner: { id: 'sp-me' }, items: { total: 1 } }))];
+      return send(200, { total: items.length, items });
+    }
+    const spItems = /^\/spapi\/v1\/playlists\/(\w+)\/items$/.exec(u.pathname);
+    if (spItems && spExtra.some((p) => p.id === spItems[1])) {
+      onSpPage(spItems[1]);
+      const item = { id: 'sp1', type: 'track', name: 'One', artists: [{ name: 'Alpha' }], album: { name: 'A1' }, duration_ms: 200_000, is_local: false };
+      return send(200, { items: [{ item }], total: 1, offset: 0, limit: 100 });
+    }
     if (u.pathname === '/spapi/v1/playlists/gym1/items') return send(500, { error: { status: 500, message: 'oops' } });
+    if (u.pathname === '/ytapi/videos') {
+      dataApiIds.push(...(u.searchParams.get('id') ?? '').split(','));
+      return send(200, { items: [] });
+    }
     if (u.pathname === '/ytweb/oembed') {
       const v = new URL(u.searchParams.get('url') ?? '').searchParams.get('v');
       oembedCalls.push(v ?? '');
@@ -58,6 +76,7 @@ const BASE = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 process.env.MEDIAMAX_SPOTIFY_ACCOUNTS_API_BASE = `${BASE}/spaccounts`;
 process.env.MEDIAMAX_SPOTIFY_API_BASE = `${BASE}/spapi`;
 process.env.MEDIAMAX_YOUTUBE_WEB_BASE = `${BASE}/ytweb`;
+process.env.MEDIAMAX_YOUTUBE_API_BASE = `${BASE}/ytapi`;
 
 const { db } = await import('../src/db.ts');
 const auth = await import('../src/services/auth.ts');
@@ -67,8 +86,9 @@ const { events } = await import('../src/services/events.ts');
 const { setProviderHttpOptions } = await import('../src/services/metadata/http.ts');
 const si = await import('../src/services/playlistImport/signin.ts');
 const job = await import('../src/services/playlistImport/index.ts');
+const { _longestSlice, _resetLongestSlice } = await import('../src/services/playlistImport/pace.ts');
 const { buildApp } = await import('../src/app.ts');
-for (const id of ['spotifyAccounts', 'spotify', 'youtubeWeb']) setProviderHttpOptions(id, { minIntervalMs: 0 });
+for (const id of ['spotifyAccounts', 'spotify', 'youtubeWeb', 'youtube']) setProviderHttpOptions(id, { minIntervalMs: 0 });
 const app = await buildApp();
 after(async () => {
   await app.close();
@@ -119,12 +139,14 @@ const eve = await auth.createUser({ username: 'pij-eve', password: 'pass1234' })
 const fay = await auth.createUser({ username: 'pij-fay', password: 'pass1234' });
 const gus = await auth.createUser({ username: 'pij-gus', password: 'pass1234' });
 const hal = await auth.createUser({ username: 'pij-hal', password: 'pass1234' });
+lib('pij-hostile');
+const ivy = await auth.createUser({ username: 'pij-ivy', password: 'pass1234', libraryIds: ['pij-hostile'] });
 const admin = await auth.createUser({ username: 'pij-admin', password: 'pass1234', isAdmin: true });
 const kidProfile = await profiles.createProfile(auth.getUser(ana.id)!, ana.id, { displayName: 'Kiddo', isKids: true });
 
 const dev = (id: string) => ({ deviceId: id, deviceName: 'test', platform: 'web' as const });
 const tok = (u: { id: string }) => auth.issueToken(u.id, dev(`dev-${u.id}`)).token;
-const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), gus: tok(gus), hal: tok(hal), admin: tok(admin), kid: tok(kidProfile) };
+const T = { ana: tok(ana), bob: tok(bob), cat: tok(cat), dan: tok(dan), eve: tok(eve), fay: tok(fay), gus: tok(gus), hal: tok(hal), ivy: tok(ivy), admin: tok(admin), kid: tok(kidProfile) };
 const as = (t: string) => ({ authorization: `Bearer ${t}` });
 const json = (t: string) => ({ ...as(t), 'content-type': 'application/json' });
 
@@ -464,6 +486,42 @@ test('Google Takeout files: the upload only lists the videos; the import job loo
   assert.match(jb.results[0].error!, /YouTube/);
 });
 
+test('Google Takeout without an API key: at most 2,500 videos a playlist are looked up and the result says so; a key lifts it', async () => {
+  const csv = `Video ID,Playlist Video Creation Timestamp\n${Array.from({ length: 2600 }, (_, i) => `vid-n${i},2020-01-01T00:00:00+00:00`).join('\n')}\n`;
+  oembedCalls.length = 0;
+  const up = await upload(T.hal, 'Long videos.csv', csv);
+  assert.equal(up.json().playlists[0].trackCount, 2600);
+  assert.equal((await run(T.hal, up.json().sessionId, ['Long videos'])).statusCode, 200);
+  const j = await waitDone(T.hal);
+  assert.equal(oembedCalls.length, 2500);
+  assert.equal(j.results[0].truncated, true);
+  assert.equal(j.results[0].lookupLimit, 2500);
+
+  updateSettings({ playlistImport: { enabled: true, spotify: { clientId: 'sp-client', clientSecret: null }, tidal: { clientId: 'td-client', clientSecret: null }, google: { clientId: null, clientSecret: null, apiKey: 'yt-key' } } } as any);
+  try {
+    oembedCalls.length = 0;
+    dataApiIds.length = 0;
+    const keyed = await upload(T.hal, 'Long videos.csv', csv);
+    assert.equal((await run(T.hal, keyed.json().sessionId, ['Long videos'])).statusCode, 200);
+    const k = await waitDone(T.hal);
+    assert.equal(dataApiIds.length, 2600, 'all of them, 50 a request');
+    assert.equal(oembedCalls.length, 0);
+    assert.equal(k.results[0].truncated, undefined);
+    assert.equal(k.results[0].lookupLimit, undefined);
+  } finally {
+    updateSettings({ playlistImport: { enabled: true, spotify: { clientId: 'sp-client', clientSecret: null }, tidal: { clientId: 'td-client', clientSecret: null }, google: { clientId: null, clientSecret: null, apiKey: null } } } as any);
+  }
+});
+
+test('the file route says when a file had more playlists than are read', async () => {
+  const csv = `Track name,Artist name,Album,Playlist name\n${Array.from({ length: 501 }, (_, i) => `Song ${i},Artist,Album,List ${i}`).join('\n')}\n`;
+  const up = await upload(T.hal, 'Many.csv', csv);
+  assert.equal(up.statusCode, 200, up.body);
+  assert.equal(up.json().playlists.length, 500);
+  assert.equal(up.json().playlistsCut, 500);
+  assert.equal((await upload(T.hal, 'Few.csv', CSV5)).json().playlistsCut, undefined);
+});
+
 test('one link or file read at a time per user: a second one while the first is read is a 409', async () => {
   holdSlow();
   const first = app.inject({ method: 'POST', url: '/api/v1/playlist-import/link', headers: json(T.dan), payload: { url: 'https://www.youtube.com/playlist?list=slowlist' } });
@@ -528,6 +586,31 @@ test('a signed-in playlist that can\'t be read is reported under its own name, n
   assert.equal(j.state, 'failed');
   assert.deepEqual(j.results.map((r) => [r.sourceId, r.name]), [['liked', 'Liked Songs (Spotify)'], ['gym1', 'Gym Mix']]);
   assert.ok(j.results.every((r) => r.error));
+});
+
+test('a sign-in ends at 30 minutes even during its import: the playlists not yet read are reported as ended, by name', async () => {
+  spExtra = [{ id: 'early1', name: 'Early' }, { id: 'late1', name: 'Late' }];
+  let clock = Date.now();
+  si._setNow(() => clock);
+  onSpPage = (id) => {
+    if (id === 'early1') clock += 30 * 60_000; // the 30 minutes run out while the first playlist is read
+  };
+  try {
+    const start = (await app.inject({ method: 'POST', url: '/api/v1/playlist-import/signin/spotify', headers: as(T.gus) })).json();
+    await app.inject({
+      method: 'GET', url: `/api/v1/playlist-import/callback/spotify?state=${encodeURIComponent(new URL(start.url).searchParams.get('state')!)}&code=good-code`,
+      headers: { cookie: `mm_pi_spotify=${start.sessionId}` },
+    });
+    const list = await app.inject({ method: 'GET', url: `/api/v1/playlist-import/sessions/${start.sessionId}/playlists`, headers: as(T.gus) });
+    assert.equal(list.statusCode, 200, list.body);
+    assert.equal((await run(T.gus, start.sessionId, ['early1', 'late1'])).statusCode, 200);
+    const j = await waitDone(T.gus);
+    assert.deepEqual(j.results.map((r) => [r.name, r.error ?? null]), [['Early', null], ['Late', 'That import has ended: start again']]);
+  } finally {
+    spExtra = [];
+    onSpPage = () => undefined;
+    si._setNow(null);
+  }
 });
 
 /* ------------------------------ sign-in routes ------------------------------ */
@@ -711,4 +794,48 @@ test('a 5,000-song file against a 50,000-track library: under 15 s, never blocki
   assert.equal(playlistItems(r.playlistId!).length, 4500);
   assert.ok(ms < 15_000, `took ${ms} ms`);
   assert.ok(maxBlockMs < 150, `event loop blocked ${maxBlockMs} ms`);
+});
+
+test('thousands of worst-case songs against a library of worst-case titles: the job never holds the event loop for 150 ms', async () => {
+  const hostile = [
+    (i: number) => [`a${i}`, `${'('.repeat(499)}`],
+    (i: number) => [`${'ﷺ'.repeat(500)}${i}`, 'ﷺ'.repeat(500)],
+    (i: number) => [`${'A feat. '.repeat(60)}${i}`, `${'x - '.repeat(120)}(${'[ft. '.repeat(90)}`],
+    (i: number) => [`${' ('.repeat(249)}${i}`, `${'( - [ feat. '.repeat(45)}`],
+  ];
+  db.tx(() => {
+    for (let i = 0; i < 3000; i++) {
+      const [artist, title] = hostile[i % hostile.length](i);
+      track(`pij-hostile-${i}`, 'pij-hostile', `${title}${i}`, artist, `${title} album`);
+    }
+  });
+  const rows = ['artist,title,album'];
+  for (let i = 0; i < 4000; i++) {
+    const [artist, title] = hostile[i % hostile.length](i + 7);
+    rows.push([artist, title, title].map((c) => c.replace(/,/g, ' ')).join(','));
+  }
+  const csv = `${rows.join('\n')}\n`;
+  // A GC pause or a busy machine can stretch one run: a run over the limit is tried again (3 runs at most).
+  let best = { slice: Infinity, block: Infinity, ms: 0 };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const up = await upload(T.ivy, 'Hostile.csv', csv);
+    assert.equal(up.statusCode, 200, up.body);
+    _resetLongestSlice();
+    const h = monitorEventLoopDelay({ resolution: 10 });
+    h.enable();
+    const t0 = performance.now();
+    assert.equal((await run(T.ivy, up.json().sessionId, ['Hostile'])).statusCode, 200);
+    const j = await waitDone(T.ivy);
+    const ms = performance.now() - t0;
+    h.disable();
+    assert.equal(j.state, 'done', JSON.stringify(j.results));
+    // Songs cut to the same 500 characters are one song (duplicates within a playlist are added once).
+    assert.ok(j.results[0].matched + j.results[0].missingTotal > 2000, JSON.stringify(j.results[0]).slice(0, 300));
+    const got = { slice: _longestSlice(), block: h.max / 1e6, ms };
+    if (Math.max(got.slice, got.block) < Math.max(best.slice, best.block)) best = got;
+    if (Math.max(best.slice, best.block) < 150) break;
+  }
+  console.log(`# 4,000 worst-case songs / 3,000 worst-case tracks: ${Math.round(best.ms)} ms, longest slice ${best.slice.toFixed(1)} ms, longest block ${best.block.toFixed(1)} ms`);
+  assert.ok(best.slice < 150, `ran ${best.slice} ms without a yield`);
+  assert.ok(best.block < 150, `event loop blocked ${best.block} ms`);
 });

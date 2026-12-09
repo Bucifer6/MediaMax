@@ -626,15 +626,41 @@ test('a session is gone after 30 minutes, and its state can no longer finish', a
   assert.equal(callsTo('/spaccounts/api/token').length, 1, 'only the first sign-in exchanged a code');
 });
 
-test('a session an import is reading from outlives its 30 minutes; ending the import ends it', async () => {
+test('a sign-in session ends at 30 minutes even while an import reads from it; a read under way stops at its next request', async () => {
   spotifyRoutes();
   const id = await linkedSpotify();
   si.claimSession(ana, id);
+  clock += 30 * 60_000;
+  await assert.rejects(si.signInState(ana, id), (e: any) => e.statusCode === 404, 'gone at 30 minutes, though an import uses it');
+  await assert.rejects(si.readSourcePlaylist(ana, id, 'mine1'), (e: any) => e.statusCode === 404);
+
+  // The 30 minutes run out half way through reading a playlist: the token is wiped and the next page isn't asked for.
+  clock = Date.now();
+  const again = await linkedSpotify();
+  si.claimSession(ana, again);
+  let pages = 0;
+  routes.unshift((_req, u) => {
+    if (u.pathname !== '/spotify/v1/playlists/mine1/items') return undefined;
+    if (++pages === 2) {
+      clock += 30 * 60_000;
+      void si.signInState(ana, again).catch(() => undefined); // anything that looks the session up drops it now
+    }
+    return undefined;
+  });
+  await assert.rejects(si.readSourcePlaylist(ana, again, 'mine1'), (e: any) => e.code === 'signin_expired');
+  assert.equal(pages, 2, 'no request to Spotify once the session has ended');
+});
+
+test('a file or link session an import reads from outlives its 30 minutes (it holds no token); ending the import ends it', async () => {
+  const file = si.openStaticSession(ana, 'file', [{ id: 'x', name: 'X', tracks: [] }]);
+  const idle = si.openStaticSession(ana, 'file', [{ id: 'y', name: 'Y', tracks: [] }]);
+  si.claimSession(ana, file);
   clock += 45 * 60_000;
-  assert.deepEqual(await si.signInState(ana, id), { linked: true }, 'still there while the import reads from it');
-  assert.ok((await si.listSourcePlaylists(ana, id)).length > 0);
-  si.endSession(ana, id);
-  await assert.rejects(si.signInState(ana, id), (e: any) => e.statusCode === 404);
+  assert.deepEqual(await si.signInState(ana, file), { linked: true }, 'still there while the import reads from it');
+  assert.equal((await si.readSourcePlaylist(ana, file, 'x')).name, 'X');
+  await assert.rejects(si.signInState(ana, idle), (e: any) => e.statusCode === 404, 'one no import uses ends at 30 minutes');
+  si.endSession(ana, file);
+  await assert.rejects(si.signInState(ana, file), (e: any) => e.statusCode === 404);
 });
 
 test('a public address that is missing or not http(s) points at Server settings → General', async () => {

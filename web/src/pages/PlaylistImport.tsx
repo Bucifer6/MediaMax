@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { PlaylistImportJob, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo } from '@mediamax/shared';
+import type { PlaylistImportJob, PlaylistImportOpened, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo } from '@mediamax/shared';
 import { api, type PlaylistImportSignIn } from '../api/endpoints';
 import { errorMessage, safeExternalUrl, withToken } from '../api/client';
 import { useApp } from '../state/app';
@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { t as tr } from '../i18n';
 import {
   fileTooBig, fileTooBigText, foundLine, LIKED_ID, MAX_FILE_MB, signInEndedText, signInPollEnded, signInStateText, uploadErrorText, matchNoteText, MAX_PLAYLISTS, moreText, orderPlaylists, pendingSource, percent, phaseText, playlistName, playlistResultLine,
-  rememberPending, resultName, resultsSummary, runErrorText, openErrorText, truncatedText, selectAll, serviceName, SETTINGS_PATH, signInErrorText, sourceTiles, tileHint, tileTitle,
+  playlistsCutText, rememberPending, resultName, resultsSummary, runErrorText, openErrorText, truncatedText, selectAll, serviceName, SETTINGS_PATH, signInErrorText, sourceTiles, tileHint, tileTitle,
   toggleSelected, trackLine, unreadableReason, type SourceTile, type TileId,
 } from './playlistImportModel';
 import '../styles/playlist-import.css';
@@ -173,7 +173,8 @@ export default function PlaylistImportPage() {
     }
   };
 
-  const opened = (r: { sessionId: string; playlists: SourcePlaylistInfo[] }, source: PlaylistImportSource | null) => {
+  const opened = (r: PlaylistImportOpened, source: PlaylistImportSource | null) => {
+    setNotice(playlistsCutText(r));
     setSelected(r.playlists.length === 1 && r.playlists[0].readable ? [r.playlists[0].id] : []);
     setFlow({ step: 'list', sessionId: r.sessionId, source, playlists: orderPlaylists(r.playlists) });
   };
@@ -207,6 +208,7 @@ export default function PlaylistImportPage() {
     }
   };
   const startOver = () => {
+    setNotice(null);
     setFlow({ step: 'pick' });
     setSelected([]);
   };

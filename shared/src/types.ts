@@ -6953,6 +6953,8 @@ export interface SourcePlaylistData {
   tracks: SourceTrack[];
   /** The source stopped before the end of the playlist. */
   truncated?: boolean;
+  /** Google Takeout without the admin's Google API key: only this many of its videos were looked up (truncated too). */
+  lookupLimit?: number;
 }
 
 /**
@@ -6987,6 +6989,11 @@ export interface PlaylistImportPlaylistResult {
   missingTotal: number;
   /** The source playlist is longer than 10,000 songs: only the first 10,000 were read. */
   truncated?: boolean;
+  /**
+   * With `truncated`: a Google Takeout playlist read without the admin's Google API key, of which only this many videos
+   * were looked up (a key lifts this).
+   */
+  lookupLimit?: number;
   error?: string;
 }
 
@@ -7030,6 +7037,8 @@ export interface PlaylistImportSignInState {
 export interface PlaylistImportOpened {
   sessionId: string;
   playlists: SourcePlaylistInfo[];
+  /** Export files: the file has more playlists than are read from one file; only this many (the first) were read. */
+  playlistsCut?: number;
 }
 
 export interface ServerSettings {

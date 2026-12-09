@@ -10,6 +10,7 @@ import type { PlaylistImportMatchNote, SourceTrack, User } from '@mediamax/share
 import { db } from '../../db.js';
 import { accessClause } from '../items.js';
 import { albumTags, analyseTitle, bareTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
+import { pacer } from './pace.js';
 
 /** Why a `check` match needs checking: a stable code the client translates. */
 export type MatchNote = PlaylistImportMatchNote;
@@ -65,8 +66,8 @@ const ROW_SQL = `SELECT i.id, i.title, i.duration_ms d, i.path, json_extract(i.e
   FROM items i LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
   WHERE i.type = 'track'`;
 
-/** Tracks per chunk in buildAsync (each chunk is a few milliseconds of work). */
-const CHUNK = 2000;
+/** Tracks read per query in buildAsync (a few milliseconds of database work; long hostile tags can make it ~10). */
+const CHUNK = 500;
 
 export class LibraryIndex {
   private readonly byTitle = new Map<string, Candidate[]>();
@@ -92,18 +93,22 @@ export class LibraryIndex {
   }
 
   /**
-   * The same index, built in chunks with a turn of the event loop between them (a 50,000-track library takes a few
-   * hundred milliseconds in all): for background jobs.
+   * The same index, read in chunks of CHUNK rows and built with a turn of the event loop every SLICE_MS of work
+   * (pace.ts; a 50,000-track library takes a few hundred milliseconds in all): for background jobs.
    */
   static async buildAsync(user: User): Promise<LibraryIndex> {
     const a = accessClause(user, 'i');
     const ids = db.all<{ id: string }>(`SELECT i.id FROM items i WHERE i.type = 'track' AND ${a.sql}`, ...a.params).map((r) => r.id);
     const idx = new LibraryIndex();
+    const p = pacer();
     for (let k = 0; k < ids.length; k += CHUNK) {
-      await new Promise((r) => setImmediate(r));
+      await p.pause();
       // Access is checked again: it may have changed since the id list was read.
       const rows = db.all<Row>(`${ROW_SQL} AND i.id IN (SELECT value FROM json_each(?)) AND ${a.sql}`, JSON.stringify(ids.slice(k, k + CHUNK)), ...a.params);
-      for (const r of rows) idx.addRow(r);
+      for (const r of rows) {
+        idx.addRow(r);
+        if (p.due()) await p.pause();
+      }
     }
     idx.done();
     return idx;

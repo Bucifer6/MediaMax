@@ -61,6 +61,7 @@ export async function googleDevicePoll(clientId: string, clientSecret: string | 
 }
 
 async function api(ctx: SourceCtx, path: string, params: Record<string, string | number | null | undefined>): Promise<{ status: number; data: any }> {
+  if (!ctx.token) throw expired(); // the session ended (30 minutes are up)
   try {
     const r = await providerFetch<any>('youtube', url(baseUrl('youtube'), path, params), { ttlHours: 0, headers: { Authorization: `Bearer ${ctx.token}` } });
     return { status: r.status, data: r.data };
@@ -113,7 +114,7 @@ export async function readGoogle(ctx: SourceCtx, id: string): Promise<SourcePlay
   if (!target) throw new UpstreamError(YOUTUBE_LIKED_UNREADABLE, 'source_unreadable', 403);
   if (!/^[\w-]{2,128}$/.test(target)) throw new UpstreamError('YouTube did not find this playlist', 'upstream_error', 404);
   try {
-    const data = await readYouTubePlaylist(target, { accessToken: ctx.token, name: liked ? 'Liked Songs' : ctx.names.get(target) ?? null });
+    const data = await readYouTubePlaylist(target, { accessToken: ctx.token, ended: () => !ctx.token, name: liked ? 'Liked Songs' : ctx.names.get(target) ?? null });
     return liked ? { ...data, id: 'liked', name: 'Liked Songs' } : data;
   } catch (e) {
     if (e instanceof UpstreamError && e.upstream === 401) throw expired();

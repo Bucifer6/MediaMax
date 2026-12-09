@@ -25,8 +25,10 @@ import { youTubeVideoTracks } from './youtube.js';
  *   The callback is unauthenticated: `state` alone identifies the session, and the session's user is returned.
  * - At most 3 open sessions per user (all kinds count). Opening a 4th drops the user's oldest one that no running
  *   import uses, sessions that never got signed in first; a session a job reads from is never dropped for this.
- * - A session a running import reads from doesn't expire while it runs (a long import can take more than 30 minutes);
- *   the import ends it when it is done.
+ * - A sign-in session ends at 30 minutes even while an import reads from it: its token is wiped, a read under way
+ *   stops at its next request to the service, and the import reports the playlists it hadn't read yet as ended.
+ *   Only a session without a token (an uploaded file or a pasted link) outlives its 30 minutes while an import reads
+ *   from it (a Google Takeout file's video lookups can take longer); the import ends it when it is done.
  */
 
 export type SignInSource = 'spotify' | 'tidal' | 'youtube' | 'plex';
@@ -64,6 +66,8 @@ interface Session {
 }
 
 const SESSION_TTL_MS = 30 * 60_000;
+/** Google Takeout video ids looked up per playlist without an API key (one request each, 250 ms apart: ~10 minutes). */
+export const KEYLESS_VIDEO_IDS = 2500;
 const MAX_PER_USER = 3;
 const LABEL: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'Google', deezer: 'Deezer', plex: 'Plex', file: 'File' };
 const SPOTIFY_SCOPES = 'playlist-read-private playlist-read-collaborative user-library-read';
@@ -89,6 +93,12 @@ function drop(id: string) {
   sessions.delete(id);
   clearTimeout(s.timer);
   if (s.plexPinId) plexPins.drop(s.userId, s.plexPinId);
+  if (s.ctx) {
+    // A read already under way holds this object: with the token gone, its next request to the service is refused.
+    s.ctx.token = '';
+    s.ctx.servers = undefined;
+    s.ctx.conns = undefined;
+  }
   s.ctx = null;
   s.redirect = undefined;
   s.device = undefined;
@@ -96,11 +106,14 @@ function drop(id: string) {
   s.videoIds = undefined;
 }
 
-/** The session's 30 minutes are up: dropped, unless an import is reading from it (then it gets another 30 minutes). */
+/**
+ * The session's 30 minutes are up: dropped. A sign-in (it holds a token) always is; only a token-less file or link
+ * session that an import is still reading from gets another 30 minutes.
+ */
 function expire(id: string) {
   const s = sessions.get(id);
   if (!s) return;
-  if (!s.busy) return drop(id);
+  if (!s.busy || s.ctx || !s.playlists) return drop(id);
   s.expires = now() + SESSION_TTL_MS;
   clearTimeout(s.timer);
   s.timer = arm(id);
@@ -366,13 +379,17 @@ export async function readSourcePlaylist(user: User, sessionId: string, playlist
   if (s.playlists) {
     const p = s.playlists.find((x) => x.id === id);
     if (!p) throw notFound('That playlist is not in this import');
-    const ids = s.videoIds?.get(id);
-    if (!ids?.length) return p;
-    const tracks = await youTubeVideoTracks(ids, {
-      apiKey: getSettings().playlistImport?.google?.apiKey ?? null,
+    const all = s.videoIds?.get(id);
+    if (!all?.length) return p;
+    const apiKey = getSettings().playlistImport?.google?.apiKey ?? null;
+    // Without the admin's API key each video is one oEmbed request, spaced by the youtubeWeb rate limit: at most
+    // KEYLESS_VIDEO_IDS of them (~10 minutes), and the result says the playlist was cut.
+    const cut = !apiKey && all.length > KEYLESS_VIDEO_IDS;
+    const tracks = await youTubeVideoTracks(cut ? all.slice(0, KEYLESS_VIDEO_IDS) : all, {
+      apiKey,
       onProgress: onProgress && ((done, total) => onProgress(total ? done / total : 1)),
     });
-    return { ...p, tracks };
+    return { ...p, tracks, ...(cut ? { truncated: true, lookupLimit: KEYLESS_VIDEO_IDS } : p.truncated ? { truncated: true } : {}) };
   }
   switch (s.source) {
     case 'spotify': return withCtx(s, (c) => readSpotify(c, id));

@@ -7,6 +7,8 @@ import { cleanYouTubeTitle, clipTrack } from './normalise.js';
 export interface YouTubeOpts {
   apiKey?: string | null;
   accessToken?: string | null;
+  /** Signed-in reads: true once the session (and its token) has ended; the next request is then refused. */
+  ended?: () => boolean;
   /** The playlist's title when the caller already knows it (signed-in listing): skips the /playlists lookup, which
    *  does not return special lists such as liked videos (LL). */
   name?: string | null;
@@ -124,6 +126,7 @@ async function readKeyless(id: string): Promise<SourcePlaylistData> {
 }
 
 async function dataApi(path: string, params: Record<string, string | number | null | undefined>, o: YouTubeOpts): Promise<any> {
+  if (o.ended?.()) throw new UpstreamError('YouTube sign-in has expired: sign in again', 'signin_expired', 401);
   const headers: Record<string, string> = o.accessToken ? { Authorization: `Bearer ${o.accessToken}` } : {};
   try {
     const r = await providerFetch<any>('youtube', url(baseUrl('youtube'), path, { ...params, key: o.accessToken ? null : o.apiKey }), { ttlHours: 0, headers });

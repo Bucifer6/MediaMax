@@ -1,7 +1,7 @@
 // Playlists → Import playlists: the page's pure helpers (which sources to offer, the words for reasons, errors and
 // results). Kept apart from the React page so they are unit-tested (web/test/playlist-import.test.ts).
 import type {
-  PlaylistImportJob, PlaylistImportSignInState, PlaylistImportMatchNote, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo,
+  PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInState, PlaylistImportMatchNote, PlaylistImportPlaylistResult, PlaylistImportSource, PlaylistImportTrackResult, SourcePlaylistInfo,
 } from '@mediamax/shared';
 import { ApiRequestError, errorMessage } from '../api/client';
 import { t as tr, type MessageKey } from '../i18n';
@@ -67,8 +67,15 @@ export const playlistName = (p: { id: string; name: string }): string => (p.id =
  */
 export const resultName = (r: Pick<PlaylistImportPlaylistResult, 'sourceId' | 'name'>): string => r.name || playlistName({ id: r.sourceId, name: r.name });
 
-/** Under a playlist longer than the 10,000 songs an import reads: says so (null otherwise). */
-export const truncatedText = (r: Pick<PlaylistImportPlaylistResult, 'truncated'>): string | null => (r.truncated ? tr('web.playlistImport.truncated') : null);
+/**
+ * Under a playlist longer than the 10,000 songs an import reads, or a Google Takeout one whose videos were looked up
+ * only in part (no Google API key on the server): says so (null otherwise).
+ */
+export const truncatedText = (r: Pick<PlaylistImportPlaylistResult, 'truncated' | 'lookupLimit'>): string | null =>
+  !r.truncated ? null : r.lookupLimit ? tr('web.playlistImport.truncatedVideos') : tr('web.playlistImport.truncated');
+
+/** After reading an export file with more playlists than are read from one file: says so (null otherwise). */
+export const playlistsCutText = (r: Pick<PlaylistImportOpened, 'playlistsCut'>): string | null => (r.playlistsCut ? tr('web.playlistImport.playlistsCut') : null);
 
 /** The liked list first (the server already sends it first; kept so for any source). */
 export function orderPlaylists(list: SourcePlaylistInfo[]): SourcePlaylistInfo[] {

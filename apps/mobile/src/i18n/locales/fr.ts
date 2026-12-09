@@ -3173,6 +3173,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.noneFound': "Aucun de ces titres n'est dans votre bibliothèque, aucune playlist n'a donc été créée",
   'web.playlistImport.found': { one: 'Dans votre bibliothèque : {matched} sur {count} titre', other: 'Dans votre bibliothèque : {matched} sur {count} titres' },
   'web.playlistImport.truncated': "Seuls les 10 000 premiers titres de cette playlist ont été lus.",
+  'web.playlistImport.truncatedVideos': "Seules les 2 500 premières vidéos de cette playlist ont été recherchées sur YouTube. Une clé d’API Google configurée par l’administrateur du serveur lève cette limite.",
+  'web.playlistImport.playlistsCut': "Seules les 500 premières playlists de ce fichier ont été lues.",
   'web.playlistImport.openPlaylist': "Ouvrir la playlist",
   'web.playlistImport.checkThese': "À vérifier ({count})",
   'web.playlistImport.checkHint': "Ajoutés, mais la correspondance n'est pas sûre : jetez un œil.",

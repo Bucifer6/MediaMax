@@ -14,12 +14,13 @@ import { LibraryIndex, matchTrack } from './match.js';
 import { userT } from '../translate.js';
 import { assertAllowed, claimSession, endSession, readSourcePlaylist, sourcePlaylistName, sourcesAvailable } from './signin.js';
 import { clipTrack } from './normalise.js';
+import { pacer } from './pace.js';
 import { addedKeys, clearLastJob, findImport, type ImportRows, lastJob, lastRows, markAdded, recordImport, saveLastJob, saveLastRows } from './store.js';
 
 /**
  * - One running job per user (409), 3 server-wide (429); at most 50 playlists per job and 10,000 songs per playlist.
- * - The library is indexed once per job (LibraryIndex.buildAsync) and songs are matched 200 at a time with a turn of the
- *   event loop in between, so a large import never holds the server up.
+ * - The library is indexed once per job (LibraryIndex.buildAsync) and songs are matched with a turn of the event loop
+ *   every SLICE_MS (10 ms) of work (pace.ts), so a large or hostile import never holds the server up.
  * - Re-import: only source songs not added by an earlier import are appended (songs the user removed don't come back;
  *   the name and order are theirs). A deleted playlist is made again. A playlist's additions and the record of them
  *   are written in one transaction: nothing is half-saved.
@@ -35,7 +36,6 @@ const log = logger('playlist-import');
 export const MAX_PLAYLISTS = 50;
 const MAX_TRACKS = 10_000;
 const MAX_RUNNING = 3;
-const CHUNK = 200;
 const EMIT_EVERY_MS = 250;
 /** "check" / "missing" songs carried per playlist result (the rest are counted, and listed in the CSV). */
 export const PREVIEW = 100;
@@ -155,6 +155,9 @@ function messageOf(e: unknown): string {
 }
 
 async function runJob(user: User, sessionId: string, ids: string[], job: PlaylistImportJob, rows: ImportRows, emit: (force?: boolean) => void) {
+  // The listing's names, kept now: a sign-in session ends at 30 minutes, and a playlist it then can't read is still
+  // reported under its name.
+  const listedNames = new Map(ids.map((id) => [id, sourcePlaylistName(user, sessionId, id)]));
   if (gate) await gate;
   const results = job.results; // filled as playlists finish (kept if the job fails part way)
   const n = ids.length;
@@ -177,7 +180,7 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
         emit();
       });
     } catch (e) {
-      results.push(failedResult(id, id === LIKED_ID ? likedPlaylistName(user, job.source) : sourcePlaylistName(user, sessionId, id) ?? id, e));
+      results.push(failedResult(id, id === LIKED_ID ? likedPlaylistName(user, job.source) : listedNames.get(id) ?? id, e));
       continue;
     }
     if (data.id === LIKED_ID) data = { ...data, name: likedPlaylistName(user, job.source) };
@@ -190,22 +193,25 @@ async function runJob(user: User, sessionId: string, ids: string[], job: Playlis
     const found: { key: string; itemId: string }[] = [];
     const check: PlaylistImportTrackResult[] = [];
     const missing: PlaylistImportTrackResult[] = [];
-    for (let k = 0; k < tracks.length; k += CHUNK) {
-      await new Promise((r) => setImmediate(r));
-      for (const t of tracks.slice(k, k + CHUNK)) {
-        const m = matchTrack(index, t);
-        if (m.itemId) found.push({ key: t.key, itemId: m.itemId });
-        if (m.status === 'check') check.push(trackResult(t, m.itemId, 'check', m.note));
-        else if (m.status === 'missing') missing.push(trackResult(t, null, 'missing'));
+    const pace = pacer();
+    for (let k = 0; k < tracks.length; k++) {
+      // A turn of the event loop every SLICE_MS of matching (one hostile song can cost a few milliseconds).
+      if (pace.due()) {
+        at(i, readShare + (0.9 - readShare) * (k / tracks.length));
+        emit();
+        await pace.pause();
       }
-      at(i, readShare + (0.9 - readShare) * Math.min(1, (k + CHUNK) / tracks.length));
-      emit();
+      const t = tracks[k];
+      const m = matchTrack(index, t);
+      if (m.itemId) found.push({ key: t.key, itemId: m.itemId });
+      if (m.status === 'check') check.push(trackResult(t, m.itemId, 'check', m.note));
+      else if (m.status === 'missing') missing.push(trackResult(t, null, 'missing'));
     }
     job.phase = 'saving';
     at(i, 0.9);
     emit(true);
     const lists = listed(rows, data.name, check, missing);
-    const cut = truncated ? { truncated: true } : {};
+    const cut = truncated ? { truncated: true, ...(data.lookupLimit ? { lookupLimit: data.lookupLimit } : {}) } : {};
     try {
       const saved = save(user, job.source, data, found);
       results.push({ sourceId: data.id, name: data.name, ...saved, matched: found.length, ...lists, ...cut });

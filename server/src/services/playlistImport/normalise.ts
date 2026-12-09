@@ -46,7 +46,10 @@ export function clipTrack(t: SourceTrack): SourceTrack {
 
 /** Lower case, accents off ("é" → "e"), letters kept whole otherwise (Japanese voicing marks, Hangul). */
 function fold(s: string): string {
-  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
+  // Cut again after NFKD: one character can expand to many ("ﷺ" is 18), and every regex after this reads the result.
+  let t = s.normalize('NFKD');
+  if (t.length > MAX_NAME) t = t.slice(0, MAX_NAME);
+  return t.replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
 }
 
 /** Words only: punctuation and spacing collapse to single spaces; apostrophes vanish ("Don't" = "Dont"). */
@@ -91,14 +94,30 @@ const QUALIFIER_RE = new RegExp([
 
 const isQualifier = (q: string) => QUALIFIER_RE.test(fold(q).trim());
 
-const BRACKET_RE = /\s*[([{]([^)\]}]*)[)\]}]/g;
+// The inside excludes opening brackets too, so a failed match never rescans the rest of the title ("((((…" is linear);
+// nested brackets are handled innermost first, a round at a time (replaceBrackets).
+const BRACKET_RE = /\s*[([{]([^()[\]{}]*)[)\]}]/g;
+
+/** `s` with each bracketed part replaced by `fn(whole, inside)`, innermost first, for up to 4 levels of nesting. */
+function replaceBrackets(s: string, fn: (whole: string, inside: string) => string): string {
+  for (let round = 0; round < 4; round++) {
+    let changed = false;
+    s = s.replace(BRACKET_RE, (m: string, inner: string) => {
+      const r = fn(m, inner);
+      if (r !== m) changed = true;
+      return r;
+    });
+    if (!changed) break;
+  }
+  return s;
+}
 const DASH_RE = /\s+[-–—]\s+/;
 const TRAILING_FEAT_RE = /\s+(?:feat\.?|ft\.|featuring)\s+.*$/i;
 
 /** The title split into its name and its qualifier texts (bracketed or after " - " parts that qualify). */
 function parts(title: string): { name: string; qualifiers: string[]; bare: string } {
   const qualifiers: string[] = [];
-  let s = title.replace(BRACKET_RE, (m, inner: string) => {
+  let s = replaceBrackets(title, (m, inner) => {
     if (isQualifier(inner)) {
       qualifiers.push(inner);
       return '';
@@ -117,7 +136,7 @@ function parts(title: string): { name: string; qualifiers: string[]; bare: strin
     s = s.slice(0, feat.index);
   }
   // Without any bracket or " - " part at all, for a last, loose lookup ("Satisfaction" ~ "(I Can't Get No) Satisfaction").
-  const bare = title.replace(BRACKET_RE, ' ').split(DASH_RE)[0].replace(TRAILING_FEAT_RE, '');
+  const bare = replaceBrackets(title, () => ' ').split(DASH_RE)[0].replace(TRAILING_FEAT_RE, '');
   return { name: s, qualifiers, bare };
 }
 
@@ -255,7 +274,7 @@ const isNoise = (q: string) => {
 };
 
 function stripNoise(s: string): string {
-  let t = s.replace(BRACKET_RE, (m, inner: string) => (isNoise(inner) ? '' : m));
+  let t = replaceBrackets(s, (m, inner) => (isNoise(inner) ? '' : m));
   t = t.split(/\s+\|\s+/).filter((p, i) => i === 0 || !isNoise(p)).join(' | ');
   t = t.replace(/\s*-[^-]*-\s*$/, (m) => (isNoise(m) ? '' : m)); // "-MUSiC CLiP-"
   t = t.replace(/\s+(?:hd|hq|4k|lyrics?|official (?:music )?video)\s*$/i, '');
@@ -272,6 +291,17 @@ function channelArtist(channel: string | null): string | null {
   return a || null;
 }
 
+/** 'LiSA『紅蓮華』…' → artist 'LiSA', title '紅蓮華' (found with indexOf: an unclosed 『 can't make it rescan). */
+function japaneseQuoted(raw: string): { artist: string; title: string } | null {
+  const open = raw.slice(1).search(/[『「]/);
+  if (open < 0) return null;
+  const o = open + 1;
+  const close = raw.slice(o + 2).search(/[』」]/);
+  if (close < 0) return null;
+  const artist = raw.slice(0, o).trim();
+  return artist ? { artist, title: raw.slice(o + 1, o + 2 + close) } : null;
+}
+
 /**
  * A YouTube video title (and its channel) → artist + title: "Adele - Hello (Official Music Video)" by AdeleVEVO →
  * Adele / Hello; "Hello" by "Adele - Topic" → Adele / Hello; 'LiSA『紅蓮華』' → LiSA / 紅蓮華. Version qualifiers
@@ -280,8 +310,8 @@ function channelArtist(channel: string | null): string | null {
 export function cleanYouTubeTitle(title: string, channel: string | null): { artist: string | null; title: string } {
   const raw = prep(title).trim();
   channel = channel === null || channel === undefined ? null : prep(channel);
-  const jp = /^(.+?)\s*[『「](.+?)[』」]/.exec(raw);
-  if (jp) return { artist: jp[1].trim(), title: stripNoise(jp[2]) || jp[2].trim() };
+  const jp = japaneseQuoted(raw);
+  if (jp) return { artist: jp.artist, title: stripNoise(jp.title) || jp.title.trim() };
   const t = stripNoise(raw) || raw;
   // Auto-generated "Artist - Topic" channels title videos with the song title alone.
   if (!/\s*-\s*topic$/i.test(channel ?? '')) {
@@ -290,7 +320,7 @@ export function cleanYouTubeTitle(title: string, channel: string | null): { arti
       const artist = t.slice(0, m.index).trim();
       const rest = t.slice(m.index + m[0].length).trim();
       // "Hello - Live" is a title with a qualifier, not "Hello" by "Live".
-      if (artist && rest && !isQualifier(rest.replace(BRACKET_RE, ''))) return { artist, title: stripNoise(rest) || rest };
+      if (artist && rest && !isQualifier(replaceBrackets(rest, () => ''))) return { artist, title: stripNoise(rest) || rest };
     }
   }
   return { artist: channelArtist(channel), title: t };

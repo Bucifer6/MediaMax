@@ -20,6 +20,7 @@ const MAX_LIST_PAGES = 40;
 const expired = () => new UpstreamError('Spotify sign-in has expired: sign in again', 'signin_expired', 401);
 
 async function api(ctx: SourceCtx, path: string, params: Record<string, string | number> = {}): Promise<any> {
+  if (!ctx.token) throw expired(); // the session ended (30 minutes are up)
   let r;
   try {
     r = await providerFetch<any>('spotify', url(baseUrl('spotify'), path, params), { ttlHours: 0, headers: { Authorization: `Bearer ${ctx.token}` } });
