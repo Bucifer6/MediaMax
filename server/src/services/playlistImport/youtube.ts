@@ -7,6 +7,7 @@ import { cleanYouTubeTitle } from './normalise.js';
 export interface YouTubeOpts { apiKey?: string | null; accessToken?: string | null }
 
 const CONTEXT = { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00' } };
+const MAX_PAGES = 150;
 const UNAVAILABLE = /^\[?\s*(deleted|private)\s+video\s*\]?$/i;
 
 const upstream = (e: unknown, what: string): never => {
@@ -82,7 +83,10 @@ async function readKeyless(id: string): Promise<SourcePlaylistData> {
   let name: string | null = null;
   let body: unknown = { context: CONTEXT, browseId: 'VL' + id };
   let truncated = false;
+  const seen = new Set<string>();
+  let empty = 0;
   for (let page = 0; body; page++) {
+    if (page >= MAX_PAGES) { truncated = true; break; }
     let data: any;
     try {
       const r = await providerFetch<any>('youtubeWeb', endpoint, { ttlHours: 0, method: 'POST', body });
@@ -98,8 +102,10 @@ async function readKeyless(id: string): Promise<SourcePlaylistData> {
     }
     name ??= w.name;
     tracks.push(...w.videos);
+    empty = w.videos.length ? 0 : empty + 1;
     body = null;
-    if (w.token) {
+    if (w.token && !seen.has(w.token) && empty < 3) {
+      seen.add(w.token);
       if (tracks.length >= MAX_PLAYLIST_TRACKS) truncated = true;
       else body = { context: CONTEXT, continuation: w.token };
     }
@@ -135,7 +141,9 @@ async function readDataApi(id: string, o: YouTubeOpts): Promise<SourcePlaylistDa
     pageToken = data?.nextPageToken ?? null;
     if (pageToken && found.length >= MAX_PLAYLIST_TRACKS) { truncated = true; break; }
   } while (pageToken);
-  const kept = found.filter((f) => !UNAVAILABLE.test(f.title.trim())).slice(0, MAX_PLAYLIST_TRACKS);
+  const live = found.filter((f) => !UNAVAILABLE.test(f.title.trim()));
+  if (live.length > MAX_PLAYLIST_TRACKS) truncated = true;
+  const kept = live.slice(0, MAX_PLAYLIST_TRACKS);
   const durations = await videoDurations(kept.map((k) => k.id), o);
   const tracks = kept.map((k) => makeTrack(k.id, k.title, k.channel, durations.get(k.id) ?? null)).filter((t): t is SourceTrack => !!t);
   const out: SourcePlaylistData = { id, name: name ?? 'YouTube playlist', tracks };
@@ -169,17 +177,29 @@ export async function readYouTubePlaylist(id: string, opts: YouTubeOpts): Promis
 export async function youTubeVideoTracks(ids: string[], opts: YouTubeOpts): Promise<SourceTrack[]> {
   if (opts.apiKey || opts.accessToken) {
     const byId = new Map<string, SourceTrack>();
+    let failures = 0, batches = 0;
+    let lastErr: unknown = null;
     for (let i = 0; i < ids.length; i += 50) {
-      const data = await dataApi('/videos', { part: 'snippet,contentDetails', id: ids.slice(i, i + 50).join(',') }, opts);
+      let data: any;
+      try {
+        data = await dataApi('/videos', { part: 'snippet,contentDetails', id: ids.slice(i, i + 50).join(',') }, opts);
+      } catch (e) {
+        failures++;
+        lastErr = e;
+        continue;
+      }
+      batches++;
       for (const v of data?.items ?? []) {
         const t = makeTrack(String(v?.id ?? ''), v?.snippet?.title ?? null, v?.snippet?.channelTitle ?? null, isoDurationMs(v?.contentDetails?.duration));
         if (t) byId.set(t.key, t);
       }
     }
+    if (failures && !batches) throw lastErr;
     return ids.map((id) => byId.get(id)).filter((t): t is SourceTrack => !!t);
   }
   const out: (SourceTrack | null)[] = new Array(ids.length).fill(null);
-  let next = 0;
+  let next = 0, failed = 0;
+  let lastErr: unknown = null;
   const worker = async () => {
     while (next < ids.length) {
       const i = next++;
@@ -188,11 +208,13 @@ export async function youTubeVideoTracks(ids: string[], opts: YouTubeOpts): Prom
         const r = await providerFetch<any>('youtubeWeb', url(baseUrl('youtubeWeb'), '/oembed', { url: watch, format: 'json' }), { ttlHours: 0 });
         if (r.data) out[i] = makeTrack(ids[i], r.data.title ?? null, r.data.author_name ?? null, null);
       } catch (e) {
-        if (e instanceof ProviderError && (e.status === 401 || e.status === 403 || e.status === 404)) continue;
-        upstream(e, 'video lookup');
+        failed++;
+        lastErr = e;
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
+  // A video that cannot be looked up is skipped; only when every lookup failed hard is the call an error.
+  if (ids.length && failed === ids.length && !(lastErr instanceof ProviderError && lastErr.status !== null && lastErr.status < 500 && lastErr.status !== 429)) upstream(lastErr, 'video lookup');
   return out.filter((t): t is SourceTrack => !!t);
 }

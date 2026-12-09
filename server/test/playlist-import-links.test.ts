@@ -245,3 +245,71 @@ test('youTubeVideoTracks: Data API in batches of 50 with durations', async () =>
   await youTubeVideoTracks(['q'], { accessToken: 'T' });
   assert.equal(calls[0].headers.authorization, 'Bearer T');
 });
+
+test('parsePlaylistLink: crafted hosts and schemes are rejected', async () => {
+  for (const u of ['https://deezer.com@evil.com/playlist/1', 'https://evildeezer.com/playlist/1', 'https://deezer.com.evil.com/playlist/1',
+    'javascript:alert(1)', 'https://www.youtube.com.evil.com/playlist?list=PLx', 'https://evilyoutu.be/x?list=PLx']) {
+    assert.equal(await parseAny(u), null, u);
+  }
+  reset((_r, u) => {
+    if (u.pathname === '/dlink/s/chain') return { status: 302, headers: { location: 'https://link.deezer.com/s/other' } };
+    if (u.pathname === '/dlink/s/js') return { status: 302, headers: { location: 'javascript:alert(1)' } };
+    if (u.pathname === '/dlink/s/at') return { status: 302, headers: { location: 'https://deezer.com@evil.com/en/playlist/1' } };
+    return undefined;
+  });
+  for (const p of ['chain', 'js', 'at']) assert.equal(await parseAny(`https://link.deezer.com/s/${p}`), null, p);
+  assert.equal(calls.length, 3);
+});
+
+test('YouTube keyless: a self-referencing continuation terminates', async () => {
+  reset(() => ({ body: { metadata: { playlistMetadataRenderer: { title: 'Loop' } }, a: { playlistVideoListRenderer: { contents: [
+    ytVideo('l1', 'A - B'), { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'SAME' } } } }] } } } }));
+  const pl = await readYouTubePlaylist('PLLOOP', {});
+  assert.equal(pl.tracks.length, 2);
+  assert.ok(calls.length <= 4);
+  // Distinct tokens that never yield tracks stop after a few empty pages.
+  let n = 0;
+  reset((_r, _u, body) => ({ body: JSON.parse(body).browseId
+    ? { metadata: { playlistMetadataRenderer: { title: 'E' } }, a: { playlistVideoListRenderer: { contents: [ytVideo('e1', 'X - Y'), { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 't0' } } } }] } } }
+    : { onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: `t${++n}` } } } }] } }] } }));
+  const pl2 = await readYouTubePlaylist('PLEMPTY', {});
+  assert.equal(pl2.tracks.length, 1);
+  assert.ok(calls.length <= 5);
+});
+
+test('youTubeVideoTracks: per-video failures are skipped; all failing is an UpstreamError', async () => {
+  reset((_r, u) => {
+    if (u.pathname !== '/oembed') return undefined;
+    const id = new URL(u.searchParams.get('url')!).searchParams.get('v');
+    if (id === 'bad') return { status: 400, body: {} };
+    return { body: { title: 'Fine', author_name: 'C' } };
+  });
+  assert.deepEqual((await youTubeVideoTracks(['a', 'bad', 'b'], {})).map((t) => t.key), ['a', 'b']);
+  reset(() => ({ status: 400, body: {} }));
+  assert.deepEqual(await youTubeVideoTracks(['x', 'y'], {}), []);
+  reset(() => ({ status: 500, body: {} }));
+  await assert.rejects(youTubeVideoTracks(['x'], {}), (e: any) => e.statusCode === 502 && /YouTube/.test(e.message));
+  // Data API: one failing batch is skipped.
+  reset((_r, u) => {
+    const ids = (u.searchParams.get('id') ?? '').split(',');
+    if (ids[0] === 'v0') return { status: 400, body: {} };
+    return { body: { items: ids.map((id) => ({ id, snippet: { title: id, channelTitle: 'C' }, contentDetails: { duration: 'PT1M' } })) } };
+  });
+  const t = await youTubeVideoTracks(Array.from({ length: 60 }, (_, i) => `v${i}`), { apiKey: 'K' });
+  assert.equal(t.length, 10);
+});
+
+test('YouTube Data API: truncated when the last page overflows the cap', async () => {
+  reset((_r, u) => {
+    if (u.pathname === '/yt/v3/playlists') return { body: { items: [{ snippet: { title: 'Huge' } }] } };
+    if (u.pathname === '/yt/v3/playlistItems') {
+      const tok = Number(u.searchParams.get('pageToken') ?? 0);
+      const items = Array.from({ length: 50 }, (_, i) => ({ snippet: { title: `T${tok + i}`, resourceId: { videoId: `h${tok + i}` } } }));
+      return { body: { items: tok + 50 < 10025 ? items : items.slice(0, 25), nextPageToken: tok + 50 < 10025 ? String(tok + 50) : undefined } };
+    }
+    return { body: { items: [] } };
+  });
+  const pl = await readYouTubePlaylist('PLH', { accessToken: 'T' });
+  assert.equal(pl.tracks.length, 10000);
+  assert.equal(pl.truncated, true);
+});
