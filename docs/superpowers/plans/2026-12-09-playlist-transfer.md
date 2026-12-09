@@ -23,11 +23,18 @@ locales in `shared/src` (copied by `npm run sync-types`).
 - Admin settings `playlistImport` with write-only secrets (`SECRET_FIELDS` in `server/src/services/settings.ts`);
   switch `playlistImport.enabled` **default true**, separate from `allowSelfImport`. Kids profiles: forbidden
   (`403`, like `assertEnabled` in `services/import/self.ts`).
-- Spotify: Authorization Code + PKCE, scopes `playlist-read-private playlist-read-collaborative`, items from
+- Spotify: Authorization Code + PKCE, scopes `playlist-read-private playlist-read-collaborative user-library-read`, items from
   `/v1/playlists/{id}/items`; only owned or collaborative playlists are readable (others listed with
   `readable: false`).
-- Tidal: Authorization Code + PKCE against the official API (`openapi.tidal.com/v2`), scope `playlists.read`; never
-  the unofficial API.
+- **Liked songs** (owner asked, 2026-12-09): every sign-in source except Plex lists its liked list first, as a
+  playlist with id `liked` and name "Liked Songs" (locale string), imported and topped up like any other
+  (`source_id = 'liked'`). Spotify `GET /v1/me/tracks` (paged, 50); Tidal the user's collection tracks
+  (`/v2/userCollections/{me}/relationships/tracks`); YouTube the `likes` playlist from
+  `channels?mine=true&part=contentDetails` (`relatedPlaylists.likes`, normally `LL`). If the service refuses the
+  liked list (403/404), list it `readable: false` with the reason; for Spotify the workaround is the account-data
+  `YourLibrary.json` upload.
+- Tidal: Authorization Code + PKCE against the official API (`openapi.tidal.com/v2`), scopes `playlists.read collection.read`;
+  never the unofficial API.
 - Google: OAuth device flow (`https://oauth2.googleapis.com/device/code`, then `/token` with
   `urn:ietf:params:oauth:grant-type:device_code`), scope `https://www.googleapis.com/auth/youtube.readonly`.
 - Redirect URI = `<publicUrl or request origin>/api/v1/playlist-import/callback/<spotify|tidal>` (same base rule as
@@ -161,7 +168,7 @@ or vice versa), album differs and duration is off by > 10 s, or the artist match
 **Interfaces:**
 - Consumes: `SourcePlaylistData`, `SourceTrack` (Task 1), `normKey` (Task 2).
 - Produces:
-  - `parsePlaylistFile(fileName: string, bytes: Buffer): { format: 'spotify-json' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf'; playlists: SourcePlaylistData[]; videoIds?: Map<string, string[]> }`
+  - `parsePlaylistFile(fileName: string, bytes: Buffer): { format: 'spotify-json' | 'spotify-library' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf'; playlists: SourcePlaylistData[]; videoIds?: Map<string, string[]> }`
     (`videoIds`: Google Takeout only — playlist id → YouTube video ids, resolved to tracks in Task 4)
   - throws `badRequest("Couldn't read this file: <reason>")` for anything unreadable.
 
@@ -169,6 +176,8 @@ Formats (detect by content, not extension; CSV headers matched case-insensitivel
 quoted fields and newlines supported):
 - Spotify account data JSON (`Playlist1.json`): `{ playlists: [{ name, items: [{ track: { trackName, artistName, albumName, trackUri } }] }] }`
   (key = `trackUri`; items without `track` skipped).
+- Spotify account data `YourLibrary.json`: `{ tracks: [{ artist, album, track, uri }] }` → one playlist, id `liked`,
+  name "Liked Songs" (key = `uri`); its `albums` / `artists` arrays are ignored.
 - Exportify CSV: `Track URI`, `Track Name`, `Artist Name(s)` (`,`-joined), `Album Name`, `Duration (ms)`, `ISRC`;
   playlist name = file name without extension.
 - TuneMyMusic CSV: `Track name`, `Artist name`, `Album`, `Playlist name`, `ISRC` (rows grouped by playlist name).
@@ -255,7 +264,7 @@ and must belong to the session's user. Spotify lists `/v1/me/playlists` (paged, 
 (JSON:API with `include=playlists`) and reads items with `include=items,items.artists,items.albums`. Google lists
 `/youtube/v3/playlists?mine=true` and reads via `readYouTubePlaylist(id, { accessToken })`. Plex: the user's servers
 (`plexServers`), audio playlists (`/playlists?playlistType=audio`), items → `filePath` from `Media[0].Part[0].file`
-and `mbid` from `Guid` `mbid://`.
+and `mbid` from `Guid` `mbid://`. Liked lists: see Global Constraints (`id: 'liked'`, listed first).
 
 - [ ] **Step 1: Write failing tests** against the stub: Spotify start → URL has `code_challenge_method=S256`, the
   configured client id, both scopes and the redirect `https://media.example/api/v1/playlist-import/callback/spotify`
@@ -263,7 +272,9 @@ and `mbid` from `Guid` `mbid://`.
   with `error=access_denied` → session reports "You didn't allow access"; a playlist owned by someone else is listed
   `readable: false` with the reason; reading 250 items pages three times; Google device flow: `authorization_pending`
   then a token → linked; another user can't use the first user's `sessionId` (404); a session is gone after 30 min
-  (fake clock); Plex audio playlist read gives `filePath`s; a 401 mid-read → `UpstreamError` "Spotify sign-in has
+  (fake clock); Plex audio playlist read gives `filePath`s; Spotify, Tidal and Google each list `liked` first and
+  reading it pages through the liked endpoint; a 403 on Spotify `/me/tracks` lists `liked` with `readable: false`
+  and the `YourLibrary.json` workaround; a 401 mid-read → `UpstreamError` "Spotify sign-in has
   expired: sign in again".
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Client secret is sent only when set (Spotify PKCE doesn't need it; Tidal and Google
@@ -365,5 +376,5 @@ owned-or-collaborative limit and its workaround, Deezer private playlists, and t
 
 - No library ISRC index in this plan (see Global Constraints); ISRCs travel on source tracks.
 - Last job result kept in the kv store per user until dismissed; per-playlist add records in two tables.
-- Liked Songs / Liked music: not included (spec non-goal, optional).
+- Liked songs included for Spotify, Tidal and YouTube (owner request); Plex has no liked list.
 - Release (version bump, What's new in 5 languages) happens in the release PR, not in these tasks.

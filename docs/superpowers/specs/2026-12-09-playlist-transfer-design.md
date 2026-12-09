@@ -35,8 +35,10 @@ library doesn't have are skipped and listed in a report.
 
 - Keeping playlists in sync over time, or exporting MediaMax playlists to other services.
 - Fetching missing music (Lidarr, downloads), or placeholders for missing songs.
-- Liked songs / saved albums / followed artists (playlists only). *Builder may include the Spotify "Liked Songs" and
-  YouTube "Liked music" lists as playlists if it is trivial; not required.*
+- Saved albums / followed artists. (Liked songs **are** in: the owner asked for them on 2026-12-09. Each sign-in
+  source's liked list — Spotify "Liked Songs", Tidal "My tracks", YouTube "Liked videos" — appears at the top of the
+  playlist list as "Liked Songs" and imports like any playlist, re-import top-up included; Spotify's account-data
+  `YourLibrary.json` file gives the same list. Plex has no liked list.)
 - Phone and TV app screens for the transfer itself (imported playlists appear there like any other).
 - Video playlists (music only; Plex video playlists are already covered by the admin server import).
 
