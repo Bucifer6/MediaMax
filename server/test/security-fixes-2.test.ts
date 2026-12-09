@@ -118,4 +118,15 @@ test('a symlink in a library may lead to another drive, not to system or hidden 
   assert.equal(confinedPath(path.join(lib, 'Real.mkv')), path.join(lib, 'Real.mkv'));
   fs.rmSync(lib, { recursive: true, force: true });
 });
+
+test('a data-folder file whose folder name differs only in case is still served (Windows)', { skip: process.platform !== 'win32' }, async () => {
+  const { config } = await import('../src/config.ts');
+  // Image shard folders come from mixed-case ids: "jQ" and "JQ" are one folder on Windows, named after whichever came first.
+  const dir = path.join(config.dataDir, 'artwork', 'import', 'Zq');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'case-test.jpg'), 'x');
+  const asStored = path.join(config.dataDir, 'artwork', 'import', 'zQ', 'case-test.jpg');
+  assert.equal(confinedPath(asStored), asStored);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 const await_servable = await import('../src/util/servablePaths.ts');

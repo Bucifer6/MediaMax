@@ -40,3 +40,5 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Vibe's ffmpeg fork (Bucifer6/jellyfin-ffmpeg) has to be rebased by hand onto each new Jellyfin tag; nothing tells us when Jellyfin releases one.
 - Low — Detect new files = Automatic: Windows mapped drive letters and macOS /Volumes shares are treated as local (native watching); only UNC paths and Linux network mounts are polled.
 - Low — With disk-friendly mode on, shares are polled only inside the window, so a long poll interval can miss a short window; consider polling shares regardless (it wakes the NAS's disks, though).
+- Low — Poll signatures (`watch:pollSignatures`) repeat each root path per folder (~2–3 MB for a 20k-folder share, rewritten on each poll that sees a change); store folder names relative to the root.
+- Low — `confinedPath`: add a Windows test that a junction inside the data folder pointing at another data-folder file is still refused.

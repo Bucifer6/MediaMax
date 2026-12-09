@@ -7,6 +7,7 @@ import { scanLibrary } from './scanner.js';
 import { DirWatcher, folderSignatures } from './storage/dirwatch.js';
 import { getStorageSettings, noteDiskAwake, stateForKey, diskKeyForPath, MIN_POLL_MINUTES } from './storage/storage.js';
 import { inWindow } from './storage/window.js';
+import { getKv, setKv } from './settings.js';
 import { isNetworkPath, networkRootsKnown, refreshNetworkRoots } from './storage/mounts.js';
 import type { StorageLibraryInfo, StorageSettings } from '@mediamax/shared';
 
@@ -46,6 +47,35 @@ const timers = new Map<string, NodeJS.Timeout>();
 const pending = new Map<string, Map<string, { root: string; maybeFile: boolean }> | null>();
 /** Poll signatures per library folder: one per top-level folder (and the folder itself), see folderSignatures. */
 const signatures = new Map<string, Map<string, string>>();
+/**
+ * Poll signatures are kept across restarts: kept only in memory, the first poll after each restart (an automatic
+ * update, a reboot) could only take new ones, so a slow poll interval with frequent restarts never found anything.
+ * They belong to the watch mode they were taken in; another mode starts afresh.
+ */
+const SIGNATURES_KV = 'watch:pollSignatures';
+interface StoredSignatures { mode: string; roots: Record<string, Record<string, string>> }
+/** The watch mode the signatures in memory were taken in; null until the stored ones are read. */
+let signaturesMode: string | null = null;
+
+function useSignaturesOf(mode: string) {
+  if (signaturesMode === mode) return;
+  signatures.clear();
+  if (signaturesMode === null) {
+    const stored = getKv<StoredSignatures | null>(SIGNATURES_KV, null);
+    if (stored?.mode === mode) for (const [k, units] of Object.entries(stored.roots ?? {})) signatures.set(k, new Map(Object.entries(units)));
+  }
+  signaturesMode = mode;
+}
+
+function saveSignatures(mode: string) {
+  setKv(SIGNATURES_KV, { mode, roots: Object.fromEntries([...signatures].map(([k, m]) => [k, Object.fromEntries(m)])) } satisfies StoredSignatures);
+}
+
+/** Tests only: forget the signatures in memory, as a restart does. */
+export function _restartPolling() {
+  signatures.clear();
+  signaturesMode = null;
+}
 let pollTimer: NodeJS.Timeout | null = null;
 let pollEvery = 0;
 /**
@@ -195,12 +225,11 @@ function syncPolling(needed: boolean) {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   pollEvery = every;
-  // Old signatures may be from folders that are no longer polled (mode switched); they'd look changed later.
-  signatures.clear();
   if (!every) return;
   pollTimer = setInterval(() => void pollOnce(), every * 60000);
   pollTimer.unref();
-  // Take the first signatures now, so a change in the first interval after a restart or a mode switch is seen.
+  // Poll now: after a restart this finds what changed while the server was down (the signatures are kept), and the
+  // first signatures after a mode switch are taken, so a change in the first interval is seen.
   void pollOnce();
 }
 
@@ -218,6 +247,8 @@ function changedFolders(prev: Map<string, string>, next: Map<string, string>): s
  */
 export async function pollOnce(): Promise<number> {
   const s = getStorageSettings();
+  // Signatures from another mode may be of folders that weren't polled then: they'd look changed.
+  useSignaturesOf(s.watchMode);
   const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
   // Every root is read at once: one share that is asleep or slow (each gets a time limit) mustn't hold up the others.
   // Auto mode polls only network shares (local folders have native watchers).
@@ -228,21 +259,38 @@ export async function pollOnce(): Promise<number> {
     if (s.diskFriendly && !inWindow(new Date(), s.windowStart, s.windowEnd) && (await stateForKey(diskKeyForPath(p))) !== 'active') return null;
     return folderSignatures(p);
   }));
+  // The mode was switched while this poll walked the folders (a big share takes minutes): a poll in the new mode owns
+  // the signatures now, and these would be filed under the wrong mode.
+  if (signaturesMode !== s.watchMode) return 0;
   // Changed folders per library, in library order (null: too many, scan it all).
   const found = new Map<string, { name: string; paths: string[] | null }>();
+  // Folders no longer polled (library removed or changed) are dropped.
+  const polled = new Set(roots.map(({ lib, p }) => `${lib.id}|${p}`));
+  let dirty = false;
+  for (const k of signatures.keys()) {
+    if (!polled.has(k)) {
+      signatures.delete(k);
+      dirty = true;
+    }
+  }
   roots.forEach(({ lib, p }, i) => {
     const sig = sigs[i];
     if (sig == null) return;
     const k = `${lib.id}|${p}`;
     const prev = signatures.get(k);
     signatures.set(k, sig);
-    if (!prev) return;
+    if (!prev) {
+      dirty = true;
+      return;
+    }
     const units = changedFolders(prev, sig);
     if (!units.length) return;
+    dirty = true;
     const f = found.get(lib.id) ?? { name: lib.name, paths: [] };
     f.paths = f.paths && f.paths.length + units.length <= MAX_PATHS ? [...f.paths, ...units] : null;
     found.set(lib.id, f);
   });
+  if (dirty) saveSignatures(s.watchMode);
   for (const [libId, f] of found) {
     log.info(`Folder changes found in "${f.name}" (poll), scanning${f.paths ? ` ${f.paths.length} folder(s)` : ''}`);
     void scanLibrary(libId, f.paths ? { paths: f.paths } : {});

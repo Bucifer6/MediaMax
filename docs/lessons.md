@@ -4,17 +4,17 @@
 ### L1: Don't wait on the whole server suite on Windows without a timeout
 - Do: run `server/test` with `--test-timeout` and exclude `livetv-followups.test.ts` locally; CI (Linux) runs it.
 - Why: `livetv-followups.test.ts` hung for 25+ min on this Windows machine, also on untouched main (2026-11-28).
-- Areas: server/test | Added 2026-11-28 | Last confirmed 2026-12-06
+- Areas: server/test | Added 2026-11-28 | Last confirmed 2026-12-09
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
 - Do: write the edit script with the Write tool, then run it.
 - Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28).
-- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-11-28
+- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-09
 
 ### L3: Work in your own worktree when other sessions may share the checkout
 - Do: `git worktree add ../mediamax-nuvio <branch>` and work only there; never commit in a folder someone else switches branches in.
 - Why: another session switched the shared checkout to main mid-change, so the phase 1 commit landed on local main (2026-11-28).
-- Areas: git | Added 2026-11-28 | Last confirmed 2026-11-28
+- Areas: git | Added 2026-11-28 | Last confirmed 2026-12-09
 
 ### L4: Spreading a handler bag after your own props replaces them
 - Do: compose event handlers (call both) instead of `onFocus={…} {...peekHandlers(item)}`.
@@ -29,7 +29,7 @@
 ### L6: Never use a commit as a temporary save without checking git can commit
 - Do: compare against main in a separate worktree (`git worktree add`), not by committing then checking out older files.
 - Why: the WIP commit failed (no git user set on this PC) and the follow-up checkout/reset wiped the edits and moved the branch back (2026-12-05).
-- Areas: git | Added 2026-12-05 | Last confirmed 2026-12-05
+- Areas: git | Added 2026-12-05 | Last confirmed 2026-12-09
 
 ### L7: A GPU filter test that exits 0 hasn't proved the picture is right
 - Do: for overlay / tone-mapping changes, grab a frame and check pixels against the CPU filter's result.
@@ -48,5 +48,10 @@
 ### L10: Python edit scripts written through a bash heredoc still mangle backslashes
 - Do: write escaped strings (Windows paths, regexes) with the Edit tool, or the edit script with the Write tool (L2).
 - Why: a UNC path in a heredoc'd Python script lost half its backslashes on the way into the test, so the test failed (2026-12-06).
-- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-06
+- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-09
+### L11: A path check that passes on Linux CI can still refuse real files on Windows
+- Do: compare Windows paths case-insensitively, and run any path-confinement change on Windows against real folders (ids with mixed case).
+- Why: `confinedPath` compared `realpath` with `===`; on Windows it returned `…\JQ\…` for a stored `…\jQ\…`, so 1,173 artworks answered 404 for three days (0.9.21 → 1.0.11, found 2026-12-09).
+- Areas: server/src/util/servablePaths.ts, services/images.ts | Added 2026-12-09 | Last confirmed 2026-12-09
+
 ## Retired
