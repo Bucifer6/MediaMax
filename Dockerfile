@@ -6,7 +6,7 @@
 # Runs on the build machine's own architecture: the output (JavaScript, the web app and pure-JS
 # dependencies; Vibe uses no native addons) is the same for every target, so arm64 images don't
 # need to run npm and Vite under emulation.
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
 WORKDIR /src
 COPY package.json package-lock.json* ./
 COPY shared/package.json shared/
@@ -19,7 +19,7 @@ COPY web web
 RUN npm run build && npm prune --omit=dev --workspaces --include-workspace-root
 
 # ---- runtime ----
-FROM node:26-bookworm-slim
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 ARG TARGETARCH
 # jellyfin-ffmpeg: upstream ffmpeg plus the hardware paths the transcoder uses (tonemap_cuda / tonemap_opencl bt2390,
 # Rockchip RKMPP + RGA on arm64, Dolby Vision reshaping) and a bundled Intel iHD + oneVPL runtime, so QSV and
@@ -70,7 +70,7 @@ COPY --from=build /src/server/dist server/dist
 COPY --from=build /src/server/help server/help
 COPY --from=build /src/server/fonts server/fonts
 COPY --from=build /src/web/dist web/dist
-COPY --from=caddy:2 /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=caddy:2@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41 /usr/bin/caddy /usr/local/bin/caddy
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/vibe-entrypoint
 # Defaults under the original MEDIAMAX_* names, so a container started with any name works: a VIBE_* (or KINORA_*)
 # variable you pass (e.g. -e VIBE_PORT=9000) overrides these; a MEDIAMAX_* one replaces them as before.
