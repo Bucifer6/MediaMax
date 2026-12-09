@@ -3,8 +3,8 @@ title: Moving over from Emby, Jellyfin or Plex
 summary: Import users, their permissions, watch history, resume points, favourites, playlists and collections from Emby, Jellyfin or Plex, and send each person a set-password link.
 section: admin
 audience: admin
-keywords: emby, jellyfin, plex, migrate, migration, import, move, switch, users, watched, history, resume, favourites, favorites, playlists, collections, boxsets, password, api key, plex token, x-plex-token, path mapping, playback reporting
-related: admin-users, admin-libraries, admin-backups
+keywords: emby, jellyfin, plex, migrate, migration, import, move, switch, users, watched, history, resume, favourites, favorites, playlists, collections, boxsets, password, api key, plex token, x-plex-token, path mapping, playback reporting, playlist import, spotify, tidal, youtube, google cloud, client id, redirect uri
+related: admin-users, admin-libraries, admin-backups, playlist-import
 order: 18
 ---
 
@@ -113,3 +113,54 @@ The import runs in the background with progress per step; you can leave the page
 like, for example after a library scan to pick up titles that were missing: accounts aren't duplicated, playlists and
 collections are topped up rather than copied twice, history rows aren't added twice, and nothing already watched is
 ever reset. Only one import runs at a time. Every run is recorded under **Admin → Activity & logs**.
+
+## Playlist import {#playlist-import}
+
+Separately from the server import above, every user can bring their own playlists from Spotify, Tidal, YouTube /
+YouTube Music, Deezer, Plex or an export file (**Playlists → Import playlists**, see *Bringing your playlists*).
+**Server settings → Playlist import** holds its switch and the sign-in details. **Playlist import** (on by default)
+is independent of the history import's switch; kids profiles never see it.
+
+Deezer, Plex and export files need no setup (Deezer links must be public playlists). Signing in with Spotify, Tidal or
+Google needs an app of your own with that service. Set the server's **Public URL** first (**General**): it is
+the base of the redirect addresses below. Without one, the address the browser used is taken. Sign-ins have to be
+started and finished in the same browser at that address.
+
+### Spotify {#playlist-import-spotify}
+
+Since February 2026 a Spotify app in Development Mode must belong to a **Spotify Premium** account and can serve
+**5 users at most**.
+
+1. Open **developer.spotify.com/dashboard** as the Premium account and create an app. Choose **Web API**.
+2. Add the redirect URI `<your public URL>/api/v1/playlist-import/callback/spotify` exactly. Spotify requires https
+   (except for loopback addresses).
+3. Under **User Management**, add the e-mail address of each person's Spotify account.
+4. Copy the **Client ID** into {{product}}. The secret is optional: sign-in uses PKCE.
+
+People can only import playlists they own or collaborate on, plus Liked Songs. For other playlists they can copy
+the songs into a playlist of their own, or export it with TuneMyMusic or Exportify and upload the file.
+
+### Tidal {#playlist-import-tidal}
+
+1. Create an app at **developer.tidal.com**.
+2. Add the redirect URI `<your public URL>/api/v1/playlist-import/callback/tidal` and the scopes
+   `playlists.read collection.read`.
+3. Copy the **client id** and **client secret** into {{product}}.
+
+### Google: YouTube and YouTube Music {#playlist-import-google}
+
+1. In the **Google Cloud console**, create a new project.
+2. Enable **YouTube Data API v3**.
+3. Set up the **OAuth consent screen** as *External*, in *Testing*, and add each person's Google account as a
+   **test user** (up to 100).
+4. Under **Credentials**, create an **OAuth client ID** of type **TVs and Limited Input devices** and copy the
+   **client id** and **client secret** into {{product}}.
+5. Optional: create an **API key** (Credentials → API key), restrict it to YouTube Data API v3 and paste it too. It is
+   only a fallback for reading public YouTube links.
+
+People sign in by entering a code at google.com/device.
+
+### Privacy {#playlist-import-privacy}
+
+Sign-in tokens stay in the server's memory for the import (30 minutes at most) and are never saved. Secrets you enter
+here are stored on the server and never shown again.

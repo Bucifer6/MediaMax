@@ -3,8 +3,8 @@ title: Migrer depuis Emby, Jellyfin ou Plex
 summary: Importer les utilisateurs, leurs autorisations, l’historique de visionnage, les points de reprise, les favoris, les playlists et les collections depuis Emby, Jellyfin ou Plex, et envoyer à chacun un lien pour définir son mot de passe.
 section: admin
 audience: admin
-keywords: emby, jellyfin, plex, migrer, migration, importer, import, déménager, changer, utilisateurs, vus, historique, reprise, favoris, favourites, favorites, playlists, collections, boxsets, mot de passe, clé api, api key, jeton plex, plex token, x-plex-token, correspondance de chemins, path mapping, playback reporting
-related: admin-users, admin-libraries, admin-backups
+keywords: emby, jellyfin, plex, migrer, migration, importer, import, déménager, changer, utilisateurs, vus, historique, reprise, favoris, favourites, favorites, playlists, collections, boxsets, mot de passe, clé api, api key, jeton plex, plex token, x-plex-token, correspondance de chemins, path mapping, playback reporting, import de playlists, spotify, tidal, youtube, google cloud, client id, uri de redirection
+related: admin-users, admin-libraries, admin-backups, playlist-import
 order: 18
 ---
 
@@ -113,3 +113,58 @@ L’import s’exécute en arrière-plan avec une progression par étape ; vous 
 le souhaitez sans risque, par exemple après une analyse de bibliothèque pour récupérer des titres qui manquaient : les comptes ne sont pas dupliqués, les playlists et
 les collections sont complétées plutôt que copiées deux fois, les lignes d’historique ne sont pas ajoutées deux fois, et rien de déjà vu n’est
 jamais réinitialisé. Un seul import s’exécute à la fois. Chaque exécution est consignée dans **Administration → Activité et journaux**.
+
+## Import de playlists {#playlist-import}
+
+Indépendamment de l’import de serveur ci-dessus, chaque utilisateur peut importer ses propres playlists depuis
+Spotify, Tidal, YouTube / YouTube Music, Deezer, Plex ou un fichier d’export (**Playlists → Importer des
+playlists**, voir *Importer vos playlists*). **Paramètres du serveur → Import de playlists** contient son
+interrupteur et les identifiants de connexion. **Import de playlists** (activé par défaut) est indépendant de
+l’interrupteur de l’import d’historique ; les profils enfants ne le voient jamais.
+
+Deezer, Plex et les fichiers d’export n’exigent aucune configuration (les liens Deezer doivent être des playlists
+publiques). Se connecter avec Spotify, Tidal ou Google demande une application à vous chez ce service. Renseignez
+d’abord l’**URL publique** du serveur (**Général**) : c’est la base des adresses de redirection ci-dessous. À défaut,
+l’adresse utilisée par le navigateur est reprise. Les connexions doivent être lancées et terminées dans le même
+navigateur, à cette adresse.
+
+### Spotify {#playlist-import-spotify}
+
+Depuis février 2026, une application Spotify en Development Mode doit appartenir à un compte **Spotify Premium** et
+accepte **5 utilisateurs au maximum**.
+
+1. Ouvrez **developer.spotify.com/dashboard** avec le compte Premium et créez une application. Choisissez
+   **Web API**.
+2. Ajoutez exactement l’URI de redirection `<votre URL publique>/api/v1/playlist-import/callback/spotify`. Spotify
+   exige https (sauf pour les adresses de bouclage).
+3. Dans **User Management**, ajoutez l’e-mail du compte Spotify de chaque personne.
+4. Copiez le **Client ID** dans {{product}}. Le secret est facultatif : la connexion utilise PKCE.
+
+On ne peut importer que les playlists dont on est propriétaire ou collaborateur, plus les titres likés. Pour les
+autres, on peut copier les morceaux dans une playlist à soi, ou l’exporter avec TuneMyMusic ou Exportify et envoyer
+le fichier.
+
+### Tidal {#playlist-import-tidal}
+
+1. Créez une application sur **developer.tidal.com**.
+2. Ajoutez l’URI de redirection `<votre URL publique>/api/v1/playlist-import/callback/tidal` et les portées
+   `playlists.read collection.read`.
+3. Copiez le **client id** et le **client secret** dans {{product}}.
+
+### Google : YouTube et YouTube Music {#playlist-import-google}
+
+1. Dans la **console Google Cloud**, créez un nouveau projet.
+2. Activez **YouTube Data API v3**.
+3. Configurez l’**écran de consentement OAuth** en *Externe*, en *Test*, et ajoutez le compte Google de chaque
+   personne comme **utilisateur de test** (jusqu’à 100).
+4. Dans **Identifiants**, créez un **ID client OAuth** de type **Téléviseurs et périphériques à entrée limitée** et
+   copiez le **client id** et le **client secret** dans {{product}}.
+5. Facultatif : créez une **clé API** (Identifiants → Clé API), limitez-la à YouTube Data API v3 et collez-la aussi.
+   Elle ne sert que de solution de repli pour lire les liens YouTube publics.
+
+Les personnes se connectent en saisissant un code sur google.com/device.
+
+### Confidentialité {#playlist-import-privacy}
+
+Les jetons de connexion restent dans la mémoire du serveur pendant l’import (30 minutes au plus) et ne sont jamais
+enregistrés. Les secrets saisis ici sont stockés sur le serveur et ne sont plus jamais affichés.

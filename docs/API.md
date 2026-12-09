@@ -78,6 +78,29 @@ The original Emby paths still work as aliases for `:source = emby`: `/admin/emby
 `{ type: 'import.updated', job }` (Emby imports also send the older `{ type: 'embyImport.updated', job }`).
 `allowRequest4k` (default false) lets a non-admin tick "Also request in 4K" when a 4K Radarr/Sonarr exists.
 
+## Playlist import
+Each person imports their own music playlists (Playlists → Import playlists). All routes need a signed-in user (not a
+kids profile, not an API key) and the admin switch `playlistImport.enabled` (default on); otherwise 403. The settings
+live in `PUT /settings` under `playlistImport` (`enabled`, `spotify.clientId`, `tidal.clientId` / `clientSecret`,
+`google.clientId` / `clientSecret` / `apiKey`; secrets are write-only, `••••` keeps the stored value). Sources: `spotify`,
+`tidal`, `youtube`, `plex` (sign-in), `link` (Deezer / YouTube link) and `file`.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/playlist-import` | | `PlaylistImportInfo` (which sources are set up, whether the user may import, the last job result) |
+| POST | `/playlist-import/signin/:source` | | `:source` is `spotify`, `tidal`, `youtube` or `plex`. Redirect sources return `{ kind: 'redirect', url, sessionId }` and set an HttpOnly cookie (`mm_pi_<source>`) so only the same browser can finish; `youtube` / `plex` return a device code and `sessionId` |
+| GET | `/playlist-import/signin/:sessionId` | | Sign-in state (waiting, ready, or an error code); polled for device-code sign-ins |
+| GET | `/playlist-import/callback/:source` | `?code&state&error` | No MediaMax sign-in: Spotify / Tidal send the browser here (`state` plus the cookie identify the session). Redirects to `/playlists/import?session=<id>` or `?error=<denied\|expired\|other_browser\|signin_failed\|disabled>`; never a token |
+| GET | `/playlist-import/sessions/:sessionId/playlists` | | The playlists of a signed-in or opened source: name, song count, and whether each can be read (with a reason) |
+| POST | `/playlist-import/link` | `{ url }` | `PlaylistImportOpened` (`{ sessionId, playlists }`) for a public Deezer or YouTube / YouTube Music playlist |
+| POST | `/playlist-import/file` | multipart field `file` (25 MB) | `PlaylistImportOpened` for an export file (CSV, JSON, M3U, M3U8, XSPF, JSPF) |
+| POST | `/playlist-import/run` | `{ sessionId, playlistIds }` (at most 50) | The running job; 409 if the user already has one, 429 when the server has 3 running. Progress is pushed to that user as the WebSocket event `{ type: 'playlistImport.updated', job }` |
+| DELETE | `/playlist-import/job` | | `{ ok: true }` (dismisses the last result) |
+| GET | `/playlist-import/job.csv` | | CSV of the last job's check-these and missing songs; also accepts a media-URL `?token=` so the browser can open it |
+
+Sessions hold the sign-in in server memory for at most 30 minutes and belong to one user. Errors carry a stable `code`
+(`busy`, `running`, `other_browser`, `codeExpired`, ...) that the page translates.
+
 ## Libraries
 | Method | Path | Body | Returns |
 |---|---|---|---|

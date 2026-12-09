@@ -519,7 +519,7 @@ export function ServerSettingsAdmin() {
         )}
         {tab === 'playlistImport' && (
           <div className="form-grid">
-            <p className="muted">{tr('admin.playlistImport.intro')} <Link className="link-strong" to={helpPath('admin-import')}>{tr('admin.playlistImport.guide')}</Link></p>
+            <p className="muted">{tr('admin.playlistImport.intro')} <Link className="link-strong" to={helpPath('admin-import#playlist-import')}>{tr('admin.playlistImport.guide')}</Link></p>
             <Switch checked={pi.enabled} onChange={(v) => setPi({ enabled: v })} label={tr('admin.playlistImport.enable')} hint={tr('admin.playlistImport.enableHint')} />
             <div className="howto">
               <strong><Icon name="info" size={16} /> {tr('admin.playlistImport.redirectUris')}</strong>
