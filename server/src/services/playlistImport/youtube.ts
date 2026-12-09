@@ -4,7 +4,13 @@ import { baseUrl, providerFetch, ProviderError, url } from '../metadata/http.js'
 import { MAX_PLAYLIST_TRACKS } from './deezer.js';
 import { cleanYouTubeTitle } from './normalise.js';
 
-export interface YouTubeOpts { apiKey?: string | null; accessToken?: string | null }
+export interface YouTubeOpts {
+  apiKey?: string | null;
+  accessToken?: string | null;
+  /** The playlist's title when the caller already knows it (signed-in listing): skips the /playlists lookup, which
+   *  does not return special lists such as liked videos (LL). */
+  name?: string | null;
+}
 
 const CONTEXT = { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00' } };
 const MAX_PAGES = 150;
@@ -126,14 +132,18 @@ async function dataApi(path: string, params: Record<string, string | number | nu
 }
 
 async function readDataApi(id: string, o: YouTubeOpts): Promise<SourcePlaylistData> {
-  const head = await dataApi('/playlists', { part: 'snippet', id }, o);
-  const name = head?.items?.[0]?.snippet?.title;
-  if (!head?.items?.length) throw new UpstreamError('YouTube did not find this playlist (is it private?)', 'upstream_error', 404);
+  let name = o.name ?? null;
+  if (!name) {
+    const head = await dataApi('/playlists', { part: 'snippet', id }, o);
+    name = head?.items?.[0]?.snippet?.title ?? null;
+    if (!head?.items?.length) throw new UpstreamError('YouTube did not find this playlist (is it private?)', 'upstream_error', 404);
+  }
   const found: { id: string; title: string; channel: string | null }[] = [];
   let pageToken: string | null = null;
   let truncated = false;
   do {
     const data: any = await dataApi('/playlistItems', { part: 'snippet', maxResults: 50, playlistId: id, pageToken }, o);
+    if (data === null && !found.length) throw new UpstreamError('YouTube did not find this playlist (is it private?)', 'upstream_error', 404);
     for (const it of data?.items ?? []) {
       const vid = it?.snippet?.resourceId?.videoId;
       if (vid) found.push({ id: String(vid), title: String(it.snippet.title ?? ''), channel: it.snippet.videoOwnerChannelTitle ?? null });
