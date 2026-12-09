@@ -158,11 +158,13 @@ pot copia melodiile într-un playlist propriu sau se poate exporta cu TuneMyMusi
 4. La **Credențiale**, creează un **ID de client OAuth** de tipul **TV-uri și dispozitive cu intrare limitată** și
    copiază **client id** și **client secret** în {{product}}.
 5. Opțional: creează o **cheie API** (Credențiale → Cheie API), restricționeaz-o la YouTube Data API v3 și lipește-o
-   și pe ea. Servește doar ca alternativă pentru citirea linkurilor YouTube publice.
+   și pe ea. Servește ca alternativă pentru citirea linkurilor YouTube publice și caută videoclipurile din fișierele
+   Google Takeout ale utilizatorilor câte 50 o dată: fără ea sunt căutate cel mult 2.500 de videoclipuri pe playlist,
+   unul câte unul (aproximativ 10 minute).
 
 Oamenii se autentifică introducând un cod la google.com/device.
 
 ### Confidențialitate {#playlist-import-privacy}
 
-Tokenurile de autentificare rămân în memoria serverului pe durata importului (30 de minute sau până se termină un import care încă le folosește) și nu sunt
+Tokenurile de autentificare rămân în memoria serverului pe durata importului (cel mult 30 de minute) și nu sunt
 salvate niciodată. Secretele introduse aici sunt stocate pe server și nu mai sunt afișate.

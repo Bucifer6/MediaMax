@@ -158,11 +158,12 @@ pueden copiar las canciones a una lista propia, o exportarla con TuneMyMusic o E
 4. En **Credenciales**, crea un **ID de cliente de OAuth** del tipo **TV y dispositivos de entrada limitada** y copia
    el **client id** y el **client secret** en {{product}}.
 5. Opcional: crea una **clave de API** (Credenciales → Clave de API), restríngela a YouTube Data API v3 y pégala
-   también. Solo sirve de alternativa para leer enlaces públicos de YouTube.
+   también. Sirve de alternativa para leer enlaces públicos de YouTube y busca los vídeos de los archivos de Google
+   Takeout de los usuarios de 50 en 50: sin ella se buscan como máximo 2500 vídeos por lista, uno a uno (unos 10 minutos).
 
 Las personas inician sesión introduciendo un código en google.com/device.
 
 ### Privacidad {#playlist-import-privacy}
 
-Los tokens de inicio de sesión permanecen en la memoria del servidor durante la importación (30 minutos, o hasta que termine una importación que aún los esté usando)
+Los tokens de inicio de sesión permanecen en la memoria del servidor durante la importación (30 minutos como máximo)
 y nunca se guardan. Los secretos que introduces aquí se almacenan en el servidor y no se vuelven a mostrar.

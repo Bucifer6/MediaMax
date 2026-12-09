@@ -160,11 +160,13 @@ le fichier.
 4. Dans **Identifiants**, créez un **ID client OAuth** de type **Téléviseurs et périphériques à entrée limitée** et
    copiez le **client id** et le **client secret** dans {{product}}.
 5. Facultatif : créez une **clé API** (Identifiants → Clé API), limitez-la à YouTube Data API v3 et collez-la aussi.
-   Elle ne sert que de solution de repli pour lire les liens YouTube publics.
+   Elle sert de solution de repli pour lire les liens YouTube publics et recherche les vidéos des fichiers Google
+   Takeout des utilisateurs par lots de 50 : sans elle, 2 500 vidéos au plus sont recherchées par playlist, une par une
+   (environ 10 minutes).
 
 Les personnes se connectent en saisissant un code sur google.com/device.
 
 ### Confidentialité {#playlist-import-privacy}
 
-Les jetons de connexion restent dans la mémoire du serveur pendant l’import (30 minutes, ou jusqu’à la fin d’un import qui s’en sert encore) et ne sont jamais
+Les jetons de connexion restent dans la mémoire du serveur pendant l’import (30 minutes au plus) et ne sont jamais
 enregistrés. Les secrets saisis ici sont stockés sur le serveur et ne sont plus jamais affichés.

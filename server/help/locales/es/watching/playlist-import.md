@@ -20,7 +20,7 @@ Elige dónde están tus listas:
 - **Enlace de Deezer o YouTube**: pega el enlace de una lista **pública** (una lista de YouTube también puede ser no listada). Una lista privada de Deezer debe hacerse pública antes.
 - **Archivo de exportación**: sube un archivo cuando no puedas iniciar sesión. Se entienden: datos de cuenta de Spotify (los `.json` de listas y `YourLibrary.json` para tus Canciones que te gustan), CSV de Exportify, TuneMyMusic o Soundiiz, un CSV de lista de YouTube de Google Takeout, cualquier CSV con columnas de artista y título, y listas M3U, M3U8, XSPF o JSPF.
 
-Límites: 25 MB por archivo, 50 listas por importación y 10 000 canciones por lista (el resultado avisa si una lista era más larga). Las canciones de un archivo de Google Takeout se buscan en YouTube durante la importación, así que uno largo puede tardar unos minutos.
+Límites: 25 MB y 500 listas por archivo (la página avisa si un archivo tenía más), 50 listas por importación y 10 000 canciones por lista (el resultado avisa si una lista era más larga). Las canciones de un archivo de Google Takeout se buscan en YouTube durante la importación, así que uno largo puede tardar unos minutos. Sin una clave de API de Google se buscan como máximo 2500 vídeos por lista (unos 10 minutos; el resultado avisa si una lista se recortó): una clave de API de Google configurada por el administrador del servidor quita este límite y hace las búsquedas mucho más rápidas.
 
 **Canciones que te gustan** aparece al principio de la lista cuando inicias sesión con Spotify, Tidal o YouTube, y se importa como cualquier otra lista. Se convierte en una lista llamada *Canciones que te gustan (Spotify)* (o Tidal, YouTube), para no confundirla con tus propias Canciones que te gustan. Plex no tiene esa lista.
 
@@ -57,7 +57,7 @@ Puedes repetir la misma importación cuando quieras, por ejemplo cuando la bibli
 
 ## Tu privacidad {#privacy}
 
-Los inicios de sesión se guardan solo en la memoria del servidor mientras importas (30 minutos, o hasta que termine una importación que aún los esté usando) y nunca se almacenan. {{product}} lee únicamente tus listas (y tus canciones favoritas), nada más de tu cuenta.
+Los inicios de sesión se guardan solo en la memoria del servidor mientras importas (30 minutos como máximo) y nunca se almacenan. {{product}} lee únicamente tus listas (y tus canciones favoritas), nada más de tu cuenta.
 
 ## Problemas al iniciar sesión {#trouble}
 

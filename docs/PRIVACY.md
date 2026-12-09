@@ -26,8 +26,8 @@ title, never history, likes or user ids (details in [METADATA.md](METADATA.md#pr
   time through YouTube's public oEmbed address) while the import runs.
 * Song matching happens entirely on the server against its own library: titles and artists from the source are never
   sent to another service.
-* The user's access tokens are kept in memory only until the import ends (30 minutes after sign-in, or longer only while
-  an import is still reading with them) and are never saved to the database, logs or backups. The admin's client secrets and API key are write-only settings, like the other stored keys.
+* The user's access tokens are kept in memory only while the import runs (30 minutes at most, even if the import is
+  still running then) and are never saved to the database, logs or backups. The admin's client secrets and API key are write-only settings, like the other stored keys.
 * Nothing about MediaMax users (names, history, ids) is sent to these services. The last report (matched, check-these
   and missing songs) is kept in the user's own account until they dismiss it or the account or profile is deleted; it is
   left out of the admin's diagnostics bundle.

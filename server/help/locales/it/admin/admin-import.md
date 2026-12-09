@@ -158,11 +158,13 @@ possono copiare i brani in una playlist propria, oppure esportarla con TuneMyMus
 4. In **Credenziali**, crea un **ID client OAuth** di tipo **TV e dispositivi con input limitato** e copia il
    **client id** e il **client secret** in {{product}}.
 5. Facoltativo: crea una **chiave API** (Credenziali → Chiave API), limitala a YouTube Data API v3 e incollala
-   anch’essa. Serve solo come alternativa per leggere i link YouTube pubblici.
+   anch’essa. Serve come alternativa per leggere i link YouTube pubblici e cerca i video dei file di Google Takeout
+   degli utenti 50 alla volta: senza di essa si cercano al massimo 2.500 video per playlist, uno alla volta (circa 10
+   minuti).
 
 Le persone accedono inserendo un codice su google.com/device.
 
 ### Privacy {#playlist-import-privacy}
 
-I token di accesso restano nella memoria del server durante l’importazione (30 minuti, o finché non termina un’importazione che li sta ancora usando) e non vengono mai
+I token di accesso restano nella memoria del server durante l’importazione (al massimo 30 minuti) e non vengono mai
 salvati. I segreti inseriti qui sono memorizzati sul server e non vengono più mostrati.

@@ -20,7 +20,7 @@ Pick where your playlists are:
 - **Deezer or YouTube link**: paste the link of a **public** playlist (a YouTube playlist can also be unlisted). A private Deezer playlist has to be made public first.
 - **Export file**: upload a file when you can't sign in. These are understood: Spotify account data (the playlist `.json` files, and `YourLibrary.json` for your Liked Songs), Exportify, TuneMyMusic or Soundiiz CSV, a Google Takeout YouTube playlist CSV, any CSV with artist and title columns, and M3U, M3U8, XSPF or JSPF playlists.
 
-Limits: 25 MB per file, 50 playlists in one import and 10,000 songs per playlist (the result says when a playlist was longer). The songs of a Google Takeout file are looked up on YouTube while the import runs, so a long one can take a few minutes.
+Limits: 25 MB and 500 playlists per file (the page says when a file had more), 50 playlists in one import and 10,000 songs per playlist (the result says when a playlist was longer). The songs of a Google Takeout file are looked up on YouTube while the import runs, so a long one can take a few minutes. Without a Google API key at most 2,500 videos per playlist are looked up (about 10 minutes; the result says when a playlist was cut): a Google API key set by your server admin lifts this and makes the lookups much faster.
 
 **Liked Songs** appears first in the list when you sign in with Spotify, Tidal or YouTube, and imports like any other playlist. It becomes a playlist called *Liked Songs (Spotify)* (or Tidal, YouTube), so it isn't mixed up with your own Liked Songs. Plex has no liked list.
 
@@ -57,7 +57,7 @@ Run the same import again whenever you like, for example after the library got n
 
 ## Your privacy {#privacy}
 
-Sign-ins are kept in the server's memory only while you import (30 minutes, or until an import that is still reading with them ends) and are never saved. {{product}} reads only your playlists (and liked songs), nothing else from your account.
+Sign-ins are kept in the server's memory only while you import (30 minutes at most) and are never saved. {{product}} reads only your playlists (and liked songs), nothing else from your account.
 
 ## Trouble signing in {#trouble}
 

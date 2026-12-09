@@ -156,11 +156,12 @@ the songs into a playlist of their own, or export it with TuneMyMusic or Exporti
 4. Under **Credentials**, create an **OAuth client ID** of type **TVs and Limited Input devices** and copy the
    **client id** and **client secret** into {{product}}.
 5. Optional: create an **API key** (Credentials → API key), restrict it to YouTube Data API v3 and paste it too. It is
-   only a fallback for reading public YouTube links.
+   a fallback for reading public YouTube links, and it looks up the videos of users' Google Takeout files 50 at a
+   time: without it, at most 2,500 videos per playlist are looked up, one by one (about 10 minutes).
 
 People sign in by entering a code at google.com/device.
 
 ### Privacy {#playlist-import-privacy}
 
-Sign-in tokens stay in the server's memory for the import (30 minutes, or until an import that is still reading with them ends) and are never saved. Secrets you enter
+Sign-in tokens stay in the server's memory for the import (30 minutes at most) and are never saved. Secrets you enter
 here are stored on the server and never shown again.

@@ -20,7 +20,7 @@ Alege unde se află playlisturile tale:
 - **Link Deezer sau YouTube**: lipește linkul unui playlist **public** (un playlist YouTube poate fi și nelistat). Un playlist Deezer privat trebuie făcut mai întâi public.
 - **Fișier de export**: încarcă un fișier când nu te poți autentifica. Sunt recunoscute: datele de cont Spotify (fișierele `.json` ale playlisturilor și `YourLibrary.json` pentru melodiile apreciate), CSV de la Exportify, TuneMyMusic sau Soundiiz, un CSV de playlist YouTube din Google Takeout, orice CSV cu coloane de artist și titlu, plus playlisturi M3U, M3U8, XSPF sau JSPF.
 
-Limite: 25 MB pe fișier, 50 de playlisturi la un import și 10.000 de melodii pe playlist (rezultatul spune când un playlist era mai lung). Melodiile dintr-un fișier Google Takeout sunt căutate pe YouTube în timpul importului, așa că unul lung poate dura câteva minute.
+Limite: 25 MB și 500 de playlisturi pe fișier (pagina spune când un fișier avea mai multe), 50 de playlisturi la un import și 10.000 de melodii pe playlist (rezultatul spune când un playlist era mai lung). Melodiile dintr-un fișier Google Takeout sunt căutate pe YouTube în timpul importului, așa că unul lung poate dura câteva minute. Fără o cheie API Google sunt căutate cel mult 2.500 de videoclipuri pe playlist (aproximativ 10 minute; rezultatul spune când un playlist a fost tăiat): o cheie API Google setată de administratorul serverului ridică această limită și face căutările mult mai rapide.
 
 **Melodii apreciate** apare primul în listă când te autentifici cu Spotify, Tidal sau YouTube și se importă ca orice alt playlist. Devine un playlist numit *Melodii apreciate (Spotify)* (sau Tidal, YouTube), ca să nu fie confundat cu propriile tale Melodii apreciate. Plex nu are listă de melodii apreciate.
 
@@ -57,7 +57,7 @@ Poți rula același import oricând, de exemplu după ce biblioteca a primit muz
 
 ## Confidențialitatea ta {#privacy}
 
-Autentificările sunt păstrate doar în memoria serverului cât timp imporți (30 de minute sau până se termină un import care încă le folosește) și nu sunt salvate niciodată. {{product}} citește doar playlisturile tale (și melodiile apreciate), nimic altceva din contul tău.
+Autentificările sunt păstrate doar în memoria serverului cât timp imporți (cel mult 30 de minute) și nu sunt salvate niciodată. {{product}} citește doar playlisturile tale (și melodiile apreciate), nimic altceva din contul tău.
 
 ## Probleme la autentificare {#trouble}
 
