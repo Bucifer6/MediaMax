@@ -263,11 +263,14 @@ export function framePosterFilter(lines: number, hasYear: boolean, hasFont: bool
  * null when it can't be drawn. Reused for the same frame, title and year.
  */
 export async function framePoster(frame: string, title: string, year: number | null): Promise<string | null> {
+  // Only frames this server made or cached (in its data folder: grabbed frames, episode stills, cached artwork).
+  const file = path.resolve(frame);
+  if (!file.startsWith(path.resolve(config.dataDir) + path.sep)) return null;
   const font = hasFont();
   const lines = wrapTitle(title);
-  const st = await fs.promises.stat(frame).catch(() => null);
+  const st = await fs.promises.stat(file).catch(() => null);
   if (!st) return null;
-  const dest = path.join(FALLBACK_ART_DIR(), `${stableId('frame-poster', String(COVER_VERSION), frame, String(st.mtimeMs), title, String(year ?? ''), String(font))}.jpg`);
+  const dest = path.join(FALLBACK_ART_DIR(), `${stableId('frame-poster', String(COVER_VERSION), file, String(st.mtimeMs), title, String(year ?? ''), String(font))}.jpg`);
   if (!fs.existsSync(dest)) {
     const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vibe-poster-'));
     try {
@@ -277,7 +280,7 @@ export async function framePoster(frame: string, title: string, year: number | n
       if (font) await fs.promises.copyFile(fontFile, path.join(work, FONT));
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       const part = dest.replace(/\.jpg$/, `.${process.pid}.part.jpg`);
-      await runFfmpeg(['-v', 'error', '-y', '-i', frame, '-filter_complex', framePosterFilter(lines.length, !!year, font), '-map', '[out]', '-frames:v', '1', '-q:v', '3', part], work);
+      await runFfmpeg(['-v', 'error', '-y', '-i', file, '-filter_complex', framePosterFilter(lines.length, !!year, font), '-map', '[out]', '-frames:v', '1', '-q:v', '3', part], work);
       fs.renameSync(part, dest);
     } catch (e) {
       log.debug(`Fallback poster for ${title} failed`, e);

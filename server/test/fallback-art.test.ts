@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -11,7 +12,7 @@ const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const settings = await import('../src/services/settings.ts');
 const { fillFallbackArt } = await import('../src/services/fallbackArt.ts');
-const { wrapTitle } = await import('../src/services/music/covers.ts');
+const { wrapTitle, framePoster } = await import('../src/services/music/covers.ts');
 const { rowToItem } = await import('../src/services/items.ts');
 const { registerImage } = await import('../src/services/images.ts');
 
@@ -86,4 +87,16 @@ test('a show without a poster gets one from its first episode still', { skip: no
   db.run("INSERT INTO items (id, library_id, type, title, sort_title, parent_id, grandparent_id, idx, parent_idx, thumb, added_at, updated_at) VALUES ('fs-e1', 'fs', 'episode', 'E1', 'E1', 'fs-s1', 'fs-show', 1, 1, ?, '2026-01-01', '2026-01-01')", registerImage(still));
   assert.equal(await fillFallbackArt(grab), 1);
   assert.equal(sizeOf(sourceOf(item('fs-show').posterUrl)), '400,600');
+});
+
+test('a poster is only drawn from a frame in the data folder', { skip: noFfmpeg }, async () => {
+  const outside = path.join(os.tmpdir(), `vibe-outside-${process.pid}.jpg`);
+  spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x180', '-frames:v', '1', outside]);
+  try {
+    assert.ok(fs.existsSync(outside));
+    assert.equal(await framePoster(outside, 'Elsewhere', 2020), null);
+    assert.equal(await framePoster(path.join(config.dataDir, '..', path.basename(outside)), 'Escape', 2020), null, 'no .. out of it');
+  } finally {
+    fs.rmSync(outside, { force: true });
+  }
 });
