@@ -9,6 +9,7 @@ import { saveSchedule } from '../schedule.js';
 import { invalidate as invalidateFeatures, refreshFeatureMap } from '../music/featureMap.js';
 import { invalidateAllowed } from '../music/allowed.js';
 import { protectedFields } from './protected.js';
+import { askedAgain } from './http.js';
 import { applyBuiltinProviders, episodeOrderOf, isLocalImage, prefersArtFrom, providerReady, providersFor } from './builtin.js';
 
 const log = logger('metadata');
@@ -248,6 +249,75 @@ export async function retryMissingMetadata(onProgress?: (done: number, total: nu
   }
   if (due.length) log.info(`Asked again for the metadata of ${due.length} title(s) that had none`);
   return due.length;
+}
+
+/**
+ * A missing-artwork run asks again for at most this many music titles, for at most this long: with TheAudioDB's
+ * 2 s gap and MusicBrainz's 1 s an album takes several seconds, and scans share those queues meanwhile.
+ */
+export const musicArtRetryLimits = { perRun: 1000, maxRunMs: 30 * 60_000 };
+
+const json = (col: string) => `CASE WHEN json_valid(${col}) THEN ${col} ELSE '{}' END`;
+
+/**
+ * Artists and albums still without a picture (or with one borrowed from the first of several credited artists) are
+ * asked again, with the same growing delay as retryMissingMetadata: a source added in an update (Deezer's artist
+ * photos came after many libraries were fetched) or one that was down fills them in, where a fetch otherwise runs
+ * once per title. Only the providers that give that type artwork are asked, plus MusicBrainz for an artist without
+ * its id (fanart.tv needs it). Cached "nothing found" answers are not reused. Never locked or NFO posters. Oldest
+ * tries first, artists and albums alike. Returns how many titles were tried.
+ */
+export async function retryMissingMusicArt(onProgress?: (done: number, total: number) => void, now = Date.now()): Promise<number> {
+  const artFrom = (type: 'artist' | 'album') => providersFor(type).filter((p) => p.artwork.includes(type)).map((p) => p.id);
+  const artistArt = artFrom('artist');
+  const albumArt = artFrom('album');
+  const mbForArtists = providersFor('artist').some((p) => p.id === 'musicbrainz');
+  const types = [artistArt.length ? "'artist'" : null, albumArt.length ? "'album'" : null].filter(Boolean);
+  if (!types.length) return 0;
+  // Due when the last try is older than the delay for its retry count (counts past 5 all wait the longest delay).
+  const cutoffs = [0, 1, 2, 3, 4, 5].map((n) => new Date(now - retryDelayMs(n)).toISOString());
+  const rows = db.all<{ id: string; type: 'artist' | 'album' }>(
+    `SELECT i.id, i.type FROM items i JOIN libraries l ON l.id = i.library_id
+     WHERE l.fetch_metadata = 1 AND l.type = 'music' AND i.type IN (${types.join(',')})
+       AND i.providers_fetched_at IS NOT NULL
+       AND (COALESCE(i.poster, '') = '' OR json_extract(${json('i.provider_meta')}, '$.borrowedPoster') = 1)
+       AND COALESCE(i.locked_fields, '') NOT LIKE '%"poster"%'
+       AND i.providers_fetched_at <= CASE MIN(5, MAX(0, CAST(COALESCE(json_extract(${json('i.extra')}, '$.artRetries'), 0) AS INTEGER)))
+         WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? WHEN 3 THEN ? WHEN 4 THEN ? ELSE ? END
+     ORDER BY i.providers_fetched_at LIMIT ?`, ...cutoffs, musicArtRetryLimits.perRun);
+  const stopAt = Date.now() + musicArtRetryLimits.maxRunMs;
+  // Written in SQL, not from a copy read earlier: a scan may change the item's extra while this run works.
+  const count = (id: string) => db.run(`UPDATE items SET extra = json_set(${json('extra')}, '$.artRetries', COALESCE(json_extract(${json('extra')}, '$.artRetries'), 0) + 1) WHERE id = ?`, id);
+  let done = 0;
+  let changed = 0;
+  for (const r of rows) {
+    if (Date.now() > stopAt) break;
+    const row = db.get('SELECT * FROM items WHERE id = ?', r.id);
+    if (!row) continue;
+    count(r.id);
+    // An NFO's poster is the owner's choice: never replaced, only counted so it comes up less and less.
+    if (!protectedFields(row).has('poster')) {
+      const only = r.type === 'album' ? albumArt
+        : mbForArtists && !parseJson<Record<string, string>>(row.external_ids, {}).musicbrainzArtist ? ['musicbrainz' as const, ...artistArt] : artistArt;
+      try {
+        changed += await askedAgain(() => applyBuiltinProviders(r.id, { only })); // sets providers_fetched_at: the next delay runs from now
+      } catch (e) {
+        log.debug(`Artwork retry failed for ${r.id}`, (e as Error).message);
+      }
+      const after = db.get<{ poster: string | null; provider_meta: string | null }>('SELECT poster, provider_meta FROM items WHERE id = ?', r.id);
+      if (after?.poster && !parseJson<Record<string, unknown>>(after.provider_meta, {}).borrowedPoster) {
+        db.run(`UPDATE items SET extra = json_remove(${json('extra')}, '$.artRetries') WHERE id = ?`, r.id);
+      }
+    }
+    done++; // not inside onProgress?.(...): its arguments aren't evaluated when there is no callback
+    onProgress?.(done, rows.length);
+  }
+  if (changed) {
+    refreshFeatureMap(); // album and artist genres may have changed
+    invalidateAllowed();
+  }
+  if (done) log.info(`Asked again for the artwork of ${done} artist(s) and album(s) that had none`);
+  return done;
 }
 
 const LIB_TYPES: Record<string, string[]> = { movies: ['movie'], shows: ['show'], music: ['artist', 'album'], audiobooks: ['audiobook'] };

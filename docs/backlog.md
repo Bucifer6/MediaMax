@@ -42,3 +42,4 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — With disk-friendly mode on, shares are polled only inside the window, so a long poll interval can miss a short window; consider polling shares regardless (it wakes the NAS's disks, though).
 - Low — Poll signatures (`watch:pollSignatures`) repeat each root path per folder (~2–3 MB for a 20k-folder share, rewritten on each poll that sees a change); store folder names relative to the root.
 - Low — `confinedPath`: add a Windows test that a junction inside the data folder pointing at another data-folder file is still refused.
+- Low — `server/test/livetv-followups.test.ts` "an .xz guide download that fails mid-way stops xz" hangs on Windows (xz is killed, exit 143, but the test never finishes); passes on Linux CI. `npm test` on Windows waits on it indefinitely (found 2026-12-09).

@@ -1,5 +1,6 @@
 import { USER_AGENT } from '../../util/userAgent.js';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MetadataProviderId } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { logger } from '../../util/log.js';
@@ -164,6 +165,13 @@ export interface FetchResult<T> {
   location?: string | null;
 }
 
+/**
+ * Inside `askedAgain`, cached answers are not read (fresh ones are still stored): a retry of a title that found
+ * nothing would otherwise get the same cached "nothing" for a week.
+ */
+const freshScope = new AsyncLocalStorage<true>();
+export const askedAgain = <T>(fn: () => Promise<T>): Promise<T> => freshScope.run(true, fn);
+
 let defaultTtlHours = 24 * 7;
 export const setDefaultCacheTtl = (h: number) => (defaultTtlHours = Math.max(0, h));
 const NEGATIVE_TTL_HOURS = 24;
@@ -199,7 +207,7 @@ export async function providerFetch<T = any>(provider: MetadataProviderId | stri
   // Form bodies are sign-in requests: their answers (tokens) are never cached.
   const ttl = opts.form ? 0 : opts.ttlHours ?? defaultTtlHours;
   const key = cacheKey(service, method, targetUrl, opts.form ?? opts.body);
-  if (ttl > 0) {
+  if (ttl > 0 && !freshScope.getStore()) {
     const row = db.get<{ status: number; body: string | null; expires_at: number }>('SELECT status, body, expires_at FROM metadata_cache WHERE key = ?', key);
     if (row && row.expires_at > Date.now()) {
       if (row.status === 200 || row.status === 404) {

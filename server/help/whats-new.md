@@ -1,7 +1,14 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.10
+version: 1.0.12
 ---
+
+**Artwork fixes in 1.0.12**
+
+- **Artist pictures fill in by themselves**: artists and albums without a picture are now asked for one again, after a day, then less and less often. Libraries fetched before Deezer's artist photos came in catch up over the next few days.
+- **Albums credited to several artists** ("J Balvin; Bad Bunny") show the first artist's picture from your library until a picture of their own is found.
+- **Posters on Windows**: artwork saved next to your media shows again when the folder's letter case differs from the library path.
+- **New media is found again with Automatic or scheduled checks**: a restart no longer makes the server miss what changed while it was off.
 
 **Bring your playlists from other services in 1.0.10**
 

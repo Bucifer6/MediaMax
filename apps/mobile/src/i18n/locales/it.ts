@@ -5907,7 +5907,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'server.task.refresh-metadata.name': 'Aggiorna tutti i metadati',
   'server.task.refresh-metadata.description': 'Recupera di nuovo metadati e immagini per ogni film, serie TV, artista, album e audiolibro da TMDB e dai fornitori abilitati in Impostazioni server → Metadati.',
   'server.task.missing-metadata.name': 'Completa i metadati mancanti',
-  'server.task.missing-metadata.description': 'Richiedi di nuovo a TMDB e ai fornitori di metadati i film e le serie TV che non hanno ancora una corrispondenza o un poster (dopo un giorno, poi sempre meno spesso).',
+  'server.task.missing-metadata.description': 'Richiedi di nuovo a TMDB e ai fornitori di metadati i film e le serie TV che non hanno ancora una corrispondenza o un poster, e gli artisti e gli album senza immagine (dopo un giorno, poi sempre meno spesso).',
   'server.task.detect-intros.name': 'Rileva intro e titoli di coda',
   'server.task.detect-intros.description': 'Analizza l\'impronta audio degli episodi TV per trovare intro e titoli di coda per i pulsanti Salta.',
   'server.task.episode-thumbnails.name': 'Genera le miniature mancanti',

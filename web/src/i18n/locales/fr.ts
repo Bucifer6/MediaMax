@@ -5929,7 +5929,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.task.refresh-metadata.name': 'Actualiser toutes les métadonnées',
   'server.task.refresh-metadata.description': 'Récupérer à nouveau les métadonnées et illustrations de chaque film, série, artiste, album et livre audio depuis TMDB et les fournisseurs activés sous Paramètres du serveur → Métadonnées.',
   'server.task.missing-metadata.name': 'Compléter les métadonnées manquantes',
-  'server.task.missing-metadata.description': 'Interroger à nouveau TMDB et les fournisseurs de métadonnées pour les films et séries qui n’ont pas encore de correspondance ni d’affiche (après un jour, puis de moins en moins souvent).',
+  'server.task.missing-metadata.description': 'Interroger à nouveau TMDB et les fournisseurs de métadonnées pour les films et séries qui n’ont pas encore de correspondance ni d’affiche, et pour les artistes et albums sans image (après un jour, puis de moins en moins souvent).',
   'server.task.detect-intros.name': 'Détecter les génériques',
   'server.task.detect-intros.description': 'Analyser l’empreinte audio des épisodes de séries pour trouver les génériques de début et de fin pour les boutons Passer.',
   'server.task.episode-thumbnails.name': 'Générer les miniatures manquantes',

@@ -22,6 +22,7 @@ import { lrclib } from './providers/lrclib.js';
 import { omdb } from './providers/omdb.js';
 import { musicbrainz } from './providers/musicbrainz.js';
 import { protectedFields } from './protected.js';
+import { splitArtistString } from '../music/credits.js';
 
 const log = logger('metadata');
 
@@ -179,10 +180,15 @@ function applyResult(row: Row, p: BuiltinProvider, res: ProviderResult, st: Appl
   for (const a of res.art ?? []) {
     if (a.season !== undefined || doneKinds.has(a.kind) || locked.has(a.kind)) continue;
     const cur: string | null = COLUMN_ART.has(a.kind) ? row[a.kind] : meta.art?.[a.kind] ?? null;
-    const replaceable = !!cur && !isLocalImage(cur) && ((st.replace && !st.touched.has(a.kind)) || prefersArtFrom(row.type, p.id));
+    const borrowed = a.kind === 'poster' && meta.borrowedPoster === true;
+    const replaceable = borrowed || (!!cur && !isLocalImage(cur) && ((st.replace && !st.touched.has(a.kind)) || prefersArtFrom(row.type, p.id)));
     if (cur && !replaceable) continue;
     const img = registerRemoteImage(a.url, { untrusted: true });
     if (!img || img === cur) continue;
+    if (borrowed) {
+      delete meta.borrowedPoster; // its own picture now
+      metaChanged = true;
+    }
     doneKinds.add(a.kind);
     st.touched.add(a.kind);
     if (COLUMN_ART.has(a.kind)) patch[a.kind] = img;
@@ -274,6 +280,25 @@ function applyEpisodes(show: Row, res: ProviderResult, st: ApplyState) {
 }
 
 /**
+ * An album-artist tag naming several artists ("J Balvin; Bad Bunny") matches no one online: it shows the first named
+ * artist's picture, when that artist is in the same library and has one (nothing is fetched, so a "Simon" that
+ * isn't in the library never stands in for "Simon & Garfunkel"). Marked `borrowedPoster`: any provider's own picture
+ * replaces it, and the missing-artwork retry keeps asking.
+ */
+export function borrowFirstArtistPoster(row: Row) {
+  if (row.type !== 'artist' || row.poster || protectedFields(row).has('poster')) return;
+  const { parts } = splitArtistString(String(row.title ?? ''));
+  if (parts.length < 2 || !parts[0]) return;
+  const first = db.get<{ poster: string | null }>("SELECT poster FROM items WHERE library_id = ? AND type = 'artist' AND path = ? AND id != ?",
+    row.library_id, `artist:${parts[0].toLowerCase()}`, row.id);
+  if (!first?.poster) return;
+  const meta = parseJson<Record<string, unknown>>(row.provider_meta, {});
+  const patch = { poster: first.poster, provider_meta: JSON.stringify({ ...meta, borrowedPoster: true }), updated_at: nowIso() };
+  db.update('items', row.id, patch);
+  Object.assign(row, patch);
+}
+
+/**
  * Run the enabled built-in providers for one item (movie, show, artist, album, audiobook), in priority order.
  * Fill-only by default; `replace` (Fix match) lets the first provider that has a value overwrite unlocked fields.
  * `touched` lists fields TMDB already set in this refresh (so replace mode doesn't undo them).
@@ -294,6 +319,7 @@ export async function applyBuiltinProviders(itemId: string, opts: { replace?: bo
       log.warn(`${p.name} failed for "${row.title}": ${(e as Error).message}`);
     }
   }
+  borrowFirstArtistPoster(row);
   const done: Row = { providers_fetched_at: nowIso() };
   // Protect provider-filled music/audiobook fields from being overwritten by the next scan (movies/shows use TMDB's marker).
   if (st.changed && !row.metadata_fetched_at && !['movie', 'show'].includes(row.type)) done.metadata_fetched_at = nowIso();
