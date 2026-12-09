@@ -21,8 +21,9 @@ import { AdminHeader } from './AdminRoutes';
 import { NotificationAgentsPanel } from './NotificationAgents';
 import { QuotaEditor, DEFAULT_QUOTAS } from './RequestPermissionsEditor';
 import { t as tr } from '../i18n';
+import { helpPath } from '../utils/helpLinks';
 
-const TABS = ['general', 'transcoding', 'cinema', 'segments', 'ratings', 'aidj', 'karaoke', 'dvr', 'requests', 'notifications', 'arr', 'sso', 'trickplay', 'subtitles', 'trakt', 'lastfm', 'dlna', 'webhooks', 'metadata'] as const;
+const TABS = ['general', 'transcoding', 'cinema', 'segments', 'ratings', 'aidj', 'karaoke', 'dvr', 'requests', 'notifications', 'arr', 'sso', 'trickplay', 'subtitles', 'trakt', 'lastfm', 'playlistImport', 'dlna', 'webhooks', 'metadata'] as const;
 type Tab = (typeof TABS)[number];
 const asTab = (t: string | null): Tab => (TABS as readonly string[]).includes(t ?? '') ? (t as Tab) : 'general';
 const HW: { value: HwAccel; label: string }[] = [
@@ -53,6 +54,9 @@ const OIDC_DEFAULTS: ServerSettings['oidc'] = {
   enabled: false, issuer: null, clientId: null, clientSecret: null, buttonLabel: 'Sign in with SSO',
   autoCreateUsers: true, groupsClaim: 'groups', adminGroup: null, allowedGroup: null,
 };
+const PLAYLIST_IMPORT_DEFAULTS: ServerSettings['playlistImport'] = {
+  enabled: true, spotify: { clientId: null, clientSecret: null }, tidal: { clientId: null, clientSecret: null }, google: { clientId: null, clientSecret: null, apiKey: null },
+};
 const DLNA_DEFAULTS: ServerSettings['dlna'] = { enabled: false, friendlyName: null, userId: null };
 const REQUESTS_DEFAULTS: ServerSettings['requests'] = { enabled: true, autoApproveUserIds: [], weeklyLimit: 10, radarr: null, sonarr: null };
 
@@ -66,7 +70,7 @@ const PRESETS: ServerSettings['transcoding']['preset'][] = ['ultrafast', 'superf
 /** Help Centre article for each tab ("?" next to the title). */
 const SETTINGS_HELP: Partial<Record<string, string>> = {
   transcoding: 'admin-transcoding', metadata: 'admin-metadata', requests: 'admin-requests', arr: 'admin-requests', notifications: 'admin-requests',
-  dvr: 'admin-live-tv', sso: 'admin-users', aidj: 'dj-mode', dlna: 'play-to-devices', webhooks: 'admin-home-assistant',
+  dvr: 'admin-live-tv', sso: 'admin-users', playlistImport: 'admin-import', aidj: 'dj-mode', dlna: 'play-to-devices', webhooks: 'admin-home-assistant',
 };
 
 export function ServerSettingsAdmin() {
@@ -113,6 +117,14 @@ export function ServerSettingsAdmin() {
   const setLf = (p: Partial<ServerSettings['lastfm']>) => set({ lastfm: { ...lf, ...p } });
   const setOi = (p: Partial<ServerSettings['oidc']>) => set({ oidc: { ...oi, ...p } });
   const callbackUrl = `${(s.publicUrl || window.location.origin).replace(/\/+$/, '')}/api/v1/auth/oidc/callback`;
+  const pi = {
+    ...PLAYLIST_IMPORT_DEFAULTS, ...(s.playlistImport ?? {}),
+    spotify: { ...PLAYLIST_IMPORT_DEFAULTS.spotify, ...(s.playlistImport?.spotify ?? {}) },
+    tidal: { ...PLAYLIST_IMPORT_DEFAULTS.tidal, ...(s.playlistImport?.tidal ?? {}) },
+    google: { ...PLAYLIST_IMPORT_DEFAULTS.google, ...(s.playlistImport?.google ?? {}) },
+  };
+  const setPi = (p: Partial<ServerSettings['playlistImport']>) => set({ playlistImport: { ...pi, ...p } });
+  const piRedirect = (svc: 'spotify' | 'tidal') => `${(s.publicUrl || window.location.origin).replace(/\/+$/, '')}/api/v1/playlist-import/callback/${svc}`;
   const setTp = (p: Partial<ServerSettings['trickplay']>) => set({ trickplay: { ...tp, ...p } });
   const setOs = (p: Partial<ServerSettings['openSubtitles']>) => set({ openSubtitles: { ...os, ...p } });
   const setTk = (p: Partial<ServerSettings['trakt']>) => set({ trakt: { ...tk, ...p } });
@@ -180,6 +192,7 @@ export function ServerSettingsAdmin() {
         { value: 'subtitles', get label() { return tr('settings.subtitles'); } },
         { value: 'trakt', label: 'Trakt' },
         { value: 'lastfm', label: 'Last.fm' },
+        { value: 'playlistImport', get label() { return tr('admin.playlistImport.tab'); } },
         { value: 'dlna', get label() { return tr('admin.serverSettings.dlna'); } },
         { value: 'webhooks', get label() { return tr('admin.serverSettings.webhooks'); } },
       ]} />
@@ -502,6 +515,62 @@ export function ServerSettingsAdmin() {
               <Field label={tr('settings.security.apiKey')}><input className="input mono" value={lf.apiKey ?? ''} onChange={(e) => setLf({ apiKey: e.target.value.trim() || null })} autoComplete="off" spellCheck={false} /></Field>
               <Field label={tr('admin.serverSettings.sharedSecret')}><input className="input mono" type="password" value={lf.sharedSecret ?? ''} onChange={(e) => setLf({ sharedSecret: e.target.value.trim() || null })} autoComplete="new-password" spellCheck={false} /></Field>
             </div>
+          </div>
+        )}
+        {tab === 'playlistImport' && (
+          <div className="form-grid">
+            <p className="muted">{tr('admin.playlistImport.intro')} <Link className="link-strong" to={helpPath('admin-import')}>{tr('admin.playlistImport.guide')}</Link></p>
+            <Switch checked={pi.enabled} onChange={(v) => setPi({ enabled: v })} label={tr('admin.playlistImport.enable')} hint={tr('admin.playlistImport.enableHint')} />
+            <div className="howto">
+              <strong><Icon name="info" size={16} /> {tr('admin.playlistImport.redirectUris')}</strong>
+              {(['spotify', 'tidal'] as const).map((svc) => (
+                <div className="copy-row" key={svc}>
+                  <span className="muted" style={{ minWidth: 56, fontWeight: 600 }}>{svc === 'spotify' ? 'Spotify' : 'Tidal'}</span>
+                  <code className="mono">{piRedirect(svc)}</code>
+                  <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(piRedirect(svc)); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
+                </div>
+              ))}
+              <p className="muted" style={{ marginTop: 8 }}>{tr('admin.playlistImport.redirectHint')}</p>
+            </div>
+            <h3>Spotify</h3>
+            <div className="howto">
+              <ol>
+                <li>{tr('admin.playlistImport.spotifyStep1')} <Ext href="https://developer.spotify.com/dashboard">{'developer.spotify.com/dashboard'}</Ext></li>
+                <li>{tr('admin.playlistImport.spotifyStep2')}</li>
+                <li>{tr('admin.playlistImport.spotifyStep3')}</li>
+                <li>{tr('admin.playlistImport.spotifyStep4')}</li>
+              </ol>
+            </div>
+            <div className="form-row">
+              <Field label={tr('admin.serverSettings.clientId')}><input className="input mono" value={pi.spotify.clientId ?? ''} onChange={(e) => setPi({ spotify: { ...pi.spotify, clientId: e.target.value.trim() || null } })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.playlistImport.secretOptional')}><input className="input mono" type="password" value={pi.spotify.clientSecret ?? ''} onChange={(e) => setPi({ spotify: { ...pi.spotify, clientSecret: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
+            </div>
+            <h3>Tidal</h3>
+            <div className="howto">
+              <ol>
+                <li>{tr('admin.playlistImport.tidalStep1')} <Ext href="https://developer.tidal.com/dashboard">{'developer.tidal.com/dashboard'}</Ext></li>
+                <li>{tr('admin.playlistImport.tidalStep2')}</li>
+                <li>{tr('admin.playlistImport.tidalStep3')}</li>
+              </ol>
+            </div>
+            <div className="form-row">
+              <Field label={tr('admin.serverSettings.clientId')}><input className="input mono" value={pi.tidal.clientId ?? ''} onChange={(e) => setPi({ tidal: { ...pi.tidal, clientId: e.target.value.trim() || null } })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientSecret')}><input className="input mono" type="password" value={pi.tidal.clientSecret ?? ''} onChange={(e) => setPi({ tidal: { ...pi.tidal, clientSecret: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
+            </div>
+            <h3>{'YouTube / YouTube Music (Google)'}</h3>
+            <div className="howto">
+              <ol>
+                <li>{tr('admin.playlistImport.googleStep1')} <Ext href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">{'console.cloud.google.com'}</Ext></li>
+                <li>{tr('admin.playlistImport.googleStep2')} <Ext href="https://console.cloud.google.com/apis/credentials">{'console.cloud.google.com/apis/credentials'}</Ext></li>
+                <li>{tr('admin.playlistImport.googleStep3')}</li>
+                <li>{tr('admin.playlistImport.googleStep4')}</li>
+              </ol>
+            </div>
+            <div className="form-row">
+              <Field label={tr('admin.serverSettings.clientId')}><input className="input mono" value={pi.google.clientId ?? ''} onChange={(e) => setPi({ google: { ...pi.google, clientId: e.target.value.trim() || null } })} autoComplete="off" spellCheck={false} /></Field>
+              <Field label={tr('admin.serverSettings.clientSecret')}><input className="input mono" type="password" value={pi.google.clientSecret ?? ''} onChange={(e) => setPi({ google: { ...pi.google, clientSecret: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
+            </div>
+            <Field label={tr('admin.playlistImport.apiKeyOptional')}><input className="input mono" type="password" value={pi.google.apiKey ?? ''} onChange={(e) => setPi({ google: { ...pi.google, apiKey: e.target.value.trim() || null } })} autoComplete="new-password" spellCheck={false} /></Field>
           </div>
         )}
         {tab === 'sso' && (

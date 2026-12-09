@@ -1084,11 +1084,22 @@ function LastfmCard() {
 }
 
 function Services() {
+  const { user } = useApp();
   return (
     <>
       <TraktCard />
       <SimklCard />
       <HistoryImportCard />
+      {!user?.isKids && (
+        <Link to="/playlists/import" className="settings-card wrapped-promo">
+          <span className="wrapped-promo-icon"><Icon name="playlist" size={22} /></span>
+          <div>
+            <h2>{tr('web.playlistImport.title')}</h2>
+            <p className="muted">{tr('web.playlistImport.settingsCard')}</p>
+          </div>
+          <Icon name="chevronRight" size={20} />
+        </Link>
+      )}
       <LastfmCard />
       <ListenBrainzCard />
       <Link to="/wrapped" className="settings-card wrapped-promo">

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Item } from '@mediamax/shared';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
@@ -54,6 +54,11 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
         subtitle={res.data?.length ? <span className="tabular">{kind === 'playlists' ? tr('web.containers.playlistCount', { count: res.data.length }) : tr('web.containers.collectionCount', { count: res.data.length })}</span> : kind === 'playlists' ? tr('web.containers.yourMixesOfMovies') : tr('web.containers.relatedTitlesGrouped')}
         actions={canCreate && (
           <>
+            {kind === 'playlists' && !user?.isKids && (
+              <Link className="btn btn-ghost" to="/playlists/import">
+                <Icon name="download" size={16} /> {tr('web.playlistImport.title')}
+              </Link>
+            )}
             <button className="btn btn-ghost" onClick={() => setSmart(true)}>
               <Icon name="wand" size={16} /> {kind === 'playlists' ? tr('web.containers.newSmartPlaylist') : tr('web.containers.newSmartCollection')}
             </button>
