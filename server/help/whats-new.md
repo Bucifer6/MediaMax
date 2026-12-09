@@ -1,11 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.13
+version: 1.0.14
 ---
 
-**Security fixes in 1.0.13**
+**Security fixes in 1.0.14**
 
-Plugin admin pages now use short-lived credentials for that plugin. Media links can no longer edit profiles or avatars. On Windows, library links to hidden account folders outside the configured media roots are blocked.
+- **Plugin pages and media links**: plugin admin pages use short-lived credentials that only work for that plugin. Media links (the ones players and Cast devices open) can no longer edit profiles or avatars, or do anything only an administrator may do.
+- **Subtitles**: a downloaded or sidecar subtitle file that is not really a subtitle is refused instead of being opened.
+- **Signing in on the home network**: profiles without a password are only offered on the server's own page, reached by its IP address, a home-network name (such as nas.local) or the public address set in Settings. Other names ask for the password. A new server can only be set up from its own page.
+- **Limits**: a podcast keeps its newest 5,000 episodes, and importing your history from your own Plex, Jellyfin or Emby server reads a bounded amount of data.
+- **Library links**: on Windows, links to hidden account folders, administrative shares (C$) and device paths are blocked; on macOS, links to system folders and ~/Library are too.
 
 **Artwork fixes in 1.0.12**
 
