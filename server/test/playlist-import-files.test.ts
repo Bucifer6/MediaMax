@@ -332,3 +332,58 @@ test('a file with more than 500 playlists: the first 500 are read and the result
     assert.equal(whole.playlistsCut, undefined, name);
   }
 });
+
+test('JSON of hostile shapes is refused fast as "too large or complex"; large real exports are read, never holding the event loop for 150 ms', async () => {
+  const many = (unit: string, n: number) => buf(`[${Array(n).fill(unit).join(',')}]`);
+  const hostile: [string, Buffer][] = [
+    ['8M {}', many('{}', 8e6)],
+    ['8M []', many('[]', 8e6)],
+    ['3M {"a":1}', many('{"a":1}', 3e6)],
+    ['12M zeros', buf(`{"playlists":[${Array(12e6).fill('0').join(',')}]}`)],
+    ['one object, 2M keys', buf(`{${Array.from({ length: 2e6 }, (_, i) => `"k${i}":0`).join(',')}}`)],
+    ['100,000 levels deep', buf(`${'['.repeat(1e5)}${']'.repeat(1e5)}`)],
+  ];
+  for (const [what, b] of hostile) {
+    const t0 = performance.now();
+    const m = await bestOfRuns(() => assert.rejects(parsePlaylistFile('x.json', b), (e: any) => e.statusCode === 400 && e.message === "Couldn't read this file: it's too large or complex", what));
+    console.log(`# ${what} (${(b.length / 1e6).toFixed(1)} MB): refused in ${Math.round(performance.now() - t0)} ms, longest slice ${m.slice.toFixed(1)} ms, longest block ${m.block.toFixed(1)} ms`);
+    assert.ok(m.slice < 150 && m.block < 150, `${what}: ${JSON.stringify(m)}`);
+  }
+  // Under the limits, entries that aren't playlists are walked in slices too.
+  const zeros = buf(`{"playlists":[${Array(2.5e6).fill('0').join(',')}]}`);
+  const mz = await bestOfRuns(() => parsePlaylistFile('zeros.json', zeros).then(() => undefined, () => undefined));
+  assert.ok(mz.slice < 150 && mz.block < 150, `2.5M zeros: ${JSON.stringify(mz)}`);
+  // Objects that each have their own keys (a new hidden class each for JSON.parse: seconds) are read in slices.
+  const keys = buf(`[${Array.from({ length: 20_000 }, (_, j) => `{${Array.from({ length: 100 }, (_, i) => `"k${j * 100 + i}":0`).join(',')}}`).join(',')}]`);
+  const mk = await bestOfRuns(() => assert.rejects(parsePlaylistFile('keys.json', keys), (e: any) => /not a playlist export/.test(e.message)));
+  assert.ok(mk.slice < 150 && mk.block < 150, `distinct keys: ${JSON.stringify(mk)}`);
+
+  const library = buf(JSON.stringify({ tracks: Array.from({ length: 20_000 }, (_, i) => ({ artist: `Artist ${i}`, album: `Album ${i % 500}`, track: `Track ${i}`, uri: `spotify:track:${String(i).padStart(22, '0')}` })), albums: [], artists: [] }));
+  const lists = buf(JSON.stringify({ playlists: Array.from({ length: 500 }, (_, p) => ({ name: `List ${p}`, lastModifiedDate: '2024-01-01', description: null, numberOfFollowers: 0,
+    items: Array.from({ length: 100 }, (_, i) => ({ track: { trackName: `Song ${i}`, artistName: `Artist ${i}`, albumName: `Album ${i}`, trackUri: `spotify:track:${String(p * 100 + i).padStart(22, '0')}` }, episode: null, localTrack: null, audiobook: null, addedDate: '2024-01-01' })) })) }));
+  for (const [what, b, check] of [
+    ['YourLibrary.json, 20,000 songs', library, (r: any) => assert.equal(r.playlists[0].tracks.length, 20_000 > 10_000 ? 10_000 : 20_000)],
+    ['Playlist1.json, 500 × 100 songs', lists, (r: any) => assert.equal(r.playlists.length, 500)],
+  ] as const) {
+    let r: any;
+    const t0 = performance.now();
+    const m = await bestOfRuns(async () => (r = await parsePlaylistFile(what.startsWith('Your') ? 'YourLibrary.json' : 'Playlist1.json', b)));
+    console.log(`# ${what} (${(b.length / 1e6).toFixed(1)} MB): read in ${Math.round(performance.now() - t0)} ms, longest slice ${m.slice.toFixed(1)} ms, longest block ${m.block.toFixed(1)} ms`);
+    check(r);
+    assert.ok(m.slice < 150 && m.block < 150, `${what}: ${JSON.stringify(m)}`);
+  }
+});
+
+test('JSON is read as JSON.parse reads it; "__proto__" is only a key', async () => {
+  const { parseJsonPaced } = await import('../src/services/playlistImport/json.ts');
+  const plain = (v: any): any => (Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+  for (const s of ['0', '-1.5e3', '"a\\n\\u00e9\\"b\\\\\\/"', '[]', '{}', '[1,[2,[3,{}]],{"a":[]}]', ' { "a" : 1 , "b" : [ true , false , null ] } ', '{"a":1,"a":2}', '"\\ud83d\\ude00 x"']) {
+    assert.deepEqual(plain(await parseJsonPaced(s)), JSON.parse(s), s);
+  }
+  const o: any = await parseJsonPaced('{"__proto__":{"polluted":1}}');
+  assert.equal(({} as any).polluted, undefined);
+  assert.deepEqual(Object.keys(o), ['__proto__']);
+  for (const bad of ['', '[', '[1,]', '{"a":1,}', '{a:1}', '[1 2]', '"abc', '{"a" 1}', '01', '[1]x', '{,}', '[tru]', '"\\x"', '"\\u12"']) {
+    await rejects('x.json', buf(bad.startsWith('[') || bad.startsWith('{') ? bad : `[${bad}]`));
+  }
+});

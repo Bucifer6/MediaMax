@@ -388,3 +388,19 @@ test('clipTrack cuts every text of a source song to its limit', () => {
   assert.equal(t.mbid, null);
   assert.equal(t.durationMs, 1000);
 });
+
+test('nested brackets keep their version tags: the group around a kept inner group is still read whole', () => {
+  const a = (t: string) => {
+    const r = n.analyseTitle(t);
+    return [r.norm, [...r.tags]];
+  };
+  assert.deepEqual(a('Song (Live at (Wembley))'), ['song', ['live']]);
+  assert.deepEqual(a('Hello (Remix [Club])'), ['hello', ['remix']]);
+  assert.deepEqual(a('Song (feat. A (B))'), ['song', []]);
+  assert.deepEqual(n.versionTags('Hello (Remix [Club])'), new Set(['remix']));
+  // Not qualifiers: kept as they were.
+  assert.equal(n.analyseTitle('Song ((x))').norm, 'song x');
+  assert.deepEqual(a('Song (A (B) C) (Live)'), ['song a b c', ['live']]);
+  // A title that happens to hold the marker characters is read as if they weren't there.
+  assert.equal(n.analyseTitle('Song 0 (x)').norm, 'song 0 x');
+});

@@ -41,7 +41,6 @@ const EMIT_EVERY_MS = 250;
 export const PREVIEW = 100;
 /** Rows kept for the CSV per job. */
 export const MAX_ROWS = 50_000;
-const CSV_CHUNK = 5000;
 
 /** How the description names the source: "Imported from Spotify on 2026-12-09", "Imported from a file on …". */
 const SOURCE_NAME: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'a file' };
@@ -314,12 +313,17 @@ export async function jobCsv(user: User): Promise<string> {
   const stored = lastRows(user.id);
   const rows = stored?.rows ?? job.results.flatMap((r) => [...r.check, ...r.missing].map((t) => [r.name, t.status, t.artists.join(', '), t.title, t.album ?? '']));
   const parts = ['\uFEFFplaylist,status,artist,title,album\r\n'];
-  for (let k = 0; k < rows.length; k += CSV_CHUNK) {
-    if (k) await new Promise((r) => setImmediate(r));
-    let chunk = '';
-    for (const row of rows.slice(k, k + CSV_CHUNK)) chunk += `${row.map(csvCell).join(',')}\r\n`;
-    parts.push(chunk);
+  const pace = pacer();
+  let chunk = '';
+  for (const row of rows) {
+    chunk += `${row.map(csvCell).join(',')}\r\n`;
+    if (pace.due()) {
+      parts.push(chunk);
+      chunk = '';
+      await pace.pause();
+    }
   }
+  parts.push(chunk);
   if (stored?.dropped) parts.push(`,note,,${stored.dropped} more songs were left out of this list,\r\n`);
   return parts.join('');
 }

@@ -1,0 +1,174 @@
+import { badRequest } from '../../util/errors.js';
+import { pacer } from './pace.js';
+
+/**
+ * JSON for uploaded files, read with a turn of the event loop every SLICE_MS (pace.ts) instead of one JSON.parse.
+ *
+ * JSON.parse can't be paced, and its cost depends on the shape, not only the size: within 25 MB, 8 million `{}` take
+ * ~3 s, and objects with many different keys ~1–5 s however few containers there are (each new set of keys is a new
+ * hidden class). Here objects are null-prototype dictionaries (no hidden classes, no `__proto__` surprises), so the
+ * work is linear in the text and split into slices.
+ *
+ * Limits (a file over one is refused as "too large or complex"): 600,000 objects and arrays, 3,000,000 values,
+ * 10,000 keys in one object, 64 levels of nesting. Real exports stay far under them: a 500-playlist × 100-track Spotify file has ~100,000
+ * containers and ~500,000 values; 25 MB of the densest real export ~250,000 and ~1,000,000.
+ */
+
+export const MAX_JSON_CONTAINERS = 600_000;
+const MAX_JSON_VALUES = 3_000_000;
+const MAX_DEPTH = 64;
+const MAX_MEMBERS = 10_000;
+/** Characters kept of one string (fields are cut far shorter later; a key longer than this is cut too). */
+const MAX_STRING = 65_536;
+
+const tooComplex = () => badRequest("Couldn't read this file: it's too large or complex");
+class Invalid extends Error {}
+
+type Container = { kind: 'a'; v: unknown[] } | { kind: 'o'; v: Record<string, unknown>; key: string; members: number };
+
+const NUM = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const ESC: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+/**
+ * The value of `text` as JSON. Throws `Invalid` (a SyntaxError-like error) for text that isn't JSON, and a 400
+ * ("too large or complex") over the limits.
+ */
+export async function parseJsonPaced(text: string): Promise<unknown> {
+  const n = text.length;
+  const p = pacer();
+  let i = 0;
+  /** Work since the pacer was last asked: one per value, plus one per escape and per 64 characters of strings. */
+  let work = 0;
+  let containers = 0;
+  let values = 0;
+  const stack: Container[] = [];
+
+  const ws = () => {
+    for (;;) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || c === 10 || c === 13 || c === 9) i++;
+      else return;
+    }
+  };
+
+  /**
+   * The string at `i` (its opening quote). Plain runs are found by scanning, never by searching the rest of the text.
+   * Synchronous (an await per string would cost more than the string); only the first MAX_STRING characters are kept,
+   * the rest is scanned past, so even a 25 MB string is one linear pass.
+   */
+  const readString = (): string => {
+    let j = i + 1;
+    let from = j;
+    let out = '';
+    for (;;) {
+      if (j >= n) throw new Invalid('unterminated string');
+      const c = text.charCodeAt(j);
+      if (c === 34 /* " */) {
+        if (out.length < MAX_STRING) out = out ? out + text.slice(from, Math.min(j, from + MAX_STRING)) : text.slice(from, Math.min(j, from + MAX_STRING));
+        work += (j - i) >> 6;
+        i = j + 1;
+        return out.length > MAX_STRING ? out.slice(0, MAX_STRING) : out;
+      }
+      if (c !== 92 /* \ */) {
+        j++;
+        continue;
+      }
+      work++;
+      const keep = out.length < MAX_STRING;
+      if (keep) out += text.slice(from, Math.min(j, from + MAX_STRING));
+      const e = text[j + 1];
+      if (e === 'u') {
+        const hex = text.slice(j + 2, j + 6);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Invalid('bad escape');
+        if (keep) out += String.fromCharCode(parseInt(hex, 16));
+        j += 6;
+      } else if (e !== undefined && ESC[e] !== undefined) {
+        if (keep) out += ESC[e];
+        j += 2;
+      } else throw new Invalid('bad escape');
+      from = j;
+    }
+  };
+
+  /** Adds a finished value to the open container (or returns it as the result at the top). */
+  let result: unknown;
+  let done = false;
+  const put = (v: unknown) => {
+    if (++values > MAX_JSON_VALUES) throw tooComplex();
+    const top = stack[stack.length - 1];
+    if (!top) {
+      result = v;
+      done = true;
+    } else if (top.kind === 'a') top.v.push(v);
+    else top.v[top.key] = v;
+  };
+
+  // Expecting: a value; after a value: `,` or the close of the open container.
+  for (;;) {
+    if (++work >= 1024) {
+      work = 0;
+      if (p.due()) await p.pause();
+    }
+    ws();
+    const top = stack[stack.length - 1];
+    // In an object, a key comes first (an empty object was closed where it opened, so one always follows).
+    if (top?.kind === 'o') {
+      if (text.charCodeAt(i) !== 34) throw new Invalid('expected a key');
+      if (++top.members > MAX_MEMBERS) throw tooComplex(); // growing one huge dictionary rehashes it whole
+      top.key = readString();
+      ws();
+      if (text.charCodeAt(i) !== 58 /* : */) throw new Invalid('expected :');
+      i++;
+      ws();
+    }
+    const c = text.charCodeAt(i);
+    if (c === 123 /* { */ || c === 91 /* [ */) {
+      if (++containers > MAX_JSON_CONTAINERS || stack.length >= MAX_DEPTH) throw tooComplex();
+      i++;
+      ws();
+      const empty = text.charCodeAt(i) === (c === 123 ? 125 : 93);
+      const box: Container = c === 123 ? { kind: 'o', v: Object.create(null) as Record<string, unknown>, key: '', members: 0 } : { kind: 'a', v: [] };
+      if (empty) {
+        i++;
+        put(box.v);
+      } else {
+        stack.push(box);
+        continue;
+      }
+    } else if (c === 34) put(readString());
+    else if (c === 116 && text.startsWith('true', i)) { i += 4; put(true); }
+    else if (c === 102 && text.startsWith('false', i)) { i += 5; put(false); }
+    else if (c === 110 && text.startsWith('null', i)) { i += 4; put(null); }
+    else {
+      NUM.lastIndex = i;
+      const m = NUM.exec(text);
+      if (!m) throw new Invalid('unexpected character');
+      i += m[0].length;
+      put(Number(m[0]));
+    }
+    // After a value: commas and closes.
+    for (;;) {
+      if (done) {
+        ws();
+        if (i < n) throw new Invalid('text after the end');
+        return result;
+      }
+      ws();
+      const open = stack[stack.length - 1];
+      const d = text.charCodeAt(i);
+      if (d === 44 /* , */) {
+        i++;
+        break;
+      }
+      if ((open.kind === 'a' && d === 93) || (open.kind === 'o' && d === 125)) {
+        i++;
+        stack.pop();
+        put(open.v);
+        continue;
+      }
+      throw new Invalid('expected , or a close');
+    }
+  }
+}
+
+export { Invalid as JsonSyntaxError };

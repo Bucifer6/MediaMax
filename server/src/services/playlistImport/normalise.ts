@@ -97,19 +97,30 @@ const isQualifier = (q: string) => QUALIFIER_RE.test(fold(q).trim());
 // The inside excludes opening brackets too, so a failed match never rescans the rest of the title ("((((…" is linear);
 // nested brackets are handled innermost first, a round at a time (replaceBrackets).
 const BRACKET_RE = /\s*[([{]([^()[\]{}]*)[)\]}]/g;
+const HIDDEN_RE = /\uE000(\d+)\uE001/g;
 
-/** `s` with each bracketed part replaced by `fn(whole, inside)`, innermost first, for up to 4 levels of nesting. */
+/**
+ * `s` with each bracketed part replaced by `fn(whole, inside)`, innermost first, for up to 8 levels of nesting. A part
+ * `fn` keeps is hidden behind a marker for the next round, so the group around it is seen whole: "Song (Live at
+ * (Wembley))" gives `fn` "(Live at (Wembley))" with "Live at (Wembley)" inside. Each round is one linear pass.
+ */
 function replaceBrackets(s: string, fn: (whole: string, inside: string) => string): string {
-  for (let round = 0; round < 4; round++) {
-    let changed = false;
+  s = s.replace(/[\uE000\uE001]/g, '');
+  const kept: string[] = [];
+  const show = (t: string) => (t.includes('\uE000') ? t.replace(HIDDEN_RE, (_m, k: string) => kept[Number(k)]) : t);
+  for (let round = 0; round < 8; round++) {
+    let found = false;
     s = s.replace(BRACKET_RE, (m: string, inner: string) => {
-      const r = fn(m, inner);
-      if (r !== m) changed = true;
-      return r;
+      found = true;
+      const whole = show(m);
+      const r = fn(whole, show(inner));
+      if (r !== whole) return r;
+      kept.push(whole);
+      return `\uE000${kept.length - 1}\uE001`;
     });
-    if (!changed) break;
+    if (!found) break;
   }
-  return s;
+  return show(s);
 }
 const DASH_RE = /\s+[-–—]\s+/;
 const TRAILING_FEAT_RE = /\s+(?:feat\.?|ft\.|featuring)\s+.*$/i;

@@ -4,6 +4,7 @@
 import type { SourcePlaylistData, SourceTrack } from '@mediamax/shared';
 import { badRequest } from '../../util/errors.js';
 import { normKey } from './normalise.js';
+import { JsonSyntaxError, parseJsonPaced } from './json.js';
 import { pacer } from './pace.js';
 
 export type PlaylistFileFormat = 'spotify-json' | 'spotify-library' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf';
@@ -265,10 +266,14 @@ async function parseCsv(fileName: string, text: string): Promise<ParsedPlaylistF
 
 async function parseJson(fileName: string, text: string): Promise<ParsedPlaylistFile> {
   let data: unknown;
-  try { data = JSON.parse(text); } catch { throw unreadable('it is not valid JSON'); }
+  try {
+    data = await parseJsonPaced(text); // not JSON.parse: some shapes take it seconds, in one step (json.ts)
+  } catch (e) {
+    if (e instanceof JsonSyntaxError) throw unreadable('it is not valid JSON');
+    throw e;
+  }
   const o = obj(data);
   if (!o) throw unreadable('this JSON file is not a playlist export');
-  await turn(); // JSON.parse was one long step: let other requests in before walking the result
   const pace = pacer();
 
   if (Array.isArray(o.playlists)) {
@@ -276,6 +281,7 @@ async function parseJson(fileName: string, text: string): Promise<ParsedPlaylist
     const seen = new Map<string, number>();
     let playlistsCut = false;
     for (const pl of o.playlists) {
+      if (pace.due()) await pace.pause(); // entries that aren't playlists cost a step too
       const p = obj(pl);
       if (!p || !Array.isArray(p.items)) continue;
       if (out.length >= MAX_FILE_PLAYLISTS) { playlistsCut = true; break; }
