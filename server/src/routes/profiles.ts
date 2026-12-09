@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateProfileRequest, ProfileSettings, SwitchProfileRequest, UpdateProfileRequest } from '@mediamax/shared';
-import { noCache, remoteAddr, requireAccountOwner, requireAdmin, requireDeviceSession, requireUser } from '../http.js';
+import { noCache, remoteAddr, requireAccountOwner, requireAdmin, requireDeviceSession, requireProfileEditor, requireUser } from '../http.js';
 import * as profiles from '../services/profiles.js';
 import { getUserRow, profileSettings, setAvatar } from '../services/auth.js';
 import { avatarSvg, listAvatars } from '../services/avatars.js';
@@ -73,12 +73,12 @@ export default async function profileRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post<{ Params: { id: string } }>('/profiles/:id/avatar', async (req) => {
-    profiles.assertProfileManaged(requireUser(req).user, req.params.id);
+    profiles.assertProfileManaged(requireProfileEditor(req).user, req.params.id);
     setAvatar(req.params.id, await saveAvatar(req, req.params.id));
     return profiles.toProfile(getUserRow(req.params.id));
   });
   app.delete<{ Params: { id: string } }>('/profiles/:id/avatar', async (req) => {
-    profiles.assertProfileManaged(requireUser(req).user, req.params.id);
+    profiles.assertProfileManaged(requireProfileEditor(req).user, req.params.id);
     setAvatar(req.params.id, null);
     return profiles.toProfile(getUserRow(req.params.id));
   });

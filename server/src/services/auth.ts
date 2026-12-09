@@ -990,12 +990,34 @@ export function apiUrlToken(keyId: string, now = Date.now()): string {
   const body = `${keyId}.${Math.floor((now + API_URL_TOKEN_TTL_MS) / 1000).toString(36)}`;
   return `${API_URL_TOKEN_PREFIX}${body}.${urlTokenSig(body)}`;
 }
+/** A plugin page may call the same plugin for 30 minutes. These credentials are never accepted by authenticate(). */
+export function pluginPageTokens(ctx: AuthContext): (pluginId: string) => string {
+  if (!ctx.user.isAdmin || ctx.viaUrlToken) throw forbidden('Administrator sign-in required');
+  const deadline = Math.floor(Date.now() / 1000) + 30 * 60;
+  const body = ctx.deviceRowId + '.' + deadline;
+  return pluginId => 'mmp_' + body + '.' + urlTokenSig(JSON.stringify(['plugin', pluginId, body]));
+}
+
+function currentApiKeyById(id: string) {
+  return apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', id));
+}
+
+export function authenticatePluginPage(token: string | null, pluginId: string): AuthContext | null {
+  const match = /^mmp_((?:apikey:)?[A-Za-z0-9_-]{1,64})\.(\d{1,12})\.([\w-]{43})$/.exec(token ?? '');
+  if (!match || Number(match[2]) <= Date.now() / 1000) return null;
+  const [, id, deadline, signature] = match;
+  const expected = urlTokenSig(JSON.stringify(['plugin', pluginId, id + '.' + deadline]));
+  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  const ctx = id.startsWith('apikey:') ? currentApiKeyById(id.slice(7)) : currentDeviceSession(id);
+  return ctx?.user.isAdmin ? ctx : null;
+}
+
 function authenticateApiUrlToken(token: string): AuthContext | null {
   const m = /^mmu_([^.]{1,64})\.([0-9a-z]{1,10})\.([\w-]{43})$/.exec(token);
   if (!m) return null;
   const expected = Buffer.from(urlTokenSig(`${m[1]}.${m[2]}`));
   if (!crypto.timingSafeEqual(expected, Buffer.from(m[3])) || parseInt(m[2], 36) * 1000 < Date.now()) return null;
-  const ctx = apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', m[1]));
+  const ctx = currentApiKeyById(m[1]);
   return ctx && { ...ctx, token, viaUrlToken: true };
 }
 

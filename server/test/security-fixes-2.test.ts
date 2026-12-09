@@ -130,3 +130,10 @@ test('a data-folder file whose folder name differs only in case is still served 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 const await_servable = await import('../src/util/servablePaths.ts');
+
+test('Windows path checks cover dot directories on drives and shares, including mixed separators', () => {
+  for (const target of ['C:/Users/example/.ssh/key', 'D:/home/.config/settings', '//files/share/.private/item', 'C:/ProgramData/Example/settings']) {
+    assert.equal(isSystemPath(target, 'win32'), true, target);
+  }
+  assert.equal(isSystemPath('D:/Films/Film.2026/movie.mp4', 'win32'), false);
+});

@@ -72,7 +72,10 @@ const POSIX_SYSTEM = ['/etc/', '/proc/', '/sys/', '/dev/', '/root/', '/boot/', '
 const WINDOWS_SYSTEM = [/^[a-z]:\\windows\\/i, /^[a-z]:\\programdata\\/i, /\\appdata\\/i];
 
 /** A path in an operating-system folder, or under any hidden (dot) folder such as ~/.ssh or ~/.config. */
-export function isSystemPath(p: string): boolean {
-  if (process.platform === 'win32') return WINDOWS_SYSTEM.some((r) => r.test(p));
-  return POSIX_SYSTEM.some((d) => (p + '/').startsWith(d)) || p.split('/').some((seg) => seg.startsWith('.') && seg !== '.' && seg !== '..');
+export function isSystemPath(p: string, platform: NodeJS.Platform = process.platform): boolean {
+  const windows = platform === 'win32';
+  const normalized = windows ? path.win32.normalize(p) : p;
+  const parts = normalized.split(windows ? path.win32.sep : path.posix.sep);
+  if (parts.some(part => part.startsWith('.') && part !== '.' && part !== '..')) return true;
+  return windows ? WINDOWS_SYSTEM.some(rule => rule.test(normalized)) : POSIX_SYSTEM.some(dir => (normalized + '/').startsWith(dir));
 }

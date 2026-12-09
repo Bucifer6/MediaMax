@@ -160,6 +160,12 @@ function InstalledTab({ state, onOpen, onBrowse }: { state: AsyncState<PluginInf
       setBusy(null);
     }
   };
+  const openPage = (id: string) => run(id, async () => {
+    const plugins = await api.plugins.list();
+    state.setData(plugins);
+    const selected = plugins.find(p => p.manifest.id === id);
+    if (selected?.adminPageUrl) onOpen(selected);
+  });
   const toggle = (p: PluginInfo, enabled: boolean) => run(p.manifest.id, async () => {
     const next = await api.plugins.setEnabled(p.manifest.id, enabled);
     replace(next);
@@ -234,7 +240,7 @@ function InstalledTab({ state, onOpen, onBrowse }: { state: AsyncState<PluginInf
                   />
                   <div className="plugin-actions">
                     {p.adminPageUrl && (
-                      <button className="btn btn-sm" onClick={() => onOpen(p)}><Icon name="external" size={14} /> {tr('admin.plugins.open')}</button>
+                      <button className="btn btn-sm" disabled={isBusy} onClick={() => openPage(p.manifest.id)}><Icon name="external" size={14} /> {tr('admin.plugins.open')}</button>
                     )}
                     {!!m.settings?.length && (
                       <button className="btn btn-sm" onClick={() => setEditing(p)}><Icon name="settings" size={14} /> {tr('nav.settings')}</button>

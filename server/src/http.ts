@@ -51,6 +51,13 @@ export function requireUser(req: FastifyRequest): AuthContext {
   return req.auth;
 }
 
+/** Profile edits accept signed-in users and integration keys, but never a credential from a media URL. */
+export function requireProfileEditor(req: FastifyRequest): AuthContext {
+  const ctx = requireUser(req);
+  if (ctx.viaUrlToken) throw forbidden('Sign in to edit a profile');
+  return ctx;
+}
+
 /**
  * Account-level actions (security, API keys, device linking, managing profiles): the account owner's own session
  * only, never a profile session, even when the owner is an administrator.

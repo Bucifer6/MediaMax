@@ -329,7 +329,9 @@ export async function loadAll() {
 
 const catalogCache: { at: number; entries: PluginCatalogEntry[] } = { at: 0, entries: [] };
 
-function toInfo(id: string, token: string): PluginInfo | null {
+type PageToken = (pluginId: string) => string;
+
+function toInfo(id: string, pageToken: PageToken): PluginInfo | null {
   const dir = path.join(pluginsDir(), id);
   let manifest: PluginManifest;
   try {
@@ -354,16 +356,16 @@ function toInfo(id: string, token: string): PluginInfo | null {
     installedAt: st.installedAt,
     updateAvailable: latest && compareVersions(latest.version, manifest.version) > 0 ? latest.version : null,
     // UI files are served relative to the admin page's folder.
-    adminPageUrl: manifest.adminPage ? `/api/v1/plugins/${id}/ui/${path.basename(manifest.adminPage)}?token=${encodeURIComponent(token)}` : null,
+    adminPageUrl: manifest.adminPage ? `/api/v1/plugins/${id}/ui/${path.basename(manifest.adminPage)}?token=${encodeURIComponent(pageToken(id))}` : null,
   };
 }
 
-export function listPlugins(token: string): PluginInfo[] {
+export function listPlugins(pageToken: PageToken): PluginInfo[] {
   return fs.readdirSync(pluginsDir()).filter((d) => !d.startsWith('.') && fs.statSync(path.join(pluginsDir(), d)).isDirectory())
-    .map((id) => toInfo(id, token)).filter((x): x is PluginInfo => !!x).sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
+    .map((id) => toInfo(id, pageToken)).filter((x): x is PluginInfo => !!x).sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
 }
 
-export async function setEnabled(requestedId: string, enabled: boolean, actor: User, token: string): Promise<PluginInfo> {
+export async function setEnabled(requestedId: string, enabled: boolean, actor: User, pageToken: PageToken): Promise<PluginInfo> {
   // From here on, the name of the plugin's folder (the same string, once checked).
   const id = path.basename(installedDir(requestedId));
   const st = getState(id);
@@ -372,10 +374,10 @@ export async function setEnabled(requestedId: string, enabled: boolean, actor: U
   if (enabled) await activate(id);
   else await deactivate(id);
   logActivity('plugin', `Plugin ${id} ${enabled ? 'enabled' : 'disabled'}`, { userId: actor.id, userName: actor.displayName });
-  return toInfo(id, token)!;
+  return toInfo(id, pageToken)!;
 }
 
-export async function updateSettings(requestedId: string, values: Record<string, unknown>, token: string): Promise<PluginInfo> {
+export async function updateSettings(requestedId: string, values: Record<string, unknown>, pageToken: PageToken): Promise<PluginInfo> {
   const dir = installedDir(requestedId);
   const id = path.basename(dir);
   const st = getState(id);
@@ -401,7 +403,7 @@ export async function updateSettings(requestedId: string, values: Record<string,
       log.warn(`Plugin ${id} settings callback failed: ${(e as Error).message}`);
     }
   }
-  return toInfo(id, token)!;
+  return toInfo(id, pageToken)!;
 }
 
 async function installFromArchive(buf: Buffer, source: PluginInfo['source'], repository: string | null, expectedId?: string): Promise<string> {
@@ -425,13 +427,13 @@ async function installFromArchive(buf: Buffer, source: PluginInfo['source'], rep
   }
 }
 
-export async function installUpload(buf: Buffer, actor: User, token: string): Promise<PluginInfo> {
+export async function installUpload(buf: Buffer, actor: User, pageToken: PageToken): Promise<PluginInfo> {
   const id = await installFromArchive(buf, 'upload', null);
   logActivity('plugin', `Plugin ${id} installed from upload`, { userId: actor.id, userName: actor.displayName, severity: 'warning' });
-  return toInfo(id, token)!;
+  return toInfo(id, pageToken)!;
 }
 
-export async function installFromCatalog(id: string, version: string | undefined, actor: User, token: string): Promise<PluginInfo> {
+export async function installFromCatalog(id: string, version: string | undefined, actor: User, pageToken: PageToken): Promise<PluginInfo> {
   const entries = await catalog(true);
   const entry = entries.find((e) => e.id === id);
   if (!entry) throw notFound('Plugin not found in any configured repository');
@@ -446,7 +448,7 @@ export async function installFromCatalog(id: string, version: string | undefined
   if (hash.toLowerCase() !== String(v.sha256).toLowerCase()) throw new HttpError(400, 'Checksum mismatch: the downloaded package does not match the repository', 'checksum');
   const installed = await installFromArchive(buf, 'repository', entry.repository, id);
   logActivity('plugin', `Plugin ${entry.name} ${v.version} installed from ${entry.repository}`, { userId: actor.id, userName: actor.displayName });
-  return toInfo(installed, token)!;
+  return toInfo(installed, pageToken)!;
 }
 
 export async function uninstall(id: string, actor: User) {
