@@ -2,6 +2,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { config } from './config.js';
 import { logger } from './util/log.js';
 import { ratingLevel } from './util/misc.js';
+import { ownerOnly } from './util/ownerOnly.js';
+import fs from 'node:fs';
 
 const log = logger('db');
 
@@ -25,6 +27,12 @@ class Database {
   private stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
   constructor(file: string) {
+    // Password hashes, two-factor secrets and service keys: readable by the server's account only. SQLite gives the
+    // -wal and -shm files the database file's permissions, so it is set before opening (and on older files after).
+    if (file !== ':memory:') {
+      if (!fs.existsSync(file)) fs.closeSync(fs.openSync(file, 'a', 0o600));
+      for (const f of [file, `${file}-wal`, `${file}-shm`]) ownerOnly(f, 0o600);
+    }
     this.raw = new DatabaseSync(file);
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     // SQLite's default page cache is 2 MB; a 20k-title library's tables and indexes are a few hundred MB, so browsing

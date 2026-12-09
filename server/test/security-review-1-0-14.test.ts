@@ -164,3 +164,20 @@ test('a PIN can only be set or removed with the current password, and a set-pass
   await usePasswordLink(token, { password: 'brand-new-pass' } as never);
   assert.equal(db.get<{ pin_hash: string | null }>('SELECT pin_hash FROM users WHERE id = ?', user.id)!.pin_hash, null);
 });
+
+test('the database, its journal and backups are readable by the server account only', { skip: process.platform === 'win32' }, async () => {
+  const { config } = await import('../src/config.ts');
+  const { ownerOnly } = await import('../src/util/ownerOnly.ts');
+  const dbFile = process.env.MEDIAMAX_DB ?? config.dbPath;
+  for (const f of [dbFile, `${dbFile}-wal`]) if (fs.existsSync(f)) assert.equal(fs.statSync(f).mode & 0o777, 0o600, f);
+  const { createBackup } = await import('../src/services/backup.ts');
+  const b = createBackup('manual');
+  const dir = path.join(config.dataDir, 'backups');
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(dir, b.id)).mode & 0o777, 0o600);
+  // Never widens: a file already stricter stays as it is.
+  const f = path.join(config.dataDir, 'sr14-perm');
+  fs.writeFileSync(f, 'x', { mode: 0o400 });
+  ownerOnly(f, 0o600);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o400);
+});
