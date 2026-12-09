@@ -11,6 +11,9 @@ version: 1.0.14
 - **Accesso dalla rete domestica**: i profili senza password vengono proposti solo nella pagina del server stesso, aperta con il suo indirizzo IP, un nome della rete domestica (come nas.local) o l’indirizzo pubblico impostato nelle Impostazioni. Con altri nomi viene chiesta la password. Un nuovo server si può configurare solo dalla sua pagina.
 - **Limiti**: un podcast conserva i suoi 5.000 episodi più recenti e l’importazione della tua cronologia dal tuo server Plex, Jellyfin o Emby legge una quantità di dati limitata.
 - **Collegamenti nelle raccolte**: su Windows vengono bloccati i collegamenti a cartelle nascoste degli account, condivisioni amministrative (C$) e percorsi di dispositivo; su macOS anche quelli verso le cartelle di sistema e ~/Library.
+- **PIN**: per impostare o cambiare un PIN ora serve la password attuale, così nessuno può impostare un proprio PIN su una sessione rimasta aperta. Un link per reimpostare la password cancella anche il PIN.
+- **File del server**: su Linux e Docker il database e i backup sono leggibili solo dall'account con cui gira Vibe.
+- **Installer Docker**: con Caddy, nginx o un tunnel Cloudflare, Vibe accetta gli indirizzi dei client solo da quel proxy, non da qualsiasi container sulla stessa rete Docker. Esegui l'installer con --upgrade per applicarlo.
 
 **Correzioni delle immagini in 1.0.12**
 

@@ -11,6 +11,9 @@ version: 1.0.14
 - **Inicio de sesión en la red doméstica**: los perfiles sin contraseña solo se ofrecen en la página del propio servidor, abierta con su dirección IP, un nombre de la red doméstica (como nas.local) o la dirección pública configurada en Ajustes. Con otros nombres se pide la contraseña. Un servidor nuevo solo se puede configurar desde su propia página.
 - **Límites**: un pódcast conserva sus 5000 episodios más recientes, y la importación de tu historial desde tu propio servidor Plex, Jellyfin o Emby lee una cantidad de datos limitada.
 - **Enlaces en las bibliotecas**: en Windows se bloquean los enlaces a carpetas ocultas de cuentas, recursos administrativos (C$) y rutas de dispositivo; en macOS, también los enlaces a carpetas del sistema y a ~/Library.
+- **PIN**: para poner o cambiar un PIN ahora se pide tu contraseña actual, así nadie puede poner su propio PIN en una sesión abierta. Un enlace para restablecer la contraseña también borra el PIN.
+- **Archivos del servidor**: en Linux y Docker la base de datos y las copias de seguridad solo las puede leer la cuenta con la que se ejecuta Vibe.
+- **Instalador de Docker**: con Caddy, nginx o un túnel de Cloudflare, Vibe solo cree las direcciones de cliente que le da ese proxy, no las de cualquier contenedor de la misma red de Docker. Ejecuta el instalador con --upgrade para aplicarlo.
 
 **Arreglos de imágenes en 1.0.12**
 

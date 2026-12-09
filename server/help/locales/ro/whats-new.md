@@ -11,6 +11,9 @@ version: 1.0.14
 - **Conectarea din rețeaua de acasă**: profilurile fără parolă sunt oferite doar pe pagina serverului însuși, deschisă prin adresa IP, un nume din rețeaua de acasă (de exemplu nas.local) sau adresa publică setată în Setări. Cu alte nume se cere parola. Un server nou poate fi configurat doar de pe propria pagină.
 - **Limite**: un podcast păstrează cele mai noi 5.000 de episoade, iar importul istoricului din propriul server Plex, Jellyfin sau Emby citește o cantitate limitată de date.
 - **Legături în biblioteci**: pe Windows sunt blocate legăturile către directoare ascunse ale conturilor, partajări administrative (C$) și căi de dispozitiv; pe macOS, și cele către directoarele sistemului și ~/Library.
+- **PIN**: setarea sau schimbarea unui PIN cere acum parola actuală, ca nimeni să nu-și poată seta propriul PIN într-o sesiune rămasă deschisă. Un link de resetare a parolei șterge și PIN-ul.
+- **Fișierele serverului**: pe Linux și Docker baza de date și copiile de rezervă pot fi citite doar de contul sub care rulează Vibe.
+- **Instalatorul Docker**: cu Caddy, nginx sau un tunel Cloudflare, Vibe crede adresele clienților doar de la acel proxy, nu de la orice container din aceeași rețea Docker. Rulează instalatorul cu --upgrade ca să se aplice.
 
 **Remedieri de imagini în 1.0.12**
 

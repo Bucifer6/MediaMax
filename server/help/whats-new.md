@@ -11,6 +11,9 @@ version: 1.0.14
 - **Signing in on the home network**: profiles without a password are only offered on the server's own page, reached by its IP address, a home-network name (such as nas.local) or the public address set in Settings. Other names ask for the password. A new server can only be set up from its own page.
 - **Limits**: a podcast keeps its newest 5,000 episodes, and importing your history from your own Plex, Jellyfin or Emby server reads a bounded amount of data.
 - **Library links**: on Windows, links to hidden account folders, administrative shares (C$) and device paths are blocked; on macOS, links to system folders and ~/Library are too.
+- **PIN**: setting or changing a PIN now asks for your current password, so someone at an unlocked session can't set a PIN of their own. A password reset link also clears the PIN.
+- **Server files**: on Linux and Docker the database and backups can only be read by the account Vibe runs as.
+- **Docker installer**: with Caddy, nginx or a Cloudflare tunnel, Vibe now only believes client addresses from that proxy, not from any container on the same Docker network. Run the installer with --upgrade to apply it.
 
 **Artwork fixes in 1.0.12**
 
