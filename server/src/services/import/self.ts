@@ -10,6 +10,7 @@ import { logActivity } from '../activity.js';
 import { events } from '../events.js';
 import {
   type Conn, type Haul, type Want, applyFavorite, applyHistory, applyResume, applyWatched, isSource, label, Matcher, normUrl, SOURCE_LABEL, storedConfig,
+  withReadBudget,
 } from './common.js';
 import { embyDriver, embySignIn, embySignOut } from './emby.js';
 import { plexCreatePin, plexPinToken, plexSelfConn, plexSelfHaul, plexServers } from './plex.js';
@@ -29,6 +30,8 @@ import { plexCreatePin, plexPinToken, plexSelfConn, plexSelfHaul, plexServers } 
 
 const log = logger('self-import');
 const MAX_RUNNING = 3;
+/** Everything one person's import may read from their server (a large library's history is well under this). */
+const SELF_IMPORT_READ_BUDGET = 160 * 1024 * 1024;
 const PIN_TTL_MS = 30 * 60_000;
 const SIGN_IN_LIMIT = 10;
 const SIGN_IN_WINDOW_MS = 60 * 60_000;
@@ -192,7 +195,7 @@ export function startSelfImport(user: User, req: SelfImportRequest): SelfImportJ
   void (async () => {
     job.phase = `Reading your ${SOURCE_LABEL[s]} history`;
     emit();
-    const { server, haul } = await prepare();
+    const { server, haul } = await withReadBudget(SELF_IMPORT_READ_BUDGET, prepare);
     job.serverName = server;
     job.phase = 'Saving';
     emit();

@@ -88,3 +88,23 @@ test('home-network sign-in refuses rebound names, and a fresh server cannot be c
   updateSettings({ publicUrl: 'https://media.example.com' });
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/login', remoteAddress: lan, headers: at('media.example.com'), payload: { username: 'sr14-kid' } })).statusCode, 200);
 });
+
+test('a podcast feed keeps only its newest episodes', async () => {
+  const { parseFeed, MAX_FEED_EPISODES } = await import('../src/services/podcasts.ts');
+  const day = 86400000;
+  const items = Array.from({ length: MAX_FEED_EPISODES + 50 }, (_, n) =>
+    `<item><guid>g${n}</guid><pubDate>${new Date(Date.UTC(2000, 0, 1) + n * day).toUTCString()}</pubDate><enclosure url="http://a.example/${n}.mp3"/></item>`).join('');
+  const feed = parseFeed(`<rss><channel><title>T</title>${items}</channel></rss>`);
+  assert.equal(feed.episodes.length, MAX_FEED_EPISODES);
+  assert.ok(!feed.episodes.some((e) => e.guid === 'g0'), 'the oldest are dropped');
+  assert.ok(feed.episodes.some((e) => e.guid === `g${MAX_FEED_EPISODES + 49}`), 'the newest are kept');
+});
+
+test('an import has a read budget across all its requests', async () => {
+  const { withReadBudget, importText } = await import('../src/services/import/common.ts');
+  assert.equal(await importText(new Response('x'.repeat(1000))), 'x'.repeat(1000));
+  await withReadBudget(1500, async () => {
+    assert.equal((await importText(new Response('x'.repeat(1000)))).length, 1000);
+    await assert.rejects(importText(new Response('x'.repeat(1000))), /more data than an import may read/);
+  });
+});

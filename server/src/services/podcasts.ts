@@ -48,6 +48,19 @@ export interface ParsedFeed {
   episodes: { guid: string; title: string; description: string | null; url: string; type: string | null; size: number | null; pubDate: string | null; durationMs: number | null; image: string | null; season: number | null; episode: number | null }[];
 }
 
+/** Real feeds stay far below this (a daily show for ten years is about 3,650 episodes). */
+export const MAX_FEED_EPISODES = 5000;
+
+function newestItems(items: any[]): any[] {
+  if (items.length <= MAX_FEED_EPISODES) return items;
+  const time = (i: any) => {
+    const t = Date.parse(String(text(i.pubDate) ?? ''));
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  // Stable: feeds without dates keep their own order (normally newest first).
+  return items.map((item, n) => ({ item, n, t: time(item) })).sort((a, b) => b.t - a.t || a.n - b.n).slice(0, MAX_FEED_EPISODES).sort((a, b) => a.n - b.n).map((x) => x.item);
+}
+
 export function parseFeed(xml: string): ParsedFeed {
   const doc = parser.parse(xml);
   const ch = doc?.rss?.channel;
@@ -59,7 +72,8 @@ export function parseFeed(xml: string): ParsedFeed {
     description: stripHtml(text(ch['itunes:summary']) ?? text(ch.description)),
     image: ch['itunes:image']?.['@href'] ?? text(ch.image?.url) ?? null,
     categories: [...new Set(cats)].slice(0, 5),
-    episodes: (ch.item ?? []).filter((i: any) => /^https?:\/\//i.test(String(i.enclosure?.['@url'] ?? ''))).map((i: any) => {
+    // The newest MAX_FEED_EPISODES: a feed is untrusted, and every episode becomes rows written in one transaction.
+    episodes: newestItems((ch.item ?? []).filter((i: any) => /^https?:\/\//i.test(String(i.enclosure?.['@url'] ?? '')))).map((i: any) => {
       const pub = text(i.pubDate);
       const d = pub ? new Date(pub) : null;
       return {
