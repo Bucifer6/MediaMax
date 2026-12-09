@@ -64,3 +64,27 @@ test('behind a media-URL token an administrator acts as an ordinary user, even w
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/smart', headers: bearer(session), payload: collection })).statusCode, 200);
   assert.ok(((await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(session) })).json() as { deviceName: string }[]).some((d) => d.deviceName === 'Other TV'));
 });
+
+test('home-network sign-in refuses rebound names, and a fresh server cannot be claimed by another website', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser } = await import('../src/services/auth.ts');
+  const { updateSettings } = await import('../src/services/settings.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const setup = await app.inject({ method: 'POST', url: '/api/v1/setup', headers: { origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' }, payload: { username: 'x', password: 'password123' } });
+  assert.equal(setup.statusCode, 403);
+  assert.match(setup.body, /other websites/);
+  await createUser({ username: 'sr14-kid', displayName: 'Kid', showOnSignIn: true });
+  const lan = '192.168.1.50';
+  const at = (host: string) => ({ host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' });
+  // A page whose name an attacker re-pointed at the server: same origin, from the LAN, but not this server's name.
+  const rebound = at('rebind.evil.example:8096');
+  assert.deepEqual((await app.inject({ url: '/api/v1/auth/profiles', remoteAddress: lan, headers: rebound })).json(), []);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/login', remoteAddress: lan, headers: rebound, payload: { username: 'sr14-kid' } })).statusCode, 401);
+  // The server's own addresses and home-network names still work, and so does the configured public address.
+  for (const host of ['192.168.1.10:8096', 'nas.local:8096', 'media:8096']) {
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/login', remoteAddress: lan, headers: at(host), payload: { username: 'sr14-kid' } })).statusCode, 200, host);
+  }
+  updateSettings({ publicUrl: 'https://media.example.com' });
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/login', remoteAddress: lan, headers: at('media.example.com'), payload: { username: 'sr14-kid' } })).statusCode, 200);
+});

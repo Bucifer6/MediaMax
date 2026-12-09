@@ -1,4 +1,7 @@
+import net from 'node:net';
 import type { FastifyRequest } from 'fastify';
+import { getSettings } from '../services/settings.js';
+import { isLocalAddress } from './net.js';
 import { forbidden } from './errors.js';
 
 /**
@@ -28,4 +31,34 @@ export function isCrossSiteBrowserRequest(req: FastifyRequest): boolean {
 
 export function assertNotCrossSite(req: FastifyRequest) {
   if (isCrossSiteBrowserRequest(req)) throw forbidden('Not available to other websites');
+}
+
+// Names only a home network resolves: a website can't own one, so a page under one is no DNS-rebound attacker.
+const LOCAL_NAME = /^(localhost|[\w-]+)$|\.(local|lan|home|internal|home\.arpa|localdomain|intranet|fritz\.box)$/i;
+
+/**
+ * True when every name the request was addressed to is an IP address, a home-network name or the configured public
+ * address. A page whose own name an attacker re-pointed at the server (DNS rebinding) passes the same-origin checks
+ * above, but carries the attacker's name in Host.
+ */
+export function addressedToThisServer(req: FastifyRequest): boolean {
+  let publicHost: string | null = null;
+  try {
+    const url = getSettings().publicUrl;
+    publicHost = url ? new URL(url).hostname.toLowerCase() : null;
+  } catch {
+    publicHost = null;
+  }
+  return [req.headers.host, req.host].every((h) => {
+    if (typeof h !== 'string' || !h) return true;
+    const name = h.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+    return !name || net.isIP(name) !== 0 || LOCAL_NAME.test(name) || name === publicHost;
+  });
+}
+
+/** Routes that trust the home network instead of a credential: not for other websites, nor for rebound names. */
+export function isLanTrustedRequest(req: FastifyRequest): boolean {
+  // Only a client on the home network is trusted, and a rebound page always runs in one: a client from outside keeps
+  // whatever name it used (the trust doesn't apply to it anyway).
+  return !isCrossSiteBrowserRequest(req) && (!isLocalAddress(req.ip) || addressedToThisServer(req));
 }
