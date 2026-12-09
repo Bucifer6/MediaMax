@@ -79,8 +79,8 @@ The original Emby paths still work as aliases for `:source = emby`: `/admin/emby
 `allowRequest4k` (default false) lets a non-admin tick "Also request in 4K" when a 4K Radarr/Sonarr exists.
 
 ## Playlist import
-Each person imports their own music playlists (Playlists → Import playlists). All routes need a signed-in user (not a
-kids profile, not an API key) and the admin switch `playlistImport.enabled` (default on); otherwise 403. The settings
+Each person imports their own music playlists (Playlists → Import playlists). Except the sign-in callback (see below) and `GET /playlist-import`, every route needs a signed-in user (not an API key), who is not a
+kids profile, and the admin switch `playlistImport.enabled` (default on); otherwise 403. `GET /playlist-import` always answers for a signed-in user: with the switch off or on a kids profile it returns 200 with `enabled: false`. The settings
 live in `PUT /settings` under `playlistImport` (`enabled`, `spotify.clientId`, `tidal.clientId` / `clientSecret`,
 `google.clientId` / `clientSecret` / `apiKey`; secrets are write-only, `••••` keeps the stored value). Sources: `spotify`,
 `tidal`, `youtube`, `plex` (sign-in), `link` (Deezer / YouTube link) and `file`.
@@ -94,7 +94,7 @@ live in `PUT /settings` under `playlistImport` (`enabled`, `spotify.clientId`, `
 | GET | `/playlist-import/sessions/:sessionId/playlists` | | The playlists of a signed-in or opened source: name, song count, and whether each can be read (with a reason) |
 | POST | `/playlist-import/link` | `{ url }` | `PlaylistImportOpened` (`{ sessionId, playlists }`) for a public Deezer or YouTube / YouTube Music playlist |
 | POST | `/playlist-import/file` | multipart field `file` (25 MB) | `PlaylistImportOpened` for an export file (CSV, JSON, M3U, M3U8, XSPF, JSPF) |
-| POST | `/playlist-import/run` | `{ sessionId, playlistIds }` (at most 50) | The running job; 409 if the user already has one, 429 when the server has 3 running. Progress is pushed to that user as the WebSocket event `{ type: 'playlistImport.updated', job }` |
+| POST | `/playlist-import/run` | `{ sessionId, playlistIds }` (at most 50; more is a 400) | The running job; 409 if the user already has one, 429 when the server has 3 running. Progress is pushed to that user as the WebSocket event `{ type: 'playlistImport.updated', job }` |
 | DELETE | `/playlist-import/job` | | `{ ok: true }` (dismisses the last result) |
 | GET | `/playlist-import/job.csv` | | CSV of the last job's check-these and missing songs; also accepts a media-URL `?token=` so the browser can open it |
 

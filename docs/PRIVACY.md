@@ -18,7 +18,7 @@ title, never history, likes or user ids (details in [METADATA.md](METADATA.md#pr
 
 * What each service receives: **Spotify**, **Tidal** and **Google / YouTube** get the sign-in itself (the admin's client
   id, the redirect or device-code exchange, and then requests that read the user's playlists and liked songs). Scopes are
-  read-only: Spotify `playlist-read-private playlist-read-collaborative`, Tidal `playlists.read collection.read`, Google
+  read-only: Spotify `playlist-read-private playlist-read-collaborative user-library-read` (the last reads Liked Songs), Tidal `playlists.read collection.read`, Google
   `youtube.readonly`. **plex.tv** and the user's Plex servers get the existing PIN sign-in and a read of audio playlists.
   **Deezer** and public **YouTube** links are fetched without sign-in (the playlist id; the admin's optional YouTube API key
   is sent only as a fallback for YouTube links). Uploaded files are parsed on the server and not sent anywhere.
