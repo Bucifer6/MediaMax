@@ -1,0 +1,170 @@
+// Playlist transfer: reading export files (Spotify account data, Exportify, TuneMyMusic, Soundiiz, Google Takeout,
+// generic CSV, M3U, XSPF, JSPF) into the common source-playlist shape.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const { parsePlaylistFile } = await import('../src/services/playlistImport/files.ts');
+const { normKey } = await import('../src/services/playlistImport/normalise.ts');
+
+const buf = (s: string) => Buffer.from(s, 'utf8');
+const rejects = (name: string, b: Buffer) =>
+  assert.throws(() => parsePlaylistFile(name, b), (e: any) => e.statusCode === 400 && /^Couldn't read this file: /.test(e.message));
+
+test('Spotify account data playlists: key is the track URI, items without a track are skipped', () => {
+  const json = { playlists: [{ name: 'Road', items: [
+    { track: { trackName: 'One', artistName: 'A', albumName: 'Al', trackUri: 'spotify:track:1' } },
+    { episode: { name: 'Pod' } },
+    { track: null },
+    { track: { trackName: 'Two', artistName: 'B', albumName: 'Bl', trackUri: 'spotify:track:2' } },
+  ] }, { name: 'Empty', items: [] }] };
+  const r = parsePlaylistFile('Playlist1.json', buf(JSON.stringify(json)));
+  assert.equal(r.format, 'spotify-json');
+  assert.equal(r.playlists.length, 2);
+  assert.equal(r.playlists[0].id, 'Road');
+  assert.equal(r.playlists[0].name, 'Road');
+  assert.deepEqual(r.playlists[0].tracks.map((t) => t.key), ['spotify:track:1', 'spotify:track:2']);
+  assert.deepEqual(r.playlists[0].tracks[0], { key: 'spotify:track:1', title: 'One', artists: ['A'], album: 'Al' });
+});
+
+test('Spotify YourLibrary.json: liked songs playlist, albums/artists ignored', () => {
+  const json = { tracks: [{ artist: 'A', album: 'Al', track: 'T', uri: 'spotify:track:9' }], albums: [{ artist: 'X', album: 'Y', uri: 'spotify:album:1' }], artists: [{ name: 'Z', uri: 'spotify:artist:1' }] };
+  const r = parsePlaylistFile('YourLibrary.json', buf(JSON.stringify(json)));
+  assert.equal(r.format, 'spotify-library');
+  assert.equal(r.playlists.length, 1);
+  assert.equal(r.playlists[0].id, 'liked');
+  assert.equal(r.playlists[0].name, 'Liked Songs');
+  assert.equal(r.playlists[0].tracks[0].key, 'spotify:track:9');
+  assert.equal(r.playlists[0].tracks[0].title, 'T');
+  assert.deepEqual(r.playlists[0].tracks[0].artists, ['A']);
+});
+
+test('Exportify CSV: multi-artist cell splits, name from file, duration and ISRC', () => {
+  const csv = 'Track URI,Track Name,Artist Name(s),Album Name,Duration (ms),ISRC\n'
+    + 'spotify:track:a,Get Lucky,"Daft Punk,Pharrell Williams",RAM,369000,GBDUW1300001\n';
+  const r = parsePlaylistFile('My Mix.csv', buf(csv));
+  assert.equal(r.format, 'exportify');
+  assert.equal(r.playlists[0].id, 'My Mix');
+  assert.equal(r.playlists[0].name, 'My Mix');
+  const t = r.playlists[0].tracks[0];
+  assert.deepEqual(t.artists, ['Daft Punk', 'Pharrell Williams']);
+  assert.equal(t.key, 'spotify:track:a');
+  assert.equal(t.durationMs, 369000);
+  assert.equal(t.isrc, 'GBDUW1300001');
+  assert.equal(t.album, 'RAM');
+});
+
+test('TuneMyMusic CSV groups rows by playlist name', () => {
+  const csv = 'Track name,Artist name,Album,Playlist name,Type,ISRC\nA,X,Al,One,Playlist,I1\nB,Y,Bl,Two,Playlist,I2\nC,Z,Cl,One,Playlist,\n';
+  const r = parsePlaylistFile('export.csv', buf(csv));
+  assert.equal(r.format, 'tunemymusic');
+  assert.deepEqual(r.playlists.map((p) => [p.id, p.name, p.tracks.length]), [['One', 'One', 2], ['Two', 'Two', 1]]);
+  assert.equal(r.playlists[0].tracks[0].isrc, 'I1');
+  assert.equal(r.playlists[0].tracks[0].key, normKey('X', 'A'));
+});
+
+test('Soundiiz CSV: one playlist named from the file', () => {
+  const r = parsePlaylistFile('Chill.csv', buf('title,artist,album,isrc\nSong,Band,Rec,US123\n'));
+  assert.equal(r.format, 'soundiiz');
+  assert.equal(r.playlists[0].name, 'Chill');
+  assert.equal(r.playlists[0].tracks[0].isrc, 'US123');
+  assert.deepEqual(r.playlists[0].tracks[0].artists, ['Band']);
+});
+
+test('Google Takeout CSV: video ids only', () => {
+  const r = parsePlaylistFile('Road trip.csv', buf('Video ID,Playlist Video Creation Timestamp\nabc123,2020-01-01T00:00:00+00:00\ndef456,2020-01-02T00:00:00+00:00\n'));
+  assert.equal(r.format, 'takeout');
+  assert.deepEqual(r.playlists, [{ id: 'Road trip', name: 'Road trip', tracks: [] }]);
+  assert.deepEqual(r.videoIds?.get('Road trip'), ['abc123', 'def456']);
+});
+
+test('generic CSV: ; separator with BOM and case-insensitive headers', () => {
+  const r = parsePlaylistFile('list.csv', buf('﻿ARTIST;Song;Album;Duration\nBand;Tune;Rec;200000\n'));
+  assert.equal(r.format, 'csv');
+  const t = r.playlists[0].tracks[0];
+  assert.equal(t.title, 'Tune');
+  assert.deepEqual(t.artists, ['Band']);
+  assert.equal(t.album, 'Rec');
+  assert.equal(t.key, normKey('Band', 'Tune'));
+});
+
+test('CSV: quoted field with newline, escaped quotes, CRLF', () => {
+  const r = parsePlaylistFile('q.csv', buf('artist,title\r\nBand,"Line one\nline ""two"""\r\nOther,Plain\r\n'));
+  assert.equal(r.playlists[0].tracks.length, 2);
+  assert.equal(r.playlists[0].tracks[0].title, 'Line one\nline "two"');
+  assert.equal(r.playlists[0].tracks[1].title, 'Plain');
+});
+
+test('M3U: EXTINF artist - title, path kept and used as key', () => {
+  const m3u = '#EXTM3U\n#EXTINF:215,Artist One - Song One\n/music/a/one.mp3\n#EXTINF:-1,No Artist Here\nC:\\music\\two.flac\n/music/bare.mp3\n';
+  const r = parsePlaylistFile('mix.m3u8', buf(m3u));
+  assert.equal(r.format, 'm3u');
+  assert.equal(r.playlists[0].name, 'mix');
+  const [a, b, c] = r.playlists[0].tracks;
+  assert.deepEqual([a.title, a.artists, a.durationMs, a.filePath, a.key], ['Song One', ['Artist One'], 215000, '/music/a/one.mp3', '/music/a/one.mp3']);
+  assert.deepEqual([b.title, b.artists, b.durationMs], ['No Artist Here', [], null]);
+  assert.equal(c.filePath, '/music/bare.mp3');
+  assert.equal(c.key, '/music/bare.mp3');
+});
+
+test('M3U without header: path lines', () => {
+  const r = parsePlaylistFile('x.txt', buf('/music/a.mp3\n/music/b.mp3\n'));
+  assert.equal(r.format, 'm3u');
+  assert.equal(r.playlists[0].tracks.length, 2);
+});
+
+test('XSPF', () => {
+  const xml = `<?xml version="1.0"?><playlist version="1" xmlns="http://xspf.org/ns/0/"><title>My &amp; Mix</title><trackList>
+    <track><creator>Band</creator><title>Tune &lt;1&gt;</title><album>Rec</album><duration>180000</duration></track>
+    <track><title>Solo</title><location>file:///m/solo.mp3</location></track></trackList></playlist>`;
+  const r = parsePlaylistFile('x.xspf', buf(xml));
+  assert.equal(r.format, 'xspf');
+  assert.equal(r.playlists[0].name, 'My & Mix');
+  const [a, b] = r.playlists[0].tracks;
+  assert.deepEqual([a.title, a.artists, a.album, a.durationMs, a.key], ['Tune <1>', ['Band'], 'Rec', 180000, normKey('Band', 'Tune <1>')]);
+  assert.deepEqual([b.title, b.artists, b.filePath, b.key], ['Solo', [], 'file:///m/solo.mp3', 'file:///m/solo.mp3']);
+});
+
+test('XSPF: entities are not expanded', () => {
+  const xml = '<?xml version="1.0"?><!DOCTYPE playlist [<!ENTITY x "BOOM">]><playlist xmlns="http://xspf.org/ns/0/"><trackList><track><creator>A</creator><title>&x;</title></track></trackList></playlist>';
+  const r = parsePlaylistFile('e.xspf', buf(xml));
+  assert.ok(!r.playlists[0].tracks.some((t) => t.title.includes('BOOM')));
+});
+
+test('JSPF: MusicBrainz recording identifier becomes mbid', () => {
+  const j = { playlist: { title: 'J', track: [
+    { creator: 'Band', title: 'Tune', album: 'Rec', duration: 1000, identifier: ['https://musicbrainz.org/recording/b9ad642e-b012-41c7-b72a-42cf4911f9ff'] },
+    { creator: 'B', title: 'Other' },
+  ] } };
+  const r = parsePlaylistFile('x.jspf', buf(JSON.stringify(j)));
+  assert.equal(r.format, 'jspf');
+  assert.equal(r.playlists[0].name, 'J');
+  assert.equal(r.playlists[0].tracks[0].mbid, 'b9ad642e-b012-41c7-b72a-42cf4911f9ff');
+  assert.equal(r.playlists[0].tracks[0].durationMs, 1000);
+  assert.equal(r.playlists[0].tracks[1].mbid, null);
+});
+
+test('detects by content, not extension', () => {
+  const r = parsePlaylistFile('data.bin', buf(JSON.stringify({ playlists: [{ name: 'P', items: [{ track: { trackName: 'T', artistName: 'A', albumName: '', trackUri: 'u' } }] }] })));
+  assert.equal(r.format, 'spotify-json');
+  assert.equal(parsePlaylistFile('lib.json', buf('artist,title\nA,T\n')).format, 'csv');
+});
+
+test('unreadable input is a 400', () => {
+  rejects('a.csv', Buffer.alloc(0));
+  rejects('a.csv', buf('  \n '));
+  rejects('a.csv', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]));
+  rejects('a.json', buf('{"foo": 1}'));
+  rejects('a.json', buf('{not json'));
+  rejects('a.csv', buf('hello,world\n1,2\n'));
+});
+
+test('more than 10,000 rows keeps the first 10,000 and flags truncated', () => {
+  let csv = 'artist,title\n';
+  for (let i = 0; i < 10005; i++) csv += `A${i},T${i}\n`;
+  const r = parsePlaylistFile('big.csv', buf(csv));
+  assert.equal(r.playlists[0].tracks.length, 10000);
+  assert.equal(r.playlists[0].truncated, true);
+  assert.equal(r.playlists[0].tracks[9999].title, 'T9999');
+  const small = parsePlaylistFile('s.csv', buf('artist,title\nA,T\n'));
+  assert.ok(!small.playlists[0].truncated);
+});
