@@ -13,14 +13,19 @@ export function findImport(userId: string, source: PlaylistImportSource, sourceI
   return r ? { id: r.id, playlistId: r.playlist_id } : null;
 }
 
-/** Remember (or repoint) the import of a source playlist; returns its import id. */
+/**
+ * Remember (or repoint) the import of a source playlist; returns its import id. Pointing it at a different MediaMax
+ * playlist (the old one was deleted) forgets the tracks added so far: the new playlist starts empty.
+ */
 export function recordImport(userId: string, source: PlaylistImportSource, sourceId: string, playlistId: string): number {
   const now = nowIso();
-  db.run(
-    `INSERT INTO playlist_imports (user_id, source, source_id, playlist_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, source, source_id) DO UPDATE SET playlist_id = excluded.playlist_id, updated_at = excluded.updated_at`,
-    userId, source, sourceId, playlistId, now, now);
-  return db.get<{ id: number }>('SELECT id FROM playlist_imports WHERE user_id = ? AND source = ? AND source_id = ?', userId, source, sourceId)!.id;
+  return db.tx(() => {
+    const prev = db.get<{ id: number; playlist_id: string }>('SELECT id, playlist_id FROM playlist_imports WHERE user_id = ? AND source = ? AND source_id = ?', userId, source, sourceId);
+    if (!prev) return Number(db.run('INSERT INTO playlist_imports (user_id, source, source_id, playlist_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', userId, source, sourceId, playlistId, now, now).lastInsertRowid);
+    if (prev.playlist_id !== playlistId) db.run('DELETE FROM playlist_import_keys WHERE import_id = ?', prev.id);
+    db.run('UPDATE playlist_imports SET playlist_id = ?, updated_at = ? WHERE id = ?', playlistId, now, prev.id);
+    return prev.id;
+  });
 }
 
 export function addedKeys(importId: number): Set<string> {

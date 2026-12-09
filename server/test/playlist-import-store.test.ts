@@ -39,6 +39,19 @@ test('markAdded / addedKeys, without duplicates', () => {
   assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM playlist_import_keys WHERE import_id = ?', id)!.n, 2);
 });
 
+test('recreating the playlist forgets the added keys; the same playlist keeps them', () => {
+  playlist('pl-4', ana.id);
+  const id = store.recordImport(ana.id, 'tidal', 't-1', 'pl-4');
+  store.markAdded(id, ['a', 'b']);
+  assert.equal(store.recordImport(ana.id, 'tidal', 't-1', 'pl-4'), id);
+  assert.deepEqual(store.addedKeys(id), new Set(['a', 'b']));
+  db.run('DELETE FROM items WHERE id = ?', 'pl-4');
+  playlist('pl-4b', ana.id);
+  assert.equal(store.recordImport(ana.id, 'tidal', 't-1', 'pl-4b'), id);
+  assert.deepEqual(store.addedKeys(id), new Set());
+  assert.deepEqual(store.findImport(ana.id, 'tidal', 't-1'), { id, playlistId: 'pl-4b' });
+});
+
 test('last job round-trips and clears', () => {
   const job: PlaylistImportJob = { id: 'j1', source: 'deezer', state: 'done', phase: 'saving', progress: 1, startedAt: now, finishedAt: now, results: [], error: null };
   assert.equal(store.lastJob(ana.id), null);
