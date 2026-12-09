@@ -172,7 +172,7 @@ export function imageIdFromUrl(url: string | null | undefined): string | null {
  */
 export async function resolvePublicImage(ref: string, width?: number): Promise<{ path: string; mime: string }> {
   const [id, sig, ...rest] = ref.split('.');
-  if (!id || rest.length) throw notFound('Image not found');
+  if (!id || rest.length || !/^[\w-]{1,64}$/.test(id)) throw notFound('Image not found');
   const expected = Buffer.from(signatureOf(id));
   const signed = !!sig && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), expected);
   if (!signed) {
@@ -283,7 +283,8 @@ export async function resolveImage(id: string, width?: number): Promise<{ path: 
     const w = Math.ceil(width / 80) * 80; // bucket sizes to keep cache small
     // Keep transparency: PNG/WebP sources (clear logos, channel logos) are resized to PNG, everything else to JPEG.
     const alpha = ext === '.png' || ext === '.webp';
-    const dest = path.join(config.imageCacheDir, 'w', `${id}_${w}.${alpha ? 'png' : 'jpg'}`);
+    // Named after the stored id (never the requested string), which is always a plain base64url id.
+    const dest = path.join(config.imageCacheDir, 'w', `${String(row.id).replace(/[^\w-]/g, '_')}_${w}.${alpha ? 'png' : 'jpg'}`);
     if (!(await exists(dest))) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       const key = dest;
