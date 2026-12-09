@@ -5937,6 +5937,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.task.refresh-livetv-all.description': 'Descarcă din nou acum fiecare listă de redare, catalog și ghid.',
   'server.task.refresh-metadata.name': 'Reîmprospătează toate metadatele',
   'server.task.refresh-metadata.description': 'Preia din nou metadatele și imaginile pentru fiecare film, serial, artist, album și carte audio de la TMDB și de la furnizorii activați în Setări server → Metadate.',
+  'server.task.missing-metadata.name': 'Completează metadatele lipsă',
+  'server.task.missing-metadata.description': 'Întreabă din nou TMDB și furnizorii de metadate pentru filmele și serialele care încă nu au o potrivire sau un poster (după o zi, apoi tot mai rar).',
   'server.task.detect-intros.name': 'Detectează introducerile și genericele',
   'server.task.detect-intros.description': 'Analizează amprenta audio a episoadelor pentru a găsi introducerile și genericele de final pentru butoanele Sari peste.',
   'server.task.episode-thumbnails.name': 'Generează miniaturile lipsă',

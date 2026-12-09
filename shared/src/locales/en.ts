@@ -6084,6 +6084,8 @@ export const en = {
   'server.task.refresh-livetv-all.description': 'Re-download every playlist, catalogue and guide now.',
   'server.task.refresh-metadata.name': 'Refresh all metadata',
   'server.task.refresh-metadata.description': 'Re-fetch metadata and artwork for every movie, show, artist, album and audiobook from TMDB and the providers enabled under Server settings → Metadata.',
+  'server.task.missing-metadata.name': 'Fill in missing metadata',
+  'server.task.missing-metadata.description': 'Ask TMDB and the metadata providers again for movies and shows that have no match or no poster yet (after a day, then less and less often).',
   'server.task.detect-intros.name': 'Detect intros & credits',
   'server.task.detect-intros.description': 'Audio-fingerprint TV episodes to find intros and end credits for Skip buttons.',
   'server.task.episode-thumbnails.name': 'Generate missing thumbnails',

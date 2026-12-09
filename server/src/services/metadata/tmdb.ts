@@ -77,7 +77,20 @@ export interface RemoteEpisode {
 export const tmdbEnabled = () => !!getSettings().tmdbApiKey;
 
 let lastCall = 0;
-async function call<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T | null> {
+
+/**
+ * TMDB could not be asked (network error, timeout, server error, rate limited past the retries). Thrown by the
+ * lookups that decide a match, so a failed lookup is not mistaken for "TMDB has no such title": the item is not marked
+ * as fetched and the next scan or the missing-metadata task tries it again.
+ */
+export class TmdbUnavailableError extends Error {
+  constructor(path: string) {
+    super(`TMDB unavailable (${path})`);
+    this.name = 'TmdbUnavailableError';
+  }
+}
+/** `strict`: throw TmdbUnavailableError when the request fails, instead of answering null as for a 404. */
+async function call<T>(path: string, params: Record<string, string | number | undefined> = {}, strict = false): Promise<T | null> {
   const key = getSettings().tmdbApiKey;
   if (!key) return null;
   const url = new URL(API + path);
@@ -103,11 +116,14 @@ async function call<T>(path: string, params: Record<string, string | number | un
     } catch (e) {
       if (attempt === 2) {
         log.warn(`TMDB request failed ${path}`, (e as Error).message);
+        if (strict) throw new TmdbUnavailableError(path);
         return null;
       }
       await sleep(500 * (attempt + 1));
     }
   }
+  // Still rate limited after every retry.
+  if (strict) throw new TmdbUnavailableError(path);
   return null;
 }
 
@@ -136,7 +152,7 @@ function trailer(videos: any): string | null {
 }
 
 export async function findByImdb(imdbId: string): Promise<{ movie?: string; tv?: string }> {
-  const r = await call<any>(`/find/${imdbId}`, { external_source: 'imdb_id' });
+  const r = await call<any>(`/find/${imdbId}`, { external_source: 'imdb_id' }, true);
   return { movie: r?.movie_results?.[0]?.id?.toString(), tv: r?.tv_results?.[0]?.id?.toString() };
 }
 
@@ -147,9 +163,9 @@ export async function findByTvdb(tvdbId: string): Promise<string | null> {
 }
 
 export async function searchMovie(title: string, year?: number | null): Promise<string | null> {
-  let r = await call<any>('/search/movie', { query: title, year: year ?? undefined, include_adult: 'false' });
-  if (!r?.results?.length && year) r = await call<any>('/search/movie', { query: title, primary_release_year: year - 1 });
-  if (!r?.results?.length && year) r = await call<any>('/search/movie', { query: title });
+  let r = await call<any>('/search/movie', { query: title, year: year ?? undefined, include_adult: 'false' }, true);
+  if (!r?.results?.length && year) r = await call<any>('/search/movie', { query: title, primary_release_year: year - 1 }, true);
+  if (!r?.results?.length && year) r = await call<any>('/search/movie', { query: title }, true);
   const results: any[] = r?.results ?? [];
   if (!results.length) return null;
   // Prefer exact title + year matches.
@@ -217,8 +233,8 @@ export async function trailerOf(kind: 'movie' | 'show', id: string): Promise<str
 }
 
 export async function searchTv(title: string, year?: number | null): Promise<string | null> {
-  let r = await call<any>('/search/tv', { query: title, first_air_date_year: year ?? undefined });
-  if (!r?.results?.length && year) r = await call<any>('/search/tv', { query: title });
+  let r = await call<any>('/search/tv', { query: title, first_air_date_year: year ?? undefined }, true);
+  if (!r?.results?.length && year) r = await call<any>('/search/tv', { query: title }, true);
   const results: any[] = r?.results ?? [];
   if (!results.length) return null;
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

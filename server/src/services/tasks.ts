@@ -24,7 +24,7 @@ import { pruneImageCache, registerImage } from './images.js';
 import { listSessions, reapSessions, tickSessions, transcodeDirInUse } from './playback.js';
 import { tick as dvrTick, applyRules, recordingInProgress } from './dvr.js';
 import { detectAll } from './introdetect.js';
-import { enrichLibrary } from './metadata/index.js';
+import { enrichLibrary, retryMissingMetadata } from './metadata/index.js';
 import { syncWatchers } from './watcher.js';
 import { generateMissing } from './trickplay.js';
 import { pluginTasks } from './plugins.js';
@@ -145,6 +145,14 @@ const DEFS: TaskDef[] = [
         await enrichLibrary(libs[i].id, { refresh: true, local: true, onProgress: (d, t) => progress(Math.min(99, Math.round(((i + d / Math.max(t, 1)) / libs.length) * 100))) });
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
+    },
+  },
+  {
+    id: 'missing-metadata', name: 'Fill in missing metadata',
+    description: 'Ask TMDB and the metadata providers again for movies and shows that have no match or no poster yet (after a day, then less and less often).',
+    interval: () => 6 * 60,
+    run: async (progress) => {
+      await retryMissingMetadata((d, t) => progress(Math.round((d / Math.max(t, 1)) * 100)));
     },
   },
   {
