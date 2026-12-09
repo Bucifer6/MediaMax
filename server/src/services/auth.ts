@@ -3,8 +3,9 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, MusicEq, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, PosterRatingSource, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
+import { POSTER_BADGE_KINDS, POSTER_RATING_SOURCES } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, retryLater, unauthorized } from '../util/errors.js';
@@ -184,6 +185,38 @@ export function normalizeMusicEq(v: unknown): MusicEq | null {
   return { enabled: e.enabled === true, preset, gains };
 }
 
+/** Quality badges the old "quality" switch turned on. */
+const LEGACY_QUALITY_BADGES: PosterBadgeKind[] = ['resolution', 'hdr', 'dolbyVision', 'atmos'];
+
+/**
+ * A profile's poster overlays, every field checked: known rating sources and badges only, without repeats, in the order
+ * given (at most 4 ratings, 10 badges); positions, styles and sizes from their lists; 1–8 badges shown. Settings saved
+ * before the overlays were split (`quality` / `newTag`) turn into the matching badges. Null: no overlays.
+ */
+export function normalizePosterBadges(v: unknown): PosterBadges | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const pb = v as Partial<PosterBadges>;
+  const pick = <T extends string>(x: unknown, list: readonly T[], dflt: T): T => (list.includes(x as T) ? (x as T) : dflt);
+  const uniq = <T extends string>(x: unknown, list: readonly T[], max: number): T[] => (Array.isArray(x) ? [...new Set(x.filter((r): r is T => list.includes(r as T)))].slice(0, max) : []);
+  const ratings = uniq(pb.ratings, POSTER_RATING_SOURCES, 4);
+  const legacy = pb.badgesOn === undefined && pb.badges === undefined;
+  const badges = legacy ? [...(pb.newTag === true ? ['new' as const] : []), ...(pb.quality === true ? LEGACY_QUALITY_BADGES : [])] : uniq(pb.badges, POSTER_BADGE_KINDS, POSTER_BADGE_KINDS.length);
+  const max = Number(pb.maxBadges);
+  return {
+    ratingsOn: pb.ratingsOn === undefined ? ratings.length > 0 : pb.ratingsOn === true,
+    ratings,
+    fillGaps: pb.fillGaps === undefined ? true : pb.fillGaps === true,
+    ratingsPosition: pick(pb.ratingsPosition, ['bottom', 'top'] as const, 'bottom'),
+    ratingsStyle: pick(pb.ratingsStyle, ['bar', 'blocks', 'minimal'] as const, 'bar'),
+    badgesOn: legacy ? badges.length > 0 : pb.badgesOn === true,
+    badges,
+    badgePosition: pick(pb.badgePosition, ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const, 'topLeft'),
+    badgeSize: pick(pb.badgeSize, ['small', 'normal', 'large'] as const, 'normal'),
+    maxBadges: Number.isFinite(max) ? Math.max(1, Math.min(8, Math.round(max))) : 4,
+    landscape: pb.landscape === true,
+  };
+}
+
 export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<UserPreferences> = {}, opts: { kids?: boolean } = {}): UserPreferences {
   const prefs: UserPreferences = { ...DEFAULT_PREFS, ...stored, ...patch };
   const base = normalizeSubtitleStyle(stored.subtitleStyle);
@@ -214,6 +247,12 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
   if (prefs.sourceAutoplayRegex !== undefined && prefs.sourceAutoplayRegex !== null) prefs.sourceAutoplayRegex = String(prefs.sourceAutoplayRegex).slice(0, 200);
   for (const k of ['showOnlyPreferredSubtitles', 'blurUnwatchedEpisodes', 'blurNextUp', 'parentalGuideOverlay', 'focusTrailers', 'trailerSound', 'themeSongs', 'themeVideos'] as const) {
     if (prefs[k] !== undefined && typeof prefs[k] !== 'boolean') delete prefs[k];
+  }
+  // Poster overlays: validated field by field (unknown values fall back to the defaults); null or junk removes them.
+  if (prefs.posterBadges !== undefined) {
+    const pb = normalizePosterBadges(prefs.posterBadges);
+    if (pb) prefs.posterBadges = pb;
+    else delete prefs.posterBadges;
   }
   const xf = Number(prefs.musicCrossfadeSec);
   prefs.musicCrossfadeSec = Number.isFinite(xf) ? Math.max(0, Math.min(12, Math.round(xf))) : 0;

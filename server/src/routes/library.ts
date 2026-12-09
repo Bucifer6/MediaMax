@@ -11,6 +11,7 @@ import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPla
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
+import { ARTWORK_KINDS, artworkOptions, chooseArtwork } from '../services/metadata/artworkOptions.js';
 import { registerImage, resolveImage } from '../services/images.js';
 import { ensureIptvDetails, searchLive } from '../services/livetv/livetv.js';
 import { logActivity } from '../services/activity.js';
@@ -230,6 +231,30 @@ export default async function libraryRoutes(app: FastifyInstance) {
     fs.writeFileSync(dest, buf);
     const locked = JSON.parse(db.get('SELECT locked_fields FROM items WHERE id = ?', req.params.id)!.locked_fields || '[]') as string[];
     db.run(`UPDATE items SET ${kind} = ?, locked_fields = ? WHERE id = ?`, registerImage(dest), JSON.stringify([...new Set([...locked, kind])]), req.params.id);
+    return getItem(a.user, req.params.id, true);
+  });
+
+  // Choose artwork: the alternatives TMDB / fanart.tv have for this kind, then pick one of them (admins).
+  const artKind = (k: string) => {
+    const kind = ARTWORK_KINDS.find((x) => x === k);
+    if (!kind) throw badRequest('Invalid image kind');
+    return kind;
+  };
+  app.get<{ Params: { id: string; kind: string } }>('/items/:id/artwork/:kind', async (req) => {
+    const a = requireAdmin(req);
+    const kind = artKind(req.params.kind);
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
+    assertNotOthersPlaylist(req.params.id, a.user);
+    return artworkOptions(req.params.id, kind);
+  });
+  app.post<{ Params: { id: string; kind: string }; Body: { optionId?: string } }>('/items/:id/artwork/:kind', async (req) => {
+    const a = requireAdmin(req);
+    const kind = artKind(req.params.kind);
+    if (!db.get('SELECT 1 FROM items WHERE id = ?', req.params.id)) throw notFound('Item not found');
+    assertNotOthersPlaylist(req.params.id, a.user);
+    assertNotGenerated(req.params.id);
+    if (typeof req.body?.optionId !== 'string') throw badRequest('optionId is required');
+    chooseArtwork(req.params.id, kind, req.body.optionId);
     return getItem(a.user, req.params.id, true);
   });
 

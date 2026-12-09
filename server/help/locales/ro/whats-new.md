@@ -1,7 +1,18 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.8
+version: 1.0.9
 ---
+
+**Postere, imagini și conținut nou în 1.0.9**
+
+- **Suprapuneri pe postere**: evaluări și insigne pe postere, pentru fiecare profil, în **Setări → Afișare → Suprapuneri pe postere**, cu previzualizare. Pornește evaluările și insignele separat.
+  - **Evaluări**: până la patru surse în ordinea ta (IMDb, Rotten Tomatoes, Metacritic, TMDB, Trakt, Letterboxd și altele), sus sau jos, ca bară, blocuri sau minimal. Un titlu fără scor de la o sursă aleasă poate arăta următoarea evaluare pe care o are.
+  - **Insigne**: NOU, rezoluție, HDR, Dolby Vision, Atmos, codec video, format audio, canale, clasificare de vârstă și ediție, în ordinea aleasă, în orice colț, în trei mărimi.
+- **Schimbă imaginile**: **administratorii** aleg posterul, fundalul, logoul sau miniatura unui titlu din tot ce au TMDB și fanart.tv, din **Mai multe → Schimbă imaginile**. Imaginea aleasă rămâne la actualizarea metadatelor.
+- **Imagini pentru titlurile care nu au**: titlurile fără metadate arată o imagine generată în culoarea lor. **Administratorii** pot rula **Generează miniaturile lipsă** pentru a crea postere dintr-un cadru al videoclipului. Imaginile reale le înlocuiesc imediat ce se găsesc metadatele.
+- **Coperte pentru toate mixurile Făcut pentru tine**, Melodii apreciate și Lansări noi.
+- **Metadatele care nu s-au putut încărca sunt cerute din nou**: când TMDB nu răspunde sau e aglomerat, titlurile nu mai rămân fără metadate definitiv. Noua sarcină **Completează metadatele lipsă** reîncearcă, din ce în ce mai rar.
+- **Conținutul nou de pe unitățile de rețea este găsit mai repede**: unitățile mapate, partajările montate și folderele WSL și Docker Desktop sunt verificate periodic (la 15 minute, până la 5), acolo unde urmărirea în timp real nu vede schimbările. **Pe Windows**, partajările de rețea sunt urmărite și în timp real, deci conținutul nou apare într-un minut.
 
 **Melodii recunoscute după cum sună în 1.0.8**
 

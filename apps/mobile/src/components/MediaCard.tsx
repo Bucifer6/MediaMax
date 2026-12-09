@@ -50,6 +50,19 @@ export interface MediaCardProps {
   spoiler?: boolean;
 }
 
+/** A stable hue (0–359) for a title (the same as the web app's), so a title keeps its generic artwork's colour. */
+export function artHue(title: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < title.length; i++) h = Math.imul(h ^ title.charCodeAt(i), 16777619);
+  return (h >>> 0) % 360;
+}
+
+/** The generic artwork's gradient for a title. */
+export function artColors(title: string): [string, string] {
+  const h = artHue(title);
+  return [`hsl(${h}, 52%, 34%)`, `hsl(${(h + 25) % 360}, 55%, 14%)`];
+}
+
 export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width, onPress, onFocusItem, showTitle = true, showProgress = true, hasTVPreferredFocus, spoiler }: MediaCardProps) {
   const t = useTheme();
   const v = cardVariantFor(item, variant);
@@ -75,12 +88,13 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
         {image ? (
           <Img path={image} width={size.width} style={{ width: '100%', height: '100%' }} blurRadius={spoiler && item.type === 'episode' ? 24 : undefined} />
         ) : (
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: t.space.sm }}>
-            <Icon name={item.type === 'album' || item.type === 'track' ? 'musical-notes' : item.type === 'audiobook' || item.type === 'bookpart' ? 'book-outline' : item.type === 'podcast' || item.type === 'podcastepisode' ? 'mic-outline' : 'film-outline'} color={t.colors.textMuted} />
-            <T variant="small" tone="muted" center numberOfLines={3} style={{ marginTop: t.space.xs }}>
+          // Generic artwork: a gradient in the title's own colour (artHue), its kind's icon and its name.
+          <LinearGradient colors={artColors(itemTitle(item))} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ flex: 1, justifyContent: 'space-between', padding: t.space.sm }}>
+            <Icon name={item.type === 'album' || item.type === 'track' || item.type === 'artist' || item.type === 'playlist' ? 'musical-notes' : item.type === 'audiobook' || item.type === 'bookpart' ? 'book-outline' : item.type === 'podcast' || item.type === 'podcastepisode' ? 'mic-outline' : item.type === 'show' || item.type === 'season' || item.type === 'episode' ? 'tv-outline' : 'film-outline'} color="rgba(255,255,255,0.8)" size={t.isTV ? t.s(22) : 18} />
+            <T variant="small" weight="700" color="#fff" numberOfLines={4}>
               {itemTitle(item)}
             </T>
-          </View>
+          </LinearGradient>
         )}
         {progress > 0 ? (
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.75)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '35%', justifyContent: 'flex-end', padding: t.isTV ? t.s(8) : 6 }}>

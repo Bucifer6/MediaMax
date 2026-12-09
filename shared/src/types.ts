@@ -2581,6 +2581,69 @@ export interface UserPreferences {
   subtitleFilter?: SubtitleTextFilter;
 }
 
+/** Rating sources a poster badge can show (ItemRatings keys, plus `community` = the title's own community rating). */
+export type PosterRatingSource = 'imdb' | 'tmdb' | 'rottenTomatoes' | 'audience' | 'metacritic' | 'trakt' | 'letterboxd' | 'mal' | 'community';
+export const POSTER_RATING_SOURCES: readonly PosterRatingSource[] = ['imdb', 'tmdb', 'rottenTomatoes', 'audience', 'metacritic', 'trakt', 'letterboxd', 'mal', 'community'];
+
+/** Badges a poster can show, beside the ratings. Quality badges come from the title's best file. */
+export type PosterBadgeKind = 'new' | 'resolution' | 'hdr' | 'dolbyVision' | 'atmos' | 'videoCodec' | 'audioCodec' | 'channels' | 'certification' | 'edition';
+export const POSTER_BADGE_KINDS: readonly PosterBadgeKind[] = ['new', 'resolution', 'hdr', 'dolbyVision', 'atmos', 'videoCodec', 'audioCodec', 'channels', 'certification', 'edition'];
+export type PosterCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
+/**
+ * Overlays drawn on posters (web and apps), per profile: a ratings overlay and a badges overlay, each on or off and
+ * tuned on its own. Absent: none beyond the hover badges.
+ */
+export interface PosterBadges {
+  /** Ratings overlay on. */
+  ratingsOn: boolean;
+  /** Rating sources in the order shown (at most 4; titles without one show fewer). */
+  ratings: PosterRatingSource[];
+  /** When a chosen rating is missing, show the next one the title has instead. */
+  fillGaps: boolean;
+  ratingsPosition: 'bottom' | 'top';
+  /** bar: one dark strip; blocks: a dark pill per rating; minimal: text and logos only. */
+  ratingsStyle: 'bar' | 'blocks' | 'minimal';
+  /** Badges overlay on. */
+  badgesOn: boolean;
+  /** Badges in the order shown. */
+  badges: PosterBadgeKind[];
+  badgePosition: PosterCorner;
+  badgeSize: 'small' | 'normal' | 'large';
+  /** Most badges on one poster (1–8). */
+  maxBadges: number;
+  /** Also on wide cards (episodes, Continue Watching). */
+  landscape: boolean;
+  /** Before overlays were split (read once, then replaced): quality chips and NEW. */
+  quality?: boolean;
+  newTag?: boolean;
+}
+
+export interface UserPreferences {
+  posterBadges?: PosterBadges;
+}
+
+/** Compact video quality of a movie / episode / video in list responses (from its best file). */
+export interface ItemQuality {
+  /** 2160 → '4K', 1080 → '1080p', 720 → '720p', else 'SD'. */
+  res: '4K' | '1080p' | '720p' | 'SD' | null;
+  hdr: 'dv' | 'hdr' | null;
+  atmos: boolean;
+  /** 'HEVC', 'AV1', 'H.264'… */
+  videoCodec?: string | null;
+  /** The richest audio track: 'TrueHD', 'DTS-HD MA', 'DTS:X', 'DD+', 'DD', 'AAC'… */
+  audioCodec?: string | null;
+  /** '7.1', '5.1', '2.0'… */
+  channels?: string | null;
+  /** "Director's Cut", "IMAX"… */
+  edition?: string | null;
+}
+
+export interface Item {
+  /** Movies, episodes and videos: their best file's quality (list responses included). */
+  quality?: ItemQuality;
+}
+
 /* ------------------------------------------------------------------ */
 /* Trakt                                                               */
 /* ------------------------------------------------------------------ */
@@ -6531,6 +6594,8 @@ export type MadeForYouLock = 'dailyMix' | 'discoverWeekly' | 'onRepeat';
 export interface NewReleaseSummary {
   count: number;
   updatedAt: string;
+  /** The card's drawn cover (the listener's artists with new releases); missing until it has been drawn. */
+  artUrl?: string;
 }
 
 /** One album / EP / single on a listener's weekly New releases list (MusicBrainz release group the server lacks). */
@@ -6916,4 +6981,34 @@ export interface AppUpdateInfo {
   sizeBytes: number | null;
   notes: string;
   releaseUrl: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Choose artwork                                                      */
+/* ------------------------------------------------------------------ */
+
+export type ArtworkKind = 'poster' | 'backdrop' | 'logo' | 'thumb';
+
+/** One alternative picture for an item's poster / backdrop / logo / thumbnail, from a metadata provider. */
+export interface ArtworkOption {
+  /** Opaque: pass it back to choose this picture (only pictures the server offered can be chosen). */
+  id: string;
+  source: 'tmdb' | 'fanart';
+  /** Small preview, served by this server. */
+  previewUrl: string;
+  width: number | null;
+  height: number | null;
+  /** ISO 639-1; null: no text on the picture. */
+  language: string | null;
+  /** Votes (TMDB) or likes (fanart.tv). */
+  votes: number;
+  /** The picture the item shows now. */
+  current: boolean;
+}
+
+export interface ArtworkOptionsResponse {
+  kind: ArtworkKind;
+  options: ArtworkOption[];
+  /** Why the list is empty: no artwork provider set up, the item isn't matched, or the providers have nothing. */
+  reason?: 'noProviders' | 'notMatched' | 'none';
 }

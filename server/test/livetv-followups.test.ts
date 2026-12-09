@@ -30,7 +30,11 @@ const ctx = device('livefu-a');
 const ctx2 = device('livefu-b');
 const servers: http.Server[] = [];
 after(() => {
-  for (const s of servers) s.close();
+  // closeAllConnections: close() alone leaves keep-alive connections open, and requests on them still reach handlers.
+  for (const s of servers) {
+    s.close();
+    s.closeAllConnections();
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 const has = (bin: string, flag = '-version') => {
@@ -66,10 +70,11 @@ test('a shared live remux whose upstream drops reconnects; one that cannot is re
   execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '3',
     '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
   let requests = 0;
+  const body = fs.readFileSync(ts); // read once (see the re-encode test below)
   const srv = http.createServer((_req, res) => {
     requests++;
     res.writeHead(200, { 'Content-Type': 'video/mp2t' });
-    res.end(fs.readFileSync(ts));
+    res.end(body);
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   servers.push(srv);
@@ -127,9 +132,11 @@ test('re-encoded live HLS: TV browsers get tuner channels re-encoded, kept apart
   const ts = path.join(tmp, 're.ts');
   execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '6',
     '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
+  // Read once: a live job still reconnecting after the last test may ask again once the temp folder is gone.
+  const body = fs.readFileSync(ts);
   const srv = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'video/mp2t' });
-    res.end(fs.readFileSync(ts));
+    res.end(body);
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   servers.push(srv);

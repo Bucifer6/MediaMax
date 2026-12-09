@@ -7,6 +7,7 @@ import { useTheme } from '@/theme';
 import { lockedLines, madeForYouVisible, NEW_RELEASES_ROUTE } from '@/utils/madeForYou';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
+import { Img } from './Img';
 import { MediaCard } from './MediaCard';
 import { RowHeader } from './Row';
 import { T } from './Text';
@@ -29,10 +30,19 @@ function NewReleasesCard({ summary, onFocusItem }: { summary: NewReleaseSummary;
       ringRadius={t.radius}
       style={{ width: size, gap: 6 }}
     >
-      <View style={{ width: size, height: size, borderRadius: t.radius, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: t.alpha(t.colors.primary, t.dark ? 0.22 : 0.14) }}>
-        <Icon name="sparkles" size={t.isTV ? t.s(30) : 26} color={t.colors.primary} />
-        <T variant="title">{summary.count}</T>
-      </View>
+      {summary.artUrl ? (
+        <View style={{ width: size, height: size, borderRadius: t.radius, overflow: 'hidden' }}>
+          <Img path={summary.artUrl} width={size} style={{ width: '100%', height: '100%' }} />
+          <View style={{ position: 'absolute', top: 6, right: 6, minWidth: 26, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 13, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.62)' }}>
+            <T variant="small" weight="800" color="#fff">{summary.count}</T>
+          </View>
+        </View>
+      ) : (
+        <View style={{ width: size, height: size, borderRadius: t.radius, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: t.alpha(t.colors.primary, t.dark ? 0.22 : 0.14) }}>
+          <Icon name="sparkles" size={t.isTV ? t.s(30) : 26} color={t.colors.primary} />
+          <T variant="title">{summary.count}</T>
+        </View>
+      )}
       <T variant="small" weight="700" numberOfLines={1}>{tr('music.made.newReleases')}</T>
       <T variant="caption" tone="muted" numberOfLines={2}>{label}</T>
     </Focusable>

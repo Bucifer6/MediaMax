@@ -5,7 +5,10 @@ import { DeviceCapabilitiesCard } from '../components/DeviceCapabilities';
 import { AudioSettingsCard } from '../components/AudioSettings';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { SimklPin, TrackingSyncResult } from '@mediamax/shared';
-import type { Device, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
+import type { Device, Item, PosterBadgeKind, PosterBadges, PosterCorner, PosterRatingSource, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
+import { POSTER_BADGE_KINDS, POSTER_RATING_SOURCES } from '@mediamax/shared';
+import { Fallback } from '../components/Cards';
+import { PosterOverlay } from '../components/PosterBadges';
 import { api } from '../api/endpoints';
 import { safeExternalUrl } from '../api/client';
 import { useApp } from '../state/app';
@@ -328,6 +331,7 @@ function Display() {
           <ThemeMediaSettings />
         </div>
       </div>
+      <PosterBadgeSettings prefs={prefs} save={save} />
     </>
   );
 }
@@ -465,6 +469,147 @@ function Playback() {
 }
 
 const SKIP_SEGMENTS: SkipType[] = ['intro', 'recap', 'commercial', 'preview', 'credits'];
+
+/** Rating source names for the poster badge chooser (brands stay untranslated; `community` is the title's own rating). */
+const RATING_SOURCE_NAMES: Record<PosterRatingSource, string> = {
+  imdb: 'IMDb', tmdb: 'TMDB', rottenTomatoes: 'Rotten Tomatoes', audience: '', metacritic: 'Metacritic', trakt: 'Trakt', letterboxd: 'Letterboxd', mal: 'MyAnimeList', community: '',
+};
+const sourceName = (s: PosterRatingSource) => (s === 'audience' ? tr('web.posterBadges.audience') : s === 'community' ? tr('web.posterBadges.rating') : RATING_SOURCE_NAMES[s]);
+
+const RATING_PRESETS: PosterRatingSource[][] = [
+  ['imdb', 'rottenTomatoes', 'metacritic'],
+  ['imdb', 'rottenTomatoes', 'audience'],
+  ['imdb', 'metacritic', 'letterboxd'],
+  ['imdb', 'tmdb'],
+];
+const DEFAULT_BADGES: PosterBadgeKind[] = ['new', 'resolution', 'hdr', 'dolbyVision', 'atmos'];
+const DEFAULT_OVERLAYS: PosterBadges = {
+  ratingsOn: false, ratings: [], fillGaps: true, ratingsPosition: 'bottom', ratingsStyle: 'bar',
+  badgesOn: false, badges: [], badgePosition: 'topLeft', badgeSize: 'normal', maxBadges: 4, landscape: false,
+};
+/** Sample titles for the live preview: one with everything, one with little (no audience score, plain HD). */
+const PREVIEW_ITEMS = [
+  { id: 'pv1', type: 'movie', title: 'Night Harbor', contentRating: 'PG-13', communityRating: 7.6,
+    ratings: { imdb: 7.4, tmdb: 7.6, rottenTomatoes: 88, audience: 91, metacritic: 71, trakt: 7.5, letterboxd: 3.6, mal: 7.9 },
+    quality: { res: '4K', hdr: 'dv', atmos: true, videoCodec: 'HEVC', audioCodec: 'TrueHD', channels: '7.1', edition: 'IMAX' } },
+  { id: 'pv2', type: 'movie', title: 'Paper Moons', contentRating: 'R', communityRating: 6.3,
+    ratings: { imdb: 6.1, metacritic: 38, tmdb: 6.3 },
+    quality: { res: '1080p', hdr: null, atmos: false, videoCodec: 'H.264', audioCodec: 'DD', channels: '5.1', edition: null } },
+] as unknown as Item[];
+
+/** An ordered multi-pick: each chip shows its place in the order; at most `max`. */
+function OrderedChips<T extends string>({ all, value, max, name, onChange, label }: { all: readonly T[]; value: T[]; max: number; name: (v: T) => string; onChange: (v: T[]) => void; label: string }) {
+  return (
+    <div className="chip-row" role="group" aria-label={label}>
+      {all.map((v) => {
+        const on = value.includes(v);
+        return (
+          <button key={v} type="button" className="chip chip-sm" aria-pressed={on} disabled={!on && value.length >= max} onClick={() => onChange(on ? value.filter((x) => x !== v) : [...value, v])}>
+            {on ? `${value.indexOf(v) + 1}. ` : ''}{name(v)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Settings → Display → Poster overlays: a ratings overlay and a badges overlay, each on its own, with a live preview. */
+function PosterBadgeSettings({ prefs, save }: { prefs: UserPreferences; save: (p: Partial<UserPreferences>) => unknown }) {
+  const cur: PosterBadges = { ...DEFAULT_OVERLAYS, ...prefs.posterBadges };
+  const set = (patch: Partial<PosterBadges>) => save({ posterBadges: { ...cur, ...patch } });
+  const presetName = (p: PosterRatingSource[]) => p.map(sourceName).join(' · ');
+  const corner = (c: PosterCorner) => tr(`web.posterBadges.${c}`);
+  return (
+    <div className="settings-card" id="poster-badges">
+      <h2>{tr('web.posterBadges.title')}</h2>
+      <p className="muted">{tr('web.posterBadges.intro')}</p>
+      <div className="po-preview" aria-label={tr('web.posterBadges.preview')} role="img">
+        {PREVIEW_ITEMS.map((it, i) => (
+          <div key={it.id} className="card card-poster po-preview-card">
+            <div className="card-art">
+              <Fallback title={it.title} icon="film" />
+              <PosterOverlay item={it} prefs={cur} fresh={i === 0} />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="switch-group">
+        <Switch
+          checked={cur.ratingsOn}
+          onChange={(v) => set({ ratingsOn: v, ...(v && !cur.ratings.length ? { ratings: RATING_PRESETS[0] } : {}) })}
+          label={tr('web.posterBadges.ratingsOn')}
+          hint={tr('web.posterBadges.ratingsOnHint')}
+        />
+      </div>
+      {cur.ratingsOn && (
+        <div className="po-section">
+          <Field label={tr('web.posterBadges.presets')}>
+            <div className="chip-row">
+              {RATING_PRESETS.map((p) => (
+                <button key={p.join()} type="button" className="chip chip-sm" aria-pressed={p.join() === cur.ratings.join()} onClick={() => set({ ratings: p })}>{presetName(p)}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label={tr('web.posterBadges.ratings')} hint={tr('web.posterBadges.ratingsHint')}>
+            <OrderedChips all={POSTER_RATING_SOURCES} value={cur.ratings} max={4} name={sourceName} onChange={(ratings) => set({ ratings })} label={tr('web.posterBadges.ratings')} />
+          </Field>
+          <div className="po-options">
+            <Field label={tr('web.posterBadges.position')}>
+              <Segmented<PosterBadges['ratingsPosition']> label={tr('web.posterBadges.position')} value={cur.ratingsPosition} onChange={(ratingsPosition) => set({ ratingsPosition })}
+                options={[{ value: 'bottom', label: tr('web.posterBadges.bottom') }, { value: 'top', label: tr('web.posterBadges.top') }]} />
+            </Field>
+            <Field label={tr('web.posterBadges.style')}>
+              <Segmented<PosterBadges['ratingsStyle']> label={tr('web.posterBadges.style')} value={cur.ratingsStyle} onChange={(ratingsStyle) => set({ ratingsStyle })}
+                options={[{ value: 'bar', label: tr('web.posterBadges.styleBar') }, { value: 'blocks', label: tr('web.posterBadges.styleBlocks') }, { value: 'minimal', label: tr('web.posterBadges.styleMinimal') }]} />
+            </Field>
+          </div>
+          <div className="switch-group">
+            <Switch checked={cur.fillGaps} onChange={(fillGaps) => set({ fillGaps })} label={tr('web.posterBadges.fillGaps')} hint={tr('web.posterBadges.fillGapsHint')} />
+          </div>
+        </div>
+      )}
+
+      <div className="switch-group">
+        <Switch
+          checked={cur.badgesOn}
+          onChange={(v) => set({ badgesOn: v, ...(v && !cur.badges.length ? { badges: DEFAULT_BADGES } : {}) })}
+          label={tr('web.posterBadges.badgesOn')}
+          hint={tr('web.posterBadges.badgesOnHint')}
+        />
+      </div>
+      {cur.badgesOn && (
+        <div className="po-section">
+          <Field label={tr('web.posterBadges.badges')} hint={tr('web.posterBadges.badgesHint')}>
+            <OrderedChips all={POSTER_BADGE_KINDS} value={cur.badges} max={POSTER_BADGE_KINDS.length} name={(k) => tr(`web.posterBadges.badge.${k}`)} onChange={(badges) => set({ badges })} label={tr('web.posterBadges.badges')} />
+          </Field>
+          <div className="po-options">
+            <Field label={tr('web.posterBadges.position')}>
+              <select className="select" value={cur.badgePosition} onChange={(e) => set({ badgePosition: e.target.value as PosterCorner })}>
+                {(['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as PosterCorner[]).map((c) => <option key={c} value={c}>{corner(c)}</option>)}
+              </select>
+            </Field>
+            <Field label={tr('web.posterBadges.size')}>
+              <Segmented<PosterBadges['badgeSize']> label={tr('web.posterBadges.size')} value={cur.badgeSize} onChange={(badgeSize) => set({ badgeSize })}
+                options={[{ value: 'small', label: tr('web.posterBadges.sizeSmall') }, { value: 'normal', label: tr('web.posterBadges.sizeNormal') }, { value: 'large', label: tr('web.posterBadges.sizeLarge') }]} />
+            </Field>
+            <Field label={tr('web.posterBadges.maxBadges')}>
+              <select className="select" value={cur.maxBadges} onChange={(e) => set({ maxBadges: Number(e.target.value) })}>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+          </div>
+        </div>
+      )}
+
+      {(cur.ratingsOn || cur.badgesOn) && (
+        <div className="switch-group">
+          <Switch checked={cur.landscape} onChange={(landscape) => set({ landscape })} label={tr('web.posterBadges.landscape')} hint={tr('web.posterBadges.landscapeHint')} />
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Subtitle appearance with a live preview (applies to the video and live TV players). */
 function SubtitleSettings() {
@@ -1127,7 +1272,7 @@ export default function SettingsPage() {
     ...(features.linkCodes && !profileSession ? [{ to: 'link', get label() { return tr('settings.linkADevice'); }, icon: 'link' as IconName, keywords: 'code tv sign in pair', get subtitle() { return tr('settings.signInOnA'); } }] : []),
   ];
   const prefsGroup: Section[] = [
-    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
+    { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite poster badges ratings imdb rotten tomatoes 4k hdr quality', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
     { to: 'appearance', get label() { return tr('settings.themes'); }, icon: 'palette', keywords: 'appearance colours colors look theme', get subtitle() { return tr('settings.pickHowLooks', { server: branding.serverName }); } },
     { to: 'playback', get label() { return tr('player.stat.playback'); }, icon: 'play', keywords: 'quality bitrate audio subtitles language captions autoplay next skip intro music crossfade replaygain lyrics karaoke visualiser night mode dialogue device codecs radio host dj your dj voice commentary play rules', get subtitle() { return tr('settings.qualityLanguagesSubtitlesAudio'); } },
     ...(features.downloads && (user?.allowDownloads || user?.isAdmin) ? [{ to: 'downloads', get label() { return tr('settings.downloads'); }, icon: 'download' as IconName, keywords: 'offline sync auto download rules', get subtitle() { return tr('settings.keepTitlesOnYour'); } }] : []),

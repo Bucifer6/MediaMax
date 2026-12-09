@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { EpisodeOrder, Item, Marker, UpdateItemRequest } from '@mediamax/shared';
+import type { ArtworkKind, ArtworkOptionsResponse, EpisodeOrder, Item, Marker, UpdateItemRequest } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { Field, Img, Modal, Spinner } from './ui';
@@ -82,14 +82,29 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
   );
 }
 
-/* ---------------- Upload artwork ---------------- */
-type ArtKind = 'poster' | 'backdrop' | 'logo' | 'thumb';
+/* ---------------- Change artwork ---------------- */
+type ArtKind = ArtworkKind;
+
+/** Kinds a provider can offer alternatives for, by item type (server: services/metadata/artworkOptions.ts kindsFor). */
+export function pickableKinds(type: Item['type']): ArtKind[] {
+  if (type === 'movie' || type === 'show') return ['poster', 'backdrop', 'logo', 'thumb'];
+  if (type === 'season' || type === 'collection') return ['poster', 'backdrop'];
+  if (type === 'episode') return ['thumb'];
+  return [];
+}
+
+/** Language / text label for an option: "EN", "No text". */
+const langLabel = (l: string | null) => (l ? l.toUpperCase() : tr('web.artwork.noText'));
+
 export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: boolean; onClose: () => void; item: Item; onUpdated: (i: Item) => void }) {
   const toast = useToast();
-  const [kind, setKind] = useState<ArtKind>('poster');
+  const pickable = pickableKinds(item.type);
+  const [kind, setKind] = useState<ArtKind>(pickable[0] ?? 'poster');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opts, setOpts] = useState<ArtworkOptionsResponse | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     if (!file) return setPreview(null);
@@ -98,53 +113,113 @@ export function UploadArtworkModal({ open, onClose, item, onUpdated }: { open: b
     return () => URL.revokeObjectURL(u);
   }, [file]);
 
+  useEffect(() => {
+    setPicked(null);
+    setOpts(null);
+    if (!open || !pickable.includes(kind)) return;
+    let live = true;
+    api.items.artworkOptions(item.id, kind).then((r) => live && setOpts(r)).catch((e) => {
+      if (!live) return;
+      setOpts({ kind, options: [], reason: 'none' });
+      toast.error(e);
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, item.id, kind]);
+
   const current: Record<ArtKind, string | null> = { poster: item.posterUrl, backdrop: item.backdropUrl, logo: item.logoUrl, thumb: item.thumbUrl };
+  const done = (updated: Item) => {
+    onUpdated(updated);
+    toast.success(tr('web.itemModals.artworkUpdated'));
+    setFile(null);
+    setPicked(null);
+    onClose();
+  };
   const submit = async () => {
-    if (!file) return;
+    if (!file && !picked) return;
     setBusy(true);
     try {
-      const updated = await api.items.uploadImage(item.id, kind, file);
-      onUpdated(updated);
-      toast.success(tr('web.itemModals.artworkUpdated'));
-      setFile(null);
-      onClose();
+      done(file ? await api.items.uploadImage(item.id, kind, file) : await api.items.chooseArtwork(item.id, kind, picked!));
     } catch (e) {
       toast.error(e);
     } finally {
       setBusy(false);
     }
   };
+  const pickFile = (f: File | null) => {
+    setFile(f);
+    if (f) setPicked(null);
+  };
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={tr('item.uploadArtwork')}
+      size="lg"
+      title={tr('web.artwork.title')}
       footer={
         <>
           <button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button>
-          <button className="btn btn-primary" onClick={submit} disabled={!file || busy}>{busy ? <Spinner size={18} /> : tr('web.profileEditor.upload')}</button>
+          <button className="btn btn-primary" onClick={submit} disabled={(!file && !picked) || busy}>
+            {busy ? <Spinner size={18} /> : file ? tr('web.profileEditor.upload') : tr('web.artwork.use')}
+          </button>
         </>
       }
     >
       <div className="segmented">
         {(['poster', 'backdrop', 'logo', 'thumb'] as ArtKind[]).map((k) => (
-          <button key={k} className={kind === k ? 'active' : ''} onClick={() => setKind(k)}>{FIELD_LABELS[k]}</button>
+          <button key={k} className={kind === k ? 'active' : ''} onClick={() => { setKind(k); pickFile(null); }}>{FIELD_LABELS[k]}</button>
         ))}
       </div>
-      <label className={`dropzone art-${kind}`}
+      {pickable.includes(kind) && (
+        <section className="art-choose" aria-label={tr('web.artwork.available')}>
+          <h3 className="art-choose-title">{tr('web.artwork.available')}{opts?.options.length ? <span className="muted"> · {opts.options.length}</span> : null}</h3>
+          {!opts ? (
+            <div className="center-pad"><Spinner /></div>
+          ) : opts.options.length === 0 ? (
+            <p className="muted small art-choose-empty">{tr(`web.artwork.${opts.reason ?? 'none'}` as 'web.artwork.none')}</p>
+          ) : (
+            <div className={`art-grid art-grid-${kind}`} role="radiogroup" aria-label={FIELD_LABELS[kind]}>
+              {opts.options.map((o) => {
+                const on = picked === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className={`art-opt ${on ? 'on' : ''} ${o.current ? 'current' : ''}`}
+                    onClick={() => { setPicked(on ? null : o.id); setFile(null); }}
+                    title={[o.source === 'tmdb' ? 'TMDB' : 'fanart.tv', langLabel(o.language), o.width && o.height ? `${o.width}×${o.height}` : ''].filter(Boolean).join(' · ')}
+                  >
+                    <Img src={o.previewUrl} width={kind === 'poster' ? 240 : 400} />
+                    <span className="art-opt-meta">
+                      <span>{o.source === 'tmdb' ? 'TMDB' : 'fanart.tv'}</span>
+                      <span>{langLabel(o.language)}</span>
+                      {o.width ? <span>{o.width}px</span> : null}
+                    </span>
+                    {o.current && <span className="art-opt-current">{tr('web.artwork.current')}</span>}
+                    {on && <span className="art-opt-check" aria-hidden><Icon name="check" size={14} /></span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+      <label className={`dropzone art-${kind} ${pickable.includes(kind) ? 'dropzone-compact' : ''}`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
           const f = e.dataTransfer.files[0];
-          if (f) setFile(f);
+          if (f) pickFile(f);
         }}
       >
-        {preview ? <img src={preview} alt="" /> : current[kind] ? <Img src={current[kind]} width={600} /> : null}
+        {preview ? <img src={preview} alt="" /> : !pickable.includes(kind) && current[kind] ? <Img src={current[kind]} width={600} /> : null}
         <span className="dropzone-label">
-          <Icon name="upload" size={22} /> {file ? file.name : tr('web.itemModals.dropAnImageOr')}
+          <Icon name="upload" size={22} /> {file ? file.name : pickable.includes(kind) ? tr('web.artwork.uploadOwn') : tr('web.itemModals.dropAnImageOr')}
         </span>
-        <input type="file" accept="image/*" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input type="file" accept="image/*" hidden onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
       </label>
     </Modal>
   );

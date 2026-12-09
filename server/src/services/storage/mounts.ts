@@ -50,14 +50,100 @@ export function findMount(p: string, mounts: MountEntry[]): MountEntry | null {
   return best;
 }
 
-const NETWORK_FS = /^(nfs|nfs4|cifs|smb3?|smbfs|afpfs|fuse\.sshfs|fuse\.rclone|9p|ceph|glusterfs|fuse\.glusterfs|davfs|fuse\.s3fs)$/;
+// drvfs: Windows drives inside WSL; fakeowner: host folders shared into Docker Desktop. Changes made on the other side
+// of either never reach inotify, like a share's changes made by another computer.
+const NETWORK_FS = /^(nfs|nfs4|cifs|smb3?|smbfs|afpfs|webdav|fuse\.sshfs|fuse\.rclone|9p|drvfs|fakeowner|ceph|glusterfs|fuse\.glusterfs|davfs|fuse\.s3fs)$/;
 export const isNetworkFs = (fsType: string) => NETWORK_FS.test(fsType);
 
-/** Whether a library folder is on a network share: a UNC path (`\\server\share`, `//server/share`) or a network mount. */
-export function isNetworkPath(p: string, list: MountEntry[] = mounts()): boolean {
+/**
+ * Whether a library folder is on a network share: a UNC path (`\\server\share`, `//server/share`), a network mount
+ * (Linux), a mapped network drive (Windows: `Z:\Movies`) or a mounted share (macOS: `/Volumes/nas`).
+ */
+export function isNetworkPath(p: string, list: MountEntry[] = mounts(), roots: string[] = networkRoots()): boolean {
   if (/^(\\\\|\/\/)[^\\/]/.test(p)) return true;
+  if (underNetworkRoot(p, roots)) return true;
   const m = findMount(p, list);
   return !!m && isNetworkFs(m.fsType);
+}
+
+/** Whether `p` is one of `roots` or inside one (drive letters and Windows paths compared without case). */
+export function underNetworkRoot(p: string, roots: string[]): boolean {
+  const win = /^[a-z]:/i.test(p) || p.includes('\\');
+  const norm = (s: string) => {
+    const t = s.replace(/\\/g, '/').replace(/\/+$/, '');
+    return win ? t.toLowerCase() : t;
+  };
+  const target = norm(p);
+  return roots.some((r) => {
+    const root = norm(r);
+    return !!root && (target === root || target.startsWith(root + '/'));
+  });
+}
+
+/** Mapped network drives from `net use` (Windows), e.g. `OK  Z:  \\nas\media  Microsoft Windows Network` → `Z:`. */
+export function parseNetUse(text: string): string[] {
+  const out = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /(?:^|\s)([A-Za-z]:)\s+\\\\[^\\\s]/.exec(line);
+    if (m) out.add(m[1].toUpperCase());
+  }
+  return [...out];
+}
+
+/** Drive letters of network drives from `Get-CimInstance Win32_LogicalDisk -Filter DriveType=4` (one per line). */
+export function parseDriveList(text: string): string[] {
+  return [...new Set(text.split(/\r?\n/).map((l) => l.trim().toUpperCase()).filter((l) => /^[A-Z]:$/.test(l)))];
+}
+
+/** Mount points of network shares from macOS `mount` (`//user@nas/media on /Volumes/media (smbfs, nodev, …)`). */
+export function parseDarwinMount(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const m = / on (\/.*?) \(([^,)]+)/.exec(line);
+    if (m && isNetworkFs(m[2].trim())) out.push(m[1]);
+  }
+  return out;
+}
+
+const runText = (cmd: string, args: string[]) => new Promise<string>((resolve) => {
+  execFile(cmd, args, { timeout: 15000, windowsHide: true, maxBuffer: 1 << 20 }, (err, stdout) => resolve(err && !stdout ? '' : String(stdout)));
+});
+
+let netRoots: { at: number; roots: string[] } | null = null;
+let netRootsLoading: Promise<string[]> | null = null;
+
+/**
+ * Network drive roots on Windows and macOS (Linux network mounts come from the mount table), refreshed in the
+ * background every 5 minutes. A service account sees no mapped drives in `net use`, so Windows also asks CIM.
+ */
+export function refreshNetworkRoots(): Promise<string[]> {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return Promise.resolve([]);
+  netRootsLoading ??= (async () => {
+    let roots: string[];
+    if (process.platform === 'darwin') roots = parseDarwinMount(await runText('/sbin/mount', []));
+    else {
+      roots = parseNetUse(await runText('net', ['use']));
+      if (!roots.length) {
+        roots = parseDriveList(await runText('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          '(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=4").DeviceID']));
+      }
+    }
+    netRoots = { at: Date.now(), roots };
+    return roots;
+  })().finally(() => {
+    netRootsLoading = null;
+  });
+  return netRootsLoading;
+}
+
+/** Whether the network drive roots were read at least once (always true off Windows and macOS). */
+export const networkRootsKnown = () => (process.platform !== 'win32' && process.platform !== 'darwin') || netRoots !== null;
+
+/** The last known network drive roots (Windows / macOS); asks again in the background when 5 minutes old. */
+export function networkRoots(): string[] {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return [];
+  if (!netRoots || Date.now() - netRoots.at > 5 * 60000) void refreshNetworkRoots();
+  return netRoots?.roots ?? [];
 }
 
 /** Stable key used to group work per disk: the mount's device id (or the pool / source device for anonymous devices). */

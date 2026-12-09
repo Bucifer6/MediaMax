@@ -14,18 +14,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import type { GeneratedKind, User } from '@mediamax/shared';
 import { db } from '../../db.js';
-import { config } from '../../config.js';
 import { nowIso, parseJson, sortTitle } from '../../util/misc.js';
-import { stableId } from '../../util/ids.js';
-import { lowPriority } from '../../util/lowPriority.js';
 import { logger } from '../../util/log.js';
 import { getUser } from '../auth.js';
 import { getBranding } from '../branding.js';
 import { getKv, setKv } from '../settings.js';
-import { registerImage, resolveImage } from '../images.js';
 import { translator, userT } from '../translate.js';
 import { allowedTracks } from './allowed.js';
 import { getFeatureMap } from './featureMap.js';
@@ -33,16 +28,38 @@ import { listeningProfile, type ListeningProfile } from './profile.js';
 import { dailyMixes, dayKey, christmasMix, discoverWeekly, newOnServer, onRepeat, playedTrackIds, type MadeForYouCtx } from './madeForYou.js';
 import { rebuildLiked } from './liked.js';
 import { refreshNewReleases } from './newReleases.js';
+import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
 
 const log = logger('made-for-you');
 
 const DAY = 86400000;
 const MIX_COUNT = 4;
 const OVERVIEW_ARTISTS = 3;
-const COVER_SIZE = 300;
-const MIX_COVER_DIR = () => path.join(config.imageCacheDir, 'mixes');
 
 /* ------------------------------ publishing ------------------------------ */
+
+/** A generated playlist's title through translator `t`. */
+function titleWith(t: (key: any, vars?: Record<string, string>) => string, kind: GeneratedKind): string {
+  if (kind === 'liked') return t('music.liked.title');
+  const mix = /^daily-mix-(\d)$/.exec(kind);
+  if (mix) return t('music.made.dailyMix', { n: mix[1] });
+  if (kind === 'discover-weekly') return t('music.made.discoverWeekly');
+  if (kind === 'on-repeat') return t('music.made.onRepeat');
+  if (kind === 'christmas-mix') return t('music.made.christmasMix');
+  return t('music.made.newOnServer', { server: getBranding().serverName });
+}
+
+/** The person's translator (their interface language, else English). */
+function ownerT(userId: string) {
+  const prefs = parseJson<User['preferences'] | null>(db.get<{ preferences: string | null }>('SELECT preferences FROM users WHERE id = ?', userId)?.preferences, null);
+  return userT(prefs ? { preferences: prefs } : null);
+}
+
+/** The cover drawn on a person's playlist: their language's title over the playlist's art (null: plain art instead). */
+export async function coverFor(userId: string, kind: GeneratedKind, trackIds: string[], artistIds?: string[]): Promise<string | null> {
+  if (!trackIds.length) return null;
+  return playlistCover(kind, titleWith(ownerT(userId), kind), coverArt(kind, trackIds, artistIds));
+}
 
 /** The English title stored in `items.title` (clients show the translation key; see items.ts generatedTitle). */
 function englishTitle(kind: GeneratedKind): string {
@@ -72,8 +89,7 @@ function overviewFor(userId: string, trackIds: string[], artistIds: string[] | u
     if (name && !names.includes(name)) names.push(name);
   }
   if (!names.length) return null;
-  const prefs = parseJson<User['preferences'] | null>(db.get<{ preferences: string | null }>('SELECT preferences FROM users WHERE id = ?', userId)?.preferences, null);
-  return userT(prefs ? { preferences: prefs } : null)('music.made.artists', { artists: names.join(', ') });
+  return ownerT(userId)('music.made.artists', { artists: names.join(', ') });
 }
 
 /** Daily Mix without a collage: the first of its artists with a picture; anything else: the first track's art. */
@@ -94,8 +110,8 @@ function fallbackPoster(kind: GeneratedKind, trackIds: string[], artistIds: stri
  * Store `trackIds` (in order) as the person's `kind` playlist: found by (owner, kind) or created, members replaced in
  * one transaction (a reader sees the old list or the new one, never an empty one), `generated_at`, title, overview
  * and poster refreshed. Tracks deleted since they were picked are skipped. An empty list (or one with nothing left)
- * removes the playlist. Returns the playlist id, or '' when there is none. `meta.cover`: a ready Daily Mix collage
- * (mixCover); without it the first artist's or track's art is used.
+ * removes the playlist. Returns the playlist id, or '' when there is none. `meta.cover`: a ready generated cover
+ * (coverFor); without it the first artist's or track's art is used.
  */
 export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: string[], meta: { artistIds?: string[]; cover?: string | null } = {}): string {
   if (kind === 'liked') throw new Error('Liked Songs is kept by liked.ts, not published here');
@@ -131,47 +147,14 @@ export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: 
   return kept;
 }
 
-/* ------------------------------ Daily Mix cover ------------------------------ */
+/* ------------------------------ covers ------------------------------ */
 
-/**
- * A 2×2 collage of the first four of `artistIds` with a picture (registered as an image; made once per set of
- * pictures and reused), or null when fewer than four have one or ffmpeg fails.
- */
-export async function mixCover(artistIds: string[]): Promise<string | null> {
-  const posters: string[] = [];
-  for (const a of artistIds) {
-    const p = db.get<{ poster: string | null }>('SELECT poster FROM items WHERE id = ?', a)?.poster;
-    if (p && !posters.includes(p)) posters.push(p);
-    if (posters.length === 4) break;
-  }
-  if (posters.length < 4) return null;
-  const dest = path.join(MIX_COVER_DIR(), `${stableId('mix-cover', ...posters)}.jpg`);
-  if (!fs.existsSync(dest)) {
-    try {
-      const files: string[] = [];
-      for (const p of posters) files.push((await resolveImage(p)).path);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      const part = dest.replace(/\.jpg$/, '.part.jpg');
-      await collage(files, part);
-      fs.renameSync(part, dest);
-    } catch (e) {
-      log.debug('Daily Mix cover failed', e);
-      return null;
-    }
-  }
-  return registerImage(dest);
-}
-
-function collage(files: string[], dest: string): Promise<void> {
-  const s = COVER_SIZE;
-  const scaled = files.map((_, i) => `[${i}:v]scale=${s}:${s}:force_original_aspect_ratio=increase,crop=${s}:${s},setsar=1,format=yuvj420p[v${i}]`);
-  const filter = `${scaled.join(';')};[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[out]`;
-  const args = ['-v', 'error', '-y', ...files.flatMap((f) => ['-i', f]), '-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-q:v', '3', dest];
-  return new Promise((resolve, reject) => {
-    const p = lowPriority(spawn(config.ffmpeg, args));
-    p.on('error', reject);
-    p.on('exit', (code) => (code === 0 && fs.existsSync(dest) ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
-  });
+/** Liked Songs gets its cover (the same for everyone; generated playlists take no uploaded artwork). */
+export async function setLikedCover(userId: string): Promise<void> {
+  const row = db.get<{ id: string; poster: string | null }>("SELECT id, poster FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'liked'", userId);
+  if (!row) return;
+  const img = await likedCover();
+  if (img && row.poster !== img) db.run("UPDATE items SET poster = ? WHERE id = ? AND generated = 'liked'", img, row.id);
 }
 
 /** A replaced collage nothing shows any more (a copy of the playlist may still use it) is deleted with its image row. */
@@ -260,29 +243,33 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
       friday = true; // marked done by refreshMadeForYou once the list is written
       continue;
     }
-    if (step === 'liked') rebuildLiked(userId);
-    else if (step === 'on-repeat') {
+    // Each list with its generated cover (coverFor), drawn before the list is stored.
+    const publish = async (kind: GeneratedKind, ids: string[], artistIds?: string[]) =>
+      publishGenerated(userId, kind, ids, { artistIds, cover: await coverFor(userId, kind, ids, artistIds) });
+    if (step === 'liked') {
+      rebuildLiked(userId);
+      await setLikedCover(userId);
+    } else if (step === 'on-repeat') {
       const { p, ctx } = gen();
-      publishGenerated(userId, 'on-repeat', onRepeat(p, ctx), {});
+      await publish('on-repeat', onRepeat(p, ctx));
     } else if (step === 'daily-mix') {
       const { p, ctx } = gen();
       const mixes = dailyMixes(p, ctx);
       for (let n = 1; n <= MIX_COUNT; n++) {
         const m = mixes[n - 1];
-        const cover = m ? await mixCover(m.artistIds) : null;
-        publishGenerated(userId, `daily-mix-${n}` as GeneratedKind, m?.trackIds ?? [], { artistIds: m?.artistIds, cover });
+        await publish(`daily-mix-${n}` as GeneratedKind, m?.trackIds ?? [], m?.artistIds);
       }
     } else if (step === 'christmas-mix') {
       const { p, ctx } = gen();
-      publishGenerated(userId, 'christmas-mix', christmasMix(p, ctx), {});
+      await publish('christmas-mix', christmasMix(p, ctx));
     } else if (step === 'discover-weekly') {
       const { p, ctx } = gen();
       const current = db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'discover-weekly'", userId)?.id;
       const lastWeek = current ? db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', current).map((r) => r.item_id) : [];
-      publishGenerated(userId, 'discover-weekly', discoverWeekly(p, ctx, lastWeek), {});
+      await publish('discover-weekly', discoverWeekly(p, ctx, lastWeek));
     } else {
       const { p, ctx } = gen();
-      publishGenerated(userId, 'new-on-server', newOnServer(p, ctx), {});
+      await publish('new-on-server', newOnServer(p, ctx));
     }
     if (!exists()) return false; // deleted during the step: leave no schedule key behind
     setKv(kvKey(userId, step), day);
