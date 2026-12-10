@@ -505,11 +505,12 @@ export function findRoute(id: string, method: string, subPath: string): { handle
   const l = loaded.get(id);
   if (!l) return null;
   // Empty segments (leading/trailing/doubled slashes) drop out here; no /\/+$/ on a path anyone can send (quadratic).
+  // Fastify has already decoded the path: decoding again would make a literal % a server error.
   const parts = subPath.split('/').filter(Boolean);
   for (const r of l.routes) {
     if (r.method !== method || r.parts.length !== parts.length) continue;
     const params: Record<string, string> = {};
-    if (r.parts.every((p, i) => (p.startsWith(':') ? ((params[p.slice(1)] = decodeURIComponent(parts[i])), true) : p === parts[i]))) return { handler: r.handler, auth: r.auth, params };
+    if (r.parts.every((p, i) => (p.startsWith(':') ? ((params[p.slice(1)] = parts[i]), true) : p === parts[i]))) return { handler: r.handler, auth: r.auth, params };
   }
   return null;
 }
