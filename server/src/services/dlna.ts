@@ -23,7 +23,7 @@ const DEVICE = 'urn:schemas-upnp-org:device:MediaServer:1';
 const CDS = 'urn:schemas-upnp-org:service:ContentDirectory:1';
 const CMS = 'urn:schemas-upnp-org:service:ConnectionManager:1';
 
-export const dlnaUuid = () => {
+const dlnaUuid = () => {
   const h = crypto.createHash('sha1').update('mediamax-dlna:' + serverId()).digest('hex').slice(0, 32);
   return `uuid:${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 };
@@ -227,7 +227,7 @@ function notify(type: 'ssdp:alive' | 'ssdp:byebye') {
   }
 }
 
-export function startDlna() {
+function startDlna() {
   if (socket || !getSettings().dlna.enabled) return;
   const s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
   s.on('error', (e) => {

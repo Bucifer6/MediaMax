@@ -203,7 +203,7 @@ function windowsDevices(): HwDevice[] {
   return out ? parseWindowsAdapters(out) : [];
 }
 
-export function findDevices(platform = process.platform): HwDevice[] {
+function findDevices(platform = process.platform): HwDevice[] {
   if (platform === 'linux') return linuxDevices();
   if (platform === 'win32') return windowsDevices();
   if (platform === 'darwin') return [{ kind: 'apple', path: null, name: cmd('sysctl', ['-n', 'machdep.cpu.brand_string'])?.trim() || 'Apple VideoToolbox', driver: null, vendor: 'apple', index: null }];
@@ -509,7 +509,7 @@ export function detectHardware(progress?: (p: number) => void): Promise<HwDetect
 }
 
 /** Identity of the GPUs/adapters and their drivers (VA-API driver strings carry the version), for change detection. */
-export function devicesFingerprint(devices: HwDevice[]): string {
+function devicesFingerprint(devices: HwDevice[]): string {
   return JSON.stringify(devices.map((d) => [d.kind, d.path, d.index, d.vendor, d.name, d.driver].join('|')).sort());
 }
 

@@ -148,7 +148,7 @@ export function fixRomanianDiacritics(text: string): string {
   return text.replace(/[şţŞŢ]/g, (c) => ({ 'ş': 'ș', 'ţ': 'ț', 'Ş': 'Ș', 'Ţ': 'Ț' })[c]!);
 }
 
-export const normaliseLineEndings = (text: string) => text.replace(/\r\n?/g, '\n');
+const normaliseLineEndings = (text: string) => text.replace(/\r\n?/g, '\n');
 
 /* ---------------------------- adverts ---------------------------- */
 

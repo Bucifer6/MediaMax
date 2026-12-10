@@ -8,7 +8,7 @@ import { imageUrl } from '../images.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Make a server-relative URL absolute with the configured public URL (HA fetches posters itself). */
-export function absoluteUrl(u: string | null): string | null {
+function absoluteUrl(u: string | null): string | null {
   if (!u) return null;
   if (/^https?:\/\//i.test(u)) return u;
   const base = trimTrailingSlashes(getSettings().publicUrl ?? '');
@@ -17,7 +17,7 @@ export function absoluteUrl(u: string | null): string | null {
 
 interface ItemInfo { mediaType: string | null; series: string | null; season: number | null; episode: number | null; year: number | null; title: string | null }
 
-export function itemInfo(itemId: string | null): ItemInfo {
+function itemInfo(itemId: string | null): ItemInfo {
   if (!itemId) return { mediaType: null, series: null, season: null, episode: null, year: null, title: null };
   const r = db.get(`SELECT i.type, i.title, i.year, i.idx, i.parent_idx, p.title ptitle, g.title gtitle FROM items i
     LEFT JOIN items p ON p.id = i.parent_id LEFT JOIN items g ON g.id = i.grandparent_id WHERE i.id = ?`, itemId);

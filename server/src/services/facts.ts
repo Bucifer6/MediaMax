@@ -78,7 +78,7 @@ export interface ArtistFacts {
 
 const TTL = 30 * 86400000;
 const UA = () => `Vibe/${config.version} (self-hosted media server)`;
-export const onlineFactsEnabled = () => getSettings().ai?.onlineFacts === true;
+const onlineFactsEnabled = () => getSettings().ai?.onlineFacts === true;
 
 // Through the metadata fetcher's MusicBrainz queue: MusicBrainz allows one request a second per address, and a
 // second queue of our own here doubled that while the library's metadata was being fetched (HTTP 503 for both).

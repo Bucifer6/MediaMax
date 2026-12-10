@@ -9,11 +9,11 @@
 import type { PlaylistImportMatchNote, SourceTrack, User } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { accessClause } from '../items.js';
-import { albumTags, analyseTitle, bareTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
+import { albumTags, analyseTitle, normAlbum, normArtist, splitArtists, type VersionTag } from './normalise.js';
 import { pacer } from './pace.js';
 
 /** Why a `check` match needs checking: a stable code the client translates. */
-export type MatchNote = PlaylistImportMatchNote;
+type MatchNote = PlaylistImportMatchNote;
 
 export interface MatchResult {
   itemId: string | null;

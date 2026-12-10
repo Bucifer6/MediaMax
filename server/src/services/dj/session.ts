@@ -681,7 +681,7 @@ export function rowsByTempo<R extends { id: string }>(rows: R[], history: string
   if (ref == null) for (const r of rows) if ((ref = bpmOf(r.id)) != null) break;
   if (ref == null) return rows;
   const tier = rows.map((r) => tempoTier(ref, bpmOf(r.id)));
-  return rows.map((r, i) => i).sort((x, y) => tier[x] - tier[y] || x - y).map((i) => rows[i]);
+  return rows.map((_, i) => i).sort((x, y) => tier[x] - tier[y] || x - y).map((i) => rows[i]);
 }
 
 /** Pick a batch from a builder's pool: close in tempo, spread artists, then order for smooth transitions (key, tempo, energy). */
@@ -993,7 +993,7 @@ export function suggestions(user: User, hourIn?: unknown, now = Date.now()): str
  * A playback of a track a Your DJ session handed this user in the last 12 hours is that session's play: flag it in
  * play history (source 'yourdj') so On repeat, stats and "you've played this N times" only count real choices.
  */
-export function attributePlay(userId: string, itemId: string, historyId: number) {
+function attributePlay(userId: string, itemId: string, historyId: number) {
   const row = db.get<{ rowid: number }>('SELECT rowid FROM dj_served WHERE user_id = ? AND item_id = ? AND played_at IS NULL AND at > ? ORDER BY at DESC LIMIT 1', userId, itemId, new Date(Date.now() - 12 * 3600000).toISOString());
   if (!row) return false;
   db.run('UPDATE dj_served SET played_at = ? WHERE rowid = ?', new Date().toISOString(), row.rowid);
@@ -1009,5 +1009,3 @@ bus.on('playback.start', (s: { ctx?: { user?: { id?: string } }; itemId?: string
   }
 });
 
-/** Tests. */
-export const resetSessions = () => sessions.clear();

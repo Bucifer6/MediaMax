@@ -27,7 +27,7 @@ export function shortOverview(text: string | null, max = 260): string {
   return end > max * 0.4 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, '')}…`;
 }
 
-export const RECAP_SYSTEM = `You write a short "Previously on…" recap for a TV viewer who is about to continue a series.
+const RECAP_SYSTEM = `You write a short "Previously on…" recap for a TV viewer who is about to continue a series.
 Use ONLY the episode summaries you are given; they are the last episodes this viewer watched, in order.
 Strict rules: write 3 to 5 sentences of plain prose in the past tense; never mention, hint at or speculate about anything that happens after the last summary; never predict what comes next; do not invent events, names or details that are not in the summaries; no headings, lists, quotes or emojis. Reply with the recap only.`;
 

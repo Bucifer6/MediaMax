@@ -40,7 +40,7 @@ export function getStorageSettings(): StorageSettings {
   return { ...DEFAULT_STORAGE, ...getKv<Partial<StorageSettings>>(KV, {}) };
 }
 
-export function normaliseStorage(patch: Partial<StorageSettings> | undefined, cur = getStorageSettings()): StorageSettings {
+function normaliseStorage(patch: Partial<StorageSettings> | undefined, cur = getStorageSettings()): StorageSettings {
   const n = { ...cur, ...(patch ?? {}) };
   return {
     diskFriendly: !!n.diskFriendly,
@@ -67,7 +67,7 @@ interface PathDisk { key: string; disks: string[]; network: boolean; mountPoint:
 const pathDiskCache = new Map<string, PathDisk>();
 
 /** Which disk a path is on — from the mount table only, no access to the path itself. */
-export function pathDisk(p: string): PathDisk {
+function pathDisk(p: string): PathDisk {
   const hit = pathDiskCache.get(p);
   if (hit) return hit;
   const ms = mounts();

@@ -5,7 +5,7 @@ import type { Theme } from '@mediamax/shared';
  * web/src/styles/fonts.css), so themes using it need no font URL. Themes with a font of their own keep it; the web
  * app then uses that face for headings too.
  */
-export const LUMEN_FONT = "'Figtree Variable', 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const LUMEN_FONT = "'Figtree Variable', 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 const base = { radius: 12, fontFamily: LUMEN_FONT, fontUrl: null, posterShape: 'rounded', cardSize: 'medium', heroStyle: 'carousel', builtIn: true } as const;
 

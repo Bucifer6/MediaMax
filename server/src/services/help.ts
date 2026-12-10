@@ -21,7 +21,7 @@ const log = logger('help');
 
 interface SectionDef { id: string; title: string; description: string; icon: string; audience: HelpAudience; order: number }
 
-export interface LoadedArticle {
+interface LoadedArticle {
   slug: string;
   title: string;
   summary: string;
@@ -82,7 +82,7 @@ export function parseFrontMatter(text: string): { meta: Record<string, string>; 
 const list = (v: string | undefined) => (v ?? '').replace(/^\[|\]$/g, '').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** Heading id: explicit `{#anchor}` or a slug of the text. Shared with the web renderer (same rules). */
-export function headingId(text: string): string {
+function headingId(text: string): string {
   return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/<[^>]+>/g, '').replace(/[`*_]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
@@ -100,7 +100,7 @@ export function extractHeadings(body: string): HelpHeading[] {
 }
 
 /** Plain text of a Markdown body (for search and snippets). */
-export function plainText(md: string): string {
+function plainText(md: string): string {
   return md
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\{#[\w-]+\}/g, '')
@@ -124,7 +124,7 @@ const STOP = new Set([
   'al ale ca care cu da de din este iar in la mai nu pe pentru sa se si sunt un una unei unui',
 ].join(' ').split(' '));
 
-export function tokenize(text: string): string[] {
+function tokenize(text: string): string[] {
   return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !STOP.has(t));
 }
 
@@ -150,10 +150,10 @@ const FIELD_WEIGHT = { title: 10, keywords: 7, summary: 4, headings: 3, body: 1 
 
 interface SearchDoc { slug: string; weights: Map<string, number>; text: string; titleLower: string }
 
-export interface SearchIndex { docs: SearchDoc[]; vocab: string[] }
+interface SearchIndex { docs: SearchDoc[]; vocab: string[] }
 
 /** `product` fills {{product}} in the indexed text; empty by default so the name itself never decides a ranking. */
-export function buildIndex(articles: Iterable<LoadedArticle>, product = ''): SearchIndex {
+function buildIndex(articles: Iterable<LoadedArticle>, product = ''): SearchIndex {
   const docs: SearchDoc[] = [];
   const vocab = new Set<string>();
   for (const a of articles) {
@@ -178,7 +178,7 @@ export function buildIndex(articles: Iterable<LoadedArticle>, product = ''): Sea
 }
 
 /** Index terms a query term matches, with a factor: exact 1, prefix 0.75, one typo 0.5 (two for long words). */
-export function expandTerm(q: string, vocab: string[]): Map<string, number> {
+function expandTerm(q: string, vocab: string[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const t of vocab) {
     if (t === q) out.set(t, 1);
@@ -193,7 +193,7 @@ export function expandTerm(q: string, vocab: string[]): Map<string, number> {
   return out;
 }
 
-export function searchIndex(index: SearchIndex, query: string, allowed: (slug: string) => boolean, limit = 20): { slug: string; score: number; terms: string[] }[] {
+function searchIndex(index: SearchIndex, query: string, allowed: (slug: string) => boolean, limit = 20): { slug: string; score: number; terms: string[] }[] {
   const qTerms = [...new Set(tokenize(query))].slice(0, 8);
   if (!qTerms.length) return [];
   const expansions = qTerms.map((q) => expandTerm(q, index.vocab));
@@ -252,7 +252,7 @@ export function snippet(text: string, terms: string[], len = 180): string {
 
 /* ------------------------------- loading ------------------------------- */
 
-export function fill(text: string, product: string, version: string): string {
+function fill(text: string, product: string, version: string): string {
   return text.replace(/\{\{\s*product\s*\}\}/g, product).replace(/\{\{\s*version\s*\}\}/g, version);
 }
 

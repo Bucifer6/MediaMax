@@ -11,11 +11,13 @@
  *    levels 1/10/50 with requests spread over the 80 seeded users. Prints a table and writes
  *    scripts/perf/results/<label>.json (compare two with compare.mjs).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { bootServer, client } from '../screenshots/lib/server.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -55,6 +57,14 @@ const work = path.join(cacheRoot, `work-${label}`);
 fs.rmSync(work, { recursive: true, force: true });
 fs.cpSync(pristine, work, { recursive: true });
 const manifest = JSON.parse(fs.readFileSync(path.join(work, 'perf-manifest.json'), 'utf8'));
+// Image addresses are signed (server/src/services/images.ts imageUrl): give the copy a known key so the benchmark can sign them.
+const imageKey = crypto.randomBytes(32);
+{
+  const d = new DatabaseSync(path.join(work, 'vibe.db'));
+  d.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('imageUrlKey', ?)").run(JSON.stringify(imageKey.toString('base64url')));
+  d.close();
+}
+const signedImage = (id) => `${id}.${crypto.createHmac('sha256', imageKey).update(`image:${id}`).digest('base64url').slice(0, 22)}`;
 
 /* ------------------------------ boot ------------------------------- */
 const bootT = Date.now();
@@ -123,8 +133,8 @@ const SCENARIOS = [
   { name: 'admin: sessions', url: () => '/api/v1/sessions', who: 'admin' },
   { name: 'admin: activity', url: () => '/api/v1/activity?limit=8&offset=0', who: 'admin' },
   { name: 'admin: users', url: () => '/api/v1/users', who: 'admin' },
-  { name: 'image: cached w=300', url: (i) => `/api/v1/images/${pickOf(manifest.imageIds, i)}?w=300`, who: 'none', binary: true },
-  { name: 'image: cached w=300 revalidate', url: (i) => `/api/v1/images/${pickOf(manifest.imageIds, i)}?w=300`, who: 'none', binary: true, revalidate: true },
+  { name: 'image: cached w=300', url: (i) => `/api/v1/images/${signedImage(pickOf(manifest.imageIds, i))}?w=300`, who: 'none', binary: true },
+  { name: 'image: cached w=300 revalidate', url: (i) => `/api/v1/images/${signedImage(pickOf(manifest.imageIds, i))}?w=300`, who: 'none', binary: true, revalidate: true },
   { name: 'static: main JS chunk', url: () => mainJs, who: 'none', binary: true, gzip: true, skipIfMissing: true },
 ].filter((s) => !only.length || only.some((o) => s.name.includes(o)));
 
@@ -175,7 +185,7 @@ const pct = (a, p) => {
 const r1 = (n) => Math.round(n * 10) / 10;
 
 // Warm the image resize cache (we benchmark cached thumbnails, not ffmpeg).
-await Promise.all(manifest.imageIds.map((idd) => fetch(`${base}/api/v1/images/${idd}?w=300`).then((r) => r.arrayBuffer())));
+await Promise.all(manifest.imageIds.map((idd) => fetch(`${base}/api/v1/images/${signedImage(idd)}?w=300`).then((r) => r.arrayBuffer())));
 
 const results = [];
 for (const sc of SCENARIOS) {

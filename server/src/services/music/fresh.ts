@@ -15,7 +15,7 @@ const RELEASED_HALF_LIFE_DAYS = 180;
 /** A newly released song weighs a little more than a newly added old one. */
 const RELEASED_SHARE = 0.55;
 /** Below this many real plays (90 days) and with no liked songs, a person is a new listener. */
-export const NEW_LISTENER_PLAYS = 10;
+const NEW_LISTENER_PLAYS = 10;
 
 /** "2026", "2026-03" or "2026-03-14…" → ms, or null. A bare year counts from its middle; a month from its middle. */
 export function releaseTime(date: string | null | undefined, year: number | null | undefined): number | null {

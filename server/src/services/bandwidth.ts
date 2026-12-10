@@ -25,7 +25,7 @@ export function sessionKbps(s: ActiveSession): number | null {
 }
 
 /** Home-network session: the client says so, or (no details) its address is on the LAN. */
-export function sessionIsLocal(s: ActiveSession): boolean {
+function sessionIsLocal(s: ActiveSession): boolean {
   return s.details?.client ? s.details.client.local : isLocalAddress(s.remoteAddress);
 }
 

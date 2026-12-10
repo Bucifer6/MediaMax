@@ -26,10 +26,10 @@ import { splitArtistString } from '../music/credits.js';
 
 const log = logger('metadata');
 
-export const PROVIDERS: BuiltinProvider[] = [tvdb, fanart, audiodb, audnexus, openlibrary, googlebooks, lrclib, omdb, musicbrainz, deezer];
-export const providerById = (id: string): BuiltinProvider | undefined => PROVIDERS.find((p) => p.id === id);
+const PROVIDERS: BuiltinProvider[] = [tvdb, fanart, audiodb, audnexus, openlibrary, googlebooks, lrclib, omdb, musicbrainz, deezer];
+const providerById = (id: string): BuiltinProvider | undefined => PROVIDERS.find((p) => p.id === id);
 
-export const isReady = (p: BuiltinProvider, cfg: MetadataProviderConfig = providerConfig(p.id)) => cfg.enabled && (p.key !== 'required' || !!cfg.apiKey);
+const isReady = (p: BuiltinProvider, cfg: MetadataProviderConfig = providerConfig(p.id)) => cfg.enabled && (p.key !== 'required' || !!cfg.apiKey);
 export const providerReady = (id: BuiltinProviderId) => {
   const p = providerById(id);
   return !!p && isReady(p);
@@ -65,7 +65,7 @@ const isEmpty = (row: Row, col: string) => {
 };
 
 /** The item as providers see it. */
-export function providerItem(row: Row, replace = false): ProviderItem {
+function providerItem(row: Row, replace = false): ProviderItem {
   const extra = parseJson<Record<string, any>>(row.extra, {});
   let parentTitle: string | null = null;
   if (row.type === 'album' && row.parent_id) parentTitle = db.get<{ title: string }>('SELECT title FROM items WHERE id = ?', row.parent_id)?.title ?? null;
@@ -285,7 +285,7 @@ function applyEpisodes(show: Row, res: ProviderResult, st: ApplyState) {
  * isn't in the library never stands in for "Simon & Garfunkel"). Marked `borrowedPoster`: any provider's own picture
  * replaces it, and the missing-artwork retry keeps asking.
  */
-export function borrowFirstArtistPoster(row: Row) {
+function borrowFirstArtistPoster(row: Row) {
   if (row.type !== 'artist' || row.poster || protectedFields(row).has('poster')) return;
   const { parts } = splitArtistString(String(row.title ?? ''));
   if (parts.length < 2 || !parts[0]) return;

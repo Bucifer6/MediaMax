@@ -8,7 +8,7 @@ import { USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
 import { trimTrailingSlashes } from '../../../util/misc.js';
 
-export type AuthType = 'auto' | 'basic' | 'digest';
+type AuthType = 'auto' | 'basic' | 'digest';
 
 export interface TunerCreds {
   username?: string | null;
@@ -56,7 +56,7 @@ export function digestHeader(c: DigestChallenge, user: string, pass: string, met
   return `Digest ${parts.join(', ')}`;
 }
 
-export const basicHeader = (user: string, pass: string) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
+const basicHeader = (user: string, pass: string) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 
 /** Normalise "192.168.1.5:9981" → "http://192.168.1.5:9981" and drop a trailing slash. */
 export function baseUrl(url: string): string {

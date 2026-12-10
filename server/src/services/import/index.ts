@@ -280,7 +280,7 @@ function writeHaul(s: ImportSource, matcher: Matcher, userId: string, haul: Haul
 }
 
 /** Run an import to the end (tests and the background job). */
-export async function runImport(c: Conn, admin: User, job: ImportJob, origin: string): Promise<ImportJob> {
+async function runImport(c: Conn, admin: User, job: ImportJob, origin: string): Promise<ImportJob> {
   const s = c.source;
   const L = SOURCE_LABEL[s];
   const o = job.options;

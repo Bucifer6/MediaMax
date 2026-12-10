@@ -20,7 +20,7 @@ export interface E2SourceLike {
 export interface E2Service { servicereference: string; servicename: string; pos?: number; picon?: string; program?: number }
 interface E2Event { sref?: string; sname?: string; title?: string; shortdesc?: string; longdesc?: string; begin_timestamp?: number; duration_sec?: number; genre?: string; id?: number }
 
-export const client = (s: E2SourceLike) => new TunerHttp({ username: s.username, password: s.password, authType: s.options.authType ?? 'auto' }, s.userAgent || USER_AGENT);
+const client = (s: E2SourceLike) => new TunerHttp({ username: s.username, password: s.password, authType: s.options.authType ?? 'auto' }, s.userAgent || USER_AGENT);
 const api = (s: E2SourceLike, path: string, params: Record<string, string> = {}) => {
   const u = new URL(`${baseUrl(s.url)}${path}`);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
@@ -37,13 +37,13 @@ export function piconName(sref: string): string {
   return sref.split(':').slice(0, 10).join('_').replace(/_+$/, '');
 }
 
-export function streamUrl(s: E2SourceLike, sref: string): string {
+function streamUrl(s: E2SourceLike, sref: string): string {
   const u = new URL(baseUrl(s.url));
   const port = s.options.useTranscoding ? s.options.transcodePort || 8002 : s.options.streamPort || 8001;
   return `http://${u.hostname.includes(':') ? `[${u.hostname}]` : u.hostname}:${port}/${sref}`;
 }
 
-export async function device(s: E2SourceLike, http = client(s)): Promise<TunerDevice> {
+async function device(s: E2SourceLike, http = client(s)): Promise<TunerDevice> {
   let info: { brand?: string; model?: string; mname?: string; boxtype?: string; enigmaver?: string; imagever?: string; webifver?: string; tuners?: { name?: string; type?: string }[] } | undefined;
   try {
     info = await http.json<typeof info>(api(s, '/api/deviceinfo'));
@@ -61,7 +61,7 @@ export async function device(s: E2SourceLike, http = client(s)): Promise<TunerDe
   };
 }
 
-export async function bouquets(s: E2SourceLike, http = client(s)): Promise<E2Service[]> {
+async function bouquets(s: E2SourceLike, http = client(s)): Promise<E2Service[]> {
   const r = await http.json<{ services?: E2Service[] }>(api(s, '/api/getservices'));
   return (r.services ?? []).filter((b) => b.servicereference && !isMarker(b.servicereference));
 }

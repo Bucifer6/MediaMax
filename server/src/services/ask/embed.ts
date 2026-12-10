@@ -20,12 +20,12 @@ import { storeVector, vectorCount, markVectorsDirty } from './vectors.js';
 
 const log = logger('ask');
 
-export const LOCAL_MODEL_ID = 'minilm-l6-v2';
+const LOCAL_MODEL_ID = 'minilm-l6-v2';
 const LOCAL_FILES = {
   model: { url: 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx', name: 'model_quantized.onnx', maxMb: 60 },
   vocab: { url: 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/vocab.txt', name: 'vocab.txt', maxMb: 2 },
 };
-export const localModelDir = () => path.join(config.dataDir, 'ai', 'embeddings', LOCAL_MODEL_ID);
+const localModelDir = () => path.join(config.dataDir, 'ai', 'embeddings', LOCAL_MODEL_ID);
 
 /** Model id the vectors are stored under for the current settings (vectors of other models are ignored). */
 export function currentModelId(): string | null {
@@ -160,7 +160,7 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[] | null
 
 /* ------------------------------ build task ------------------------------ */
 
-export function itemText(r: { title: string; tagline: string | null; overview: string | null; genres: string; year: number | null }): string {
+function itemText(r: { title: string; tagline: string | null; overview: string | null; genres: string; year: number | null }): string {
   let genres = '';
   try {
     genres = (JSON.parse(r.genres || '[]') as string[]).join(', ');

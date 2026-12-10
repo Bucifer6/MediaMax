@@ -9,12 +9,12 @@
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
 - Do: write the edit script with the Write tool, then run it.
 - Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28).
-- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-09
+- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-10
 
 ### L3: Work in your own worktree when other sessions may share the checkout
 - Do: `git worktree add ../mediamax-nuvio <branch>` and work only there; never commit in a folder someone else switches branches in.
 - Why: another session switched the shared checkout to main mid-change, so the phase 1 commit landed on local main (2026-11-28).
-- Areas: git | Added 2026-11-28 | Last confirmed 2026-12-09
+- Areas: git | Added 2026-11-28 | Last confirmed 2026-12-10
 
 ### L4: Spreading a handler bag after your own props replaces them
 - Do: compose event handlers (call both) instead of `onFocus={…} {...peekHandlers(item)}`.
@@ -48,7 +48,7 @@
 ### L10: Python edit scripts written through a bash heredoc still mangle backslashes
 - Do: write escaped strings (Windows paths, regexes) with the Edit tool, or the edit script with the Write tool (L2).
 - Why: a UNC path in a heredoc'd Python script lost half its backslashes on the way into the test, so the test failed (2026-12-06).
-- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-09
+- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-10
 ### L11: A path check that passes on Linux CI can still refuse real files on Windows
 - Do: compare Windows paths case-insensitively, and run any path-confinement change on Windows against real folders (ids with mixed case).
 - Why: `confinedPath` compared `realpath` with `===`; on Windows it returned `…\JQ\…` for a stored `…\jQ\…`, so 1,173 artworks answered 404 for three days (0.9.21 → 1.0.11, found 2026-12-09).
@@ -62,5 +62,15 @@
 - Do: run name-parsing changes on a sample of real folder and file names, and when a key feeds a stable id, carry the old item's user data over on change (both directions).
 - Why: stripExt on folder names turned "Vol. 2 (2017)" into "Vol" with no year, so 33 movies ignored their own poster and NFO (found 2026-12-09); fixing it moves their key and id.
 - Areas: server/src/services/parser.ts, scanner.ts | Added 2026-12-09 | Last confirmed 2026-12-09
+
+### L14: Dead-code tools miss the tests' dynamic imports
+- Do: before removing an export a tool calls unused, grep `server/test` (and the rest of the repo) for the name.
+- Why: knip listed exports such as `resetBandwidthUsage` and `DEFAULT_STREAMING` as unused; the tests load them with `await import()` (2026-12-10).
+- Areas: server/src, server/test | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L15: Time a query rewrite with common and rare search terms
+- Do: benchmark a new query plan on the perf seed with a word that matches little and one that matches a lot (`%a%`).
+- Why: matching programme titles on the title index first was 4× faster for "shadow" and 160× slower for "a" (2026-12-10).
+- Areas: server/src/services (SQL) | Added 2026-12-10 | Last confirmed 2026-12-10
 
 ## Retired

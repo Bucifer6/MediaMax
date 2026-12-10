@@ -4,12 +4,11 @@ import path from 'node:path';
 import tls from 'node:tls';
 import type { SecurityBanRequest, SecurityCount, SecurityDashboardSettings, SecurityOverview } from '@mediamax/shared';
 import { config } from '../../config.js';
-import { getKv, setKv } from '../settings.js';
+import { getKv, setKv, SECRET_MASK as MASK } from '../settings.js';
 import { badRequest } from '../../util/errors.js';
 import { csBan, csOverview, csUnban, type CsConfig } from './crowdsec.js';
 import { f2bBan, f2bStatus, f2bUnban } from './fail2ban.js';
 
-const MASK = '••••';
 const KV = 'securityDashboard';
 
 /** Settings: what the admin saved, falling back to what the deploy installer put in the environment. */
@@ -91,7 +90,7 @@ function field(rest: string, k: string): string | null {
   return m ? m[1] ?? m[2] : null;
 }
 
-export function signInStats(now = Date.now()): SecurityOverview['signIns'] {
+function signInStats(now = Date.now()): SecurityOverview['signIns'] {
   const lines = tailLines(path.join(config.logDir, 'security.log'), 8 * 1024 * 1024);
   const day = now - 86400000;
   const week = now - 7 * 86400000;

@@ -1,9 +1,9 @@
 /** Measuring every song's sound (stage 2): decodes excerpts, measures them (sound.ts) and stores the vector in track_sound. */
 import { spawn } from 'node:child_process';
-import os from 'node:os';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
+import { lowPriority } from '../../util/lowPriority.js';
 import { nowIso } from '../../util/misc.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { zeroNonFinite } from './dsp.js';
@@ -77,15 +77,14 @@ export function saveSound(itemId: string, mtime: number | null, vector: number[]
   if (saved) invalidateFeatures([itemId]);
 }
 
-/** Decode one window of a file to mono float PCM at 11025 Hz (seek before the input: fast, no full decode). */
-function decodeWindow(file: string, startMs: number, lengthMs: number): Promise<Float32Array> {
+/**
+ * Decode `lengthMs` of a file from `startMs` to mono float PCM at 11025 Hz (seek before the input: fast, no full
+ * decode), at low CPU priority: background work, playback and transcodes come first.
+ */
+export function decodeWindow(file: string, startMs: number, lengthMs: number, timeoutMs = 60000): Promise<Float32Array> {
   return new Promise((resolve, reject) => {
-    const p = spawn(config.ffmpeg, ['-v', 'error', '-nostdin', '-threads', '1', '-ss', (startMs / 1000).toFixed(3), '-i', file, '-t', (lengthMs / 1000).toFixed(3), '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    try {
-      if (p.pid) os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW); // background work: playback comes first
-    } catch {
-      /* not permitted on this platform */
-    }
+    const seek = startMs ? ['-ss', (startMs / 1000).toFixed(3)] : [];
+    const p = lowPriority(spawn(config.ffmpeg, ['-v', 'error', '-nostdin', '-threads', '1', ...seek, '-i', file, '-t', (lengthMs / 1000).toFixed(3), '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] }));
     const chunks: Buffer[] = [];
     let size = 0;
     let err = '';
@@ -94,7 +93,7 @@ function decodeWindow(file: string, startMs: number, lengthMs: number): Promise<
       size += c.length;
     });
     p.stderr.on('data', (d) => (err = (err + d).slice(-500)));
-    const t = setTimeout(() => p.kill('SIGKILL'), 60000);
+    const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
     p.on('error', (e) => {
       clearTimeout(t);
       reject(e);
@@ -123,7 +122,7 @@ export async function decodeExcerpts(file: string, windows: { startMs: number; l
 }
 
 /** Measure one track from excerpts of its file and store the result (or the error). True when a vector was stored. */
-export async function analyseSound(itemId: string): Promise<boolean> {
+async function analyseSound(itemId: string): Promise<boolean> {
   const m = db.get<{ path: string; mtime: number | null; duration_ms: number | null }>(
     "SELECT m.path, m.mtime, COALESCE(m.duration_ms, i.duration_ms) duration_ms FROM media m JOIN items i ON i.id = m.item_id WHERE i.id = ? AND i.type = 'track' AND m.path IS NOT NULL LIMIT 1", itemId);
   if (!m) return false;

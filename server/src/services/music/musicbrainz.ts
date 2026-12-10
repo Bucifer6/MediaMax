@@ -118,7 +118,7 @@ export interface ReleaseGroup {
 }
 
 /** An artist's release groups (albums, EPs, singles), official only; up to 500, cached for 7 days. */
-export async function releaseGroupsOf(artistMbid: string): Promise<ReleaseGroup[]> {
+async function releaseGroupsOf(artistMbid: string): Promise<ReleaseGroup[]> {
   const out: ReleaseGroup[] = [];
   for (let offset = 0; offset < 500; offset += 100) {
     const r = await mbGet('/release-group', { artist: artistMbid, type: 'album|ep|single', 'release-group-status': 'website-default', limit: 100, offset }, WEEK);
@@ -167,7 +167,7 @@ export function sectionOf(types: string[] | null | undefined): string {
 }
 
 /** Group albums into release-type sections, in the usual discography order. */
-export function groupDiscography(albums: Item[]): DiscographySection[] {
+function groupDiscography(albums: Item[]): DiscographySection[] {
   const by = new Map<string, Item[]>();
   for (const a of albums) {
     const s = sectionOf(a.music?.releaseTypes);
@@ -176,7 +176,7 @@ export function groupDiscography(albums: Item[]): DiscographySection[] {
   return SECTION_ORDER.filter((s) => by.has(s)).map((s) => ({ type: s, label: SECTION_LABEL[s], items: by.get(s)! }));
 }
 
-export function hiddenTypes(): string[] {
+function hiddenTypes(): string[] {
   const h = getMusicSettings().missingHide;
   return [h.singles && 'single', h.eps && 'ep', h.compilations && 'compilation', h.live && 'live', h.other && 'other'].filter(Boolean) as string[];
 }
@@ -231,7 +231,7 @@ const years = (r: any) => {
 };
 
 /** MusicBrainz artist-rels → Members / Member of / Collaborations / Related (names + MBIDs; library links added later). */
-export function mapArtistRelations(rels: any[]): Omit<RelatedArtistsResponse, 'similar' | 'error'> {
+function mapArtistRelations(rels: any[]): Omit<RelatedArtistsResponse, 'similar' | 'error'> {
   const out = { members: [] as RelatedArtist[], memberOf: [] as RelatedArtist[], collaborations: [] as RelatedArtist[], related: [] as RelatedArtist[] };
   const seen = new Set<string>();
   for (const r of rels ?? []) {
@@ -277,7 +277,7 @@ export async function similarArtistScores(mbid: string): Promise<{ mbid: string;
 }
 
 /** ListenBrainz labs similar artists, most similar first. */
-export async function similarArtists(mbid: string): Promise<RelatedArtist[]> {
+async function similarArtists(mbid: string): Promise<RelatedArtist[]> {
   return (await similarArtistScores(mbid)).map((x) => ({ name: x.name, mbid: x.mbid, itemId: null, posterUrl: null, detail: null }));
 }
 

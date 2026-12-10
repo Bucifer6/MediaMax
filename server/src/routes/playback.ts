@@ -143,7 +143,7 @@ const QUALITY: Record<string, { height: number; bitrate: number }> = {
  * Used by mobile apps for offline downloads of files their platform can't play (e.g. MKV on iOS).
  */
 /** Active converted downloads, counted against the transcoding limit (global + per user). */
-export const activeConversions = new Map<string, number>();
+const activeConversions = new Map<string, number>();
 const conversionTotal = () => [...activeConversions.values()].reduce((a, b) => a + b, 0);
 
 async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Record<string, any>, baseName: string, quality: string, userId: string) {

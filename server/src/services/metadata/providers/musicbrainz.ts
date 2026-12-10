@@ -16,7 +16,7 @@ const q = (s: string) => s.replace(/["\\]/g, '');
 const mb = (path: string, params: Record<string, string | number>, ttlHours?: number) =>
   providerFetch('musicbrainz', url(baseUrl('musicbrainz'), path, { ...params, fmt: 'json' }), { ttlHours }).then((r) => r.data);
 
-export const genresOf = (x: any): string[] =>
+const genresOf = (x: any): string[] =>
   [...(x?.genres ?? []), ...(x?.tags ?? [])]
     .filter((g) => (g.count ?? 1) > 0)
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0))

@@ -1,15 +1,12 @@
-import { spawn } from 'node:child_process';
-import os from 'node:os';
 import type { TrackAnalysis } from '@mediamax/shared';
 import { db } from '../../db.js';
-import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { nowIso } from '../../util/misc.js';
-import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre, zeroNonFinite } from './dsp.js';
+import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, onsetEnvelope, timbre } from './dsp.js';
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
 import { sliceExcerpts, soundVectorAsync } from './sound.js';
-import { SOUND_BACKFILL_PER_RUN, saveSound, soundAll, soundPending } from './soundAnalysis.js';
+import { SOUND_BACKFILL_PER_RUN, decodeWindow, saveSound, soundAll, soundPending } from './soundAnalysis.js';
 import { gridFromBeats } from './beatThis.js';
 import { beatModel, type BeatResult } from './beatModel.js';
 import { getSettings } from '../settings.js';
@@ -27,7 +24,7 @@ const log = logger('dj');
  */
 export const ANALYSIS_VERSION = 4;
 /** Background runs re-analyse at most this many outdated (but still usable) tracks; new/changed files are not capped. */
-export const UPGRADE_PER_RUN = 150;
+const UPGRADE_PER_RUN = 150;
 
 /** Columns added after the original table (added in place so no schema migration number is needed). */
 let columnsReady = false;
@@ -43,41 +40,8 @@ const RATE = 11025;
 /** Longest stretch decoded per track (long DJ sets/podcasts are capped). */
 const MAX_SECONDS = 15 * 60;
 
-/** Decode a file to mono float PCM at 11025 Hz. */
-export function decodePcm(file: string, maxSeconds = MAX_SECONDS): Promise<Float32Array> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(config.ffmpeg, ['-v', 'error', '-nostdin', '-threads', '1', '-i', file, '-t', String(maxSeconds), '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    // Background work: decode at low CPU priority so playback and transcodes on a small NAS come first.
-    try {
-      if (p.pid) os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
-    } catch {
-      /* not permitted on this platform */
-    }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let err = '';
-    p.stdout.on('data', (c: Buffer) => {
-      chunks.push(c);
-      size += c.length;
-    });
-    p.stderr.on('data', (d) => (err = (err + d).slice(-500)));
-    const t = setTimeout(() => p.kill('SIGKILL'), 120000);
-    p.on('error', (e) => {
-      clearTimeout(t);
-      reject(e);
-    });
-    p.on('close', (code) => {
-      clearTimeout(t);
-      if (code !== 0 && !size) return reject(new Error(err.trim() || `ffmpeg exited with ${code}`));
-      const buf = Buffer.concat(chunks, size);
-      const aligned = new Uint8Array(buf.length - (buf.length % 4));
-      aligned.set(buf.subarray(0, aligned.length));
-      const pcm = new Float32Array(aligned.buffer);
-      zeroNonFinite(pcm); // NaN/Inf samples from float files would poison every measurement
-      resolve(pcm);
-    });
-  });
-}
+/** Decode a file (at most `maxSeconds` of it) to mono float PCM at 11025 Hz. */
+export const decodePcm = (file: string, maxSeconds = MAX_SECONDS): Promise<Float32Array> => decodeWindow(file, 0, maxSeconds * 1000, 120000);
 
 /**
  * Run the full analysis on PCM (exported for tests). `beats`: the Beat This! model's beats and downbeats for the same
@@ -135,18 +99,6 @@ export interface MixFeatures {
   timbre: number[] | null;
 }
 
-export function getMixFeatures(ids: string[]): Map<string, MixFeatures> {
-  const out = new Map<string, MixFeatures>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
-    for (const r of db.all<{ item_id: string; bpm: number | null; bpm_confidence: number; camelot: string | null; energy: number; timbre: string | null }>(
-      `SELECT item_id, bpm, bpm_confidence, camelot, energy, timbre FROM track_analysis WHERE error IS NULL AND item_id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) {
-      out.set(r.item_id, { bpm: r.bpm, bpmConfidence: r.bpm_confidence, camelot: r.camelot, energy: r.energy, timbre: r.timbre ? JSON.parse(r.timbre) : null });
-    }
-  }
-  return out;
-}
-
 /** True when a stored analysis predates the current algorithm (still usable, upgraded lazily). */
 export function analysisOutdated(itemId: string): boolean {
   const r = db.get<{ version: number }>('SELECT version FROM track_analysis WHERE item_id = ? AND error IS NULL', itemId);
@@ -170,7 +122,7 @@ export function getAnalyses(ids: string[]): Map<string, TrackAnalysis> {
 }
 
 /** True when the last attempt on the current file failed (undecodable, too short): not retried until the file changes. */
-export function analysisFailed(itemId: string): boolean {
+function analysisFailed(itemId: string): boolean {
   const r = db.get<{ ok: number }>(
     `SELECT 1 ok FROM track_analysis a JOIN media m ON m.item_id = a.item_id WHERE a.item_id = ? AND a.error IS NOT NULL AND a.version >= ? AND a.media_mtime IS m.mtime LIMIT 1`,
     itemId, ANALYSIS_VERSION);
@@ -215,7 +167,7 @@ function analysisStale(itemId: string): boolean {
 }
 
 /** The Beat This! model can run for background analysis now (turned on, downloaded, runtime there). */
-export function beatModelOn(): boolean {
+function beatModelOn(): boolean {
   return beatModel().usable(getSettings().djAnalysis);
 }
 

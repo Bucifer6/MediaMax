@@ -18,10 +18,10 @@ import { newId } from '../../util/ids.js';
 import { parseJson } from '../../util/misc.js';
 import { clampList, groupAccess, numOrNull, rngFor, shuffle } from './common.js';
 
-export const MATCH_TTL_MS = 2 * 3600_000;
-export const DECK_SIZE = 60;
-export const DECK_EXTEND = 30;
-export const DECK_MAX = 300;
+const MATCH_TTL_MS = 2 * 3600_000;
+const DECK_SIZE = 60;
+const DECK_EXTEND = 30;
+const DECK_MAX = 300;
 const MAX_SESSIONS = 200;
 const MAX_PER_HOST = 3;
 const MAX_MEMBERS = 12;
@@ -242,7 +242,7 @@ function resultFor(s: Session, itemId: string, item?: Item | null): MatchResult 
   };
 }
 
-export function stateFor(s: Session, viewerId: string): MatchSessionState {
+function stateFor(s: Session, viewerId: string): MatchSessionState {
   const members: MatchMember[] = [...s.members.values()].map((m) => {
     const c = cursorOf(s, m.userId);
     return { userId: m.userId, displayName: m.displayName, avatarUrl: m.avatarUrl, isHost: m.userId === s.hostUserId, online: isOnline(m.userId), voted: c, done: c >= s.deck.length };
@@ -266,7 +266,7 @@ function endSession(s: Session, reason: 'host' | 'expired') {
 }
 
 /** Drop expired sessions; announce members coming online / going offline. */
-export function sweepMatches(now = Date.now()) {
+function sweepMatches(now = Date.now()) {
   for (const s of [...sessions.values()]) {
     if (now - s.touchedAt > MATCH_TTL_MS) {
       endSession(s, 'expired');

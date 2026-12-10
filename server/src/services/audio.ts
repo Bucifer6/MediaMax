@@ -28,7 +28,7 @@ const num = (v: unknown): number | null => {
 const LOSSLESS = new Set(['truehd', 'mlp', 'flac', 'alac', 'wavpack', 'ape', 'tta']);
 
 /** Short format name, e.g. "TrueHD Atmos", "DTS:X", "DTS-HD MA", "E-AC-3 Atmos", "AAC". */
-export function audioFormatLabel(a: Pick<AudioStream, 'codec' | 'profile' | 'atmos' | 'dtsX' | 'dtsHdMa'>): string {
+function audioFormatLabel(a: Pick<AudioStream, 'codec' | 'profile' | 'atmos' | 'dtsX' | 'dtsHdMa'>): string {
   const c = (a.codec ?? '').toLowerCase();
   const prof = a.profile ?? '';
   switch (c) {
@@ -110,7 +110,7 @@ export const isDtsHd = (a: Pick<AudioStream, 'codec' | 'profile' | 'dtsHdMa' | '
 /* --------------------------- client capabilities --------------------------- */
 
 /** Canonical capability tokens: aac ac3 eac3 eac3-joc truehd dts dts-hd dts-x flac opus mp3 alac pcm … */
-export function normAudioToken(t: string): string {
+function normAudioToken(t: string): string {
   const s = t.toLowerCase().trim().replace(/_/g, '-');
   if (['ec-3', 'e-ac-3', 'eac-3', 'ddp', 'dd+'].includes(s)) return 'eac3';
   if (['ac-3', 'dd', 'a52'].includes(s)) return 'ac3';
@@ -124,7 +124,7 @@ export function normAudioToken(t: string): string {
   return s;
 }
 
-export interface ClientAudio {
+interface ClientAudio {
   /** Smart client (sent `maxAudioChannels`). */
   aware: boolean;
   decode: Set<string>;
@@ -136,7 +136,7 @@ export interface ClientAudio {
   legacyList: Set<string>;
 }
 
-export function clientAudio(p: DeviceProfile | undefined): ClientAudio {
+function clientAudio(p: DeviceProfile | undefined): ClientAudio {
   const decode = new Set((p?.audioCodecs ?? []).map(normAudioToken));
   const pass = new Set((p?.audioPassthrough ?? []).map(normAudioToken));
   const aware = typeof p?.maxAudioChannels === 'number' && p.maxAudioChannels > 0;
@@ -153,7 +153,7 @@ export function clientAudio(p: DeviceProfile | undefined): ClientAudio {
 const has = (c: ClientAudio, t: string) => c.decode.has(t) || c.pass.has(t);
 
 /** Whether the client takes this stream as is, and whether its object audio (Atmos / DTS:X) survives. */
-export function canCopy(a: AudioStream, c: ClientAudio): { ok: boolean; objects: 'kept' | 'lost' | null } {
+function canCopy(a: AudioStream, c: ClientAudio): { ok: boolean; objects: 'kept' | 'lost' | null } {
   const codec = a.codec.toLowerCase();
   const obj = (kept: boolean) => (a.atmos || a.dtsX ? (kept ? 'kept' : 'lost') : null);
   if (!c.aware) {
@@ -187,7 +187,7 @@ export function canCopy(a: AudioStream, c: ClientAudio): { ok: boolean; objects:
 
 /* -------------------------------- comforts -------------------------------- */
 
-export const AUDIO_DELAY_LIMIT_MS = 5000;
+const AUDIO_DELAY_LIMIT_MS = 5000;
 
 /** Validate comforts from a request / preferences (unknown keys dropped, delay clamped to ±5 s in 10 ms steps). */
 export function normalizeComforts(input: unknown): AudioComforts {
@@ -208,7 +208,7 @@ export function comfortsFor(prefs: { audio?: AudioComforts; audioDevices?: Recor
 
 /* -------------------------------- decision -------------------------------- */
 
-export type AudioOutCodec = 'copy' | 'aac' | 'eac3' | 'ac3';
+type AudioOutCodec = 'copy' | 'aac' | 'eac3' | 'ac3';
 
 export interface AudioPlan {
   delivery: 'copy' | 'dts-core' | 'transcode';
@@ -401,7 +401,7 @@ export function delayFilter(ms: number): string | null {
   return `atrim=start=${(-ms / 1000).toFixed(3)},asetpts=PTS-STARTPTS`;
 }
 
-export function audioFilters(i: { srcChannels: number; srcLayout: string | null; outChannels: number; comforts: AudioComforts; legacy?: boolean }): { filters: string[]; applied: (keyof AudioComforts)[] } {
+function audioFilters(i: { srcChannels: number; srcLayout: string | null; outChannels: number; comforts: AudioComforts; legacy?: boolean }): { filters: string[]; applied: (keyof AudioComforts)[] } {
   const filters: string[] = [];
   const applied: (keyof AudioComforts)[] = [];
   const c = i.comforts;

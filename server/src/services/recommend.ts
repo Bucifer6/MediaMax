@@ -28,7 +28,7 @@ export interface Features {
 }
 
 /** Relative importance of each kind of feature. */
-export const WEIGHTS = { genre: 1.0, actor: 0.45, director: 1.3, studio: 0.5, decade: 0.35 } as const;
+const WEIGHTS = { genre: 1.0, actor: 0.45, director: 1.3, studio: 0.5, decade: 0.35 } as const;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -46,7 +46,7 @@ export function featuresOf(r: { genres?: string | null; people?: string | null; 
 }
 
 /** Weighted sparse vector for a title. Multi-genre titles share their genre weight so they aren't favoured. */
-export function featureVector(f: Features): Map<string, number> {
+function featureVector(f: Features): Map<string, number> {
   const v = new Map<string, number>();
   const g = f.genres.length ? WEIGHTS.genre / Math.sqrt(f.genres.length) : 0;
   for (const x of f.genres) v.set(`g:${x}`, g);
@@ -124,7 +124,7 @@ export type WatchMatrix = Map<string, Set<string>>;
 let matrixCache: { at: number; m: WatchMatrix } | null = null;
 let matrixDirtyAt = 0;
 
-export function watchMatrix(): WatchMatrix {
+function watchMatrix(): WatchMatrix {
   // Rebuilt every 10 minutes, or after a play — but at most once a minute.
   const now = Date.now();
   if (matrixCache && (now - matrixCache.at < 600_000) && !(matrixDirtyAt > matrixCache.at && now - matrixCache.at > 60_000)) return matrixCache.m;
@@ -189,7 +189,7 @@ function cached<T>(key: string, fn: () => T): T {
   return value;
 }
 
-export function invalidateUser(userId: string) {
+function invalidateUser(userId: string) {
   for (const k of cache.keys()) if (k.startsWith(`u:${userId}:`)) cache.delete(k);
   matrixDirtyAt = Date.now();
 }
@@ -339,14 +339,14 @@ export function recommendedIds(user: User, limit = 60): string[] {
 }
 
 /** Final blend for one candidate. `content` and `collab` are normalised to 0…1 (content may be negative). */
-export function rankScore(c: { content: number; collab: number; rating: number | null; fresh: boolean }): number {
+function rankScore(c: { content: number; collab: number; rating: number | null; fresh: boolean }): number {
   return c.content + 0.6 * c.collab + 0.15 * ((c.rating ?? 6) / 10) + (c.fresh ? 0.05 : 0);
 }
 
 /* ------------------------------ similar ------------------------------ */
 
 /** Ids of the titles most similar to `id` (same kind: movies for a movie, shows for a show). */
-export function similarIds(user: User, id: string, limit = 24): string[] {
+function similarIds(user: User, id: string, limit = 24): string[] {
   return cached(`u:${user.id}:sim:${id}`, () => {
     const row = db.get(`SELECT ${FEATURE_COLS} FROM items i WHERE i.id = ?`, id);
     if (!row) return [];
@@ -402,7 +402,7 @@ export function becauseSeed(user: User): { id: string; title: string } | null {
   return t ? { id: pick.id, title: t.title } : null;
 }
 
-export function becauseItems(user: User, seedId: string, limit: number): Item[] {
+function becauseItems(user: User, seedId: string, limit: number): Item[] {
   const st = userState(user.id);
   return itemsByIds(user, similarIds(user, seedId, limit * 3).filter((t) => !st.seen.has(t) && !st.notInterested.has(t)).slice(0, limit));
 }
@@ -417,7 +417,7 @@ const MIN_PLAY_MS = 120_000;
  * top10: distinct viewers in the last 7 days (plays break ties). trending: plays in the last 14 days, each worth
  * e^(−age/72h), so something watched tonight outranks something watched last week.
  */
-export function chartScores(kind: 'top10' | 'trending', now = Date.now()): { id: string; score: number }[] {
+function chartScores(kind: 'top10' | 'trending', now = Date.now()): { id: string; score: number }[] {
   return cached(`chart:${kind}`, () => {
     const days = kind === 'top10' ? 7 : 14;
     const rows = db.all<{ tid: string; uid: string; started_at: string }>(

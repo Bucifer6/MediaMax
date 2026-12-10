@@ -23,7 +23,7 @@ const log = logger('sources');
 /* ------------------------------ plugin contract ------------------------------ */
 
 /** What a provider returns; Vibe validates and normalises it. */
-export interface ProviderStream {
+interface ProviderStream {
   name: string;
   description?: string | null;
   /** A direct http(s) URL… */
@@ -100,7 +100,7 @@ export const hasSourcePlugins = () => streamProviders.size > 0 || catalogProvide
 
 /* -------------------------------- permission -------------------------------- */
 
-export function assertExternalSources(user: User) {
+function assertExternalSources(user: User) {
   if (user.isKids) throw forbidden('External sources are not available on Kids profiles');
   if (!user.allowExternalSources && !user.isAdmin) throw forbidden('Your admin has not turned on external sources for you');
 }

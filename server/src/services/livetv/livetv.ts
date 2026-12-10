@@ -17,7 +17,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob } from '../transcoder.js';
-import { assertCanStartSession, registerSession, replacedSessionIds, stopSession, type PlaySession } from '../playback.js';
+import { assertCanStartSession, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import type { AuthContext } from '../auth.js';
@@ -93,7 +93,7 @@ function toChannel(r: Row): Channel {
 }
 
 /** Radio station: the admin's override (custom.radio) or what the source reported. */
-export const isRadioRow = (r: Row): boolean => {
+const isRadioRow = (r: Row): boolean => {
   const o = parseJson<Record<string, any>>(r.custom, {}).radio;
   return typeof o === 'boolean' ? o : !!r.radio;
 };
@@ -103,7 +103,7 @@ const RADIO_SQL = (a: string) => `COALESCE(json_extract(${a}.custom, '$.radio'),
 
 /** Every source's copy of a channel shares this key: the name and number the source itself reports (admin renames don't split them). */
 const DUP_KEY = (a: string) => `lower(trim(${a}.name)) || '|' || COALESCE(${a}.number, '')`;
-export const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
+const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
 
 /** Other enabled sources' copies of this channel, in source order (oldest source first). */
 function backupRows(r: Row): Row[] {
@@ -201,7 +201,7 @@ function validateSource(req: Partial<CreateLiveSourceRequest>) {
 }
 
 /** A source's EPG field may hold several XMLTV URLs (comma- or newline-separated), in priority order. */
-export const splitEpgUrls = (v: string | null | undefined) => [...new Set((v ?? '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean))];
+const splitEpgUrls = (v: string | null | undefined) => [...new Set((v ?? '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean))];
 const normEpg = (v: string | null | undefined) => splitEpgUrls(v).join('\n') || null;
 
 export function createSource(req: CreateLiveSourceRequest): LiveSource {
@@ -1002,7 +1002,7 @@ export async function openChannelStream(r: Row, url: string, signal: AbortSignal
   return Readable.fromWeb(res.body as any);
 }
 
-export function channelUserAgent(r: Row): string {
+function channelUserAgent(r: Row): string {
   const custom = parseJson<Record<string, any>>(r.custom, {});
   const src = db.get<{ user_agent: string | null }>('SELECT user_agent FROM live_sources WHERE id = ?', r.source_id);
   return custom.userAgent || src?.user_agent || USER_AGENT;
@@ -1206,4 +1206,3 @@ export async function openTunerRecording(sourceId: string, recId: string, signal
   }
 }
 
-export { stopSession };

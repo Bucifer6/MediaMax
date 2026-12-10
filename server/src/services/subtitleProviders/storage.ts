@@ -52,7 +52,7 @@ const flagTitle = (flag: string | undefined) => (flag === 'hi' ? ' (SDH)' : flag
 const codecFor = (f: string) => (f.endsWith('.vtt') ? 'webvtt' : f.endsWith('.ass') ? 'ass' : 'subrip');
 
 /** Downloaded subtitles in the data folder (stored outside media folders so read-only libraries work). */
-export function downloadedSubs(mediaId: string, startIndex: number): StoredSub[] {
+function downloadedSubs(mediaId: string, startIndex: number): StoredSub[] {
   const dir = subtitlesDir(mediaId);
   if (!fs.existsSync(dir)) return [];
   const rec = recorded(mediaId);
@@ -102,7 +102,7 @@ const SUBS_DIRS = ['subs', 'subtitles', 'Subs', 'Subtitles'];
  * sidecarSubs without blocking the server (the scanner runs it for every file, usually on a network share). The
  * sub-folders are found in the folder listing, so a name matches exactly once even on a case-insensitive disk.
  */
-export async function sidecarSubsAsync(videoPath: string, mediaId?: string, listing?: string[] | null): Promise<SubtitleStream[]> {
+async function sidecarSubsAsync(videoPath: string, mediaId?: string, listing?: string[] | null): Promise<SubtitleStream[]> {
   const dir = path.dirname(videoPath);
   const list = async (d: string) => (await fs.promises.readdir(d, { encoding: 'buffer' })).filter(isValidUtf8Name).map((b) => b.toString('utf8'));
   let names: string[];
@@ -147,7 +147,7 @@ function subsFromCandidates(videoPath: string, candidates: string[], mediaId?: s
 }
 
 /** Sidecar + downloaded subtitle entries for a media file (what the scanner and a download both store). */
-export function externalSubs(mediaId: string, videoPath: string | null): SubtitleStream[] {
+function externalSubs(mediaId: string, videoPath: string | null): SubtitleStream[] {
   return [...(videoPath ? sidecarSubs(videoPath, mediaId) : []), ...downloadedSubs(mediaId, 2000)];
 }
 

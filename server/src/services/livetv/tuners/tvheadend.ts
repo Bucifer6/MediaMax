@@ -42,7 +42,7 @@ const api = (s: TvhSourceLike, path: string) => `${baseUrl(s.url)}${path}`;
 const GENRES: Record<number, string> = {
   0x10: 'Movie', 0x20: 'News', 0x30: 'Show', 0x40: 'Sports', 0x50: 'Children', 0x60: 'Music', 0x70: 'Arts', 0x80: 'Social', 0x90: 'Education', 0xa0: 'Leisure',
 };
-export const dvbGenre = (g?: number[] | null) => (g?.length ? GENRES[g[0] & 0xf0] ?? null : null);
+const dvbGenre = (g?: number[] | null) => (g?.length ? GENRES[g[0] & 0xf0] ?? null : null);
 
 function episodeNum(e: TvhEvent): string | null {
   if (e.seasonNumber && e.episodeNumber) return `S${String(e.seasonNumber).padStart(2, '0')}E${String(e.episodeNumber).padStart(2, '0')}`;
@@ -50,7 +50,7 @@ function episodeNum(e: TvhEvent): string | null {
   return m ? `S${m[1].padStart(2, '0')}E${m[2].padStart(2, '0')}` : e.episodeOnscreen || null;
 }
 
-export function streamUrl(s: TvhSourceLike, uuid: string): string {
+function streamUrl(s: TvhSourceLike, uuid: string): string {
   return `${baseUrl(s.url)}/stream/channel/${encodeURIComponent(uuid)}?profile=${encodeURIComponent(s.options.profile || 'pass')}`;
 }
 
@@ -61,7 +61,7 @@ function iconUrl(s: TvhSourceLike, c: { icon?: string; icon_public_url?: string 
   return c.icon && /^https?:\/\//i.test(c.icon) ? c.icon : null;
 }
 
-export async function device(s: TvhSourceLike, http = client(s)): Promise<TunerDevice & { profiles: string[] }> {
+async function device(s: TvhSourceLike, http = client(s)): Promise<TunerDevice & { profiles: string[] }> {
   const info = await http.json<{ sw_version?: string; api_version?: number; name?: string }>(api(s, '/api/serverinfo'));
   if (!info || (info.sw_version == null && info.api_version == null)) throw new TunerHttpError('This does not look like a TVHeadend server (no /api/serverinfo)');
   let tuners: string[] = [];

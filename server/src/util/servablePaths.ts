@@ -52,18 +52,13 @@ function load(): Root[] {
   return roots;
 }
 
-/** Read on every call (a tiny table), so a library added a moment ago is served at once. */
-export function servableRoots(): string[] {
-  return load().map((r) => r.prefix);
-}
-
 /** Drop the cached folder list (tests). */
 export function forgetServableRoots() {
   cached = null;
 }
 
 /**
- * `p` resolved to an absolute path when it lies inside one of `servableRoots()` (or `extraRoots`), else null.
+ * `p` resolved to an absolute path when it lies inside one of the folders `load()` lists (or `extraRoots`), else null.
  * Exact prefix match on the resolved path (no `..` escapes; a sibling such as D:\Movies2 never matches D:\Movies).
  */
 export function confinedPath(p: string, extraRoots: string[] = []): string | null {

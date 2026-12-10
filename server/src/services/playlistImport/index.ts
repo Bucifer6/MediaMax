@@ -33,7 +33,7 @@ import { addedKeys, clearLastJob, findImport, type ImportRows, lastJob, lastRows
  */
 
 const log = logger('playlist-import');
-export const MAX_PLAYLISTS = 50;
+const MAX_PLAYLISTS = 50;
 const MAX_TRACKS = 10_000;
 const MAX_RUNNING = 3;
 const EMIT_EVERY_MS = 250;
@@ -46,13 +46,13 @@ export const MAX_ROWS = 50_000;
 const SOURCE_NAME: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'a file' };
 /** The service a liked list comes from (a file's liked list is Spotify's YourLibrary.json). */
 const LIKED_SERVICE: Record<PlaylistImportSource, string> = { spotify: 'Spotify', tidal: 'Tidal', youtube: 'YouTube', deezer: 'Deezer', plex: 'Plex', file: 'Spotify' };
-export const LIKED_ID = 'liked';
+const LIKED_ID = 'liked';
 
 /**
  * The playlist a source's liked list becomes: "Liked Songs (Spotify)", in the user's interface language, so it isn't
  * taken for MediaMax's own Liked Songs. (Re-imports find it by source + `liked`, whatever it is called.)
  */
-export const likedPlaylistName = (user: User, source: PlaylistImportSource): string =>
+const likedPlaylistName = (user: User, source: PlaylistImportSource): string =>
   userT(user)('music.playlistImport.likedName', { service: LIKED_SERVICE[source] });
 
 const running = new Map<string, PlaylistImportJob>();
@@ -72,7 +72,7 @@ export function _resetPlaylistImport() {
 const snapshot = (job: PlaylistImportJob): PlaylistImportJob => (job.state === 'running' ? { ...job, results: [] } : job);
 
 /** The user's running job, else the last finished one (until dismissed), else null. */
-export function currentJob(user: User): PlaylistImportJob | null {
+function currentJob(user: User): PlaylistImportJob | null {
   const j = running.get(user.id);
   return j ? snapshot(j) : lastJob(user.id);
 }

@@ -28,7 +28,7 @@ const COLORS = ['#e50914', '#f5b700', '#2a9d8f', '#4361ee', '#7b2cbf', '#ef476f'
 const avatarUrlOf = (r: Row) => (r.avatar ? imageUrl(r.avatar) : isBuiltinAvatar(r.avatar_builtin) ? builtinAvatarUrl(r.avatar_builtin) : null);
 
 /** The account owner row of a user or profile. */
-export function accountOwnerRow(userId: string): Row {
+function accountOwnerRow(userId: string): Row {
   const r = getUserRow(userId);
   return r.parent_user_id ? getUserRow(r.parent_user_id) : r;
 }
@@ -89,7 +89,7 @@ export function accountProfiles(ctx: AuthContext): AccountProfile[] {
 }
 
 /** Only the account owner (or an administrator acting as one) may manage an account's profiles. */
-export function assertCanManage(actor: User, ownerId: string) {
+function assertCanManage(actor: User, ownerId: string) {
   if (actor.parentUserId) throw new HttpError(403, 'Switch to the account owner\'s profile to manage profiles', 'profile_session');
   if (actor.id !== ownerId && !actor.isAdmin) throw forbidden('You can only manage your own profiles');
 }

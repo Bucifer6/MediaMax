@@ -40,7 +40,7 @@ const log = logger('dovi');
 
 /* ------------------------------ codec strings ------------------------------ */
 
-export type HlsVideoRange = 'PQ' | 'HLG' | 'SDR';
+type HlsVideoRange = 'PQ' | 'HLG' | 'SDR';
 /** How the DV codec is announced: Apple-style SUPPLEMENTAL-CODECS (default), or the DV codec in CODECS (Media3). */
 export type DoviCodecStyle = 'supplemental' | 'codecs';
 
@@ -65,17 +65,17 @@ const two = (n: number) => String(Math.max(0, Math.min(99, Math.round(n)))).padS
  * Level used when the configuration record has none: 06 = 3840×2160 @ 24 fps, 05 = 1920×1080 @ 60 fps
  * (Dolby Vision levels 1–13, by pixel rate).
  */
-export function defaultDoviLevel(height: number | null | undefined, fps?: number | null): number {
+function defaultDoviLevel(height: number | null | undefined, fps?: number | null): number {
   const h = height ?? 2160;
   if (h <= 1080) return (fps ?? 24) > 30 ? 5 : 4;
   return (fps ?? 24) > 30 ? 9 : 6;
 }
 
 /** HEVC base-layer codec string (Main 10, high tier off) when the init segment can't be read. */
-export function fallbackHevcCodec(height: number | null | undefined): string {
+function fallbackHevcCodec(height: number | null | undefined): string {
   return (height ?? 2160) > 1080 ? 'hvc1.2.4.L153.B0' : 'hvc1.2.4.L123.B0';
 }
-export function fallbackAv1Codec(height: number | null | undefined): string {
+function fallbackAv1Codec(height: number | null | undefined): string {
   return (height ?? 2160) > 1080 ? 'av01.0.13M.10' : 'av01.0.09M.10';
 }
 
@@ -193,7 +193,7 @@ export async function doviMasterForJob(dv: DoviRemux, initSegment: () => Promise
 
 /* ------------------------------ MP4 boxes ------------------------------ */
 
-export interface Box { type: string; start: number; size: number; header: number; children?: Box[] }
+interface Box { type: string; start: number; size: number; header: number; children?: Box[] }
 
 const CONTAINERS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'mvex', 'edts', 'dinf', 'moof', 'traf']);
 /** Bytes between a box header and its first child, for boxes that hold children after fixed fields. */
@@ -202,7 +202,7 @@ const VISUAL = new Set(['hvc1', 'hev1', 'dvh1', 'dvhe', 'avc1', 'avc3', 'dva1', 
 const AUDIO = new Set(['mp4a', 'ac-3', 'ec-3', 'ac-4', 'fLaC', 'Opus', 'mlpa', 'alac', 'dtsc', 'dtsh', 'dtsl', 'dtse', 'dtsx', 'enca']);
 
 /** Walk the boxes of an MP4 buffer (recursing into containers and sample entries). */
-export function walkBoxes(b: Uint8Array, start = 0, end = b.length): Box[] {
+function walkBoxes(b: Uint8Array, start = 0, end = b.length): Box[] {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const out: Box[] = [];
   let p = start;
@@ -225,7 +225,7 @@ export function walkBoxes(b: Uint8Array, start = 0, end = b.length): Box[] {
 }
 
 /** First box found by a path of types, e.g. ['moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd']. */
-export function findBox(boxes: Box[], pathTypes: string[]): Box | null {
+function findBox(boxes: Box[], pathTypes: string[]): Box | null {
   let level: Box[] | undefined = boxes;
   let found: Box | null = null;
   for (const t of pathTypes) {
@@ -236,9 +236,9 @@ export function findBox(boxes: Box[], pathTypes: string[]): Box | null {
   return found;
 }
 
-export interface DoviBox { box: 'dvcC' | 'dvvC' | 'dvwC'; profile: number; level: number; rpu: boolean; el: boolean; bl: boolean; blCompatId: number }
+interface DoviBox { box: 'dvcC' | 'dvvC' | 'dvwC'; profile: number; level: number; rpu: boolean; el: boolean; bl: boolean; blCompatId: number }
 
-export function parseDoviBox(b: Uint8Array, box: Box): DoviBox {
+function parseDoviBox(b: Uint8Array, box: Box): DoviBox {
   const p = box.start + box.header;
   const v = (b[p + 2] << 8) | b[p + 3];
   return {

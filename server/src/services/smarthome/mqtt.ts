@@ -7,7 +7,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { EventEmitter } from 'node:events';
 
-export interface MqttWill { topic: string; payload: string; retain?: boolean; qos?: 0 | 1 }
+interface MqttWill { topic: string; payload: string; retain?: boolean; qos?: 0 | 1 }
 
 export interface MqttOptions {
   /** mqtt://host[:1883] or mqtts://host[:8883] (also tcp:// / ssl://). */
@@ -59,11 +59,11 @@ const u16 = (n: number) => {
   return b;
 };
 
-export function packet(type: number, flags: number, body: Buffer): Buffer {
+function packet(type: number, flags: number, body: Buffer): Buffer {
   return Buffer.concat([Buffer.from([(type << 4) | flags]), varint(body.length), body]);
 }
 
-export function encodeConnect(o: MqttOptions): Buffer {
+function encodeConnect(o: MqttOptions): Buffer {
   let flags = 0x02; // clean session
   const payload: Buffer[] = [str(o.clientId)];
   if (o.will) {
@@ -82,7 +82,7 @@ export function encodeConnect(o: MqttOptions): Buffer {
   return packet(1, 0, Buffer.concat([header, ...payload]));
 }
 
-export function encodePublish(topic: string, payload: string | Buffer, opts: { qos?: 0 | 1; retain?: boolean; id?: number } = {}): Buffer {
+function encodePublish(topic: string, payload: string | Buffer, opts: { qos?: 0 | 1; retain?: boolean; id?: number } = {}): Buffer {
   const qos = opts.qos ?? 0;
   const parts: Uint8Array[] = [str(topic)];
   if (qos > 0) parts.push(u16(opts.id ?? 1));
@@ -91,7 +91,7 @@ export function encodePublish(topic: string, payload: string | Buffer, opts: { q
 }
 
 /** Split a byte stream into complete MQTT packets; returns the packets and any leftover bytes. */
-export function readPackets(buf: Buffer): { packets: { type: number; flags: number; body: Buffer }[]; rest: Buffer } {
+function readPackets(buf: Buffer): { packets: { type: number; flags: number; body: Buffer }[]; rest: Buffer } {
   const packets: { type: number; flags: number; body: Buffer }[] = [];
   let off = 0;
   while (off + 2 <= buf.length) {

@@ -48,7 +48,7 @@ const COMPRESSIBLE = /^(application\/(json|javascript|xml|manifest\+json)|text\/
  * gzip. Streamed bodies (media, images, files sent from disk, segments) are never touched; static assets are served
  * pre-compressed from the build (web/dist/assets/*.br|.gz).
  */
-export async function compressPayload(req: { method: string; headers: Record<string, string | string[] | undefined> }, reply: { statusCode: number; getHeader(n: string): unknown; header(n: string, v: string): unknown; removeHeader(n: string): unknown }, payload: unknown): Promise<unknown> {
+async function compressPayload(req: { method: string; headers: Record<string, string | string[] | undefined> }, reply: { statusCode: number; getHeader(n: string): unknown; header(n: string, v: string): unknown; removeHeader(n: string): unknown }, payload: unknown): Promise<unknown> {
   if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
   if (req.method === 'HEAD' || reply.statusCode < 200 || reply.statusCode === 204 || reply.statusCode === 206 || reply.statusCode === 304) return payload;
   if (reply.getHeader('content-encoding')) return payload;

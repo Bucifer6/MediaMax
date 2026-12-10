@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { HomeAssistantSettings, StorageSettings, Webhook, WebhookEvent } from '@mediamax/shared';
-import { noCache, requireAdmin, requireUser, requireActingUser } from '../http.js';
+import { noCache, requireAdmin, requireActingUser } from '../http.js';
 import { badRequest } from '../util/errors.js';
 import { newId } from '../util/ids.js';
 import { getSettings, updateSettings } from '../services/settings.js';

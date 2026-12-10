@@ -16,7 +16,7 @@ const MAX_INTRO_SEC = 150;
 const SCAN_INTRO_SEC = 600;
 const SCAN_CREDITS_SEC = 420;
 
-export function fingerprint(file: string, startSec: number, durationSec: number): Promise<Uint32Array> {
+function fingerprint(file: string, startSec: number, durationSec: number): Promise<Uint32Array> {
   return new Promise((resolve, reject) => {
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
     if (startSec > 0) args.push('-ss', String(startSec));

@@ -30,7 +30,7 @@ const ALL_TYPES: RequestMediaType[] = ['movie', 'show', 'artist', 'album', 'book
 const TYPE_WORD: Record<RequestMediaType, string> = { movie: 'movies', show: 'shows', artist: 'music', album: 'music', book: 'books' };
 
 /** The *arr a request type goes to. */
-export const arrKindFor = (t: RequestMediaType): ArrKind => (t === 'movie' ? 'radarr' : t === 'show' ? 'sonarr' : t === 'book' ? 'readarr' : 'lidarr');
+const arrKindFor = (t: RequestMediaType): ArrKind => (t === 'movie' ? 'radarr' : t === 'show' ? 'sonarr' : t === 'book' ? 'readarr' : 'lidarr');
 
 function assertOn() {
   if (!getBranding().features.requests || !getSettings().requests.enabled) throw forbidden('Requests are turned off on this server');
@@ -39,7 +39,7 @@ function assertEnabled() {
   assertOn();
   if (!tmdb.tmdbEnabled()) throw badRequest('Requests need a TMDB API key (Admin → Settings → Metadata)');
 }
-export function assertManager(user: User) {
+function assertManager(user: User) {
   if (!canManageRequests(user)) throw forbidden('Managing requests needs the "Manage requests" permission');
 }
 
@@ -86,7 +86,7 @@ function setOpts(id: string, patch: Partial<RequestOpts>) {
 }
 
 /** Add an entry to a request's timeline. */
-export function logRequest(requestId: string, kind: RequestActivity['kind'], userId: string | null, body: string | null = null) {
+function logRequest(requestId: string, kind: RequestActivity['kind'], userId: string | null, body: string | null = null) {
   db.insert('request_activity', { id: newId(), request_id: requestId, user_id: userId, kind, body, created_at: nowIso() });
   db.run('UPDATE media_requests SET updated_at = ? WHERE id = ?', nowIso(), requestId);
 }
@@ -160,7 +160,7 @@ export async function tvInfo(tmdbId: string): Promise<RequestTvInfo> {
 
 const blKey = (type: string, id: string) => `${type}:${id}`;
 const blacklistSet = () => new Set(db.all('SELECT media_type, external_id FROM request_blacklist').map((r) => blKey(r.media_type, r.external_id)));
-export const isBlacklisted = (type: RequestMediaType, id: string) => !!db.get('SELECT 1 FROM request_blacklist WHERE media_type = ? AND external_id = ?', type, String(id));
+const isBlacklisted = (type: RequestMediaType, id: string) => !!db.get('SELECT 1 FROM request_blacklist WHERE media_type = ? AND external_id = ?', type, String(id));
 
 export function listBlacklist(user: User): BlacklistEntry[] {
   assertManager(user);
@@ -251,7 +251,7 @@ const yearOf = (d: unknown) => (typeof d === 'string' && /^\d{4}/.test(d) ? Numb
 const ratingOf = (r: any) => (typeof r?.value === 'number' && r.value > 0 ? Math.round(r.value * 10) / 10 : null);
 
 /** Lidarr/Readarr lookup results as Discover cards. */
-export function mapLookup(type: 'artist' | 'album' | 'book', x: any): Omit<DiscoverResult, 'availableItemId' | 'requestId' | 'requestStatus'> | null {
+function mapLookup(type: 'artist' | 'album' | 'book', x: any): Omit<DiscoverResult, 'availableItemId' | 'requestId' | 'requestStatus'> | null {
   if (type === 'artist') {
     if (!x?.foreignArtistId) return null;
     const poster = coverOf(x.images, ['poster', 'cover', 'fanart']);

@@ -8,12 +8,12 @@ import type { Cue } from './srt.js';
 import { extractJson, llmChat } from '../ai/llm.js';
 import { fixRomanianDiacritics, isRomanian } from '../subtitleProviders/cleanup.js';
 
-export type ChatFn = (system: string, user: string) => Promise<string | null>;
+type ChatFn = (system: string, user: string) => Promise<string | null>;
 
 const NAMES: Record<string, string> = { en: 'English', ro: 'Romanian', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', hu: 'Hungarian', ru: 'Russian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', bg: 'Bulgarian', el: 'Greek', cs: 'Czech', sv: 'Swedish', uk: 'Ukrainian', sr: 'Serbian', hr: 'Croatian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
-export const languageName = (l: string | null) => (l ? NAMES[l] ?? l : 'the original language');
+const languageName = (l: string | null) => (l ? NAMES[l] ?? l : 'the original language');
 
-export function translationPrompt(from: string | null, to: string): string {
+function translationPrompt(from: string | null, to: string): string {
   const ro = to === 'ro'
     ? '\nWrite correct Romanian with full diacritics: ă â î ș ț (ș and ț with a comma below, never the cedilla forms ş ţ). Use natural spoken Romanian, informal "tu" between friends unless the scene is formal.'
     : '';

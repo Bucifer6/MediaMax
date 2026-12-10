@@ -17,9 +17,9 @@ import { extractTar } from './stems.js';
 const log = logger('ort');
 
 export const ORT_VERSION = '1.23.2';
-export const ORT_URL = `https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-${ORT_VERSION}.tgz`;
+const ORT_URL = `https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-${ORT_VERSION}.tgz`;
 /** npm integrity of the tarball above (sha512, base64), as recorded in package-lock.json. */
-export const ORT_INTEGRITY = 'sha512-T09JUtMn+CZLk3mFwqiH0lgQf+4S7+oYHHtk6uhaYAAJI95bTcKi5bOOZYwORXfS/RLZCjDDEXGWIuOCAFlEjg==';
+const ORT_INTEGRITY = 'sha512-T09JUtMn+CZLk3mFwqiH0lgQf+4S7+oYHHtk6uhaYAAJI95bTcKi5bOOZYwORXfS/RLZCjDDEXGWIuOCAFlEjg==';
 const MAX_BYTES = 200 * 1024 * 1024;
 /** Browser files we keep: dist/ort*.mjs and dist/ort*.wasm (top level of dist only). */
 const KEEP = /^package\/dist\/(ort[\w.-]*\.(?:mjs|wasm))$/;

@@ -28,7 +28,7 @@ export function calendarRange(from?: string | null, to?: string | null, now = ne
 }
 
 /** Shows the viewer follows: they've watched or started an episode, or the show is on My List. */
-export function followedShows(userId: string): Set<string> {
+function followedShows(userId: string): Set<string> {
   return new Set(db.all<{ id: string }>(
     `SELECT DISTINCT i.grandparent_id id FROM user_data ud JOIN items i ON i.id = ud.item_id
      WHERE ud.user_id = ? AND i.type = 'episode' AND i.grandparent_id IS NOT NULL AND (ud.played = 1 OR ud.position_ms > 0)

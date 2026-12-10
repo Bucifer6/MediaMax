@@ -43,3 +43,7 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Poll signatures (`watch:pollSignatures`) repeat each root path per folder (~2–3 MB for a 20k-folder share, rewritten on each poll that sees a change); store folder names relative to the root.
 - Low — `confinedPath`: add a Windows test that a junction inside the data folder pointing at another data-folder file is still refused.
 - Low — `server/test/livetv-followups.test.ts` "an .xz guide download that fails mid-way stops xz" hangs on Windows (xz is killed, exit 143, but the test never finishes); passes on Linux CI. `npm test` on Windows waits on it indefinitely (found 2026-12-09).
+- Low — Home calls accessClause → allowedLibraryIds → getBranding once per row (~37 settings reads and ~18 library-list reads per load, under 1 ms in all); a per-request memo would remove them.
+- Low — Live TV programme search scans every programme title (~50 ms with a 200,000-programme guide); an FTS5 trigram index would fix it at the cost of extra writes on each guide refresh.
+- Low — Filtered library pages (genre, unwatched) count the total with json_each on every page (~20–30 ms on 20,000 movies).
+- Low — The SQLite cache (64 MB) and memory map (256 MB) make the server look large in Task Manager on big libraries; the map is file cache the OS can take back. Lower them only with a perf run.

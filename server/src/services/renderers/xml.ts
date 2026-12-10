@@ -15,7 +15,7 @@ export function xmlEscape(s: unknown): string {
     .replace(/'/g, '&apos;');
 }
 
-export function xmlUnescape(s: string): string {
+function xmlUnescape(s: string): string {
   return s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -77,7 +77,7 @@ export function soapFault(xml: string): { code: number | null; description: stri
 
 /* ------------------------------ DIDL-Lite ---------------------------- */
 
-export interface DidlRes {
+interface DidlRes {
   url: string;
   protocolInfo: string;
   durationMs?: number | null;
@@ -139,7 +139,7 @@ export function didlLite(i: DidlItem): string {
 /* ----------------------------- protocolInfo -------------------------- */
 
 /** DLNA flags: streaming transfer + background + connection stall + DLNA 1.5. */
-export const DLNA_FLAGS = '01700000000000000000000000000000';
+const DLNA_FLAGS = '01700000000000000000000000000000';
 
 /** The 4th protocolInfo field. Direct files allow byte seeks (OP=01); live transcodes don't (OP=00, CI=1). */
 export function dlnaFeatures(o: { pn?: string | null; transcoded: boolean }): string {

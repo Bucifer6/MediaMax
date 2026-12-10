@@ -44,7 +44,7 @@ export function formatForCodec(codec: string): SubtitleFormat | null {
 export const isImageFormat = (f: SubtitleFormat | null) => f === 'pgs' || f === 'vobsub' || f === 'dvb';
 
 /** Raw file extension the client fetches for a format (null: can't be served raw, needs burn-in). */
-export function rawExtFor(f: SubtitleFormat | null): RawExt | null {
+function rawExtFor(f: SubtitleFormat | null): RawExt | null {
   if (f === 'srt' || f === 'vtt' || f === 'ass') return f;
   // DVB teletext (recordings) is decoded to text by ffmpeg's libzvbi decoder.
   if (f === 'teletext') return 'srt';
@@ -217,7 +217,7 @@ function codecArgs(ext: RawExt, srcFormat: SubtitleFormat | null, srcCodec: stri
 }
 
 /** Which raw extensions a source can be served as. Text sources: their own format plus vtt/srt; ASS also as ASS. */
-export function allowedExts(format: SubtitleFormat | null): RawExt[] {
+function allowedExts(format: SubtitleFormat | null): RawExt[] {
   if (format === 'pgs') return ['sup'];
   if (format === 'ass') return ['ass', 'vtt', 'srt'];
   if (format === 'vtt') return ['vtt', 'srt'];
@@ -370,7 +370,7 @@ const fontLists = new Map<string, Promise<AttachmentInfo[]>>();
 interface AttachmentInfo { index: number; name: string; mimeType: string | null }
 
 /** Matroska attachments that are fonts (ffprobe), cached per file version. */
-export function fontAttachments(mediaId: string): Promise<AttachmentInfo[]> {
+function fontAttachments(mediaId: string): Promise<AttachmentInfo[]> {
   const m = mediaRow(mediaId);
   const key = `${mediaId}_${m.mtime ?? 0}`;
   let p = fontLists.get(key);

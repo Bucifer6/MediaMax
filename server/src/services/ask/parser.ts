@@ -91,7 +91,7 @@ const LANGUAGES: [RegExp, string, string][] = [
   [/\b(swedish|scandinavian|suedeze?)\b/, 'sv', 'Swedish'],
   [/\b(danish|daneze?)\b/, 'da', 'Danish'],
 ];
-export const LANGUAGE_LABEL: Record<string, string> = Object.fromEntries(LANGUAGES.map(([, c, l]) => [c, l]));
+const LANGUAGE_LABEL: Record<string, string> = Object.fromEntries(LANGUAGES.map(([, c, l]) => [c, l]));
 
 const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, an: 1, a: 1, o: 1, un: 1, una: 1, doua: 2, doi: 2, trei: 3 };
 const toNum = (s: string) => (NUM_WORDS[s] ?? Number(s.replace(',', '.')));

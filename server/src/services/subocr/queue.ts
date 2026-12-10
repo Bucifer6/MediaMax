@@ -30,10 +30,10 @@ import { buildCues, cleanOcrText, ocrSrt, pickTesseractLanguage, type OcrEvent }
 
 const log = logger('subtitle-ocr');
 
-export const OCR_PROVIDER_ID = 'ocr';
+const OCR_PROVIDER_ID = 'ocr';
 setProviderLabel(OCR_PROVIDER_ID, 'OCR');
 
-export const DEFAULT_OCR_SETTINGS: SubtitleOcrSettings = { scheduled: false, preferOverBurnIn: true };
+const DEFAULT_OCR_SETTINGS: SubtitleOcrSettings = { scheduled: false, preferOverBurnIn: true };
 export const ocrSettings = (): SubtitleOcrSettings => ({ ...DEFAULT_OCR_SETTINGS, ...(getSettings().subtitles?.ocr ?? {}) });
 
 const workDir = (jobId: string) => path.join(config.cacheDir, 'subtitle-ocr', jobId.replace(/[^\w-]/g, '_'));
@@ -41,12 +41,12 @@ const workDir = (jobId: string) => path.join(config.cacheDir, 'subtitle-ocr', jo
 type Sub = SubtitleStream & { path?: string };
 
 /** Bitmap tracks of a media file that can be read (PGS, VobSub, DVB). */
-export const bitmapTracks = (subs: Sub[]) => subs.filter((s) => isImageFormat(formatForCodec(s.codec)));
+const bitmapTracks = (subs: Sub[]) => subs.filter((s) => isImageFormat(formatForCodec(s.codec)));
 /** The text copy OCR made of a bitmap track, if any. */
-export const ocrCopyOf = (subs: Sub[], index: number) => subs.find((s) => s.ocrOf === index);
+const ocrCopyOf = (subs: Sub[], index: number) => subs.find((s) => s.ocrOf === index);
 
 /** "English (OCR)": the source track's own title, else its language's English name. */
-export function ocrTitle(track: Pick<SubtitleStream, 'title' | 'language'>): string {
+function ocrTitle(track: Pick<SubtitleStream, 'title' | 'language'>): string {
   let name = track.title?.trim() || '';
   if (!name) {
     const code = lang2(track.language);
@@ -194,7 +194,7 @@ export interface OcrDeps {
   languages: () => Promise<string[]>;
 }
 
-export const defaultOcrDeps = (): OcrDeps => ({
+const defaultOcrDeps = (): OcrDeps => ({
   read: readBitmapTrack,
   recognise: (images, language, dir, signal) => recognise(images, language, dir, signal),
   languages: async () => {

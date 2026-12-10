@@ -45,7 +45,7 @@ interface FileEntry {
 }
 
 /** A file (or a folder of media files) left out of a scan because its name is not valid UTF-8. */
-export interface SkippedName {
+interface SkippedName {
   /** Printable path: invalid bytes shown as \xNN. */
   path: string;
   /** Media files inside, for a skipped folder. */
@@ -348,7 +348,7 @@ const THEME_VIDEO = ['mp4', 'm4v', 'webm', 'mov', 'mkv'];
 const MAX_THEMES = 10;
 
 /** Theme media of a title (Emby/Jellyfin/Kodi layout): theme.mp3 or theme-music/*, and backdrops/* videos. */
-export interface ThemeMedia {
+interface ThemeMedia {
   songs: string[];
   videos: string[];
 }
@@ -804,7 +804,7 @@ const MUSIC_TAG_VERSION = 3;
  * With one: the library artist that already has it (name variants merge), else the name-based id unless that one
  * belongs to a different MBID from tags (two artists sharing a name stay apart).
  */
-export function resolveMusicArtist(libraryId: string, name: string, mbid: string | null): string {
+function resolveMusicArtist(libraryId: string, name: string, mbid: string | null): string {
   const nameId = stableId(libraryId, 'artist', name.toLowerCase());
   if (!mbid) return nameId;
   const byMb = db.get<{ id: string }>("SELECT id FROM items WHERE library_id = ? AND type = 'artist' AND json_extract(external_ids, '$.musicbrainzArtist') = ? LIMIT 1", libraryId, mbid);
@@ -818,7 +818,7 @@ export function resolveMusicArtist(libraryId: string, name: string, mbid: string
 }
 
 /** Album item under an artist: by release MBID when tagged (deluxe and standard editions stay apart), else by name. */
-export function resolveMusicAlbum(artistId: string, name: string, releaseMbid: string | null): string {
+function resolveMusicAlbum(artistId: string, name: string, releaseMbid: string | null): string {
   const nameId = stableId(artistId, 'album', name.toLowerCase());
   if (!releaseMbid) return nameId;
   const byMb = db.get<{ id: string }>("SELECT id FROM items WHERE parent_id = ? AND type = 'album' AND json_extract(external_ids, '$.musicbrainzRelease') = ? LIMIT 1", artistId, releaseMbid);
@@ -983,7 +983,7 @@ async function scanFlat(ctx: ScanCtx, files: FileEntry[], type: 'photo' | 'video
 
 const DATE_ADDED: DateAddedSource[] = ['scan', 'created', 'modified'];
 export const isDateAddedSource = (v: unknown): v is DateAddedSource => DATE_ADDED.includes(v as DateAddedSource);
-export const libraryDateAdded = (v: unknown): DateAddedSource => (isDateAddedSource(v) ? v : 'scan');
+const libraryDateAdded = (v: unknown): DateAddedSource => (isDateAddedSource(v) ? v : 'scan');
 
 /**
  * The date added a file gets under a rule, in ms (null = keep the scan time). `created` falls back to the modification
@@ -1004,7 +1004,7 @@ const PARENT_LEVELS: [string, string][] = [['season', 'episode'], ['album', 'tra
  * Apply a library's "date added" rule. `since` = only items added at or after it (the ones a scan just created),
  * null = every item (Recalculate date added). `files` saves a stat per file during a scan. Returns items changed.
  */
-export async function applyDateAdded(libId: string, since: string | null, files?: Map<string, { birthtime: number; mtime: number }>): Promise<number> {
+async function applyDateAdded(libId: string, since: string | null, files?: Map<string, { birthtime: number; mtime: number }>): Promise<number> {
   const lib = db.get<{ type: string; date_added: string }>('SELECT type, date_added FROM libraries WHERE id = ?', libId);
   if (!lib || lib.type.startsWith('iptv-') || lib.type === 'podcasts') return 0;
   const rule = libraryDateAdded(lib.date_added);

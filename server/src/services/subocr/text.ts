@@ -20,7 +20,7 @@ const TESSERACT: Record<string, string[]> = {
 };
 
 /** Tesseract language data names a track's language would use (empty when unknown). */
-export function tesseractCodes(language: string | null | undefined): string[] {
+function tesseractCodes(language: string | null | undefined): string[] {
   const l = lang2(language);
   if (!l) return [];
   return TESSERACT[l] ?? (/^[a-z]{3}$/.test(l) ? [l] : []);

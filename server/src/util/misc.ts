@@ -1,7 +1,7 @@
 export const nowIso = () => new Date().toISOString();
 
 /** Remote media must use a network protocol — never file:, concat:, pipe: etc. (a hostile playlist could read local files). */
-export const SAFE_URL = /^(https?|rtmps?|rtsp|rtp|udp|srt):\/\//i;
+const SAFE_URL = /^(https?|rtmps?|rtsp|rtp|udp|srt):\/\//i;
 export const isSafeRemoteUrl = (u: string | null | undefined) => !!u && SAFE_URL.test(u.trim());
 /** FFmpeg input options that restrict remote inputs to network protocols. */
 export const REMOTE_PROTOCOLS = ['-protocol_whitelist', 'http,https,tcp,tls,crypto,rtmp,rtmps,rtmpt,rtsp,rtp,udp,srt,httpproxy'];
@@ -52,8 +52,6 @@ export function isPlausibleEmail(s: string): boolean {
   const dot = domain.lastIndexOf('.');
   return dot > 0 && dot < domain.length - 1;
 }
-
-export const bool = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
 
 export function toInt(v: unknown, def: number, min = -Infinity, max = Infinity): number {
   const n = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);

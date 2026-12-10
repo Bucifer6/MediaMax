@@ -10,7 +10,8 @@
     "rootDir": "src",
     "sourceMap": true,
     "resolveJsonModule": true,
-    "noUnusedLocals": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "customConditions": [
       "mediamax-dist"
     ],

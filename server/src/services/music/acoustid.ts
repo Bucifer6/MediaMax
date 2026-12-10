@@ -78,7 +78,7 @@ export async function fingerprint(file: string, durationMs: number | null): Prom
 }
 
 /** AcoustID lookup results → candidates, best first (one per linked recording). */
-export function mapAcoustIdResults(results: any[]): AcoustIdCandidate[] {
+function mapAcoustIdResults(results: any[]): AcoustIdCandidate[] {
   const out: AcoustIdCandidate[] = [];
   for (const r of results ?? []) {
     const score = Number(r.score) || 0;
@@ -161,14 +161,14 @@ export function applyIdentification(itemId: string, c: Pick<AcoustIdCandidate, '
 }
 
 /** Tracks with no recording MBID and no usable artist/title tags, not yet identified. */
-export const UNTAGGED_WHERE = `i.type = 'track' AND json_extract(i.external_ids, '$.musicbrainzRecording') IS NULL
+const UNTAGGED_WHERE = `i.type = 'track' AND json_extract(i.external_ids, '$.musicbrainzRecording') IS NULL
   AND (COALESCE(json_extract(i.extra, '$.tags.artist'), '') = '' OR COALESCE(json_extract(i.extra, '$.tags.title'), '') = '')
   AND json_extract(i.provider_meta, '$.identified') IS NULL`;
 
 export const countUntagged = () => db.get<{ n: number }>(`SELECT COUNT(*) n FROM items i WHERE ${UNTAGGED_WHERE}`)!.n;
 
 /** Tracks with no recording MBID, tagged or not, not yet identified. */
-export const UNIDENTIFIED_WHERE = `i.type = 'track' AND json_extract(i.external_ids, '$.musicbrainzRecording') IS NULL
+const UNIDENTIFIED_WHERE = `i.type = 'track' AND json_extract(i.external_ids, '$.musicbrainzRecording') IS NULL
   AND json_extract(i.provider_meta, '$.identified') IS NULL`;
 
 /** Not looked up yet, or a failed / empty lookup more than 30 days ago. */

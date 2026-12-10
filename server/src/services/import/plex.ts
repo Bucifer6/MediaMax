@@ -28,7 +28,7 @@ import {
 const log = logger('server-import');
 const PAGE = 1000;
 /** plex.tv's address; tests point it at a stub. */
-export const plexTvBase = () => trimTrailingSlashes(process.env.MEDIAMAX_PLEX_TV_URL || 'https://plex.tv');
+const plexTvBase = () => trimTrailingSlashes(process.env.MEDIAMAX_PLEX_TV_URL || 'https://plex.tv');
 const CLIENT = { 'X-Plex-Product': 'Vibe', 'X-Plex-Client-Identifier': 'mediamax-importer', 'X-Plex-Version': '1' };
 const OWNER_ACCOUNT = 1; // The owner's accountID in the server's own history.
 
@@ -51,7 +51,7 @@ interface PlexSection { key: string; title: string; type: string; Location?: { p
 export interface PlexContainer { MediaContainer?: { size?: number; totalSize?: number; Metadata?: PlexMd[]; Directory?: PlexSection[]; machineIdentifier?: string; friendlyName?: string; version?: string } }
 
 /** A plex.tv user, plus what the server's shared-server list says about them. */
-export interface PlexRawUser {
+interface PlexRawUser {
   plexId: string; title: string; owner: boolean; home: boolean; restricted: boolean; token: string | null;
   /** Section keys shared with the user; null = all libraries. */
   sections: string[] | null; allowSync: boolean; allowTuners: number; filters: string[]; sectionsKnown: boolean;
@@ -203,7 +203,7 @@ export function plexFilterRating(filters: string[]): { rating: string | null; de
   return { rating: best == null ? null : RATINGS[best], deny };
 }
 
-export function mapPlexUser(name: string, u: PlexRawUser, folders: SrcFolder[], libs: ImportLibraryMapping[]): MappedUser {
+function mapPlexUser(name: string, u: PlexRawUser, folders: SrcFolder[], libs: ImportLibraryMapping[]): MappedUser {
   const notes: string[] = [];
   if (u.owner) {
     return {
@@ -309,7 +309,7 @@ export const plexDriver: Driver = {
     }
   },
 
-  async open(c: Conn, matcher: Matcher | null, want: Want): Promise<Session> {
+  async open(c: Conn, matcher: Matcher | null): Promise<Session> {
     const id = await identity(c);
     const sections = (await pms<PlexContainer>(c.url, c.apiKey, '/library/sections'))?.MediaContainer?.Directory ?? [];
     const video = sections.filter((s) => s.type === 'movie' || s.type === 'show');

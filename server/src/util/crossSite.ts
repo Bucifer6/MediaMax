@@ -11,7 +11,7 @@ import { forbidden } from './errors.js';
  * Routes that trust the home network instead of a credential (profile picker, passwordless profiles, DLNA) refuse
  * such requests: otherwise any web page a person on the LAN opens could sign in as a profile and read the token.
  */
-export function isCrossSiteBrowserRequest(req: FastifyRequest): boolean {
+function isCrossSiteBrowserRequest(req: FastifyRequest): boolean {
   const site = req.headers['sec-fetch-site'];
   if (site === 'cross-site') return true;
   // The browser's own verdict, also right behind a reverse proxy that rewrites Host.
@@ -41,7 +41,7 @@ const LOCAL_NAME = /^(localhost|[\w-]+)$|\.(local|lan|home|internal|home\.arpa|l
  * address. A page whose own name an attacker re-pointed at the server (DNS rebinding) passes the same-origin checks
  * above, but carries the attacker's name in Host.
  */
-export function addressedToThisServer(req: FastifyRequest): boolean {
+function addressedToThisServer(req: FastifyRequest): boolean {
   let publicHost: string | null = null;
   try {
     const url = getSettings().publicUrl;

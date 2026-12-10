@@ -23,7 +23,7 @@ interface Waveform {
 const onePole = (fc: number, sr: number) => 1 - Math.exp((-2 * Math.PI * fc) / sr);
 
 /** Three-band peak waveform (0–1 per band, normalised to the track's maximum). */
-export function bandWaveform(pcm: Float32Array, sr: number, rate = WAVE_RATE): Waveform {
+function bandWaveform(pcm: Float32Array, sr: number, rate = WAVE_RATE): Waveform {
   const hop = sr / rate;
   const n = Math.ceil(pcm.length / hop);
   const low = new Float32Array(n);
@@ -278,8 +278,8 @@ export function phraseMixPoints(phrases: DjPhrase[], downbeatMs: number, bpm: nu
 /* ------------------------------ best mix points ------------------------------ */
 
 /** Tracks merge only in the outgoing track's last quarter and the incoming track's first quarter (of their audible parts). */
-export const MIX_OUT_FROM = 0.75;
-export const MIX_IN_UNTIL = 0.25;
+const MIX_OUT_FROM = 0.75;
+const MIX_IN_UNTIL = 0.25;
 
 type MixTrack = Pick<TrackAnalysis, 'bpm' | 'downbeatMs' | 'beatOffsetMs' | 'cueInMs' | 'cueOutMs' | 'phrases'>;
 

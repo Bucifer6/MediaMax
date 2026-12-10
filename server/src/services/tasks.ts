@@ -79,7 +79,7 @@ interface TaskState {
 }
 
 /** ffmpeg arguments for an episode/video thumbnail; HDR sources are tone-mapped (at 360 lines) so they aren't washed out. */
-export function thumbArgs(file: string, atSec: number, dest: string, range: VideoRangeInfo | null, o: { toneMap: boolean; hasFilter?: (f: string) => boolean; placeboWorks?: boolean } = { toneMap: false }): string[] {
+function thumbArgs(file: string, atSec: number, dest: string, range: VideoRangeInfo | null, o: { toneMap: boolean; hasFilter?: (f: string) => boolean; placeboWorks?: boolean } = { toneMap: false }): string[] {
   const tm = o.toneMap ? imageToneMapFilters(range, 360, { hasFilter: o.hasFilter ?? hasFilter, placeboWorks: o.placeboWorks, algorithm: toneMapAlgorithmFor(range, getSettings().transcoding) }) : [];
   return ['-v', 'error', '-y', '-threads', '1', '-ss', String(atSec), '-i', file, '-frames:v', '1', '-vf', [...tm, "scale='min(640,iw)':-2"].join(','), '-q:v', '4', dest];
 }
@@ -507,7 +507,7 @@ export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): 
 
 /** Scheduled tasks that keep the CPU busy for a long time: at most one of them runs at once (manual runs are not held back). */
 const HEAVY_TASKS = new Set([...DISK_TASKS, 'ask-embeddings', 'identify-untagged', 'recognise-music', 'auto-subtitles', 'refresh-metadata']);
-export const isHeavyTask = (id: string) => HEAVY_TASKS.has(id);
+const isHeavyTask = (id: string) => HEAVY_TASKS.has(id);
 
 let timers: NodeJS.Timeout[] = [];
 

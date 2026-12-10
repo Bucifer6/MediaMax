@@ -33,7 +33,7 @@ export function streamingSettings(): StreamingSettings {
 /* ------------------------------- limits -------------------------------- */
 
 /** Share of measured throughput a stream may use (headroom for bitrate peaks and other traffic). */
-export const BANDWIDTH_SAFETY = 0.8;
+const BANDWIDTH_SAFETY = 0.8;
 
 export interface BitrateCaps {
   /** Hard cap from device profile, user preference and the remote limit (kbps); Infinity = none. */
@@ -54,7 +54,7 @@ export function bitrateCaps(i: { profileMax?: number | null; userMax?: number | 
 /* -------------------------------- ladder -------------------------------- */
 
 /** Rungs (H.264-equivalent video kbps), matching the clients' quality presets. */
-export const RUNGS: { height: number; kbps: number }[] = [
+const RUNGS: { height: number; kbps: number }[] = [
   { height: 2160, kbps: 20000 },
   { height: 1440, kbps: 10000 },
   { height: 1080, kbps: 8000 },
@@ -62,7 +62,7 @@ export const RUNGS: { height: number; kbps: number }[] = [
   { height: 480, kbps: 1500 },
   { height: 360, kbps: 720 },
 ];
-export const MAX_RENDITIONS = 4;
+const MAX_RENDITIONS = 4;
 const MIN_KBPS = 300;
 
 export interface LadderInput {
@@ -222,7 +222,7 @@ interface Entry { job: RenditionJob; lastUsed: number; started: boolean }
 let incarnation = 0;
 const managers = new Set<RenditionManager>();
 /** Encoders running for adaptive sessions across the server. */
-export const adaptiveEncoderCount = () => [...managers].reduce((a, m) => a + m.runningCount(), 0);
+const adaptiveEncoderCount = () => [...managers].reduce((a, m) => a + m.runningCount(), 0);
 
 export class RenditionManager {
   private readonly entries = new Map<number, Entry>();

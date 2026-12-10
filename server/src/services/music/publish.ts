@@ -215,7 +215,7 @@ export function dueSteps(userId: string, now: number = Date.now()): MadeForYouSt
  * Enabled people with a music play in the last 60 days, and new listeners (no liked songs, hardly any plays) who can
  * hear music and used the server in that time: they get the starter lists of new music.
  */
-export function activeUserIds(now: number = Date.now()): string[] {
+function activeUserIds(now: number = Date.now()): string[] {
   const since = new Date(now - ACTIVE_DAYS * DAY).toISOString();
   const listening = db.all<{ id: string }>(
     `SELECT u.id FROM users u WHERE u.disabled = 0 AND EXISTS (SELECT 1 FROM play_history p JOIN items i ON i.id = p.item_id

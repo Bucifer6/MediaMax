@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-10 (branch claude/intelligent-pascal-xd8edr)
+Updated: 2026-12-10 (branch claude/trusting-gauss-ul2rev)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -26,6 +26,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Copies of shared code: `node scripts/sync-types.mjs` (CI fails if they drift).
 - Server tests: `npm test` (all) · one file: `cd server && node --import tsx --import ./test/setup.ts --test test/<name>.test.ts`.
 - Web tests: `npm test -w web` · Mobile: `cd apps/mobile && npx tsc --noEmit && npm test`.
+- Unused code: `server/tsconfig.json` has `noUnusedLocals` + `noUnusedParameters`, so the build fails on an unused import,
+  variable, parameter or non-exported function. Export only what another file (a test included) imports.
+- Speed: `npm run perf` (see docs/PERFORMANCE.md) · one request's SQL: `node scripts/perf/trace.mjs <api path>`.
 
 ## Areas
 ### Shared contract (`shared/src/`)
@@ -336,3 +339,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `MEDIAMAX_MDBLIST_API_BASE`, `MEDIAMAX_TRAKT_API_BASE`, `MEDIAMAX_SIMKL_API_BASE`).
 - Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
+- Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
+- DJ / sound analysis PCM: one ffmpeg decoder, `services/dj/soundAnalysis.ts decodeWindow` (`analysis.ts decodePcm` wraps it).
+- Watch out: server tests load modules with `await import('../src/…')`, which dead-code tools (knip) don't follow; grep
+  `server/test` before removing an export. `toUser(row, allRows?)`: pass every user row when converting a list (no query per user).

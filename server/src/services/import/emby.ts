@@ -33,7 +33,7 @@ export interface EmbyItem {
   People?: { Name?: string; Role?: string; Type?: string }[]; OfficialRating?: string; CommunityRating?: number; PremiereDate?: string;
   ImageTags?: Record<string, string>; BackdropImageTags?: string[];
 }
-export interface EmbyPolicy {
+interface EmbyPolicy {
   IsAdministrator?: boolean; IsHidden?: boolean; IsDisabled?: boolean; EnableRemoteAccess?: boolean; EnableLiveTvAccess?: boolean;
   EnableLiveTvManagement?: boolean; EnableContentDownloading?: boolean; EnableVideoPlaybackTranscoding?: boolean; EnableAllFolders?: boolean;
   EnabledFolders?: string[]; SimultaneousStreamLimit?: number; MaxParentalRating?: number | null;
@@ -48,7 +48,7 @@ interface EmbyInfo { Id?: string; ServerName?: string; Version?: string; Product
 
 const PAGE = 1000;
 
-export class EmbyClient {
+class EmbyClient {
   readonly label: string;
   /** Jellyfin 10.9+ dropped `/Users/{id}/Items`; flips to `/Items?userId=` on the first 404. */
   private legacyItems = true;
@@ -149,7 +149,7 @@ export function embyRating(v: number | null | undefined): string | null {
 }
 
 /** Jellyfin 10.9+ scores ratings as ages (PG = 10, PG-13 = 13, R = 17, NC-17 = 18). */
-export const jellyfinRating = (v: number | null | undefined) => ratingForAge(v);
+const jellyfinRating = (v: number | null | undefined) => ratingForAge(v);
 
 export const embyFolder = (f: EmbyFolder): SrcFolder => ({
   id: String(f.ItemId ?? f.Id ?? f.Guid ?? f.Name),

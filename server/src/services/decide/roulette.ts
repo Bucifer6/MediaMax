@@ -12,8 +12,8 @@ import { ensureIptvDetails } from '../livetv/livetv.js';
 import { MOODS, clampList, filterSql, numOrNull, pickWeight, rngFor, shuffle, weightedIndex } from './common.js';
 
 /** Upper bound on candidates considered per spin (keeps big libraries fast). */
-export const CANDIDATE_CAP = 1500;
-export const DECOYS = 20;
+const CANDIDATE_CAP = 1500;
+const DECOYS = 20;
 
 interface Candidate {
   id: string;

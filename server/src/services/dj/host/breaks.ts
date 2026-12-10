@@ -22,13 +22,13 @@ import { logger } from '../../../util/log.js';
 
 const log = logger('dj-host');
 
-export const DEFAULT_RADIO_HOST: RadioHostPrefs = {
+const DEFAULT_RADIO_HOST: RadioHostPrefs = {
   enabled: false, chattiness: 'light',
   categories: { announce: true, facts: true, jokes: false, weather: true, time: true, stats: true },
   voice: null,
 };
 
-export function radioHostPrefs(user: User): RadioHostPrefs {
+function radioHostPrefs(user: User): RadioHostPrefs {
   const p = user.preferences?.radioHost;
   return { ...DEFAULT_RADIO_HOST, ...(p ?? {}), categories: { ...DEFAULT_RADIO_HOST.categories, ...(p?.categories ?? {}) } };
 }
@@ -36,7 +36,7 @@ export const yourDjCommentary = (user: User): YourDjCommentary => user.preferenc
 
 /* ------------------------------ text helpers ------------------------------ */
 
-export const WORDS_PER_SEC = 3;
+const WORDS_PER_SEC = 3;
 export const wordCount = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
 const by = (t: TrackInfo) => (t.artist ? `${t.title} by ${t.artist}` : t.title);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

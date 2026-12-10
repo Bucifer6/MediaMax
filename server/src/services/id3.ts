@@ -16,7 +16,7 @@ export interface SyltEntry {
   /** Raw timestamp (ms or MPEG frames, see `format`). */
   timestamp: number;
 }
-export interface SyltFrame {
+interface SyltFrame {
   language: string;
   /** 1 = MPEG frames, 2 = milliseconds. */
   format: number;
@@ -24,7 +24,7 @@ export interface SyltFrame {
   descriptor: string;
   entries: SyltEntry[];
 }
-export interface UsltFrame {
+interface UsltFrame {
   language: string;
   descriptor: string;
   text: string;
@@ -48,7 +48,7 @@ function unsync(b: Buffer): Buffer {
 }
 
 /** Decode a string of ID3 text encoding `enc` (0 Latin-1, 1 UTF-16 + BOM, 2 UTF-16BE, 3 UTF-8). */
-export function decodeId3Text(b: Buffer, enc: number): string {
+function decodeId3Text(b: Buffer, enc: number): string {
   if (enc === 0) return b.toString('latin1');
   if (enc === 3) return b.toString('utf8');
   let le = enc === 1;
@@ -75,7 +75,7 @@ function readTerminated(b: Buffer, o: number, enc: number): [string, number] {
   return [decodeId3Text(b.subarray(o, e), enc), e + 2];
 }
 
-export function parseSylt(body: Buffer): SyltFrame | null {
+function parseSylt(body: Buffer): SyltFrame | null {
   if (body.length < 6) return null;
   const enc = body[0];
   const language = body.subarray(1, 4).toString('latin1');
@@ -92,7 +92,7 @@ export function parseSylt(body: Buffer): SyltFrame | null {
   return { language, format, contentType, descriptor, entries };
 }
 
-export function parseUslt(body: Buffer): UsltFrame | null {
+function parseUslt(body: Buffer): UsltFrame | null {
   if (body.length < 4) return null;
   const enc = body[0];
   const language = body.subarray(1, 4).toString('latin1');

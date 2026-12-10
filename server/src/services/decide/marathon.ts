@@ -15,9 +15,9 @@ import { candidates, chooseEpisode, parseFilters } from './roulette.js';
 import { clampList, pickWeight, rngFor, weightedIndex } from './common.js';
 import { ensureIptvDetails } from '../livetv/livetv.js';
 
-export const MARATHON_TTL_MS = 12 * 3600_000;
-export const MAX_MARATHONS_PER_USER = 5;
-export const DEFAULT_STILL_WATCHING: StillWatchingSettings = { enabled: true, afterItems: 2, afterMinutes: 240 };
+const MARATHON_TTL_MS = 12 * 3600_000;
+const MAX_MARATHONS_PER_USER = 5;
+const DEFAULT_STILL_WATCHING: StillWatchingSettings = { enabled: true, afterItems: 2, afterMinutes: 240 };
 
 interface Marathon extends MarathonState {
   userId: string;
@@ -63,7 +63,7 @@ function get(user: User, id: string): Marathon {
 }
 
 /** The next playable title (movie or episode) for the marathon, honouring access, filters and exclusions. */
-export async function pickNext(user: User, m: Pick<Marathon, 'filters' | 'showId' | 'played' | 'skipped' | 'rng'> & { currentItemId?: string | null }): Promise<Item | null> {
+async function pickNext(user: User, m: Pick<Marathon, 'filters' | 'showId' | 'played' | 'skipped' | 'rng'> & { currentItemId?: string | null }): Promise<Item | null> {
   const exclude = [...m.played, ...m.skipped, ...(m.currentItemId ? [m.currentItemId] : [])];
   // IPTV (Xtream) shows only get their episodes when first opened: load them before choosing one.
   if (m.showId) {

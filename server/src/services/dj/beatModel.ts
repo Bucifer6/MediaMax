@@ -27,7 +27,7 @@ const log = logger('dj');
  * Beat This! `final0` (CPJKU, MIT) as exported to ONNX by @jgorset/beat-this 1.x (MIT). Release assets can be
  * replaced, so the file is pinned by SHA-256 and anything else is rejected.
  */
-export const MODEL = Object.freeze({
+const MODEL = Object.freeze({
   name: 'Beat This! (final0)',
   url: 'https://github.com/jgorset/beat-this/releases/download/v1.0.0/beat-this.onnx',
   sha256: '5d8a94ce99fb33a6b26df6f6d8076decd52b8fd9439e3206d9b8bcdb1c2881bd',
@@ -35,15 +35,14 @@ export const MODEL = Object.freeze({
   licence: 'Beat This! by Foscarin, Schlüter and Widmer (CPJKU, JKU Linz), MIT licence; ONNX export by Johannes Gorset (@jgorset/beat-this), MIT licence.',
   homepage: 'https://github.com/CPJKU/beat_this',
 });
-export type ModelPin = { url: string; sha256: string; bytes: number };
+type ModelPin = { url: string; sha256: string; bytes: number };
 
 /** Longest stretch of a track the model hears (as the DSP analysis). */
-export const MAX_SECONDS = 15 * 60;
+const MAX_SECONDS = 15 * 60;
 const IDLE_MS = 3 * 60e3;
 const JOB_TIMEOUT_MS = 10 * 60e3;
 
-export const DEFAULT_DJ_ANALYSIS: DjAnalysisSettings = { beatModel: false, beatModelThreads: null };
-export const defaultThreads = () => Math.max(1, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2));
+const defaultThreads = () => Math.max(1, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2));
 
 const childEntry = () => {
   const self = fileURLToPath(import.meta.url);

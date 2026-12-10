@@ -17,7 +17,7 @@ import { pacer } from './pace.js';
  * Strings and keys longer than 65,536 characters are deliberately cut to their first 65,536 (MAX_STRING).
  */
 
-export const MAX_JSON_CONTAINERS = 600_000;
+const MAX_JSON_CONTAINERS = 600_000;
 const MAX_JSON_VALUES = 3_000_000;
 const MAX_DEPTH = 64;
 const MAX_MEMBERS = 10_000;

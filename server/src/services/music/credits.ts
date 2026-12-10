@@ -32,7 +32,7 @@ export function splitArtistString(s: string): { parts: string[]; seps: string[] 
 }
 
 /** Join phrases for `names` as they appear in the display string; null when a name can't be found in order. */
-export function joinPhrasesFrom(display: string, names: string[]): string[] | null {
+function joinPhrasesFrom(display: string, names: string[]): string[] | null {
   const lower = display.toLowerCase();
   const pos: [number, number][] = [];
   let at = 0;
@@ -108,7 +108,7 @@ export function rebuildCredits(libraryId: string, onlyTracks?: string[]) {
 }
 
 /** Credits of one track row (extra + provider_meta + album artist name). */
-export function trackCredits(t: { extra: string; provider_meta: string | null; artist: string | null }, known: (n: string) => boolean): RawCredit[] {
+function trackCredits(t: { extra: string; provider_meta: string | null; artist: string | null }, known: (n: string) => boolean): RawCredit[] {
   const extra = parseJson<{ tags?: Record<string, string | null>; mbTags?: Record<string, string> }>(t.extra, {});
   const pm = parseJson<{ credits?: RawCredit[]; identified?: { artist?: string } }>(t.provider_meta, {});
   const display = extra.tags?.artist || pm.identified?.artist || t.artist || null;

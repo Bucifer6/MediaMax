@@ -5,7 +5,7 @@ import type { Family } from './genres.js';
 import { getFeatureMap, refreshFeatureMap, type FeatureMap } from './featureMap.js';
 import { getLearnerState, isTrusted, setLearnerState, type LearnerState } from './learnerState.js';
 import { HIGH_CONFIDENCE } from './learnerState.js';
-export { HIGH_CONFIDENCE, isTrusted, MIN_HIGH_SAMPLES, TRUST_ACCURACY } from './learnerState.js';
+export { isTrusted, MIN_HIGH_SAMPLES, TRUST_ACCURACY } from './learnerState.js';
 import { LEARNED_CHRISTMAS_MIN, saveLearnedGenres, type GenreSource } from './trackGenres.js';
 
 const log = logger('music');
@@ -18,18 +18,18 @@ const log = logger('music');
 /** v3: only songs with no family are predicted; trust is the accuracy gate alone (a full run drops older rows). */
 export const LEARNER_VERSION = 3;
 export const K = 15;
-export const MAX_EXAMPLES = 10000;
-export const MIN_EXAMPLES = 200;
-export const MIN_FAMILIES = 2;
+const MAX_EXAMPLES = 10000;
+const MIN_EXAMPLES = 200;
+const MIN_FAMILIES = 2;
 /** Examples whose label is only the album's count less than ones with the song's own or online tags. */
-export const ALBUM_LABEL_WEIGHT = 0.6;
-export const MIN_CONFIDENCE = 0.4;
-export const STYLE_MIN_SHARE = 0.15;
+const ALBUM_LABEL_WEIGHT = 0.6;
+const MIN_CONFIDENCE = 0.4;
+const STYLE_MIN_SHARE = 0.15;
 export const MAX_LEARNED_STYLES = 3;
 export const CHRISTMAS_MIN_EXAMPLES = 20;
-export const CALIBRATION_SAMPLE = 2000;
+const CALIBRATION_SAMPLE = 2000;
 /** A full run happens when the examples changed by this share, or after RETRAIN_DAYS when only their labels changed. */
-export const RETRAIN_SHARE = 0.02;
+const RETRAIN_SHARE = 0.02;
 export const RETRAIN_DAYS = 7;
 /** Predictions between two yields to the event loop. */
 const YIELD_EVERY = 50;

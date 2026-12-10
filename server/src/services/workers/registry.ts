@@ -66,7 +66,6 @@ export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
 export const workerOnline = (id: string): boolean => connections.has(id);
-export const workerPlatform = (id: string): string | null => connections.get(id)?.hello.platform ?? null;
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {

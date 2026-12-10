@@ -36,7 +36,7 @@ export function buildWhisperArgs(a: WhisperArgs): string[] {
 }
 
 /** "00:01:02,345" / "00:01:02.345" → ms. */
-export function parseTimestamp(t: string): number | null {
+function parseTimestamp(t: string): number | null {
   const m = /^(\d+):(\d{2}):(\d{2})[,.](\d{1,3})$/.exec(t.trim());
   if (!m) return null;
   return ((+m[1] * 60 + +m[2]) * 60 + +m[3]) * 1000 + +m[4].padEnd(3, '0');
@@ -75,14 +75,14 @@ export function parseVerboseJson(json: unknown, offsetMs = 0): { cues: Cue[]; la
 
 const LANG_NAMES: Record<string, string> = { english: 'en', romanian: 'ro', moldavian: 'ro', french: 'fr', german: 'de', spanish: 'es', italian: 'it', hungarian: 'hu', russian: 'ru', portuguese: 'pt', dutch: 'nl', polish: 'pl', turkish: 'tr', japanese: 'ja', korean: 'ko', chinese: 'zh', swedish: 'sv', greek: 'el', czech: 'cs', bulgarian: 'bg', serbian: 'sr', croatian: 'hr', ukrainian: 'uk', arabic: 'ar', hindi: 'hi' };
 /** "english" / "en" → "en" (APIs report either). */
-export function normaliseLanguageName(l: string | null | undefined): string | null {
+function normaliseLanguageName(l: string | null | undefined): string | null {
   if (!l) return null;
   const s = l.trim().toLowerCase();
   if (/^[a-z]{2}$/.test(s)) return s;
   return LANG_NAMES[s] ?? null;
 }
 
-export function cleanCueText(t: string): string {
+function cleanCueText(t: string): string {
   const s = t.replace(/\s+/g, ' ').trim();
   if (!s || HALLUCINATION.test(s)) return '';
   return s;

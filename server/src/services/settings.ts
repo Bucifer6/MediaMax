@@ -23,7 +23,7 @@ export function setKv(key: string, value: unknown) {
 }
 
 /** DJ analysis options, normalised: the beat model off unless turned on, threads 1–64 or automatic (null). */
-export function djAnalysisOf(v: Partial<DjAnalysisSettings> | undefined | null): DjAnalysisSettings {
+function djAnalysisOf(v: Partial<DjAnalysisSettings> | undefined | null): DjAnalysisSettings {
   const t = Number(v?.beatModelThreads);
   return { beatModel: v?.beatModel === true, beatModelThreads: v?.beatModelThreads != null && Number.isFinite(t) && t >= 1 ? Math.min(64, Math.round(t)) : null };
 }
@@ -347,7 +347,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
  * Crowdsourced skip segments: switches, a write-only IntroDB key and an http(s) parental-guide URL template that
  * must contain {imdb}. A bad template is refused rather than silently stored.
  */
-export function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<SkipSegmentSettings> | undefined | null): SkipSegmentSettings {
+function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<SkipSegmentSettings> | undefined | null): SkipSegmentSettings {
   const p = patch && typeof patch === 'object' ? patch : {};
   const key = p.introDbApiKey === undefined ? cur.introDbApiKey : typeof p.introDbApiKey === 'string' && p.introDbApiKey.trim() ? p.introDbApiKey.trim().slice(0, 200) : null;
   let url = cur.parentalGuideUrl;
@@ -366,7 +366,7 @@ export function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<S
 }
 
 /** Rating posters: an http(s) template with {imdb} or {tmdb} (it usually holds the service's key, so it is write-only). */
-export function normaliseRatingPosters(cur: RatingPosterSettings, patch: Partial<RatingPosterSettings> | undefined | null): RatingPosterSettings {
+function normaliseRatingPosters(cur: RatingPosterSettings, patch: Partial<RatingPosterSettings> | undefined | null): RatingPosterSettings {
   const p = patch && typeof patch === 'object' ? patch : {};
   let url = cur.urlTemplate;
   if (p.urlTemplate !== undefined) {

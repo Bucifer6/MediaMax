@@ -16,7 +16,7 @@ import { openaiUrl, trimTrailingSlashes } from './llm.js';
 import { warnIgnoredProgramSetting } from '../../util/programSettings.js';
 import { allowedProviders } from './hosted.js';
 
-export const voiceDir = () => {
+const voiceDir = () => {
   const d = path.join(config.cacheDir, 'dj-voice');
   fs.mkdirSync(d, { recursive: true });
   return d;
@@ -33,7 +33,7 @@ export const serverVoiceConfigured = (): boolean => ttsProviders().length > 0;
 const keyOf = (text: string, p: AiTtsProvider) =>
   crypto.createHash('sha256').update(JSON.stringify([text, p.kind, p.url, p.model, p.voice, p.voiceModel, p.speaker])).digest('hex').slice(0, 32);
 
-export function run(bin: string, args: string[], stdin: string | Buffer | null, timeoutMs: number): Promise<string> {
+function run(bin: string, args: string[], stdin: string | Buffer | null, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let err = '';

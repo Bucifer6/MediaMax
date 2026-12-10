@@ -192,12 +192,9 @@ export function normTitle(raw: string): string {
   return titleWords(parts(s).name) || titleWords(s);
 }
 
-/** The title with every bracketed and " - " part removed (a loose key: matches found through it need checking). */
-export function bareTitle(s: string): string {
-  return titleWords(parts(prep(s)).bare);
-}
-
-/** normTitle, bareTitle and the version (tags + other qualifiers) of one title at once (the index reads every title). */
+/**
+ * normTitle, the bare title (every bracketed and " - " part removed: a loose key, matches found through it need
+ * checking) and the version (tags + other qualifiers) of one title at once (the index reads every title). */
 export function analyseTitle(raw: string): { norm: string; bare: string } & QualifierInfo {
   const s = prep(raw);
   const p = parts(s);

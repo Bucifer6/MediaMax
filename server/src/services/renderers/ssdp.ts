@@ -6,12 +6,12 @@ import { logger } from '../../util/log.js';
 
 const log = logger('renderers');
 
-export const MEDIA_RENDERER = 'urn:schemas-upnp-org:device:MediaRenderer:1';
-export const ZONE_PLAYER = 'urn:schemas-upnp-org:device:ZonePlayer:1';
-export const AVT = 'urn:schemas-upnp-org:service:AVTransport:1';
-export const RCS = 'urn:schemas-upnp-org:service:RenderingControl:1';
-export const CMS = 'urn:schemas-upnp-org:service:ConnectionManager:1';
-export const GRC = 'urn:schemas-upnp-org:service:GroupRenderingControl:1';
+const MEDIA_RENDERER = 'urn:schemas-upnp-org:device:MediaRenderer:1';
+const ZONE_PLAYER = 'urn:schemas-upnp-org:device:ZonePlayer:1';
+const AVT = 'urn:schemas-upnp-org:service:AVTransport:1';
+const RCS = 'urn:schemas-upnp-org:service:RenderingControl:1';
+const CMS = 'urn:schemas-upnp-org:service:ConnectionManager:1';
+const GRC = 'urn:schemas-upnp-org:service:GroupRenderingControl:1';
 
 export interface SsdpHit {
   location: string;

@@ -47,7 +47,7 @@ const toRule = (r: Row): RecordingRule => ({
  * Mark scheduled recordings that would exceed their source's tuner/connection limit.
  * Greedy by priority (then creation time); in-progress recordings always keep their slot.
  */
-export function recomputeConflicts() {
+function recomputeConflicts() {
   const now = nowIso();
   const rows = db.all(`SELECT r.*, c.source_id, s.max_connections FROM recordings r JOIN channels c ON c.id = r.channel_id JOIN live_sources s ON s.id = c.source_id
     WHERE r.status IN ('scheduled','recording') AND r.end > ? ORDER BY CASE r.status WHEN 'recording' THEN 0 ELSE 1 END, r.priority DESC, r.created_at`, now);

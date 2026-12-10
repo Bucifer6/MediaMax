@@ -87,7 +87,7 @@ export const BANDWIDTH_RATE = { windowMs: 60_000, maxRequests: 30, maxBytes: 200
 const usage = new Map<string, { at: number; bytes: number }[]>();
 
 /** Returns the clamped size, or throws 429 when the user is over the limit. Exported for tests. */
-export function takeBandwidthBudget(userId: string, wanted: number, now = Date.now()): number {
+function takeBandwidthBudget(userId: string, wanted: number, now = Date.now()): number {
   const max = streamingSettings().bandwidthTestMaxBytes;
   const bytes = Math.max(BANDWIDTH_MIN_BYTES, Math.min(max, Math.floor(Number.isFinite(wanted) ? wanted : 1024 * 1024)));
   const list = (usage.get(userId) ?? []).filter((u) => now - u.at < BANDWIDTH_RATE.windowMs);

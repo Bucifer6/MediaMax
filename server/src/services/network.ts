@@ -121,14 +121,14 @@ const caddyDir = () => {
   fs.mkdirSync(d, { recursive: true });
   return d;
 };
-export const builtinAccessLog = () => path.join(config.logDir, 'caddy-access.log');
+const builtinAccessLog = () => path.join(config.logDir, 'caddy-access.log');
 
 /**
  * Credentials that can appear in a request URL: session token, API key (?api_key=, OpenSubsonic ?apiKey=), Subsonic
  * password / token / salt (p, t, s) and the device-link poll token. Access logs replace their values.
  */
-export const LOG_REDACT_QUERY = ['token', 'api_key', 'apiKey', 'pollToken', 'p', 't', 's'];
-export const LOG_REDACT_HEADERS = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token'];
+const LOG_REDACT_QUERY = ['token', 'api_key', 'apiKey', 'pollToken', 'p', 't', 's'];
+const LOG_REDACT_HEADERS = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token'];
 
 /** The Caddyfile Vibe generates for built-in HTTPS (exported for tests). */
 export function caddyfile(s: NetworkSettings, upstreamPort = config.port, accessLog = builtinAccessLog()): string {
@@ -279,7 +279,7 @@ function startCaddy(s: NetworkSettings) {
 
 let applying: Promise<void> = Promise.resolve();
 /** Start, restart or stop Caddy to match the settings. */
-export function applyBuiltin(): Promise<void> {
+function applyBuiltin(): Promise<void> {
   applying = applying.then(async () => {
     const s = getNetwork();
     await stopCaddy();

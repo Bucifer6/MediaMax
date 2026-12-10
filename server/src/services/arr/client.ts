@@ -13,11 +13,11 @@ import { trimTrailingSlashes } from '../../util/misc.js';
 export const ARR_LABEL: Record<ArrKind, string> = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr', readarr: 'Readarr', bazarr: 'Bazarr' };
 
 /** API prefix per kind: Radarr/Sonarr v3, Lidarr/Readarr v1, Bazarr unversioned. */
-export const apiPrefix = (kind: ArrKind) => (kind === 'radarr' || kind === 'sonarr' ? '/api/v3' : kind === 'bazarr' ? '/api' : '/api/v1');
+const apiPrefix = (kind: ArrKind) => (kind === 'radarr' || kind === 'sonarr' ? '/api/v3' : kind === 'bazarr' ? '/api' : '/api/v1');
 
 type Conn = Pick<ArrInstance, 'kind' | 'url' | 'apiKey'>;
 
-export function baseUrl(url: string): string {
+function baseUrl(url: string): string {
   const base = trimTrailingSlashes(String(url ?? '').trim());
   if (!/^https?:\/\/[^/]/i.test(base)) throw badRequest('Service URL must start with http:// or https://');
   return base;

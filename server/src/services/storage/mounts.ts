@@ -67,7 +67,7 @@ export function isNetworkPath(p: string, list: MountEntry[] = mounts(), roots: s
 }
 
 /** Whether `p` is one of `roots` or inside one (drive letters and Windows paths compared without case). */
-export function underNetworkRoot(p: string, roots: string[]): boolean {
+function underNetworkRoot(p: string, roots: string[]): boolean {
   const win = /^[a-z]:/i.test(p) || p.includes('\\');
   const norm = (s: string) => {
     const t = s.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -140,7 +140,7 @@ export function refreshNetworkRoots(): Promise<string[]> {
 export const networkRootsKnown = () => (process.platform !== 'win32' && process.platform !== 'darwin') || netRoots !== null;
 
 /** The last known network drive roots (Windows / macOS); asks again in the background when 5 minutes old. */
-export function networkRoots(): string[] {
+function networkRoots(): string[] {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return [];
   if (!netRoots || Date.now() - netRoots.at > 5 * 60000) void refreshNetworkRoots();
   return netRoots?.roots ?? [];

@@ -57,7 +57,7 @@ function avatarUrl(): string | null {
 }
 
 /** Send one message through one agent (throws on failure). */
-export async function sendWith(agent: NotificationAgent, m: NotifyMessage): Promise<void> {
+async function sendWith(agent: NotificationAgent, m: NotifyMessage): Promise<void> {
   const c = agent.config ?? {};
   switch (agent.kind) {
     case 'discord':

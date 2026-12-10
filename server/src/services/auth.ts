@@ -3,7 +3,7 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, PosterRatingSource, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
 import { NOTIFICATION_TOPICS, POSTER_BADGE_KINDS, POSTER_RATING_SOURCES, type NotificationPrefs } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
@@ -301,7 +301,8 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
   return prefs;
 }
 
-export function toUser(r: Row): User {
+/** `all`: every user row, when the caller has them (listUsers), so owners and profile counts need no query per user. */
+export function toUser(r: Row, all?: Row[]): User {
   const u: User = {
     id: r.id,
     username: r.username,
@@ -338,10 +339,10 @@ export function toUser(r: Row): User {
   };
   if (!r.avatar && isBuiltinAvatar(r.avatar_builtin)) u.avatarUrl = builtinAvatarUrl(r.avatar_builtin);
   if (r.parent_user_id) {
-    const owner = db.get('SELECT * FROM users WHERE id = ?', r.parent_user_id);
+    const owner = all ? all.find((o) => o.id === r.parent_user_id) : db.get('SELECT * FROM users WHERE id = ?', r.parent_user_id);
     if (owner) applyAccountLimits(u, r, owner);
   } else {
-    u.profileCount = db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE parent_user_id = ?', r.id)!.n;
+    u.profileCount = all ? all.filter((o) => o.parent_user_id === r.id).length : db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE parent_user_id = ?', r.id)!.n;
   }
   return u;
 }
@@ -403,7 +404,10 @@ export function getUserRow(id: string): Row {
   return r;
 }
 export const getUser = (id: string) => toUser(getUserRow(id));
-export const listUsers = () => db.all('SELECT * FROM users ORDER BY is_admin DESC, display_name').map(toUser);
+export function listUsers(): User[] {
+  const rows = db.all('SELECT * FROM users ORDER BY is_admin DESC, display_name');
+  return rows.map((r) => toUser(r, rows));
+}
 
 function validatePin(pin: string) {
   if (!/^\d{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits');

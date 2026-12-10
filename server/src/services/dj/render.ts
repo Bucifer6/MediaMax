@@ -169,7 +169,7 @@ export function buildTransitionGraph(t: DjTransition, opts: { leadMs?: number; t
 }
 
 /** ffmpeg arguments that render a plan from two files to `out` (format from the extension, or '-' + format). */
-export function renderArgs(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3'): string[] {
+function renderArgs(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3'): string[] {
   return [
     '-v', 'error', '-nostdin', '-y',
     '-ss', f3(plan.aStartMs / 1000), '-t', f3(plan.aDurMs / 1000), '-i', aFile,

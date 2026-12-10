@@ -32,7 +32,7 @@ const realPicture = (u: unknown, hash: unknown) => {
  * 5 partially unknown, 6 no advice, 7 partially no advice. Only 1/4 (or `explicit_lyrics`) say explicit and only 3 says
  * clean: "not explicit" is no advisory at all, as on the stores.
  */
-export function deezerAdvisory(x: { explicit_lyrics?: boolean; explicit_content_lyrics?: number } | null | undefined): 'explicit' | 'clean' | null {
+function deezerAdvisory(x: { explicit_lyrics?: boolean; explicit_content_lyrics?: number } | null | undefined): 'explicit' | 'clean' | null {
   if (!x) return null;
   const c = x.explicit_content_lyrics;
   if (c === 1 || c === 4 || (x.explicit_lyrics === true && c !== 3)) return 'explicit';

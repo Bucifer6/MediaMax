@@ -100,10 +100,10 @@ export function modelSpec(s: Partial<KaraokeSettings> = {}, fallback: Readonly<M
 }
 
 /** Cache file name: the expected (pinned) hash. */
-export const modelKey = (spec: ModelSpec) => spec.sha256 as string;
+const modelKey = (spec: ModelSpec) => spec.sha256 as string;
 
 /** Streams a .tar (already gunzipped) and writes only `entry` to `out`. Handles the ustar prefix and pax paths. */
-export async function extractTarEntry(readable: AsyncIterable<Buffer>, entry: string, out: Writable): Promise<boolean> {
+async function extractTarEntry(readable: AsyncIterable<Buffer>, entry: string, out: Writable): Promise<boolean> {
   const want = entry.replace(/^\.\//, '');
   let found = false;
   await extractTar(readable, (name) => {
@@ -215,7 +215,7 @@ export const ortVersion = (dir: string | null) => {
   }
 };
 
-export function runFfmpeg(args: string[], bin = config.ffmpeg): Promise<void> {
+function runFfmpeg(args: string[], bin = config.ffmpeg): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';

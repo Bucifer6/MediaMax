@@ -73,7 +73,7 @@ export function dayKey(now: number): string {
 }
 
 /** A small seeded generator (FNV-1a hash of the parts → mulberry32), values in [0, 1). */
-export function seededRandom(...parts: string[]): () => number {
+function seededRandom(...parts: string[]): () => number {
   let h = 0x811c9dc5;
   for (const ch of parts.join('|')) {
     h ^= ch.codePointAt(0)!;
@@ -466,6 +466,11 @@ export function discoverWeekly(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek
     scored.push({ t, s: 0.6 * (cs ?? 0.3) + 0.4 * g + rng() * 0.15 });
   }
   scored.sort((a, b) => b.s - a.s);
+  return pickDiscover(scored, lastWeek);
+}
+
+/** Up to DW_SIZE tracks in score order: DW_PER_ARTIST per artist, DW_PER_ALBUM per album, DW_MAX_REPEAT from last week. */
+function pickDiscover(scored: { t: TrackFeatures }[], lastWeek: string[]): string[] {
   const last = new Set(lastWeek);
   const perArtist = new Map<string, number>();
   const perAlbum = new Map<string, number>();
@@ -641,24 +646,7 @@ export function starterMixes(p: ListeningProfile, ctx: MadeForYouCtx): { trackId
 export function starterDiscover(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek: string[]): string[] {
   const rng = rngFor(ctx, 'starter-discover');
   const scored = starterPool(p, ctx).map((x) => ({ t: x.t, s: x.w * (0.85 + rng() * 0.3) })).sort((a, b) => b.s - a.s || (a.t.id < b.t.id ? -1 : 1));
-  const last = new Set(lastWeek);
-  const perArtist = new Map<string, number>();
-  const perAlbum = new Map<string, number>();
-  const out: string[] = [];
-  let repeats = 0;
-  for (const { t } of scored) {
-    if (out.length >= DW_SIZE) break;
-    if (t.artistId && (perArtist.get(t.artistId) ?? 0) >= DW_PER_ARTIST) continue;
-    if (t.albumId && (perAlbum.get(t.albumId) ?? 0) >= DW_PER_ALBUM) continue;
-    if (last.has(t.id)) {
-      if (repeats >= DW_MAX_REPEAT) continue;
-      repeats++;
-    }
-    if (t.artistId) perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + 1);
-    if (t.albumId) perAlbum.set(t.albumId, (perAlbum.get(t.albumId) ?? 0) + 1);
-    out.push(t.id);
-  }
-  return out.length >= MIN_DISCOVER ? out : [];
+  return pickDiscover(scored, lastWeek);
 }
 
 /* ------------------------------ queries ------------------------------ */

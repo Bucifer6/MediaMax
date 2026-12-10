@@ -4,7 +4,7 @@ import type { DeviceDescription, ServiceRef } from './ssdp.js';
 import { deviceFetch } from './lan.js';
 import { didlLite, formatHms, parseHms, soapEnvelope, soapFault, xmlText } from './xml.js';
 
-export class UpnpError extends Error {
+class UpnpError extends Error {
   constructor(message: string, readonly code: number | null) {
     super(message);
   }

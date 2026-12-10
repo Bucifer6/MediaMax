@@ -10,7 +10,7 @@ import type { BuiltinProvider, ProviderItem, ProviderResult } from './types.js';
 
 const na = (v: unknown): string | undefined => (typeof v === 'string' && v && v !== 'N/A' ? v : undefined);
 
-export function omdbRatings(j: any): ItemRatings {
+function omdbRatings(j: any): ItemRatings {
   const out: ItemRatings = {};
   const imdb = parseFloat(na(j.imdbRating) ?? '');
   if (Number.isFinite(imdb)) out.imdb = imdb;
