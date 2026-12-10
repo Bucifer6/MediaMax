@@ -35,7 +35,7 @@ export default function NotificationSettingsScreen() {
         <SettingSection title={tr('settings.notifications.subtitle')}>
           {topics.map((k, i) => (
             <SettingRow key={k} icon={ICONS[k]} label={tr(`settings.notifications.${k}` as MessageKey)} value={tr(`settings.notifications.${k}.hint` as MessageKey)}
-              toggle={cur[k]} onToggle={(v) => void updatePreferences({ notifications: { ...cur, [k]: v } })} hasTVPreferredFocus={i === 0} />
+              toggle={cur[k]} onToggle={(v) => void updatePreferences({ notifications: { ...user?.preferences.notifications, [k]: v } })} hasTVPreferredFocus={i === 0} />
           ))}
         </SettingSection>
         {episodeAlertsSupported && api ? (

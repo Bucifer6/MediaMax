@@ -1273,7 +1273,7 @@ function NotificationSettings() {
       <p className="muted">{tr('settings.notifications.intro')}</p>
       <div className="switch-group">
         {topics.map((k: NotificationTopic) => (
-          <Switch key={k} checked={cur[k]} onChange={(v) => save({ notifications: { ...cur, [k]: v } })}
+          <Switch key={k} checked={cur[k]} onChange={(v) => save({ notifications: { ...prefs.notifications, [k]: v } })}
             label={tr(`settings.notifications.${k}` as MessageKey)} hint={tr(`settings.notifications.${k}.hint` as MessageKey)} />
         ))}
       </div>

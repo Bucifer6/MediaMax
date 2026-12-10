@@ -59,7 +59,7 @@ test('new movies, series, albums and books: named when few, counted when many, o
     ...['A', 'B', 'C', 'D', 'E'].map((x) => item(`nt-al-${x}`, 'nt-music', 'album', `Album ${x}`, { parent: 'nt-ar' })),
     item('nt-b1', 'nt-books', 'audiobook', 'Dracula'),
   ];
-  const sent = notes.notifyNewContent(ids);
+  const sent = await notes.notifyNewContent(ids);
   const a = mine(ann);
   const byKind = new Map(a.map((n) => [n.kind, n]));
   assert.equal(byKind.get('new-movie')?.title, 'New movie added');
@@ -78,19 +78,20 @@ test('new movies, series, albums and books: named when few, counted when many, o
   assert.equal(sent, 3 + 1 + 2);
 });
 
-test('two or three are listed by name', () => {
+test('two or three are listed by name', async () => {
   clear();
-  notes.notifyNewContent([item('nt-m2', 'nt-movies', 'movie', 'Heat', { year: 1995 }), item('nt-m3', 'nt-movies', 'movie', 'Ronin', { year: 1998 })]);
+  await notes.notifyNewContent([item('nt-m2', 'nt-movies', 'movie', 'Heat', { year: 1995 }), item('nt-m3', 'nt-movies', 'movie', 'Ronin', { year: 1998 })]);
   const n = mine(ben)[0];
   assert.equal(n.title, '2 new movies added');
   assert.equal(n.body, 'Heat (1995), Ronin (1998)');
 });
 
-test('a library’s first scan is not news; later scans are (new episodes go to followers either way)', () => {
+test('a library’s first scan is not news; later scans are (new episodes go to followers either way)', async () => {
   clear();
   bus.emit('library.new', { libraryId: 'nt-movies', itemIds: [item('nt-m4', 'nt-movies', 'movie', 'Alien')], initial: true });
   assert.equal(mine(ben).length, 0);
   bus.emit('library.new', { libraryId: 'nt-movies', itemIds: [item('nt-m5', 'nt-movies', 'movie', 'Aliens')] });
+  await new Promise((r) => setTimeout(r, 20));
   assert.equal(mine(ben).length, 1);
 });
 
@@ -115,8 +116,17 @@ test('a topic turned off silences every notification of that kind (requests, pro
 test('parental limits apply to new-title notifications', async () => {
   clear();
   const kid = await createUser({ username: 'nt-kid', password: 'pass1234', maxContentRating: 'PG' } as never);
-  notes.notifyNewContent([item('nt-r', 'nt-movies', 'movie', 'Grown-up Film', { cr: 'R' })]);
+  await notes.notifyNewContent([item('nt-r', 'nt-movies', 'movie', 'Grown-up Film', { cr: 'R' })]);
   assert.equal(getUser(kid.id).maxContentRating, 'PG');
   assert.equal(mine(kid).length, 0);
   assert.equal(mine(ann).length, 1);
+});
+
+test('a deleted person gets nothing (no error), and people with the same access share one lookup', async () => {
+  clear();
+  assert.equal(notes.notify('no-such-user', { kind: 'request', itemId: null, title: 'x' }), null);
+  const many = await Promise.all(Array.from({ length: 30 }, (_, i) => createUser({ username: `nt-many${i}`, password: 'pass1234', libraryIds: ['nt-movies'] })));
+  const sent = await notes.notifyNewContent([item('nt-m6', 'nt-movies', 'movie', 'Arrival', { year: 2016 })]);
+  for (const u of many) assert.equal(mine(u)[0]?.body, 'Arrival (2016)');
+  assert.ok(sent >= 30);
 });

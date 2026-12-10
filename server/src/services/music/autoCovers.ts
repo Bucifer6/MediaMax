@@ -82,18 +82,29 @@ export async function refreshAutoCover(id: string): Promise<string | null> {
 
 const pending = new Set<string>();
 let timer: NodeJS.Timeout | null = null;
-let running: Promise<void> | null = null;
+/** The one drain running (never two: they would draw the same cover into the same temporary file). */
+let draining: Promise<void> | null = null;
+/** Let requests in between playlists (a sweep can look at thousands). */
+const breathe = () => new Promise<void>((r) => setImmediate(r));
 
-async function drain() {
-  while (pending.size) {
-    const id = pending.values().next().value as string;
-    pending.delete(id);
+function drain(): Promise<void> {
+  draining ??= (async () => {
     try {
-      await refreshAutoCover(id);
-    } catch (e) {
-      log.debug(`Automatic cover for ${id} failed`, e);
+      while (pending.size) {
+        const id = pending.values().next().value as string;
+        pending.delete(id);
+        try {
+          await refreshAutoCover(id);
+        } catch (e) {
+          log.debug(`Automatic cover for ${id} failed`, e);
+        }
+        await breathe();
+      }
+    } finally {
+      draining = null;
     }
-  }
+  })();
+  return draining;
 }
 
 /** Redraw a playlist's automatic cover soon (debounced: a burst of adds draws once). */
@@ -103,16 +114,18 @@ export function queueAutoCover(id: string | null | undefined): void {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
-    running = (running ?? Promise.resolve()).then(drain).finally(() => (running = null));
+    void drain();
   }, DEBOUNCE_MS);
   timer.unref?.();
 }
 
-/** Every plain playlist whose cover may be ours (none, or not obviously chosen), for the sweep. */
+/**
+ * Every plain playlist, for changes the hooks don't see (imports, members removed from the library). An unchanged
+ * drawn cover is found on disk and not drawn again; one playlist at a time, with a pause between.
+ */
 export function sweepAutoCovers(): Promise<void> {
   for (const r of db.all<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND generated IS NULL")) pending.add(r.id);
-  running = (running ?? Promise.resolve()).then(drain).finally(() => (running = null));
-  return running;
+  return drain();
 }
 
 let enabled = false;
