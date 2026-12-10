@@ -847,6 +847,15 @@ export class MediaMaxClient {
     return `/api/v1/items/${encodeURIComponent(itemId)}/karaoke.mp3?vocals=${Math.round(vocals)}`;
   }
 
+  /* --------------------------- damaged tracks -------------------------- */
+  /** Report a track that stutters, skips or won't play (admins get the list: app/admin/damaged.tsx). */
+  reportDamaged(itemId: string, reason: import('./types').DamagedReason, note?: string) {
+    return this.post<{ ok: true }>(`/items/${encodeURIComponent(itemId)}/damaged`, { reason, note });
+  }
+  damagedState(itemId: string) {
+    return this.get<{ reported: boolean; reason: import('./types').DamagedReason | null }>(`/items/${encodeURIComponent(itemId)}/damaged`);
+  }
+
   /* ------------------------------ DJ mode ----------------------------- */
   /**
    * Build a beat/key-aware mix (one-off), or the next `count` tracks after `history` (continuous).

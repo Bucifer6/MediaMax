@@ -93,6 +93,11 @@ export function adminApi(api: MediaMaxClient) {
     hwDetectReport: () => api.get<{ report: import('./types').HwDetectReport | null }>('/admin/transcoding/detect'),
     runHwDetect: () => api.post<{ report: import('./types').HwDetectReport }>('/admin/transcoding/detect', undefined, { timeoutMs: 180000 }),
     transcodeLoad: () => api.get<{ counts: Record<string, number> }>('/admin/transcoding/load'),
+    /* ----- Damaged tracks ----- */
+    damaged: () => api.get<import('./types').DamagedReport[]>('/damaged'),
+    damagedScan: () => api.post<{ added: number }>('/damaged/scan'),
+    damagedDismiss: (itemIds: string[]) => api.post<Ok>('/damaged/dismiss', { itemIds }),
+    damagedDelete: (itemIds: string[]) => api.post<import('./types').DamagedDeleteResult>('/damaged/delete', { itemIds }, { timeoutMs: 120000 }),
     workers: () => api.get<import('./types').TranscodeWorkerInfo[]>('/admin/workers'),
     pairWorker: (name: string) => api.post<import('./types').CreatedTranscodeWorker>('/admin/workers', { name }),
     detectWorker: (id: string) => api.post<Ok>(`/admin/workers/${enc(id)}/detect`),

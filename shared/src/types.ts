@@ -4007,6 +4007,27 @@ export interface DiscoverWatchlistEntry {
 }
 
 /* Issues ("Report an issue") */
+/**
+ * Damaged tracks (server services/damaged.ts): anyone may report a track that stutters, skips or won't play; admins
+ * see the list (plus files the scanner could not read, on "find unreadable files") and may delete the files.
+ */
+export type DamagedReason = 'stutters' | 'skips' | 'wont-play' | 'noise' | 'cut-off' | 'other' | 'unreadable';
+export const DAMAGED_REASONS: DamagedReason[] = ['stutters', 'skips', 'wont-play', 'noise', 'cut-off', 'other'];
+export interface DamagedReport {
+  item: Item;
+  reason: DamagedReason;
+  note: string | null;
+  reportedAt: string;
+  /** Display name of who reported it (null: found by the server). */
+  reportedBy: string | null;
+  /** The track's local files (what a delete removes from disk). */
+  files: { path: string; size: number | null }[];
+}
+export interface DamagedDeleteResult {
+  deleted: string[];
+  failed: { itemId: string; title: string; error: string }[];
+}
+
 export type IssueKind = 'video' | 'audio' | 'subtitle' | 'other';
 export type IssueStatus = 'open' | 'resolved';
 export interface IssueComment {

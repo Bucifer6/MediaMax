@@ -830,6 +830,13 @@ const MIGRATIONS: string[] = [
     GROUP BY k ORDER BY COUNT(*) DESC, k LIMIT 1)
   WHERE type = 'playlist' AND generated IS NULL AND smart IS NULL;
   `,
+  /* Damaged tracks reported by listeners (or found unreadable): services/damaged.ts. */ `
+  CREATE TABLE damaged_reports (
+    item_id TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    reason TEXT NOT NULL, note TEXT, reported_at TEXT NOT NULL
+  );
+  `,
 ];
 
 function migrate(db: Database) {

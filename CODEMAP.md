@@ -208,6 +208,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Radio stations in the music player: `player/station.ts` (web and app) turns a radio `Channel` into a `station` queue item
   (id `livech:<id>`) played via `POST /livetv/channels/:id/play {forceHls:true}`; no seeking, a LIVE pill instead.
   Car: `src/car/tree.ts` `music:radio` / `tab:radio`, `CarMediaType 'station'`.
+- App radio and random play: `app/radio.tsx` + `src/player/radioOptions.ts` (seed / genre / mood / beat / decade → `DjMixRequest`,
+  moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
+  random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
+- App transitions (`src/player/automix.ts`): `PHONE_CAPS` (all effects on), `fxGains` distinct shapes per style, `varyFx` per-pair
+  variety, `previousAction` (Previous measured from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes).
+  iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
+  Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
+- Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,
+  `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
+  App: Report chip on Now Playing (`src/player/damaged.ts`), admin `app/admin/damaged.tsx`. Test: `server/test/damaged.test.ts`.
 - Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
   `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 
@@ -216,7 +226,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Key files: `genres.ts` (canonical style vocabulary, families, related families), `occasion.ts` (Christmas recognition from title and tags,
   album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
   `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
-  `dj/session.ts` (Your DJ: current style, "Switch it up", Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
+  `dj/session.ts` (Your DJ: club sets via `Sess.set` / `lanesFor` / `startingSet`, "Switch it up" lanes, Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
 - Song recognition: `recognise.ts` (`recognise-music` task: AcoustID identification of tracks without a recording MBID,
   then per-song tags from `recordingTags.ts` (MusicBrainz, ListenBrainz, Last.fm) into `track_genres`, `recognitionStatus()`),
   `artistSimilarity.ts` (ListenBrainz labs similar artists → `artist_similarity`), `trackGenres.ts` (`resolveTrackStyles`

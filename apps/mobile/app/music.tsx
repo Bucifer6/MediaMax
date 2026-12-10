@@ -11,6 +11,10 @@ import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { LikeButton } from '@/components/LikeButton';
 import { OptionSheet } from '@/components/OptionSheet';
+import { Button } from '@/components/Button';
+import { notify, showError } from '@/admin/ui';
+import { damagedReasonLabel, REPORT_REASONS } from '@/player/damaged';
+import type { DamagedReason } from '@/api/types';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
@@ -42,6 +46,11 @@ export default function NowPlaying() {
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
+  /** Report a damaged track: the reason sheet, and the tracks reported from here (the chip stays lit for them). */
+  const [reportSheet, setReportSheet] = useState(false);
+  const [reported, setReported] = useState<Set<string>>(new Set());
+  /** Phone Up Next: rows shown (Load more adds to it). */
+  const [queueCap, setQueueCap] = useState(150);
   const [playOn, setPlayOn] = useState(false);
   /** Phone stacked layout: measured heights, so the artwork shrinks and the controls never fall off a small screen. */
   const [areaH, setAreaH] = useState(0);
@@ -57,7 +66,7 @@ export default function NowPlaying() {
   const [shortH, setShortH] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
   const remote = useRemote();
-  const { status } = useSession();
+  const { status, api, user } = useSession();
   const advancedDj = useAdvancedDj();
   const cur = m.current;
   const isTrack = cur?.type === 'track';
@@ -210,6 +219,7 @@ export default function NowPlaying() {
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
+        {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => setReportSheet(true)} /> : null}
         {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
@@ -248,29 +258,38 @@ export default function NowPlaying() {
   // Up Next: the current track and what comes after it (a long mix's played tracks used to fill the top of the list,
   // so what was coming up was out of view). `index` stays the real queue position.
   const upNext = m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i }));
-  const queue = (
+  const queueHeading = <T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{m.radio ? m.radio.label : tr('item.upNext')}</T>;
+  const queueEmpty = <T variant="small" color="rgba(255,255,255,0.6)">{tr('app.music.nothingQueued')}</T>;
+  const queueRow = ({ item, index }: { item: (typeof upNext)[number]['item']; index: number }) => (
+    <Focusable key={`${item.id}-${index}`} onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
+      {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
+          <ExplicitBadge item={item} color="#ffffff" />
+        </View>
+        <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
+      </View>
+      {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
+      <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
+    </Focusable>
+  );
+  // Phones: plain rows in the screen's own scroll (a list inside it would scroll on its own), the first queueCap of them.
+  const queue = mode === 'stacked' && !t.isTV ? (
+    <View style={{ minHeight: panelH }}>
+      {queueHeading}
+      {upNext.length ? upNext.slice(0, queueCap).map(queueRow) : queueEmpty}
+      {upNext.length > queueCap ? <Button label={tr('admin.activity.loadMore')} variant="ghost" size="sm" onPress={() => setQueueCap((n) => n + 150)} style={{ alignSelf: 'center', marginTop: t.space.sm }} /> : null}
+    </View>
+  ) : (
     <FlatList
       data={upNext}
       keyExtractor={(x) => `${x.item.id}-${x.index}`}
       style={panelBox}
-      nestedScrollEnabled
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
-      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{m.radio ? m.radio.label : tr('item.upNext')}</T>}
-      ListEmptyComponent={<T variant="small" color="rgba(255,255,255,0.6)">{tr('app.music.nothingQueued')}</T>}
-      renderItem={({ item: { item, index } }) => (
-        <Focusable onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
-          {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
-              <ExplicitBadge item={item} color="#ffffff" />
-            </View>
-            <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
-          </View>
-          {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
-          <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
-        </Focusable>
-      )}
+      ListHeaderComponent={queueHeading}
+      ListEmptyComponent={queueEmpty}
+      renderItem={({ item }) => queueRow(item)}
     />
   );
 
@@ -397,6 +416,29 @@ export default function NowPlaying() {
           setSpeedSheet(false);
         }}
         onClose={() => setSpeedSheet(false)}
+      />
+      <OptionSheet
+        visible={reportSheet}
+        title={tr('app.damaged.reportTitle')}
+        options={[
+          ...REPORT_REASONS.map((r) => ({ key: r, label: damagedReasonLabel(r), icon: 'flag-outline' as const })),
+          ...(user?.isAdmin ? [{ key: 'list', label: tr('app.damaged.title'), icon: 'warning-outline' as const }] : []),
+        ]}
+        onSelect={(k) => {
+          setReportSheet(false);
+          if (k === 'list') {
+            router.push('/admin/damaged' as never);
+            return;
+          }
+          const id = cur.id;
+          api?.reportDamaged(id, k as DamagedReason)
+            .then(() => {
+              setReported((s) => new Set(s).add(id));
+              notify(tr('app.damaged.thanks'));
+            })
+            .catch((e: unknown) => showError(e));
+        }}
+        onClose={() => setReportSheet(false)}
       />
       <OptionSheet
         visible={sleepSheet}
