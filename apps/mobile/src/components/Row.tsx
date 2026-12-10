@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react';
 import { FlatList, View } from 'react-native';
 import type { Channel, Item } from '@/api/types';
 import { useTheme } from '@/theme';
+import { mix } from '@/theme/color';
 import { ChannelCard } from './ChannelCard';
 import { Focusable } from './Focusable';
 import { Icon } from './Icon';
@@ -37,6 +38,7 @@ export const ItemRow = memo(function ItemRow({
   onFocusItem,
   firstPreferred,
   spoiler,
+  ranked,
 }: {
   title: string;
   items: Item[];
@@ -46,13 +48,18 @@ export const ItemRow = memo(function ItemRow({
   firstPreferred?: boolean;
   /** Blur episode stills (spoiler protection). */
   spoiler?: boolean;
+  /** Top 10: posters with their place (1–10) drawn large beside them, as on web. */
+  ranked?: boolean;
 }) {
   const t = useTheme();
   const renderItem = useCallback(
-    ({ item, index }: { item: Item; index: number }) => (
-      <MediaCard item={item} variant={variant} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} spoiler={spoiler} />
-    ),
-    [variant, onFocusItem, firstPreferred, spoiler],
+    ({ item, index }: { item: Item; index: number }) =>
+      ranked ? (
+        <RankedCard item={item} rank={index + 1} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} />
+      ) : (
+        <MediaCard item={item} variant={variant} onFocusItem={onFocusItem} hasTVPreferredFocus={firstPreferred && index === 0} spoiler={spoiler} />
+      ),
+    [variant, onFocusItem, firstPreferred, spoiler, ranked],
   );
   if (!items.length) return null;
   return (
@@ -60,11 +67,11 @@ export const ItemRow = memo(function ItemRow({
       <RowHeader title={title} onSeeAll={onSeeAll} />
       <FlatList
         horizontal
-        data={items}
+        data={ranked ? items.slice(0, 10) : items}
         keyExtractor={(i) => i.id}
         renderItem={renderItem}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }}
+        contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: ranked ? Math.round(t.card.gap / 2) : t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }}
         initialNumToRender={8}
         windowSize={5}
         removeClippedSubviews={!t.isTV}
@@ -79,6 +86,48 @@ export const ItemRow = memo(function ItemRow({
             }
           : {})}
       />
+    </View>
+  );
+});
+
+/** Space left of a ranked poster for its number, as a share of the poster width (web: `.ranked-card`). */
+export const rankGutter = (rank: number) => (rank >= 10 ? 1.02 : 0.62);
+
+/**
+ * A Top 10 poster with its place drawn large behind its left edge: the number in the background colour with an
+ * outline in the text colour (web draws it with -webkit-text-stroke; React Native has no text stroke, so the outline
+ * is eight copies of the number nudged by the stroke width, under the filled copy).
+ */
+const RankedCard = memo(function RankedCard({ item, rank, onFocusItem, hasTVPreferredFocus }: { item: Item; rank: number; onFocusItem?: (i: Item) => void; hasTVPreferredFocus?: boolean }) {
+  const t = useTheme();
+  const w = t.card.posterWidth;
+  const size = Math.round(w * 1.12);
+  const stroke = Math.max(2, w * 0.018);
+  const strokeColor = mix(t.colors.background, t.colors.text, 0.62);
+  const glyph = { fontSize: size, lineHeight: size, fontWeight: '900' as const, letterSpacing: -0.09 * size, includeFontPadding: false };
+  const d = Math.SQRT1_2;
+  const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1], [-d, -d], [d, -d], [-d, d], [d, d]];
+  return (
+    <View style={{ flexDirection: 'row', paddingLeft: Math.round(w * rankGutter(rank)) }}>
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        // Bottom of the digits on the bottom of the poster (the line box has room for descenders below them).
+        style={{ position: 'absolute', left: 0, top: 0, height: Math.round(w * 1.5) + Math.round(size * 0.13), justifyContent: 'flex-end' }}
+      >
+        <View>
+          {offsets.map(([x, y], i) => (
+            <T key={i} variant="hero" color={strokeColor} on={false} style={[glyph, { position: 'absolute', left: x * stroke, top: y * stroke }]}>
+              {rank}
+            </T>
+          ))}
+          <T variant="hero" color={t.colors.background} on={false} style={glyph}>
+            {rank}
+          </T>
+        </View>
+      </View>
+      <MediaCard item={item} variant="poster" rank={rank} onFocusItem={onFocusItem} hasTVPreferredFocus={hasTVPreferredFocus} />
     </View>
   );
 });

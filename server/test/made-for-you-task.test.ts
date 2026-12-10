@@ -313,3 +313,27 @@ test('the task refreshes active users only, with enforced rules and the shared p
   assert.ok(newOnServer(p, ctx).includes('mft-new0'));
   assert.ok(!newOnServer(p, { ...ctx, played: new Set(['mft-new0']) }).includes('mft-new0'));
 });
+
+test('a new listener who uses the server gets a starter Daily Mix of new music; one never seen gets nothing', async () => {
+  const seen = await newUser();
+  db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', iso(at(3, 10)), seen.id);
+  const unseen = await newUser();
+  const noMusic = await newUser({ libraryIds: ['mft-mov'] });
+  db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', iso(at(3, 10)), noMusic.id);
+  await refreshMadeForYou(() => {}, at(3, 12));
+  const mix = playlistOf(seen.id, 'daily-mix-1');
+  assert.ok(mix, 'starter Daily Mix');
+  const ids = membersOf(mix!);
+  assert.ok(ids.length >= 15, `${ids.length} songs`);
+  // The newly added songs make it in, alongside the rest of the (small) library.
+  for (const t of ['mft-new0', 'mft-new1', 'mft-new2', 'mft-new3']) assert.ok(ids.includes(t), t);
+  assert.ok(playlistOf(seen.id, 'new-on-server'), 'New on server');
+  for (const u of [unseen, noMusic]) assert.equal(db.get('SELECT 1 FROM items WHERE owner_id = ? AND generated IS NOT NULL', u.id), undefined, u.username);
+
+  // Once they listen enough, the next day's refresh brings the taste-based mix instead (same playlist id).
+  for (const a of [0, 1, 2]) for (const t of tracks(a)) play(seen.id, t, 0.1, 1);
+  await refreshMadeForYou(() => {}, at(4, 12));
+  assert.equal(playlistOf(seen.id, 'daily-mix-1'), mix);
+  const after = membersOf(mix!);
+  assert.ok(after.some((id) => /^mft-a[012]-/.test(id)), 'built from what they play now');
+});

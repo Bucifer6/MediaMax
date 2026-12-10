@@ -48,6 +48,8 @@ export interface MediaCardProps {
   hasTVPreferredFocus?: boolean;
   /** Spoiler blur: episode stills are blurred (Settings → Playback). */
   spoiler?: boolean;
+  /** Place in a ranked row (Top 10), read out before the title. */
+  rank?: number;
 }
 
 /** A stable hue (0–359) for a title (the same as the web app's), so a title keeps its generic artwork's colour. */
@@ -63,7 +65,7 @@ export function artColors(title: string): [string, string] {
   return [`hsl(${h}, 52%, 34%)`, `hsl(${(h + 25) % 360}, 55%, 14%)`];
 }
 
-export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width, onPress, onFocusItem, showTitle = true, showProgress = true, hasTVPreferredFocus, spoiler }: MediaCardProps) {
+export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width, onPress, onFocusItem, showTitle = true, showProgress = true, hasTVPreferredFocus, spoiler, rank }: MediaCardProps) {
   const t = useTheme();
   const v = cardVariantFor(item, variant);
   const size = useCardSize(v, width);
@@ -82,7 +84,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'auto', width
         onFocus={() => onFocusItem?.(item)}
         hasTVPreferredFocus={hasTVPreferredFocus}
         ringRadius={radius}
-        accessibilityLabel={itemTitle(item)}
+        accessibilityLabel={rank ? `${tr('admin.channels.number')} ${rank}, ${itemTitle(item)}` : itemTitle(item)}
         style={{ width: size.width, height: size.height, borderRadius: radius, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt }}
       >
         {image ? (

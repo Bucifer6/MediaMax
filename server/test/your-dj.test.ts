@@ -417,3 +417,24 @@ test('breaks: the language model rewrites only grounded text (invented numbers a
   assert.ok(sent.length >= 1);
   updateSettings({ ai: { ...getSettings().ai!, llmProviders: [] } });
 });
+
+test('Your DJ: a new listener (no likes, no plays) opens with New music, the freshest songs, and not twice in a row', async () => {
+  const fresh = await createUser({ username: 'yd-fresh', password: 'pass1234' });
+  const F = { authorization: `Bearer ${tok(fresh.id, 'yd-f')}` };
+  const s = (await post('/dj/session', F, { hour: 15 })).json();
+  assert.equal(s.segment.kind, 'recent');
+  assert.equal(s.segment.title, 'New music');
+  assert.ok(s.items.length >= 4, `batch of ${s.items.length}`);
+  // The songs added three days ago (tracks 54–59, Jazz) lead; the session's style follows them.
+  const newest = tracks.slice(54).map((t) => t.id);
+  assert.ok(s.items.some((i: { id: string }) => newest.includes(i.id)), s.items.map((i: { id: string }) => i.id).join(','));
+  for (const it of s.items) assert.equal(byId.get(it.id)!.genre, 'Jazz');
+  for (const id of newest) if (s.reasons[id]) assert.equal(s.reasons[id], 'Added 3 days ago');
+  const history = s.items.map((i: { id: string }) => i.id);
+  const next = (await post(`/dj/session/${s.id}/more`, F, { history })).json();
+  assert.notEqual(next.segment.kind, 'recent', 'not New music twice in a row');
+  assert.ok(next.items.every((i: { id: string }) => !history.includes(i.id)));
+
+  // A listener with history still opens with their own segments.
+  assert.equal((await post('/dj/session', V, { hour: 9 })).json().segment.kind, 'on-repeat');
+});
