@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.18
+version: 1.0.19
 ---
+
+**Cleaner imports in 1.0.19**
+
+- **Importing from Emby, Jellyfin or Plex no longer adds empty playlists or collections**: one is only made when something in it is in your libraries. Empty ones made by an earlier import can be deleted from the Playlists page.
 
 **Radio, club-set DJ and damaged-track reports in 1.0.18**
 

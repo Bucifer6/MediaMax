@@ -508,8 +508,11 @@ export function applyHistory(s: ImportSource, userId: string, itemId: string, at
 
 export const uniqIds = (list: { m: Match | null }[]) => [...new Set(list.filter((x) => x.m).map((x) => x.m!.id))];
 
-/** Find (or make) the Vibe playlist/collection for a source one, then add the matched items it doesn't have yet. */
-export function upsertContainer(s: ImportSource, kind: 'playlist' | 'collection', src: { id: string; name: string }, ownerId: string | null, items: { m: Match | null }[]): { id: string; created: boolean } {
+/**
+ * Find (or make) the Vibe playlist/collection for a source one, then add the matched items it doesn't have yet. None
+ * is made when nothing in it matched (null): an Emby import made 4,406 empty "… Franchise" playlists, one per profile.
+ */
+export function upsertContainer(s: ImportSource, kind: 'playlist' | 'collection', src: { id: string; name: string }, ownerId: string | null, items: { m: Match | null }[]): { id: string; created: boolean } | null {
   const title = (src.name || (kind === 'playlist' ? 'Playlist' : 'Collection')).slice(0, 200);
   const mapKey = kind === 'playlist' ? `${ownerId}:${src.id}` : src.id;
   let id = getMap(s, kind, mapKey);
@@ -519,13 +522,15 @@ export function upsertContainer(s: ImportSource, kind: 'playlist' | 'collection'
       ? db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND title = ? AND smart IS NULL", ownerId, title)?.id ?? null
       : db.get<{ id: string }>("SELECT id FROM items WHERE type = 'collection' AND title = ? AND smart IS NULL", title)?.id ?? null;
   }
+  const matched = uniqIds(items);
+  if (!id && !matched.length) return null;
   let created = false;
   if (!id) {
     id = createContainer(kind, title, ownerId, [], undefined);
     created = true;
   }
   setMap(s, kind, mapKey, id);
-  addToContainer(id, uniqIds(items));
+  addToContainer(id, matched);
   return { id, created };
 }
 
