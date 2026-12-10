@@ -849,7 +849,7 @@ export class MediaMaxClient {
 
   /* --------------------------- damaged tracks -------------------------- */
   /** Report a track that stutters, skips or won't play (admins get the list: app/admin/damaged.tsx). */
-  reportDamaged(itemId: string, reason: import('./types').DamagedReason, note?: string) {
+  reportDamaged(itemId: string, reason?: import('./types').DamagedReason, note?: string) {
     return this.post<{ ok: true }>(`/items/${encodeURIComponent(itemId)}/damaged`, { reason, note });
   }
   damagedState(itemId: string) {

@@ -592,6 +592,8 @@
 .track:hover .like-btn, .track:focus-within .like-btn, .track .like-btn:focus, .track .like-btn.liked { opacity: 1; }
 .mini-like { flex: none; }
 .np-title .np-like { display: inline-flex; vertical-align: middle; margin-left: 8px; }
+.np-title .np-report { display: inline-flex; vertical-align: middle; margin-left: 4px; opacity: 0.7; }
+.np-title .np-report.active { opacity: 1; color: var(--warn); }
 .queue-list .like-btn, .np-queue .like-btn { flex: none; }
 
 /* Music equaliser (player/EqPanel.tsx): Now Playing popover and Settings → Music. The sliders are horizontal ranges

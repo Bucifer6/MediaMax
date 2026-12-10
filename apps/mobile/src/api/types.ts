@@ -4011,8 +4011,9 @@ export interface DiscoverWatchlistEntry {
  * Damaged tracks (server services/damaged.ts): anyone may report a track that stutters, skips or won't play; admins
  * see the list (plus files the scanner could not read, on "find unreadable files") and may delete the files.
  */
-export type DamagedReason = 'stutters' | 'skips' | 'wont-play' | 'noise' | 'cut-off' | 'other' | 'unreadable';
-export const DAMAGED_REASONS: DamagedReason[] = ['stutters', 'skips', 'wont-play', 'noise', 'cut-off', 'other'];
+/** `reported`: the one-tap Report on Now Playing (no reason picked). */
+export type DamagedReason = 'reported' | 'stutters' | 'skips' | 'wont-play' | 'noise' | 'cut-off' | 'other' | 'unreadable';
+export const DAMAGED_REASONS: DamagedReason[] = ['reported', 'stutters', 'skips', 'wont-play', 'noise', 'cut-off', 'other'];
 export interface DamagedReport {
   item: Item;
   reason: DamagedReason;

@@ -217,7 +217,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
 - Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
-  App: Report chip on Now Playing (`src/player/damaged.ts`), admin `app/admin/damaged.tsx`. Test: `server/test/damaged.test.ts`.
+  One-tap Report on Now Playing (app `app/music.tsx`, web `components/ReportDamagedButton.tsx`; reason `reported`); admin pages
+  app `app/admin/damaged.tsx`, web `web/src/admin/Damaged.tsx` (`/admin/damaged`). Test: `server/test/damaged.test.ts`.
 - Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
   `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 

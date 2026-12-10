@@ -55,6 +55,9 @@ test('a listener reports a damaged track; only admins see the list, with the fil
   assert.equal(list[0].note, 'crackles at 1:20');
   assert.equal(list[0].reportedBy, viewer.displayName);
   assert.deepEqual(list[0].files.map((f: { path: string }) => f.path), [f1]);
+  // One tap (no reason) is kept as "reported".
+  await post('/items/dm-t1/damaged', V, {});
+  assert.equal((await get('/items/dm-t1/damaged', V)).json().reason, 'reported');
   // A bad reason becomes "other"; reporting again replaces the reason.
   await post('/items/dm-t1/damaged', V, { reason: 'nonsense' });
   assert.equal((await get('/items/dm-t1/damaged', V)).json().reason, 'other');

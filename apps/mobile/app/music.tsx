@@ -13,8 +13,6 @@ import { LikeButton } from '@/components/LikeButton';
 import { OptionSheet } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
 import { notify, showError } from '@/admin/ui';
-import { damagedReasonLabel, REPORT_REASONS } from '@/player/damaged';
-import type { DamagedReason } from '@/api/types';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
@@ -46,8 +44,7 @@ export default function NowPlaying() {
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
-  /** Report a damaged track: the reason sheet, and the tracks reported from here (the chip stays lit for them). */
-  const [reportSheet, setReportSheet] = useState(false);
+  /** Tracks reported as damaged from here (one tap; the chip stays lit for them). */
   const [reported, setReported] = useState<Set<string>>(new Set());
   /** Phone Up Next: rows shown (Load more adds to it). */
   const [queueCap, setQueueCap] = useState(150);
@@ -66,7 +63,7 @@ export default function NowPlaying() {
   const [shortH, setShortH] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
   const remote = useRemote();
-  const { status, api, user } = useSession();
+  const { status, api } = useSession();
   const advancedDj = useAdvancedDj();
   const cur = m.current;
   const isTrack = cur?.type === 'track';
@@ -219,7 +216,7 @@ export default function NowPlaying() {
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
-        {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => setReportSheet(true)} /> : null}
+        {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
@@ -229,6 +226,21 @@ export default function NowPlaying() {
     </View>
   );
 
+  /** One tap: the track goes on the damaged list (admins: Admin > Damaged tracks). */
+  const reportDamaged = (id: string) => {
+    if (reported.has(id)) return;
+    setReported((s) => new Set(s).add(id));
+    api?.reportDamaged(id)
+      .then(() => notify(tr('app.damaged.thanks')))
+      .catch((e: unknown) => {
+        setReported((s) => {
+          const n = new Set(s);
+          n.delete(id);
+          return n;
+        });
+        showError(e);
+      });
+  };
   const chapterIdx = m.chapters.reduce((best, c, i) => (c.startMs <= m.positionMs + 500 ? i : best), -1);
   const chapterList = (
     <FlatList
@@ -416,29 +428,6 @@ export default function NowPlaying() {
           setSpeedSheet(false);
         }}
         onClose={() => setSpeedSheet(false)}
-      />
-      <OptionSheet
-        visible={reportSheet}
-        title={tr('app.damaged.reportTitle')}
-        options={[
-          ...REPORT_REASONS.map((r) => ({ key: r, label: damagedReasonLabel(r), icon: 'flag-outline' as const })),
-          ...(user?.isAdmin ? [{ key: 'list', label: tr('app.damaged.title'), icon: 'warning-outline' as const }] : []),
-        ]}
-        onSelect={(k) => {
-          setReportSheet(false);
-          if (k === 'list') {
-            router.push('/admin/damaged' as never);
-            return;
-          }
-          const id = cur.id;
-          api?.reportDamaged(id, k as DamagedReason)
-            .then(() => {
-              setReported((s) => new Set(s).add(id));
-              notify(tr('app.damaged.thanks'));
-            })
-            .catch((e: unknown) => showError(e));
-        }}
-        onClose={() => setReportSheet(false)}
       />
       <OptionSheet
         visible={sleepSheet}

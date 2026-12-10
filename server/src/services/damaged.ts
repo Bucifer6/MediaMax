@@ -1,6 +1,6 @@
 /**
- * Damaged tracks: a listener reports a track that stutters, skips, is cut off or won't play (once per track; a new
- * report replaces the reason), and admins get the list to clean up. "Find unreadable files" adds the tracks whose files
+ * Damaged tracks: a listener reports a track with one tap on Now Playing (optionally with a reason: stutters, skips,
+ * cut off, won't play; once per track, a new report replaces the reason), and admins get the list to clean up. "Find unreadable files" adds the tracks whose files
  * the scanner could not read (empty, or ffprobe found no audio). An admin may take a track off the list, or delete it:
  * its files are removed from disk (only files inside its library's folders), then the track, and its album and artist
  * when nothing is left in them, the way a library scan drops what is gone. A file that cannot be removed (read-only
@@ -22,7 +22,8 @@ const LEAF_TYPES = ['track', 'episode', 'movie', 'video', 'bookpart', 'podcastep
 export function reportDamaged(user: User, itemId: string, body: { reason?: unknown; note?: unknown }): { ok: true } {
   const row = assertCanSee(user, itemId);
   if (!LEAF_TYPES.includes(String(row.type))) throw badRequest('Only a track or another playable item can be reported');
-  const reason = DAMAGED_REASONS.includes(body.reason as DamagedReason) ? (body.reason as DamagedReason) : 'other';
+  // One tap on Now Playing sends no reason; an unknown one is kept as "something else".
+  const reason = body.reason == null ? 'reported' : DAMAGED_REASONS.includes(body.reason as DamagedReason) ? (body.reason as DamagedReason) : 'other';
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 500) : null;
   db.run(
     `INSERT INTO damaged_reports (item_id, user_id, reason, note, reported_at) VALUES (?, ?, ?, ?, ?)

@@ -21,6 +21,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
 
   { to: '/admin/libraries', get label() { return tr('nav.libraries'); }, icon: 'database', group: 'Media', keywords: 'folders scan movies shows music photos paths' },
   { to: '/admin/storage', get label() { return tr('admin.nav.storageDisks'); }, icon: 'folder', group: 'Media', keywords: 'disk sleep spin down space' },
+  { to: '/admin/damaged', get label() { return tr('app.damaged.title'); }, icon: 'alert', group: 'Media', keywords: 'damaged broken corrupt stutter skip delete tracks report unreadable' },
   { to: '/admin/downloads', get label() { return tr('settings.downloads'); }, icon: 'download', group: 'Media', keywords: 'offline sync' },
   { to: '/admin/import', get label() { return tr('admin.nav.importEmbyJellyfinPlex'); }, icon: 'inbox', group: 'Media', keywords: 'migrate emby jellyfin plex watched history' },
 
