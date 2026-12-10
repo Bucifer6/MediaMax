@@ -1,7 +1,17 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.19
+version: 1.0.20
 ---
+
+**Des sets DJ plus fluides, des notifications au choix et des pochettes de listes dans 1.0.20**
+
+- **Les sets DJ gardent le tempo.** Lire en mix et Votre DJ choisissent le morceau suivant proche du tempo actuel (la moitié et le double comptent comme proches) : le set ne saute plus du lent au rapide.
+- **Les mix arrivent au bon moment.** Une transition commence dans le dernier quart du morceau qui se termine et arrive dans le premier quart du suivant, sur une phrase ou une ligne de 8 mesures : en sortant d’un breakdown ou d’un outro plutôt qu’en plein drop, vers l’intro ou le drop du suivant.
+- **Choisissez vos notifications** dans **Réglages → Notifications** (web et appli) : nouveaux épisodes des séries que vous suivez, nouveaux films, nouvelles séries, nouvelle musique, nouveaux livres audio, demandes et problèmes signalés. La musique et les livres audio sont désactivés tant que vous ne les activez pas. Seuls les titres que vous pouvez regarder ou écouter vous sont signalés.
+- **Les listes ont une pochette.** Les listes sans image, y compris celles importées, reçoivent une pochette faite de leurs premiers albums, de leur nom et d’une couleur à elles. Une pochette que vous avez choisie n’est jamais remplacée.
+- **Un bouton Retour sur grand écran** dans la barre du haut de l’application web.
+- **La détection du tempo fonctionne dans la version autonome.** Le modèle « Beat This! » fonctionne maintenant aussi dans les téléchargements autonomes pour Windows, macOS et Linux, pas seulement avec Docker et Node. Les applis téléphone et TV en profitent aussi : leurs mix utilisent l’analyse des temps et des phrases du serveur.
+- **OpenRouter (modèles gratuits) fonctionne à nouveau.** Le préréglage utilise maintenant le routeur de modèles gratuits d’OpenRouter ; les fournisseurs encore sur le modèle gratuit Llama 3.3 retiré y passent tout seuls.
 
 **Des importations plus propres dans 1.0.19**
 

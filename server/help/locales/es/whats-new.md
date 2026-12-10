@@ -1,7 +1,17 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.19
+version: 1.0.20
 ---
+
+**Sesiones de DJ más fluidas, notificaciones a tu elección y portadas de listas en 1.0.20**
+
+- **Las sesiones de DJ mantienen el tempo.** Reproducir como mezcla y Tu DJ eligen la siguiente canción con un tempo cercano al actual (la mitad y el doble cuentan como cercanos), así que la sesión ya no salta de lento a rápido.
+- **Las mezclas llegan en el momento justo.** Una transición empieza en el último cuarto de la canción que termina y entra en el primer cuarto de la siguiente, en una frase o una línea de 8 compases: al salir de un breakdown o un outro y no en mitad de un drop, hacia la intro o el drop de la siguiente.
+- **Elige tus notificaciones** en **Ajustes → Notificaciones** (web y app): nuevos episodios de series que sigues, nuevas películas, nuevas series, nueva música, nuevos audiolibros, solicitudes y problemas notificados. La música y los audiolibros nuevos están desactivados hasta que los actives. Solo te avisamos de títulos que puedes ver o escuchar.
+- **Las listas tienen portada.** Las listas sin imagen, también las importadas, reciben una portada hecha con sus primeros álbumes, su nombre y un color propio. Nunca se sustituye una portada que hayas elegido.
+- **Un botón Atrás en pantallas anchas** en la barra superior de la app web.
+- **La detección de ritmo funciona en la versión independiente.** El modelo «Beat This!» ahora funciona también en las descargas independientes para Windows, macOS y Linux, no solo en Docker y Node. Las apps del móvil y la TV también se benefician: sus mezclas usan el análisis de ritmo y frases del servidor.
+- **OpenRouter (modelos gratuitos) vuelve a funcionar.** El preajuste usa ahora el enrutador de modelos gratuitos de OpenRouter; los proveedores que seguían con el modelo gratuito retirado Llama 3.3 se cambian solos.
 
 **Importaciones más limpias en 1.0.19**
 

@@ -1,7 +1,17 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.19
+version: 1.0.20
 ---
+
+**Seturi DJ mai fluente, notificări la alegere și coperți pentru liste în 1.0.20**
+
+- **Seturile DJ își păstrează tempoul.** Redă ca mix și DJ-ul tău aleg următoarea melodie cu un tempo apropiat de cel curent (jumătatea și dublul contează ca apropiate), așa că setul nu mai sare de la lent la rapid.
+- **Mixurile vin la momentul potrivit.** O tranziție începe în ultimul sfert al melodiei care se termină și intră în primul sfert al următoarei, pe o frază sau pe o linie de 8 măsuri: la ieșirea dintr-un breakdown sau outro, nu în mijlocul unui drop, spre introul sau dropul următoarei.
+- **Alege-ți notificările** în **Setări → Notificări** (web și aplicație): episoade noi din serialele pe care le urmărești, filme noi, seriale noi, muzică nouă, cărți audio noi, cereri și probleme raportate. Muzica și cărțile audio noi sunt oprite până le pornești. Afli doar despre titluri pe care le poți viziona sau asculta.
+- **Listele au copertă.** Listele fără imagine, inclusiv cele importate, primesc o copertă făcută din primele albume, numele lor și o culoare proprie. O copertă aleasă de tine nu este înlocuită niciodată.
+- **Un buton Înapoi pe ecranele late** în bara de sus a aplicației web.
+- **Detectarea ritmului funcționează în versiunea de sine stătătoare.** Modelul „Beat This!” funcționează acum și în descărcările de sine stătătoare pentru Windows, macOS și Linux, nu doar cu Docker și Node. Și aplicațiile de telefon și TV câștigă: mixurile lor folosesc analiza de ritm și fraze a serverului.
+- **OpenRouter (modele gratuite) funcționează din nou.** Presetarea folosește acum routerul de modele gratuite OpenRouter; furnizorii rămași pe modelul gratuit retras Llama 3.3 sunt mutați automat.
 
 **Importuri mai curate în 1.0.19**
 

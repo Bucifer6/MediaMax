@@ -1,7 +1,17 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.19
+version: 1.0.20
 ---
+
+**Set DJ più fluidi, notifiche a scelta e copertine delle playlist in 1.0.20**
+
+- **I set DJ restano a tempo.** Riproduci come mix e Il tuo DJ scelgono il brano successivo con un tempo vicino a quello attuale (metà e doppio contano come vicini), così il set non salta più dal lento al veloce.
+- **I mix arrivano al momento giusto.** Una transizione inizia nell’ultimo quarto del brano che finisce e arriva nel primo quarto del successivo, su una frase o una linea di 8 battute: uscendo da un breakdown o da un outro invece che a metà di un drop, verso l’intro o il drop del successivo.
+- **Scegli le tue notifiche** in **Impostazioni → Notifiche** (web e app): nuovi episodi delle serie che segui, nuovi film, nuove serie, nuova musica, nuovi audiolibri, richieste e problemi segnalati. Musica e audiolibri nuovi sono disattivati finché non li attivi. Ti avvisiamo solo dei titoli che puoi guardare o ascoltare.
+- **Le playlist hanno una copertina.** Le playlist senza immagine, anche quelle importate, ricevono una copertina fatta con i primi album, il nome e un colore tutto loro. Una copertina scelta da te non viene mai sostituita.
+- **Un pulsante Indietro sugli schermi larghi** nella barra in alto dell’app web.
+- **Il rilevamento del ritmo funziona nella versione autonoma.** Il modello «Beat This!» ora funziona anche nei download autonomi per Windows, macOS e Linux, non solo con Docker e Node. Ne beneficiano anche le app per telefono e TV: i loro mix usano l’analisi di battute e frasi del server.
+- **OpenRouter (modelli gratuiti) funziona di nuovo.** Il preset ora usa il router dei modelli gratuiti di OpenRouter; i provider ancora sul modello gratuito Llama 3.3 ritirato passano a questo da soli.
 
 **Importazioni più pulite in 1.0.19**
 
