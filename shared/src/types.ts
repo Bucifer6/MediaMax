@@ -933,6 +933,24 @@ export interface CreateCollectionRequest {
 export interface CreatePlaylistRequest {
   title: string;
   itemIds?: string[];
+  /** What the playlist holds; without it, the kind of `itemIds` (an empty playlist takes the kind of what is added first). */
+  kind?: PlaylistKind;
+}
+
+/**
+ * What a playlist holds: music, podcasts, audiobooks or other media (movies, shows, videos…). Each playlist holds one
+ * kind; lists and add-to-playlist pickers are separated by it. `null` on an empty playlist that hasn't got one yet.
+ */
+export type PlaylistKind = 'music' | 'podcasts' | 'audiobooks' | 'video';
+
+export const PLAYLIST_KINDS: readonly PlaylistKind[] = ['music', 'podcasts', 'audiobooks', 'video'];
+
+/** The playlist kind an item of this type belongs in. */
+export function playlistKindOf(type: string): PlaylistKind {
+  if (type === 'track' || type === 'album' || type === 'artist') return 'music';
+  if (type === 'podcast' || type === 'podcastepisode') return 'podcasts';
+  if (type === 'audiobook' || type === 'bookpart') return 'audiobooks';
+  return 'video';
 }
 
 /** PATCH /playlists/:id (owner only; not generated playlists). `shared` only for plain (non-smart) playlists. */
@@ -6638,6 +6656,8 @@ export interface Item {
   shared?: boolean;
   /** Playlists: set on server-generated playlists. */
   generated?: GeneratedKind | null;
+  /** Playlists: what it holds (music, podcasts, audiobooks, other media); null while an empty playlist has none. */
+  playlistKind?: PlaylistKind | null;
   /** Playlists: display name of the owner. */
   ownerName?: string | null;
   /** Playlists: the viewing user owns it. */

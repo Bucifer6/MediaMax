@@ -40,6 +40,8 @@ Un punct mic pe **DJ** în bara laterală arată că rulează un mix în timp ce
 
 Scrie *„Christmas music”* în caseta de cerere din **DJ-ul tău** (sau apasă sugestia **Christmas music** din sezon, care face același lucru) ca să primești piese de Crăciun; altfel nu se aud. Dacă o sesiune expiră și aplicația o repornește, DJ-ul continuă în același stil. Motivele DJ-ului, precum *„Moving into Blues”*, și sugestia **Christmas music** din sezon apar în engleză.
 
+Ești nou la muzică aici, fără melodii apreciate și cu foarte puține ascultări? **DJ-ul tău** nu are încă nimic de-al tău de la care să pornească, așa că preferă muzica nouă: prima sesiune pornește în stilul celor mai noi melodii din bibliotecă, cu **New music** (melodii lansate sau adăugate de curând), și revine la ea din două în două segmente. Pe măsură ce asculți și apreciezi melodii, segmentele tale (**On repeat**, **Forgotten favourites** și celelalte) preiau conducerea.
+
 ## De ce unele piese nu sunt alese niciodată? {#why-are-some-songs-never-chosen}
 
 DJ-ul trebuie să analizeze o dată fiecare piesă (tempo, tonalitate, energie). Piesele noi sunt analizate în fundal; apasă **Analizează acum** în pagina DJ dacă sunt multe în așteptare.

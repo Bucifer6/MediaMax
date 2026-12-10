@@ -20,6 +20,7 @@ import { mix, useTheme } from '@/theme';
 import { LIBRARY_ICON } from '@/utils/library';
 import { openDj, openItem } from '@/utils/nav';
 import { t as tr } from '@/i18n';
+import { groupByKind, playlistKindLabel } from '@/utils/playlist';
 
 export default function LibrariesScreen() {
   const t = useTheme();
@@ -83,8 +84,11 @@ export default function LibrariesScreen() {
           {features.music && visible.some((l) => l.type === 'music') ? <YourDjTile width={tileW} index={visible.length} /> : null}
         </View>
         {collections.data?.length ? <ItemRow title={tr('nav.collections')} items={collections.data} variant="poster" /> : null}
+        {/* Kept apart by what they hold: one row per kind (just "Your playlists" when they are all one kind). */}
         {playlists.data?.length ? (
-          <ItemRow title={tr('web.playlist.yourPlaylists')} items={playlists.data as Item[]} variant="square" />
+          groupByKind(playlists.data as Item[]).map(([k, l], _i, all) => (
+            <ItemRow key={k} title={all.length > 1 ? `${tr('web.playlist.yourPlaylists')} · ${playlistKindLabel(k)}` : tr('web.playlist.yourPlaylists')} items={l} variant="square" />
+          ))
         ) : (
           <RowHeader title={tr('web.playlist.yourPlaylists')} />
         )}
@@ -92,7 +96,9 @@ export default function LibrariesScreen() {
           <Button label={tr('app.libraries.newSmartPlaylist')} icon="sparkles-outline" size="sm" variant="secondary" onPress={() => setSmartSheet(true)} />
         </View>
         <MadeForYouRow title={tr('web.playlist.madeForYou')} items={(made.data ?? []) as Item[]} newReleases={mfy.data?.newReleases} locked={mfy.data?.locked} />
-        {sharedBy.data?.length ? <ItemRow title={tr('web.playlist.sharedByOthers')} items={sharedBy.data as Item[]} variant="square" /> : null}
+        {groupByKind((sharedBy.data ?? []) as Item[]).map(([k, l], _i, all) => (
+          <ItemRow key={k} title={all.length > 1 ? `${tr('web.playlist.sharedByOthers')} · ${playlistKindLabel(k)}` : tr('web.playlist.sharedByOthers')} items={l} variant="square" />
+        ))}
       </ScrollView>
       <SmartPlaylistSheet visible={smartSheet} onClose={() => setSmartSheet(false)} onSaved={(pl) => { void playlists.refresh(); openItem(pl); }} />
     </Screen>

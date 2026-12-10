@@ -30,6 +30,8 @@ On your own playlists you can also:
 
 The **Playlists** page shows **Your playlists**, **Made for you** and **Shared by others**.
 
+Playlists are kept apart by what they hold: **Music**, **Podcasts**, **Audiobooks** and **Other media** (movies, shows and videos), each with its own tab on the **Playlists** page (and its own row in the app's **Library**). A playlist holds one kind: **Add to playlist** only offers playlists of the same kind as what you're adding, and a new playlist takes that kind. Music apps that use Subsonic only see your music playlists. Playlists you made before this keep the kind most of their contents have.
+
 In a shared playlist you only see the songs you're allowed to play: library access, age ratings and an admin's DJ restrictions (Kids profiles, for example) still apply.
 
 ## Made for you {#made-for-you}
@@ -44,6 +46,8 @@ In a shared playlist you only see the songs you're allowed to play: library acce
 | **New on {{product}}** | Songs added to the library this week, the ones you're likely to enjoy first | Fridays |
 
 They are refreshed shortly after 04:00 server time on those days, and your first ones are made within about an hour of you starting to play music. Each refresh replaces the songs but keeps the same playlist, so links and downloads keep working. Songs an admin's DJ restrictions don't allow you are never included.
+
+If you're new to music here and haven't liked any songs yet, there's nothing to go on, so your **Daily Mixes** and **Discover Weekly** start out as new music instead: songs newly released and newly added to the library come first, grouped by kind of music. Once you've listened enough (see below), they're made from your taste the next time they're refreshed. These first playlists are made within about an hour of you using {{product}}, even before you play anything.
 
 If you only play a little music, some playlists aren't made yet. The **Made for you** row then says what's missing, for example *"Play more music to get Daily Mixes"*. Roughly: On Repeat needs 10 plays of at least 5 different songs in the last 30 days, Daily Mixes need at least 3 artists you've played 3 times each, and Discover Weekly needs 20 plays in the last 90 days. Plays shorter than 30 seconds don't count. A small library may also not have enough songs for some of them.
 

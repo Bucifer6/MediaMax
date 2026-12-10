@@ -7,7 +7,7 @@ import type { Item, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
+import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
 import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -417,7 +417,8 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     getPlaylists: (_r, _p, u) => {
       // Own playlists (made for you included), then the ones others shared with everyone (public).
-      const lists = [...listContainers(u, 'playlist', 'mine'), ...listContainers(u, 'playlist', 'made'), ...listContainers(u, 'playlist', 'shared')];
+      // Music playlists only: Subsonic apps play songs (podcast, audiobook and video playlists stay in the Vibe apps).
+      const lists = [...listContainers(u, 'playlist', 'mine', 'music'), ...listContainers(u, 'playlist', 'made', 'music'), ...listContainers(u, 'playlist', 'shared', 'music')];
       const owners = ownerUsernames(lists.map((p) => p.id));
       return {
         playlists: { playlist: lists.map((p) => ({ id: p.id, name: p.title, owner: owners.get(p.id) ?? '', public: !!p.shared, songCount: p.childCount, duration: 0, created: p.addedAt, changed: p.addedAt, coverArt: p.id })) },
@@ -434,6 +435,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
       let id = existing;
       if (existing) {
         writablePlaylist(u, existing);
+        assertPlaylistTakes(existing, songs);
         db.run('DELETE FROM collection_items WHERE collection_id = ?', existing);
         addToContainer(existing, songs, u);
       } else {
@@ -450,6 +452,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
         const entries = getChildren(u, p.id, { limit: 2000 }).items;
         for (const i of idx) if (entries[i]) removeFromContainer(p.id, entries[i].id);
       }
+      assertPlaylistTakes(p.id, params(req, 'songIdToAdd'));
       addToContainer(p.id, params(req, 'songIdToAdd'), u);
       return {};
     },

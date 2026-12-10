@@ -19,7 +19,7 @@ import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPi
 import type { PlaylistImportInfo, PlaylistImportJob, PlaylistImportOpened, PlaylistImportSignInStart, PlaylistImportSignInState, SourcePlaylistInfo } from '@mediamax/shared';
 import type { AutoSyncRequest, AutoSyncResponse, ParentalGuide, SubmitMarkerRequest, SubmitMarkerResponse, SubtitleOcrItemStatus, SubtitleOcrJob } from '@mediamax/shared';
 import type { DjOrderRequest, DjOrderResponse, DjTransitionsRequest, DjTransitionsResponse } from '@mediamax/shared';
-import type { PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
+import type { PlaylistKind, PlaylistScope, UpdatePlaylistRequest } from '@mediamax/shared';
 import type { ManualRendererRequest, Renderer, RendererAction, RendererAdminView, RendererCommandRequest, RendererPlayRequest, RendererSettings, RendererState } from '@mediamax/shared';
 import type { ApplyMatchRequest, MatchSearchResponse, MetadataProviderId, MetadataSettings, MetadataSettingsResponse, MetadataTestResult } from '@mediamax/shared';
 import type {
@@ -299,7 +299,11 @@ export const api = {
 
   playlists: {
     /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
-    list: (scope: PlaylistScope = 'mine') => http.get<Item[]>(scope === 'mine' ? '/playlists' : `/playlists?scope=${scope}`),
+    /** `kind`: only playlists of that kind (plus empty ones without a kind yet). */
+    list: (scope: PlaylistScope = 'mine', kind?: PlaylistKind) => {
+      const q = new URLSearchParams({ ...(scope !== 'mine' ? { scope } : {}), ...(kind ? { kind } : {}) }).toString();
+      return http.get<Item[]>(`/playlists${q ? `?${q}` : ''}`);
+    },
     /** Owner only: rename, description, share with everyone (plain playlists only). */
     update: (id: string, body: UpdatePlaylistRequest) => http.patch<Item>(`/playlists/${enc(id)}`, body),
     /** Owner only: the new order of the songs (ones not named keep their order after them). */

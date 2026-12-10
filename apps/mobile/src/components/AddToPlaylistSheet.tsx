@@ -1,7 +1,7 @@
-/** Add items to one of the user's playlists, or to a new one. */
+/** Add items to one of the user's playlists of the same kind (music, podcasts, audiobooks, other media), or to a new one. */
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import type { Item } from '@/api/types';
+import type { Item, PlaylistKind } from '@/api/types';
 import { invalidate } from '@/api/useQuery';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
@@ -17,6 +17,7 @@ export function AddToPlaylistSheet({
   visible,
   title,
   getItemIds,
+  kind,
   onClose,
 }: {
   visible: boolean;
@@ -24,6 +25,8 @@ export function AddToPlaylistSheet({
   title?: string;
   /** Resolved lazily (e.g. all tracks of an album). */
   getItemIds: () => Promise<string[]> | string[];
+  /** What is being added: only playlists of this kind are offered, and a new playlist gets it. */
+  kind?: PlaylistKind;
   onClose: () => void;
 }) {
   const t = useTheme();
@@ -41,7 +44,7 @@ export function AddToPlaylistSheet({
     setLists(null);
     let alive = true;
     api
-      .playlists()
+      .playlists('mine', kind)
       // Smart and server-made playlists (Liked Songs, daily mixes) fill themselves: no manual adding.
       .then((l) => alive && setLists(l.filter((pl) => !pl.smart && !pl.generated)))
       .catch((e) => {
@@ -52,7 +55,7 @@ export function AddToPlaylistSheet({
     return () => {
       alive = false;
     };
-  }, [visible, api]);
+  }, [visible, api, kind]);
 
   // Close shortly after a success so the confirmation is visible.
   // onClose is often an inline arrow from a parent that re-renders on every playback tick: keep it in a ref so the
@@ -94,7 +97,7 @@ export function AddToPlaylistSheet({
     const name = newTitle.trim();
     if (!name) return;
     void run('__new', async (ids) => {
-      const pl = await api.createPlaylist(name, ids);
+      const pl = await api.createPlaylist(name, ids, kind);
       setNewTitle('');
       return pl;
     });

@@ -137,7 +137,7 @@ export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: 
       return;
     }
     const id = old?.id ?? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortTitle(title), added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now });
+    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortTitle(title), added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now, playlist_kind: 'music' });
     db.run('DELETE FROM collection_items WHERE collection_id = ?', id);
     let sort = 0;
     for (const t of ids) {

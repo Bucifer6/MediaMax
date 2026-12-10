@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DownloadQuality, Item, Person, UserItemData } from '@/api/types';
+import { playlistKindOf } from '@/api/types';
 import { useQuery } from '@/api/useQuery';
 import { AddToPlaylistSheet } from '@/components/AddToPlaylistSheet';
 import { Button } from '@/components/Button';
@@ -380,7 +381,7 @@ export function ActionBar({
       {canReport ? <ReportIssueSheet item={item} visible={reportSheet} onClose={() => setReportSheet(false)} /> : null}
       {canPlayOn && playOn ? <PlayOnSheet visible={playOnSheet} what={playOn} onClose={() => setPlayOnSheet(false)} /> : null}
       {playlistItems ? (
-        <AddToPlaylistSheet visible={playlistSheet} title={item.title} getItemIds={playlistItems === true ? () => [item.id] : playlistItems} onClose={() => setPlaylistSheet(false)} />
+        <AddToPlaylistSheet visible={playlistSheet} title={item.title} getItemIds={playlistItems === true ? () => [item.id] : playlistItems} kind={playlistKindOf(item.type)} onClose={() => setPlaylistSheet(false)} />
       ) : null}
     </View>
   );

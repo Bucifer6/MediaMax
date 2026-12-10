@@ -40,6 +40,8 @@ A small dot on **DJ** in the sidebar shows a mix is playing while you browse.
 
 Type *"Christmas music"* in the **Your DJ** request box (or press the **Christmas music** suggestion in season, which does the same) to get Christmas songs; they are not played otherwise. If a session expires and the app starts it again, the DJ continues in the same style. The DJ's reasons such as *"Moving into Blues"* and the in-season **Christmas music** suggestion are shown in English.
 
+New to music here, with no liked songs and hardly any plays? **Your DJ** has nothing of yours to go on yet, so it favours new music: your first session starts in the style of the library's newest songs with **New music** (newly released and newly added songs), and comes back to it every other segment. As you play and like songs, your own segments (**On repeat**, **Forgotten favourites** and the rest) take over.
+
 ## Why are some songs never chosen?
 
 The DJ needs to analyse each song once (tempo, key, energy). New songs are analysed in the background; press **Analyse now** on the DJ page if many are waiting.

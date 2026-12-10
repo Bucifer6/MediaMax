@@ -1,6 +1,7 @@
 import type {
-  DjRules, HomeLayout, HomeRow, HomeRowConfig, HomeRowType, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
+  DjRules, HomeLayout, HomeRow, HomeRowConfig, HomeRowType, Item, MusicInfo, SubtitleStream, Chapter, ItemQuery, ItemSort, MediaSource, Marker, Paged, Person, PlaylistKind, PlaylistScope, User, UserItemData, UpdateItemRequest, VideoRangeInfo,
 } from '@mediamax/shared';
+import { PLAYLIST_KINDS, playlistKindOf } from '@mediamax/shared';
 import { db, itemsVersion, type Param, type Row } from '../db.js';
 import { imageUrl, registerImage } from './images.js';
 import { stableId } from '../util/ids.js';
@@ -313,7 +314,7 @@ export function rowToItem(r: Row): Item {
     userData: userData(r),
     trailerUrl: r.trailer_url ?? null,
     ...themeCounts(extra.themes),
-    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
+    ...(r.type === 'playlist' ? { shared: !!r.shared, generated: r.generated ?? null, playlistKind: (r.playlist_kind as PlaylistKind | null) ?? null, ownerName: r.owner_name ?? null, mine: !!r.owner_mine, ...(r.generated ? generatedTitle(r.generated) : {}) } : {}),
     ...(r.smart ? { smart: parseJson(r.smart, null) } : {}),
     ...((extra as any).series ? { series: (extra as any).series } : {}),
     ...((extra as any).extraType ? { extraType: (extra as any).extraType } : {}),
@@ -857,15 +858,78 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
 
 /* ------------------------- collections/playlists ------------------- */
 
-export function createContainer(type: 'collection' | 'playlist', title: string, ownerId: string | null, itemIds: string[] = [], overview?: string, viewer?: User): string {
+/**
+ * `kind` (playlists): what it holds; without one it is the kind of `itemIds` (playlistKindForItems), and a playlist
+ * created empty takes the kind of what is added first (addToContainer).
+ */
+export function createContainer(type: 'collection' | 'playlist', title: string, ownerId: string | null, itemIds: string[] = [], overview?: string, viewer?: User, kind?: PlaylistKind | null): string {
   if (typeof title !== 'string' || !title.trim()) throw badRequest('Title required');
   title = title.trim().slice(0, 200);
   if (overview !== undefined && overview !== null && typeof overview !== 'string') throw badRequest('Overview must be text');
+  if (kind != null && !isPlaylistKind(kind)) throw badRequest('kind must be music, podcasts, audiobooks or video');
   const id = `${type === 'collection' ? 'c' : 'p'}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const now = nowIso();
-  db.insert('items', { id, library_id: null, type, title, sort_title: sortTitle(title), overview: overview ?? null, added_at: now, updated_at: now, owner_id: ownerId });
+  const playlistKind = type === 'playlist' ? kind ?? (Array.isArray(itemIds) ? playlistKindForItems(itemIds) : null) : null;
+  db.insert('items', { id, library_id: null, type, title, sort_title: sortTitle(title), overview: overview ?? null, added_at: now, updated_at: now, owner_id: ownerId, playlist_kind: playlistKind });
   addToContainer(id, itemIds, viewer);
   return id;
+}
+
+/* ------------------------------ playlist kinds ------------------------------ */
+
+export const isPlaylistKind = (v: unknown): v is PlaylistKind => typeof v === 'string' && (PLAYLIST_KINDS as readonly string[]).includes(v);
+
+/** The kind most of these items have (ties: music, podcasts, audiobooks, video), or null when none of them exists. */
+export function playlistKindForItems(itemIds: string[]): PlaylistKind | null {
+  const counts = new Map<PlaylistKind, number>();
+  for (let i = 0; i < itemIds.length; i += 400) {
+    const chunk = itemIds.slice(i, i + 400).filter((x) => typeof x === 'string');
+    if (!chunk.length) continue;
+    for (const r of db.all<{ type: string; n: number }>(`SELECT type, COUNT(*) n FROM items WHERE id IN (${chunk.map(() => '?').join(',')}) GROUP BY type`, ...chunk)) {
+      const k = playlistKindOf(r.type);
+      counts.set(k, (counts.get(k) ?? 0) + r.n);
+    }
+  }
+  let best: PlaylistKind | null = null;
+  for (const k of PLAYLIST_KINDS) if ((counts.get(k) ?? 0) > (best ? counts.get(best)! : 0)) best = k;
+  return best;
+}
+
+const KIND_WORDS: Record<PlaylistKind, string> = { music: 'music', podcasts: 'podcasts', audiobooks: 'audiobooks', video: 'movies, shows and videos' };
+
+/**
+ * A playlist holds one kind of media: adding something of another kind is refused (the clients only offer playlists of
+ * the right kind). A playlist without a kind yet (empty) takes anything; addToContainer then gives it one.
+ */
+export function assertPlaylistTakes(playlistId: string, itemIds: unknown): void {
+  const kind = db.get<{ playlist_kind: string | null }>("SELECT playlist_kind FROM items WHERE id = ? AND type = 'playlist'", playlistId)?.playlist_kind;
+  if (!kind || !isPlaylistKind(kind) || !Array.isArray(itemIds)) return;
+  const ids = itemIds.filter((x): x is string => typeof x === 'string');
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    const other = db.all<{ type: string }>(`SELECT DISTINCT type FROM items WHERE id IN (${chunk.map(() => '?').join(',')})`, ...chunk).map((r) => playlistKindOf(r.type)).find((k) => k !== kind);
+    if (other) throw badRequest(`This playlist is for ${KIND_WORDS[kind]}; add ${KIND_WORDS[other]} to a playlist of ${KIND_WORDS[other]}`);
+  }
+}
+
+/** A smart playlist's kind: the one its `type is …` rules all name, else the kind most of its first matches have. */
+export function smartPlaylistKind(user: User, filter: any): PlaylistKind | null {
+  const types = Array.isArray(filter?.rules) ? filter.rules.filter((r: any) => r?.field === 'type' && r?.op === 'is').map((r: any) => playlistKindOf(String(r.value))) : [];
+  if (types.length && types.every((k: PlaylistKind) => k === types[0]) && (filter.match === 'all' || types.length === filter.rules.length)) return types[0];
+  if (!smartHooks.evaluate) return null;
+  return playlistKindForItems(smartHooks.evaluate(user, filter, 100, 0).items.map((i) => i.id));
+}
+
+/** Smart playlists listed before they had a kind (made before kinds existed) get theirs, worked out once and kept. */
+function resolvePlaylistKinds(user: User, items: Item[]): void {
+  for (const it of items) {
+    if (it.type !== 'playlist' || it.playlistKind || !it.smart) continue;
+    const kind = smartPlaylistKind(user, it.smart);
+    if (!kind) continue;
+    // Only the owner's view decides (others may see fewer matches).
+    if (it.mine) db.run('UPDATE items SET playlist_kind = ? WHERE id = ? AND playlist_kind IS NULL', kind, it.id);
+    it.playlistKind = kind;
+  }
 }
 
 /** Add items to a playlist or collection. With `viewer`, items that person can't see are skipped (like unknown ids). */
@@ -878,6 +942,12 @@ export function addToContainer(id: string, itemIds: string[], viewer?: User) {
     for (const itemId of itemIds) {
       if (!(access ? db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${access.sql}`, itemId, ...access.params) : db.get('SELECT 1 FROM items WHERE id = ?', itemId))) continue;
       db.run('INSERT OR IGNORE INTO collection_items (collection_id, item_id, sort) VALUES (?, ?, ?)', id, itemId, ++sort);
+    }
+    // A playlist without a kind yet (created empty) takes the kind of what it now holds.
+    if (db.get("SELECT 1 FROM items WHERE id = ? AND type = 'playlist' AND playlist_kind IS NULL", id)) {
+      const members = db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', id).map((r) => r.item_id);
+      const kind = playlistKindForItems(members);
+      if (kind) db.run('UPDATE items SET playlist_kind = ? WHERE id = ?', kind, id);
     }
     // Use first member's artwork if the container has none.
     const c = db.get('SELECT poster, backdrop FROM items WHERE id = ?', id);
@@ -936,9 +1006,10 @@ export const GENERATED_ORDER = `CASE WHEN i.generated = 'liked' THEN 0 WHEN i.ge
 
 /**
  * Collections, or playlists by scope: `mine` = the user's own (not generated) with Liked Songs first; `shared` =
- * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs.
+ * plain playlists other people shared; `made` = the user's generated playlists other than Liked Songs. With `kind`,
+ * only playlists of that kind (and empty ones without a kind yet, which take anything).
  */
-export function listContainers(user: User, type: 'collection' | 'playlist', scope: PlaylistScope = 'mine'): Item[] {
+export function listContainers(user: User, type: 'collection' | 'playlist', scope: PlaylistScope = 'mine', kind?: PlaylistKind): Item[] {
   const items = type === 'collection'
     ? selectItems(user, "i.type = 'collection'", [], 'ORDER BY i.sort_title')
     : scope === 'shared'
@@ -946,8 +1017,10 @@ export function listContainers(user: User, type: 'collection' | 'playlist', scop
       : scope === 'made'
         ? selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND i.generated IS NOT NULL AND i.generated <> 'liked'", [user.id], `ORDER BY ${GENERATED_ORDER}`)
         : selectItems(user, "i.type = 'playlist' AND i.owner_id = ? AND (i.generated IS NULL OR i.generated = 'liked')", [user.id], "ORDER BY CASE WHEN i.generated = 'liked' THEN 0 ELSE 1 END, i.sort_title");
-  for (const it of items) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
-  return items;
+  if (type === 'playlist') resolvePlaylistKinds(user, items);
+  const kept = type === 'playlist' && kind ? items.filter((it) => !it.playlistKind || it.playlistKind === kind) : items;
+  for (const it of kept) if (it.smart && smartHooks.evaluate) it.childCount = smartHooks.evaluate(user, it.smart, 1, 0).total;
+  return kept;
 }
 
 /** Ids of the members a viewer gets (see memberWhere), in playlist order; a smart list's current matches. */
@@ -1011,7 +1084,7 @@ export function copyPlaylist(user: User, id: string, title?: unknown): string {
   const row = getContainer(id, 'playlist', user);
   if (title !== undefined && title !== null && typeof title !== 'string') throw badRequest('Title must be text');
   const name = typeof title === 'string' && title.trim() ? title : row.title;
-  return createContainer('playlist', name, user.id, visibleMemberIds(user, row), row.overview ?? undefined);
+  return createContainer('playlist', name, user.id, visibleMemberIds(user, row), row.overview ?? undefined, undefined, isPlaylistKind(row.playlist_kind) ? row.playlist_kind : null);
 }
 
 /* ------------------------------- home ------------------------------ */

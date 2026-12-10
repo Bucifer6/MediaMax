@@ -30,6 +30,8 @@ La playlisturile tale mai poți:
 
 Pagina **Playlisturi** are trei secțiuni: **Playlisturile tale**, **Făcute pentru tine** și **Partajate de alții**.
 
+Playlisturile sunt ținute separat după ce conțin: **Muzică**, **Podcasturi**, **Cărți audio** și **Alte materiale** (filme, seriale și videoclipuri), fiecare cu fila ei pe pagina **Playlisturi** (și cu rândul ei în **Bibliotecă** din aplicație). Un playlist conține un singur fel: **Adaugă în playlist** îți arată doar playlisturile de același fel cu ce adaugi, iar un playlist nou primește acel fel. Aplicațiile de muzică ce folosesc Subsonic văd doar playlisturile tale de muzică. Playlisturile făcute înainte își păstrează felul pe care îl are cea mai mare parte din conținutul lor.
+
 Într-un playlist partajat vezi doar melodiile pe care ai voie să le asculți: accesul la biblioteci, limitele de vârstă și restricțiile DJ puse de un administrator (de exemplu pentru profilurile Copii) se aplică în continuare.
 
 ## Făcute pentru tine {#made-for-you}
@@ -44,6 +46,8 @@ Pagina **Playlisturi** are trei secțiuni: **Playlisturile tale**, **Făcute pen
 | **Nou pe {{product}}** | Melodiile adăugate în bibliotecă săptămâna aceasta, întâi cele care probabil îți vor plăcea | Vinerea |
 
 Se reîmprospătează puțin după ora 04:00 (ora serverului) în zilele respective, iar primele apar în cel mult o oră după ce începi să asculți muzică. La fiecare reîmprospătare se schimbă melodiile, dar playlistul rămâne același, așa că linkurile și descărcările funcționează în continuare. Melodiile pe care restricțiile DJ ale unui administrator nu ți le permit nu apar niciodată.
+
+Dacă ești nou la muzică aici și n-ai apreciat încă nicio melodie, nu există nimic de la care să pornim, așa că **Mixurile zilnice** și **Descoperiri săptămânale** încep cu muzică nouă: întâi melodiile lansate de curând și cele adăugate de curând în bibliotecă, grupate după fel de muzică. După ce asculți destul (vezi mai jos), la următoarea reîmprospătare sunt făcute după gusturile tale. Aceste prime playlisturi apar cam într-o oră de când folosești {{product}}, chiar înainte să asculți ceva.
 
 Dacă asculți puțină muzică, unele playlisturi nu sunt create încă. Rândul **Făcute pentru tine** îți spune atunci ce lipsește, de exemplu *„Ascultă mai multă muzică pentru a primi Mixuri zilnice”*. Cu aproximație: Pe repeat are nevoie de 10 ascultări a cel puțin 5 melodii diferite în ultimele 30 de zile, Mixurile zilnice de cel puțin 3 artiști ascultați de câte 3 ori fiecare, iar Descoperiri săptămânale de 20 de ascultări în ultimele 90 de zile. Ascultările mai scurte de 30 de secunde nu se pun la socoteală. Iar într-o bibliotecă mică s-ar putea să nu fie destule melodii pentru unele dintre ele.
 

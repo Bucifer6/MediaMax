@@ -6799,4 +6799,11 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'roku.unfavourite': 'Elimină din favorite',
   'roku.usernamePassword': 'Nume de utilizator și parolă',
   'roku.waitingForCode': 'Se așteaptă introducerea codului…',
+  'playlist.kind.music': 'Muzică',
+  'playlist.kind.podcasts': 'Podcasturi',
+  'playlist.kind.audiobooks': 'Cărți audio',
+  'playlist.kind.video': 'Alte materiale',
+  'playlist.kinds': 'Tipul playlistului',
+  'playlist.kindEmpty': 'Nimic aici deocamdată',
+  'playlist.kindEmptyMessage': 'Creează aici un playlist nou sau adaugă ceva cu butonul + de pe pagina lui.',
 };

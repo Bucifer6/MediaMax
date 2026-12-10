@@ -6652,4 +6652,11 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'eq.preset.loudness': 'Loudness',
   'eq.preset.lateNight': 'Nuit',
   'eq.preset.custom': 'Personnalisé',
+  'playlist.kind.music': 'Musique',
+  'playlist.kind.podcasts': 'Podcasts',
+  'playlist.kind.audiobooks': 'Livres audio',
+  'playlist.kind.video': 'Autres médias',
+  'playlist.kinds': 'Type de playlist',
+  'playlist.kindEmpty': 'Rien pour l’instant',
+  'playlist.kindEmptyMessage': 'Créez une playlist ici, ou ajoutez un élément avec le bouton + de sa page.',
 };

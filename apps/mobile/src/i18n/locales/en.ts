@@ -6944,6 +6944,13 @@ export const en = {
   'roku.unfavourite': 'Remove favourite',
   'roku.usernamePassword': 'Username and password',
   'roku.waitingForCode': 'Waiting for you to enter the code…',
+  'playlist.kind.music': 'Music',
+  'playlist.kind.podcasts': 'Podcasts',
+  'playlist.kind.audiobooks': 'Audiobooks',
+  'playlist.kind.video': 'Other media',
+  'playlist.kinds': 'Kind of playlist',
+  'playlist.kindEmpty': 'Nothing here yet',
+  'playlist.kindEmptyMessage': 'Make a new playlist here, or add something with the + button on its page.',
 } as const;
 
 export type MessageKey = keyof typeof en;
