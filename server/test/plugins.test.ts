@@ -40,6 +40,10 @@ test('tar extraction writes files and refuses path traversal', () => {
   assert.throws(() => extractTarGz(tarOf([{ name: '../../escape.txt', data: 'x' }]), dir), /Unsafe path/);
   assert.throws(() => extractTarGz(tarOf([{ name: '/etc/passwd-x', data: 'x' }]), dir), /Unsafe path/);
   assert.ok(!fs.existsSync(path.join(dir, '..', '..', 'escape.txt')));
+  // A bad upload is the uploader's mistake (400), not a server error.
+  for (const bad of [Buffer.from('not an archive'), tarOf([{ name: '../x', data: 'x' }])]) {
+    assert.throws(() => extractTarGz(bad, dir), (e: { statusCode?: number }) => e.statusCode === 400);
+  }
 });
 
 test('version comparison', () => {

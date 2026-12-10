@@ -955,7 +955,7 @@ export function listApiKeys(userId: string): ApiKey[] {
 }
 
 export function createApiKey(userId: string, name: string): CreatedApiKey {
-  if (!name?.trim()) throw badRequest('Give the key a name');
+  if (typeof name !== 'string' || !name.trim()) throw badRequest('Give the key a name');
   if (db.get<{ n: number }>('SELECT COUNT(*) n FROM api_keys WHERE user_id = ?', userId)!.n >= 50) throw badRequest('Too many API keys');
   const key = `mmk_${newToken()}`;
   const id = newId();

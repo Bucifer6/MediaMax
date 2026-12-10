@@ -1,10 +1,11 @@
 /** A smart-home friendly snapshot of what is playing (REST endpoint, MQTT sensors, Home Assistant webhooks). */
-import type { NowPlayingEntry, NowPlayingStatus } from '@mediamax/shared';
+import type { NowPlayingEntry, NowPlayingStatus, User } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
 import { getSettings, serverId } from '../settings.js';
 import { getSession, listSessions, type PlaySession } from '../playback.js';
 import { imageUrl } from '../images.js';
+import { accessClause } from '../items.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
 
 /** Make a server-relative URL absolute with the configured public URL (HA fetches posters itself). */
@@ -84,18 +85,22 @@ export function sessionEntry(s: PlaySession): NowPlayingEntry {
   };
 }
 
-export function recentlyAdded(limit = 5): NowPlayingStatus['recentlyAdded'] {
+/** The newest additions; with `viewer`, only what that person may see (libraries, rating, kids). */
+export function recentlyAdded(limit = 5, viewer?: User): NowPlayingStatus['recentlyAdded'] {
+  const access = viewer ? accessClause(viewer, 'i') : null;
   return db.all(`SELECT i.id, i.type, i.title, i.year, i.added_at, COALESCE(i.poster, i.thumb, p.poster, g.poster) img, g.title gtitle, p.title ptitle FROM items i
     LEFT JOIN items p ON p.id = i.parent_id LEFT JOIN items g ON g.id = i.grandparent_id
-    WHERE (i.type IN ('movie','episode','album','audiobook') OR (i.type = 'video' AND i.parent_id IS NULL)) ORDER BY i.added_at DESC, i.rowid DESC LIMIT ?`, limit).map((r) => ({
+    WHERE (i.type IN ('movie','episode','album','audiobook') OR (i.type = 'video' AND i.parent_id IS NULL)) ${access ? `AND ${access.sql}` : ''}
+    ORDER BY i.added_at DESC, i.rowid DESC LIMIT ?`, ...(access?.params ?? []), limit).map((r) => ({
     id: r.id, type: r.type, title: r.title, series: r.type === 'episode' ? r.gtitle ?? null : r.type === 'album' ? r.ptitle ?? null : null,
     year: r.year ?? null, addedAt: r.added_at, posterUrl: absoluteUrl(imageUrl(r.img ?? null)),
   }));
 }
 
-export function nowPlaying(filterUserId?: string): NowPlayingStatus {
+/** Server-wide (Home Assistant), or for `viewer`: their own streams unless an admin, and only additions they may see. */
+export function nowPlaying(viewer?: User): NowPlayingStatus {
   const sessions = listSessions()
-    .filter((a) => !filterUserId || a.userId === filterUserId)
+    .filter((a) => !viewer || viewer.isAdmin || a.userId === viewer.id)
     .map((a) => getSession(a.id))
     .filter((s): s is PlaySession => !!s)
     .map(sessionEntry);
@@ -108,7 +113,7 @@ export function nowPlaying(filterUserId?: string): NowPlayingStatus {
     directStreams: sessions.length - transcodes,
     bandwidthKbps: sessions.reduce((n, s) => n + (s.state === 'paused' ? 0 : s.bitrateKbps ?? 0), 0),
     sessions,
-    recentlyAdded: recentlyAdded(),
+    recentlyAdded: recentlyAdded(5, viewer),
     generatedAt: new Date().toISOString(),
   };
 }

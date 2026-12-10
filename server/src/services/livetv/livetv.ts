@@ -191,6 +191,7 @@ export function getSourceRow(id: string): Row {
 }
 
 function validateSource(req: Partial<CreateLiveSourceRequest>) {
+  for (const k of ['name', 'url', 'username', 'password', 'userAgent', 'epgUrl'] as const) if (req[k] != null && typeof req[k] !== 'string') throw badRequest(`${k} must be text`);
   if (req.type && !['xtream', 'm3u', 'hdhomerun', ...tuners.TUNER_TYPES].includes(req.type)) throw badRequest('Unknown source type');
   if (req.url !== undefined && !/^https?:\/\/|^[\w.-]+(:\d+)?/.test(req.url)) throw badRequest('Invalid URL');
   if (req.epgUrl) {

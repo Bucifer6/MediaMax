@@ -339,6 +339,10 @@ test('Home Assistant webhook preset: flat payload for /api/webhook/<id>, plus RE
     assert.equal(viaQuery.json().activeStreams, 1);
     const otherKey = createApiKey((await createUser({ username: 'other', password: 'pass1234' })).id, 'w').key;
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/status/now-playing', headers: { 'x-api-key': otherKey } })).json().activeStreams, 0);
+    // "Recently added" only lists what the key's person may see.
+    assert.ok(j.recentlyAdded.some((r: { id: string }) => r.id === 'ep1'));
+    const noTvKey = createApiKey((await createUser({ username: 'no-tv', password: 'pass1234', libraryIds: [] })).id, 'n').key;
+    assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/status/now-playing', headers: { 'x-api-key': noTvKey } })).json().recentlyAdded, []);
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/status/now-playing' })).statusCode, 401);
 
     playback.sessionProgress(ctxFor(viewer, 'dev-bed', 'Bedroom') as any, s.id, 600_000, 'paused');

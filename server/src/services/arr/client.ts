@@ -114,13 +114,16 @@ export async function arrOptions(conn: Conn): Promise<ArrOptions> {
       music ? soft(arrFetch<any[]>(conn, '/metadataprofile'), []) : Promise.resolve([]),
       conn.kind === 'sonarr' && /^3\./.test(String(version ?? '')) ? soft(arrFetch<any[]>(conn, '/languageprofile'), []) : Promise.resolve(null),
     ]);
+    // Something that answered the status call but not these lists is not the app it claims to be.
+    if (!Array.isArray(profiles) || !Array.isArray(roots)) return { ...empty, message: `That address did not answer like ${ARR_LABEL[conn.kind]}`, appName, version };
+    const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
     return {
       ok: true, message: `${appName} ${version ?? ''}`.trim(), appName, version,
-      qualityProfiles: (profiles ?? []).map((p: any) => ({ id: p.id, name: p.name })),
-      rootFolders: (roots ?? []).map((r: any) => ({ path: r.path, freeSpace: r.freeSpace ?? null })),
-      tags: (tags ?? []).map((t: any) => ({ id: t.id, label: t.label })),
-      ...(music ? { metadataProfiles: (meta ?? []).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
-      ...(langs ? { languageProfiles: langs.map((p: any) => ({ id: p.id, name: p.name })) } : {}),
+      qualityProfiles: profiles.map((p: any) => ({ id: p.id, name: p.name })),
+      rootFolders: roots.map((r: any) => ({ path: r.path, freeSpace: r.freeSpace ?? null })),
+      tags: list(tags).map((t: any) => ({ id: t.id, label: t.label })),
+      ...(music ? { metadataProfiles: list(meta).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
+      ...(langs ? { languageProfiles: list(langs).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
     };
   } catch (e) {
     return { ...empty, message: (e as Error).message };

@@ -2,14 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import buffer from 'node:buffer';
+import { badRequest } from './errors.js';
 
 /**
  * Minimal, safe extractor for .tar.gz plugin packages.
  * Only regular files and directories are written; symlinks, hard links and device files are ignored.
- * Every path is resolved under `dest` (no absolute paths or "..").
+ * Every path is resolved under `dest` (no absolute paths or ".."). A bad archive is a 400 (it is what was uploaded).
  */
 export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles: 2000, maxBytes: 100 * 1024 * 1024 }): string[] {
-  const tar = zlib.gunzipSync(archive, { maxOutputLength: Math.min(limits.maxBytes, buffer.constants.MAX_LENGTH) });
+  let tar: Buffer;
+  try {
+    tar = zlib.gunzipSync(archive, { maxOutputLength: Math.min(limits.maxBytes, buffer.constants.MAX_LENGTH) });
+  } catch {
+    throw badRequest('The file is not a readable .tar.gz archive (or it is too large)');
+  }
   const written: string[] = [];
   let offset = 0;
   let longName: string | null = null;
@@ -24,12 +30,12 @@ export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles:
     const prefix = str(345, 155);
     if (prefix) name = `${prefix}/${name}`;
     const sizeField = str(124, 12).trim();
-    if (sizeField && !/^[0-7]+$/.test(sizeField)) throw new Error('Invalid size in archive');
+    if (sizeField && !/^[0-7]+$/.test(sizeField)) throw badRequest('Invalid size in archive');
     const size = parseInt(sizeField || '0', 8);
-    if (!Number.isSafeInteger(size) || size < 0) throw new Error('Invalid size in archive');
+    if (!Number.isSafeInteger(size) || size < 0) throw badRequest('Invalid size in archive');
     const type = String.fromCharCode(header[156] || 48);
     const dataStart = offset + 512;
-    if (dataStart + size > tar.length) throw new Error('Truncated entry in archive');
+    if (dataStart + size > tar.length) throw badRequest('Truncated entry in archive');
     const data = tar.subarray(dataStart, dataStart + size);
     offset = dataStart + Math.ceil(size / 512) * 512;
     if (type === 'L') {
@@ -48,14 +54,14 @@ export function extractTarGz(archive: Buffer, dest: string, limits = { maxFiles:
     name = name.replace(/^\.\//, '');
     if (!name || name === '.') continue;
     const target = path.resolve(root, name);
-    if (target !== root && !target.startsWith(root + path.sep)) throw new Error(`Unsafe path in archive: ${name}`);
+    if (target !== root && !target.startsWith(root + path.sep)) throw badRequest(`Unsafe path in archive: ${name}`);
     if (type === '5') {
       fs.mkdirSync(target, { recursive: true });
       continue;
     }
     if (type !== '0' && type !== '\0' && type !== '7') continue; // skip links, devices, fifos
     total += size;
-    if (written.length >= limits.maxFiles || total > limits.maxBytes) throw new Error('Archive is too large');
+    if (written.length >= limits.maxFiles || total > limits.maxBytes) throw badRequest('Archive is too large');
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, data, { mode: 0o644 });
     written.push(path.relative(root, target));

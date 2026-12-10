@@ -42,7 +42,6 @@ const adminTok = issueToken(admin.id, dev('a')).token;
 const viewerTok = issueToken(viewer.id, dev('v')).token;
 const homeTok = issueToken(homeOnly.id, dev('h')).token;
 const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
-void adminTok;
 
 /* ------------------------------------------------------------------ route table ------------------------------------------------------------------ */
 
@@ -122,6 +121,36 @@ test('route table: admin areas refuse a signed-in non-admin', async () => {
   }
   assert.ok(n > 60, `only ${n} admin routes checked`);
   assert.deepEqual(wrong, [], `admin routes open to a normal user:\n${wrong.join('\n')}`);
+});
+
+test('the library list shows folders only to admins (they reveal the server\'s disk layout)', async () => {
+  db.run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES ('sec-lib', 'Films', 'movies', '[\"/srv/media/films\"]', '2026-01-01')");
+  const list = async (tok: string) => (await call('GET', '/api/v1/libraries', bearer(tok))).json().find((l: { id: string }) => l.id === 'sec-lib');
+  assert.deepEqual((await list(adminTok)).paths, ['/srv/media/films']);
+  assert.deepEqual((await list(viewerTok)).paths, []);
+  db.run("DELETE FROM libraries WHERE id = 'sec-lib'");
+});
+
+test('a huge paging offset is an empty page, not a server error', async () => {
+  for (const url of ['/api/v1/watchlist', '/api/v1/livetv/channels', '/api/v1/livetv/guide', '/api/v1/activity']) {
+    const res = await call('GET', url + '?offset=99999999999999999999', bearer(adminTok));
+    assert.equal(res.statusCode, 200, url);
+  }
+});
+
+test('fields of the wrong type are a clear 400, not a server error', async () => {
+  const bad: [string, string, string, unknown][] = [
+    [viewerTok, 'POST', '/api/v1/auth/api-keys', { name: 5 }],
+    [adminTok, 'POST', '/api/v1/libraries', { name: [], type: 'movies', paths: [] }],
+    [adminTok, 'POST', '/api/v1/libraries', { name: 'x', type: 'movies', paths: [5] }],
+    [adminTok, 'POST', '/api/v1/livetv/sources', { name: 'x', type: 'm3u', url: 5 }],
+    [adminTok, 'POST', '/api/v1/livetv/sources', { name: [], type: 'm3u', url: 'http://example.com/a.m3u' }],
+    [adminTok, 'POST', '/api/v1/livetv/epg-sources', { name: [], kind: 'xmltv' }],
+  ];
+  for (const [tok, method, url, body] of bad) {
+    const res = await app.inject({ method: method as 'POST', url, headers: bearer(tok), payload: body as object });
+    assert.equal(res.statusCode, 400, `${url} ${JSON.stringify(body)} → ${res.statusCode} ${res.body.slice(0, 120)}`);
+  }
 });
 
 test('backup restore authorises before reading the file', async () => {

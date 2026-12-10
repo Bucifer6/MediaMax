@@ -22,7 +22,7 @@ export default async function smartHomeRoutes(app: FastifyInstance) {
   app.get('/status/now-playing', async (req, reply) => {
     const a = requireActingUser(req);
     noCache(reply);
-    return nowPlaying(a.user.isAdmin ? undefined : a.user.id);
+    return nowPlaying(a.user);
   });
 
   /* --------------------------- Home Assistant ------------------------- */

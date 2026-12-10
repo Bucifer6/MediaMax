@@ -36,21 +36,25 @@ async function iptvDetailsFor(user: User, id: string) {
   await ensureIptvDetails(id);
 }
 
+/** A list of folder paths as sent (strings only). */
+const isPathList = (v: unknown): v is string[] => Array.isArray(v) && v.every((p) => typeof p === 'string');
+
 export default async function libraryRoutes(app: FastifyInstance) {
   /* ------------------------------ libraries ------------------------- */
   app.get('/libraries', async (req) => {
     const { user } = requireUser(req);
     const allowed = new Set(allowedLibraryIds(user));
-    // File names the scan skipped are an admin matter (they'd also reveal paths).
+    // Folders and the file names the scan skipped are an admin matter: they show the server's disk layout.
     return db.all('SELECT * FROM libraries ORDER BY sort_order, name').filter((l) => allowed.has(l.id)).map(toLibrary)
-      .map((l) => (user.isAdmin ? l : { ...l, skippedNames: undefined }));
+      .map((l) => (user.isAdmin ? l : { ...l, paths: [], skippedNames: undefined }));
   });
 
   app.post<{ Body: CreateLibraryRequest }>('/libraries', async (req) => {
     const a = requireAdmin(req);
     const b = req.body ?? ({} as CreateLibraryRequest);
-    if (!b.name?.trim()) throw badRequest('Name is required');
+    if (typeof b.name !== 'string' || !b.name.trim()) throw badRequest('Name is required');
     if (!LIB_TYPES.includes(b.type)) throw badRequest('Invalid library type');
+    if (b.paths !== undefined && !isPathList(b.paths)) throw badRequest('paths must be a list of folders');
     const paths = (b.paths ?? []).map((p) => path.resolve(p.trim())).filter(Boolean);
     if (!paths.length) throw badRequest('At least one folder is required');
     for (const p of paths) if (!(await fileExists(p))) throw badRequest(`Folder not found on the server: ${p}.${networkPathHint(p)}`);
@@ -71,13 +75,15 @@ export default async function libraryRoutes(app: FastifyInstance) {
     if (!lib) throw notFound('Library not found');
     const b = req.body ?? {};
     const patch: Record<string, unknown> = {};
-    if (b.name) patch.name = b.name.trim();
+    if (b.name !== undefined && typeof b.name !== 'string') throw badRequest('Name must be text');
+    if (b.name?.trim()) patch.name = b.name.trim();
     if (b.fetchMetadata !== undefined) patch.fetch_metadata = b.fetchMetadata;
     if (b.sortOrder !== undefined) patch.sort_order = b.sortOrder;
     if (b.dateAdded !== undefined) {
       if (!isDateAddedSource(b.dateAdded)) throw badRequest('Invalid "date added" option');
       patch.date_added = b.dateAdded;
     }
+    if (b.paths !== undefined && !isPathList(b.paths)) throw badRequest('paths must be a list of folders');
     if (b.paths && !String(lib.type).startsWith('iptv-')) {
       const paths = b.paths.map((p) => path.resolve(p.trim()));
       for (const p of paths) if (!(await fileExists(p))) throw badRequest(`Folder not found on the server: ${p}.${networkPathHint(p)}`);

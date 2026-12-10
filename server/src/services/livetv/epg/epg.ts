@@ -169,7 +169,7 @@ function validLiveIds(ids: string[] | null | undefined): string[] | null {
 }
 
 export async function createEpgSource(req: CreateEpgSourceRequest): Promise<EpgSource> {
-  if (!req?.name?.trim()) throw badRequest('Name is required');
+  if (typeof req?.name !== 'string' || !req.name.trim()) throw badRequest('Name is required');
   if (!['xmltv', 'schedulesdirect', 'hdhomerun'].includes(req.kind)) throw badRequest('Unknown guide kind');
   const { config, secret } = cleanConfig(req.kind, req.config ?? {});
   if (req.kind === 'schedulesdirect' && !secret) throw badRequest('Schedules Direct needs a password');
@@ -204,7 +204,7 @@ export function updateEpgSource(id: string, req: UpdateEpgSourceRequest): EpgSou
   if (req.enabled !== undefined) patch.enabled = !!req.enabled;
   if (!r.managed_by) {
     if (req.name !== undefined) {
-      if (!req.name.trim()) throw badRequest('Name is required');
+      if (typeof req.name !== 'string' || !req.name.trim()) throw badRequest('Name is required');
       patch.name = req.name.trim();
     }
     if (req.config) {
