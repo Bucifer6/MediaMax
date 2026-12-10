@@ -1,7 +1,11 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.18
+version: 1.0.19
 ---
+
+**Importazioni più pulite in 1.0.19**
+
+- **Importare da Emby, Jellyfin o Plex non aggiunge più playlist o raccolte vuote**: vengono create solo se qualcosa del loro contenuto è nelle tue librerie. Quelle vuote create da un’importazione precedente si possono eliminare dalla pagina Playlist.
 
 **Radio, DJ da club e segnalazione dei brani danneggiati in 1.0.18**
 

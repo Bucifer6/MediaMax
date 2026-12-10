@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.18
+version: 1.0.19
 ---
+
+**Importuri mai curate în 1.0.19**
+
+- **Importul din Emby, Jellyfin sau Plex nu mai adaugă liste de redare sau colecții goale**: se creează doar dacă ceva din conținutul lor se află în bibliotecile tale. Cele goale create de un import anterior pot fi șterse din pagina Liste de redare.
 
 **Radio, DJ în stil club și raportarea pieselor deteriorate în 1.0.18**
 

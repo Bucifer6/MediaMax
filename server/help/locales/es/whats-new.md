@@ -1,7 +1,11 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.18
+version: 1.0.19
 ---
+
+**Importaciones más limpias en 1.0.19**
+
+- **Importar desde Emby, Jellyfin o Plex ya no añade listas ni colecciones vacías**: solo se crean cuando algo de su contenido está en tus bibliotecas. Las vacías que creó una importación anterior se pueden eliminar desde la página de Listas de reproducción.
 
 **Radio, DJ como en un club e informes de pistas dañadas en 1.0.18**
 
