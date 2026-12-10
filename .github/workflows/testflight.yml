@@ -1,0 +1,217 @@
+name: TestFlight (iPhone / iPad)
+
+# Builds the iPhone / iPad store app on a macOS runner and uploads it to App Store Connect, where it shows up in
+# TestFlight after Apple processes it (usually 10-30 minutes). Start it from the Actions tab, the GitHub mobile app
+# (Actions > TestFlight > Run workflow) or any shell with `gh workflow run testflight.yml` (see apps/mobile/README.md,
+# "TestFlight from GitHub").
+#
+# Signing is Xcode's cloud-managed automatic signing with an App Store Connect API key, so no certificate or
+# provisioning profile is stored here. One-time setup, in the "testflight" environment (Settings > Environments),
+# all as environment *secrets* so they are masked in the run logs:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (the AuthKey_XXXX.p8 file's text; the key needs the Admin role),
+#   APPLE_TEAM_ID and, optionally, IOS_BUNDLE_ID when the App Store Connect record uses a different bundle id from
+#   branding/defaults.json (the build's bundle id is replaced with it).
+#
+# This repository is public, and so are its run logs and artifacts: the steps print only short status lines (never
+# the raw xcodebuild output, which names the team and signing identities), and no logs are uploaded as artifacts.
+# Only release tags (v*) and main are built, from the workflow on main; set the environment's deployment branches to
+# main only (and, if you like, yourself as a required reviewer) so no other branch can reach the secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag (vX.Y.Z) or main to build (blank = the newest v* release tag)
+        type: string
+        default: ''
+      carplay:
+        description: Include CarPlay (the App ID needs the CarPlay capability)
+        type: boolean
+        default: true
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Build and upload to TestFlight
+    # Only the main repository has the signing secrets (forks never do), and only the workflow as it is on main runs.
+    if: github.repository == 'Bucifer6/MediaMax' && github.ref == 'refs/heads/main'
+    # Same image as apps.yml: Xcode 27.1+ (iOS 27.1 SDK), needed so the app fills the iPhone Duo screens.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: testflight
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      CI: '1'
+      LANG: en_US.UTF-8 # CocoaPods fails under a non-UTF-8 locale
+      LC_ALL: en_US.UTF-8
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+      KINORA_CARPLAY: ${{ inputs.carplay && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          # npm install scripts run in this job: don't leave the repo token in .git/config for them.
+          persist-credentials: false
+
+      - name: Check the signing setup
+        working-directory: .
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          missing=''
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the 'testflight' environment:$missing. See the comment at the top of testflight.yml."
+            exit 1
+          fi
+
+      - id: ref
+        name: Check out the release
+        working-directory: .
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          ref="$REF"
+          if [ -z "$ref" ]; then
+            ref=$(git tag --list 'v*' --sort=-v:refname | head -1)
+            [ -n "$ref" ] || { echo "::error::No v* tag found; pass a ref."; exit 1; }
+          fi
+          # Only reviewed code reaches the signing key: a release tag or main, never another branch.
+          if [[ "$ref" == main ]]; then
+            git checkout --quiet main
+          elif [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] && git rev-parse -q --verify "refs/tags/$ref" >/dev/null; then
+            git checkout --quiet "refs/tags/$ref"
+          else
+            echo "::error::Build a release tag (vX.Y.Z) or main, not '$ref'."
+            exit 1
+          fi
+          version=$(node -p "require('./apps/mobile/package.json').version")
+          echo "Building $ref (version $version, commit $(git rev-parse --short HEAD))"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Select Xcode 27.1 or newer
+        run: |
+          min=27.1
+          vge() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m;
+            for (i = 1; i <= k; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'; }
+          best=''; bestv=''
+          for app in /Applications/Xcode_*.app; do
+            [ -d "$app" ] || continue
+            v=$(basename "$app" .app); v=${v#Xcode_}
+            case "$v" in *[!0-9.]*) continue ;; esac
+            vge "$v" "$min" || continue
+            if [ -z "$bestv" ] || ! vge "$bestv" "$v"; then best=$app; bestv=$v; fi
+          done
+          [ -n "$best" ] || { echo "::error::No Xcode >= $min on this runner."; exit 1; }
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the native project (store build)
+        env:
+          VIBE_APP_VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          npm run prebuild:store:ios
+          if [ -n "$IOS_BUNDLE_ID" ]; then
+            sed -i '' -E "s/PRODUCT_BUNDLE_IDENTIFIER = [^;]+;/PRODUCT_BUNDLE_IDENTIFIER = $IOS_BUNDLE_ID;/" ios/*.xcodeproj/project.pbxproj
+            echo "Bundle id replaced from the IOS_BUNDLE_ID secret."
+          fi
+          plist=$(ls ios/*/Info.plist | grep -v Pods | head -1)
+          echo "Version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist"))"
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          VIBE_APP_VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          ws=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$ws" .xcworkspace)
+          set -o pipefail
+          xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            archive > "$RUNNER_TEMP/archive.log" 2>&1 || true
+          # Public logs: only error lines and the result, never the full output (it names the team and identities).
+          grep -E 'error:|ARCHIVE (SUCCEEDED|FAILED)' "$RUNNER_TEMP/archive.log" | head -40 || true
+          [ -d "$RUNNER_TEMP/App.xcarchive/Products/Applications" ] || { echo "::error::Archive failed; see the archive log artifact."; exit 1; }
+
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          status=0
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/upload.log" 2>&1 || status=$?
+          # Public logs: only errors and the result (missing third-party dSYMs are expected and left out).
+          grep -E 'error|Upload succeeded|EXPORT (SUCCEEDED|FAILED)' "$RUNNER_TEMP/upload.log" | grep -v 'Upload Symbols Failed' | head -40 || true
+          exit $status
+
+      - name: Summary
+        if: success()
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          {
+            echo "### Uploaded to App Store Connect"
+            echo "Version **$VERSION** from \`$REF\`, CarPlay: $([ "$KINORA_CARPLAY" = 1 ] && echo on || echo off)."
+            echo "It appears in TestFlight once Apple has processed it (usually 10-30 minutes); add it to your testing group there."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # No log artifacts: on a public repository anyone signed in to GitHub can download them.
+      - name: Remove the key and logs
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP"/archive.log "$RUNNER_TEMP"/upload.log

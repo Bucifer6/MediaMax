@@ -70,6 +70,35 @@ open ios/*.xcworkspace                # Signing & Capabilities: your team; then 
 
 In the Organizer, **Distribute App > App Store Connect** uploads it to TestFlight.
 
+**TestFlight from GitHub (no Mac needed):** the **TestFlight (iPhone / iPad)** workflow (`.github/workflows/testflight.yml`)
+builds the newest `v*` release tag (or another release tag, or `main`) on a macOS runner and uploads it to App Store
+Connect. Start it
+from the Actions tab, from the GitHub mobile app (**Actions > TestFlight (iPhone / iPad) > Run workflow**), or from any
+shell:
+
+```bash
+gh workflow run testflight.yml -R Bucifer6/MediaMax                    # newest release tag, CarPlay on
+gh workflow run testflight.yml -R Bucifer6/MediaMax -f ref=v1.0.18 -f carplay=false
+gh run watch -R Bucifer6/MediaMax "$(gh run list -R Bucifer6/MediaMax -w testflight.yml -L1 --json databaseId -q '.[0].databaseId')"
+```
+
+One-time setup, in **Settings > Environments > New environment** named `testflight`:
+
+* **Deployment branches and tags:** *Selected branches and tags*, with `main` only. The workflow also refuses to run
+  from any other branch, and builds only release tags or `main`, so unreviewed code never reaches the signing key.
+  Optionally add yourself as a **required reviewer**, so every run waits for your approval (one tap in the GitHub app).
+* **Environment secrets** (secrets, not variables, so they are masked in the public run logs): `ASC_KEY_ID`,
+  `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the whole text of the `AuthKey_….p8` file) from an App Store Connect API key
+  with the **Admin** role (App Store Connect > Users and Access > Integrations > Team Keys); `APPLE_TEAM_ID`; and
+  `IOS_BUNDLE_ID` if the App Store Connect record's bundle id differs from `branding/defaults.json` (the workflow
+  replaces the build's bundle id with it). Xcode uses the key for cloud-managed signing, so no certificate or
+  provisioning profile is stored on GitHub.
+
+The repository is public, so its run logs are too: the workflow prints only status and error lines and uploads no log
+files. Only people with write access to the repository can start it.
+
+Each upload needs a new build number, which comes from the version: build a version once, then release a newer one.
+
 **Android phones and tablets (Google Play):** sign with your Play **upload key**, not the key the GitHub release APKs
 are signed with.
 
