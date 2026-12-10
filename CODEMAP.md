@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-10 (branch claude/sharp-goodall-cx0i9r)
+Updated: 2026-12-10 (branch claude/intelligent-pascal-xd8edr)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -323,6 +323,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `parser.ts parseMovieName` / movie keys in `scanMovies` | movies keep their id across the change (watch history), own-folder artwork and NFO, shared folders | `movie-folder-dots.test.ts`, `local-metadata.test.ts`, `scanner-renames.test.ts`, `parser.test.ts` |
 | `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
+| `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
+| `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
+| `childMode.ts` / `sea-entry.ts` (standalone build) | helper processes are the binary itself with `--vibe-child=<name>`; only names in CHILD_NAMES start a child | `child-mode.test.ts`, `dj-beat-model.test.ts` |
+| `music/autoCovers.ts` | drawn covers only replace no cover, a drawn one or one copied from a member; uploads win a race; made-for-you playlists untouched | `playlist-auto-covers.test.ts` |
+| `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 

@@ -1,7 +1,17 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.19
+version: 1.0.20
 ---
+
+**Smoother DJ sets, choosable notifications and playlist covers in 1.0.20**
+
+- **DJ sets stay in tempo.** Play as mix and Your DJ pick the next song close to the current tempo (half and double time count as close), so sets no longer jump from slow to fast.
+- **Mixes happen at the right moment.** A transition starts in the last quarter of the song that's ending and lands in the first quarter of the next one, at a phrase or 8-bar line: out of a breakdown or outro rather than mid-drop, into the next song's intro or drop.
+- **Choose your notifications** in **Settings → Notifications** (web and app): new episodes of shows you follow, new movies, new series, new music, new audiobooks, requests and reported problems. New music and audiobooks are off until you turn them on. You only hear about titles you can watch or listen to.
+- **Playlists get covers.** Playlists without artwork, imported ones included, get a cover made from their first albums, their name and a colour of their own. A cover you chose is never replaced.
+- **A back button on wide screens** in the web app's top bar.
+- **Beat detection works in the standalone build.** The "Beat This!" beat model now runs in the standalone Windows, macOS and Linux downloads too, not only the Docker and Node installs. The phone and TV apps benefit as well: their mixes use the server's beat and phrase analysis.
+- **OpenRouter (free models) works again.** The preset now uses OpenRouter's free model router; providers still on the withdrawn Llama 3.3 free model are moved to it automatically.
 
 **Cleaner imports in 1.0.19**
 

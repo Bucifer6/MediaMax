@@ -12,11 +12,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fork, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isSea } from 'node:sea';
 import type { BeatModelStatus, DjAnalysisSettings } from '@mediamax/shared';
 import { config } from '../../config.js';
+import { startChild as startHelper } from '../../childMode.js';
 import { logger } from '../../util/log.js';
 import { findOrtNode, ortNodeRuntime, ORT_NODE_VERSION, platformUnsupported } from '../ortNode.js';
 import type { BeatInit, BeatJob, BeatReply } from './beatThisChild.js';
@@ -37,7 +37,6 @@ export const MODEL = Object.freeze({
 });
 export type ModelPin = { url: string; sha256: string; bytes: number };
 
-const SEA_UNSUPPORTED = isSea() ? 'The standalone build can\'t run the beat model (it needs the Docker or Node install)' : null;
 /** Longest stretch of a track the model hears (as the DSP analysis). */
 export const MAX_SECONDS = 15 * 60;
 const IDLE_MS = 3 * 60e3;
@@ -73,7 +72,7 @@ export function createBeatModel(deps: BeatModelDeps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const pin = deps.pin ?? MODEL;
   const findOrt = deps.findOrt ?? (() => findOrtNode());
-  const unsupported = deps.unsupported !== undefined ? deps.unsupported : SEA_UNSUPPORTED ?? (findOrtNode() ? null : platformUnsupported());
+  const unsupported = deps.unsupported !== undefined ? deps.unsupported : findOrtNode() ? null : platformUnsupported();
   const dir = path.join(dataDir, 'dj', 'models');
   const file = path.join(dir, `${pin.sha256}.onnx`);
   let download: { received: number; total: number; ctrl: AbortController; promise: Promise<void> } | null = null;
@@ -157,7 +156,8 @@ export function createBeatModel(deps: BeatModelDeps = {}) {
     if (child && childKey === key) return;
     stopChild('restarted');
     stderr = '';
-    const c = fork(childEntry(), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true });
+    // The standalone build runs the helper as a copy of itself in child mode (childMode.ts).
+    const c = startHelper('beat-this', childEntry(), { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], windowsHide: true });
     child = c;
     childKey = key;
     c.stderr?.on('data', (d) => (stderr = (stderr + d).slice(-2000)));

@@ -1304,7 +1304,8 @@ async function doScan(libId: string, opts: ScanOptions) {
     if (type === 'music') void autoIdentifyAfterScan().catch((e) => log.debug(`AcoustID: ${(e as Error).message}`));
     if (ctx.newItems.length) {
       logActivity('library.scan', `${ctx.newItems.length} new item(s) added to ${lib.name}`);
-      bus.emit('library.new', { libraryId: libId, itemIds: ctx.newItems });
+      // initial: the library's first scan (everything is "new"; new-content notifications skip it).
+      bus.emit('library.new', { libraryId: libId, itemIds: ctx.newItems, initial: !lib.last_scan_at });
     }
   } catch (e) {
     log.error(`Scan of "${lib.name}" failed`, e);

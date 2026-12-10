@@ -207,3 +207,22 @@ test('server separation: queued job in the child process (stub model) → FLAC s
     await app.close();
   }
 });
+
+test('onnxruntime-node is only taken from an install folder’s own node_modules, never a parent folder’s', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const { ortNodeAt, installFolders, findOrtNode } = await import('../src/services/ortNode.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ort-anc-'));
+  const pkg = path.join(root, 'node_modules', 'onnxruntime-node');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'onnxruntime-node', version: '9.9.9', main: 'index.js' }));
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'module.exports = {}');
+  const app = path.join(root, 'Program Files', 'Vibe');
+  fs.mkdirSync(app, { recursive: true });
+  assert.equal(ortNodeAt(app), null, 'a planted package in a parent folder is not used');
+  assert.equal(ortNodeAt(root)?.version, '9.9.9');
+  assert.deepEqual(installFolders(app), [], 'no app root above: no by-hand folders');
+  assert.equal(findOrtNode(undefined, path.join(root, 'data'), true), null, 'the standalone build never looks by hand');
+  fs.rmSync(root, { recursive: true, force: true });
+});

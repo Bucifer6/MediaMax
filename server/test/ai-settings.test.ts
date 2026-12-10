@@ -117,3 +117,18 @@ test("provider 'none': every feature degrades quietly", async () => {
   const line = await hostLine({ id: 'nobody', username: 'x', isAdmin: true } as never, { nextItemId: 'missing', position: 0 } as never);
   assert.equal(line.by, 'template');
 });
+
+test('OpenRouter providers on a withdrawn free model move to openrouter/free (never to a paid slug)', async () => {
+  const { currentFreeModel, normaliseLlmProviders, aiFromStored, OPENROUTER_FREE_MODEL } = await import('../src/services/ai/settings.ts');
+  const dead = 'meta-llama/llama-3.3-70b-instruct:free';
+  assert.equal(currentFreeModel('https://openrouter.ai/api/v1', dead), OPENROUTER_FREE_MODEL);
+  assert.equal(currentFreeModel('https://openrouter.ai/api/v1', 'google/gemma-4-31b-it:free'), 'google/gemma-4-31b-it:free', 'other models are left alone');
+  assert.equal(currentFreeModel('https://my-proxy.example/v1', dead), dead, 'other hosts are left alone');
+  assert.equal(currentFreeModel('https://notopenrouter.ai/v1', dead), dead);
+  const [p] = normaliseLlmProviders([{ id: 'or', name: 'OpenRouter', kind: 'openai', url: 'https://openrouter.ai/api/v1', model: dead, enabled: true }]);
+  assert.equal(p.model, OPENROUTER_FREE_MODEL);
+  // Stored settings from before provider chains (a single model) migrate too.
+  const ai = aiFromStored({ ai: { llm: { provider: 'openai', url: 'https://openrouter.ai/api/v1', model: dead, apiKey: 'k', maxRequestsPerDay: 10 } } } as never);
+  assert.equal(ai.llmProviders[0].model, OPENROUTER_FREE_MODEL);
+  assert.equal(ai.llm.model, OPENROUTER_FREE_MODEL, 'the legacy mirror follows');
+});

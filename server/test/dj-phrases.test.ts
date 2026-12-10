@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { DjPhrase, DjTransition, TrackAnalysis } from '@mediamax/shared';
 import { analyseAll, analysePcm, analysisStatus, decodePcm, getAnalysis, ANALYSIS_VERSION } from '../src/services/dj/analysis.ts';
 import { db } from '../src/db.ts';
-import { detectPhrases, phraseMixPoints } from '../src/services/dj/phrases.ts';
+import { detectPhrases, firstQuarterEnd, lastQuarterStart, phraseMixPoints, trackCues } from '../src/services/dj/phrases.ts';
 import { bassSwapPoint, chooseFx, planTransition } from '../src/services/dj/mix.ts';
 import { buildTransitionGraph, ffmpegHasFilter, renderTransition } from '../src/services/dj/render.ts';
 
@@ -134,6 +134,62 @@ test('mix points fall back to bars without phrases', () => {
   assert.equal(t.phraseAligned, false);
   assert.ok(Math.abs(((t.mixOutMs - 100) / bar128) - Math.round((t.mixOutMs - 100) / bar128)) < 0.01, 'on a bar line');
   assert.ok(t.mixOutMs <= 200000);
+});
+
+test('tracks merge only in the last quarter of A and the first quarter of B', () => {
+  // Long tracks with no outro phrase (the old planner mixed out 32 bars from the end, before the last quarter).
+  const pa = phrasesFor(100, [['intro', 16], ['verse', 32], ['drop', 32], ['verse', 32], ['drop', 32]]);
+  const end = pa[pa.length - 1].endMs;
+  const a = A({ downbeatMs: 100, phrases: pa, cueOutMs: end, durationMs: end + 500, outroStartMs: null });
+  const pb = phrasesFor(220, [['intro', 32], ['verse', 32], ['drop', 32], ['verse', 32], ['outro', 16]]);
+  const b = A({ camelot: '9A', bpm: 126, beatOffsetMs: 40, downbeatMs: 220, phrases: pb, cueInMs: 150, cueOutMs: pb[pb.length - 1].endMs, durationMs: pb[pb.length - 1].endMs });
+  for (const preference of ['auto', 'smooth', 'energetic', 'minimal'] as const) {
+    const t = planTransition(a, a.durationMs, b, { preference });
+    assert.ok(t.mixOutMs >= lastQuarterStart(a) - 1, `${preference}: mix-out ${t.mixOutMs} before the last quarter ${lastQuarterStart(a)}`);
+    assert.ok(t.mixOutMs + t.crossfadeMs <= a.cueOutMs + 1, `${preference}: blend runs past A's end`);
+    assert.ok(t.mixInMs <= firstQuarterEnd(b) + 1, `${preference}: mix-in ${t.mixInMs} after the first quarter ${firstQuarterEnd(b)}`);
+    assert.ok(t.mixInMs >= b.cueInMs - 50);
+  }
+  // Random shapes: the windows always hold, for blends, fades and cuts.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const types: DjPhrase['type'][] = ['verse', 'drop', 'breakdown', 'buildup'];
+  for (let n = 0; n < 200; n++) {
+    const bpm = 80 + Math.round(rnd() * 90);
+    const bar = 240000 / bpm;
+    const mk = (x: number) => phrasesFor(x, [['intro', 8 * (1 + Math.floor(rnd() * 3))], ...Array.from({ length: 2 + Math.floor(rnd() * 6) }, (): [DjPhrase['type'], number] => [types[Math.floor(rnd() * 4)], 8 * (1 + Math.floor(rnd() * 4))]), ...(rnd() < 0.5 ? [['outro', 8 * (1 + Math.floor(rnd() * 2))] as [DjPhrase['type'], number]] : [])], bar);
+    const p1 = mk(100);
+    const p2 = mk(60);
+    const x = A({ bpm, downbeatMs: 100, beatOffsetMs: 100, phrases: rnd() < 0.8 ? p1 : null, cueOutMs: p1[p1.length - 1].endMs, durationMs: p1[p1.length - 1].endMs + 300, outroStartMs: rnd() < 0.5 ? Math.round(p1[p1.length - 1].endMs * (0.6 + rnd() * 0.35)) : null });
+    const bpmB = rnd() < 0.7 ? bpm * (0.97 + rnd() * 0.06) : 70 + rnd() * 100;
+    const y = A({ bpm: bpmB, camelot: rnd() < 0.8 ? '9A' : '3B', downbeatMs: 60, beatOffsetMs: 60, phrases: rnd() < 0.8 ? p2 : null, cueInMs: 40, cueOutMs: p2[p2.length - 1].endMs, durationMs: p2[p2.length - 1].endMs });
+    const t = planTransition(x, x.durationMs, y);
+    assert.ok(t.mixOutMs >= lastQuarterStart(x) - 1 && t.mixOutMs + t.crossfadeMs <= x.cueOutMs + 1, `#${n} out ${JSON.stringify(t)}`);
+    assert.ok(t.mixInMs <= firstQuarterEnd(y) + 1 && t.mixInMs >= 0, `#${n} in ${JSON.stringify(t)}`);
+    assert.ok(t.crossfadeMs > 0);
+    const c = trackCues(x);
+    assert.ok(c.mixOutMs >= lastQuarterStart({ cueInMs: x.cueInMs, cueOutMs: c.endMs }) - 1 && c.mixOutMs <= c.endMs, `#${n} cues ${JSON.stringify(c)}`);
+    assert.ok(c.mixInMs <= firstQuarterEnd({ cueInMs: x.cueInMs, cueOutMs: c.endMs }) + 1);
+  }
+});
+
+test('the best moment: leave A at a breakdown or outro rather than mid-drop, and let B\'s drop land as A leaves', () => {
+  // A's last quarter: a drop, then a breakdown, then a short drop to the end (no outro).
+  const pa = phrasesFor(100, [['intro', 16], ['verse', 32], ['drop', 32], ['drop', 16], ['breakdown', 16], ['drop', 8]]);
+  pa[pa.length - 2].energy = 0.3;
+  const end = pa[pa.length - 1].endMs;
+  const a = A({ downbeatMs: 100, phrases: pa, cueOutMs: end, durationMs: end, outroStartMs: null });
+  // B: an 8-bar beatless intro, an 8-bar build-up, then the drop.
+  const pb = phrasesFor(220, [['intro', 8], ['buildup', 8], ['drop', 32], ['verse', 32], ['drop', 32], ['outro', 16]]);
+  pb[0].energy = 0.3;
+  const b = A({ camelot: '8A', bpm: 128, beatOffsetMs: 220, downbeatMs: 220, phrases: pb, cueInMs: 150, cueOutMs: pb[pb.length - 1].endMs, durationMs: pb[pb.length - 1].endMs });
+  const t = planTransition(a, a.durationMs, b);
+  assert.notEqual(t.outPhrase, 'drop', `left A mid-drop: ${JSON.stringify(t)}`);
+  assert.equal(t.mixOutMs, pa[4].startMs, 'out on the breakdown line');
+  assert.equal(t.phraseAligned, true);
+  // B's drop starts within half a bar of the end of the blend.
+  const landB = t.mixInMs + t.crossfadeMs * t.tempoRatio;
+  assert.ok(pb.some((p) => (p.type === 'drop' || p.type === 'buildup') && Math.abs(p.startMs - landB) <= bar128 / 2), `B lands at ${landB}: ${JSON.stringify(t)}`);
 });
 
 test('bass swap point: a phrase start of the incoming track near the middle, else an 8/4-bar line', () => {

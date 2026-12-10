@@ -7,7 +7,7 @@ import type { Item, User } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { authenticateApiKey, getUser, verifySecret } from '../services/auth.js';
-import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, removeFromContainer, listContainers } from '../services/items.js';
+import { assertPlaylistTakes, assertWritablePlaylist, getItem, getChildren, queryItems, searchItems, setFavorite, reportProgress, allowedLibraryIds, addToContainer, createContainer, deletePlaylistRow, removeFromContainer, listContainers } from '../services/items.js';
 import { imageIdFromUrl, resolveImage } from '../services/images.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { getLyrics } from '../services/lyrics.js';
@@ -458,7 +458,7 @@ export default async function subsonicRoutes(app: FastifyInstance) {
     },
     deletePlaylist: (req, _p, u) => {
       const p = writablePlaylist(u, param(req, 'id'));
-      db.run('DELETE FROM items WHERE id = ? AND owner_id = ?', p.id, u.id);
+      deletePlaylistRow(p.id, u.id);
       return {};
     },
     getLyricsBySongId: async (req, _p, u) => {

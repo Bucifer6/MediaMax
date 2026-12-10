@@ -2641,6 +2641,8 @@ export interface PosterBadges {
 
 export interface UserPreferences {
   posterBadges?: PosterBadges;
+  /** Notification topics turned on or off (missing ones take DEFAULT_NOTIFICATION_PREFS). */
+  notifications?: Partial<NotificationPrefs>;
 }
 
 /** Compact video quality of a movie / episode / video in list responses (from its best file). */
@@ -3491,7 +3493,21 @@ export interface CalendarResponse {
   entries: CalendarEntry[];
 }
 
-export type NotificationKind = 'new-episode' | 'request' | 'issue';
+export type NotificationKind = 'new-episode' | 'new-movie' | 'new-show' | 'new-album' | 'new-book' | 'request' | 'issue';
+
+/**
+ * What a person chooses to hear about (Settings → Notifications). New episodes are of shows they watch or have on
+ * My List; new movies, series, music and books are anything added to libraries they can see.
+ */
+export type NotificationTopic = 'newEpisodes' | 'newMovies' | 'newShows' | 'newMusic' | 'newBooks' | 'requests' | 'issues';
+export type NotificationPrefs = Record<NotificationTopic, boolean>;
+export const NOTIFICATION_TOPICS: readonly NotificationTopic[] = ['newEpisodes', 'newMovies', 'newShows', 'newMusic', 'newBooks', 'requests', 'issues'];
+/** On unless turned off: new episodes, movies and series, requests and issues; new music and books are opt-in. */
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { newEpisodes: true, newMovies: true, newShows: true, newMusic: false, newBooks: false, requests: true, issues: true };
+/** The topic a notification belongs to. */
+export const NOTIFICATION_TOPIC: Record<NotificationKind, NotificationTopic> = {
+  'new-episode': 'newEpisodes', 'new-movie': 'newMovies', 'new-show': 'newShows', 'new-album': 'newMusic', 'new-book': 'newBooks', request: 'requests', issue: 'issues',
+};
 
 /** Server text kept as a translation key and its values (a value may itself be a key), rendered in the reader's language. */
 export interface I18nText {

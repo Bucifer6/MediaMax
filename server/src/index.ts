@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { buildApp } from './app.js';
 import { logger } from './util/log.js';
 import { startScheduler, stopScheduler } from './services/tasks.js';
+import { initAutoCovers } from './services/music/autoCovers.js';
 import { cleanupTranscodeDir, ffmpegAvailable } from './services/transcoder.js';
 import { initWebhooks } from './services/webhooks.js';
 import { initTrakt } from './services/trakt.js';
@@ -49,7 +50,10 @@ async function main() {
   log.info(`Vibe ${config.version} (server ${serverId()}) listening on http://${config.host}:${config.port}`);
   log.info(`Data directory: ${config.dataDir}`);
   log.info(`Help Centre: ${helpArticleCount()} articles from ${config.helpDir}`);
-  if (process.env.MEDIAMAX_NO_SCHEDULER !== '1') startScheduler();
+  if (process.env.MEDIAMAX_NO_SCHEDULER !== '1') {
+    startScheduler();
+    initAutoCovers(); // drawn covers for people's own playlists that have none (imports included)
+  }
   startBandwidthSampler(); // Admin → Overview's 24-hour bandwidth chart
   void warmFeatureMap(); // whole-library features for radio and recommendations, built in the background
   syncDlna();

@@ -1,8 +1,7 @@
 import Constants from 'expo-constants';
-import { episodeAlertsSupported, getEpisodeAlerts, setEpisodeAlerts } from '@/player/episodeAlerts';
 import { AppUpdateRows } from '@/components/AppUpdate';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { account } from '@/api/account';
 import { aiFeatures, setAiConsent } from '@/api/ai';
@@ -43,10 +42,6 @@ function imagePicker(): ImagePickerModule | null {
 export default function SettingsScreen() {
   const t = useTheme();
   const { user, server, info, branding, device, api, signOut, switchProfile, refreshUser, lockServer, updatePreferences } = useSession();
-  const [alerts, setAlerts] = useState(false);
-  useEffect(() => {
-    void getEpisodeAlerts().then(setAlerts);
-  }, []);
   const caps = useCapabilities();
   // Viewers see Trakt and SIMKL only once the admin has set them up (admins keep both rows, to set them up). If the
   // status can't be read, the row stays.
@@ -204,9 +199,9 @@ export default function SettingsScreen() {
               </T>
             </SettingSection>
           ) : null}
-          {episodeAlertsSupported && api ? (
+          {user ? (
             <SettingSection title={tr('admin.serverSettings.notifications')}>
-              <SettingRow icon="notifications-outline" label={tr('app.settings.newEpisodeAlerts')} toggle={alerts} onToggle={(v) => void setEpisodeAlerts(v, api).then(setAlerts)} />
+              <SettingRow icon="notifications-outline" label={tr('settings.notifications')} value={tr('settings.notifications.subtitle')} onPress={() => router.push('/settings/notifications' as never)} />
             </SettingSection>
           ) : null}
           <SettingSection title={tr('settings.devices')}>

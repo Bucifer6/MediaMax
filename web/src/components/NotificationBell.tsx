@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AppNotification } from '@mediamax/shared';
+import type { AppNotification, NotificationKind } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useServerEvent } from '../hooks';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { Img } from './ui';
 import { relativeTime } from '../utils/format';
 import { t as tr } from '../i18n';
+
+/** The placeholder picture of a notification without artwork. */
+const KIND_ICON: Record<NotificationKind, IconName> = { 'new-episode': 'shows', 'new-movie': 'film', 'new-show': 'shows', 'new-album': 'music', 'new-book': 'book', request: 'inbox', issue: 'flag' };
 
 /** Top-bar bell: unread count, a dropdown of recent notifications, live updates over the WebSocket. */
 export function NotificationBell() {
@@ -86,7 +89,7 @@ export function NotificationBell() {
               {items.map((n) => (
                 <li key={n.id} className={n.readAt ? '' : 'unread'}>
                   <Link to={n.link || (n.itemId ? `/item/${n.itemId}` : '/calendar')} onClick={() => openOne(n)} className="notif-item">
-                    <span className="notif-art"><Img src={n.imageUrl} width={160} alt="" fallback={<Icon name={n.kind === 'request' ? 'inbox' : n.kind === 'issue' ? 'flag' : 'shows'} size={18} />} /></span>
+                    <span className="notif-art"><Img src={n.imageUrl} width={160} alt="" fallback={<Icon name={KIND_ICON[n.kind] ?? 'bell'} size={18} />} /></span>
                     <span className="notif-text">
                       <span className="notif-title">{n.title}</span>
                       {n.body && <span className="notif-body">{n.body}</span>}
@@ -106,6 +109,7 @@ export function NotificationBell() {
           )}
           <footer className="notif-foot">
             <Link to="/calendar" onClick={() => setOpen(false)}><Icon name="calendar" size={14} /> {tr('web.notificationBell.openCalendar')}</Link>
+            <Link to="/settings/notifications" onClick={() => setOpen(false)}><Icon name="settings" size={14} /> {tr('settings.notifications')}</Link>
           </footer>
         </div>
       )}

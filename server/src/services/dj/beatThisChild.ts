@@ -40,7 +40,8 @@ const send = (m: BeatReply) => process.send?.(m);
 
 async function init(m: BeatInit) {
   const t0 = Date.now();
-  ort = createRequire(import.meta.url)(m.ortModule);
+  // Resolved from the runtime's own path: also works in the standalone build, whose embedded script can't require files.
+  ort = createRequire(m.ortModule)(m.ortModule);
   const threads = Math.max(1, Math.min(64, Math.round(m.threads) || 1));
   session = await ort.InferenceSession.create(m.model, {
     executionProviders: ['cpu'], graphOptimizationLevel: 'all', intraOpNumThreads: threads, interOpNumThreads: 1,

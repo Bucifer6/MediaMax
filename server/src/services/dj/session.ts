@@ -26,7 +26,7 @@ import { getSettings } from '../settings.js';
 import { bus } from '../events.js';
 import { logger } from '../../util/log.js';
 import { getAnalyses, upgradeLazily } from './analysis.js';
-import { buildMix, CHRISTMAS_MIN, orderTracks } from './mix.js';
+import { buildMix, CHRISTMAS_MIN, orderTracks, tempoTier } from './mix.js';
 import { effectiveRules, rulesWhere, type EffectiveRules } from './rules.js';
 import { findSeed, libraryGenres, parsePrompt, parsePromptRules, type ParsedPrompt } from './ai.js';
 import { REAL_PLAY } from '../facts.js';
@@ -669,20 +669,36 @@ function setBuilt(s: Sess, ctx: Ctx): Built | null {
 
 const batchSize = () => 4 + Math.floor(Math.random() * 3); // 4–6
 
-/** Pick a batch from a builder's pool: spread artists, then order for smooth transitions (key, tempo, energy). */
+/**
+ * The rows in tempo order: closest to the reference tempo first (the last track played, else the builder's first
+ * analysed pick; half/double time aware, tiers of mix.ts SET_TEMPO_TIERS), then unknown tempos, then far ones; the
+ * builder's order is kept within a tier.
+ */
+export function rowsByTempo<R extends { id: string }>(rows: R[], history: string[], map: FeatureMap = getFeatureMap()): R[] {
+  const bpmOf = (id: string) => map.byId(id)?.bpm ?? null;
+  let ref: number | null = null;
+  for (let i = history.length - 1; i >= Math.max(0, history.length - 3) && ref == null; i--) ref = bpmOf(history[i]);
+  if (ref == null) for (const r of rows) if ((ref = bpmOf(r.id)) != null) break;
+  if (ref == null) return rows;
+  const tier = rows.map((r) => tempoTier(ref, bpmOf(r.id)));
+  return rows.map((r, i) => i).sort((x, y) => tier[x] - tier[y] || x - y).map((i) => rows[i]);
+}
+
+/** Pick a batch from a builder's pool: close in tempo, spread artists, then order for smooth transitions (key, tempo, energy). */
 function pickBatch(user: User, built: Built, history: string[], rules: EffectiveRules): string[] {
   const n = batchSize();
-  // Prefer one track per artist among the first picks (the pool is ordered by the builder's preference).
+  // Prefer one track per artist among the first picks (the pool is in tempo order, then the builder's preference).
   const perArtist = new Map<string, number>();
   const pool: string[] = [];
-  for (const r of built.rows) {
+  const rows = rowsByTempo(built.rows, history);
+  for (const r of rows) {
     const a = r.artist_id ?? r.id;
-    if ((perArtist.get(a) ?? 0) >= 1 && built.rows.length > n * 2) continue;
+    if ((perArtist.get(a) ?? 0) >= 1 && rows.length > n * 2) continue;
     perArtist.set(a, (perArtist.get(a) ?? 0) + 1);
     pool.push(r.id);
     if (pool.length >= n * 2) break;
   }
-  if (pool.length < n) for (const r of built.rows) if (!pool.includes(r.id) && pool.length < n * 2) pool.push(r.id);
+  if (pool.length < n) for (const r of rows) if (!pool.includes(r.id) && pool.length < n * 2) pool.push(r.id);
   try {
     return orderTracks(user, { itemIds: pool, history: history.slice(-50), limit: n, curve: 'steady' }, rules).ids;
   } catch {
