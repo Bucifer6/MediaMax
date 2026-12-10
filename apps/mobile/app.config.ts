@@ -42,7 +42,8 @@ interface BrandFile {
   /**
    * iOS: CarPlay (com.apple.developer.carplay-audio entitlement and the CarPlay scene). Off unless set: Apple must
    * grant the CarPlay audio entitlement to the team first, and a build that asks for it without the grant can't be
-   * signed for TestFlight or the App Store. Also enabled by KINORA_CARPLAY=1. See README › CarPlay & Android Auto.
+   * signed for TestFlight or the App Store. KINORA_CARPLAY=1 / =0 overrides it. The stock Vibe app has it on
+   * (branding/defaults.json "carplay"). See README › CarPlay & Android Auto.
    */
   carplay?: boolean;
   /**
@@ -69,6 +70,8 @@ interface Defaults {
   privacyUrl: string;
   supportUrl: string;
   creditsUrl: string;
+  /** The stock app's CarPlay: on once Apple granted the CarPlay audio entitlement for its bundle id (not inherited by brands). */
+  carplay?: boolean;
 }
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(__dirname, 'branding', 'defaults.json'), 'utf8')) as Defaults;
 const PKG = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')) as { version?: string };
@@ -314,7 +317,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           isTV,
           siri: !isTV && (brand.siri === true || env('SIRI') === '1'),
-          carplay: !isTV && (brand.carplay === true || env('CARPLAY') === '1'),
+          // KINORA_CARPLAY=1 / =0 wins; else the brand's own setting, and for the stock app branding/defaults.json (the
+          // entitlement is granted per bundle id, so a white-label brand never inherits it).
+          carplay: !isTV && (env('CARPLAY') !== undefined ? env('CARPLAY') === '1' : brandDir ? brand.carplay === true : DEFAULTS.carplay === true),
           androidAuto: !isTV && (env('ANDROID_AUTO') !== undefined ? env('ANDROID_AUTO') === '1' : brand.androidAuto ?? !storeBuild),
         },
       ],
