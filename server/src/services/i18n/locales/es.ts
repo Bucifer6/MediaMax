@@ -3214,7 +3214,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.adminSetUp': "Configura {service} en Ajustes del servidor",
   'web.playlistImport.redirecting': "Abriendo {service}…",
   'web.playlistImport.deviceStep': "En cualquier dispositivo, abre la página de abajo, inicia sesión con la cuenta de Google que tiene tus listas e introduce este código:",
-  'web.playlistImport.plexStep': "En tu móvil u ordenador, abre la página de inicio de sesión de Plex e introduce este código:",
+  'web.playlistImport.plexStep': "Abre la página de inicio de sesión de Plex e inicia sesión allí. O, en cualquier dispositivo, ve a plex.tv/link e introduce este código:",
   'web.playlistImport.openPlex': "Abrir el inicio de sesión de Plex",
   'web.playlistImport.waiting': "Esperando a que inicies sesión…",
   'web.playlistImport.codeExpired': "Ese código ha caducado. Vuelve a empezar.",

@@ -3288,7 +3288,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.adminSetUp': "Configurează {service} în Setări server",
   'web.playlistImport.redirecting': "Se deschide {service}…",
   'web.playlistImport.deviceStep': "Pe orice dispozitiv, deschide pagina de mai jos, conectează-te cu contul Google care are playlisturile tale și introdu acest cod:",
-  'web.playlistImport.plexStep': "Pe telefon sau calculator, deschide pagina de conectare Plex și introdu acest cod:",
+  'web.playlistImport.plexStep': "Deschide pagina de conectare Plex și conectează-te acolo. Sau, pe orice dispozitiv, mergi la plex.tv/link și introdu acest cod:",
   'web.playlistImport.openPlex': "Deschide conectarea Plex",
   'web.playlistImport.waiting': "Se așteaptă să te conectezi…",
   'web.playlistImport.codeExpired': "Codul a expirat. Începe din nou.",

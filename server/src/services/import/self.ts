@@ -39,7 +39,8 @@ const SAMPLE_MAX = 30;
 
 const jobs = new Map<string, SelfImportJob>();
 const signIns = new Map<string, number[]>();
-export interface PlexPin { userId: string; id: string; token: string | null; expires: number }
+/** `id`: the short PIN (typed at plex.tv/link). `linkId`: the strong PIN behind the one-click sign-in link, if any. */
+export interface PlexPin { userId: string; id: string; linkId: string | null; token: string | null; expires: number }
 const pins = new Map<string, PlexPin>();
 
 /** The plex.tv client id this server signs users in as (stable per server, so Plex lists one "Vibe history import"). */
@@ -60,6 +61,10 @@ function sweepPins() {
  * The plex.tv PIN sign-in, shared by "Import my watch history" and playlist import. It is shared code, not shared
  * permission: each caller checks its own switch before using it. A PIN belongs to the user who started it; the account
  * token it yields stays in memory until the PIN is dropped or 30 minutes pass.
+ *
+ * Each sign-in is two plex.tv PINs: a short code to type at plex.tv/link (on any device), and a strong one behind the
+ * one-click link (app.plex.tv/auth takes only strong codes). Whichever the user completes gives the token. If plex.tv
+ * won't make the strong one, the link opens plex.tv/link instead.
  */
 export const plexPins = {
   clientId: plexClientId,
@@ -67,9 +72,11 @@ export const plexPins = {
     sweepPins();
     if ([...pins.values()].filter((p) => p.userId === userId).length >= 5) throw new HttpError(429, 'Too many Plex sign-ins started: wait a few minutes', 'rate_limited');
     const clientId = plexClientId();
-    const pin = await plexCreatePin(clientId);
-    pins.set(`${userId}:${pin.id}`, { userId, id: pin.id, token: null, expires: Date.now() + PIN_TTL_MS });
-    const authUrl = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(clientId)}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=Vibe`;
+    const [pin, strong] = await Promise.all([plexCreatePin(clientId), plexCreatePin(clientId, true).catch(() => null)]);
+    pins.set(`${userId}:${pin.id}`, { userId, id: pin.id, linkId: strong && strong.id !== pin.id ? strong.id : null, token: null, expires: Date.now() + PIN_TTL_MS });
+    const authUrl = strong
+      ? `https://app.plex.tv/auth#?clientID=${encodeURIComponent(clientId)}&code=${encodeURIComponent(strong.code)}&context%5Bdevice%5D%5Bproduct%5D=Vibe`
+      : 'https://plex.tv/link';
     return { pinId: pin.id, code: pin.code, authUrl, expiresAt: pin.expiresAt };
   },
   /** The user's own PIN, or null (unknown, someone else's or expired). */
@@ -77,11 +84,15 @@ export const plexPins = {
     sweepPins();
     return pins.get(`${userId}:${String(pinId)}`) ?? null;
   },
-  /** The account token once the user has linked the PIN (asks plex.tv while waiting); null while not linked. */
+  /** The account token once the user has linked either PIN (asks plex.tv while waiting); null while not linked. */
   async token(userId: string, pinId: string): Promise<string | null> {
     const p = plexPins.get(userId, pinId);
     if (!p) return null;
-    if (!p.token) p.token = await plexPinToken(plexClientId(), p.id);
+    if (!p.token) {
+      const clientId = plexClientId();
+      const [typed, linked] = await Promise.all([plexPinToken(clientId, p.id), p.linkId ? plexPinToken(clientId, p.linkId) : null]);
+      p.token = typed ?? linked;
+    }
     return p.token;
   },
   drop(userId: string, pinId: string) {
