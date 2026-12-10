@@ -11,7 +11,7 @@ const store = new Map<string, string>();
 };
 
 const i18n = await import('../src/i18n/index.ts');
-const { monthNames, relativeTime, weekdayNames } = await import('../src/utils/format.ts');
+const { initials, monthNames, relativeTime, weekdayNames } = await import('../src/utils/format.ts');
 
 test('a signed-in choice is remembered, and the signed-out screens keep it', async () => {
   assert.equal(i18n.syncLocale('ro'), 'ro');
@@ -41,4 +41,9 @@ test('relative times, month and weekday names are in the interface language', as
   assert.equal(relativeTime(new Date(Date.now() - 1000).toISOString()), 'just now');
   assert.equal(monthNames('long')[11], 'December');
   assert.equal(weekdayNames('short')[1], 'Mon');
+});
+
+test('initials keep whole characters (an emoji is not cut in half)', () => {
+  assert.equal(initials('Bob 🎸'), 'B🎸');
+  assert.equal(initials('ada lovelace'), 'AL');
 });

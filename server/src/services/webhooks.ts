@@ -1,4 +1,5 @@
 import { USER_AGENT } from '../util/userAgent.js';
+import { fetchFailure } from '../util/net.js';
 import type { WebhookEvent } from '@mediamax/shared';
 import { getSettings, serverId } from './settings.js';
 import { bus } from './events.js';
@@ -15,7 +16,7 @@ export async function sendWebhook(url: string, payload: unknown): Promise<{ ok: 
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
     return { ok: res.ok, status: res.status };
   } catch (e) {
-    return { ok: false, status: null, error: (e as Error).message };
+    return { ok: false, status: null, error: fetchFailure(e) };
   }
 }
 

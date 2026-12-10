@@ -377,6 +377,11 @@ function showTrackArtist(t: Item, parent: Item): boolean {
 function TrackList({ parent, removable, onRemove, reorderable, onReorder }: { parent: Item; removable?: boolean; onRemove?: (i: Item) => void; reorderable?: boolean; onReorder?: (ids: string[]) => void }) {
   const music = useMusic();
   const play = usePlayItem();
+  const toast = useToast();
+  const queue = (t: Item, playNext?: boolean) => {
+    music.enqueue([t], playNext);
+    toast.show(tr('web.itemModals.addedToTitle', { title: tr('item.upNext') }));
+  };
   const ordered = parent.type === 'album' || parent.type === 'audiobook';
   const tracks = useAsync(() => api.items.children(parent.id, { sort: ordered ? 'index' : undefined, limit: 1000 }), [parent.id]);
   const [addTo, setAddTo] = useState<Item | null>(null);
@@ -437,8 +442,8 @@ function TrackList({ parent, removable, onRemove, reorderable, onReorder }: { pa
                 trigger={({ onClick }) => <button className="btn-icon track-more" onClick={onClick} aria-label={tr('nav.more')}><Icon name="more" size={18} /></button>}
                 items={[
                   ...(isAudio(t) ? [
-                    { label: tr('item.playNext'), icon: 'next' as const, onClick: () => music.enqueue([t], true) },
-                    { label: tr('item.addToQueue'), icon: 'queue' as const, onClick: () => music.enqueue([t]) },
+                    { label: tr('item.playNext'), icon: 'next' as const, onClick: () => queue(t, true) },
+                    { label: tr('item.addToQueue'), icon: 'queue' as const, onClick: () => queue(t) },
                   ] : []),
                   { label: tr('item.addToPlaylist'), icon: 'playlist', onClick: () => setAddTo(t) },
                   ...(reorderable ? [
@@ -593,7 +598,7 @@ function TrackPickers({ item, prefs, value, onChange }: { item: Item; prefs: Use
   return (
     <div className="tp-tracks" role="group" aria-label={tr('item.tracks')}>
       {m.audioStreams.length > 1 && (
-        <label className="tp-track">
+        <label className="tp-track-pick">
           <Icon name="audio" size={16} />
           <select className="select" value={value.audio ?? ''} onChange={(e) => onChange({ ...value, audio: e.target.value === '' ? undefined : Number(e.target.value) })} aria-label={tr('item.audio')} data-nav>
             <option value="">{autoAudio ? tr('item.trackAutomatic', { track: audioName(autoAudio) }) : tr('settings.automatic')}</option>
@@ -602,7 +607,7 @@ function TrackPickers({ item, prefs, value, onChange }: { item: Item; prefs: Use
         </label>
       )}
       {m.subtitleStreams.length > 0 && (
-        <label className="tp-track">
+        <label className="tp-track-pick">
           <Icon name="subtitles" size={16} />
           <select className="select" value={value.sub ?? ''} onChange={(e) => onChange({ ...value, sub: e.target.value === '' ? undefined : e.target.value === 'off' ? 'off' : Number(e.target.value) })} aria-label={tr('settings.subtitles')} data-nav>
             <option value="">{autoSub ? tr('item.trackAutomatic', { track: subName(autoSub) }) : tr('item.trackAutomaticOff')}</option>

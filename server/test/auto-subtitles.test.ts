@@ -12,7 +12,7 @@ const { buildWhisperArgs, parseWhisperJson, parseVerboseJson, parseSilences, pla
 const { translateCues } = await import('../src/services/autosubs/translate.ts');
 const { pickAudioStream } = await import('../src/services/autosubs/audio.ts');
 const { inWindow, enqueue, processJob, getJob, enqueueMissing, AI_LABEL } = await import('../src/services/autosubs/queue.ts');
-const { releaseAssetName } = await import('../src/services/autosubs/engine.ts');
+const { releaseAssetName, downloadWhisperBinary, downloadState } = await import('../src/services/autosubs/engine.ts');
 const { db } = await import('../src/db.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { resetLlmBudget } = await import('../src/services/ai/llm.ts');
@@ -139,6 +139,13 @@ test('night window, including across midnight', () => {
 test('one-click whisper.cpp download only exists for Windows (official release assets)', () => {
   assert.equal(releaseAssetName('win32', 'x64'), 'whisper-bin-x64.zip');
   assert.equal(releaseAssetName('linux', 'x64'), null);
+});
+
+test('asking for the whisper.cpp download where there is none says why on the settings page (not just "Downloading…")', { skip: process.platform === 'win32' }, async () => {
+  await downloadWhisperBinary(() => { throw new Error('must not fetch'); });
+  const st = downloadState();
+  assert.equal(st.state, 'error');
+  assert.match(st.error ?? '', /only publishes ready-made programs for Windows/);
 });
 
 /* ------------------------------ translation ------------------------------ */

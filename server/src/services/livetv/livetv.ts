@@ -216,7 +216,7 @@ export function createSource(req: CreateLiveSourceRequest): LiveSource {
     id, name: req.name.trim(), type: req.type, url: req.type === 'xtream' ? xt.normalizeBase(req.url) : req.url.trim(), username: req.username || null, password: req.password || null,
     // Tuner streams carry device credentials / RTSP: always through the server.
     epg_url: normEpg(req.epgUrl), enabled: req.enabled ?? true, proxy_streams: tuner ? true : req.proxyStreams ?? true, import_vod: req.importVod ?? req.type === 'xtream',
-    import_series: req.importSeries ?? req.type === 'xtream', user_agent: req.userAgent || null, refresh_hours: req.refreshIntervalHours ?? 12, created_at: nowIso(),
+    import_series: req.importSeries ?? req.type === 'xtream', user_agent: req.userAgent || null, refresh_hours: toInt(req.refreshIntervalHours, 12, 1, 168), created_at: nowIso(),
     options: JSON.stringify(options),
   });
   logActivity('livetv.source', `Live TV source "${req.name}" added`);
@@ -242,7 +242,7 @@ export function updateSource(id: string, req: UpdateLiveSourceRequest): LiveSour
   if (req.importVod !== undefined) patch.import_vod = req.importVod;
   if (req.importSeries !== undefined) patch.import_series = req.importSeries;
   if (req.userAgent !== undefined) patch.user_agent = req.userAgent || null;
-  if (req.refreshIntervalHours !== undefined) patch.refresh_hours = Math.max(1, req.refreshIntervalHours);
+  if (req.refreshIntervalHours !== undefined) patch.refresh_hours = toInt(req.refreshIntervalHours, 12, 1, 168);
   db.update('live_sources', id, patch);
   if (patch.epg_url !== undefined || patch.name !== undefined) epg.syncLegacyGuides(id);
   if (patch.url || patch.username || patch.password || patch.options !== undefined || patch.import_vod !== undefined || patch.import_series !== undefined || patch.epg_url !== undefined) void refreshSource(id);

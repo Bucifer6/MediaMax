@@ -10,6 +10,7 @@
 - Do: write the edit script with the Write tool, then run it.
 - Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28).
 - Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-10
+- Slipped again 2026-12-10 (QA pass): five small edits went through heredocs; none broke, but L2/L10 still stand.
 
 ### L3: Work in your own worktree when other sessions may share the checkout
 - Do: `git worktree add ../mediamax-nuvio <branch>` and work only there; never commit in a folder someone else switches branches in.
@@ -72,5 +73,20 @@
 - Do: benchmark a new query plan on the perf seed with a word that matches little and one that matches a lot (`%a%`).
 - Why: matching programme titles on the title index first was 4× faster for "shadow" and 160× slower for "a" (2026-12-10).
 - Areas: server/src/services (SQL) | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L16: Edit translations in shared/src/locales, then run sync-types
+- Do: change `shared/src/locales/*.ts` only and run `npm run -s sync-types`; never `web/src/i18n/locales` (or server / mobile copies).
+- Why: a QA fix went into the web copy first; the next sync would have thrown it away (2026-12-10). Same rule as CODEMAP's shared-copy note.
+- Areas: shared/src/locales, web/src/i18n | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L17: A UI test must look at the address the app really uses
+- Do: read the route table (`/play/:id`, `/api/v1`) before writing a browser check, and print what it saw next to PASS/FAIL.
+- Why: the QA check script tested `/watch/` and `/api`, so it reported a player "closed" that was still open (2026-12-10).
+- Areas: QA scripts, web routes | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L18: Hand testers one bug class to look for: state set after an await that a server event can beat
+- Do: when a request starts work the server reports by event, set the local state before the request and let a finished event win.
+- Why: three screens had it (Tasks "Running…" forever, library Scan "Starting… 0%", history import "Reading…"); the QA testers found them only by clicking fast tasks (2026-12-10). CODEMAP "Shared things" has the rule.
+- Areas: web/src/admin, web/src/pages | Added 2026-12-10 | Last confirmed 2026-12-10
 
 ## Retired

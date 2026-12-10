@@ -6,6 +6,7 @@ import { useToast } from '../state/toast';
 import { Badge, ErrorState, Field, Skeleton, Spinner, useConfirm } from '../components/ui';
 import { AdminHeader } from './AdminRoutes';
 import { t as tr } from '../i18n';
+import { copyText } from '../pages/SecuritySettings';
 
 const api = {
   status: () => http.get<NetworkStatus>('/admin/network'),
@@ -51,7 +52,7 @@ function TrustEditor({ value, onChange, locked }: { value: string[]; onChange: (
 function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>
+    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void copyText(text).then((ok) => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } })}>
       {done ? tr('admin.serverSettings.copied') : tr('admin.serverSettings.copy')}
     </button>
   );
@@ -100,7 +101,7 @@ export function NetworkAdmin() {
     if (draft.mode === 'builtin' && data.settings.mode !== 'builtin') {
       const ok = await confirm({
         get title() { return tr('admin.network.turnOnBuiltIn'); },
-        message: tr('admin.network.vibeWillListenOn', { httpPort: draft.builtinHttps.httpPort, httpsPort: draft.builtinHttps.httpsPort, domain: draft.builtinHttps.domain }),
+        message: tr('admin.network.vibeWillListenOn', { httpPort: String(draft.builtinHttps.httpPort), httpsPort: String(draft.builtinHttps.httpsPort), domain: draft.builtinHttps.domain }),
         get confirmLabel() { return tr('settings.security.turnOn'); },
       });
       if (!ok) return;

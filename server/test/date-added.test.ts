@@ -44,6 +44,11 @@ test('new libraries default to file creation time; the option is validated and e
   assert.equal(r.statusCode, 400);
   r = await app.inject({ method: 'PATCH', url: `/api/v1/libraries/${id}`, headers: auth, payload: { dateAdded: 'modified' } });
   assert.equal(r.json().dateAdded, 'modified');
+  // A blank name is refused (it used to say "Library updated" and keep the old one); a very long one is cut to 100.
+  r = await app.inject({ method: 'PATCH', url: `/api/v1/libraries/${id}`, headers: auth, payload: { name: '   ' } });
+  assert.equal(r.statusCode, 400);
+  r = await app.inject({ method: 'PATCH', url: `/api/v1/libraries/${id}`, headers: auth, payload: { name: 'L'.repeat(520) } });
+  assert.equal(r.json().name.length, 100);
   // The server-wide default for new libraries.
   await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { defaultDateAdded: 'scan' } });
   r = await app.inject({ method: 'POST', url: '/api/v1/libraries', headers: auth, payload: { name: 'Y', type: 'movies', paths: [root], fetchMetadata: false } });

@@ -120,13 +120,13 @@ export default async function aiRoutes(app: FastifyInstance) {
     requireAdmin(req);
     const what = req.body?.what;
     if (what === 'binary') {
-      void downloadWhisperBinary().catch(() => {});
+      void downloadWhisperBinary();
       return { ok: true };
     }
     if (what === 'model') {
       const m = req.body?.model ?? aiSettings().autoSubtitles.model;
       if (!(m in WHISPER_MODELS)) throw badRequest('Unknown model');
-      void downloadModel(m).catch(() => {});
+      void downloadModel(m);
       return { ok: true };
     }
     throw badRequest('what must be "binary" or "model"');

@@ -14,7 +14,7 @@ import { formatClock, formatDuration } from '../utils/format';
 import { itemTypeLabel } from '../utils/items';
 import { HelpLink } from '../components/HelpLink';
 import { advancedDjEnabled } from '../player/djAccess';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/dj.css';
 
 const CURVES: { value: DjEnergyCurve; label: string; hint: string }[] = [
@@ -367,7 +367,7 @@ export default function DjPage() {
 
   const saveAsPlaylist = async () => {
     try {
-      const date = new Date().toLocaleDateString([], { day: 'numeric', month: 'short' });
+      const date = new Date().toLocaleDateString(formatLocale(), { day: 'numeric', month: 'short' });
       const pl = await api.playlists.create({ title: tr('web.dj.djMixDate', { date }), itemIds: engine.allTrackIds() });
       toast.success(tr('web.dj.savedAsAPlaylist'));
       navigate(`/item/${pl.id}`);
@@ -393,7 +393,7 @@ export default function DjPage() {
 
       {analysed < 1 && status.data && (
         <p className="dj-analysis-note muted">
-          <Icon name="info" size={14} /> {tr('admin.aiSettings.xOfY', { value: status.data.analyzed, total: status.data.total })} {tr('web.dj.tracksAnalysedForTempo')}
+          <Icon name="info" size={14} /> <span>{tr('admin.aiSettings.xOfY', { value: status.data.analyzed, total: status.data.total })} {tr('web.dj.tracksAnalysedForTempo')}</span>
           {user?.isAdmin && !status.data.running && <button className="btn btn-sm btn-ghost" onClick={() => void api.dj.analyze().then(() => toast.success(tr('web.dj.analysisStartedSeeAdmin')))}>{tr('web.dj.analyseNow')}</button>}
         </p>
       )}
@@ -404,7 +404,7 @@ export default function DjPage() {
           {s.status === 'error' && <p className="form-error">{s.error}</p>}
           {!advanced && (
             <p className="dj-analysis-note muted">
-              <Icon name="info" size={14} /> {tr('web.dj.everyAlbumAndPlaylist')} <Link to="/settings/playback">{tr('web.dj.settingsPlayback')}</Link>.
+              <Icon name="info" size={14} /> <span>{tr('web.dj.everyAlbumAndPlaylist')} <Link to="/settings/playback">{tr('web.dj.settingsPlayback')}</Link>.</span>
             </p>
           )}
           {ai?.enabled && <AskTheDj ai={ai} nowArtist={nowArtist} onAsk={(prompt) => start({ prompt }, false)} />}

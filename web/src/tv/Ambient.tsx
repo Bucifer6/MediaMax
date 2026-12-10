@@ -12,6 +12,7 @@ import { Img } from '../components/ui';
 import { isTvMode } from '../player/NowPlaying';
 import { useMusic } from '../player/music';
 import { onTvActivity, setAmbientWake } from './spatial';
+import { formatLocale } from '../i18n';
 
 const SLIDE_MS = 12000;
 
@@ -95,7 +96,7 @@ export function AmbientMode() {
       </div>
       <div className="ambient-caption">
         {cur.logoUrl ? <Img src={cur.logoUrl} width={480} alt="" className="ambient-logo" /> : <strong>{cur.title}</strong>}
-        <span className="ambient-clock">{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+        <span className="ambient-clock">{new Date().toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })}</span>
       </div>
     </div>
   );

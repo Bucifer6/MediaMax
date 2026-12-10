@@ -9,7 +9,7 @@ import { useAsync } from '../hooks';
 import { Badge, Dropdown, Field, Img, Modal, Skeleton, Spinner } from './ui';
 import { Icon, type IconName } from './Icon';
 import { notifyRequestsChanged, parseSeasons } from '../utils/requests';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import { DiscoverTrailer, hasDiscoverTrailer } from './DiscoverTrailer';
 import '../styles/requests.css';
 
@@ -320,7 +320,7 @@ export function RequestModal({ target, opts, onClose, onDone }: { target: Discov
                 {overQuota
                   ? q.remaining ? tr('web.discoverCards.needsSeasonsButLeft', { count: units, remaining: q.remaining }) : tr(`web.discoverCards.usedAllRequests.${unit}`, { limit: q.limit, days: q.days })
                   : tr(`web.discoverCards.requestsLeft.${unit}`, { remaining: q.remaining, count: q.limit, days: q.days, value: isShow && units > 1 ? ` ${tr('web.discoverCards.thisUses', { units })}` : '' })}
-                {q.resetsAt && overQuota ? ` ${tr('web.discoverCards.nextOneFreesUp', { toLocaleDateString: new Date(q.resetsAt).toLocaleDateString() })}` : ''}
+                {q.resetsAt && overQuota ? ` ${tr('web.discoverCards.nextOneFreesUp', { toLocaleDateString: new Date(q.resetsAt).toLocaleDateString(formatLocale()) })}` : ''}
               </span>
             </div>
           )}

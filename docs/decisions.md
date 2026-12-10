@@ -87,3 +87,18 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-10 — Admin → Users lists every user with one query (toUser takes the list's rows for owners and profile counts) instead of one more query per user (83 → 3 statements for 80 users) — Claude.
 - 2026-12-10 — Not done, measured: caching getBranding / allowedLibraryIds per request (under 1 ms of a Home load) and matching live-TV programme titles on the title index first (4× faster for rare words, 160× slower for common ones on the perf seed) — Claude.
 - 2026-12-10 — The perf benchmark writes a known image key into its copy of the seed and signs image addresses, as the apps get them (unsigned addresses answer 404 since images were signed) — Claude.
+
+- 2026-12-10 — QA and security pass (docs/qa/2026-12-10-qa-and-security.md): every High and Medium finding fixed or put to the owner; Lows fixed when quick, the rest in docs/backlog.md — Claude.
+- 2026-12-10 — Confirming an account change with the current password or a 2FA code allows 5 wrong tries, then locks that check for the user (key `c:<userId>`, same lockout as sign-in); recovery codes also turn 2FA off — Claude.
+- 2026-12-10 — An ordinary two-step sign-in (password right, code asked next) no longer counts as a failed attempt for the IP limit — Claude.
+- 2026-12-10 — Cancelling a recording between two parts keeps what was already recorded, saved as cancelled (it used to delete it) — Claude.
+- 2026-12-10 — Account display names stop at 40 characters (as profiles already did), library names at 100, new playlist names at 200 (the server already cut there) — Claude.
+- 2026-12-10 — Edit metadata refuses a year outside 1800–2200 and a rating outside 0–10 instead of saving it — Claude.
+- 2026-12-10 — Webhook addresses must start with http:// or https:// and can't hold a user name and password (fetch refuses them, so they could never be sent) — Claude.
+- 2026-12-10 — Text typed next to a masked secret replaces the stored secret (the server drops the "•" characters) instead of saving "••••abc" — Claude.
+- 2026-12-10 — Single sign-on that can't start sends the browser back to the sign-in page with `#error=…`, like the callback already did, instead of a raw JSON page — Claude.
+- 2026-12-10 — A guide file with no channels and no programmes is a refresh error ("This is not an XMLTV guide"), not an empty guide refreshed "just now" — Claude.
+- 2026-12-10 — Branding images are checked by their content, not only their file name; the public URL and plugin repositories must be web addresses — Claude.
+- 2026-12-10 — Dates and times on web pages follow the interface language (`formatLocale()`), not the browser's — Claude.
+- 2026-12-10 — The command palette stops asking for TMDB people once the server answers 400 (no TMDB key), instead of on every key press — Claude.
+- 2026-12-10 — Not changed, owner to decide: kids profile → owner without a PIN, the full session token in `?token=`, CORS, account-wide sign-in lockout, who sees DVR recordings — Claude.

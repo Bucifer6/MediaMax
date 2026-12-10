@@ -46,7 +46,7 @@ export function FolderBrowser({ open, onClose, onPick, initialPath }: { open: bo
         </>
       }
     >
-      <form className="fb-path" onSubmit={(e) => { e.preventDefault(); setPath(typed.trim()); }}>
+      <form className="fb-path" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); setPath(typed.trim()); }}>
         <Icon name="folder" size={18} />
         <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={path === '' && entries.some((e) => e.kind) ? tr('web.folderBrowser.cMediaOrNas') : '/media'} aria-label={tr('web.folderBrowser.path')} />
         <button className="btn btn-sm">{tr('web.folderBrowser.go')}</button>

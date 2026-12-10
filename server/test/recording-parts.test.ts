@@ -108,6 +108,25 @@ test('when the parts cannot be joined nothing is lost: the leftover is tracked, 
   assert.equal(db.get('SELECT 1 FROM media WHERE path IN (?, ?)', p1, p2), undefined);
 });
 
+test('cancelling a recording between two parts keeps what was recorded (saved as cancelled), as when it is running', async () => {
+  const dir = path.join(recRoot, 'Late News');
+  fs.mkdirSync(dir, { recursive: true });
+  const p1 = path.join(dir, 'Late News (2026-03-01 2000).ts');
+  makeTs(p1, 3);
+  // The stream dropped and the next part has not started yet: still "recording", one part on disk, no ffmpeg.
+  insertRecording('rec-gap', 'Late News', { path: p1, parts: JSON.stringify([{ path: p1, startedAt: t(0), endedAt: t(10) }]) });
+  const saved = new Promise<void>((resolve) => bus.on('recording.completed', (r: any) => r.id === 'rec-gap' && resolve()));
+
+  cancelRecording(admin, 'rec-gap');
+  await saved;
+
+  const r = row('rec-gap');
+  assert.equal(r.status, 'cancelled');
+  assert.ok(fs.existsSync(p1), 'the recorded part is kept');
+  assert.equal(r.path, p1);
+  assert.ok(rec('rec-gap').itemId, 'and can be watched from the Recordings library');
+});
+
 test('a recording resumed after a restart records a new part and joins it when the programme ends', async (tt) => {
   // The "channel": an HTTP server sending a short TS clip. The programme ends seconds from now, so the clip ending is
   // the programme ending (a stream that stops long before the end is resumed instead: see the next test).

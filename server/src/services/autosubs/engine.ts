@@ -201,6 +201,7 @@ async function fetchToFile(url: string, dest: string, maxBytes: number, fetchImp
   return hash.digest('hex');
 }
 
+/** Runs one download at a time; never rejects: a failure is kept in the status (state 'error') the settings page polls. */
 function runDownload(what: string, job: () => Promise<void>): Promise<void> {
   if (dlRunning) return dlRunning;
   Object.assign(dl, { state: 'downloading', what, received: 0, total: 0, error: null });
@@ -252,8 +253,8 @@ export function releaseAssetName(platform = process.platform, arch = process.arc
  */
 export function downloadWhisperBinary(fetchImpl: typeof fetch = fetch): Promise<void> {
   const asset = releaseAssetName();
-  if (!asset) return Promise.reject(new Error('whisper.cpp only publishes ready-made programs for Windows. On Linux/macOS install it from your package manager (e.g. "brew install whisper-cpp") or build it, then set its path.'));
   return runDownload('whisper.cpp', async () => {
+    if (!asset) throw new Error('whisper.cpp only publishes ready-made programs for Windows. On Linux/macOS install it from your package manager (e.g. "brew install whisper-cpp") or build it, then set its path.');
     const rel = await fetchImpl('https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest', { headers: { accept: 'application/vnd.github+json', 'user-agent': 'media-server' } });
     if (!rel.ok) throw new Error(`GitHub HTTP ${rel.status}`);
     const j = (await rel.json()) as { tag_name?: string; assets?: { name: string; browser_download_url: string; digest?: string | null }[] };

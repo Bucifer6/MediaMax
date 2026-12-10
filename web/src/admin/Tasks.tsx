@@ -22,11 +22,14 @@ export function TasksAdmin() {
     if (ev.type === 'task.updated') tasks.setData((l) => (l ?? []).some((t) => t.id === ev.task.id) ? (l ?? []).map((t) => (t.id === ev.task.id ? ev.task : t)) : [...(l ?? []), ev.task]);
   });
   const run = async (t: ScheduledTask) => {
+    // Marked before the request: a quick task's "finished" event can arrive before the reply.
+    const mark = (running: boolean) => tasks.setData((l) => (l ?? []).map((x) => (x.id === t.id ? { ...x, running, progress: running ? 0 : x.progress } : x)));
+    mark(true);
     try {
       await api.admin.runTask(t.id);
-      tasks.setData((l) => (l ?? []).map((x) => (x.id === t.id ? { ...x, running: true, progress: 0 } : x)));
       toast.success(tr('admin.tasks.nameStarted', { name: t.name }));
     } catch (e) {
+      mark(false);
       toast.error(e);
     }
   };

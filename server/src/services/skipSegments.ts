@@ -147,6 +147,7 @@ export function markersForPlayback(itemId: string, local: Marker[], waitMs = 120
 
 /** Lengths IntroDB accepts (seconds); also a sanity check for our own copy. */
 const LIMITS: Record<SegmentType, [number, number]> = { intro: [5, 300], recap: [5, 480], credits: [5, 900] };
+const SEGMENT_NAME: Record<SegmentType, string> = { intro: 'An intro', recap: 'A recap', credits: 'The end credits' };
 
 /**
  * An admin's own timestamps for a segment: replaces that type's marker for everyone, and optionally goes to IntroDB
@@ -160,7 +161,7 @@ export async function submitMarker(user: { isAdmin: boolean }, itemId: string, r
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs <= startMs) throw badRequest('startMs and endMs must be times with endMs after startMs');
   const [lo, hi] = LIMITS[req.type];
   const len = (endMs - startMs) / 1000;
-  if (len < lo || len > hi) throw badRequest(`A ${req.type} must last between ${lo} and ${hi} seconds`);
+  if (len < lo || len > hi) throw badRequest(`${SEGMENT_NAME[req.type]} must last between ${lo} and ${hi} seconds`);
   const row = db.get<Row>("SELECT i.id, i.type, i.markers, i.external_ids, i.parent_id, i.grandparent_id, i.idx, i.parent_idx, (SELECT MAX(duration_ms) FROM media WHERE item_id = i.id) AS duration_ms FROM items i WHERE i.id = ?", itemId);
   if (!row) throw notFound('Item not found');
   if (row.type !== 'movie' && row.type !== 'episode') throw badRequest('Segments can only be saved for movies and episodes');

@@ -233,11 +233,16 @@ export function cancelRecording(user: User, id: string) {
   if (r.created_by !== user.id && !user.isAdmin) throw forbidden();
   if (finishing.has(id)) throw badRequest('This recording is being saved; try again in a moment');
   const p = active.get(id);
-  if (p) {
-    p.kill('SIGINT');
+  if (p || r.status === 'scheduled' || r.status === 'recording') {
     db.run("UPDATE recordings SET status = 'cancelled' WHERE id = ?", id);
-  } else if (r.status === 'scheduled') {
-    db.run("UPDATE recordings SET status = 'cancelled' WHERE id = ?", id);
+    // A running ffmpeg saves what it recorded when it stops. Between two parts (the stream dropped, or the server
+    // restarted) none runs: save the parts recorded so far here, or they'd be lost.
+    if (p) p.kill('SIGINT');
+    else if (r.status === 'recording') {
+      resumeTries.delete(id);
+      resumeNotBefore.delete(id);
+      void finishRecording(id, null, '').catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
+    }
   } else {
     // Completed/failed: delete its file(s) + item.
     deleteRecordingFiles(r);

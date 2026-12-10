@@ -94,7 +94,9 @@ export default async function systemRoutes(app: FastifyInstance) {
     try {
       entries = await fs.promises.readdir(abs, { withFileTypes: true });
     } catch (e) {
-      throw badRequest(`Cannot open ${abs}: ${(e as Error).message}.${networkPathHint(abs)}`);
+      const code = (e as NodeJS.ErrnoException).code;
+      const why = code === 'ENOENT' ? 'that folder does not exist' : code === 'ENOTDIR' ? 'that is a file, not a folder' : code === 'EACCES' || code === 'EPERM' ? 'the server is not allowed to read it' : (e as Error).message;
+      throw badRequest(`Cannot open ${abs}: ${why}.${networkPathHint(abs)}`);
     }
     const out: DirectoryEntry[] = [];
     if (path.dirname(abs) !== abs) out.push({ name: '..', path: path.dirname(abs), isDirectory: true });
@@ -134,7 +136,7 @@ export default async function systemRoutes(app: FastifyInstance) {
     const s = updateSettings(req.body ?? {});
     syncDlna();
     if (req.body?.remoteAccess) void remote.refreshMapping();
-    if (req.body?.serverName) updateBranding({ serverName: req.body.serverName });
+    if (typeof req.body?.serverName === 'string') updateBranding({ serverName: s.serverName });
     logActivity('settings', 'Server settings updated', { userId: a.user.id, userName: a.user.displayName });
     reply.header('Content-Type', 'application/json; charset=utf-8');
     return publicSettings(s);

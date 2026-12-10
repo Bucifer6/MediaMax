@@ -28,7 +28,9 @@ let discoveryCache: { issuer: string; doc: Discovery; at: number } | null = null
 async function discover(): Promise<Discovery> {
   const issuer = trimTrailingSlashes(getSettings().oidc.issuer ?? '');
   if (discoveryCache && discoveryCache.issuer === issuer && Date.now() - discoveryCache.at < 3600000) return discoveryCache.doc;
-  const res = await fetch(`${issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10000) });
+  const res = await fetch(`${issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(10000) }).catch(() => {
+    throw new HttpError(502, 'Could not reach the SSO provider: check the issuer address', 'sso_unavailable');
+  });
   if (!res.ok) throw new HttpError(502, `Could not reach the SSO provider (HTTP ${res.status})`, 'sso_unavailable');
   const doc = (await res.json()) as Discovery;
   discoveryCache = { issuer, doc, at: Date.now() };

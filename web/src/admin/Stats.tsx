@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, Img, ProgressBar, Skeleton } from '../component
 import { Icon, type IconName } from '../components/Icon';
 import { BarChart, HBars, formatMinutes } from '../components/Charts';
 import { AdminHeader } from './AdminRoutes';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 
 const RANGES = [7, 30, 90, 365] as const;
 type Range = (typeof RANGES)[number];
@@ -34,7 +34,7 @@ function Tile({ icon, label, value }: { icon: IconName; label: string; value: st
 
 function shortDate(iso: string, withYear = false) {
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
-  return d.toLocaleDateString(undefined, withYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(formatLocale(), withYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' });
 }
 
 export function StatsAdmin() {

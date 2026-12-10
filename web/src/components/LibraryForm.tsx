@@ -77,7 +77,7 @@ export function LibraryForm({ initial, onSaved, onCancel, submitLabel, defaultDa
         <p className="muted type-hint"><Icon name="info" size={14} /> {TYPES.find((t) => t.value === type)!.hint}</p>
       )}
       <Field label={tr('settings.profiles.name')}>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={TYPES.find((t) => t.value === type)?.label} />
+        <input className="input" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder={TYPES.find((t) => t.value === type)?.label} />
       </Field>
       {!iptv && (
         <>

@@ -11,7 +11,7 @@ import { isTv, peekHandlers } from './Peek';
 import { posterTransition } from '../utils/viewTransition';
 import { episodeCode, isSquare, itemTitle, itemLink, itemSubtitle, landscapeFor, posterFor, progressPct } from '../utils/items';
 import { formatTime } from '../utils/format';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import { stationItem } from '../player/station';
 import { useApp } from '../state/app';
 import { PosterOverlay } from './PosterBadges';
@@ -345,7 +345,6 @@ export const RankedCard = memo(function RankedCard({ item, rank }: { item: Item;
   );
 });
 
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 /** "Today", "Tomorrow", or e.g. "Tue 24 Nov" for a YYYY-MM-DD date. */
 export function dayLabel(date: string, now = new Date()): string {
   const d = new Date(`${date}T12:00:00`);
@@ -354,7 +353,7 @@ export function dayLabel(date: string, now = new Date()): string {
   if (diff === 0) return tr('web.calendar.today');
   if (diff === 1) return tr('web.cards.tomorrow');
   if (diff === -1) return tr('web.cards.yesterday');
-  return dayFmt.format(d);
+  return d.toLocaleDateString(formatLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 export function epCode(s: number | null, e: number | null): string {

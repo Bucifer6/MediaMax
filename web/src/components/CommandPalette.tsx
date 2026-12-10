@@ -147,6 +147,7 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
     };
   }, [open]);
 
+  const noPeople = useRef(false);
   useEffect(() => {
     if (!open || debounced.length < 2) {
       setRemote(null);
@@ -155,7 +156,12 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
     }
     const ctrl = new AbortController();
     setLoading(true);
-    const people = features.requests ? seerrApi.people(debounced).catch(() => []) : Promise.resolve([]);
+    const people = features.requests && !noPeople.current
+      ? seerrApi.people(debounced).catch((e: { status?: number }) => {
+          if (e?.status === 400) noPeople.current = true; // no TMDB key: don't ask on every key press
+          return [];
+        })
+      : Promise.resolve([]);
     Promise.all([api.items.search(debounced, 8, ctrl.signal), people])
       .then(([res, ppl]) => !ctrl.signal.aborted && setRemote({ q: debounced, items: res.items.slice(0, 8), channels: res.channels.slice(0, 4), people: ppl.slice(0, 4) }))
       .catch(() => !ctrl.signal.aborted && setRemote({ q: debounced, items: [], channels: [], people: [] }))
@@ -178,7 +184,11 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
     }
     const matched = entries.map((e) => ({ e, s: score(e, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 10);
     // Pages first when the query reads like a page name ("guide", "users"), titles first otherwise.
-    const pages = matched.map(({ e }) => ({ kind: 'entry' as const, id: e.id, entry: e }));
+    const groupRank = new Map<string, number>();
+    for (const { e } of matched) if (!groupRank.has(e.group)) groupRank.set(e.group, groupRank.size);
+    const pages = matched
+      .sort((a, b) => groupRank.get(a.e.group)! - groupRank.get(b.e.group)!)
+      .map(({ e }) => ({ kind: 'entry' as const, id: e.id, entry: e }));
     const strong = matched.length && matched[0].s >= 60;
     const merged = strong ? [...pages, ...out] : [...out, ...pages];
     merged.push({ kind: 'all', id: 'all', q: q.trim() });

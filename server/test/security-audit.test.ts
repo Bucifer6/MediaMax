@@ -153,6 +153,60 @@ test('fields of the wrong type are a clear 400, not a server error', async () =>
   }
 });
 
+test('settings that become links or files are checked: public URL, plugin repositories, refresh interval, branding images', async () => {
+  // The public URL is shown before sign-in and starts invite links.
+  for (const publicUrl of ['javascript:alert(1)', 'not a url', 'file:///etc/passwd', 'https://']) {
+    assert.throws(() => updateSettings({ publicUrl } as any), /web address/, publicUrl);
+  }
+  assert.equal(updateSettings({ publicUrl: ' https://media.example.com ' } as any).publicUrl, 'https://media.example.com');
+  assert.equal(updateSettings({ publicUrl: '' } as any).publicUrl, null);
+  assert.throws(() => updateSettings({ plugins: { repositories: ['https://ok.example.com/repo.json', 'javascript:alert(1)'] } } as any), /web addresses/);
+  assert.deepEqual(updateSettings({ plugins: { repositories: ['https://ok.example.com/repo.json'] } } as any).plugins.repositories, ['https://ok.example.com/repo.json']);
+  updateSettings({ plugins: { repositories: [] } } as any);
+
+  // A refresh interval that isn't a number of hours (1–168) is clamped, not a server error.
+  const { updateSource } = await import('../src/services/livetv/livetv.ts');
+  db.run("INSERT INTO live_sources (id, name, type, url, created_at) VALUES ('sa-src', 'Src', 'm3u', 'http://127.0.0.1:9/a.m3u', '2026-01-01')");
+  assert.equal(updateSource('sa-src', { refreshIntervalHours: 'abc' as any }).refreshIntervalHours, 12);
+  assert.equal(updateSource('sa-src', { refreshIntervalHours: 0 }).refreshIntervalHours, 1);
+  assert.equal(updateSource('sa-src', { refreshIntervalHours: 99999 }).refreshIntervalHours, 168);
+
+  // Branding images must be images of the kind named: a page renamed to logo.png is refused.
+  const { saveBrandingAsset, deleteBrandingAsset } = await import('../src/services/branding.ts');
+  assert.throws(() => saveBrandingAsset('logo', 'fake.png', Buffer.from('<html><script>alert(1)</script></html>')), /not a readable PNG image/);
+  assert.throws(() => saveBrandingAsset('logo', 'fake.svg', Buffer.from('<html><body>hi</body></html>')), /not a readable SVG image/);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  assert.match(saveBrandingAsset('logo', 'logo.png', png).logoUrl ?? '', /logo-\d+\.png$/);
+  assert.ok(saveBrandingAsset('favicon', 'icon.svg', Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>')).faviconUrl);
+  deleteBrandingAsset('logo');
+  deleteBrandingAsset('favicon');
+
+  // A stored key shows as the mask; typing next to the mask saves what was typed, never "••••abc".
+  updateSettings({ tmdbApiKey: 'old-key' } as any);
+  assert.equal(updateSettings({ tmdbApiKey: SECRET_MASK } as any).tmdbApiKey, 'old-key');
+  assert.equal(updateSettings({ tmdbApiKey: `${SECRET_MASK}new-key` } as any).tmdbApiKey, 'new-key');
+  assert.equal(updateSettings({ tmdbApiKey: '•••' } as any).tmdbApiKey, 'new-key');
+  updateSettings({ openSubtitles: { ...getSettings().openSubtitles, apiKey: 'os-old' } } as any);
+  assert.equal(updateSettings({ openSubtitles: { ...publicSettings().openSubtitles, apiKey: `os-new${SECRET_MASK}` } } as any).openSubtitles.apiKey, 'os-new');
+  updateSettings({ tmdbApiKey: null, openSubtitles: { ...getSettings().openSubtitles, apiKey: null } } as any);
+
+  // Webhooks that can never be sent are refused when saved; a failed send never repeats the address (it may hold a password).
+  const hook = { name: 'h', enabled: true, events: ['play.start'] };
+  assert.throws(() => updateSettings({ webhooks: [{ ...hook, url: 'file:///etc/passwd' }] } as any), /http:\/\/ or https:\/\//);
+  assert.throws(() => updateSettings({ webhooks: [{ ...hook, url: 'https://user:secret@hooks.example.com/x' }] } as any), /user name and password/);
+  assert.equal(updateSettings({ webhooks: [{ ...hook, url: ' https://hooks.example.com/x?token=abc ' }] } as any).webhooks[0]!.url, 'https://hooks.example.com/x?token=abc');
+  updateSettings({ webhooks: [] } as any);
+  const { fetchFailure } = await import('../src/util/net.ts');
+  const credErr = await fetch('https://user:secret@hooks.example.com/x').catch((e) => e);
+  assert.doesNotMatch(fetchFailure(credErr), /secret/);
+  assert.equal(fetchFailure(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), 'connection refused');
+
+  // Testing a notification agent with its required fields empty names them (not "Failed to parse URL from undefined").
+  const { testAgent } = await import('../src/services/notify/agents.ts');
+  const r = await testAgent({ id: 'x', name: 'Gotify', kind: 'gotify', enabled: true, events: [], config: {} } as any);
+  assert.deepEqual(r, { ok: false, message: 'Fill in: Server URL, Application token' });
+});
+
 test('backup restore authorises before reading the file', async () => {
   const dir = path.join(getSettings() && (await import('../src/config.ts')).config.dataDir, 'backups');
   fs.mkdirSync(dir, { recursive: true });

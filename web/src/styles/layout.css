@@ -238,6 +238,10 @@
   .mini-center .btn-play-round { width: 38px; height: 38px; margin: 0; }
   .queue-panel { bottom: calc(var(--mini-h) + var(--tabbar-h) + 16px); right: 8px; }
 }
+@media (max-width: 700px) {
+  /* Phones: room for the title. Like, sleep, lyrics, chapters and the track menu are on the full-screen player (tap the art). */
+  .miniplayer .mini-like, .mini-right > :not(.cast-menu, .mini-queue) { display: none; }
+}
 @media (min-width: 901px) {
   .topbar-menu { display: none; }
   /* Wide screens: the sidebar has the logo; the top bar keeps only the back button. */

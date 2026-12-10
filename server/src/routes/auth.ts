@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
-import { badRequest, forbidden, notFound, retryLater } from '../util/errors.js';
+import { badRequest, forbidden, HttpError, notFound, retryLater } from '../util/errors.js';
 import { db } from '../db.js';
 import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -60,14 +60,17 @@ function recordFail(ip: string | null) {
     attempts.set(k, { n: 1, until: Date.now() + 10 * 60000 });
   } else a.n++;
 }
-/** Rate-limited sign-in style attempt: a rejection counts as a failure for the IP. */
+/**
+ * Rate-limited sign-in style attempt: a rejection counts as a failure for the IP. "Now enter your two-step code" is
+ * not one: the right password was given, and counting it locked out a household after ten ordinary sign-ins.
+ */
 async function limited<T>(ip: string | null, fn: () => Promise<T>): Promise<T> {
   rateLimit(ip);
   return pending.run(ip ?? 'unknown', async () => {
     try {
       return await fn();
     } catch (e) {
-      recordFail(ip);
+      if (!(e instanceof HttpError && e.code === 'totp_required')) recordFail(ip);
       throw e;
     }
   });
@@ -100,11 +103,22 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string; codeChallenge?: string } }>('/auth/oidc/start', async (req, reply) => {
     // One origin for both the IdP callback and the allowed token redirect.
     const base = trimTrailingSlashes(getSettings().publicUrl ?? '') || `${req.protocol}://${req.host}`;
-    const redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);
-    const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge);
-    const secure = base.startsWith('https:') ? '; Secure' : '';
-    reply.header('Set-Cookie', `mm_oidc_state=${state}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
-    return reply.redirect(url);
+    const back = (redirect: string, msg: string) => reply.redirect(`${redirect}#error=${encodeURIComponent(msg)}`);
+    let redirect: string;
+    try {
+      redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);
+    } catch {
+      // Usually the page was opened by another address than the Public URL; our own sign-in page says so.
+      return back(`${base}/login`, `Single sign-on only works from ${base}`);
+    }
+    try {
+      const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge);
+      const secure = base.startsWith('https:') ? '; Secure' : '';
+      reply.header('Set-Cookie', `mm_oidc_state=${state}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
+      return reply.redirect(url);
+    } catch (e) {
+      return back(redirect, e instanceof HttpError ? e.message : 'Single sign-on failed');
+    }
   });
   app.get<{ Querystring: { state?: string; code?: string; error?: string; error_description?: string } }>('/auth/oidc/callback', async (req, reply) => {
     if (req.query.error || !req.query.code || !req.query.state) {
@@ -187,13 +201,12 @@ export default async function authRoutes(app: FastifyInstance) {
   app.post<{ Body: { code: string } }>('/auth/me/2fa/enable', async (req) => auth.totpEnable(requireDeviceSession(req).user.id, req.body?.code));
   app.post<{ Body: { code: string } }>('/auth/me/2fa/disable', async (req) => {
     const { user } = requireDeviceSession(req);
-    auth.totpDisable(user.id, req.body?.code);
+    await auth.totpDisable(user.id, req.body?.code);
     return auth.getUser(user.id);
   });
   app.delete<{ Params: { id: string } }>('/users/:id/2fa', async (req) => {
-    const a = requireAdminDevice(req);
-    auth.totpDisable(req.params.id, '', true);
-    void a;
+    requireAdminDevice(req);
+    await auth.totpDisable(req.params.id, '', true);
     return auth.getUser(req.params.id);
   });
 

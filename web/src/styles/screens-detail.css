@@ -93,9 +93,9 @@
 .tp-acts { display: flex; align-items: center; gap: var(--s-2); }
 /* Audio / subtitle pickers: on their own line under Play, glass like the other hero controls. */
 .tp-tracks { display: flex; flex-wrap: wrap; gap: var(--s-2); flex-basis: 100%; }
-.tp-track { display: inline-flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3); border-radius: var(--radius); background: rgb(255 255 255 / 0.1); color: #fff; backdrop-filter: blur(12px); }
-.tp-track .select { background-color: transparent; border-color: transparent; color: inherit; max-width: min(340px, 70vw); text-overflow: ellipsis; }
-.tp-track .select:focus-visible { border-color: rgb(255 255 255 / 0.6); }
+.tp-track-pick { display: inline-flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3); border-radius: var(--radius); background: rgb(255 255 255 / 0.1); color: #fff; backdrop-filter: blur(12px); }
+.tp-track-pick .select { background-color: transparent; border-color: transparent; color: inherit; max-width: min(340px, 70vw); text-overflow: ellipsis; }
+.tp-track-pick .select:focus-visible { border-color: rgb(255 255 255 / 0.6); }
 .tp-acts .dropdown { position: relative; }
 .tp-act { position: relative; }
 .tp-act.active { color: #fff; }
@@ -109,6 +109,7 @@
 
 .tp-synopsis { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); max-width: 64ch; }
 .tp-tagline { font-family: var(--font-display); font-size: var(--t-lg); font-weight: 500; letter-spacing: -0.01em; color: rgb(255 255 255 / 0.92); }
+.tp-title, .tp-overview { overflow-wrap: anywhere; }
 .tp-overview { font-size: var(--t-md); line-height: 1.55; color: rgb(255 255 255 / 0.84); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tp-synopsis.expanded .tp-overview { -webkit-line-clamp: unset; display: block; }
 .tp-more-text { font-size: var(--t-sm); font-weight: 700; color: #fff; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(255 255 255 / 0.4); }
@@ -138,7 +139,7 @@
 
 /* The hero is its own stacking context (isolation) and the body sits above it (z-index: 1), so a menu opened in the
    hero (More actions, Download) would be painted under the episodes and rows below it. Lift the hero while one is open. */
-.tp-hero:has(.menu) { z-index: 2; }
+.tp-hero:has(.menu, .popover-panel) { z-index: 2; }
 
 /* ---------- Page body ---------- */
 .tp-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: var(--section-gap, 40px); padding-top: var(--s-6); }
@@ -147,7 +148,7 @@
 .tp-h2 { font-family: var(--font-display); font-size: var(--t-xl); font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
 .tp-h3 { font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); margin-bottom: var(--s-3); }
 .tp-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-5); margin-bottom: var(--s-4); }
-.tp-section-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; }
+.tp-section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin-left: auto; }
 .tp .tp-season-tabs { margin: 0; border: 0; flex: 0 1 auto; min-width: 0; }
 .tp-season-select { width: auto; min-width: 180px; }
 .tp-season-single { color: var(--text-2); font-weight: 600; }
@@ -249,8 +250,8 @@
   /* nowrap: in a wrapping column, .tp-tracks' 100% basis is a 100% height and pushes everything after it into new columns off-screen. */
   .tp-actions { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s-3); }
   .tp-tracks { flex-basis: auto; flex-direction: column; align-items: stretch; }
-  .tp-track { width: 100%; min-width: 0; }
-  .tp-track .select { flex: 1 1 auto; min-width: 0; width: 100%; max-width: none; }
+  .tp-track-pick { width: 100%; min-width: 0; }
+  .tp-track-pick .select { flex: 1 1 auto; min-width: 0; width: 100%; max-width: none; }
   .tp-lower { text-align: left; }
   .tp-lower > .recap-card, .tp-lower > .recap-ask { order: 5; max-width: none; }
   .tp .tp-lower > .recap-ask.btn-glass:not(.on-media) { color: var(--text); background: var(--surface-2); border-color: var(--line); align-self: flex-start; }

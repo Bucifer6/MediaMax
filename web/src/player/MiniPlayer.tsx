@@ -93,14 +93,14 @@ export function SleepTimerButton() {
   useNow(10000); // keep the countdown fresh while paused
   const now = Date.now();
   const t = m.current;
-  const partWord = t?.type === 'bookpart' ? 'part' : t?.type === 'podcastepisode' ? 'episode' : 'track';
+  const endOfPart = t?.type === 'bookpart' ? tr('app.music.endOfThisPart') : t?.type === 'podcastepisode' ? tr('web.marathon.endOfThisEpisode') : tr('app.music.endOfThisTrack');
   const items: MenuItem[] = [
     { get label() { return tr('player.off'); }, checked: !m.sleep, onClick: () => m.setSleep(null) },
     ...[15, 30, 45, 60].map((n) => ({ label: tr('web.miniPlayer.nMinutes', { n }), checked: m.sleep?.mode === 'time' && m.sleep.minutes === n, onClick: () => m.setSleep({ minutes: n }) })),
     { get label() { return tr('web.miniPlayer.endOfChapter'); }, checked: m.sleep?.mode === 'chapter', disabled: !m.chapters.length, onClick: () => m.setSleep('chapter') },
-    { label: tr('web.miniPlayer.endOfPartword', { partWord }), checked: m.sleep?.mode === 'part', onClick: () => m.setSleep('part') },
+    { label: endOfPart, checked: m.sleep?.mode === 'part', onClick: () => m.setSleep('part') },
   ];
-  const desc = !m.sleep ? tr('web.marathon.sleepTimer') : m.sleep.mode === 'time' ? tr('web.miniPlayer.sleepTimerLeft', { value: sleepLabel(m.sleep, now) }) : m.sleep.mode === 'chapter' ? tr('web.miniPlayer.sleepTimerEndOf') : tr('web.miniPlayer.sleepTimerEndOf2', { partWord });
+  const desc = !m.sleep ? tr('web.marathon.sleepTimer') : m.sleep.mode === 'time' ? tr('web.miniPlayer.sleepTimerLeft', { value: sleepLabel(m.sleep, now) }) : m.sleep.mode === 'chapter' ? tr('web.miniPlayer.sleepTimerEndOf') : `${tr('web.marathon.sleepTimer')}: ${endOfPart}`;
   return (
     <Dropdown
       className="sleep-dropdown"
@@ -207,7 +207,7 @@ export function MiniPlayer() {
           <button
             className={`btn-icon ${m.repeat !== 'off' ? 'active' : ''} hide-sm`}
             onClick={() => m.setRepeat(m.repeat === 'off' ? 'all' : m.repeat === 'all' ? 'one' : 'off')}
-            aria-label={tr('web.miniPlayer.repeatRepeat', { repeat: m.repeat })}
+            aria-label={m.repeat === 'off' ? tr('web.nowPlayingScreen.repeatOff') : m.repeat === 'all' ? tr('web.nowPlayingScreen.repeatAll') : tr('web.nowPlayingScreen.repeatOne')}
           >
             <Icon name="repeat" size={18} />
             {m.repeat === 'one' && <span className="repeat-one">1</span>}
@@ -243,7 +243,7 @@ export function MiniPlayer() {
           {t.type === 'track' && <KaraokeButton />}
           <CastMenu cast={m.cast} media="audio" size={20} onPlayTo={playToRenderer} />
           <TrackMenu t={t} />
-          <button className={`btn-icon ${queueOpen ? 'active' : ''}`} onClick={() => setQueueOpen((o) => !o)} aria-label={tr('admin.aiSettings.queue')}>
+          <button className={`btn-icon mini-queue ${queueOpen ? 'active' : ''}`} onClick={() => setQueueOpen((o) => !o)} aria-label={tr('admin.aiSettings.queue')}>
             <Icon name="queue" />
           </button>
           <button className="btn-icon hide-sm" onClick={m.clear} aria-label={tr('web.miniPlayer.closePlayer')}>
@@ -296,7 +296,7 @@ export function MiniPlayer() {
           <div className="queue-head">
             <h3>{m.radio ? m.radio.label : tr('item.upNext')}</h3>
             <div>
-              <button className="btn btn-ghost btn-sm" onClick={m.clear}>{tr('admin.users.clear')}</button>
+              <button className="btn btn-ghost btn-sm" onClick={m.clearUpNext}>{tr('admin.users.clear')}</button>
               <button className="btn-icon" onClick={() => setQueueOpen(false)} aria-label={tr('web.miniPlayer.closeQueue')}>
                 <Icon name="x" size={18} />
               </button>

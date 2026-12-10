@@ -9,7 +9,7 @@ import { Icon } from './Icon';
 import { programProgress } from './Cards';
 import { formatTime } from '../utils/format';
 import { hasReminder, reminders, subscribeReminders, toggleReminder } from '../livetv/reminders';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/epg.css';
 
 export function catchupLink(channelId: string, p: Program) {
@@ -118,7 +118,7 @@ export function ProgramDetails({ program, channel, onClose, onChanged, onChannel
       <div className="program-body">
         <div className="program-meta">
           {live && <span className="live-pill"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}
-          <span>{new Date(program.start).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+          <span>{new Date(program.start).toLocaleDateString(formatLocale(), { weekday: 'long', day: 'numeric', month: 'short' })}</span>
           <span className="tabular">{formatTime(program.start)} – {formatTime(program.end)}</span>
           <span>{tr('settings.minutes', { n: Math.round((end - start) / 60000) })}</span>
           {program.episodeNum && <Badge tone="muted">{program.episodeNum}</Badge>}

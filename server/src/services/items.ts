@@ -832,10 +832,16 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
   if (!cur) throw notFound('Item not found');
   const patch: Row = { updated_at: nowIso() };
   const locked = new Set(parseJson<string[]>(cur.locked_fields, []));
+  const inRange = (what: string, min: number, max: number) => (v: unknown) => {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) throw badRequest(`${what} must be between ${min} and ${max}`);
+    return n;
+  };
   const map: [keyof UpdateItemRequest, string, (v: any) => any][] = [
     ['title', 'title', String], ['sortTitle', 'sort_title', (v) => String(v).toLowerCase()], ['originalTitle', 'original_title', (v) => v],
-    ['year', 'year', (v) => (v == null ? null : Number(v))], ['overview', 'overview', (v) => v], ['tagline', 'tagline', (v) => v],
-    ['contentRating', 'content_rating', (v) => v || null], ['communityRating', 'community_rating', (v) => (v == null ? null : Number(v))],
+    ['year', 'year', inRange('Year', 1800, 2200)], ['overview', 'overview', (v) => v], ['tagline', 'tagline', (v) => v],
+    ['contentRating', 'content_rating', (v) => v || null], ['communityRating', 'community_rating', inRange('Rating', 0, 10)],
     ['genres', 'genres', (v) => JSON.stringify(v ?? [])], ['studios', 'studios', (v) => JSON.stringify(v ?? [])],
   ];
   if (req.title !== undefined && (typeof req.title !== 'string' || !req.title.trim())) throw badRequest('Title can\'t be empty');

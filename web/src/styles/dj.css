@@ -1,6 +1,8 @@
 /* Vibe · DJ: AI DJ prompt, mix setup, decks and the mix queue. */
 /* ---------- DJ ---------- */
 .dj-analysis-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; font-size: 0.88rem; }
+/* The text stays beside its icon and reads as one sentence; the button wraps below when there's no room. */
+.dj-analysis-note > span { flex: 1 1 16em; }
 .dj-setup { display: grid; gap: 28px; max-width: 920px; }
 .dj-setup section { display: grid; gap: 12px; }
 .dj-seed { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: var(--r); background: var(--surface-2); }

@@ -432,7 +432,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
   db.insert('users', {
     id,
     username,
-    display_name: req.displayName?.trim() || username,
+    display_name: String(req.displayName ?? '').trim().slice(0, 40) || username,
     password_hash: req.password ? hashes.password_hash ?? null : null,
     pin_hash: req.pin ? hashes.pin_hash ?? null : null,
     pin_length: req.pin ? req.pin.length : null,
@@ -471,7 +471,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
     if (db.get('SELECT 1 FROM users WHERE username = ? AND id != ?', u, id)) throw conflict('Username already exists');
     patch.username = u;
   }
-  if (req.displayName !== undefined) patch.display_name = req.displayName.trim() || cur.username;
+  if (req.displayName !== undefined) patch.display_name = String(req.displayName ?? '').trim().slice(0, 40) || cur.username;
   if (req.password !== undefined) patch.password_hash = hashes.password_hash ?? null;
   if (req.pin !== undefined) {
     if (req.pin) validatePin(req.pin);
@@ -566,7 +566,7 @@ export async function deleteOwnAccount(id: string, confirm: { password?: string;
   if (cur.parent_user_id) throw badRequest('Profiles are removed by the account owner, in Settings, Profiles.');
   if (cur.is_admin && adminCount() <= 1) throw badRequest('You are the only administrator. Make someone else an administrator first, or uninstall the server to remove everything.');
   if (cur.password_hash) {
-    if (!confirm.password || !(await verifySecret(confirm.password, cur.password_hash))) throw badRequest('That password is not correct.');
+    if (!confirm.password || !(await confirmSecret(id, () => verifySecret(confirm.password!, cur.password_hash)))) throw badRequest('That password is not correct.');
   } else if ((confirm.username ?? '').trim().toLowerCase() !== String(cur.username).toLowerCase()) {
     throw badRequest('Type your username to confirm.');
   }
@@ -594,7 +594,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
   const before = getUserRow(userId);
   // A new password or PIN needs the current password: a stolen session must not plant a sign-in secret of its own.
   const changesSecret = req.password !== undefined || req.pin !== undefined;
-  const currentOk = changesSecret && before.password_hash ? await verifySecret(req.currentPassword ?? '', before.password_hash) : true;
+  const currentOk = changesSecret && before.password_hash ? await confirmSecret(userId, () => verifySecret(req.currentPassword ?? '', before.password_hash)) : true;
   const hashes = await hashUserSecrets(req);
   const cur = getUserRow(userId);
   // Profiles have no password; their name and PIN are managed by the account owner (Settings → Profiles).
@@ -602,7 +602,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     throw new HttpError(403, 'Ask the account owner to change this profile\'s name or PIN', 'profile_session');
   }
   const patch: Row = {};
-  if (req.displayName !== undefined) patch.display_name = req.displayName.trim() || cur.username;
+  if (req.displayName !== undefined) patch.display_name = String(req.displayName ?? '').trim().slice(0, 40) || cur.username;
   if (req.password !== undefined) {
     // Checked against the hash read before the awaits; a password changed meanwhile must be re-entered.
     if (cur.password_hash && (!currentOk || cur.password_hash !== before.password_hash)) throw forbidden('Current password is incorrect');
@@ -818,6 +818,19 @@ function recordFailure(key: string) {
   } else f.n++;
 }
 const clearFailures = (key: string) => failures.delete(key);
+/**
+ * A signed-in user confirming with their current password or a two-step code (change password or PIN, delete the
+ * account, turn two-step sign-in off): 5 wrong tries lock it for 15 minutes, as at sign-in, so a stolen session can't
+ * guess its way to the password.
+ */
+async function confirmSecret(userId: string, check: () => Promise<boolean>): Promise<boolean> {
+  const key = `c:${userId}`;
+  assertNotLocked(key);
+  const ok = await pending.run(key, check);
+  if (ok) clearFailures(key);
+  else recordFailure(key);
+  return ok;
+}
 /** The shared sign-in lockout, for the other PIN entry points (profiles.ts). */
 export const signInLockout = { assertNotLocked, recordFailure, clear: clearFailures, pending, pinKey: (userId: string) => `p:${userId}` };
 /** Tests only. */
@@ -939,10 +952,21 @@ export async function totpEnable(userId: string, code: string): Promise<TotpEnab
   return { recoveryCodes: recoveryCodes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`) };
 }
 
-export function totpDisable(userId: string, code: string, actorIsAdmin = false) {
+export async function totpDisable(userId: string, code: string, actorIsAdmin = false) {
   const row = getUserRow(userId);
   if (!row.totp_enabled) return;
-  if (!actorIsAdmin && !(row.totp_secret && acceptTotp(userId, row.totp_secret, code))) throw badRequest('That code is not valid');
+  if (!actorIsAdmin) {
+    // An authenticator or a recovery code, as at sign-in, with the same lockout as confirmSecret (checkSecondFactor
+    // counts the wrong codes itself).
+    const key = `c:${userId}`;
+    assertNotLocked(key);
+    try {
+      await pending.run(key, () => checkSecondFactor(row, String(code ?? ''), key));
+    } catch {
+      throw badRequest('That code is not valid');
+    }
+    clearFailures(key);
+  }
   db.run("UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = '[]' WHERE id = ?", userId);
   logActivity('user.2fa', `Two-factor authentication turned off for ${row.display_name}`, { userId, severity: 'warning' });
 }

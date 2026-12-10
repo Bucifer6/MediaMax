@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { WrappedStory as Story } from '@mediamax/shared';
 import { Icon } from '../components/Icon';
@@ -189,7 +189,7 @@ function CardView({ card }: { card: StoryCard }) {
       )}
       <h2 className="wrs-headline">
         {card.headline.split(' ').map((w, n) => (
-          <span key={n} className="k-word" style={{ '--d': `${260 + n * 70}ms` } as CSSProperties}>{w} </span>
+          <Fragment key={n}>{n > 0 && ' '}<span className="k-word" style={{ '--d': `${260 + n * 70}ms` } as CSSProperties}>{w}</span></Fragment>
         ))}
       </h2>
       {card.sub && <p className="wrs-sub k-in" style={{ '--d': '520ms' } as CSSProperties}>{card.sub}</p>}

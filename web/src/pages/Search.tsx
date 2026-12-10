@@ -14,7 +14,7 @@ import { DecideBar } from '../components/decide/DecideBar';
 import { AskResults } from '../components/AskResults';
 import { DiscoverCard, keyOf, RequestModal, useCardActions } from '../components/DiscoverCards';
 import { aiApi } from '../api/ai';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/screens-browse.css';
 
 const MODE_KEY = 'mm.search.mode';
@@ -356,7 +356,7 @@ export function SearchPage() {
                           <strong>{p.title}</strong>
                           <small>
                             {live && <span className="live-pill small"><span className="live-dot" /> {tr('web.livePlayer.live')}</span>}{' '}
-                            {new Date(p.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · {formatTime(p.start)} – {formatTime(p.end)}
+                            {new Date(p.start).toLocaleDateString(formatLocale(), { weekday: 'short', day: 'numeric', month: 'short' })} · {formatTime(p.start)} – {formatTime(p.end)}
                             {p.subtitle ? ` · ${p.subtitle}` : ''}
                           </small>
                         </span>

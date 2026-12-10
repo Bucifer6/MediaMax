@@ -124,7 +124,7 @@ export default function PodcastsPage() {
       <Switch checked={autoDownload} onChange={setAutoDownload} label={tr('web.podcasts.downloadNewEpisodesTo')} />
       <div aria-live="polite">
         {searchError && <p className="form-error">{searchError}</p>}
-        {results && (results.length === 0 ? <p className="muted">{tr('web.podcasts.noPodcastsFoundFor', { q })}</p> : (
+        {results && (results.length === 0 ? <p className="muted" style={{ overflowWrap: 'anywhere' }}>{tr('web.podcasts.noPodcastsFoundFor', { q })}</p> : (
           <ul className="pod-results">
             {results.map((r) => {
               const subscribed = subscribedUrls.has(r.feedUrl);

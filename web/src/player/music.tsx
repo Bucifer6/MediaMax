@@ -90,8 +90,8 @@ interface MusicApi {
   repeat: Repeat;
   /** Chapters of the current item (audiobooks, podcasts with chapter marks). */
   chapters: Chapter[];
-  /** `startMs` starts the first item at that position instead of its saved resume point. */
-  playQueue: (items: Item[], start?: number, startMs?: number) => void;
+  /** `startMs` starts the first item at that position instead of its saved resume point; `shuffle` plays it all in a random order and turns shuffle on. */
+  playQueue: (items: Item[], start?: number, startMs?: number, shuffle?: boolean) => void;
   enqueue: (items: Item[], next?: boolean) => void;
   toggle: () => void;
   pause: () => void;
@@ -101,6 +101,8 @@ interface MusicApi {
   jump: (i: number, startMs?: number) => void;
   removeAt: (i: number) => void;
   clear: () => void;
+  /** Empties "Up next": the current track plays on. */
+  clearUpNext: () => void;
   setVolume: (v: number) => void;
   setMuted: (m: boolean) => void;
   setShuffle: (s: boolean) => void;
@@ -248,6 +250,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const holdRef = useRef(false);
   /** The live deck already plays this queue entry (gapless / crossfade handover): the load effect adopts it. */
   const adoptRef = useRef<{ itemId: string; index: number } | null>(null);
+  /** The queue's order before it was shuffled: turning shuffle off goes back to it. */
+  const orderRef = useRef<Item[] | null>(null);
   /** A handover is scheduled or running (don't start another). */
   const handoverRef = useRef<{ timer: number | null; fromDeck: 0 | 1 } | null>(null);
   /** Sleep-timer fade factor (0–1) applied on top of the volume. */
@@ -816,7 +820,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     } else if (n >= 0) setIndex(n);
     else {
       cancelHandover();
-      liveEl()?.pause();
+      // End of the queue. A track that ran out is already paused and onPause skips ended tracks, so report it here:
+      // otherwise the last track (or audiobook part) is only marked played when the player is closed.
+      const a = liveEl();
+      if (a?.ended) report('paused');
+      else a?.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextIndexOf, cancelHandover, completeBlend, out]);
@@ -1931,7 +1939,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
   const value = useMemo<MusicApi>(
     () => ({
       queue, index, current, info, playing, loading, positionMs, durationMs, volume, muted, shuffle, repeat, chapters,
-      playQueue: (items, start = 0, startMs) => {
+      playQueue: (items, start = 0, startMs, shuffleAll) => {
         if (!items.length) return;
         out?.prime(wantGraph());
         abortGap(false);
@@ -1942,10 +1950,13 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setMixSession(null);
         mixSourceRef.current = null;
         startAtRef.current = startMs != null && items[start] ? { id: items[start]!.id, ms: startMs } : null;
-        const list = shuffle && !hasAudioResume(items[start]!) ? [items[start]!, ...shuffled(items.filter((_, i) => i !== start))] : items;
+        if (shuffleAll) setShuffleState(true);
+        orderRef.current = items;
+        const mix = (shuffleAll || shuffle) && !hasAudioResume(items[start]!);
+        const list = !mix ? items : shuffleAll ? shuffled(items) : [items[start]!, ...shuffled(items.filter((_, i) => i !== start))];
         setQueue(list);
         setIndex(-1);
-        window.setTimeout(() => setIndex(shuffle ? 0 : start), 0);
+        window.setTimeout(() => setIndex(mix ? 0 : start), 0);
       },
       enqueue: (items, playNext) => {
         setQueue((q) => {
@@ -1989,6 +2000,11 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         setIndex((cur) => (i < cur ? cur - 1 : i === cur ? Math.min(cur, queue.length - 2) : cur));
         if (out && out.active.queueIndex > i) out.active.queueIndex--;
       },
+      clearUpNext: () => {
+        cancelHandover();
+        setRadio(null);
+        setQueue((q) => q.slice(0, index + 1));
+      },
       clear: () => {
         abortGap(false);
         host?.cancel();
@@ -2006,17 +2022,26 @@ export function MusicProvider({ children }: { children: ReactNode }) {
       setMuted,
       setShuffle: (s) => {
         setShuffleState(s);
+        const cur = queue[index];
+        let list: Item[];
         if (s && queue.length > 1) {
-          const cur = queue[index];
-          const rest = shuffled(queue.filter((_, i) => i !== index));
-          setQueue(cur ? [cur, ...rest] : rest);
-          if (cur && index !== 0) {
-            // Same track keeps playing; only its queue position changes.
-            adoptRef.current = { itemId: cur.id, index: 0 };
-            if (out) out.active.queueIndex = 0;
-          }
-          setIndex(cur ? 0 : -1);
+          if (!shuffle) orderRef.current = queue;
+          list = [...(cur ? [cur] : []), ...shuffled(queue.filter((_, i) => i !== index))];
+        } else if (!s && shuffle && orderRef.current) {
+          // Back to the order before shuffling: tracks removed since stay out, tracks added since go at the end.
+          const now = new Set(queue);
+          const before = orderRef.current.filter((x) => now.has(x));
+          const kept = new Set(before);
+          list = [...before, ...queue.filter((x) => !kept.has(x))];
+        } else return;
+        const at = cur ? list.indexOf(cur) : -1;
+        setQueue(list);
+        if (cur && at !== index) {
+          // Same track keeps playing; only its queue position changes.
+          adoptRef.current = { itemId: cur.id, index: at };
+          if (out) out.active.queueIndex = at;
         }
+        setIndex(at);
       },
       setRepeat,
       cast,
@@ -2153,7 +2178,7 @@ export function usePlayItem() {
           return;
         }
         if (item.type === 'album' || item.type === 'artist' || item.type === 'playlist' || item.type === 'track') {
-          let tracks = await tracksFor(item);
+          const tracks = await tracksFor(item);
           if (!tracks.length && item.type === 'playlist') {
             const kids = (await api.items.children(item.id, { limit: 500 })).items;
             const firstVideo = kids.find(isVideo);
@@ -2166,8 +2191,7 @@ export function usePlayItem() {
             toast.show(tx('web.music.nothingToPlay'));
             return;
           }
-          if (opts.shuffle) tracks = shuffled(tracks);
-          music.playQueue(tracks, 0);
+          music.playQueue(tracks, 0, undefined, opts.shuffle);
           return;
         }
         if (item.type === 'collection') {

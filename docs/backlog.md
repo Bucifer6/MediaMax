@@ -47,3 +47,24 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Live TV programme search scans every programme title (~50 ms with a 200,000-programme guide); an FTS5 trigram index would fix it at the cost of extra writes on each guide refresh.
 - Low — Filtered library pages (genre, unwatched) count the total with json_each on every page (~20–30 ms on 20,000 movies).
 - Low — The SQLite cache (64 MB) and memory map (256 MB) make the server look large in Task Manager on big libraries; the map is file cache the OS can take back. Lower them only with a perf run.
+
+## From the QA and security pass (2026-12-10, docs/qa/2026-12-10-qa-and-security.md)
+- Medium — TV focus: nothing focused after a page loads; Down skips rows on Home and Live TV; Back doesn't restore focus (D5).
+- Medium — Server error messages are English in every language (only sign-in errors are translated) (A8); app.damaged.* has no fr/es/it text; "Season 1" / "Recordings" made by the server are English (D7).
+- Medium — A failed Live TV refresh says "Refreshed just now": `last_refresh_at` is also the retry back-off (B6).
+- Medium — Unsaved changes are dropped without asking (Branding studio, Server settings) (B13).
+- Medium — Plugin catalog hides broken repositories and fetches them one after another (20 s each) (B14).
+- Medium — Live TV sources, Xtream, Home Assistant, CrowdSec and Ollama still say "fetch failed": use `util/net.ts fetchFailure` there too (B5).
+- Low — Collections copy the first member's art: a kids profile can see an R-rated poster as a collection cover (F3).
+- Low — Settings accepted without checks: negative remote bitrate, unbounded idle seconds, auto-approve rating 11, empty recordings path, unknown DLNA user / pre-roll library ids; several fields are clamped silently with a success message (AA12, AA13, B17).
+- Low — GET /settings shows `lastfm.apiKey` and webhook addresses (with tokens) unmasked to admins (AA11).
+- Low — Search: screen-reader count says "1 results"; your own playlists aren't searched; a double space finds nothing (R16).
+- Low — Calendar week label has no year and "New episodes this week" ignores the week (R13); library Year filter always lists 2027–1920 (R14).
+- Low — Audiobook chapters after the first show "02" instead of their tag title (only the first file's tags are read) (R15, P14).
+- Low — Playlist and collection menus offer Edit metadata / Refresh / Remove from library (R18); "Mark watched" on music (R17, P25).
+- Low — Roulette and Movie Match offer music genres (R11); "It's a match!" overlay is see-through (R12).
+- Low — Player: no queue reordering (P9); audiobook mini player has no ±skip (P22); confusing picture-size / quality icons (P16).
+- Low — Users: PINs shown in clear text; "Invalid username" doesn't give the rules; a bad user id in /wrapped shows a page (AA23, AA24, AA29).
+- Low — Raw values in admin: task badges "ok"/"error", activity severity filters, "googlebooks: rate limited" (AA25).
+- Low — Live TV / DVR cosmetics: category chips ignore the TV/Radio tab, cancelled-before-start listed as Recorded, "tomorrow" for 33 h away, guide clipping (D8–D16); contrast of white on lime avatars and the red LIVE badge (D17).
+- Low — Account: password change silently removes the PIN; kids can open /settings/security by URL (actions refused); setup wizard and pairing wording (A9–A22).

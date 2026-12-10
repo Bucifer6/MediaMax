@@ -627,8 +627,9 @@ export function installTvMode() {
       // An open dialog/picker, or a player (its menus first, then the player itself), handles it as Escape;
       // otherwise go back a page.
       if (inPlayer() && document.fullscreenElement && scope() === document) void document.exitFullscreen().catch(() => undefined);
-      // An open peek card (components/Peek.tsx) closes first and focus returns to its poster.
-      else if (!inPlayer() && scope() === document && document.querySelector('.peek')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      // An open peek card (components/Peek.tsx) or guide programme panel (ProgramModal.tsx) closes first and focus
+      // returns to its poster / programme.
+      else if (!inPlayer() && scope() === document && document.querySelector('.peek, .program-panel')) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       else if (scope() !== document || inPlayer()) (target ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       else if (isHomeScreen(window.location.pathname, import.meta.env.BASE_URL)) {
         // Home is the root: Back has nowhere left to go in the app, so it asks before leaving it.

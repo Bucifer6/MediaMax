@@ -653,11 +653,13 @@ async function loadXmltv(g: Row, w: GuideWriter, warnings: string[], ua: string 
   for (const input of inputs) {
     try {
       const stream = await openXmltv(input, { userAgent: ua });
-      await parseXmltvReadable(stream, {
+      const got = await parseXmltvReadable(stream, {
         timezone: c.timezone ?? null,
         onChannel: (ch) => w.channel({ id: ch.id, name: ch.names[0] ?? ch.id, altNames: ch.names.slice(1), callsign: null, number: ch.number ?? null, icon: ch.icon }),
         onProgramme: (p) => w.programme(p),
       });
+      // A web page or any other file parses as "nothing": say so instead of a quiet empty guide.
+      if (!got.channels && !got.programmes) throw new Error('This is not an XMLTV guide (no channels or programmes in it)');
       w.nextInput();
       ok++;
     } catch (e) {

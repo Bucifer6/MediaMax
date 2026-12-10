@@ -9,6 +9,7 @@ import { config } from '../config.js';
 import { events } from './events.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { newId } from '../util/ids.js';
+import { imageExtension } from '../util/sniff.js';
 
 export const DEFAULT_HOME_ROWS: HomeRowConfig[] = [
   { id: 'hero', type: 'hero', enabled: true, limit: 8 },
@@ -246,11 +247,19 @@ const ASSET_FIELD: Record<BrandingAssetKind, (b: StoredBranding, url: string | n
 };
 
 const ALLOWED_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif', '.avif']);
+/** The bytes are an image of that kind: a page or text renamed to logo.png would break the logo everywhere. */
+function isImageFile(ext: string, data: Buffer): boolean {
+  if (ext === '.svg') return /^\uFEFF?\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(data.subarray(0, 4096).toString('utf8'));
+  if (ext === '.ico') return data.length > 4 && data.readUInt32BE(0) === 0x100;
+  if (ext === '.avif') return data.subarray(4, 8).toString('latin1') === 'ftyp' && /^avi[fs]$/.test(data.subarray(8, 12).toString('latin1'));
+  return imageExtension(data) !== null;
+}
 
 export function saveBrandingAsset(kind: BrandingAssetKind, filename: string, data: Buffer): Branding {
   if (!(kind in ASSET_FIELD)) throw badRequest('Unknown asset kind');
   const ext = path.extname(filename).toLowerCase() || '.png';
   if (!ALLOWED_EXT.has(ext)) throw badRequest('Unsupported image type');
+  if (!isImageFile(ext, data)) throw badRequest(`That file is not a readable ${ext.slice(1).toUpperCase()} image`);
   const name = `${kind}-${Date.now()}${ext}`;
   for (const f of fs.readdirSync(config.assetsDir)) if (f.startsWith(kind + '-')) fs.rmSync(path.join(config.assetsDir, f), { force: true });
   fs.writeFileSync(path.join(config.assetsDir, name), data);

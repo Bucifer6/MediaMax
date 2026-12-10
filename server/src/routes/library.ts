@@ -63,7 +63,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const dateAdded = b.dateAdded ?? (isDateAddedSource(fallback) ? fallback : 'created');
     const id = newId();
     const max = db.get<{ m: number | null }>('SELECT MAX(sort_order) m FROM libraries')?.m ?? 0;
-    db.insert('libraries', { id, name: b.name.trim(), type: b.type, paths: JSON.stringify(paths), fetch_metadata: b.fetchMetadata ?? true, sort_order: (max ?? 0) + 1, created_at: nowIso(), date_added: dateAdded });
+    db.insert('libraries', { id, name: b.name.trim().slice(0, 100), type: b.type, paths: JSON.stringify(paths), fetch_metadata: b.fetchMetadata ?? true, sort_order: (max ?? 0) + 1, created_at: nowIso(), date_added: dateAdded });
     logActivity('library.create', `Library "${b.name}" created`, { userId: a.user.id, userName: a.user.displayName });
     void scanLibrary(id);
     return toLibrary(db.get('SELECT * FROM libraries WHERE id = ?', id)!);
@@ -75,8 +75,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
     if (!lib) throw notFound('Library not found');
     const b = req.body ?? {};
     const patch: Record<string, unknown> = {};
-    if (b.name !== undefined && typeof b.name !== 'string') throw badRequest('Name must be text');
-    if (b.name?.trim()) patch.name = b.name.trim();
+    if (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim())) throw badRequest('Name is required');
+    if (b.name !== undefined) patch.name = b.name.trim().slice(0, 100);
     if (b.fetchMetadata !== undefined) patch.fetch_metadata = b.fetchMetadata;
     if (b.sortOrder !== undefined) patch.sort_order = b.sortOrder;
     if (b.dateAdded !== undefined) {

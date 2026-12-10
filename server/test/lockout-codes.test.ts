@@ -35,6 +35,24 @@ test('account lockout: account_locked with retryAfter; wrong password stays inva
   auth._resetSignInLockouts();
 });
 
+test('ordinary two-step sign-ins are not failures: a household behind one address is not locked out', async () => {
+  auth._resetSignInLockouts();
+  const { totp } = await import('../src/util/totp.ts');
+  const u = await auth.createUser({ username: 'lc-2fa', password: 'pass1234' });
+  const { secret } = auth.totpSetup(u.id);
+  await auth.totpEnable(u.id, totp(secret));
+  const ip = '10.40.0.1';
+  // Right password, "now enter your code", twelve times from one address.
+  for (let i = 0; i < 12; i++) {
+    const r = await login('lc-2fa', 'pass1234', ip);
+    assert.equal(r.statusCode, 401);
+    assert.equal(r.json().error, 'totp_required');
+  }
+  const ok = await app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username: 'lc-2fa', password: 'pass1234', totpCode: totp(secret, Date.now() + 30000), deviceId: 'lc-dev' }, remoteAddress: ip });
+  assert.equal(ok.statusCode, 200, ok.body);
+  auth._resetSignInLockouts();
+});
+
 test('per-address sign-in limit: too_many_attempts with retryAfter', async () => {
   auth._resetSignInLockouts();
   const ip = '10.30.0.1';

@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-10 (branch claude/trusting-gauss-ul2rev)
+Updated: 2026-12-10 (branch claude/trusting-gauss-ul2rev, after the QA and security pass)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -334,15 +334,29 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key; recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts` |
+| `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
+| `components/ui.tsx` Modal / Dropdown | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows in menus | web check: `npm test -w web`; by hand on /admin/libraries → Add library → Browse |
+| `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,
   `MEDIAMAX_MDBLIST_API_BASE`, `MEDIAMAX_TRAKT_API_BASE`, `MEDIAMAX_SIMKL_API_BASE`).
-- Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one.
+- Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one;
+  text typed next to the mask (plain fields show it) replaces it (`unmask`: "•" never belongs to a key).
+- Why a fetch failed, in words: `util/net.ts fetchFailure(e)` ("connection refused", "host not found", "timed out"); it never
+  repeats an address (it may carry a token or password). Used by arr, the server imports, webhooks and notification agents.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
 - Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
 - DJ / sound analysis PCM: one ffmpeg decoder at `soundAnalysis.ts RATE`, `services/dj/soundAnalysis.ts decodeWindow`
   (`analysis.ts decodePcm` wraps it). `dj/beatThisChild.ts` keeps its own 22050 Hz decoder on purpose: it is a child
   process that imports nothing from the server.
+- Watch out (web): React passes submit and key events up through portals, so a `<form>` in a dialog opened from another
+  form (FolderBrowser in LibraryForm) must `stopPropagation` its submit. Every open `Modal` listens on window: only the
+  top-most `.modal` answers Escape and Tab (`components/ui.tsx`). `Dropdown` gives focus back to its button on Escape and
+  before running an item, and moves with Up/Down/Home/End unless tv/spatial.ts already handled the key.
+- Watch out (web): when a request starts work the server reports by event (tasks, scans, history import), set the
+  "running" state before awaiting the reply: a quick job's "finished" event can arrive before it (Tasks.tsx, Libraries.tsx,
+  HistoryImport.tsx).
 - Watch out: server tests load modules with `await import('../src/…')`, which dead-code tools (knip) don't follow; grep
   `server/test` before removing an export. `toUser(row, allRows?)`: pass every user row when converting a list (no query per user).

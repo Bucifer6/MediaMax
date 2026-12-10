@@ -7,7 +7,7 @@ import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
 import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
-import { safeFetch, textLimited, TooLargeError } from '../../util/net.js';
+import { fetchFailure, safeFetch, textLimited, TooLargeError } from '../../util/net.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
 import { syncLiked } from '../music/liked.js';
@@ -132,15 +132,10 @@ export class UpstreamError extends HttpError {
   }
 }
 
-const FRIENDLY: Record<string, string> = { ECONNREFUSED: 'connection refused', ENOTFOUND: 'host not found', EAI_AGAIN: 'host not found', ETIMEDOUT: 'timed out', EHOSTUNREACH: 'host unreachable', ECONNRESET: 'connection reset' };
-
 /** "Can't reach X: connection refused" from a failed fetch (never includes the URL, which may carry a token). */
 export function unreachable(e: unknown, label: string, code: string): UpstreamError {
   if (e instanceof HttpError) return e instanceof UpstreamError ? e : new UpstreamError(`Can't reach ${label}: ${e.message}`, code, 0);
-  const err = e as Error & { cause?: { code?: string; message?: string } };
-  const c = err.cause?.code;
-  const msg = err.name === 'TimeoutError' ? 'timed out' : c ? FRIENDLY[c] ?? c : err.cause?.message ?? err.message;
-  return new UpstreamError(`Can't reach ${label}: ${msg}`, code, 0);
+  return new UpstreamError(`Can't reach ${label}: ${fetchFailure(e)}`, code, 0);
 }
 
 export type Query = Record<string, string | number | boolean | undefined>;

@@ -49,7 +49,7 @@ test('TOTP: a code is accepted once; it and earlier steps are rejected afterward
   await assert.rejects(auth.login('tina', 'pass1234', DEV, undefined, next), (e: any) => e.code === 'totp_invalid');
   auth._resetSignInLockouts();
   // Disabling with an already-used code fails too.
-  assert.throws(() => auth.totpDisable(id, next), /not valid/);
+  await assert.rejects(auth.totpDisable(id, next), /not valid/);
   assert.equal(auth.getUser(id).totpEnabled, true);
 });
 
@@ -58,8 +58,50 @@ test('TOTP: disabling consumes the code', async () => {
   const id = db.get('SELECT id FROM users WHERE username = ?', 'tom')!.id;
   const { secret, at } = await enable2fa(id);
   const next = totp(secret, at + 30000);
-  auth.totpDisable(id, next);
+  await auth.totpDisable(id, next);
   assert.equal(auth.getUser(id).totpEnabled, false);
+});
+
+test('TOTP: a recovery code turns two-step sign-in off too (the field says "authenticator or recovery code")', async () => {
+  await auth.createUser({ username: 'rita', password: 'pass1234' });
+  const id = db.get('SELECT id FROM users WHERE username = ?', 'rita')!.id;
+  auth._resetSignInLockouts();
+  const { secret } = auth.totpSetup(id);
+  const { recoveryCodes } = await auth.totpEnable(id, totp(secret));
+  await assert.rejects(auth.totpDisable(id, 'aaaaa-bbbbb'), /not valid/);
+  await auth.totpDisable(id, recoveryCodes[0]!);
+  assert.equal(auth.getUser(id).totpEnabled, false);
+});
+
+test('confirming with the current password or a code: 5 wrong tries lock it (change password or PIN, delete account, turn 2FA off)', async () => {
+  auth._resetSignInLockouts();
+  const u = await auth.createUser({ username: 'cora', password: 'pass1234' });
+  const tok = auth.issueToken(u.id, { deviceId: 'cora-dev' }).token;
+  const change = (currentPassword: string) => call(tok, 'PATCH', '/auth/me', { password: 'newpass123', currentPassword });
+  // Wrong guesses through every form count together.
+  assert.equal((await change('guess-1')).statusCode, 403);
+  assert.equal((await call(tok, 'PATCH', '/auth/me', { pin: '1234', currentPassword: 'guess-2' })).statusCode, 403);
+  assert.equal((await call(tok, 'POST', '/auth/me/delete', { password: 'guess-3' })).statusCode, 400);
+  assert.equal((await change('guess-4')).statusCode, 403);
+  assert.equal((await change('guess-5')).statusCode, 403);
+  // Now even the right password is refused for a while, with the sign-in lockout's answer.
+  const locked = await change('pass1234');
+  assert.equal(locked.statusCode, 429);
+  assert.equal(locked.json().error, 'account_locked');
+  assert.equal((await call(tok, 'POST', '/auth/me/delete', { password: 'pass1234' })).statusCode, 429);
+  assert.ok(auth.getUser(u.id), 'not deleted');
+  // Two-step codes when turning it off count too.
+  auth._resetSignInLockouts();
+  const { secret } = auth.totpSetup(u.id);
+  await auth.totpEnable(u.id, totp(secret));
+  for (let i = 0; i < 5; i++) assert.equal((await call(tok, 'POST', '/auth/me/2fa/disable', { code: `00000${i}` })).statusCode, 400);
+  assert.equal((await call(tok, 'POST', '/auth/me/2fa/disable', { code: totp(secret, Date.now() + 30000) })).statusCode, 429);
+  assert.equal(auth.getUser(u.id).totpEnabled, true);
+  // A right answer before the limit clears the count.
+  auth._resetSignInLockouts();
+  assert.equal((await change('guess-1')).statusCode, 403);
+  assert.equal((await change('pass1234')).statusCode, 200);
+  auth._resetSignInLockouts();
 });
 
 test('PIN lockout: sign-in screen and profile switching share one budget; a PIN change clears it', async () => {

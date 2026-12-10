@@ -47,9 +47,12 @@ export function SmartHomeAdmin() {
   const [haUrl, setHaUrl] = useState('http://homeassistant.local:8123');
   const [hookId, setHookId] = useState(() => `vibe_${Math.random().toString(36).slice(2, 10)}`);
 
+  // Only new saved settings (load, save) reset the form: the status poll below keeps the same settings object, so
+  // it doesn't wipe what is being typed.
+  const saved = data.data?.settings;
   useEffect(() => {
-    if (data.data) setS(data.data.settings);
-  }, [data.data]);
+    if (saved) setS(saved);
+  }, [saved]);
 
   // Keep the connection badge fresh while the page is open.
   useEffect(() => {
