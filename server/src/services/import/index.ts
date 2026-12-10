@@ -274,8 +274,7 @@ function writeHaul(s: ImportSource, matcher: Matcher, userId: string, haul: Haul
   res.watched = uniqIds(haul.watched).length;
   res.favorites = uniqIds(haul.favorites).length;
   for (const pl of haul.playlists) {
-    upsertContainer(s, 'playlist', pl, userId, pl.items);
-    res.playlists++;
+    if (upsertContainer(s, 'playlist', pl, userId, pl.items)) res.playlists++;
   }
   res.unmatched = [...haul.watched, ...haul.resume, ...haul.favorites, ...haul.playlists.flatMap((p) => p.items), ...haul.history].filter((x) => !x.m).length;
 }
@@ -337,6 +336,7 @@ export async function runImport(c: Conn, admin: User, job: ImportJob, origin: st
     setPhase('Importing collections', 91, true);
     for (const col of await session.collections()) {
       const r = upsertContainer(s, 'collection', col, null, col.items);
+      if (!r) continue; // nothing in it is in this library
       if (r.created) job.collections.created++;
       else job.collections.updated++;
       job.collections.items += uniqIds(col.items).length;

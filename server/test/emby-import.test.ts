@@ -55,7 +55,7 @@ const DATA: Record<string, { played: any[]; resumable: any[]; favorites: any[]; 
     ],
     resumable: [{ ...EP2, UserData: ud({ PlaybackPositionTicks: ticks(600000), LastPlayedDate: '2026-10-05T21:00:00.0000000Z' }) }],
     favorites: [{ ...SERIES, UserData: ud({ IsFavorite: true }) }, { ...MATRIX, UserData: ud({ IsFavorite: true }) }],
-    playlists: [{ pl: { Id: 'pl1', Name: 'Bob mix', Type: 'Playlist' }, items: [MATRIX, HEAT, NOPE] }],
+    playlists: [{ pl: { Id: 'pl1', Name: 'Bob mix', Type: 'Playlist' }, items: [MATRIX, HEAT, NOPE] }, { pl: { Id: 'pl2', Name: 'Nope Franchise', Type: 'Playlist' }, items: [NOPE] }],
   },
   'u-carol': { played: [{ ...HEAT, UserData: ud({ Played: true, PlayCount: 1 }) }], resumable: [], favorites: [], playlists: [] },
   'u-dave': {
@@ -255,8 +255,8 @@ test('preview: users, library mapping and match counts, without changing anythin
   assert.deepEqual(by.bob.watched, { total: 5, matched: 4, byProviderId: 2, byPath: 1, byTitle: 1 });
   assert.equal(by.bob.resume.matched, 1);
   assert.deepEqual(by.bob.favorites, { total: 2, matched: 2, byProviderId: 2, byPath: 0, byTitle: 0 });
-  assert.equal(by.bob.playlists, 1);
-  assert.deepEqual([by.bob.playlistItems.total, by.bob.playlistItems.matched], [3, 2]);
+  assert.equal(by.bob.playlists, 2);
+  assert.deepEqual([by.bob.playlistItems.total, by.bob.playlistItems.matched], [4, 2]);
   assert.equal(p.collections, 1);
   assert.deepEqual([p.collectionItems.total, p.collectionItems.matched], [2, 1]);
   assert.ok(p.unmatchedSamples.includes('Movie: Not On Kinora (2001)'));
@@ -319,7 +319,7 @@ test('import: creates accounts with mapped permissions, set-password links and w
   assert.equal(udRow(bob.id, 'e-bb2').position_ms, 600000);
   assert.equal(udRow(bob.id, 'e-bb2').played, 0);
   assert.equal(udRow(bob.id, 's-bb').favorite, 1);
-  assert.deepEqual([r.bob.watched, r.bob.resume, r.bob.favorites, r.bob.playlists, r.bob.unmatched], [4, 1, 2, 1, 2]);
+  assert.deepEqual([r.bob.watched, r.bob.resume, r.bob.favorites, r.bob.playlists, r.bob.unmatched], [4, 1, 2, 1, 3], "the empty playlist is not counted; its item is unmatched");
 
   // Never downgrade: dave's Heat stays watched with its play count.
   assert.equal(udRow(dave.id, 'm-heat').played, 1);
@@ -330,6 +330,7 @@ test('import: creates accounts with mapped permissions, set-password links and w
   // Playlist (owned by bob) and collection, with matched items only.
   const pl = db.get("SELECT * FROM items WHERE type = 'playlist' AND owner_id = ?", bob.id)!;
   assert.equal(pl.title, 'Bob mix');
+  assert.ok(!db.get("SELECT 1 FROM items WHERE type = 'playlist' AND title = 'Nope Franchise'"), 'a playlist with nothing in this library is not made');
   assert.deepEqual(db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY sort', pl.id).map((x) => x.item_id), ['m-matrix', 'm-heat']);
   const col = db.get("SELECT * FROM items WHERE type = 'collection' AND title = 'Heist Classics'")!;
   assert.deepEqual(db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', col.id).map((x) => x.item_id), ['m-heat']);
