@@ -164,7 +164,8 @@ async function bundle(outFile) {
   const shared = path.join(root, 'shared', 'dist', 'types.js');
   if (!fs.existsSync(shared)) throw new Error('shared/dist is missing: run `npm run build` first');
   const result = await esbuild.build({
-    entryPoints: [path.join(root, 'server', 'src', 'index.ts')],
+    // sea-entry.ts starts the server, or a helper process when started with --vibe-child= (childMode.ts).
+    entryPoints: [path.join(root, 'server', 'src', 'sea-entry.ts')],
     outfile: outFile,
     bundle: true,
     platform: 'node',
