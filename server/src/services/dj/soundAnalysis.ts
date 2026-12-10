@@ -10,7 +10,8 @@ import { zeroNonFinite } from './dsp.js';
 import { EXCERPT_SECONDS, SOUND_DIM, SOUND_VERSION, excerptWindows, soundVectorAsync } from './sound.js';
 
 const log = logger('dj');
-const RATE = 11025;
+/** Sample rate of the decoded PCM (decodeWindow); analysis.ts measures at the same rate. */
+export const RATE = 11025;
 /** Background runs measure at most this many tracks that have no sound yet (new files first). */
 export const SOUND_BACKFILL_PER_RUN = 3000;
 

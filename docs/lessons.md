@@ -63,9 +63,9 @@
 - Why: stripExt on folder names turned "Vol. 2 (2017)" into "Vol" with no year, so 33 movies ignored their own poster and NFO (found 2026-12-09); fixing it moves their key and id.
 - Areas: server/src/services/parser.ts, scanner.ts | Added 2026-12-09 | Last confirmed 2026-12-09
 
-### L14: Dead-code tools miss the tests' dynamic imports
-- Do: before removing an export a tool calls unused, grep `server/test` (and the rest of the repo) for the name.
-- Why: knip listed exports such as `resetBandwidthUsage` and `DEFAULT_STREAMING` as unused; the tests load them with `await import()` (2026-12-10).
+### L14: Dead-code tools are wrong both ways; check each name with grep
+- Do: before removing an export a tool calls unused, grep `server/test` (and the rest of the repo) for the name; then grep every export for names no other file mentions, which the tool may have missed.
+- Why: knip called `resetBandwidthUsage` and `DEFAULT_STREAMING` unused, but tests load them with `await import()`. It also missed 16 unused exports (14 in auth.ts), apparently because routes use `import * as auth`. The review caught those (2026-12-10).
 - Areas: server/src, server/test | Added 2026-12-10 | Last confirmed 2026-12-10
 
 ### L15: Time a query rewrite with common and rare search terms

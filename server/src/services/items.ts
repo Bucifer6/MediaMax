@@ -1104,7 +1104,7 @@ export function copyPlaylist(user: User, id: string, title?: unknown): string {
 /* ------------------------------- home ------------------------------ */
 
 /** A movie joins Continue watching only once this share of it is watched (its resume point is kept either way). */
-export const MOVIE_CONTINUE_MIN = 0.1;
+const MOVIE_CONTINUE_MIN = 0.1;
 
 export function continueWatching(user: User, limit = 20): Item[] {
   // Movies with an unknown length are kept (nothing to measure against).

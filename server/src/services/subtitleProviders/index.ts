@@ -26,9 +26,7 @@ import { syncWithAlass } from './tools.js';
 import { lang2 } from './lang.js';
 import { providerLabel, refreshMediaSubs, saveSubtitle, setProviderLabel } from './storage.js';
 
-export type { SubtitleProvider, SubtitleQuery, ProviderSubtitle } from './types.js';
-export { movieHash } from './opensubtitles.js';
-export { subtitlesDir, deleteDownloadedSubtitle } from './storage.js';
+export { deleteDownloadedSubtitle } from './storage.js';
 
 const log = logger('subtitles');
 

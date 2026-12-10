@@ -61,9 +61,9 @@ export type UserSecretHashes = Awaited<ReturnType<typeof hashUserSecrets>>;
 
 /* ------------------------------ users ------------------------------ */
 
-export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { size: 'medium', color: 'white', background: 'shadow', font: 'default', position: 'bottom' };
+const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { size: 'medium', color: 'white', background: 'shadow', font: 'default', position: 'bottom' };
 
-export const DEFAULT_PREFS: UserPreferences = {
+const DEFAULT_PREFS: UserPreferences = {
   audioLanguage: null, subtitleLanguage: null, subtitleMode: 'auto', autoplayNext: true, skipIntros: false, maxBitrate: null, themeId: null,
   replayGain: 'auto', subtitleStyle: DEFAULT_SUBTITLE_STYLE, musicCrossfadeSec: 0,
 };
@@ -126,7 +126,7 @@ export function normalizeSubtitleStyle(input: unknown, base: SubtitleStyle = DEF
 }
 
 /** Subtitle text filter limits: replacement rules per profile and characters per side of a rule. */
-export const TEXT_FILTER_MAX_RULES = 50;
+const TEXT_FILTER_MAX_RULES = 50;
 const TEXT_FILTER_MAX_CHARS = 60;
 
 /** One replacement side: plain text on one line, spaces collapsed, control characters removed. */
@@ -173,8 +173,8 @@ const SKIP_KEYS = ['intro', 'recap', 'preview', 'commercial', 'credits'] as cons
  * profile, whose subtitle swear-word filter is on unless the profile turned it off.
  */
 /** Music equaliser preference (web player): 10 bands clamped to ±12 dB in 0.5 dB steps. */
-export const MUSIC_EQ_BANDS = 10;
-export function normalizeMusicEq(v: unknown): MusicEq | null {
+const MUSIC_EQ_BANDS = 10;
+function normalizeMusicEq(v: unknown): MusicEq | null {
   if (!v || typeof v !== 'object') return null;
   const e = v as Partial<MusicEq>;
   const src = Array.isArray(e.gains) ? e.gains : [];
@@ -194,7 +194,7 @@ const LEGACY_QUALITY_BADGES: PosterBadgeKind[] = ['resolution', 'hdr', 'dolbyVis
  * given (at most 4 ratings, 10 badges); positions, styles and sizes from their lists; 1–8 badges shown. Settings saved
  * before the overlays were split (`quality` / `newTag`) turn into the matching badges. Null: no overlays.
  */
-export function normalizePosterBadges(v: unknown): PosterBadges | null {
+function normalizePosterBadges(v: unknown): PosterBadges | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const pb = v as Partial<PosterBadges>;
   const pick = <T extends string>(x: unknown, list: readonly T[], dflt: T): T => (list.includes(x as T) ? (x as T) : dflt);
@@ -348,7 +348,7 @@ export function toUser(r: Row, all?: Row[]): User {
 }
 
 /** The stricter of two rating limits (null = unrestricted). */
-export function stricterRating(a: string | null | undefined, b: string | null | undefined): string | null {
+function stricterRating(a: string | null | undefined, b: string | null | undefined): string | null {
   const la = ratingLevel(a);
   const lb = ratingLevel(b);
   if (la === null || la < 0) return lb === null || lb < 0 ? a || b || null : b!;
@@ -382,7 +382,7 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   u.ownerName = owner.display_name;
 }
 
-export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
+const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
 export function profileSettings(): ProfileSettings {
   const s = { ...DEFAULT_PROFILE_SETTINGS, ...(getSettings().profiles ?? {}) };
   s.maxPerAccount = Math.max(1, Math.min(20, Math.round(Number(s.maxPerAccount) || DEFAULT_PROFILE_SETTINGS.maxPerAccount)));
@@ -394,7 +394,7 @@ export const qualifiedName = (u: Pick<User, 'displayName' | 'ownerName' | 'paren
   u.parentUserId && u.ownerName ? `${u.ownerName} › ${u.displayName}` : u.displayName;
 
 /** The account (owner) user id of a user or profile. */
-export const accountIdOf = (u: Pick<User, 'id' | 'parentUserId'>) => u.parentUserId || u.id;
+const accountIdOf = (u: Pick<User, 'id' | 'parentUserId'>) => u.parentUserId || u.id;
 
 export const userCount = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM users')!.n;
 
@@ -765,7 +765,7 @@ function deviceContext(key: string, column: 'd.token_hash' | 'd.id', incomingTok
  * Media URLs end up in proxy logs, Cast receivers and browser history; these expire after a day and stop working as
  * soon as the device signs out, and they can't be used to change a password, PIN or 2FA.
  */
-export const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
+const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
 /** How long past its day a URL token keeps working while in use, and how long "in use" may pause. */
 const URL_TOKEN_MAX_EXTENSION_MS = 6 * 24 * 3600_000;
 const URL_TOKEN_IDLE_MS = 15 * 60_000;
@@ -830,7 +830,7 @@ export const _resetSignInLockouts = () => failures.clear();
 let dummy: Promise<string> | null = null;
 const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
 
-export const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
+const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
 export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
@@ -897,8 +897,6 @@ async function checkSecondFactor(row: Row, code: string | undefined, key: string
  * a single process, and after a restart the window has long passed.
  */
 const lastTotpStep = new Map<string, number>();
-/** Tests only. */
-export const _resetTotpReplay = () => lastTotpStep.clear();
 
 /** The time step (current, or one either side for clock drift) whose code matches, or null. */
 function totpStep(secretB32: string, code: string, at = Date.now()): number | null {
@@ -996,7 +994,7 @@ function apiKeyContext(row: Row | undefined): AuthContext | null {
  * so a restart invalidates outstanding URLs (clients ask for fresh ones, as after any session change). Long enough for
  * a film with pauses; the key being deleted or its user disabled ends it at once (checked on every use).
  */
-export const API_URL_TOKEN_PREFIX = 'mmu_';
+const API_URL_TOKEN_PREFIX = 'mmu_';
 export const API_URL_TOKEN_TTL_MS = 24 * 3600_000;
 const urlTokenSecret = crypto.randomBytes(32);
 const urlTokenSig = (body: string) => crypto.createHmac('sha256', urlTokenSecret).update(body).digest('base64url');
@@ -1039,7 +1037,7 @@ function authenticateApiUrlToken(token: string): AuthContext | null {
  * Whether the public sign-in screen may list users to this client at all: the profile picker is on, the admin lets
  * it show users, and (by default) the client is on the home network. Unauthenticated, so it never lists anyone else.
  */
-export function signInListAllowed(remoteAddr: string | null | undefined): boolean {
+function signInListAllowed(remoteAddr: string | null | undefined): boolean {
   if (!getBranding().features.profilePicker) return false;
   const s = signInScreenOf(getSettings().signInScreen);
   return s.showUsers && (!s.homeNetworkOnly || isLocalAddress(remoteAddr));

@@ -283,6 +283,12 @@ test('request permissions: adults inherit the owner, kids get none, owners can o
   assert.equal(perms.quotaStatus(auth.getUser(owner.id), 'movie').remaining, 1);
 });
 
+test('the admin users list shows each user, profile counts and owner limits exactly as reading that user alone', () => {
+  const list = auth.listUsers();
+  assert.ok(list.some((u) => u.parentUserId) && list.some((u) => (u.profileCount ?? 0) > 0));
+  for (const u of list) assert.deepEqual(u, auth.getUser(u.id), u.username);
+});
+
 test('disabling or deleting the owner takes its profiles with it', async () => {
   const dadDev = auth.issueToken(dad, { deviceId: 'phone' }).token;
   assert.equal((await call(dadDev, 'GET', '/auth/me')).statusCode, 200);

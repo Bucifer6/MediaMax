@@ -6,7 +6,7 @@ import { chroma, energyScore, estimateKey, estimateTempo, loudness, mixPoints, o
 import { invalidate as invalidateFeatures } from '../music/featureMap.js';
 import { detectPhrases, trackCues } from './phrases.js';
 import { sliceExcerpts, soundVectorAsync } from './sound.js';
-import { SOUND_BACKFILL_PER_RUN, decodeWindow, saveSound, soundAll, soundPending } from './soundAnalysis.js';
+import { RATE, SOUND_BACKFILL_PER_RUN, decodeWindow, saveSound, soundAll, soundPending } from './soundAnalysis.js';
 import { gridFromBeats } from './beatThis.js';
 import { beatModel, type BeatResult } from './beatModel.js';
 import { getSettings } from '../settings.js';
@@ -36,11 +36,10 @@ export function ensureAnalysisColumns() {
   if (!have.has('beat_model')) db.exec('ALTER TABLE track_analysis ADD COLUMN beat_model TEXT');
   columnsReady = true;
 }
-const RATE = 11025;
 /** Longest stretch decoded per track (long DJ sets/podcasts are capped). */
 const MAX_SECONDS = 15 * 60;
 
-/** Decode a file (at most `maxSeconds` of it) to mono float PCM at 11025 Hz. */
+/** Decode a file (at most `maxSeconds` of it) to mono float PCM at `RATE`. */
 export const decodePcm = (file: string, maxSeconds = MAX_SECONDS): Promise<Float32Array> => decodeWindow(file, 0, maxSeconds * 1000, 120000);
 
 /**

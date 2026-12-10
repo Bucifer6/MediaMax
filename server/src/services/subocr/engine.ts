@@ -12,7 +12,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { spawn } from 'node:child_process';
 import type { OcrEngineReport } from '@mediamax/shared';
 import { config } from '../../config.js';
@@ -231,12 +230,7 @@ export async function readBitmapTrack(
   opts: { durationMs?: number | null; signal?: AbortSignal; onEvent: (e: RawEvent) => Promise<void> | void; onTime?: (ms: number) => void },
 ): Promise<number> {
   if (opts.signal?.aborted) throw new Error('stopped');
-  const proc = spawn(config.ffmpeg, ocrExtractArgs(input, streamIndex), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  try {
-    if (proc.pid) os.setPriority(proc.pid, os.constants.priority.PRIORITY_LOW);
-  } catch {
-    /* normal priority */
-  }
+  const proc = lowPriority(spawn(config.ffmpeg, ocrExtractArgs(input, streamIndex), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
   const kill = () => proc.kill('SIGKILL');
   opts.signal?.addEventListener('abort', kill, { once: true });
   // Frame times from showinfo, in frame order; a frame may arrive on stdout before its line on stderr.

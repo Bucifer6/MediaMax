@@ -33,6 +33,7 @@ function toRoot(root: string): Root {
 const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const under = (p: string, prefix: string) => fold(p).startsWith(fold(prefix));
 
+/** Reads the libraries table on every call (a tiny table), so a library added a moment ago is served at once. */
 function load(): Root[] {
   const libPaths = db.all<{ paths: string }>('SELECT paths FROM libraries ORDER BY id').map((l) => l.paths);
   let recordings: string | null = null;
