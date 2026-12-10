@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ArtworkKind, ArtworkOptionsResponse, EpisodeOrder, Item, Marker, UpdateItemRequest } from '@mediamax/shared';
+import type { ArtworkKind, ArtworkOptionsResponse, EpisodeOrder, Item, Marker, PlaylistKind, UpdateItemRequest } from '@mediamax/shared';
+import { PLAYLIST_KINDS, playlistKindOf } from '@mediamax/shared';
 import { api } from '../api/endpoints';
 import { useToast } from '../state/toast';
 import { Field, Img, Modal, Spinner } from './ui';
@@ -10,19 +11,30 @@ import { FixMatchPanel, canFixMatch } from './FixMatch';
 import { t as tr } from '../i18n';
 
 /* ---------------- Add to playlist / collection ---------------- */
+/** The playlist kind most of these items belong in (ties: music, podcasts, audiobooks, other media). */
+export function itemsPlaylistKind(items: Item[]): PlaylistKind | undefined {
+  const n = new Map<PlaylistKind, number>();
+  for (const it of items) n.set(playlistKindOf(it.type), (n.get(playlistKindOf(it.type)) ?? 0) + 1);
+  let best: PlaylistKind | undefined;
+  for (const k of PLAYLIST_KINDS) if ((n.get(k) ?? 0) > (best ? n.get(best)! : 0)) best = k;
+  return best;
+}
+
 export function AddToContainerModal({ open, onClose, items, kind }: { open: boolean; onClose: () => void; items: Item[]; kind: 'playlist' | 'collection' }) {
   const toast = useToast();
   const [lists, setLists] = useState<Item[] | null>(null);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const svc = kind === 'playlist' ? api.playlists : api.collections;
+  // Playlists hold one kind of media: only the ones of the items' kind are offered, and a new one gets that kind.
+  const mediaKind = kind === 'playlist' ? itemsPlaylistKind(items) : undefined;
 
   useEffect(() => {
     if (!open) return;
     setLists(null);
-    svc.list().then((l) => setLists(l.filter((x) => !x.smart && !x.generated))).catch(() => setLists([]));
+    (kind === 'playlist' ? api.playlists.list('mine', mediaKind) : api.collections.list()).then((l) => setLists(l.filter((x) => !x.smart && !x.generated))).catch(() => setLists([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, kind]);
+  }, [open, kind, mediaKind]);
 
   const ids = items.map((i) => i.id);
   const add = async (list: Item) => {
@@ -41,7 +53,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
     if (!title.trim()) return;
     setBusy(true);
     try {
-      const list = await svc.create({ title: title.trim(), itemIds: ids });
+      const list = kind === 'playlist' ? await api.playlists.create({ title: title.trim(), itemIds: ids, kind: mediaKind }) : await svc.create({ title: title.trim(), itemIds: ids });
       toast.success(tr('web.itemModals.createdTitle', { title: list.title }));
       setTitle('');
       onClose();

@@ -1,5 +1,7 @@
 /** Pure playlist ownership / reorder rules for the playlist screen and cards (kept free of React so they are testable). */
-import type { Item } from '@/api/types';
+import type { Item, PlaylistKind } from '@/api/types';
+import { PLAYLIST_KINDS, playlistKindOf } from '@/api/types';
+import { t as tr } from '@/i18n';
 
 type PlaylistLike = Pick<Item, 'type' | 'mine' | 'generated' | 'smart' | 'shared' | 'ownerName'>;
 
@@ -72,4 +74,30 @@ export async function reorderGuarded<T extends { id: string }>(
   } finally {
     guard.pending = false;
   }
+}
+
+/* ------------------------------ kinds ------------------------------ */
+
+/**
+ * Playlists by what they hold (music, podcasts, audiobooks, other media), in that order, kinds without any left out.
+ * An empty playlist without a kind yet is listed with music (it takes the kind of whatever is added first).
+ */
+export function groupByKind<T extends Pick<Item, 'playlistKind'>>(lists: readonly T[]): [PlaylistKind, T[]][] {
+  const out = new Map<PlaylistKind, T[]>(PLAYLIST_KINDS.map((k) => [k, []]));
+  for (const pl of lists) out.get(pl.playlistKind ?? 'music')!.push(pl);
+  return [...out].filter(([, l]) => l.length > 0);
+}
+
+/** The playlist kind most of these item types belong in (ties: music, podcasts, audiobooks, other media). */
+export function kindForTypes(types: readonly string[]): PlaylistKind | undefined {
+  const n = new Map<PlaylistKind, number>();
+  for (const ty of types) n.set(playlistKindOf(ty), (n.get(playlistKindOf(ty)) ?? 0) + 1);
+  let best: PlaylistKind | undefined;
+  for (const k of PLAYLIST_KINDS) if ((n.get(k) ?? 0) > (best ? n.get(best)! : 0)) best = k;
+  return best;
+}
+
+/** A playlist kind's name in the interface language. */
+export function playlistKindLabel(k: PlaylistKind): string {
+  return k === 'music' ? tr('playlist.kind.music') : k === 'podcasts' ? tr('playlist.kind.podcasts') : k === 'audiobooks' ? tr('playlist.kind.audiobooks') : tr('playlist.kind.video');
 }

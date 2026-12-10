@@ -137,7 +137,7 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
             ) : row.type === 'madeforyou' ? (
               <MadeForYouRow title={rowTitle(row) || tr('home.row.madeForYou')} items={row.items} newReleases={row.newReleases} locked={row.locked} />
             ) : (
-              <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} />
+              <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} ranked={row.type === 'top10'} />
             )}
           </Fragment>
         ))}
@@ -243,6 +243,7 @@ function TVHome({ rows }: { rows: HomeRow[] }) {
               items={row.items}
               variant={row.type === 'hero' ? 'landscape' : variantFor(row)}
               spoiler={spoilerRow(row, user?.preferences.blurNextUp)}
+              ranked={row.type === 'top10'}
               onSeeAll={seeAll.get(row.id)}
               onFocusItem={onFocusItem}
               firstPreferred={idx === 0}

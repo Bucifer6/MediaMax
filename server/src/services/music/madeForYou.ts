@@ -13,6 +13,7 @@ import { db } from '../../db.js';
 import { orderTracks } from '../dj/mix.js';
 import { getEnforced } from '../dj/rules.js';
 import type { FeatureMap, TrackFeatures } from './featureMap.js';
+import { freshTracks } from './fresh.js';
 import { inChristmasSeason } from './occasion.js';
 import type { ListeningProfile } from './profile.js';
 
@@ -24,6 +25,8 @@ export interface MadeForYouCtx {
   now: number;
   /** playedTrackIds(user.id), when the caller computed it once for several generators. */
   played?: Set<string>;
+  /** freshTracks(now), when the caller computed it once for the starter lists. */
+  fresh?: Map<string, number>;
 }
 
 const DAY = 86400000;
@@ -555,6 +558,107 @@ export function newOnServer(p: ListeningProfile, ctx: MadeForYouCtx): string[] {
     .sort((a, b) => b.aw - a.aw || b.gw - a.gw || b.at - a.at || (a.id < b.id ? -1 : 1))
     .slice(0, NEW_MAX)
     .map((c) => c.id);
+}
+
+/* ------------------------- starter lists (new listeners) ------------------------- */
+
+const STARTER_MIX_SIZE = 50;
+const STARTER_PER_ARTIST = 4;
+
+/** Daily Mix can't be built from this profile yet: fewer than 3 artists with 3 qualifying plays each. */
+export function mixNeedsHistory(p: ListeningProfile, map: FeatureMap): boolean {
+  const perArtist = new Map<string, number>();
+  for (const [id, e] of p.plays) {
+    const t = map.byId(id);
+    if (t?.artistId && !t.christmas) perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + e.count);
+  }
+  let n = 0;
+  for (const c of perArtist.values()) if (c >= MIX_MIN_ARTIST_PLAYS) n++;
+  return n < MIX_MIN_ARTISTS;
+}
+
+/** Discover Weekly can't be built from this profile yet (fewer than 20 plays in 90 days). */
+export const discoverNeedsHistory = (p: ListeningProfile) => p.totalPlays < DW_MIN_PLAYS;
+
+/**
+ * Allowed songs (no carols, none skipped twice, none liked or played yet) with their weight for a starter list:
+ * freshness (newly added and newly released first), tilted towards the genres of any songs the person did like or play.
+ */
+function starterPool(p: ListeningProfile, ctx: MadeForYouCtx): { t: TrackFeatures; w: number }[] {
+  const fresh = ctx.fresh ?? freshTracks(ctx.now);
+  const played = ctx.played ?? playedTrackIds(ctx.user.id);
+  const genreOf = genreScorer(p.genres);
+  const out: { t: TrackFeatures; w: number }[] = [];
+  for (let i = 0; i < ctx.map.size; i++) {
+    if (!ctx.allowed[i]) continue;
+    const t = ctx.map.at(i);
+    if (t.christmas || played.has(t.id) || p.liked.has(t.id) || (p.skipped.get(t.id) ?? 0) >= 2) continue;
+    // A small floor keeps an old library usable; freshness decides the order everywhere else.
+    out.push({ t, w: (0.02 + (fresh.get(t.id) ?? 0)) * (1 + 0.5 * genreOf(t)) });
+  }
+  return out;
+}
+
+/**
+ * Daily Mixes for a new listener (see mixNeedsHistory): up to four ~50-song mixes of new music, one per family of
+ * styles the library's freshest songs belong to (biggest share of freshness first), each a freshness-weighted pick
+ * with at most 4 songs per artist, in DJ flow order with at most 3 in a row by one artist.
+ */
+export function starterMixes(p: ListeningProfile, ctx: MadeForYouCtx): { trackIds: string[]; artistIds: string[] }[] {
+  const pool = starterPool(p, ctx);
+  const byFamily = new Map<string, { t: TrackFeatures; w: number }[]>();
+  for (const x of pool) {
+    const f = x.t.family ?? '';
+    const l = byFamily.get(f);
+    if (l) l.push(x);
+    else byFamily.set(f, [x]);
+  }
+  // Families by how much new music they hold (the sum of the top 50 weights), songs without a family last.
+  const top = (l: { w: number }[]) => l.map((x) => x.w).sort((a, b) => b - a).slice(0, STARTER_MIX_SIZE).reduce((s, w) => s + w, 0);
+  let groups = [...byFamily].filter(([f, l]) => f && l.length >= MIN_MIX).sort((a, b) => top(b[1]) - top(a[1]) || (a[0] < b[0] ? -1 : 1)).slice(0, MIX_GROUPS).map(([, l]) => l);
+  if (!groups.length && pool.length >= MIN_MIX) groups = [pool];
+  const rng = rngFor(ctx, 'starter-mix');
+  const artistOf = (id: string) => ctx.map.byId(id)?.artistId ?? null;
+  const out: { trackIds: string[]; artistIds: string[] }[] = [];
+  for (const g of groups) {
+    const picked = weightedSample(g.map((x) => ({ id: x.t.id, w: x.w, key: x.t.artistId ?? x.t.id })), STARTER_MIX_SIZE, STARTER_PER_ARTIST, rng).map((x) => x.id);
+    if (picked.length < MIN_MIX) continue;
+    const counts = new Map<string, number>();
+    for (const id of picked) {
+      const a = artistOf(id);
+      if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
+    }
+    const artistIds = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([a]) => a);
+    out.push({ trackIds: limitRuns(flow(ctx, picked, rng), artistOf, MIX_MAX_IN_A_ROW), artistIds });
+  }
+  return out;
+}
+
+/**
+ * Discover Weekly for a new listener (see discoverNeedsHistory): 30 of the freshest songs they haven't heard, at most
+ * 2 per artist and 1 per album, with a little weekly variation and at most 30 % of last week's list again.
+ */
+export function starterDiscover(p: ListeningProfile, ctx: MadeForYouCtx, lastWeek: string[]): string[] {
+  const rng = rngFor(ctx, 'starter-discover');
+  const scored = starterPool(p, ctx).map((x) => ({ t: x.t, s: x.w * (0.85 + rng() * 0.3) })).sort((a, b) => b.s - a.s || (a.t.id < b.t.id ? -1 : 1));
+  const last = new Set(lastWeek);
+  const perArtist = new Map<string, number>();
+  const perAlbum = new Map<string, number>();
+  const out: string[] = [];
+  let repeats = 0;
+  for (const { t } of scored) {
+    if (out.length >= DW_SIZE) break;
+    if (t.artistId && (perArtist.get(t.artistId) ?? 0) >= DW_PER_ARTIST) continue;
+    if (t.albumId && (perAlbum.get(t.albumId) ?? 0) >= DW_PER_ALBUM) continue;
+    if (last.has(t.id)) {
+      if (repeats >= DW_MAX_REPEAT) continue;
+      repeats++;
+    }
+    if (t.artistId) perArtist.set(t.artistId, (perArtist.get(t.artistId) ?? 0) + 1);
+    if (t.albumId) perAlbum.set(t.albumId, (perAlbum.get(t.albumId) ?? 0) + 1);
+    out.push(t.id);
+  }
+  return out.length >= MIN_DISCOVER ? out : [];
 }
 
 /* ------------------------------ queries ------------------------------ */

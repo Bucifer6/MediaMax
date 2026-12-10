@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.15
+version: 1.0.16
 ---
+
+**Playlisturi pe tipuri, numerele din Top 10 în aplicație și muzică nouă pentru ascultătorii noi în 1.0.16**
+
+- **Playlisturile sunt separate pe tipuri.** Playlisturi are file pentru Muzică, Podcasturi, Cărți audio și Alte materiale, pe web și în aplicațiile de telefon și TV. „Adaugă la playlist” oferă doar playlisturi de același tip, iar un playlist nou ia tipul primului lucru adăugat. Playlisturile existente sunt încadrate după ce sunt majoritatea elementelor lor.
+- **Top 10 își arată numerele în aplicațiile de telefon și TV**, aceleași cifre mari conturate ca pe web.
+- **Ascultătorii noi primesc muzică nouă.** Până când apreciezi melodii sau asculți câteva, Făcute pentru tine și DJ-ul tău pornesc de la muzica adăugată cel mai recent pe server și lansată cel mai recent, în loc să aștepte un istoric de ascultare.
 
 **Propriile tale imagini pentru mai multe filme în 1.0.15**
 

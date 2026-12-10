@@ -1,7 +1,7 @@
 // Playlist ownership rules and the Move up / Move down helper (src/utils/playlist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moveItem, playlistPerms } from '../src/utils/playlist.ts';
+import { groupByKind, kindForTypes, moveItem, playlistPerms } from '../src/utils/playlist.ts';
 
 test('owner of a plain playlist can share, rename, reorder, delete but not copy', () => {
   const p = playlistPerms({ type: 'playlist', mine: true });
@@ -62,4 +62,21 @@ test('a successful reorder saves the new order; a move while one is pending is i
   await first;
   assert.deepEqual(saved, [['b', 'a', 'c']]);
   assert.equal(guard.pending, false);
+});
+
+test('playlists group by kind in a fixed order; an empty one without a kind sits with music', () => {
+  const lists = [
+    { id: 'v', playlistKind: 'video' }, { id: 'm', playlistKind: 'music' }, { id: 'p', playlistKind: 'podcasts' }, { id: 'e', playlistKind: null },
+  ];
+  assert.deepEqual(groupByKind(lists).map(([k, l]) => [k, l.map((x) => x.id)]), [['music', ['m', 'e']], ['podcasts', ['p']], ['video', ['v']]]);
+  assert.deepEqual(groupByKind([]), []);
+});
+
+test('the kind items belong in: most of them, ties to music first', () => {
+  assert.equal(kindForTypes(['track', 'album']), 'music');
+  assert.equal(kindForTypes(['podcastepisode']), 'podcasts');
+  assert.equal(kindForTypes(['bookpart', 'audiobook', 'track']), 'audiobooks');
+  assert.equal(kindForTypes(['movie', 'episode']), 'video');
+  assert.equal(kindForTypes(['track', 'movie']), 'music');
+  assert.equal(kindForTypes([]), undefined);
 });

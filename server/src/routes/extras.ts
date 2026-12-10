@@ -20,7 +20,7 @@ import * as podcasts from '../services/podcasts.js';
 import * as lastfm from '../services/lastfm.js';
 import * as requests from '../services/requests.js';
 import * as smart from '../services/smart.js';
-import { createContainer } from '../services/items.js';
+import { createContainer, smartPlaylistKind } from '../services/items.js';
 import { getSettings } from '../services/settings.js';
 import type { CreateSmartListRequest, SmartFilter } from '@mediamax/shared';
 import type { AutoSyncRequest, SubmitMarkerRequest, SubscribePodcastRequest } from '@mediamax/shared';
@@ -85,7 +85,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     const filter = smart.normaliseFilter(b.filter);
     smart.evaluateSmart(user, filter, 1, 0); // validate rules
     const id = createContainer(b.kind, b.title.trim().slice(0, 200), b.kind === 'playlist' ? user.id : null, [], b.overview);
-    db.run('UPDATE items SET smart = ? WHERE id = ?', JSON.stringify(filter), id);
+    db.run('UPDATE items SET smart = ?, playlist_kind = ? WHERE id = ?', JSON.stringify(filter), b.kind === 'playlist' ? smartPlaylistKind(user, filter) : null, id);
     // Artwork: borrow the first match's poster/backdrop.
     const first = smart.evaluateSmart(user, filter, 1, 0).items[0];
     if (first) db.run('UPDATE items SET poster = (SELECT COALESCE(poster, (SELECT poster FROM items g WHERE g.id = x.grandparent_id)) FROM items x WHERE x.id = ?), backdrop = (SELECT backdrop FROM items WHERE id = ?) WHERE id = ?', first.id, first.id, id);
@@ -102,7 +102,7 @@ export default async function extraRoutes(app: FastifyInstance) {
     if (req.body?.filter) {
       const filter = smart.normaliseFilter(req.body.filter);
       smart.evaluateSmart(user, filter, 1, 0);
-      db.run('UPDATE items SET smart = ? WHERE id = ?', JSON.stringify(filter), req.params.id);
+      db.run('UPDATE items SET smart = ?, playlist_kind = ? WHERE id = ?', JSON.stringify(filter), row.type === 'playlist' ? smartPlaylistKind(user, filter) : null, req.params.id);
     }
     return getItem(user, req.params.id, false);
   });

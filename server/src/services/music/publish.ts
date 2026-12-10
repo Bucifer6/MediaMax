@@ -6,11 +6,15 @@
  * generatedTitle); the overview ("A, B, C and more") is written in the owner's language.
  *
  * The hourly task (tasks.ts `made-for-you`) refreshes what is due for each active listener (a music play in the last
- * 60 days): Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays, New on <server> and New
+ * 60 days, or a new listener with music who used the server in that time — see fresh.ts isNewListener): Daily Mixes, On Repeat and Liked Songs every day, Discover Weekly on Mondays, New on <server> and New
  * releases (through `onFriday`) on Fridays — at the first run after 04:00 server time. A person's last run per step is
  * kept in the settings kv (`mfy:<userId>:<step>` = the schedule day, YYYY-MM-DD); New releases counts as done only once
  * the person's list was written, so a MusicBrainz failure is retried at the next hourly run. Lists use the
  * admin-enforced restrictions only (allowedTracks without the listener's own play-rules preset).
+ *
+ * Someone without enough listening for Daily Mix or Discover Weekly (no liked songs to draw on, too few plays) gets the
+ * starter versions instead: new music, newly added and newly released songs first (madeForYou.ts starterMixes /
+ * starterDiscover). Once their listening qualifies, the next refresh replaces them with the taste-based lists.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +29,12 @@ import { translator, userT } from '../translate.js';
 import { allowedTracks } from './allowed.js';
 import { getFeatureMap } from './featureMap.js';
 import { listeningProfile, type ListeningProfile } from './profile.js';
-import { dailyMixes, dayKey, christmasMix, discoverWeekly, newOnServer, onRepeat, playedTrackIds, type MadeForYouCtx } from './madeForYou.js';
+import {
+  dailyMixes, dayKey, christmasMix, discoverNeedsHistory, discoverWeekly, mixNeedsHistory, newOnServer, onRepeat, playedTrackIds,
+  starterDiscover, starterMixes, type MadeForYouCtx,
+} from './madeForYou.js';
+import { freshTracks, isNewListener } from './fresh.js';
+import { hasMusicAccess } from './madeForYouView.js';
 import { rebuildLiked } from './liked.js';
 import { refreshNewReleases } from './newReleases.js';
 import { MIX_COVER_DIR, coverArt, likedCover, playlistCover } from './covers.js';
@@ -128,7 +137,7 @@ export function publishGenerated(userId: string, kind: GeneratedKind, trackIds: 
       return;
     }
     const id = old?.id ?? `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortTitle(title), added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now });
+    if (!old) db.insert('items', { id, library_id: null, type: 'playlist', title, sort_title: sortTitle(title), added_at: now, updated_at: now, owner_id: userId, generated: kind, generated_at: now, playlist_kind: 'music' });
     db.run('DELETE FROM collection_items WHERE collection_id = ?', id);
     let sort = 0;
     for (const t of ids) {
@@ -201,11 +210,20 @@ export function dueSteps(userId: string, now: number = Date.now()): MadeForYouSt
   }).map((s) => s.step);
 }
 
-/** Enabled people with a music play in the last 60 days. */
+/**
+ * Enabled people with a music play in the last 60 days, and new listeners (no liked songs, hardly any plays) who can
+ * hear music and used the server in that time: they get the starter lists of new music.
+ */
 export function activeUserIds(now: number = Date.now()): string[] {
-  return db.all<{ id: string }>(
+  const since = new Date(now - ACTIVE_DAYS * DAY).toISOString();
+  const listening = db.all<{ id: string }>(
     `SELECT u.id FROM users u WHERE u.disabled = 0 AND EXISTS (SELECT 1 FROM play_history p JOIN items i ON i.id = p.item_id
-       WHERE p.user_id = u.id AND i.type = 'track' AND p.started_at >= ?) ORDER BY u.id`, new Date(now - ACTIVE_DAYS * DAY).toISOString()).map((r) => r.id);
+       WHERE p.user_id = u.id AND i.type = 'track' AND p.started_at >= ?) ORDER BY u.id`, since).map((r) => r.id);
+  const known = new Set(listening);
+  const fresh = db.all<{ id: string }>('SELECT u.id FROM users u WHERE u.disabled = 0 AND u.last_seen_at >= ? AND u.last_seen_at <= ? ORDER BY u.id', since, new Date(now).toISOString())
+    .map((r) => r.id)
+    .filter((id) => !known.has(id) && isNewListener(id, now) && hasMusicAccess(getUser(id)));
+  return [...listening, ...fresh].sort();
 }
 
 /**
@@ -228,6 +246,7 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
   const day = dayKey(scheduleDay(now).getTime());
   let profile: ListeningProfile | null = null;
   let played: Set<string> | null = null;
+  let fresh: Map<string, number> | null = null;
   // Fresh per step (the steps yield in between and the map may change); the allowed set is cached, the profile and
   // the played set are computed once.
   const gen = (): { p: ListeningProfile; ctx: MadeForYouCtx } => {
@@ -236,6 +255,8 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
     profile ??= listeningProfile(userId, now);
     return { p: profile, ctx: { user, allowed, map: getFeatureMap(), now, played } };
   };
+  /** The context with every track's freshness, for the starter lists (computed once per person). */
+  const withFresh = (ctx: MadeForYouCtx): MadeForYouCtx => ({ ...ctx, fresh: (fresh ??= freshTracks(now)) });
   let friday = false;
   for (const step of steps) {
     if (!exists()) return false; // deleted while we yielded: write nothing more for them
@@ -254,7 +275,7 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
       await publish('on-repeat', onRepeat(p, ctx));
     } else if (step === 'daily-mix') {
       const { p, ctx } = gen();
-      const mixes = dailyMixes(p, ctx);
+      const mixes = mixNeedsHistory(p, ctx.map) ? starterMixes(p, withFresh(ctx)) : dailyMixes(p, ctx);
       for (let n = 1; n <= MIX_COUNT; n++) {
         const m = mixes[n - 1];
         await publish(`daily-mix-${n}` as GeneratedKind, m?.trackIds ?? [], m?.artistIds);
@@ -266,7 +287,7 @@ async function refreshUser(userId: string, now: number): Promise<boolean> {
       const { p, ctx } = gen();
       const current = db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'discover-weekly'", userId)?.id;
       const lastWeek = current ? db.all<{ item_id: string }>('SELECT item_id FROM collection_items WHERE collection_id = ?', current).map((r) => r.item_id) : [];
-      await publish('discover-weekly', discoverWeekly(p, ctx, lastWeek));
+      await publish('discover-weekly', discoverNeedsHistory(p) ? starterDiscover(p, withFresh(ctx), lastWeek) : discoverWeekly(p, ctx, lastWeek));
     } else {
       const { p, ctx } = gen();
       await publish('new-on-server', newOnServer(p, ctx));

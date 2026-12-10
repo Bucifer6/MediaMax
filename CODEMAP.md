@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-06 (branch defaults-network-poll-original-quality)
+Updated: 2026-12-10 (branch claude/sharp-goodall-cx0i9r)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -231,9 +231,28 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Evaluate: `MEDIAMAX_DATA=<copy of a data folder> node --import tsx server/scripts/music-eval.ts [--user <name>] [--seeds 20]` prints which source
   decides each track's family (own, online, album, artist, learned, none) without and with online tags, the learner's held-out accuracy, then per-seed
   same-family shares and Christmas picks; exits non-zero when a non-Christmas seed picks a carol. Test: `server/test/music-recognition.test.ts`.
+- New listeners (`music/fresh.ts`: no liked songs and < 10 real plays in 90 days): `freshTracks` scores every song by how
+  lately it was added and released (track / album release date, else its year). `publish.ts` uses `starterMixes` /
+  `starterDiscover` (madeForYou.ts) whenever `mixNeedsHistory` / `discoverNeedsHistory`, and `activeUserIds` also takes new
+  listeners with music seen in 60 days. Your DJ (`dj/session.ts`): `Sess.newListener` opens with and alternates a
+  "New music" segment (kind `recent`, `freshMusic`), and `startingProfile` falls back to the freshest songs' style.
+  Tests: `made-for-you.test.ts`, `made-for-you-task.test.ts`, `your-dj.test.ts`.
 - Watch out: never rewrite displayed genres or files; the style and family are derived. Clients send `anchorIds` and `mode` on top-ups.
 
-### Playlist import (`server/src/services/playlistImport/`, `routes/playlistImport.ts`, `web/src/pages/PlaylistImport.tsx`)
+### Playlist kinds (`server/src/services/items.ts`, `shared/src/types.ts PlaylistKind`)
+- Does: every playlist holds one kind: `music`, `podcasts`, `audiobooks` or `video` (other media), in `items.playlist_kind`
+  (`playlistKindOf(type)` maps item types). Set on create (`kind` in the body, else the items' majority:
+  `playlistKindForItems`); an empty playlist with none takes the kind of what is added first (`addToContainer`); Made
+  for you / Liked Songs are `music`; smart playlists from their `type is` rules, else their first matches
+  (`smartPlaylistKind`, worked out lazily for old ones in `listContainers`). Migration backfills plain playlists by member majority.
+- API: `GET /playlists?kind=` (empty kind-less playlists match every kind), `POST /playlists {kind}`; `POST /playlists/:id/items`
+  and Subsonic adds go through `assertPlaylistTakes` (400 on another kind). Subsonic `getPlaylists` lists music only; so
+  does the car tree. Clients: web `pages/Containers.tsx` (a tab per kind, `?kind=`), `ItemModals.tsx AddToContainerModal`
+  (offers the items' kind only); app `AddToPlaylistSheet` (`kind` prop), Library tab rows and `browse/[kind].tsx` chips
+  (`utils/playlist.ts groupByKind`). Test: `server/test/playlist-kinds.test.ts`.
+- Watch out: imports (Plex/Emby, playlist import) call `addToContainer` directly and are never refused; only user-facing adds are.
+
+`server/src/services/playlistImport/`, `routes/playlistImport.ts`, `web/src/pages/PlaylistImport.tsx`)
 - Key files: `signin.ts` (in-memory sessions, 30 min; Spotify / Tidal PKCE redirects, Google and Plex device codes), `spotify.ts`
   `tidal.ts` `google.ts` `youtube.ts` `deezer.ts` `plex.ts` (one reader per source, all yield `SourcePlaylistData`), `links.ts` and
   `files.ts` (link and export-file parsers), `normalise.ts` + `match.ts` (title / artist cleaning, one in-memory index per job,

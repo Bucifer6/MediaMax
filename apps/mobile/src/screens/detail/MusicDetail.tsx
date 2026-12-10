@@ -290,7 +290,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             />
           ) : null}
           {remote.enabled ? <PlayOnSheet visible={playOnSheet} what={{ itemId: item.id, title: item.title }} onClose={() => setPlayOnSheet(false)} /> : null}
-          <AddToPlaylistSheet visible={playlistSheet} title={itemTitle(item)} getItemIds={() => tracks.map((x) => x.id)} onClose={() => setPlaylistSheet(false)} />
+          <AddToPlaylistSheet visible={playlistSheet} title={itemTitle(item)} getItemIds={() => tracks.map((x) => x.id)} kind="music" onClose={() => setPlaylistSheet(false)} />
           <OptionSheet
             visible={actionsSheet}
             title={itemTitle(item)}

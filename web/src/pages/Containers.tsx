@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Item } from '@mediamax/shared';
-import { Link, useNavigate } from 'react-router-dom';
+import type { Item, PlaylistKind } from '@mediamax/shared';
+import { PLAYLIST_KINDS } from '@mediamax/shared';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
@@ -13,6 +14,13 @@ import { MadeForYouExtras } from '../components/MadeForYou';
 import { madeForYouVisible } from '../utils/madeForYou';
 import { t as tr } from '../i18n';
 import '../styles/screens-browse.css';
+
+const KIND_LABEL: Record<PlaylistKind, () => string> = {
+  music: () => tr('playlist.kind.music'),
+  podcasts: () => tr('playlist.kind.podcasts'),
+  audiobooks: () => tr('playlist.kind.audiobooks'),
+  video: () => tr('playlist.kind.video'),
+};
 
 export default function ContainersPage({ kind }: { kind: 'playlists' | 'collections' }) {
   const { user } = useApp();
@@ -32,10 +40,19 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
   const [title, setTitle] = useState('');
   const [overview, setOverview] = useState('');
   const canCreate = kind === 'playlists' || user?.isAdmin;
+  // Playlists are kept apart by what they hold (music, podcasts, audiobooks, other media): one tab each, in the URL.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('kind');
+  const pk: PlaylistKind = (PLAYLIST_KINDS as readonly string[]).includes(asked ?? '') ? (asked as PlaylistKind) : 'music';
+  // An empty playlist without a kind yet takes anything, so it shows under every tab.
+  const ofKind = (l: Item[] | null | undefined) => (l ?? []).filter((p) => !p.playlistKind || p.playlistKind === pk);
+  const mine = ofKind(res.data);
+  const sharedOfKind = ofKind(sharedBy.data);
+  const madeShown = pk === 'music' && showMade;
 
   const create = async () => {
     try {
-      if (kind === 'playlists') await api.playlists.create({ title });
+      if (kind === 'playlists') await api.playlists.create({ title, kind: pk });
       else await api.collections.create({ title, overview: overview || undefined });
       setCreating(false);
       setTitle('');
@@ -68,6 +85,15 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
           </>
         )}
       />
+      {kind === 'playlists' && (
+        <div className="segmented pl-kinds" role="radiogroup" aria-label={tr('playlist.kinds')}>
+          {PLAYLIST_KINDS.map((k) => (
+            <button key={k} role="radio" aria-checked={pk === k} className={pk === k ? 'active' : ''} onClick={() => setParams(k === 'music' ? {} : { kind: k }, { replace: true })}>
+              {KIND_LABEL[k]()}
+            </button>
+          ))}
+        </div>
+      )}
       {res.loading && !res.data ? (
         <div className="grid grid-poster">{Array.from({ length: 8 }).map((_, i) => <CardSkeleton key={i} shape={kind === 'playlists' ? 'square' : 'poster'} />)}</div>
       ) : res.error ? (
@@ -91,19 +117,23 @@ export default function ContainersPage({ kind }: { kind: 'playlists' | 'collecti
         <>
           <section aria-labelledby="pl-mine-h">
             <h2 className="tp-h2" id="pl-mine-h">{tr('web.playlist.yourPlaylists')}</h2>
-            <ContainerGrid items={res.data ?? []} shape="square" />
+            {mine.length ? (
+              <ContainerGrid items={mine} shape="square" />
+            ) : (
+              <EmptyState icon="playlist" title={tr('playlist.kindEmpty')} message={tr('playlist.kindEmptyMessage')} />
+            )}
           </section>
-          {showMade && (
+          {madeShown && (
             <section aria-labelledby="pl-made-h">
               <h2 className="tp-h2" id="pl-made-h">{tr('web.playlist.madeForYou')}</h2>
               {!!made.data?.length && <ContainerGrid items={made.data} shape="square" />}
               {hasExtras && <div className="mfy-extras"><MadeForYouExtras {...extras} /></div>}
             </section>
           )}
-          {!!sharedBy.data?.length && (
+          {!!sharedOfKind.length && (
             <section aria-labelledby="pl-shared-h">
               <h2 className="tp-h2" id="pl-shared-h">{tr('web.playlist.sharedByOthers')}</h2>
-              <ContainerGrid items={sharedBy.data} shape="square" owner />
+              <ContainerGrid items={sharedOfKind} shape="square" owner />
             </section>
           )}
         </>

@@ -9,6 +9,11 @@
  * A session keeps a current style (a style profile, started from what the listener plays at this hour or from the
  * history a restarting client sends): every segment is narrowed to the closest styles, the profile moves a little with
  * each batch (so it drifts to related styles), and it changes family only on "switch it up" or a request.
+ *
+ * A new listener (no liked songs, hardly any plays: music/fresh.ts isNewListener) has nothing for the personal segments
+ * to draw on, so their DJ favours new music: the session starts from the style of the library's freshest songs, opens
+ * with a "New music" segment (newly released and newly added songs, freshest first; kind `recent`) and comes back to it
+ * every other segment.
  */
 import crypto from 'node:crypto';
 import type { DjRules, DjSegment, DjSegmentKind, DjSession, TrackAnalysis, User } from '@mediamax/shared';
@@ -25,6 +30,7 @@ import { REAL_PLAY } from '../facts.js';
 import { makeBreak, yourDjCommentary } from './host/breaks.js';
 import { getFeatureMap, type FeatureMap } from '../music/featureMap.js';
 import { allowedTracks } from '../music/allowed.js';
+import { freshestFirst, freshTracksCached, isNewListener } from '../music/fresh.js';
 import { familyRelation, resolveStyle, type Family } from '../music/genres.js';
 import { inChristmasSeason } from '../music/occasion.js';
 import { blendProfiles, ladderLevel, narrowByLadder, profileOf, topFamily, type LadderLevel, type StyleProfile } from '../music/similarity.js';
@@ -57,6 +63,8 @@ interface Sess {
   profile: StyleProfile;
   /** The family last announced ("Moving into …"). */
   family: Family | null;
+  /** No liked songs and hardly any plays when the session started: favour new music (see the header). */
+  newListener: boolean;
 }
 
 const sessions = new Map<string, Sess>();
@@ -103,6 +111,8 @@ interface Ctx {
   relax?: number;
   /** The session's current style (genre segments only try genres of its family or a related one). */
   profile?: StyleProfile;
+  /** New listener: the `recent` segment is New music (fresh releases and additions) rather than Recently added. */
+  newListener?: boolean;
 }
 
 /** Base WHERE on alias i: playable tracks the user may see, within the rules, not in history, not cooling down, not often skipped. */
@@ -210,6 +220,31 @@ function recent(ctx: Ctx): Built | null {
   return { segment: { kind: 'recent', title: 'Recently added', reason: 'Fresh in your library' }, rows, reason: (r) => (r.n != null && r.n <= 1 ? 'Added today' : `Added ${r.n} days ago`) };
 }
 
+/** How many of the freshest songs a New music segment looks through (its query keeps their order). */
+const FRESH_LOOK = 1500;
+
+/** New music for a new listener: the freshest songs (newly released, newly added) they may hear, freshest first. */
+function freshMusic(ctx: Ctx): Built | null {
+  const ids = freshestFirst(freshTracksCached()).slice(0, FRESH_LOOK);
+  if (!ids.length) return null;
+  const rows = query(ctx, (w, p) => db.all<Row>(
+    `SELECT i.id, i.grandparent_id artist_id, CAST((julianday('now') - julianday(i.added_at)) AS INTEGER) n,
+       COALESCE(i.release_date, al.release_date, CAST(COALESCE(i.year, al.year) AS TEXT)) d
+     FROM json_each(?) j JOIN items i ON i.id = j.value LEFT JOIN items al ON al.id = i.parent_id
+     WHERE ${w} ORDER BY j.key LIMIT ${SEGMENT_POOL}`, JSON.stringify(ids), ...p));
+  if (rows.length < 4) return null;
+  const thisYear = new Date().getFullYear();
+  return {
+    segment: { kind: 'recent', title: 'New music', reason: 'New releases and fresh additions to your library' },
+    rows,
+    reason: (r) => {
+      const y = r.d ? Number(r.d.slice(0, 4)) : NaN;
+      if (y >= thisYear - 1) return y === thisYear ? 'Released this year' : 'Released last year';
+      return r.n != null && r.n <= 1 ? 'Added today' : r.n != null && r.n <= 60 ? `Added ${r.n} days ago` : 'Fresh in your library';
+    },
+  };
+}
+
 /** Genres the listener plays most (last 90 days), then the library's. */
 function topGenres(ctx: Ctx): string[] {
   const rows = db.all<{ g: string; n: number }>(
@@ -290,7 +325,7 @@ function build(kind: DjSegmentKind, ctx: Ctx, used: Set<string>): Built | null {
     case 'throwbacks': return throwbacks(ctx);
     case 'forgotten': return forgotten(ctx);
     case 'rare': return rare(ctx);
-    case 'recent': return recent(ctx);
+    case 'recent': return ctx.newListener ? freshMusic(ctx) ?? recent(ctx) : recent(ctx);
     case 'genre': return genre(ctx, used);
     case 'decade': return decade(ctx, used);
     case 'mood': return mood(ctx);
@@ -365,10 +400,14 @@ function playsSince(user: User, since: string): { id: string; at: string }[] {
 
 /**
  * Where a new session starts: what the listener played in the last 30 days within two hours of this hour of the day;
- * with fewer than 10 such plays, the last 90 days at any hour; with none, the largest family they may hear. Only
+ * with fewer than 10 such plays, the last 90 days at any hour; with none, the style of the freshest songs they may hear
+ * (newly released and newly added: fresh.ts), else the largest family they may hear. Only
  * tracks within `rules` (their preset) count, so a Jazz preset starts in Jazz. Christmas plays never count: a new
  * session is ordinary music (Christmas music is a request or the seasonal chip away).
  */
+/** How many of the freshest songs give a new listener's session its starting style. */
+const FRESH_START = 40;
+
 export function startingProfile(user: User, hour: number, now = Date.now(), rules: DjRules[] = []): StyleProfile {
   const allowed = allowedTracks(user, { rules });
   const map = getFeatureMap(); // after allowedTracks, which may reload it
@@ -383,6 +422,14 @@ export function startingProfile(user: User, hour: number, now = Date.now(), rule
   if (ids.length < 10) ids = playsSince(user, ago(90, now)).map((r) => r.id).filter(ok);
   const p = profileOf(map, ids);
   if (p.styles.size) return p;
+  // The freshest songs they may hear: up to 40, and only those at least half as fresh as the freshest (a few new songs
+  // in an old library set the style, not the old songs after them).
+  const scores = freshTracksCached(now);
+  const ranked = freshestFirst(scores).filter(ok);
+  const best = ranked.length ? scores.get(ranked[0])! : 0;
+  const fresh = ranked.filter((id) => scores.get(id)! >= best / 2).slice(0, FRESH_START);
+  const fp = profileOf(map, fresh);
+  if (fp.styles.size) return fp;
   const largest = [...familySizes(map, allowed)].sort((a, b) => b[1] - a[1])[0];
   return largest ? familyProfile(map, allowed, largest[0]) : p;
 }
@@ -469,7 +516,7 @@ async function respond(user: User, s: Sess, seg: Segment, ids: string[], reasons
 }
 
 function ctxFor(user: User, s: Sess, history: string[], hour: number): Ctx {
-  return { user, rules: effectiveRules(user, s.rules), history: new Set([...history, ...s.served]), cooldownDays: getSettings().ai?.djTrackCooldownDays ?? 7, hour, profile: s.profile };
+  return { user, rules: effectiveRules(user, s.rules), history: new Set([...history, ...s.served]), cooldownDays: getSettings().ai?.djTrackCooldownDays ?? 7, hour, profile: s.profile, newListener: s.newListener };
 }
 
 /**
@@ -482,7 +529,9 @@ async function nextSegment(user: User, s: Sess, history: string[], hour: number,
   const p = s.profile;
   const usedParams = new Set(s.params);
   const recent = s.kinds.slice(-3);
-  const order = [...(opts.prefer ?? []), ...ROTATION.filter((k) => !recent.includes(k)), ...ROTATION.filter((k) => recent.includes(k))]
+  // A new listener hears New music every other segment.
+  const favour: DjSegmentKind[] = s.newListener && s.kinds[s.kinds.length - 1] !== 'recent' ? ['recent'] : [];
+  const order = [...(opts.prefer ?? []), ...favour, ...ROTATION.filter((k) => !recent.includes(k)), ...ROTATION.filter((k) => recent.includes(k))]
     .filter((k, i, a) => a.indexOf(k) === i && !(opts.avoid ?? []).includes(k));
   let built: Built | null = null;
   let note: string | null = null;
@@ -545,10 +594,10 @@ export async function startSession(user: User, body: { rules?: unknown; presetId
   const profile = fromHistory?.styles.size ? fromHistory : startingProfile(user, hour, Date.now(), eff.sets.filter((r) => r !== eff.enforced));
   const s: Sess = {
     id: crypto.randomUUID(), userId: user.id, rules, touched: Date.now(), segment: null as unknown as Segment, kinds: [], served: new Set(), params: [], starts: new Map(),
-    profile, family: topFamily(profile),
+    profile, family: topFamily(profile), newListener: isNewListener(user.id),
   };
   sessions.set(s.id, s);
-  return nextSegment(user, s, history, hour, { prefer: ['on-repeat', 'forgotten'] });
+  return nextSegment(user, s, history, hour, { prefer: s.newListener ? ['recent'] : ['on-repeat', 'forgotten'] });
 }
 
 /** More: another batch of a request segment (up to 3), else the next segment in rotation. */

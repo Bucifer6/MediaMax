@@ -7,7 +7,7 @@ import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryR
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, cardItem, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertPlaylistTakes, isPlaylistKind, playlistKindForItems, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, cardItem, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -325,21 +325,31 @@ export default async function libraryRoutes(app: FastifyInstance) {
   });
 
   // scope: mine (default; own playlists, Liked Songs first) | shared (shared by others) | made (made for you).
-  app.get<{ Querystring: { scope?: string } }>('/playlists', async (req) => {
+  // kind: music | podcasts | audiobooks | video — only playlists of that kind (and empty ones that have none yet).
+  app.get<{ Querystring: { scope?: string; kind?: string } }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     const scope = req.query.scope ?? 'mine';
     if (scope !== 'mine' && scope !== 'shared' && scope !== 'made') throw badRequest('scope must be mine, shared or made');
-    return listContainers(user, 'playlist', scope as PlaylistScope);
+    const kind = req.query.kind;
+    if (kind !== undefined && !isPlaylistKind(kind)) throw badRequest('kind must be music, podcasts, audiobooks or video');
+    return listContainers(user, 'playlist', scope as PlaylistScope, kind);
   });
   app.post<{ Body: CreatePlaylistRequest }>('/playlists', async (req) => {
     const { user } = requireUser(req);
     if (!req.body?.title) throw badRequest('Title required');
-    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? [], undefined, user);
+    const kind = req.body.kind ?? null;
+    if (kind !== null && !isPlaylistKind(kind)) throw badRequest('kind must be music, podcasts, audiobooks or video');
+    if (kind && Array.isArray(req.body.itemIds) && req.body.itemIds.length) {
+      const got = playlistKindForItems(req.body.itemIds);
+      if (got && got !== kind) throw badRequest(`These items don't belong in a ${kind} playlist`);
+    }
+    const id = createContainer('playlist', req.body.title, user.id, req.body.itemIds ?? [], undefined, user, kind);
     return getItem(user, id, false);
   });
   app.post<{ Params: { id: string }; Body: { itemIds: string[] } }>('/playlists/:id/items', async (req) => {
     const { user } = requireUser(req);
     assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
+    assertPlaylistTakes(req.params.id, req.body?.itemIds ?? []);
     addToContainer(req.params.id, req.body?.itemIds ?? [], user);
     return getItem(user, req.params.id, false);
   });

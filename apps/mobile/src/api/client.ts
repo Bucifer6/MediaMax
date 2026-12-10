@@ -7,6 +7,7 @@ import type {
   AutoSyncResponse,
   MadeForYouResponse,
   NewReleasesResponse,
+  PlaylistKind,
   PlaylistScope,
   UpdatePlaylistRequest,
   ApiError as ApiErrorBody,
@@ -685,8 +686,10 @@ export class MediaMaxClient {
     return this.get<NewReleasesResponse>('/music/new-releases');
   }
   /** mine (default: own, Liked Songs first) | shared (shared by others, with ownerName) | made (made for you). */
-  playlists(scope: PlaylistScope = 'mine') {
-    return this.get<Item[]>('/playlists', scope === 'mine' ? undefined : { scope });
+  /** `kind`: only playlists of that kind (plus empty ones without a kind yet). */
+  playlists(scope: PlaylistScope = 'mine', kind?: PlaylistKind) {
+    const q = { ...(scope === 'mine' ? {} : { scope }), ...(kind ? { kind } : {}) };
+    return this.get<Item[]>('/playlists', Object.keys(q).length ? q : undefined);
   }
   /** Owner only: rename, description, share with everyone (plain playlists only). */
   updatePlaylist(id: string, body: UpdatePlaylistRequest) {
@@ -700,8 +703,8 @@ export class MediaMaxClient {
   copyPlaylist(id: string, title?: string) {
     return this.post<Item>(`/playlists/${encodeURIComponent(id)}/copy`, title ? { title } : {});
   }
-  createPlaylist(title: string, itemIds: string[] = []) {
-    return this.post<Item>('/playlists', { title, itemIds });
+  createPlaylist(title: string, itemIds: string[] = [], kind?: PlaylistKind) {
+    return this.post<Item>('/playlists', { title, itemIds, ...(kind ? { kind } : {}) });
   }
   addToPlaylist(id: string, itemIds: string[]) {
     return this.post<{ ok: true }>(`/playlists/${encodeURIComponent(id)}/items`, { itemIds });

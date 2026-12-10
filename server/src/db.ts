@@ -818,6 +818,18 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (import_id, key)
   ) WITHOUT ROWID;
   `,
+  /* Playlists hold one kind of media (music, podcasts, audiobooks, video); items.ts playlistKindOf. Existing plain
+     playlists take the kind most of their members have; Made for you is music; smart playlists are worked out from
+     their rules when first listed (items.ts resolvePlaylistKinds); empty ones take the kind of what is added first. */ `
+  ALTER TABLE items ADD COLUMN playlist_kind TEXT;
+  UPDATE items SET playlist_kind = 'music' WHERE type = 'playlist' AND generated IS NOT NULL;
+  UPDATE items SET playlist_kind = (
+    SELECT CASE WHEN m.type IN ('track', 'album', 'artist') THEN 'music' WHEN m.type IN ('podcast', 'podcastepisode') THEN 'podcasts'
+      WHEN m.type IN ('audiobook', 'bookpart') THEN 'audiobooks' ELSE 'video' END k
+    FROM collection_items ci JOIN items m ON m.id = ci.item_id WHERE ci.collection_id = items.id
+    GROUP BY k ORDER BY COUNT(*) DESC, k LIMIT 1)
+  WHERE type = 'playlist' AND generated IS NULL AND smart IS NULL;
+  `,
 ];
 
 function migrate(db: Database) {

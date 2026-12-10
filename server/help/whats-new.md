@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.15
+version: 1.0.16
 ---
+
+**Playlists by kind, Top 10 numbers in the app and new music for new listeners in 1.0.16**
+
+- **Playlists are kept apart by kind.** Playlists now has tabs for Music, Podcasts, Audiobooks and Other media, in the web app and the phone and TV apps. "Add to playlist" only offers playlists of the same kind, and a new playlist takes the kind of what you add first. Existing playlists are sorted by what most of their items are.
+- **Top 10 shows its numbers in the phone and TV apps**, the same big outlined numbers as on the web.
+- **New listeners get new music.** Until you've liked songs or played a few, Made for you and Your DJ start from the music most recently added to the server and most recently released, instead of waiting for a listening history.
 
 **Your own artwork for more movies in 1.0.15**
 

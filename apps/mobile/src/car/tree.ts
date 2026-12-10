@@ -110,7 +110,7 @@ export class CarTree {
         return this.trackNodes(res.items.filter((t) => isAudioItem(t.type)));
       }
       case 'music:playlists': {
-        const lists = await api.playlists();
+        const lists = await api.playlists('mine', 'music');
         return lists.slice(0, LIMIT.playlists).map((p) => ({
           id: `playlist:${p.id}`,
           title: itemTitle(p),

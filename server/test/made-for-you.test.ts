@@ -279,7 +279,7 @@ test('New on <server>: played and liked left out, ordered by artist, then genre 
 
 /* ------------------------------ Review Focus 1 ------------------------------ */
 
-test('a new user gets only New on <server>', async () => {
+test('a new user gets no taste-based lists, only New on <server> (publish.ts uses the starter lists instead)', async () => {
   const u = await newUser();
   const { p, ctx } = run(u);
   assert.deepEqual(onRepeat(p, ctx), []);
@@ -339,4 +339,82 @@ test('Daily Mixes and Discover Weekly for one person on a 60k-track library stay
   tc.diagnostic(`60k: dailyMixes ${Math.round(dm)} ms, discoverWeekly ${Math.round(dwt)} ms`);
   assert.ok(dm < 1500, `dailyMixes took ${Math.round(dm)} ms`);
   assert.ok(dwt < 1500, `discoverWeekly took ${Math.round(dwt)} ms`);
+});
+
+/* ------------------------- starter lists (new listeners) ------------------------- */
+
+test('freshness: newly added and newly released score highest; release dates read as day, month or year', async () => {
+  const { freshness, releaseTime } = await import('../src/services/music/fresh.ts');
+  assert.equal(releaseTime('2026-03-14', null), Date.UTC(2026, 2, 14));
+  assert.equal(releaseTime('2026-03', null), Date.UTC(2026, 2, 15));
+  assert.equal(releaseTime('2026', null), Date.UTC(2026, 6, 1));
+  assert.equal(releaseTime(null, 2019), Date.UTC(2019, 6, 1));
+  assert.equal(releaseTime('', 0), null);
+  const old = NOW - 400 * DAY;
+  assert.ok(freshness(NOW - DAY, null, NOW) > freshness(NOW - 60 * DAY, null, NOW), 'added lately');
+  assert.ok(freshness(old, NOW - 10 * DAY, NOW) > freshness(old, NOW - 3 * 365 * DAY, NOW), 'released lately');
+  assert.ok(freshness(NOW - DAY, NOW - DAY, NOW) > freshness(NOW - DAY, null, NOW), 'both beats one');
+});
+
+test('a new listener: starter Daily Mixes and Discover Weekly of new music (newly released and newly added first)', async () => {
+  const { mixNeedsHistory, discoverNeedsHistory, starterMixes, starterDiscover } = await import('../src/services/music/madeForYou.ts');
+  const u = await newUser();
+  const { p, ctx } = run(u);
+  assert.ok(mixNeedsHistory(p, ctx.map) && discoverNeedsHistory(p));
+  // An old album that came out ten days ago.
+  db.run('UPDATE items SET release_date = ? WHERE id = ?', iso(NOW - 10 * DAY).slice(0, 10), 'jazz5-al0');
+  try {
+    // The library also holds the 60k-track scale fixture: the starter lists stay fast on it.
+    let t0 = performance.now();
+    const mixes = starterMixes(p, ctx);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1500, `starterMixes took ${Math.round(ms)} ms`);
+    assert.ok(mixes.length >= 1);
+    for (const m of mixes) assert.ok(m.trackIds.length >= 15 && m.artistIds.length >= 1);
+    // The family with the most new music leads: the 21 songs added in the last 20 days (World).
+    assert.ok(mixes[0].trackIds.every((id) => id.startsWith('new-')), mixes[0].trackIds.join(','));
+    assert.ok(mixes[0].trackIds.length >= 20);
+    assert.ok(mixes.every((m) => longestRun(m.trackIds) <= 3));
+
+    t0 = performance.now();
+    const dw = starterDiscover(p, ctx, []);
+    assert.ok(performance.now() - t0 < 1500, 'starterDiscover is fast');
+    assert.equal(dw.length, 30);
+    const relIdx = dw.findIndex((id) => id.startsWith('jazz5-al0-'));
+    assert.ok(relIdx >= 0 && relIdx < 4, `the new release leads (at ${relIdx})`);
+    // Then the 13 newly added albums' songs (one per album) come before any other old song.
+    const head = dw.slice(0, 14).filter((id) => !id.startsWith('jazz5-al0-'));
+    assert.ok(head.every((id) => id.startsWith('new-')), head.join(','));
+    assert.ok(dw.every((id) => !id.startsWith('new2-')), 'nothing added after now');
+    const albums = dw.map((id) => getFeatureMap().byId(id)!.albumId);
+    assert.equal(new Set(albums).size, albums.length, 'one song per album');
+    assert.deepEqual(starterDiscover(p, { ...ctx, now: NOW + 3600_000 }, []), dw, 'stable within the day');
+  } finally {
+    db.run('UPDATE items SET release_date = NULL WHERE id = ?', 'jazz5-al0');
+  }
+});
+
+test('starter lists leave out what the listener played, liked or may not hear, and tilt to liked genres', async () => {
+  const { starterDiscover } = await import('../src/services/music/madeForYou.ts');
+  const u = await newUser();
+  play(u.id, 'new-a0', 1);
+  like(u.id, 'new-a2');
+  like(u.id, 'jazz0-al0-t0');
+  const { p, ctx } = run(u);
+  const allowed = Uint8Array.from(ctx.allowed);
+  allowed[getFeatureMap().byId('new-b0')!.idx] = 0;
+  const dw = starterDiscover(p, { ...ctx, allowed }, []);
+  for (const id of ['new-a0', 'new-a2', 'jazz0-al0-t0', 'new-b0']) assert.ok(!dw.includes(id), id);
+  // Liked Jazz: among the old songs, Jazz comes first.
+  const firstOld = dw.find((id) => !id.startsWith('new-'));
+  assert.equal(genreOf(firstOld!), 'jazz', firstOld);
+});
+
+test('someone with enough listening keeps the taste-based lists', async () => {
+  const { mixNeedsHistory, discoverNeedsHistory } = await import('../src/services/music/madeForYou.ts');
+  const u = await newUser();
+  for (const a of ['rock0', 'rock1', 'jazz0']) for (const t of tracksOf(a).slice(0, 7)) play(u.id, t, 2, 1);
+  const { p, ctx } = run(u);
+  assert.equal(mixNeedsHistory(p, ctx.map), false);
+  assert.equal(discoverNeedsHistory(p), false);
 });
