@@ -1,7 +1,7 @@
 // Phone Now Playing artwork sizing (src/player/npLayout.ts): controls must always fit under the artwork.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART } from '../src/player/npLayout.ts';
+import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth, NP_MIN_ART, QUEUE_MIN_PANEL } from '../src/player/npLayout.ts';
 
 test('layout mode follows the measured container (window sizes in pt / dp; foldables estimated)', () => {
   // Phones portrait: stacked.
@@ -56,7 +56,14 @@ test('before measuring, keeps the old preferred size', () => {
 });
 
 test('a roomy phone keeps the preferred size', () => {
-  assert.equal(phoneArtSize({ ...base, areaH: 760, controlsH: 330 }), 326);
+  assert.equal(phoneArtSize({ ...base, areaH: 860, controlsH: 330 }), 326);
+});
+
+test('the queue keeps about two rows under taller controls (Up Next looked empty during DJ play)', () => {
+  // Your DJ strip and the mix chips make the controls taller: the artwork shrinks, the queue keeps its strip.
+  const s = phoneArtSize({ ...base, areaH: 760, controlsH: 420 });
+  assert.equal(s, 760 - 420 - 48 - QUEUE_MIN_PANEL);
+  assert.ok(QUEUE_MIN_PANEL >= 120);
 });
 
 test('a small screen shrinks the artwork so the controls fit', () => {

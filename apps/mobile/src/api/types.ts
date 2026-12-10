@@ -3228,6 +3228,12 @@ export interface DjMixRequest {
   curve?: DjEnergyCurve;
   bpmMin?: number;
   bpmMax?: number;
+  /**
+   * Only tracks in this energy band, as percentiles (0–1) of the library's analysed tracks (0.6–1 = the most energetic
+   * 40 %). Unanalysed tracks are left out when a band is given. Used by the radio's moods.
+   */
+  energyMin?: number;
+  energyMax?: number;
   /** Prefer key-compatible neighbours (Camelot wheel). Default true. */
   harmonic?: boolean;
   /** Tracks already played or queued (never repeated; the last one is the track to mix out of). */

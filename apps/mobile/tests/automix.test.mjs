@@ -6,7 +6,7 @@ import {
   automixAction, automixApplies, automixLabel, BlendRunner, camelotMatch, fixedFade, foldTempo, fxGains, glideRate, isGaplessJoin, matchRates,
   nextBarMs, nextQueueIndex, pausedFromOutside, phaseNudge, trackEndLoadsNext, pickFx, planAutomix, prepareBlend, sanitizePlan, transitionPoints,
   AUTOMIX_ARM_MS, AUTOMIX_LATE_FADE_MS, AUTOMIX_PRELOAD_LEAD_MS,
-  applyMusicRules, crossfadePlan, fadeLengthMs, fadeSimilarity, reducePlan, PHONE_CAPS, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
+  applyMusicRules, previousAction, varyFx, GLIDE_MIN_STEP, crossfadePlan, fadeLengthMs, fadeSimilarity, reducePlan, PHONE_CAPS, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
 } from '../src/player/automix.ts';
 
 const item = (id, extra = {}) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null, ...extra });
@@ -127,7 +127,14 @@ test('effects as volume shapes: every shape an equal-power crossfade from (1,0) 
   }
   const swap = fxGains('bassSwap', 0.3, 0.3, 0.75);
   assert.ok(Math.abs(swap.out - swap.inc) < 1e-9, 'bass swap: equal level on the swap line');
-  assert.ok(fxGains('echo', 0.9, 0.5, 0.75).out > 0.05, 'echo-out: the old track still fading, not cut, just before its drop-out');
+  // The shapes differ (they used to be one and the same crossing).
+  assert.ok(fxGains('bassSwap', 0.2, 0.5).inc <= 0.33, 'swap: the new track stays underneath before the swap line');
+  assert.ok(fxGains('bassSwap', 0.7, 0.5).inc > 0.95, 'swap: the new track is in front after the swap');
+  assert.ok(fxGains('echo', 0.6, 0.5, 0.75).inc <= 0.21, 'drop-out: only a hint of the new track before the cut');
+  assert.ok(fxGains('echo', 0.8, 0.5, 0.75).out < 1e-9, 'drop-out: the old track is gone just after the cut');
+  assert.ok(fxGains('filter', 0.2).inc < fxGains('none', 0.2).inc, 'slow fade: gentler start than a plain blend');
+  const at = (fx) => [0.1, 0.3, 0.5, 0.7, 0.9].map((p) => fxGains(fx, p, 0.5, 0.75).inc.toFixed(2)).join();
+  assert.equal(new Set(['none', 'bassSwap', 'filter', 'echo'].map(at)).size, 4, 'four distinct shapes');
   assert.equal(automixLabel({ fx: 'none', style: 'fade' }), 'Crossfade');
   assert.equal(automixLabel({ fx: 'bassSwap', style: 'blend' }), 'Beat-matched swap');
 });
@@ -377,6 +384,32 @@ test('the Crossfade setting plays on the phone while Automix is off (it used to 
   assert.ok(crossfadePlan(item('a', { parentId: 'al' }), null, item('b', { parentId: 'al' }), null, 5, true), 'shuffled: fades');
   assert.equal(crossfadePlan(item('s', { durationMs: 9000 }), null, b, null, 12, false).crossfadeMs, 3000, 'a third of the shorter track');
   assert.equal(crossfadePlan(a, null, { ...b, type: 'episode' }, null, 5, false), null, 'music only');
-  // the phone renders volume and tempo only
-  assert.deepEqual(PHONE_CAPS, { tempo: true, eq: false, filter: false, echo: false });
+  // the phone renders every effect as its own volume shape, so plans keep their effect
+  assert.deepEqual(PHONE_CAPS, { tempo: true, eq: true, filter: true, echo: true });
+});
+
+test('Previous goes back a track until the song has played 4 s from where it started (its mix-in point in a mix)', () => {
+  assert.equal(previousAction({ posMs: 9000, startPosMs: 8000, index: 3, repeat: 'off' }), 'back', 'mixed in at 8 s, played 1 s: back');
+  assert.equal(previousAction({ posMs: 9000, startPosMs: 0, index: 3, repeat: 'off' }), 'restart');
+  assert.equal(previousAction({ posMs: 2000, startPosMs: 0, index: 0, repeat: 'off' }), 'restart', 'the first track does not wrap to the end');
+  assert.equal(previousAction({ posMs: 2000, startPosMs: 0, index: 0, repeat: 'all' }), 'back');
+  assert.equal(previousAction({ posMs: 1000, startPosMs: 8000, index: 2, repeat: 'off' }), 'back', 'seeked before the start point');
+});
+
+test('Auto style varies the transition per pair; other styles keep the plan', () => {
+  const blend = { mixOutMs: 1000, mixInMs: 0, crossfadeMs: 30000, tempoRatio: 1, style: 'blend', keyMatch: 'perfect', bpmDelta: 0, fx: 'bassSwap', swapAtMs: 15000 };
+  const fade = { ...blend, style: 'fade', fx: 'none', crossfadeMs: 6000, swapAtMs: undefined };
+  const fxs = new Set();
+  for (let i = 0; i < 60; i++) {
+    const a = { id: `a${i}` };
+    const b = { id: `b${i}` };
+    fxs.add(varyFx(blend, a, b, 'auto', 0.1).fx);
+    fxs.add(`fade:${varyFx(fade, a, b, 'auto').fx}`);
+    assert.deepEqual(varyFx(blend, a, b, 'auto', 0.1), varyFx(blend, a, b, 'auto', 0.1), 'stable per pair');
+    assert.equal(varyFx(blend, a, b, 'smooth', 0.1), blend);
+    const f = varyFx(fade, a, b, 'auto');
+    if (f.fx === 'echo') assert.ok(f.crossfadeMs <= 4000, 'a drop-out is short');
+  }
+  for (const want of ['bassSwap', 'echo', 'none', 'fade:none', 'fade:echo', 'fade:filter']) assert.ok(fxs.has(want), want);
+  assert.ok(GLIDE_MIN_STEP >= 0.01, 'tempo glides change the rate in few, audible-free steps');
 });

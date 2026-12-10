@@ -38,7 +38,7 @@
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { fxGains } from '@/player/automix';
+import { fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP } from '@/player/automix';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
@@ -860,10 +860,11 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
     }
     const now = Date.now();
     const p = clamp((now - e.startedAt) / TEMPO_EASE_MS, 0, 1);
-    // Rate changes are cheap but not free: update a few times a second.
-    if (p < 1 && now - e.lastSet < 200) return;
+    // Few, larger steps: every rate change of a playing item is a small hitch on iOS (heard as stutter after a while).
+    const target = e.from + (1 - e.from) * p;
+    if (p < 1 && (now - e.lastSet < GLIDE_MIN_INTERVAL_MS || Math.abs(target - d.rate) < GLIDE_MIN_STEP)) return;
     e.lastSet = now;
-    setRate(d, e.from + (1 - e.from) * p);
+    setRate(d, p >= 1 ? 1 : target);
     if (p >= 1) easeRef.current = null;
   };
 

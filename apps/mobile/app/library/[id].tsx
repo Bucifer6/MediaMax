@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import { Focusable } from '@/components/Focusable';
@@ -161,6 +161,17 @@ export default function LibraryScreen() {
               } finally {
                 setMixing(false);
               }
+            }}
+          />
+        ) : null}
+        {lib.type === 'music' ? <Chip label={tr('app.radio.title')} icon="radio-outline" onPress={() => router.push(`/radio?libraryId=${encodeURIComponent(lib.id)}` as never)} /> : null}
+        {lib.type === 'music' ? (
+          <Chip
+            label={tr('app.radio.random')}
+            icon="shuffle-outline"
+            onPress={async () => {
+              // Random tracks of this library (or the chosen genre), as a normal player: no blends.
+              if (await music.playRandom({ libraryId: lib.id, genre: genre ?? undefined, label: genre ? tr('app.radio.randomOf', { name: genre }) : tr('app.radio.randomOf', { name: lib.name }) })) router.push('/music');
             }}
           />
         ) : null}

@@ -71,35 +71,93 @@ export function glideMs(bars: number, bpm: number | null | undefined, rate: numb
 
 /**
  * Volume shape of a transition effect, 0–1 for the outgoing and incoming player at progress `p`. expo-audio has no
- * EQ, filters or delay, so the effects can't be played as such. Imitating them with volume (the new track up at
- * full level while the old one holds, then the old one leaves) sounded like two songs stacked and then a cut, not
- * a mix (measured on a Fire TV). So every effect is an equal-power crossfade (cos / sin, constant loudness) that
- * keeps the effect's timing: bass swap = the tracks cross on the swap line; filter fade = a slower, eased crossing;
- * echo-out = the old track is gone a little before the end (~1/5 of the transition, was 8 %); 'none' = plain.
+ * EQ, filters or delay, so each effect is played as its own volume and timing shape. Every shape stays equal power
+ * (out² + in² = 1: never two songs stacked at full level, which sounded like a pile-up on a Fire TV), but they are
+ * timed differently, so the transitions sound different (they used to be one and the same crossing):
+ *  - 'none' (blend): an even crossing over the whole transition;
+ *  - 'bassSwap' (swap): the new track creeps in underneath (about −10 dB), the two swap quickly on the swap line
+ *    (`kSwap`), then the old one trails off under the new one;
+ *  - 'filter' (slow fade): a long, gentle S-curve;
+ *  - 'echo' (drop-out): the old track plays on with only a hint of the new one, then drops out quickly on a beat
+ *    (`kCut`) and the new one takes over at full level.
  * The web mixer plays the real effects. Also used by the advanced DJ.
  */
 export function fxGains(fx: DjTransition['fx'], p: number, kSwap = 0.5, kCut = 0.75): { out: number; inc: number } {
   const c = (x: number) => Math.max(0, Math.min(1, x));
   const ease = (x: number) => x * x * (3 - 2 * x);
   p = c(p);
-  let q: number;
+  // Angle on the equal-power circle: 0 = all outgoing, π/2 = all incoming.
+  let a: number;
   switch (fx) {
     case 'bassSwap': {
-      // Half-way (equal level) exactly on the swap line.
-      const k = Math.max(0.05, Math.min(0.95, kSwap));
-      q = p < k ? (0.5 * p) / k : 0.5 + (0.5 * (p - k)) / (1 - k);
+      const k = Math.max(0.1, Math.min(0.9, kSwap));
+      const w = Math.min(0.06, k / 2, (1 - k) / 2);
+      const lo = Math.asin(SWAP_UNDER);
+      const hi = Math.PI / 2 - lo;
+      if (p <= k - w) a = lo * ease(p / (k - w));
+      else if (p < k + w) a = lo + (hi - lo) * ease((p - (k - w)) / (2 * w));
+      else a = hi + (Math.PI / 2 - hi) * ease((p - (k + w)) / (1 - (k + w)));
       break;
     }
     case 'filter':
-      q = ease(p);
+      a = (ease(ease(p)) * Math.PI) / 2;
       break;
-    case 'echo':
-      q = c(p / Math.min(1, Math.max(0.3, kCut) + 0.2));
+    case 'echo': {
+      const k = Math.max(0.3, Math.min(0.95, kCut));
+      const w = Math.min(0.03, (1 - k) / 2);
+      const lo = Math.asin(CUT_HINT);
+      if (p <= k - w) a = lo * ease(p / (k - w));
+      else if (p < k + w) a = lo + (Math.PI / 2 - lo) * ease((p - (k - w)) / (2 * w));
+      else a = Math.PI / 2;
       break;
+    }
     default:
-      q = p;
+      a = (p * Math.PI) / 2;
   }
-  return { inc: Math.sin((q * Math.PI) / 2), out: Math.cos((q * Math.PI) / 2) };
+  return { inc: c(Math.sin(a)), out: c(Math.cos(a)) };
+}
+
+/** Swap: the incoming track's level under the outgoing one before the swap line (about −10 dB). */
+export const SWAP_UNDER = 0.32;
+/** Drop-out: the incoming track's level before the old one drops out (a hint of its beat, about −14 dB). */
+export const CUT_HINT = 0.2;
+
+/** Small, stable hash of a pair (the same pair always gets the same variation). */
+function pairHash(a: string, b: string): number {
+  let h = 2166136261;
+  for (const ch of `${a}>${b}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  // Finalise: FNV's low bits barely change between similar ids.
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x45d9f3b);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * Variety for the Auto style: the planners pick the effect from energy and key, which made most pairs a swap (beat-
+ * matched) or a plain crossfade (not), so a set sounded like one transition over and over. Some pairs (stable per
+ * pair) get another fitting effect: a beat-matched swap may become a drop-out (rising energy) or a long blend; a plain
+ * crossfade may become a short drop-out or a slow fade. Other styles keep exactly what was planned.
+ */
+export function varyFx(tr: DjTransition, a: Pick<Item, 'id'>, b: Pick<Item, 'id'>, style: DjTransitionPreference, energyDelta = 0): DjTransition {
+  if (style !== 'auto' || tr.crossfadeMs < 1500) return tr;
+  const h = pairHash(a.id, b.id) % 6;
+  const fx = tr.fx ?? 'none';
+  let next: DjTransitionFx = fx;
+  let crossfadeMs = tr.crossfadeMs;
+  if (tr.style === 'blend') {
+    if (fx === 'bassSwap' && h === 0 && energyDelta >= -0.05) next = 'echo';
+    else if (fx === 'bassSwap' && h === 1) next = 'none';
+    else if (fx === 'none' && h <= 1) next = 'bassSwap';
+  } else if (fx === 'none') {
+    if (h <= 1) {
+      next = 'echo';
+      crossfadeMs = Math.min(crossfadeMs, 4000);
+    } else if (h === 2) next = 'filter';
+  }
+  if (next === fx && crossfadeMs === tr.crossfadeMs) return tr;
+  const swapAtMs = next === 'bassSwap' ? tr.swapAtMs ?? Math.round(crossfadeMs / 2) : undefined;
+  return { ...tr, fx: next, crossfadeMs, swapAtMs };
 }
 
 /** Automix default for music when the listener hasn't chosen (audiobooks and podcasts never automix). */
@@ -384,8 +442,11 @@ export function reducePlan(tr: DjTransition, caps: PlayerCapabilities | null | u
   return reduced.length ? { ...out, reduced: [...(tr.reduced ?? []), ...reduced] } : tr;
 }
 
-/** The phone's players change volume and tempo only (expo-audio): no EQ bass swap, filter sweeps or echo. */
-export const PHONE_CAPS: PlayerCapabilities = { tempo: true, eq: false, filter: false, echo: false };
+/**
+ * The phone's players change volume and tempo only (expo-audio), but every effect has its own volume shape there
+ * (`fxGains`), so plans keep their effect: dropping them all to a plain crossfade made every transition sound alike.
+ */
+export const PHONE_CAPS: PlayerCapabilities = { tempo: true, eq: true, filter: true, echo: true };
 
 /**
  * The Crossfade setting (musicCrossfadeSec) while Automix is off, as on the web: a plain equal-power fade of `sec`
@@ -669,6 +730,29 @@ export class BlendRunner {
     return true;
   }
 }
+
+/** Previous restarts the song once it has played this long (from where it started); before that it goes back a track. */
+export const PREVIOUS_RESTART_MS = 4000;
+
+/**
+ * What Previous does: go back a track while the current one has played less than PREVIOUS_RESTART_MS since it started
+ * (`startPosMs`: 0, or its mix-in point after a blend), else restart it. The first track (no Repeat All) restarts
+ * instead of wrapping round to the end of the queue.
+ */
+export function previousAction(o: { posMs: number; startPosMs: number; index: number; repeat: 'off' | 'all' | 'one' }): 'back' | 'restart' {
+  const played = o.posMs - Math.max(0, Math.min(o.startPosMs, o.posMs));
+  if (played > PREVIOUS_RESTART_MS) return 'restart';
+  if (o.index <= 0 && o.repeat !== 'all') return 'restart';
+  return 'back';
+}
+
+/**
+ * Tempo glides back to 1× change the rate in steps of at least this much, at most once per GLIDE_MIN_INTERVAL_MS: on
+ * iOS every rate change of a playing item is a tiny hitch, and the old 0.2 % steps (~30 changes after every
+ * beat-matched blend) were heard as stutter after a while of mixing. 1 % steps are below what ears notice as tempo.
+ */
+export const GLIDE_MIN_STEP = 0.01;
+export const GLIDE_MIN_INTERVAL_MS = 1500;
 
 /** Rate of a tempo glide back to 1× (`from` at t = 0, 1× after `ms`, at least 0.5 s). */
 export function glideRate(from: number, elapsedMs: number, ms: number): number {
