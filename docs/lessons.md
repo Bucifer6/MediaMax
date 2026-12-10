@@ -89,4 +89,9 @@
 - Why: three screens had it (Tasks "Running…" forever, library Scan "Starting… 0%", history import "Reading…"); the QA testers found them only by clicking fast tasks (2026-12-10). CODEMAP "Shared things" has the rule.
 - Areas: web/src/admin, web/src/pages | Added 2026-12-10 | Last confirmed 2026-12-10
 
+### L19: Write the commit message file, check it, then commit (never in the same parallel batch)
+- Do: write the message to a fresh file name (or read the old one first), and run `git commit` only after the write succeeded.
+- Why: the Write was refused (old file not read) while the parallel `git commit -F` used the previous commit's message; caught before pushing and amended (2026-12-10).
+- Areas: git | Added 2026-12-10 | Last confirmed 2026-12-10
+
 ## Retired
