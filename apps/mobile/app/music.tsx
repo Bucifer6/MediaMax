@@ -74,6 +74,23 @@ export default function NowPlaying() {
   useEffect(() => {
     if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken) || (panel === 'yourdj' && !m.yourDj)) setPanel('queue');
   }, [panel, isTrack, m.chapters.length, m.spoken, m.yourDj]);
+  // Whether this listener already reported the track playing (the Report chip is lit, a tap cancels).
+  const curId = isTrack ? cur?.id : undefined;
+  useEffect(() => {
+    if (!curId || !api) return;
+    let live = true;
+    api.damagedState(curId).then((r) => {
+      if (live) setReported((s) => {
+        const n = new Set(s);
+        if (r.reported) n.add(curId);
+        else n.delete(curId);
+        return n;
+      });
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [curId, api]);
   // The TV remote handler is global: Now Playing stays mounted under a video or the DJ booth pushed on top of it,
   // and must not also toggle the music there.
   const focused = useIsFocused();
@@ -226,18 +243,20 @@ export default function NowPlaying() {
     </View>
   );
 
-  /** One tap: the track goes on the damaged list (admins: Admin > Damaged tracks). */
+  /** One tap puts the track on the damaged list (admins: Admin > Damaged tracks); a second tap cancels it. */
   const reportDamaged = (id: string) => {
-    if (reported.has(id)) return;
-    setReported((s) => new Set(s).add(id));
-    api?.reportDamaged(id)
-      .then(() => notify(tr('app.damaged.thanks')))
+    const was = reported.has(id);
+    const set = (on: boolean) => setReported((s) => {
+      const n = new Set(s);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+    set(!was);
+    (was ? api?.cancelDamaged(id) : api?.reportDamaged(id))
+      ?.then(() => notify(tr(was ? 'app.damaged.cancelled' : 'app.damaged.thanks')))
       .catch((e: unknown) => {
-        setReported((s) => {
-          const n = new Set(s);
-          n.delete(id);
-          return n;
-        });
+        set(was);
         showError(e);
       });
   };

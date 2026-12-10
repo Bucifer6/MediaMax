@@ -852,6 +852,10 @@ export class MediaMaxClient {
   reportDamaged(itemId: string, reason?: import('./types').DamagedReason, note?: string) {
     return this.post<{ ok: true }>(`/items/${encodeURIComponent(itemId)}/damaged`, { reason, note });
   }
+  /** Cancel a report pressed in error (the reporter's own). */
+  cancelDamaged(itemId: string) {
+    return this.del<{ ok: true; removed: boolean }>(`/items/${encodeURIComponent(itemId)}/damaged`);
+  }
   damagedState(itemId: string) {
     return this.get<{ reported: boolean; reason: import('./types').DamagedReason | null }>(`/items/${encodeURIComponent(itemId)}/damaged`);
   }

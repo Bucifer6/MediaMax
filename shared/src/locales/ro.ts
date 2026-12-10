@@ -6398,6 +6398,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.damaged.report': 'Raportează deteriorată',
   'app.damaged.reported': 'Raportată',
   'app.damaged.thanks': 'Mulțumim, piesa este pe lista celor deteriorate.',
+  'app.damaged.cancelled': 'Raportare anulată',
   'app.damaged.reason.reported': 'Raportată ca deteriorată',
   'app.damaged.reason.stutters': 'Se întrerupe sau pârâie',
   'app.damaged.reason.skips': 'Sare sau se oprește',

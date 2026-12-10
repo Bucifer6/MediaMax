@@ -63,6 +63,19 @@ test('a listener reports a damaged track; only admins see the list, with the fil
   assert.equal((await get('/items/dm-t1/damaged', V)).json().reason, 'other');
 });
 
+test('pressing Report again cancels it: only the reporter (or an admin) can', async () => {
+  const del = (url: string, h: Record<string, string>) => app.inject({ method: 'DELETE', url: `/api/v1${url}`, headers: h });
+  await post('/items/dm-t2/damaged', V, {});
+  assert.equal((await get('/items/dm-t2/damaged', A)).json().reported, false, 'lit only for who reported it');
+  assert.equal((await del('/items/dm-t2/damaged', V)).json().removed, true);
+  assert.deepEqual((await get('/items/dm-t2/damaged', V)).json(), { reported: false, reason: null });
+  const other = await createUser({ username: 'dm-other', password: 'pass1234' });
+  const O = { authorization: `Bearer ${tok(other.id, 'dm-o')}` };
+  await post('/items/dm-t2/damaged', V, {});
+  assert.equal((await del('/items/dm-t2/damaged', O)).json().removed, false, "someone else's report stays");
+  assert.equal((await del('/items/dm-t2/damaged', A)).json().removed, true, 'an admin may cancel any');
+});
+
 test('find unreadable files adds tracks the scanner could not read', async () => {
   assert.equal((await post('/damaged/scan', V)).statusCode, 403);
   assert.equal((await post('/damaged/scan', A)).json().added, 1);

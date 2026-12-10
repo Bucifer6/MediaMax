@@ -1,6 +1,6 @@
 /**
  * Damaged tracks: a listener reports a track with one tap on Now Playing (optionally with a reason: stutters, skips,
- * cut off, won't play; once per track, a new report replaces the reason), and admins get the list to clean up. "Find unreadable files" adds the tracks whose files
+ * cut off, won't play; once per track, a new report replaces the reason; pressing again cancels it), and admins get the list to clean up. "Find unreadable files" adds the tracks whose files
  * the scanner could not read (empty, or ffprobe found no audio). An admin may take a track off the list, or delete it:
  * its files are removed from disk (only files inside its library's folders), then the track, and its album and artist
  * when nothing is left in them, the way a library scan drops what is gone. A file that cannot be removed (read-only
@@ -33,10 +33,19 @@ export function reportDamaged(user: User, itemId: string, body: { reason?: unkno
   return { ok: true };
 }
 
-/** Whether the caller already reported this item (for the button's state). */
-export function damagedState(itemId: string): { reported: boolean; reason: DamagedReason | null } {
-  const r = db.get<{ reason: DamagedReason }>('SELECT reason FROM damaged_reports WHERE item_id = ?', itemId);
-  return { reported: !!r, reason: r?.reason ?? null };
+/** Whether the caller has this item on the list (the button is lit, and a second press cancels it). */
+export function damagedState(user: User, itemId: string): { reported: boolean; reason: DamagedReason | null } {
+  const r = db.get<{ reason: DamagedReason; user_id: string | null }>('SELECT reason, user_id FROM damaged_reports WHERE item_id = ?', itemId);
+  return { reported: !!r && r.user_id === user.id, reason: r?.reason ?? null };
+}
+
+/** Cancel a report pressed in error: the reporter's own (an admin may cancel any). */
+export function cancelDamaged(user: User, itemId: string): { ok: true; removed: boolean } {
+  assertCanSee(user, itemId);
+  const r = user.isAdmin
+    ? db.run('DELETE FROM damaged_reports WHERE item_id = ?', itemId)
+    : db.run('DELETE FROM damaged_reports WHERE item_id = ? AND user_id = ?', itemId, user.id);
+  return { ok: true, removed: Number(r.changes ?? 0) > 0 };
 }
 
 export function listDamaged(admin: User): DamagedReport[] {

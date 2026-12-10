@@ -6545,6 +6545,7 @@ export const en = {
   'app.damaged.report': 'Report damaged',
   'app.damaged.reported': 'Reported',
   'app.damaged.thanks': 'Thanks, the track is on the damaged list.',
+  'app.damaged.cancelled': 'Report cancelled',
   'app.damaged.reason.reported': 'Reported as damaged',
   'app.damaged.reason.stutters': 'Stutters or crackles',
   'app.damaged.reason.skips': 'Skips or jumps',
