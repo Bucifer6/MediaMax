@@ -1,7 +1,15 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.17
+version: 1.0.18
 ---
+
+**Radio, club-set DJ and damaged-track reports in 1.0.18**
+
+- **Radio in the phone app.** Start a radio from a song, an album, an artist or a whole music library, or choose a genre, mood, beat and decade. **Random play** shuffles the library (or one genre) with plain track changes and no DJ blends.
+- **Your DJ plays like a club set.** A session starts in one kind of music (EDM & dance, hip-hop & rap, Latin & reggaeton, manele, a decade, club or driving music…) and stays there. **Switch it up** moves to a different set each time instead of going back and forth between the same two.
+- **Better mixing on phones.** Transitions no longer all sound like the same smooth blend: bass swaps, echo outs, filter sweeps and fades now each sound different, and they vary from one track to the next. **Previous** goes back to the previous song during a mix instead of restarting the current one. iPhones no longer stutter after a long mix (this part needs the new app version).
+- **Now Playing on phones scrolls.** Scroll down for the whole Up Next list, the full visualiser or the lyrics. Up Next always starts at the song that's playing, during DJ play too.
+- **Report damaged tracks with one tap** on Now Playing, in the app and on the web; tap it again to cancel a report made by mistake. Admins get the list under **Admin → Damaged tracks**, can add files the server couldn't read, and can delete the selected tracks from disk after confirming. Only files inside the library's folders are deleted.
 
 **Plex sign-in fixed in 1.0.17**
 
