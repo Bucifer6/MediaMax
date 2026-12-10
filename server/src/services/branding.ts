@@ -249,7 +249,13 @@ const ASSET_FIELD: Record<BrandingAssetKind, (b: StoredBranding, url: string | n
 const ALLOWED_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.gif', '.avif']);
 /** The bytes are an image of that kind: a page or text renamed to logo.png would break the logo everywhere. */
 function isImageFile(ext: string, data: Buffer): boolean {
-  if (ext === '.svg') return /^\uFEFF?\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(data.subarray(0, 4096).toString('utf8'));
+  if (ext === '.svg') {
+    // Before <svg> only an XML line, comments or a doctype (a web page with an inline icon has <html> first). Flat
+    // patterns on purpose: a repeated group here could take very long on a crafted file.
+    const head = data.subarray(0, 4096).toString('utf8');
+    const at = head.search(/<svg[\s>]/i);
+    return at >= 0 && /^\uFEFF?\s*$/.test(head.slice(0, at).replace(/<[?!][^<>]*>/g, ''));
+  }
   if (ext === '.ico') return data.length > 4 && data.readUInt32BE(0) === 0x100;
   if (ext === '.avif') return data.subarray(4, 8).toString('latin1') === 'ftyp' && /^avi[fs]$/.test(data.subarray(8, 12).toString('latin1'));
   return imageExtension(data) !== null;

@@ -103,13 +103,14 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string; codeChallenge?: string } }>('/auth/oidc/start', async (req, reply) => {
     // One origin for both the IdP callback and the allowed token redirect.
     const base = trimTrailingSlashes(getSettings().publicUrl ?? '') || `${req.protocol}://${req.host}`;
-    const back = (redirect: string, msg: string) => reply.redirect(`${redirect}#error=${encodeURIComponent(msg)}`);
+    // The browser came by a link: a failure shows on this server's own sign-in page (a relative address, so nothing in
+    // the request picks where it goes), like the callback's #error=….
+    const back = (msg: string) => reply.redirect(`/login#error=${encodeURIComponent(msg)}`);
     let redirect: string;
     try {
       redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);
     } catch {
-      // Usually the page was opened by another address than the Public URL; our own sign-in page says so.
-      return back(`${base}/login`, `Single sign-on only works from ${base}`);
+      return back(`Single sign-on only works from ${base}`); // usually opened by another address than the Public URL
     }
     try {
       const { url, state } = await oidc.startLogin(base, redirect, deviceFromRequest(req, req.query as any), req.query.codeChallenge);
@@ -117,7 +118,7 @@ export default async function authRoutes(app: FastifyInstance) {
       reply.header('Set-Cookie', `mm_oidc_state=${state}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
       return reply.redirect(url);
     } catch (e) {
-      return back(redirect, e instanceof HttpError ? e.message : 'Single sign-on failed');
+      return back(e instanceof HttpError ? e.message : 'Single sign-on failed');
     }
   });
   app.get<{ Querystring: { state?: string; code?: string; error?: string; error_description?: string } }>('/auth/oidc/callback', async (req, reply) => {

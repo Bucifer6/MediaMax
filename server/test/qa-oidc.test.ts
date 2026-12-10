@@ -51,12 +51,12 @@ test('SSO that cannot start sends the browser back to the sign-in page with the 
   try {
     const down = await app.inject({ url: '/api/v1/auth/oidc/start' });
     assert.equal(down.statusCode, 302);
-    assert.match(String(down.headers.location), /\/login#error=Could%20not%20reach%20the%20SSO%20provider/);
-    // Opened by another address than the Public URL: back to the server's own sign-in page, saying why.
+    assert.match(String(down.headers.location), /^\/login#error=Could%20not%20reach%20the%20SSO%20provider/);
+    // Opened by another address than the Public URL: back to the sign-in page, saying which address works.
     updateSettings({ publicUrl: 'https://media.example.com' });
     const elsewhere = await app.inject({ url: `/api/v1/auth/oidc/start?redirect=${encodeURIComponent('http://localhost/login')}` });
     assert.equal(elsewhere.statusCode, 302);
-    assert.match(String(elsewhere.headers.location), /^https:\/\/media\.example\.com\/login#error=Single%20sign-on%20only%20works%20from/);
+    assert.match(String(elsewhere.headers.location), /^\/login#error=Single%20sign-on%20only%20works%20from%20https%3A%2F%2Fmedia\.example\.com/);
   } finally {
     globalThis.fetch = originalFetch;
     updateSettings({ oidc: original, publicUrl });
