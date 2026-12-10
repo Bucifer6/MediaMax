@@ -62,7 +62,7 @@
 .notif-dot { flex: none; margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .notif-empty { padding: 28px 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--text-2); }
 .notif-empty p { margin: 4px 0 0; color: var(--text); font-weight: 600; }
-.notif-foot { border-top: 1px solid var(--line); padding: 10px 14px; font-size: 0.84rem; }
+.notif-foot { border-top: 1px solid var(--line); padding: 10px 14px; font-size: 0.84rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .notif-foot a { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .notif-foot a:hover { color: var(--text); }
 @media (max-width: 900px) {

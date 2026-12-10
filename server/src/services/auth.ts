@@ -5,7 +5,7 @@ import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
   AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, PosterRatingSource, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
-import { POSTER_BADGE_KINDS, POSTER_RATING_SOURCES } from '@mediamax/shared';
+import { NOTIFICATION_TOPICS, POSTER_BADGE_KINDS, POSTER_RATING_SOURCES, type NotificationPrefs } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId, newToken, sha256, shortCode } from '../util/ids.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, retryLater, unauthorized } from '../util/errors.js';
@@ -254,6 +254,13 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
     const pb = normalizePosterBadges(prefs.posterBadges);
     if (pb) prefs.posterBadges = pb;
     else delete prefs.posterBadges;
+  }
+  // Notification topics: only known topics, only booleans; merged key by key (a patch names just what it changes).
+  if (prefs.notifications !== undefined) {
+    const src = { ...(stored.notifications ?? {}), ...(patch.notifications && typeof patch.notifications === 'object' ? patch.notifications : {}) } as Record<string, unknown>;
+    const merged: Partial<NotificationPrefs> = {};
+    for (const k of NOTIFICATION_TOPICS) if (typeof src[k] === 'boolean') merged[k] = src[k] as boolean;
+    prefs.notifications = merged;
   }
   const xf = Number(prefs.musicCrossfadeSec);
   prefs.musicCrossfadeSec = Number.isFinite(xf) ? Math.max(0, Math.min(12, Math.round(xf))) : 0;

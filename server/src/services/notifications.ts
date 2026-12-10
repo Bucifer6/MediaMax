@@ -1,8 +1,11 @@
 /**
- * In-app notifications. New episodes of a show a viewer watches (or has on My List) create one notification per
- * show per scan, pushed live over the WebSocket as a `notification` event.
+ * In-app notifications, pushed live over the WebSocket as a `notification` event. New episodes of a show a viewer
+ * watches (or has on My List) make one per show per scan; new movies, series, albums and books one per kind per scan
+ * (named when there are a few, counted when there are more). Each person chooses the topics they hear about
+ * (preferences.notifications; NOTIFICATION_TOPIC maps a kind to its topic).
  */
-import type { AppNotification, I18nText, NotificationKind, NotificationsResponse, User } from '@mediamax/shared';
+import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATION_TOPIC } from '@mediamax/shared';
+import type { AppNotification, I18nText, NotificationKind, NotificationTopic, NotificationsResponse, User } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { events, bus } from './events.js';
 import { accessClause } from './items.js';
@@ -59,7 +62,21 @@ export function markRead(user: User, ids?: string[] | null): { unread: number } 
 export type NotifyText = I18nText | string;
 export interface NewNotification { kind: NotificationKind; itemId: string | null; title: NotifyText; body?: NotifyText | null; link?: string | null }
 
-export function notify(userId: string, n: NewNotification): AppNotification {
+/** Does this person want notifications of this topic (their choice, else the default)? */
+export function wantsTopic(user: Pick<User, 'preferences'> | null, topic: NotificationTopic): boolean {
+  const v = user?.preferences?.notifications?.[topic];
+  return typeof v === 'boolean' ? v : DEFAULT_NOTIFICATION_PREFS[topic];
+}
+
+/** Send one notification, unless its topic is turned off for this person (then null). */
+export function notify(userId: string, n: NewNotification): AppNotification | null {
+  let user: User | null = null;
+  try {
+    user = getUser(userId);
+  } catch {
+    /* deleted meanwhile */
+  }
+  if (user && !wantsTopic(user, NOTIFICATION_TOPIC[n.kind])) return null;
   const id = newId();
   const en = translator('en');
   const plain = (v: NotifyText | null | undefined) => (v == null ? null : typeof v === 'string' ? v : render(en, v));
@@ -69,12 +86,6 @@ export function notify(userId: string, n: NewNotification): AppNotification {
     ...(n.link ? { link: n.link } : {}), ...(Object.keys(keys).length ? { i18n: JSON.stringify(keys) } : {}),
   });
   db.run(`DELETE FROM notifications WHERE user_id = ? AND id NOT IN (SELECT id FROM notifications WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${KEEP})`, userId, userId);
-  let user: User | null = null;
-  try {
-    user = getUser(userId);
-  } catch {
-    /* deleted meanwhile */
-  }
   const notification = toNotification(db.get(`${SELECT} WHERE n.id = ?`, id)!, userT(user));
   events.toUser(userId, { type: 'notification', notification, unread: unreadCount(userId) });
   return notification;
@@ -123,20 +134,89 @@ export function notifyNewEpisodes(itemIds: string[]): number {
       if (!visible.length) continue;
       const v0 = visible[0];
       const c = code(v0.parent_idx, v0.idx);
-      notify(uid, visible.length === 1
+      if (!wantsTopic(user, 'newEpisodes')) continue;
+      const sentTo = notify(uid, visible.length === 1
         ? { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisode', { show: show.title }), body: c && v0.title ? tx('server.notif.codeAndTitle', { code: c, title: v0.title }) : c ?? v0.title ?? null }
         : { kind: 'new-episode', itemId: v0.id, title: tx('server.notif.newEpisodes', { count: visible.length, show: show.title }), body: c ?? v0.title ? tx('server.notif.fromEpisode', { episode: c ?? v0.title }) : null });
-      sent++;
+      if (sentTo) sent++;
     }
   }
   if (sent) log.info(`Sent ${sent} new-episode notification(s)`);
   return sent;
 }
 
-bus.on('library.new', ({ itemIds }: { itemIds: string[] }) => {
+/* ------------------------------ new in the library ------------------------------ */
+
+/** What counts as "new" for each topic: the item that was added (not its tracks or episodes). */
+const NEW_KINDS: { type: string; kind: NotificationKind; one: string; many: string }[] = [
+  { type: 'movie', kind: 'new-movie', one: 'server.notif.newMovie', many: 'server.notif.newMovies' },
+  { type: 'show', kind: 'new-show', one: 'server.notif.newShow', many: 'server.notif.newShows' },
+  { type: 'album', kind: 'new-album', one: 'server.notif.newAlbum', many: 'server.notif.newAlbums' },
+  { type: 'audiobook', kind: 'new-book', one: 'server.notif.newBook', many: 'server.notif.newBooks' },
+];
+/** Up to this many are named one by one; more make one counted notification. */
+const NAME_UP_TO = 3;
+
+/**
+ * Tell people about new movies, series, albums and audiobooks (after a library scan), each person only about what
+ * they can see (libraries, parental limits) and only for topics they have on. Returns how many were sent.
+ */
+export function notifyNewContent(itemIds: string[]): number {
+  if (!itemIds.length) return 0;
+  const rows: Row[] = [];
+  for (let i = 0; i < itemIds.length; i += 400) {
+    const chunk = itemIds.slice(i, i + 400);
+    rows.push(...db.all(`SELECT i.id, i.type, i.title, i.year, ar.title artist FROM items i LEFT JOIN items ar ON ar.id = i.parent_id AND i.type = 'album'
+      WHERE i.type IN (${NEW_KINDS.map(() => '?').join(',')}) AND i.id IN (${chunk.map(() => '?').join(',')})`, ...NEW_KINDS.map((k) => k.type), ...chunk));
+  }
+  if (!rows.length) return 0;
+  // In the order they were added (the scan's), not the database's.
+  const order = new Map(itemIds.map((id, i) => [id, i]));
+  rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  let sent = 0;
+  const users = db.all<{ id: string }>('SELECT id FROM users WHERE disabled = 0').map((r) => r.id);
+  for (const uid of users) {
+    let user: User;
+    try {
+      user = getUser(uid);
+    } catch {
+      continue;
+    }
+    const kinds = NEW_KINDS.filter((k) => wantsTopic(user, NOTIFICATION_TOPIC[k.kind]));
+    if (!kinds.length) continue;
+    const a = accessClause(user);
+    for (const k of kinds) {
+      const mine = rows.filter((r) => r.type === k.type);
+      if (!mine.length) continue;
+      // One query per person and kind (a big scan can add thousands).
+      const seen = new Set(db.all<{ id: string }>(`SELECT i.id FROM json_each(?) j JOIN items i ON i.id = j.value WHERE ${a.sql}`, JSON.stringify(mine.map((r) => r.id)), ...a.params).map((r) => r.id));
+      const visible = mine.filter((r) => seen.has(r.id));
+      if (!visible.length) continue;
+      const name = (r: Row) => (r.artist ? `${r.title} · ${r.artist}` : r.year ? `${r.title} (${r.year})` : r.title);
+      const v0 = visible[0];
+      const n: NewNotification = visible.length <= NAME_UP_TO
+        ? visible.length === 1
+          ? { kind: k.kind, itemId: v0.id, title: tx(k.one), body: name(v0), link: `/item/${v0.id}` }
+          : { kind: k.kind, itemId: v0.id, title: tx(k.many, { count: visible.length }), body: visible.map(name).join(', ') }
+        : { kind: k.kind, itemId: v0.id, title: tx(k.many, { count: visible.length }), body: tx('server.notif.titlesAndMore', { titles: visible.slice(0, 2).map(name).join(', '), count: visible.length - 2 }) };
+      if (notify(uid, n)) sent++;
+    }
+  }
+  if (sent) log.info(`Sent ${sent} new-in-the-library notification(s)`);
+  return sent;
+}
+
+bus.on('library.new', ({ itemIds, initial }: { itemIds: string[]; initial?: boolean }) => {
   try {
     notifyNewEpisodes(itemIds);
   } catch (e) {
     log.warn('New-episode notifications failed', (e as Error).message);
+  }
+  // A library's first scan adds everything it holds: that is not news.
+  if (initial) return;
+  try {
+    notifyNewContent(itemIds);
+  } catch (e) {
+    log.warn('New-content notifications failed', (e as Error).message);
   }
 });

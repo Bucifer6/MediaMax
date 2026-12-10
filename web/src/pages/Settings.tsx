@@ -6,7 +6,7 @@ import { AudioSettingsCard } from '../components/AudioSettings';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { SimklPin, TrackingSyncResult } from '@mediamax/shared';
 import type { Device, Item, PosterBadgeKind, PosterBadges, PosterCorner, PosterRatingSource, SubtitleStyle, SubtitleTextFilter, Theme, TraktDeviceCode, UserPreferences } from '@mediamax/shared';
-import { POSTER_BADGE_KINDS, POSTER_RATING_SOURCES } from '@mediamax/shared';
+import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATION_TOPICS, POSTER_BADGE_KINDS, POSTER_RATING_SOURCES, type NotificationTopic } from '@mediamax/shared';
 import { Fallback } from '../components/Cards';
 import { PosterOverlay } from '../components/PosterBadges';
 import { api } from '../api/endpoints';
@@ -1261,6 +1261,26 @@ function Services() {
   );
 }
 
+/** Settings → Notifications: one switch per topic (requests only when the server takes them). */
+function NotificationSettings() {
+  const { prefs, save } = usePrefs();
+  const { features } = useApp();
+  const cur = { ...DEFAULT_NOTIFICATION_PREFS, ...prefs.notifications };
+  const topics = NOTIFICATION_TOPICS.filter((k) => k !== 'requests' || features.requests);
+  return (
+    <div className="settings-card">
+      <h2>{tr('settings.notifications')}</h2>
+      <p className="muted">{tr('settings.notifications.intro')}</p>
+      <div className="switch-group">
+        {topics.map((k: NotificationTopic) => (
+          <Switch key={k} checked={cur[k]} onChange={(v) => save({ notifications: { ...cur, [k]: v } })}
+            label={tr(`settings.notifications.${k}` as MessageKey)} hint={tr(`settings.notifications.${k}.hint` as MessageKey)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LinkTab() {
   return (
     <div className="settings-card">
@@ -1288,6 +1308,7 @@ export default function SettingsPage() {
     { to: 'display', get label() { return tr('settings.display'); }, icon: 'monitor', keywords: 'language interface romanian theme dark light mode density compact comfortable trailer previews autoplay motion effects lite poster badges ratings imdb rotten tomatoes 4k hdr quality', get subtitle() { return tr('settings.themeModeDensityPreviews'); } },
     { to: 'appearance', get label() { return tr('settings.themes'); }, icon: 'palette', keywords: 'appearance colours colors look theme', get subtitle() { return tr('settings.pickHowLooks', { server: branding.serverName }); } },
     { to: 'playback', get label() { return tr('player.stat.playback'); }, icon: 'play', keywords: 'quality bitrate audio subtitles language captions autoplay next skip intro music crossfade replaygain lyrics karaoke visualiser night mode dialogue device codecs radio host dj your dj voice commentary play rules', get subtitle() { return tr('settings.qualityLanguagesSubtitlesAudio'); } },
+    { to: 'notifications', get label() { return tr('settings.notifications'); }, icon: 'bell', keywords: 'notifications alerts bell new movies series shows episodes music albums audiobooks books requests issues problems', get subtitle() { return tr('settings.notifications.subtitle'); } },
     ...(features.downloads && (user?.allowDownloads || user?.isAdmin) ? [{ to: 'downloads', get label() { return tr('settings.downloads'); }, icon: 'download' as IconName, keywords: 'offline sync auto download rules', get subtitle() { return tr('settings.keepTitlesOnYour'); } }] : []),
   ];
   const connected: Section[] = [
@@ -1336,6 +1357,7 @@ export default function SettingsPage() {
             <Route path="appearance" element={<Appearance />} />
             <Route path="browsing" element={<Navigate to="/settings/display" replace />} />
             <Route path="playback" element={<><Playback /><SubtitleSettings /><AudioSettingsCard /><MusicSettings /><RadioHostSettings /><YourDjSettings /><DeviceCapabilitiesCard /></>} />
+            <Route path="notifications" element={<NotificationSettings />} />
             <Route path="devices" element={<Devices />} />
             <Route path="downloads" element={<DownloadRulesSettings />} />
             <Route path="services" element={<Services />} />
