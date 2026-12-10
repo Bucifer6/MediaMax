@@ -222,6 +222,9 @@ export function pickFx(style: DjTransitionPreference, energyDelta: number, keyMa
 }
 
 const gridOf = (x: TrackAnalysis) => x.downbeatMs ?? x.beatOffsetMs;
+/** Where the outgoing track's last quarter starts (the earliest mix-out) and the incoming one's first quarter ends (the latest mix-in), as on the server. */
+export const lastQuarterStart = (cueInMs: number, cueOutMs: number) => cueInMs + 0.75 * Math.max(0, cueOutMs - cueInMs);
+export const firstQuarterEnd = (cueInMs: number, cueOutMs: number) => cueInMs + 0.25 * Math.max(0, cueOutMs - cueInMs);
 
 /** Plain crossfade between the audible ends of two tracks. */
 export function fixedFade(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference = 'auto'): DjTransition {
@@ -231,9 +234,9 @@ export function fixedFade(a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackA
   const cueOut = end && end > 0 ? Math.min(end, durA || Infinity) : durA;
   // the style's length for alike tracks, shorter for different ones (fadeLengthMs)
   let len = fadeLengthMs(aa, ab, style);
-  // Never more than a third of either track.
-  if (durA > 0) len = Math.min(len, durA / 3);
-  if (durB > 0) len = Math.min(len, durB / 3);
+  // Inside A's last quarter and B's first quarter: never more than a quarter of either track.
+  if (durA > 0) len = Math.min(len, durA / 4);
+  if (durB > 0) len = Math.min(len, durB / 4);
   len = Math.max(0, Math.round(len));
   const beatMs = aa?.bpm ? 60000 / aa.bpm : null;
   const fx = pickFx(style, (ab?.energy ?? 0.5) - (aa?.energy ?? 0.5), camelotMatch(aa?.camelot, ab?.camelot), false);
@@ -263,14 +266,18 @@ export function planAutomix(
   const barA = beatA * 4;
   const gridA = gridOf(aa)!;
   const cueOutA = Math.min(aa.cues?.endMs ?? (aa.cueOutMs || durA), durA || Infinity);
+  // Tracks merge only in A's last quarter and B's first quarter (of their audible parts).
+  const outFrom = lastQuarterStart(aa.cueInMs, cueOutA);
+  const inUntil = firstQuarterEnd(ab.cueInMs, ab.cues?.endMs ?? (ab.cueOutMs || durB));
   // Incoming: the server's mix-in cue (first downbeat after the leading silence), else the intro phrase / first bar line.
   const introB = ab.phrases?.find((p) => p.type === 'intro');
   const mixIn = ab.cues?.mixInMs ?? (introB && introB.startMs >= ab.cueInMs - 50 ? introB.startMs : nextBarMs(ab.cueInMs - 1, ab.bpm, gridOf(ab)) ?? ab.cueInMs);
+  if (mixIn > inUntil + 1) return fixedFade(a, aa, b, ab, style);
   let bars = BLEND_BARS[style];
   const fits = (n: number) => {
     const len = n * barA;
-    // At most ~34 s (16 bars down to ~113 BPM) and 40 % of either track (the incoming one covers len × ratio of its own time).
-    return len <= 34000 && len <= durA * 0.4 && (durB <= 0 || len * ratio <= (durB - mixIn) * 0.6);
+    // At most ~34 s (16 bars down to ~113 BPM), inside A's last quarter, and 40 % of B (it covers len × ratio of its own time).
+    return len <= 34000 && len <= cueOutA - outFrom && (durB <= 0 || len * ratio <= (durB - mixIn) * 0.4);
   };
   while (bars > 2 && !fits(bars)) bars /= 2;
   if (!fits(bars)) return fixedFade(a, aa, b, ab, style);
@@ -283,7 +290,7 @@ export function planAutomix(
   const outroStart = cueOut ?? outro?.startMs ?? (room(aa.outroStartMs) ? aa.outroStartMs : null);
   let mixOut: number;
   let phraseAligned = false;
-  if (outroStart != null && outroStart >= durA * 0.5) {
+  if (outroStart != null && outroStart >= outFrom - 1) {
     mixOut = nextBarMs(outroStart - 1, aa.bpm, gridA) ?? outroStart;
     phraseAligned = cueOut != null || !!outro;
   } else {
@@ -291,7 +298,8 @@ export function planAutomix(
     const bar = nextBarMs(latest, aa.bpm, gridA) ?? latest;
     mixOut = bar > latest + 1 ? bar - barA : bar;
   }
-  if (mixOut < 0) return fixedFade(a, aa, b, ab, style);
+  if (mixOut < outFrom - 1) mixOut += barA; // the last bar line that fits fell just before the last quarter
+  if (mixOut < 0 || mixOut < outFrom - 1 || mixOut + len > cueOutA + barA) return fixedFade(a, aa, b, ab, style);
   const keyMatch = camelotMatch(aa.camelot, ab.camelot);
   const fx = pickFx(style, (ab.energy ?? 0.5) - (aa.energy ?? 0.5), keyMatch, true);
   return {

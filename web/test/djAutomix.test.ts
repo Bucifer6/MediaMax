@@ -70,8 +70,8 @@ test('tempo folding, far tempos and unanalysed tracks fall back to a ~6 s crossf
   assert.equal(none.mixOutMs, 240000 - 6000);
   assert.equal(none.mixInMs, 0);
   assert.equal(none.fx, 'none');
-  // Short tracks: never more than a third of either.
-  assert.equal(fixedFade(item('s', { durationMs: 9000 }), null, b, null).crossfadeMs, 3000);
+  // Short tracks: inside the last / first quarter, never more than a quarter of either.
+  assert.equal(fixedFade(item('s', { durationMs: 9000 }), null, b, null).crossfadeMs, 2250);
   // 6 % is the automix limit: 7 % apart is a crossfade.
   assert.equal(planAutomix(a, ana('a', 107), b, ana('b', 100)).style, 'fade');
   assert.equal(planAutomix(a, ana('a', 105), b, ana('b', 100)).style, 'blend');
@@ -247,4 +247,23 @@ test('reduced plans: what a player cannot render is dropped and listed', () => {
   // sanitizePlan applies both
   const s = sanitizePlan(blend, item('a'), ana('a', 120), item('b'), ana('b', 123.6, { cueInMs: 0 }), 'auto', 0.06, { eq: false });
   assert.deepEqual(s.reduced, ['eq']);
+});
+
+test('local automix merges only in the last quarter of A and the first quarter of B', () => {
+  const a = item('a');
+  const b = item('b');
+  for (const style of ['auto', 'smooth', 'energetic', 'minimal'] as const) {
+    for (const [ba, bb, extra] of [[128, 126, {}], [140, 71, {}], [128, 100, {}], [null, 120, {}], [124, 124, { outroStartMs: 120000 }], [124, 124, { outroStartMs: 220000 }]] as const) {
+      const aa = ana('a', ba, extra);
+      const ab = ana('b', bb);
+      const t = planAutomix(a, aa, b, ab, style);
+      const from = 120 + 0.75 * (238000 - 120);
+      assert.ok(t.mixOutMs >= from - 1, `${style} ${ba}/${bb}: mix-out ${t.mixOutMs} before the last quarter ${from}`);
+      assert.ok(t.mixInMs <= 120 + 0.25 * (238000 - 120) + 1, `${style}: mix-in ${t.mixInMs} after the first quarter`);
+    }
+  }
+  // An outro that starts before the last quarter is not used: the blend moves into the last quarter.
+  const early = planAutomix(a, ana('a', 124, { outroStartMs: 120000 }), b, ana('b', 124));
+  assert.equal(early.style, 'blend');
+  assert.ok(early.mixOutMs >= 178000);
 });

@@ -275,6 +275,148 @@ export function phraseMixPoints(phrases: DjPhrase[], downbeatMs: number, bpm: nu
   return { mixInMs: Math.round(downbeatMs), mixOutMs: Math.round(mixOut), fromOutro };
 }
 
+/* ------------------------------ best mix points ------------------------------ */
+
+/** Tracks merge only in the outgoing track's last quarter and the incoming track's first quarter (of their audible parts). */
+export const MIX_OUT_FROM = 0.75;
+export const MIX_IN_UNTIL = 0.25;
+
+type MixTrack = Pick<TrackAnalysis, 'bpm' | 'downbeatMs' | 'beatOffsetMs' | 'cueInMs' | 'cueOutMs' | 'phrases'>;
+
+/** Where a track's last quarter starts (the earliest mix-out). */
+export const lastQuarterStart = (a: Pick<TrackAnalysis, 'cueInMs' | 'cueOutMs'>): number => a.cueInMs + MIX_OUT_FROM * Math.max(0, a.cueOutMs - a.cueInMs);
+/** Where a track's first quarter ends (the latest mix-in). */
+export const firstQuarterEnd = (b: Pick<TrackAnalysis, 'cueInMs' | 'cueOutMs'>): number => b.cueInMs + MIX_IN_UNTIL * Math.max(0, b.cueOutMs - b.cueInMs);
+
+type PointKind = 'outro' | 'loudness' | 'phrase' | 'eight' | 'bar' | 'loose';
+interface MixPoint {
+  ms: number;
+  kind: PointKind;
+  /** The phrase that plays from this point (null without phrases). */
+  phrase: DjPhrase | null;
+}
+
+/** How good a phrase is to leave a track in, and to come into one in (a drop is the worst place to leave). */
+const OUT_TYPE: Record<DjPhraseType, number> = { outro: 1, breakdown: 0.8, verse: 0.55, intro: 0.5, buildup: 0.35, drop: 0.15 };
+const IN_TYPE: Record<DjPhraseType, number> = { intro: 1, breakdown: 0.75, verse: 0.6, buildup: 0.55, drop: 0.3, outro: 0.1 };
+/** A phrase line beats an 8-bar line beats a bar line. */
+const ALIGN: Record<PointKind, number> = { outro: 1, loudness: 0.8, phrase: 1, eight: 0.65, bar: 0.35, loose: 0.2 };
+/** Above this many bar lines in a window only every 4th is a candidate (phrase starts always are). */
+const MAX_BAR_POINTS = 64;
+
+/**
+ * Candidate mix points of a track inside [lo, hi]: its phrase starts, then its bar lines (8-bar lines counted from the
+ * first downbeat), and `extra` points (snapped down to a bar). Without a beat grid: lo, hi and the extras.
+ */
+function mixPoints(t: MixTrack, lo: number, hi: number, extra: { ms: number; kind: PointKind }[] = []): MixPoint[] {
+  if (!(hi >= lo)) return [];
+  const out: MixPoint[] = [];
+  const phrases = t.phrases ?? [];
+  const at = (ms: number) => phraseAt(phrases, ms + 1);
+  const grid = t.downbeatMs ?? t.beatOffsetMs;
+  const bar = t.bpm && grid != null ? 240000 / t.bpm : null;
+  const tol = bar ? bar / 4 : 250;
+  for (const p of phrases) if (p.startMs >= lo - 1 && p.startMs <= hi + 1) out.push({ ms: p.startMs, kind: p.type === 'outro' ? 'outro' : 'phrase', phrase: p });
+  const near = (ms: number) => out.some((x) => Math.abs(x.ms - ms) < tol);
+  for (const e of extra) {
+    let ms = bar && grid != null ? grid + Math.floor((e.ms - grid) / bar + 1e-6) * bar : e.ms;
+    if (ms < lo) ms = e.ms;
+    if (ms >= lo - 1 && ms <= hi + 1 && !near(ms)) out.push({ ms, kind: e.kind, phrase: at(ms) });
+  }
+  if (bar && grid != null) {
+    const first = Math.ceil((lo - grid) / bar - 1e-6);
+    const last = Math.floor((hi - grid) / bar + 1e-6);
+    const step = last - first + 1 > MAX_BAR_POINTS ? 4 : 1;
+    // grid is the first downbeat when one is known, so 8-bar lines are every 8th bar from it.
+    for (let k = first; k <= last; k++) {
+      const ms = grid + k * bar;
+      const eight = ((k % 8) + 8) % 8 === 0;
+      if ((k - first) % step && !eight) continue;
+      if (!near(ms)) out.push({ ms, kind: eight ? 'eight' : 'bar', phrase: at(ms) });
+    }
+  } else {
+    for (const ms of [lo, hi]) if (!near(ms)) out.push({ ms, kind: 'loose', phrase: at(ms) });
+  }
+  return out;
+}
+
+/** A phrase line of `t` within half a bar (250 ms without a grid) of `ms`, and the phrase that starts there. */
+function lineAt(t: MixTrack, ms: number): { hit: boolean; next: DjPhrase | null } {
+  const tol = t.bpm ? 120000 / t.bpm : 250;
+  for (const p of t.phrases ?? []) if (Math.abs(p.startMs - ms) <= tol) return { hit: true, next: p };
+  return { hit: false, next: null };
+}
+
+export interface BestMixPoints {
+  mixOutMs: number;
+  mixInMs: number;
+  /** The mix-out sits on a phrase line (an outro or another phrase start). */
+  phraseAligned: boolean;
+  outKind: PointKind;
+  outPhrase: DjPhraseType | null;
+  inPhrase: DjPhraseType | null;
+}
+
+/**
+ * The best moment to merge A into B: a mix-out in A's last quarter (the whole blend of `lenMs` fitting before A's
+ * cue-out) and a mix-in in B's first quarter, chosen by score among their phrase starts and bar lines:
+ *  - leave A at an outro or breakdown on a phrase line, never in the middle of a drop;
+ *  - come into B at its intro (or another calm phrase) on a phrase line;
+ *  - B's next phrase (its drop or verse) lands as the blend ends, and A's blend ends at its end or on a phrase line;
+ *  - the two sides' phrase energies are alike;
+ *  - little of A is cut after the blend, little of B's intro is skipped, and the blend stays in B's first quarter.
+ * `ratio` is B's playback rate during the blend (B covers lenMs × ratio of its own time). Without B only A's side is
+ * scored (the lite automix cue points); `extraOut` adds outgoing candidates (the loudness outro).
+ */
+export function bestMixPoints(a: MixTrack, b: MixTrack | null, lenMs: number, ratio = 1, extraOut: { ms: number; kind: PointKind }[] = []): BestMixPoints {
+  const loA = lastQuarterStart(a);
+  // Up to a quarter bar past the latest start still counts (the blend is then trimmed to end at A's cue-out), so an
+  // outro line just short of the planned blend is kept rather than left.
+  const hiA = Math.max(loA, a.cueOutMs - lenMs + (a.bpm && (a.downbeatMs ?? a.beatOffsetMs) != null ? 60000 / a.bpm : 0));
+  const quarterA = Math.max(1, a.cueOutMs - loA);
+  let outs = mixPoints(a, loA, hiA, extraOut);
+  if (!outs.length) outs = [{ ms: hiA, kind: 'loose', phrase: phraseAt(a.phrases, hiA + 1) }];
+  // B: from its first downbeat (bar 1 after the leading silence) to the end of its first quarter.
+  const inLo = b ? firstDownbeat(b) : 0;
+  const quarterEndB = b ? firstQuarterEnd(b) : 0;
+  let ins: MixPoint[] = b ? mixPoints(b, inLo, Math.max(inLo, quarterEndB)) : [{ ms: 0, kind: 'loose', phrase: null }];
+  if (b && b.bpm && (b.downbeatMs ?? b.beatOffsetMs) != null) ins = ins.filter((p) => p.kind !== 'loose');
+  if (!ins.length) ins = [{ ms: inLo, kind: 'loose', phrase: b ? phraseAt(b.phrases, inLo + 1) : null }];
+  const r = ratio || 1;
+  const quarterB = b ? Math.max(1, quarterEndB - b.cueInMs) : 1;
+
+  // Per-point parts (pairs only add what needs both sides).
+  const outScore = outs.map((o) => {
+    const end = o.ms + lenMs;
+    const endsWell = end >= a.cueOutMs - (a.bpm ? 120000 / a.bpm : 500) || lineAt(a, end).hit;
+    const tail = Math.max(0, a.cueOutMs - end) / quarterA;
+    // Without phrases, the loudness outro (energy falling away) is the outro.
+    return (o.phrase ? OUT_TYPE[o.phrase.type] : o.kind === 'loudness' ? OUT_TYPE.outro : 0.5) + 0.6 * ALIGN[o.kind] + (endsWell ? 0.4 : 0) - 0.5 * tail;
+  });
+  let best = { s: -Infinity, o: outs[0], i: ins[0] };
+  for (let oi = 0; oi < outs.length; oi++) {
+    const o = outs[oi];
+    for (const i of ins) {
+      let s = outScore[oi];
+      if (b) {
+        s += (i.phrase ? IN_TYPE[i.phrase.type] : 0.5) + 0.6 * ALIGN[i.kind];
+        const landB = i.ms + lenMs * r;
+        const land = lineAt(b, landB);
+        if (land.hit) s += land.next && (land.next.type === 'drop' || land.next.type === 'verse') ? 0.6 : 0.4;
+        s += o.phrase && i.phrase ? 0.5 * (1 - Math.min(1, Math.abs(o.phrase.energy - i.phrase.energy))) : 0.25;
+        s -= 0.3 * Math.max(0, i.ms - inLo) / quarterB;
+        s -= 0.6 * Math.min(1, Math.max(0, landB - quarterEndB) / Math.max(1, lenMs * r));
+      }
+      if (s > best.s + 1e-9) best = { s, o, i };
+    }
+  }
+  return {
+    mixOutMs: Math.round(best.o.ms), mixInMs: Math.round(b ? best.i.ms : 0),
+    phraseAligned: best.o.kind === 'outro' || best.o.kind === 'phrase', outKind: best.o.kind,
+    outPhrase: best.o.phrase?.type ?? null, inPhrase: best.i.phrase?.type ?? null,
+  };
+}
+
 /** The phrase that contains `ms` (or null). */
 export function phraseAt(phrases: DjPhrase[] | null | undefined, ms: number): DjPhrase | null {
   if (!phrases?.length) return null;
@@ -293,37 +435,22 @@ export function firstDownbeat(b: Pick<TrackAnalysis, 'bpm' | 'downbeatMs' | 'bea
 }
 
 /**
- * Automix cue points (lite DJ / smart crossfade) from a stored analysis: start at the first downbeat, blend out at
- * the outro phrase (else the last 16/32 bars on an 8-bar line, else the loudness outro snapped to a bar, else ~10 s
- * before the end). The same rules as planTransition, without needing the next track.
+ * Automix cue points (lite DJ / smart crossfade) from a stored analysis: start at the first downbeat (inside the first
+ * quarter), blend out at the best point of the last quarter (bestMixPoints without a next track: the outro phrase,
+ * another phrase line, the loudness outro snapped to a bar, else a bar line near the end; ~10 s before the end
+ * without a beat). The same rules as planTransition, without needing the next track.
  */
 export function trackCues(a: Omit<TrackAnalysis, 'cues'>): TrackCues {
   const endMs = Math.max(0, a.cueOutMs || a.durationMs);
-  const mixInMs = Math.round(Math.min(firstDownbeat(a), Math.max(a.cueInMs, endMs - 1000)));
-  const earliest = Math.min(endMs, a.cueInMs + Math.min(30000, (endMs - a.cueInMs) / 3));
-  const bar = a.bpm ? 240000 / a.bpm : null;
-  const grid = a.downbeatMs ?? a.beatOffsetMs;
-  let mixOutMs: number | null = null;
-  let source: TrackCues['source'] = 'fallback';
-  if (a.phrases?.length && a.downbeatMs != null && a.bpm) {
-    const p = phraseMixPoints(a.phrases, a.downbeatMs, a.bpm, endMs);
-    if (p.mixOutMs >= earliest && p.mixOutMs < endMs) {
-      mixOutMs = p.mixOutMs;
-      source = p.fromOutro ? 'outro' : 'phrase';
-    }
-  }
-  if (mixOutMs == null && a.outroStartMs != null && a.outroStartMs >= earliest && a.outroStartMs < endMs) {
-    mixOutMs = bar && grid != null ? grid + Math.floor((a.outroStartMs - grid) / bar + 1e-6) * bar : a.outroStartMs;
-    if (mixOutMs < earliest) mixOutMs = a.outroStartMs;
-    source = 'loudness';
-  }
-  if (mixOutMs == null) {
-    mixOutMs = Math.max(earliest, endMs - 10000);
-    if (bar && grid != null) {
-      const snapped = grid + Math.floor((mixOutMs - grid) / bar + 1e-6) * bar;
-      if (snapped >= earliest) mixOutMs = snapped;
-    }
-  }
+  const span = { ...a, cueOutMs: endMs };
+  const mixInMs = Math.round(Math.max(Math.min(a.cueInMs, endMs), Math.min(firstDownbeat(a), firstQuarterEnd(span), endMs - 1000)));
+  const bar = a.bpm && (a.downbeatMs ?? a.beatOffsetMs) != null ? 240000 / a.bpm : null;
+  // A short nominal blend: the player picks its own length and moves the point earlier when it needs more room.
+  const len = Math.min(bar ? 4 * bar : 10000, Math.max(0, endMs - lastQuarterStart(span)));
+  const extra = a.outroStartMs != null && a.outroStartMs < endMs ? [{ ms: a.outroStartMs, kind: 'loudness' as const }] : [];
+  const p = bestMixPoints(span, null, len, 1, extra);
+  const mixOutMs = Math.max(mixInMs, Math.min(p.mixOutMs, endMs));
+  const source: TrackCues['source'] = p.outKind === 'outro' ? 'outro' : p.outKind === 'phrase' ? 'phrase' : p.outKind === 'loudness' ? 'loudness' : 'fallback';
   let introEndMs: number | null = a.phrases && a.phrases.length > 1 ? a.phrases[0].endMs : a.introEndMs ?? null;
   if (introEndMs != null && (introEndMs <= mixInMs || introEndMs > mixOutMs)) introEndMs = null;
   return { mixInMs, introEndMs: introEndMs != null ? Math.round(introEndMs) : null, mixOutMs: Math.round(mixOutMs), endMs: Math.round(endMs), source };

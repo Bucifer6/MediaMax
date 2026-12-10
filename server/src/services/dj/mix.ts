@@ -6,7 +6,7 @@ import { badRequest, notFound } from '../../util/errors.js';
 import { parseJson } from '../../util/misc.js';
 import { getAnalysis, type MixFeatures } from './analysis.js';
 import { keyCompatibility } from './dsp.js';
-import { firstDownbeat, phraseAt, phraseMixPoints } from './phrases.js';
+import { bestMixPoints, firstDownbeat, firstQuarterEnd, lastQuarterStart, phraseAt, phraseMixPoints } from './phrases.js';
 export { firstDownbeat };
 import { skipStats } from './ai.js';
 import { effectiveRules, type EffectiveRules } from './rules.js';
@@ -71,6 +71,38 @@ export function tempoDistance(a: number | null, b: number | null): { d: number; 
     if (d < best.d) best = { d, ratio: a / (b * m) };
   }
   return best;
+}
+
+/**
+ * A DJ set keeps each next track close in tempo to the one before (half/double time aware): the narrowest of these
+ * changes that offers enough tracks, wider only when it doesn't; unknown or far tempos only when none fits.
+ */
+export const SET_TEMPO_TIERS = [0.04, 0.08, 0.12];
+/** A tempo tier is used when it holds at least this many candidates (or every candidate there is). */
+export const TEMPO_TIER_MIN = 3;
+
+/** Index of the tier of SET_TEMPO_TIERS `bpm` falls in after `refBpm`; tiers.length for an unknown tempo, +1 for a far one. */
+export function tempoTier(refBpm: number | null | undefined, bpm: number | null | undefined): number {
+  const t = tempoDistance(refBpm ?? null, bpm ?? null);
+  if (!t) return SET_TEMPO_TIERS.length;
+  const i = SET_TEMPO_TIERS.findIndex((limit) => t.d <= limit + 1e-9);
+  return i < 0 ? SET_TEMPO_TIERS.length + 1 : i;
+}
+
+/**
+ * Keep the candidates of the narrowest tempo tier (after `refBpm`) that has at least TEMPO_TIER_MIN of them (or all of
+ * the list); else the widest tier that has any; else the list as it is. Order within the list is kept.
+ */
+export function closestTempo<T>(list: T[], refBpm: number | null | undefined, bpmOf: (x: T) => number | null | undefined): T[] {
+  if (!refBpm || !list.length) return list;
+  const tiers = list.map((x) => tempoTier(refBpm, bpmOf(x)));
+  let lastAny: T[] | null = null;
+  for (let k = 0; k < SET_TEMPO_TIERS.length; k++) {
+    const within = list.filter((_, i) => tiers[i] <= k);
+    if (within.length >= Math.min(TEMPO_TIER_MIN, list.length)) return within;
+    if (within.length) lastAny = within;
+  }
+  return lastAny ?? list;
 }
 
 export interface PlanOptions {
@@ -197,62 +229,48 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
   const gridA = a.downbeatMs ?? a.beatOffsetMs;
   const gridB = b.downbeatMs ?? b.beatOffsetMs;
 
-  // Mix-out: start of A's outro phrase (phrase analysis), else the loudness-based outro (snapped to a bar below).
-  let phraseAligned = false;
-  let mixOut: number;
-  const ph = a.phrases?.length && a.downbeatMs != null && a.bpm ? phraseMixPoints(a.phrases, a.downbeatMs, a.bpm, a.cueOutMs) : null;
-  if (ph) {
-    mixOut = ph.mixOutMs;
-    phraseAligned = true;
-  } else mixOut = a.outroStartMs ?? Infinity;
+  // A blend needs both beat grids.
+  if (style === 'blend' && (!a.bpm || gridA == null || b.bpm == null || gridB == null)) style = 'fade';
+  const tempoRatio = style === 'blend' && tempo ? Math.round(tempo.ratio * 1e5) / 1e5 : 1; // 5 decimals: 0.1 % off drifts 60 ms a minute
 
-  // Mix-in: B's first downbeat (bar 1 of its intro phrase), else the first beat after its cue-in.
-  const mixIn = firstDownbeat(b);
+  // The tracks merge only in A's last quarter and B's first quarter (of their audible parts).
+  const outFrom = lastQuarterStart(a);
+  const room = Math.max(0, a.cueOutMs - outFrom);
+  const firstIn = firstDownbeat(b);
 
   // Length: whole phrases (4/8/16/32 bars) shaped by the outro/intro and the preference.
   let crossfade: number;
   if (style === 'blend') {
-    const outroLen = Math.max(0, a.cueOutMs - (Number.isFinite(mixOut) ? mixOut : a.cueOutMs));
+    const ph = a.phrases?.length && a.downbeatMs != null && a.bpm ? phraseMixPoints(a.phrases, a.downbeatMs, a.bpm, a.cueOutMs) : null;
+    const outroStart = Math.max(outFrom, ph?.fromOutro ? ph.mixOutMs : a.outroStartMs ?? outFrom);
+    const outroLen = Math.max(0, a.cueOutMs - outroStart);
     const introPhrase = b.phrases?.[0];
-    const introLen = introPhrase ? introPhrase.endMs - mixIn : b.introEndMs != null ? b.introEndMs - b.cueInMs : 0;
+    const introLen = introPhrase ? introPhrase.endMs - firstIn : b.introEndMs != null ? b.introEndMs - b.cueInMs : 0;
     let bars = snapBars(Math.max(outroLen, introLen) / barA);
     if (pref === 'minimal') bars = Math.min(bars, 8);
     else if (pref === 'energetic') bars = Math.max(8, Math.min(bars, 16));
     else if (pref === 'smooth') bars = Math.max(bars, 16);
     else bars = Math.max(8, Math.min(bars, 32));
     crossfade = Math.min(Math.max(bars * barA, 6000), pref === 'smooth' ? 48000 : 36000);
-  } else if (style === 'fade') crossfade = pref === 'minimal' ? 3500 : pref === 'smooth' ? 8000 : 5000;
-  else crossfade = 1500;
-
-  // Keep the whole transition inside A's audible part. On a phrase start, shorten the blend to the whole
-  // phrases that still fit (32 → 16 → 8 → 4 bars) rather than leaving the phrase line.
-  if (ph && style === 'blend' && mixOut + crossfade > a.cueOutMs) {
-    const fit = [32, 16, 8, 4].map((n) => n * barA).find((len) => len <= crossfade && mixOut + len <= a.cueOutMs + 0.25 * barA);
-    if (fit) crossfade = Math.min(fit, Math.max(1000, a.cueOutMs - mixOut));
+    // Whole phrases (32 → 16 → 8 → 4 bars) that fit in A's last quarter, and in B's first quarter when they can.
+    const inRoom = Math.max(0, firstQuarterEnd(b) - firstIn) / (tempoRatio || 1);
+    const lens = [32, 16, 8, 4].map((n) => n * barA).filter((len) => len <= crossfade + 1);
+    const fitsA = (len: number) => len <= room + 0.25 * barA;
+    const fit = lens.find((len) => fitsA(len) && len <= inRoom + 0.25 * barA) ?? lens.find(fitsA);
+    crossfade = fit != null ? Math.min(fit, Math.max(1000, room)) : Math.max(1000, Math.min(crossfade, room));
+  } else {
+    crossfade = style === 'fade' ? (pref === 'minimal' ? 3500 : pref === 'smooth' ? 8000 : 5000) : 1500;
+    crossfade = Math.max(Math.min(1000, crossfade), Math.min(crossfade, room));
   }
-  if (!Number.isFinite(mixOut) || mixOut + crossfade > a.cueOutMs) mixOut = a.cueOutMs - crossfade;
-  const earliest = a.cueInMs + Math.min(30000, a.durationMs / 3);
-  if (mixOut < earliest) {
-    mixOut = earliest;
-    phraseAligned = false;
-  }
-  if (mixOut + crossfade > a.cueOutMs) crossfade = Math.max(1000, a.cueOutMs - mixOut);
 
-  // Snap to A's grid: keep a phrase start as is; otherwise prefer an 8-bar line, then a bar.
-  if (a.bpm && gridA != null) {
-    const onBar = Math.abs(((mixOut - gridA) / barA) - Math.round((mixOut - gridA) / barA)) * barA < 5;
-    if (!onBar) {
-      phraseAligned = false;
-      const bar = gridA + Math.floor((mixOut - gridA) / barA + 1e-6) * barA;
-      const eight = gridA + Math.floor((mixOut - gridA) / (barA * 8) + 1e-6) * barA * 8;
-      mixOut = eight >= earliest && eight + crossfade <= a.cueOutMs + barA ? eight : bar;
-    }
-  } else if (style === 'blend') style = 'fade';
-  if (style === 'blend' && (b.bpm == null || gridB == null)) style = 'fade';
-
-  const outPhrase = phraseAt(a.phrases, mixOut + 1)?.type ?? null;
-  const inPhrase = phraseAt(b.phrases, mixIn + 1)?.type ?? null;
-  const tempoRatio = style === 'blend' && tempo ? Math.round(tempo.ratio * 1e5) / 1e5 : 1; // 5 decimals: 0.1 % off drifts 60 ms a minute
+  // The best moment in those windows: phrase lines, an outro into an intro, B's drop landing as A leaves (bestMixPoints).
+  const best = bestMixPoints(a, b, crossfade, tempoRatio, a.outroStartMs != null ? [{ ms: a.outroStartMs, kind: 'loudness' }] : []);
+  let mixOut = best.mixOutMs;
+  const mixIn = best.mixInMs;
+  let phraseAligned = best.phraseAligned;
+  if (mixOut + crossfade > a.cueOutMs) crossfade = Math.max(1, a.cueOutMs - mixOut);
+  let outPhrase = best.outPhrase;
+  const inPhrase = best.inPhrase;
 
   const { fx, reason } = chooseFx({
     style, preference: pref, energyDelta: (b.energy ?? 0.5) - (a.energy ?? 0.5), tempoGap: tempo?.d ?? null, maxStretch, keyMatch, outPhrase, inPhrase,
@@ -260,7 +278,19 @@ export function planTransition(a: TrackAnalysis | null, aDur: number, b: TrackAn
   });
 
   // Echo-out: short (2 bars, timed on A's beat); the new track drops in on the bar.
-  if (fx === 'echo') crossfade = Math.max(2000, Math.min(6000, barA * 2));
+  if (fx === 'echo') {
+    crossfade = Math.max(2000, Math.min(6000, barA * 2));
+    // Longer than planned: start whole bars earlier (still in A's last quarter), else trim it to A's end.
+    if (mixOut + crossfade > a.cueOutMs) {
+      const step = a.bpm && gridA != null ? barA : 1;
+      const earlier = mixOut - Math.ceil((mixOut + crossfade - a.cueOutMs) / step - 1e-6) * step;
+      if (earlier >= outFrom - 1) {
+        mixOut = earlier;
+        phraseAligned = false;
+        outPhrase = phraseAt(a.phrases, mixOut + 1)?.type ?? null;
+      } else crossfade = Math.max(1, a.cueOutMs - mixOut);
+    }
+  }
   const swapAtMs = fx === 'bassSwap' ? Math.round(bassSwapPoint(b, mixIn, crossfade, tempoRatio, barA)) : undefined;
 
   return {
@@ -721,7 +751,10 @@ function pickSimilar(ctx: ScoreCtx, p: StyleProfile, near: Cand[], blocked: Set<
     for (const c of group) offer(c, similarityScore(ctx, p, c, prev) + bonus(c) + 0.2 * flowScore(prev, c, target));
     return best;
   }
-  const top = group.map((c) => ({ c, s: similarityScore(ctx, p, c, prev) })).sort((x, y) => y.s + bonus(y.c) - (x.s + bonus(x.c))).slice(0, MIX_TOP_K);
+  // The most similar tracks, kept to the closest tempo after the previous track (looking a little deeper into the
+  // similarity ranking for them), so a set never jumps in tempo.
+  const ranked = group.map((c) => ({ c, s: similarityScore(ctx, p, c, prev) })).sort((x, y) => y.s + bonus(y.c) - (x.s + bonus(x.c)));
+  const top = closestTempo(ranked.slice(0, MIX_TOP_K * 4), prev?.f?.bpm, (x) => x.c.f?.bpm).slice(0, MIX_TOP_K);
   const m = top.map((x) => mixability(ctx, prev, x.c, target));
   // An unanalysed track is assumed to mix like the typical analysed one of the group: no free pass, no penalty.
   const known = m.filter((v): v is number => v != null).sort((x, y) => x - y);
