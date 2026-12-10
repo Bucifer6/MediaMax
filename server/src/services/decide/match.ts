@@ -242,21 +242,22 @@ function resultFor(s: Session, itemId: string, item?: Item | null): MatchResult 
   };
 }
 
-function stateFor(s: Session, viewerId: string): MatchSessionState {
+/** The session as `viewer` sees it: matches found before they joined that they may not open are left out. */
+function stateFor(s: Session, viewer: User): MatchSessionState {
   const members: MatchMember[] = [...s.members.values()].map((m) => {
     const c = cursorOf(s, m.userId);
     return { userId: m.userId, displayName: m.displayName, avatarUrl: m.avatarUrl, isHost: m.userId === s.hostUserId, online: isOnline(m.userId), voted: c, done: c >= s.deck.length };
   });
-  const matches = [...s.matched.keys()].map((id) => resultFor(s, id)).sort((a, b) => b.enthusiasm - a.enthusiasm || a.matchedAt.localeCompare(b.matchedAt));
+  const matches = itemsByIds(viewer, [...s.matched.keys()]).map((it) => resultFor(s, it.id, it)).sort((a, b) => b.enthusiasm - a.enthusiasm || a.matchedAt.localeCompare(b.matchedAt));
   return {
     id: s.id, code: s.code, hostUserId: s.hostUserId, hostDeviceName: s.hostDeviceName, hostDeviceOnline: hostDeviceOnline(s),
     settings: s.settings, members, deckSize: s.deck.length, matches, ended: s.ended,
-    expiresAt: new Date(s.touchedAt + MATCH_TTL_MS).toISOString(), myCursor: cursorOf(s, viewerId),
+    expiresAt: new Date(s.touchedAt + MATCH_TTL_MS).toISOString(), myCursor: cursorOf(s, viewer.id),
   };
 }
 
 function broadcast(s: Session) {
-  for (const uid of s.members.keys()) events.toUser(uid, { type: 'match.state', session: stateFor(s, uid) });
+  for (const u of memberUsers(s)) events.toUser(u.id, { type: 'match.state', session: stateFor(s, u) });
 }
 
 function endSession(s: Session, reason: 'host' | 'expired') {
@@ -320,7 +321,7 @@ export function createMatch(user: User, device: { rowId?: string | null; name?: 
   };
   s.deck = buildDeck([user], settings, [], DECK_SIZE, rng, seeded);
   sessions.set(s.id, s);
-  return stateFor(s, user.id);
+  return stateFor(s, user);
 }
 
 /**
@@ -383,11 +384,11 @@ export function joinMatch(user: User, code: string): MatchSessionState {
     reconcileDeck(s);
   }
   broadcast(s);
-  return stateFor(s, user.id);
+  return stateFor(s, user);
 }
 
 export function getMatch(user: User, id: string): MatchSessionState {
-  return stateFor(memberSession(user, id), user.id);
+  return stateFor(memberSession(user, id), user);
 }
 
 export function leaveMatch(user: User, id: string) {
@@ -430,18 +431,18 @@ export function voteMatch(user: User, id: string, itemId: string, vote: MatchVot
   topUp(s);
   broadcast(s);
   if (found) announce(s, [found]);
-  return { state: stateFor(s, user.id), match: found };
+  return { state: stateFor(s, user), match: found };
 }
 
 export function extendMatch(user: User, id: string): MatchSessionState {
   const s = memberSession(user, id);
   topUp(s, true);
   broadcast(s);
-  return stateFor(s, user.id);
+  return stateFor(s, user);
 }
 
 export function matchResults(user: User, id: string): MatchResult[] {
-  return stateFor(memberSession(user, id), user.id).matches;
+  return stateFor(memberSession(user, id), user).matches;
 }
 
 /** "Play on…" the device that hosts the session (e.g. the living-room TV). Only matched titles can be started. */

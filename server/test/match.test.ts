@@ -147,6 +147,29 @@ test('session: a kids profile joining removes cards it may not see, for everyone
   assert.equal(s2.members.length, 2);
 });
 
+test('session: someone joining later never sees matches they may not open (titles, art, results, events)', () => {
+  match._resetMatches();
+  fakeClient(limited.id, 'dev-limited');
+  const st = match.createMatch(auth.getUser(host.id), null, { kind: 'movies', unwatchedByAll: false } as any);
+  match.joinMatch(auth.getUser(friend.id), st.code);
+  const deck = match.matchDeck(auth.getUser(host.id), st.id, 0, 60).cards.map((c) => c.id);
+  const target = deck.includes('private-1') ? 'private-1' : deck.find((id) => id.startsWith('r-'))!;
+  const open = deck.find((id) => id.startsWith('pg-'))!;
+  for (const id of [target, open]) for (const u of [host, friend]) match.voteMatch(auth.getUser(u.id), st.id, id, 'yes');
+  assert.ok(match.matchResults(auth.getUser(host.id), st.id).some((m) => m.itemId === target));
+  const viewer = target === 'private-1' ? auth.getUser(limited.id) : kid;
+  const joined = match.joinMatch(viewer, st.code);
+  for (const ms of [joined.matches, match.matchResults(viewer, st.id), match.getMatch(viewer, st.id).matches]) {
+    assert.ok(!ms.some((m) => m.itemId === target), 'a hidden match is left out');
+    assert.ok(ms.some((m) => m.itemId === open), 'matches they may open still show');
+  }
+  if (viewer.id === limited.id) {
+    const sent = inbox.get('dev-limited')!.filter((e) => e.type === 'match.state');
+    assert.ok(sent.length && sent.every((e) => e.type === 'match.state' && !e.session.matches.some((m) => m.itemId === target)), 'broadcasts too');
+  }
+  assert.ok(match.matchResults(auth.getUser(host.id), st.id).some((m) => m.itemId === target), 'the host still sees it');
+});
+
 test('session: leave re-evaluates (the rest may now all agree), majority mode, host ends', () => {
   match._resetMatches();
   const st = match.createMatch(auth.getUser(host.id), null, { kind: 'movies', unwatchedByAll: false, rule: 'all' } as any);

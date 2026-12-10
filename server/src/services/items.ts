@@ -959,9 +959,10 @@ export function addToContainer(id: string, itemIds: string[], viewer?: User) {
       const kind = playlistKindForItems(members);
       if (kind) db.run('UPDATE items SET playlist_kind = ? WHERE id = ?', kind, id);
     }
-    // Use first member's artwork if the container has none.
-    const c = db.get('SELECT poster, backdrop FROM items WHERE id = ?', id);
-    if (c && !c.poster) {
+    // A collection without artwork uses its first member's. Playlists get a drawn cover instead (music/autoCovers.ts):
+    // a member's art could show a title to people the playlist is shared with who may not see that title.
+    const c = db.get('SELECT type, poster FROM items WHERE id = ?', id);
+    if (c && c.type === 'collection' && !c.poster) {
       const first = db.get(`SELECT COALESCE(i.poster, g.poster) poster, COALESCE(i.backdrop, g.backdrop) backdrop FROM collection_items ci JOIN items i ON i.id = ci.item_id LEFT JOIN items g ON g.id = i.grandparent_id WHERE ci.collection_id = ? ORDER BY ci.sort LIMIT 1`, id);
       if (first) db.run('UPDATE items SET poster = ?, backdrop = COALESCE(backdrop, ?) WHERE id = ?', first.poster, first.backdrop, id);
     }
@@ -1065,7 +1066,8 @@ export function updatePlaylist(user: User, id: string, req: { title?: unknown; o
   if (!Object.keys(patch).length) return;
   patch.updated_at = nowIso();
   db.update('items', id, patch);
-  if (patch.title) playlistHooks.changed?.(id);
+  // A new title, or new viewers (sharing): the drawn cover only uses art everyone who can open it may see.
+  if (patch.title || patch.shared !== undefined) playlistHooks.changed?.(id);
 }
 
 /**

@@ -837,6 +837,12 @@ const MIGRATIONS: string[] = [
     reason TEXT NOT NULL, note TEXT, reported_at TEXT NOT NULL
   );
   `,
+  /* Playlists no longer copy a member's backdrop (items.ts addToContainer): people a playlist is shared with may not be
+     allowed to see that member. Drop the ones copied before. */ `
+  UPDATE items SET backdrop = NULL WHERE type = 'playlist' AND backdrop IN (
+    SELECT COALESCE(i.backdrop, g.backdrop) FROM collection_items ci JOIN items i ON i.id = ci.item_id
+    LEFT JOIN items g ON g.id = i.grandparent_id WHERE ci.collection_id = items.id);
+  `,
 ];
 
 function migrate(db: Database) {

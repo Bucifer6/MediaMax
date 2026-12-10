@@ -73,6 +73,14 @@ test('a playlist without art (an import) gets a drawn cover; redrawn when it cha
   assert.equal(posterOf(id), null, 'an empty playlist shows the plain placeholder');
 });
 
+test('a playlist copies no art from its members (people it is shared with may not see them); a collection still does', () => {
+  db.run("UPDATE items SET poster = 'apc-p', backdrop = 'apc-b' WHERE id = 'grey-t2'");
+  const art = (id: string) => ({ ...db.get('SELECT poster, backdrop FROM items WHERE id = ?', id) });
+  assert.deepEqual(art(createContainer('playlist', 'No copy', user.id, ['grey-t2'])), { poster: null, backdrop: null });
+  assert.deepEqual(art(createContainer('collection', 'Copies', null, ['grey-t2'])), { poster: 'apc-p', backdrop: 'apc-b' });
+  db.run("UPDATE items SET poster = NULL, backdrop = NULL WHERE id = 'grey-t2'");
+});
+
 test('a copied member picture is replaced; a chosen cover and made-for-you playlists are left alone', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
   // The old behaviour: the first member's album art copied as the cover.
   const copied = createContainer('playlist', 'Copied art', user.id, tracks.slice(0, 12));

@@ -7,6 +7,7 @@ import { libraryIcon } from '../../utils/items';
 import { useApp } from '../../state/app';
 import { advancedDjEnabled } from '../../player/djAccess';
 import { t } from '../../i18n';
+import { safeExternalUrl } from '../../api/client';
 
 /** One sidebar destination. Collapsed (icon rail) the label becomes the tooltip. */
 export function NavItem({ to, icon, label, end, badge, title }: { to: string; icon: IconName; label: string; end?: boolean; badge?: ReactNode; title?: string }) {
@@ -199,8 +200,8 @@ export function Sidebar({
         <NavItem to="/help" icon="help" label={t('nav.help')} />
         <div className="sidebar-meta">
           {m.footerText && <p className="footer-text">{m.footerText}</p>}
-          {m.supportUrl && (
-            <a href={m.supportUrl} target="_blank" rel="noreferrer" className="footer-link">
+          {safeExternalUrl(m.supportUrl, { allowMailto: true }) && (
+            <a href={safeExternalUrl(m.supportUrl, { allowMailto: true })} target="_blank" rel="noopener noreferrer" className="footer-link">
               <Icon name="info" size={13} /> {t('nav.contactSupport')}
             </a>
           )}
