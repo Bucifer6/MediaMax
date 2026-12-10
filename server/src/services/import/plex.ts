@@ -535,9 +535,13 @@ async function plexTvJson(path: string, init: RequestInit): Promise<any> {
   }
 }
 
-/** A new sign-in PIN: `code` is what the user types at plex.tv/link. */
-export async function plexCreatePin(clientId: string): Promise<{ id: string; code: string; expiresAt: string }> {
-  const r = await plexTvJson('/api/v2/pins', { method: 'POST', headers: selfHeaders(clientId) });
+/**
+ * A new sign-in PIN. A short one (4 characters) is what the user types at plex.tv/link. A `strong` one (a long code) is
+ * the only kind Plex's one-click sign-in page (app.plex.tv/auth) accepts: given a short code, that page fails with
+ * "We were unable to complete this request".
+ */
+export async function plexCreatePin(clientId: string, strong = false): Promise<{ id: string; code: string; expiresAt: string }> {
+  const r = await plexTvJson(strong ? '/api/v2/pins?strong=true' : '/api/v2/pins', { method: 'POST', headers: selfHeaders(clientId) });
   if (!r?.id || !r?.code) throw new UpstreamError('plex.tv did not give a sign-in code', 'plex_tv_error', 200);
   return { id: String(r.id), code: String(r.code), expiresAt: isoOrNull(r.expiresAt) ?? new Date(Date.now() + 15 * 60_000).toISOString() };
 }

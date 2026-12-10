@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.16
+version: 1.0.17
 ---
+
+**Conectarea cu Plex reparată în 1.0.17**
+
+- **Conectarea cu Plex merge din nou** în Importă playlisturi și Importă istoricul meu. Linkul „Deschide conectarea Plex” se termina cu „We were unable to complete this request”. Acum te conectează, iar codul de 4 caractere îl poți introduce în continuare la plex.tv/link de pe orice dispozitiv.
 
 **Playlisturi pe tipuri, numerele din Top 10 în aplicație și muzică nouă pentru ascultătorii noi în 1.0.16**
 

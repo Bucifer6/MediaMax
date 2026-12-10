@@ -1,7 +1,11 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.16
+version: 1.0.17
 ---
+
+**Accesso con Plex corretto in 1.0.17**
+
+- **L'accesso con Plex funziona di nuovo** in Importa playlist e Importa la mia cronologia. Il link «Apri l'accesso a Plex» finiva con «We were unable to complete this request». Ora ti fa accedere, e puoi sempre inserire il codice di 4 caratteri su plex.tv/link da qualsiasi dispositivo.
 
 **Playlist per tipo, numeri della Top 10 nell’app e musica nuova per chi inizia in 1.0.16**
 

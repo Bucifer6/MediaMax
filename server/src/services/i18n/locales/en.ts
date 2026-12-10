@@ -3348,7 +3348,7 @@ export const en = {
   'web.playlistImport.adminSetUp': "Set up {service} in Server settings",
   'web.playlistImport.redirecting': "Opening {service}…",
   'web.playlistImport.deviceStep': "On any device, open the page below, sign in with the Google account that has your playlists and enter this code:",
-  'web.playlistImport.plexStep': "On your phone or computer, open the Plex sign-in page and enter this code:",
+  'web.playlistImport.plexStep': "Open the Plex sign-in page and sign in there. Or, on any device, go to plex.tv/link and enter this code:",
   'web.playlistImport.openPlex': "Open the Plex sign-in page",
   'web.playlistImport.waiting': "Waiting for you to sign in…",
   'web.playlistImport.codeExpired': "That code has expired. Start again.",

@@ -57,7 +57,8 @@ const JF_URL = `http://127.0.0.1:${(jellyfin.address() as AddressInfo).port}`;
 
 /* ----------------------------- stub plex.tv + PMS ----------------------------- */
 
-const plexState = { linked: false };
+/** `via`: which PIN the user completes (the typed 4-character code, or the one-click link's strong code). */
+const plexState = { linked: false, via: 'link' as 'typed' | 'link', strongFails: false };
 const pms = http.createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://x');
   const send = (body: unknown, status = 200) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -83,8 +84,13 @@ const PMS_URL = `http://127.0.0.1:${(pms.address() as AddressInfo).port}`;
 const plexTv = http.createServer((req, res) => {
   const u = new URL(req.url ?? '/', 'http://x');
   const send = (body: unknown, status = 200) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  if (u.pathname === '/api/v2/pins' && req.method === 'POST') return send({ id: 4242, code: 'AB12', expiresAt: new Date(Date.now() + 900_000).toISOString() });
-  if (u.pathname === '/api/v2/pins/4242') return send({ id: 4242, authToken: plexState.linked ? 'account-token' : null });
+  if (u.pathname === '/api/v2/pins' && req.method === 'POST') {
+    // app.plex.tv/auth only takes strong codes; a short one is for plex.tv/link.
+    if (u.searchParams.get('strong') === 'true') return plexState.strongFails ? send({}, 500) : send({ id: 4343, code: 'strong-code-for-the-link-0123', expiresAt: new Date(Date.now() + 900_000).toISOString() });
+    return send({ id: 4242, code: 'AB12', expiresAt: new Date(Date.now() + 900_000).toISOString() });
+  }
+  if (u.pathname === '/api/v2/pins/4242') return send({ id: 4242, authToken: plexState.linked && plexState.via === 'typed' ? 'account-token' : null });
+  if (u.pathname === '/api/v2/pins/4343') return send({ id: 4343, authToken: plexState.linked && plexState.via === 'link' ? 'account-token' : null });
   if (u.pathname === '/api/v2/resources') {
     if (req.headers['x-plex-token'] !== 'account-token') return send({}, 401);
     return send([
@@ -190,6 +196,8 @@ test('Plex: link a PIN, choose a server, import watched, resume and the owner\'s
     const pin = (await app.inject({ method: 'POST', url: '/api/v1/me/history-import/plex/pin', headers: as(t) })).json();
     assert.equal(pin.code, 'AB12');
     assert.match(pin.authUrl, /^https:\/\/app\.plex\.tv\/auth#\?clientID=/);
+    // The one-click link carries the strong code (Plex's sign-in page refuses the 4-character one).
+    assert.match(pin.authUrl, /&code=strong-code-for-the-link-0123&/);
     let st = (await app.inject({ method: 'GET', url: `/api/v1/me/history-import/plex/pin/${pin.pinId}`, headers: as(t) })).json();
     assert.equal(st.linked, false);
     // Another account cannot use this PIN.
@@ -213,6 +221,24 @@ test('Plex: link a PIN, choose a server, import watched, resume and the owner\'s
     // The PIN is used up.
     assert.equal((await app.inject({ method: 'POST', url: '/api/v1/me/history-import/run', headers: as(t), payload: { source: 'plex', pinId: pin.pinId, serverId: 'mach-1' } })).statusCode, 400);
   } finally {
+    delete process.env.MEDIAMAX_ALLOW_PRIVATE_URLS;
+  }
+});
+
+test('Plex: the 4-character code typed at plex.tv/link signs in too; without a strong code the link opens plex.tv/link', async () => {
+  process.env.MEDIAMAX_ALLOW_PRIVATE_URLS = '1';
+  Object.assign(plexState, { linked: false, via: 'typed', strongFails: true });
+  try {
+    const t = tok(viewer, 'p3');
+    const pin = (await app.inject({ method: 'POST', url: '/api/v1/me/history-import/plex/pin', headers: as(t) })).json();
+    assert.equal(pin.code, 'AB12');
+    assert.equal(pin.authUrl, 'https://plex.tv/link');
+    const url = `/api/v1/me/history-import/plex/pin/${pin.pinId}`;
+    assert.equal((await app.inject({ method: 'GET', url, headers: as(t) })).json().linked, false);
+    plexState.linked = true;
+    assert.equal((await app.inject({ method: 'GET', url, headers: as(t) })).json().linked, true);
+  } finally {
+    Object.assign(plexState, { via: 'link', strongFails: false });
     delete process.env.MEDIAMAX_ALLOW_PRIVATE_URLS;
   }
 });

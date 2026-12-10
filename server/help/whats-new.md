@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.16
+version: 1.0.17
 ---
+
+**Plex sign-in fixed in 1.0.17**
+
+- **Signing in with Plex works again** in Import playlists and Import my watch history. The "Open the Plex sign-in page" link used to end with "We were unable to complete this request". Now it signs you in, and you can still type the 4-character code at plex.tv/link on any device instead.
 
 **Playlists by kind, Top 10 numbers in the app and new music for new listeners in 1.0.16**
 

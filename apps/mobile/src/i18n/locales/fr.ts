@@ -3173,7 +3173,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.playlistImport.adminSetUp': "Configurez {service} dans Paramètres du serveur",
   'web.playlistImport.redirecting': "Ouverture de {service}…",
   'web.playlistImport.deviceStep': "Sur n'importe quel appareil, ouvrez la page ci-dessous, connectez-vous avec le compte Google qui contient vos playlists et saisissez ce code :",
-  'web.playlistImport.plexStep': "Sur votre téléphone ou votre ordinateur, ouvrez la page de connexion Plex et saisissez ce code :",
+  'web.playlistImport.plexStep': "Ouvrez la page de connexion Plex et connectez-vous. Ou, sur n'importe quel appareil, allez sur plex.tv/link et saisissez ce code :",
   'web.playlistImport.openPlex': "Ouvrir la connexion Plex",
   'web.playlistImport.waiting': "En attente de votre connexion…",
   'web.playlistImport.codeExpired': "Ce code a expiré. Recommencez.",
