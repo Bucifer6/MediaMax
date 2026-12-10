@@ -1,7 +1,15 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.17
+version: 1.0.18
 ---
+
+**Radio, DJ façon club et signalement des morceaux abîmés dans 1.0.18**
+
+- **La radio dans l'application mobile.** Lancez une radio à partir d'un morceau, d'un album, d'un artiste ou de toute une bibliothèque musicale, ou choisissez un genre, une ambiance, un tempo et une décennie. **La lecture aléatoire** mélange la bibliothèque (ou un seul genre) avec des enchaînements simples, sans mix DJ.
+- **Your DJ joue comme un set en club.** Une session démarre dans un type de musique (EDM et dance, hip-hop et rap, latino et reggaeton, manele, une décennie, musique de club ou pour la route…) et y reste. **Changer d'ambiance** passe à chaque fois à un autre set au lieu d'alterner entre les deux mêmes.
+- **De meilleurs mix sur téléphone.** Les transitions ne sonnent plus toutes pareil : l'échange de basses, l'écho, le filtre et le fondu sonnent désormais différemment et varient d'un morceau à l'autre. **Précédent** revient au morceau précédent pendant un mix au lieu de relancer le morceau en cours. Les iPhone ne saccadent plus après un long mix (il faut pour cela la nouvelle version de l'application).
+- **En cours de lecture défile sur téléphone.** Faites défiler vers le bas pour toute la liste À suivre, le visualiseur entier ou les paroles. À suivre commence toujours par le morceau en cours, y compris avec le DJ.
+- **Signalez un morceau abîmé d'un seul geste** dans En cours de lecture, dans l'application et sur le web ; appuyez à nouveau pour annuler un signalement fait par erreur. Les administrateurs retrouvent la liste dans **Administration → Morceaux abîmés**, peuvent y ajouter les fichiers que le serveur n'a pas pu lire et supprimer du disque les morceaux choisis après confirmation. Seuls les fichiers dans les dossiers de la bibliothèque sont supprimés.
 
 **Connexion Plex corrigée dans 1.0.17**
 

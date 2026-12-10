@@ -336,6 +336,26 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
 }
 
 /**
+ * A requested energy band (percentiles 0–1 of the analysed tracks' energy) as raw energy bounds; null when no band was
+ * asked for, or it covers everything. Percentiles, because raw energy depends on the library (mastering, genres).
+ */
+export function energyBand(map: FeatureMap, min: unknown, max: unknown): { lo: number; hi: number } | null {
+  const q = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
+  const a = q(min, 0);
+  const b = q(max, 1);
+  if (a <= 0 && b >= 1) return null;
+  const all: number[] = [];
+  for (let i = 0; i < map.size; i++) {
+    const e = map.at(i).energy;
+    if (e != null) all.push(e);
+  }
+  if (!all.length) return null;
+  all.sort((x, y) => x - y);
+  const at = (p: number) => all[Math.min(all.length - 1, Math.max(0, Math.round(p * (all.length - 1))))];
+  return { lo: a <= 0 ? -Infinity : at(Math.min(a, b)), hi: b >= 1 ? Infinity : at(Math.max(a, b)) };
+}
+
+/**
  * Every track of the whole library the person may hear (access, rating cap, enforced restrictions and their play
  * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
  */
@@ -367,6 +387,7 @@ export function candidatesFor(user: User, request: DjMixRequest, rules: Effectiv
   if (wantNames.length && !want.size && !xmas) return []; // none of the asked genres exists
   const ruleWant = ruleNames.map(genreIds);
   const maxMs = req.maxTrackMinutes != null ? req.maxTrackMinutes * 60000 : null;
+  const band = energyBand(map, req.energyMin, req.energyMax);
   const out: Cand[] = [];
   for (let i = 0; i < map.size; i++) {
     if (!allowed[i]) continue;
@@ -377,6 +398,7 @@ export function candidatesFor(user: User, request: DjMixRequest, rules: Effectiv
     if (req.yearFrom != null && (t.year == null || t.year < req.yearFrom)) continue;
     if (req.yearTo != null && (t.year == null || t.year > req.yearTo)) continue;
     if (maxMs != null && t.durationMs && t.durationMs > maxMs) continue;
+    if (band && (t.energy == null || t.energy < band.lo || t.energy > band.hi)) continue;
     if (req.bpmMin != null || req.bpmMax != null) {
       const b = t.bpm;
       if (!b) continue;

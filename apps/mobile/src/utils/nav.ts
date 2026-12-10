@@ -37,6 +37,13 @@ export function playChannel(ch: Pick<Channel, 'id'> | Channel, opts: { catchupSt
 }
 
 /** Open DJ mode, optionally seeded from an item (album / artist / playlist / track). */
+/** The Radio screen (app/radio.tsx), starting from `seed` (a song, album or artist) when given. */
+export function openRadio(seed?: Pick<Item, 'id' | 'title'>) {
+  if (!seed) return router.push('/radio' as never);
+  const q = new URLSearchParams({ seed: seed.id, seedTitle: seed.title });
+  router.push(`/radio?${q.toString()}` as never);
+}
+
 export function openDj(seed?: Pick<Item, 'id' | 'title' | 'type'>) {
   if (!seed) return router.push('/dj' as never);
   const q = new URLSearchParams({ seed: seed.id, seedTitle: seed.title, seedType: seed.type });

@@ -1,0 +1,30 @@
+diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
+index 6d26c72..028d7dd 100644
+--- a/node_modules/expo-audio/ios/AudioModule.swift
++++ b/node_modules/expo-audio/ios/AudioModule.swift
+@@ -1,4 +1,5 @@
+ import ExpoModulesCore
++import AVFoundation
+ import os
+ 
+ public class AudioModule: Module {
+@@ -241,11 +242,17 @@ public class AudioModule: Module {
+           player.ref.rate = playerRate
+         }
+ 
++        // MediaMax patch: assigning audioTimePitchAlgorithm on a playing item rebuilds its audio chain (an audible
++        // dropout), so only assign it when it actually changes; tempo glides set the rate many times in a row.
++        let algorithm: AVAudioTimePitchAlgorithm
+         if player.shouldCorrectPitch {
+           player.pitchCorrectionQuality = pitchCorrectionQuality?.toPitchAlgorithm() ?? .timeDomain
+-          player.ref.currentItem?.audioTimePitchAlgorithm = player.pitchCorrectionQuality
++          algorithm = player.pitchCorrectionQuality
+         } else {
+-          player.ref.currentItem?.audioTimePitchAlgorithm = .varispeed
++          algorithm = .varispeed
++        }
++        if let item = player.ref.currentItem, item.audioTimePitchAlgorithm != algorithm {
++          item.audioTimePitchAlgorithm = algorithm
+         }
+       }
+ 

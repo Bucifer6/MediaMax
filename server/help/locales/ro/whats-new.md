@@ -1,7 +1,15 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.17
+version: 1.0.18
 ---
+
+**Radio, DJ în stil club și raportarea pieselor deteriorate în 1.0.18**
+
+- **Radio în aplicația de telefon.** Pornește un radio de la o piesă, un album, un artist sau o bibliotecă de muzică întreagă, ori alege genul, starea, ritmul și deceniul. **Redarea aleatorie** amestecă biblioteca (sau un singur gen) cu treceri simple între piese, fără mixaje DJ.
+- **Your DJ cântă ca într-un club.** O sesiune pornește într-un singur tip de muzică (EDM și dance, hip-hop și rap, latino și reggaeton, manele, un deceniu, muzică de club sau de condus…) și rămâne acolo. **Schimbă ritmul** trece de fiecare dată la alt set, în loc să alterneze între aceleași două.
+- **Mixaje mai bune pe telefon.** Trecerile nu mai sună toate la fel: schimbul de bas, ecoul, filtrul și estomparea sună acum diferit și variază de la o piesă la alta. **Înapoi** revine la piesa anterioară în timpul unui mix, în loc să o repornească pe cea curentă. iPhone-urile nu se mai întrerup după un mix lung (pentru asta e nevoie de noua versiune a aplicației).
+- **Acum rulează pe telefon se poate derula.** Derulează în jos pentru toată lista Urmează, vizualizatorul întreg sau versurile. Urmează începe mereu cu piesa care rulează, și în modul DJ.
+- **Raportează piesele deteriorate cu o singură atingere** în Acum rulează, în aplicație și pe web; atinge din nou ca să anulezi o raportare făcută din greșeală. Administratorii găsesc lista în **Administrare → Piese deteriorate**, pot adăuga fișierele pe care serverul nu le-a putut citi și pot șterge de pe disc piesele selectate, după confirmare. Se șterg doar fișierele din folderele bibliotecii.
 
 **Conectarea cu Plex reparată în 1.0.17**
 

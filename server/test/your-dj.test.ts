@@ -423,7 +423,7 @@ test('Your DJ: a new listener (no likes, no plays) opens with New music, the fre
   const F = { authorization: `Bearer ${tok(fresh.id, 'yd-f')}` };
   const s = (await post('/dj/session', F, { hour: 15 })).json();
   assert.equal(s.segment.kind, 'recent');
-  assert.equal(s.segment.title, 'New music');
+  assert.match(s.segment.title, /^New music( · .+)?$/, 'New music, inside the set it opens');
   assert.ok(s.items.length >= 4, `batch of ${s.items.length}`);
   // The songs added three days ago (tracks 54–59, Jazz) lead; the session's style follows them.
   const newest = tracks.slice(54).map((t) => t.id);
@@ -437,4 +437,39 @@ test('Your DJ: a new listener (no likes, no plays) opens with New music, the fre
 
   // A listener with history still opens with their own segments.
   assert.equal((await post('/dj/session', V, { hour: 9 })).json().segment.kind, 'on-repeat');
+});
+
+test('Your DJ plays like a club set: batches stay in one set until switch it up moves to another', async () => {
+  const genreOf = (i: { id: string }) => byId.get(i.id)!.genre;
+  const ids = (x: { items: { id: string }[] }) => x.items.map((i) => i.id);
+  const s = (await post('/dj/session', V, { hour: 9 })).json();
+  const g = genreOf(s.items[0]);
+  assert.ok(s.items.every((i: { id: string }) => genreOf(i) === g), 'the opening batch is one set');
+  const history = ids(s);
+  const more = (await post(`/dj/session/${s.id}/more`, V, { history })).json();
+  assert.ok(more.items.length >= 1);
+  assert.ok(more.items.every((i: { id: string }) => genreOf(i) === g), `more stays in the ${g} set`);
+  history.push(...ids(more));
+  const sw = (await post(`/dj/session/${s.id}/switch`, V, { history })).json();
+  assert.match(sw.segment.reason, /^Moving into /);
+  const g2 = genreOf(sw.items[0]);
+  assert.notEqual(g2, g, 'switch it up moves to another genre set');
+  assert.ok(sw.items.every((i: { id: string }) => genreOf(i) === g2));
+  history.push(...ids(sw));
+  const more2 = (await post(`/dj/session/${s.id}/more`, V, { history })).json();
+  if (!/^Moving into /.test(more2.segment.reason)) assert.ok(more2.items.every((i: { id: string }) => genreOf(i) === g2), 'and then stays there');
+});
+
+test('Radio moods: /dj/mix keeps to an energy band (percentiles of the library), and hands it back for top-ups', async () => {
+  const energies = tracks.map((t) => t.energy).sort((a, b) => a - b);
+  const p75 = energies[Math.round(0.75 * (energies.length - 1))];
+  const r = await post('/dj/mix', V, { energyMin: 0.75, count: 8, mode: 'radio' });
+  assert.equal(r.statusCode, 200);
+  const mix = r.json();
+  assert.ok(mix.tracks.length >= 1);
+  for (const t of mix.tracks) assert.ok(byId.get(t.item.id)!.energy >= p75 - 1e-9, `${t.item.id} is in the energetic band`);
+  assert.equal(mix.request.energyMin, 0.75, 'top-ups send the band back');
+  const calm = (await post('/dj/mix', V, { energyMax: 0.25, count: 8, mode: 'radio' })).json();
+  const p25 = energies[Math.round(0.25 * (energies.length - 1))];
+  for (const t of calm.tracks) assert.ok(byId.get(t.item.id)!.energy <= p25 + 1e-9);
 });

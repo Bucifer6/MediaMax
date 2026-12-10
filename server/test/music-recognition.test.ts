@@ -469,6 +469,23 @@ test('Your DJ: switch it up changes family and says so', async () => {
   assert.ok(sw.items.length >= 4 && sw.items.every((i) => fam(i.id) !== 'Rock'));
   assert.match(sw.segment.reason, /^Moving into /);
 });
+test('Your DJ: switching again and again moves through different lanes instead of bouncing between two', async () => {
+  const s = await startSession(djRock, { hour: 19 });
+  const seen = s.items.map((i) => i.id);
+  const titles: string[] = [];
+  const kinds: string[] = [];
+  for (let k = 0; k < 4; k++) {
+    const sw = await switchSession(djRock, getSession(djRock, s.id)!, { history: seen, hour: 19 });
+    assert.ok(sw.items.length >= 1);
+    assert.match(sw.segment.reason, /^Moving into /);
+    titles.push(sw.segment.title);
+    kinds.push(sw.segment.kind);
+    seen.push(...sw.items.map((i) => i.id));
+    assert.ok(!sw.items.some((i) => getFeatureMap().byId(i.id)!.christmas), 'no carols from a switch');
+  }
+  assert.equal(new Set(titles).size, 4, `four different lanes: ${titles.join(' / ')}`);
+  assert.ok(new Set(kinds).size >= 2, `styles, decades and moods take turns: ${kinds.join(' / ')}`);
+});
 test('Your DJ: "Christmas music" request and the seasonal chip', async () => {
   const s = await startSession(djRock, { hour: 19 });
   const r = await requestSession(djRock, getSession(djRock, s.id)!, { text: 'Christmas music', hour: 19 });

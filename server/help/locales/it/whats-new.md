@@ -1,7 +1,15 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.17
+version: 1.0.18
 ---
+
+**Radio, DJ da club e segnalazione dei brani danneggiati in 1.0.18**
+
+- **La radio nell'app per telefono.** Avvia una radio da un brano, un album, un artista o un'intera libreria musicale, oppure scegli genere, atmosfera, ritmo e decennio. **Riproduzione casuale** mescola la libreria (o un solo genere) con normali passaggi tra i brani, senza mix DJ.
+- **Your DJ suona come un set in un club.** Una sessione parte da un tipo di musica (EDM e dance, hip-hop e rap, latino e reggaeton, manele, un decennio, musica da club o da viaggio…) e resta lì. **Cambia ritmo** passa ogni volta a un set diverso invece di alternarsi tra gli stessi due.
+- **Mix migliori sul telefono.** Le transizioni non suonano più tutte uguali: scambio dei bassi, eco, filtro e dissolvenza ora suonano diversi e cambiano da un brano all'altro. **Precedente** torna al brano precedente durante un mix invece di far ripartire quello attuale. Gli iPhone non si interrompono più dopo un mix lungo (serve la nuova versione dell'app).
+- **In riproduzione sul telefono scorre.** Scorri in basso per tutta la lista A seguire, il visualizzatore intero o il testo. A seguire parte sempre dal brano in riproduzione, anche con il DJ.
+- **Segnala un brano danneggiato con un tocco** in In riproduzione, nell'app e sul web; tocca di nuovo per annullare una segnalazione fatta per errore. Gli amministratori trovano l'elenco in **Amministrazione → Brani danneggiati**, possono aggiungere i file che il server non è riuscito a leggere ed eliminare dal disco i brani selezionati dopo la conferma. Vengono eliminati solo i file nelle cartelle della libreria.
 
 **Accesso con Plex corretto in 1.0.17**
 

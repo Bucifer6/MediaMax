@@ -35,6 +35,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { href: '/admin/tasks', labelKey: 'admin.overview.scheduledTasks', icon: 'time-outline', group: 'Server', keywords: 'scan jobs cron refresh' },
 
   { href: '/admin/libraries', labelKey: 'nav.libraries', icon: 'library-outline', group: 'Media', keywords: 'folders scan movies shows music photos paths' },
+  { href: '/admin/damaged', labelKey: 'app.damaged.title', icon: 'warning-outline', group: 'Media', keywords: 'damaged broken corrupt stutter skip delete tracks report' },
   { href: '/admin/storage', labelKey: 'admin.nav.storageDisks', icon: 'folder-outline', group: 'Media', keywords: 'disk sleep spin down space' },
   { href: '/admin/downloads', labelKey: 'settings.downloads', icon: 'download-outline', group: 'Media', keywords: 'radarr sonarr queue wanted calendar' },
   { href: '/admin/import', labelKey: 'admin.nav.importEmbyJellyfinPlex', icon: 'archive-outline', group: 'Media', keywords: 'migrate emby jellyfin plex watched history' },

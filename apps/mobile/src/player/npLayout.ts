@@ -8,16 +8,20 @@
  * Returns the artwork edge in px, or 0 to hide the artwork when even a thumbnail would not fit.
  */
 export const NP_MIN_ART = 96;
+/** Height the Up Next panel keeps under the controls on phones (its heading and about two rows). */
+export const QUEUE_MIN_PANEL = 150;
 
 export function phoneArtSize(o: { width: number; height: number; areaH: number; controlsH: number; gap: number; panel: string; padTop?: number; padX?: number }): number {
   // Preferred size, as before: square, at most 420, a share of the screen height that leaves room for the panel.
   // padX: the total side padding (32 a side plus the left / right safe areas, e.g. the iPhone Duo's side rail).
   const preferred = Math.min(o.width - (o.padX ?? 64), o.height * (o.panel === 'queue' ? 0.42 : 0.22), 420);
   if (!o.areaH || !o.controlsH) return Math.max(0, Math.floor(preferred));
-  // The queue may shrink to nothing; other panels (lyrics, chapters…) keep a usable strip.
-  const minPanel = o.panel === 'queue' ? 0 : 160;
-  // areaH is measured on the view that also has the top padding: padding, art, gap, controls, gap, panel.
-  const fit = o.areaH - (o.padTop ?? 0) - o.controlsH - o.gap * 2 - minPanel;
+  // Every panel keeps a usable strip: lyrics, chapters… 160 px, the queue about two rows (it used to shrink to
+  // nothing, so with the taller DJ controls Up Next showed only its heading and looked empty). On a screen too small
+  // for the artwork and that strip, the queue gives way (the artwork is kept).
+  const room = o.areaH - (o.padTop ?? 0) - o.controlsH - o.gap * 2;
+  let fit = room - (o.panel === 'queue' ? QUEUE_MIN_PANEL : 160);
+  if (o.panel === 'queue' && fit < NP_MIN_ART) fit = room;
   const size = Math.min(preferred, fit);
   return size < NP_MIN_ART ? 0 : Math.floor(size);
 }

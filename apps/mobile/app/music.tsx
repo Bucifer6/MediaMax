@@ -11,6 +11,8 @@ import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { LikeButton } from '@/components/LikeButton';
 import { OptionSheet } from '@/components/OptionSheet';
+import { Button } from '@/components/Button';
+import { notify, showError } from '@/admin/ui';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
@@ -42,6 +44,10 @@ export default function NowPlaying() {
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
+  /** Tracks reported as damaged from here (one tap; the chip stays lit for them). */
+  const [reported, setReported] = useState<Set<string>>(new Set());
+  /** Phone Up Next: rows shown (Load more adds to it). */
+  const [queueCap, setQueueCap] = useState(150);
   const [playOn, setPlayOn] = useState(false);
   /** Phone stacked layout: measured heights, so the artwork shrinks and the controls never fall off a small screen. */
   const [areaH, setAreaH] = useState(0);
@@ -57,7 +63,7 @@ export default function NowPlaying() {
   const [shortH, setShortH] = useState(0);
   const [panelOpen, setPanelOpen] = useState(false);
   const remote = useRemote();
-  const { status } = useSession();
+  const { status, api } = useSession();
   const advancedDj = useAdvancedDj();
   const cur = m.current;
   const isTrack = cur?.type === 'track';
@@ -68,6 +74,23 @@ export default function NowPlaying() {
   useEffect(() => {
     if (((panel === 'lyrics' || panel === 'visualizer') && !isTrack) || (panel === 'chapters' && !m.chapters.length) || (panel === 'bookmarks' && !m.spoken) || (panel === 'yourdj' && !m.yourDj)) setPanel('queue');
   }, [panel, isTrack, m.chapters.length, m.spoken, m.yourDj]);
+  // Whether this listener already reported the track playing (the Report chip is lit, a tap cancels).
+  const curId = isTrack ? cur?.id : undefined;
+  useEffect(() => {
+    if (!curId || !api) return;
+    let live = true;
+    api.damagedState(curId).then((r) => {
+      if (live) setReported((s) => {
+        const n = new Set(s);
+        if (r.reported) n.add(curId);
+        else n.delete(curId);
+        return n;
+      });
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [curId, api]);
   // The TV remote handler is global: Now Playing stays mounted under a video or the DJ booth pushed on top of it,
   // and must not also toggle the music there.
   const focused = useIsFocused();
@@ -113,6 +136,11 @@ export default function NowPlaying() {
   /** TV side panel height. Lists and scroll views there get it explicitly: on Fire TV a FlatList / ScrollView measured
    *  itself 2 px tall under flex alone (its content rendered, clipped), while plain views filled the panel. */
   const tvPanelH = t.height - t.space.gutter * 2;
+  /** Panel height: TV gets its fixed side-panel height; the stacked phone layout scrolls as a whole, and the panel
+   *  under the controls is a full screen tall, so scrolling down shows all of Up Next, the whole visualiser or the
+   *  lyrics (its own list then scrolls inside it). */
+  const panelH = t.isTV ? tvPanelH : mode === 'stacked' && areaH > 0 ? Math.max(320, areaH - t.space.xl) : undefined;
+  const panelBox = panelH != null ? { height: panelH } : { flex: 1 };
   const transportIcon = t.isTV ? t.s(34) : 32;
   const canPlayOn = remote.enabled && status === 'signed-in';
   const sleepLabel = m.sleep ? (m.sleepRemainingMs != null ? tr('app.music.sleep', { value: formatClock(m.sleepRemainingMs) }) : m.sleep.mode === 'time' ? tr('app.music.sleep2') : tr('app.music.sleepEnd')) : tr('app.music.sleep2');
@@ -204,6 +232,8 @@ export default function NowPlaying() {
         {isTrack && !m.castingTo ? <PanelChip icon="musical-notes-outline" label={tr('music.mode.normal')} active={!m.automix} onPress={() => m.automix && m.setAutomix(false)} /> : null}
         {isTrack && !m.castingTo ? <PanelChip icon="infinite-outline" label={tr('music.mode.djMix')} active={m.automix} onPress={() => !m.automix && m.setAutomix(true)} /> : null}
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
+        {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
+        {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => reportDamaged(cur.id)} /> : null}
         {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
@@ -213,12 +243,30 @@ export default function NowPlaying() {
     </View>
   );
 
+  /** One tap puts the track on the damaged list (admins: Admin > Damaged tracks); a second tap cancels it. */
+  const reportDamaged = (id: string) => {
+    const was = reported.has(id);
+    const set = (on: boolean) => setReported((s) => {
+      const n = new Set(s);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+    set(!was);
+    (was ? api?.cancelDamaged(id) : api?.reportDamaged(id))
+      ?.then(() => notify(tr(was ? 'app.damaged.cancelled' : 'app.damaged.thanks')))
+      .catch((e: unknown) => {
+        set(was);
+        showError(e);
+      });
+  };
   const chapterIdx = m.chapters.reduce((best, c, i) => (c.startMs <= m.positionMs + 500 ? i : best), -1);
   const chapterList = (
     <FlatList
       data={m.chapters}
       keyExtractor={(c, i) => `${c.startMs}-${i}`}
-      style={t.isTV ? { height: tvPanelH } : { flex: 1 }}
+      style={panelBox}
+      nestedScrollEnabled
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
       ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{tr('item.chapters')}</T>}
       renderItem={({ item: c, index }) => (
@@ -230,35 +278,49 @@ export default function NowPlaying() {
       )}
     />
   );
-  const lyricsPanel = <LyricsView lyrics={lyrics} positionMs={m.positionMs} onSeek={m.seek} height={t.isTV ? tvPanelH : undefined} />;
+  const lyricsPanel = <LyricsView lyrics={lyrics} positionMs={m.positionMs} onSeek={m.seek} height={panelH} />;
   const djPanel = (
-    <ScrollView style={t.isTV ? { height: tvPanelH } : { flex: 1 }} contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={panelBox} nestedScrollEnabled contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }} keyboardShouldPersistTaps="handled">
       <YourDjPanel />
     </ScrollView>
   );
-  const sidePanel = panel === 'visualizer' ? <Visualizer art={art} /> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={t.isTV ? tvPanelH : undefined} /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
+  const sidePanel = panel === 'visualizer' ? <View style={panelBox}><Visualizer art={art} /></View> : panel === 'lyrics' ? lyricsPanel : panel === 'chapters' ? chapterList : panel === 'bookmarks' ? <BookmarksPanel height={panelH} /> : panel === 'yourdj' && m.yourDj ? djPanel : null;
 
-  const queue = (
+  // Up Next: the current track and what comes after it (a long mix's played tracks used to fill the top of the list,
+  // so what was coming up was out of view). `index` stays the real queue position.
+  const upNext = m.queue.slice(Math.max(0, m.index)).map((item, i) => ({ item, index: Math.max(0, m.index) + i }));
+  const queueHeading = <T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{m.radio ? m.radio.label : tr('item.upNext')}</T>;
+  const queueEmpty = <T variant="small" color="rgba(255,255,255,0.6)">{tr('app.music.nothingQueued')}</T>;
+  const queueRow = ({ item, index }: { item: (typeof upNext)[number]['item']; index: number }) => (
+    <Focusable key={`${item.id}-${index}`} onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
+      {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
+          <ExplicitBadge item={item} color="#ffffff" />
+        </View>
+        <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
+      </View>
+      {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
+      <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
+    </Focusable>
+  );
+  // Phones: plain rows in the screen's own scroll (a list inside it would scroll on its own), the first queueCap of them.
+  const queue = mode === 'stacked' && !t.isTV ? (
+    <View style={{ minHeight: panelH }}>
+      {queueHeading}
+      {upNext.length ? upNext.slice(0, queueCap).map(queueRow) : queueEmpty}
+      {upNext.length > queueCap ? <Button label={tr('admin.activity.loadMore')} variant="ghost" size="sm" onPress={() => setQueueCap((n) => n + 150)} style={{ alignSelf: 'center', marginTop: t.space.sm }} /> : null}
+    </View>
+  ) : (
     <FlatList
-      data={m.queue}
-      keyExtractor={(x, i) => `${x.id}-${i}`}
-      style={t.isTV ? { height: tvPanelH } : { flex: 1 }}
+      data={upNext}
+      keyExtractor={(x) => `${x.item.id}-${x.index}`}
+      style={panelBox}
       contentContainerStyle={{ paddingBottom: insets.bottom + t.space.lg }}
-      ListHeaderComponent={<T variant="heading" color="#fff" style={{ marginBottom: t.space.sm }}>{tr('item.upNext')}</T>}
-      renderItem={({ item, index }) => (
-        <Focusable onPress={() => m.jumpTo(index)} focusScale={t.isTV ? 1.02 : 1} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius, backgroundColor: index === m.index ? 'rgba(255,255,255,0.12)' : 'transparent' }}>
-          {index === m.index ? <Icon name="volume-high" size={16} color={t.colors.primary} /> : <T variant="small" color="rgba(255,255,255,0.6)" style={{ width: 16 }}>{index + 1}</T>}
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <T weight={index === m.index ? '800' : '600'} color="#fff" numberOfLines={1} style={{ flexShrink: 1 }}>{item.title}</T>
-              <ExplicitBadge item={item} color="#ffffff" />
-            </View>
-            <T variant="caption" color="rgba(255,255,255,0.6)" numberOfLines={1}>{item.grandparentTitle ?? item.parentTitle ?? ''}</T>
-          </View>
-          {item.type === 'track' ? <LikeButton item={item} size={t.isTV ? t.s(22) : 20} mutedColor="rgba(255,255,255,0.6)" /> : null}
-          <T variant="small" color="rgba(255,255,255,0.6)">{item.durationMs ? formatClock(item.durationMs) : ''}</T>
-        </Focusable>
-      )}
+      ListHeaderComponent={queueHeading}
+      ListEmptyComponent={queueEmpty}
+      renderItem={({ item }) => queueRow(item)}
     />
   );
 
@@ -365,15 +427,15 @@ export default function NowPlaying() {
         // transport stays visible on small screens; if even the controls alone are taller than the screen, the top part
         // scrolls (it only shrinks below its content height when it has to).
         <View style={{ flex: 1, paddingTop: t.space.lg }} onLayout={(e) => setAreaH(Math.round(e.nativeEvent.layout.height))}>
-          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingLeft: padL + 32, paddingRight: padR + 32, gap: t.space.xl }} bounces={false} showsVerticalScrollIndicator={false}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingLeft: padL + 32, paddingRight: padR + 32, gap: t.space.xl, paddingBottom: insets.bottom + t.space.lg }} showsVerticalScrollIndicator={false}>
             {size > 0 ? (
               <View style={{ alignSelf: 'center', width: size, height: size, borderRadius: t.radius, overflow: 'hidden', backgroundColor: '#222', shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 30, elevation: 16 }}>
                 {art ? <Img path={art} width={size} style={{ width: '100%', height: '100%' }} /> : null}
               </View>
             ) : null}
             <View onLayout={(e) => setControlsH(Math.round(e.nativeEvent.layout.height))}>{controls}</View>
+            {sidePanel ?? queue}
           </ScrollView>
-          <View style={{ flex: 1, paddingLeft: padL + 32, paddingRight: padR + 32, marginTop: t.space.xl }}>{sidePanel ?? queue}</View>
         </View>
       )}
       <OptionSheet

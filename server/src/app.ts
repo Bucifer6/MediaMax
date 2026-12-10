@@ -20,6 +20,7 @@ import systemRoutes from './routes/system.js';
 import brandingRoutes from './routes/branding.js';
 import authRoutes from './routes/auth.js';
 import libraryRoutes from './routes/library.js';
+import damagedRoutes from './routes/damaged.js';
 import playbackRoutes from './routes/playback.js';
 import liveRoutes from './routes/livetv.js';
 import wsRoutes from './routes/ws.js';
@@ -178,6 +179,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await api.register(brandingRoutes);
     await api.register(authRoutes);
     await api.register(libraryRoutes);
+    await api.register(damagedRoutes);
     await api.register(playbackRoutes);
     await api.register((await import('./routes/streaming.js')).default);
     await api.register(liveRoutes);

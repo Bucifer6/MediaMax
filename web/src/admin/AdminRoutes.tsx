@@ -29,6 +29,7 @@ import { DownloadsAdmin } from './Downloads';
 import { RenderersAdmin } from './Renderers';
 import { SmartHomeAdmin } from './SmartHome';
 import { StorageAdmin } from './Storage';
+import { DamagedAdmin } from './Damaged';
 import { AiSettingsAdmin } from './AiSettings';
 import WrappedPage from '../pages/Wrapped';
 import { HelpLink } from '../components/HelpLink';
@@ -72,6 +73,7 @@ export default function AdminRoutes() {
             <Route path="import" element={<ServerImportAdmin />} />
             <Route path="import-emby" element={<Navigate to="/admin/import?source=emby" replace />} />
             <Route path="storage" element={<StorageAdmin />} />
+            <Route path="damaged" element={<DamagedAdmin />} />
             <Route path="ai" element={<AiSettingsAdmin />} />
             <Route path="smarthome" element={<SmartHomeAdmin />} />
             <Route path="renderers" element={<RenderersAdmin />} />

@@ -1,7 +1,15 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.17
+version: 1.0.18
 ---
+
+**Radio, DJ como en un club e informes de pistas dañadas en 1.0.18**
+
+- **Radio en la app del teléfono.** Inicia una radio a partir de una canción, un álbum, un artista o toda una biblioteca de música, o elige género, estado de ánimo, ritmo y década. **Reproducción aleatoria** mezcla la biblioteca (o un solo género) con cambios de pista normales, sin mezclas de DJ.
+- **Your DJ suena como una sesión de club.** Una sesión empieza en un tipo de música (EDM y dance, hip-hop y rap, latino y reguetón, manele, una década, música de club o para conducir…) y se queda ahí. **Cambiar el ritmo** pasa cada vez a otra sesión en lugar de alternar entre las mismas dos.
+- **Mejores mezclas en el teléfono.** Las transiciones ya no suenan todas igual: el cambio de graves, el eco, el filtro y el fundido suenan distintos y varían de una pista a otra. **Anterior** vuelve a la canción anterior durante una mezcla en lugar de reiniciar la actual. Los iPhone ya no se entrecortan tras una mezcla larga (esto necesita la nueva versión de la app).
+- **Reproduciendo en el teléfono se desplaza.** Desplázate hacia abajo para ver toda la lista A continuación, el visualizador completo o la letra. A continuación siempre empieza por la canción que suena, también con el DJ.
+- **Informa de pistas dañadas con un toque** en Reproduciendo, en la app y en la web; tócalo otra vez para cancelar un informe hecho por error. Los administradores tienen la lista en **Administración → Pistas dañadas**, pueden añadir los archivos que el servidor no pudo leer y borrar del disco las pistas seleccionadas tras confirmarlo. Solo se borran archivos dentro de las carpetas de la biblioteca.
 
 **Inicio de sesión con Plex corregido en 1.0.17**
 

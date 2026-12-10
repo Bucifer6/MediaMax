@@ -17,6 +17,7 @@ import { SeekBar, VolumeControl } from './controls';
 import { ChapterList, SleepTimerButton, radioMenuItems } from './MiniPlayer';
 import { Icon, type IconName } from '../components/Icon';
 import { LikeButton } from '../components/LikeButton';
+import { ReportDamagedButton } from '../components/ReportDamagedButton';
 import { ExplicitBadge } from '../components/ExplicitBadge';
 import { Dropdown, Img, Popover, Spinner, type MenuItem } from '../components/ui';
 import { PlayerBookmarks } from '../components/Bookmarks';
@@ -421,7 +422,7 @@ export default function NowPlaying() {
         )}
         <div className="np-bar">
           <div className="np-meta">
-            <div className="np-title" title={t.title}>{t.title}<ExplicitBadge item={t} className="explicit-badge-lg" />{t.type === 'track' && <LikeButton item={t} className="np-like" />}</div>
+            <div className="np-title" title={t.title}>{t.title}<ExplicitBadge item={t} className="explicit-badge-lg" />{t.type === 'track' && <LikeButton item={t} className="np-like" />}{t.type === 'track' && <ReportDamagedButton itemId={t.id} className="np-report" />}</div>
             <div className="np-artist">
               {m.casting ? <><Icon name="cast" size={13} /> {tr('web.livePlayer.castingTo', { value: m.cast.deviceName ?? tr('web.livePlayer.yourCastDevice') })}</> : artist}
               {m.radio && !m.casting && <span className="np-radio"><Icon name="antenna" size={12} /> {m.radio.label}</span>}
