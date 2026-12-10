@@ -243,7 +243,7 @@ function mergePlaylistImport(cur: PlaylistImportSettings, patch?: Partial<{ [K i
 }
 
 function checkWebhook<T extends { url: string }>(w: T): T {
-  const url = String(w.url ?? '').trim();
+  const url = String(w?.url ?? '').trim();
   if (!isWebUrl(url)) throw badRequest('Webhook addresses must start with http:// or https://');
   if (URL.parse(url)!.username || URL.parse(url)!.password) throw badRequest('A webhook address cannot hold a user name and password: use a token in the address instead');
   return { ...w, url };
@@ -285,18 +285,27 @@ export function publicSettings(s: ServerSettings = getSettings()): ServerSetting
   };
 }
 
-/** A web address (http or https): what the public URL and plugin repositories must be. */
+/** A web address (http or https): what the public URL and webhooks must be. */
 const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?? '');
+/** Where plugins may come from: https, or plain http on this computer only (for testing). */
+export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const cur = getSettings();
+  // The settings pages send every field on each save: only new or changed values are checked, so one saved before a
+  // check existed doesn't block saving the rest.
   // The public URL is shown before sign-in (/system/info) and starts invite and app links.
   if (patch.publicUrl != null) {
     const u = String(patch.publicUrl).trim();
-    if (u && !isWebUrl(u)) throw badRequest('Public URL must be a web address starting with http:// or https://');
+    if (u && u !== cur.publicUrl && !isWebUrl(u)) throw badRequest('Public URL must be a web address starting with http:// or https://');
     patch = { ...patch, publicUrl: u || null };
   }
-  if (patch.plugins?.repositories?.some((u) => String(u).trim() && !isWebUrl(String(u).trim()))) throw badRequest('Plugin repositories must be web addresses starting with http:// or https://');
+  const repos = patch.plugins?.repositories;
+  if (repos != null && !Array.isArray(repos)) throw badRequest('Plugin repositories must be a list');
+  if (patch.webhooks != null && !Array.isArray(patch.webhooks)) throw badRequest('Webhooks must be a list');
+  if (repos?.some((u) => !cur.plugins.repositories.includes(u) && String(u).trim() && !isPluginRepository(String(u).trim()))) {
+    throw badRequest('Plugin repositories must start with https:// (http:// only on this computer, for testing)');
+  }
   // The masked placeholder means "keep the stored key".
   if (patch.aiDj?.llm?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj, llm: { ...patch.aiDj.llm, apiKey: cur.aiDj.llm.apiKey } } };
   if (patch.aiDj?.tts?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj!, tts: { ...patch.aiDj!.tts!, apiKey: cur.aiDj.tts.apiKey } } };
@@ -351,7 +360,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
     },
     ratingPosters: normaliseRatingPosters(cur.ratingPosters ?? DEFAULT_SETTINGS.ratingPosters!, patch.ratingPosters),
     playlistImport: mergePlaylistImport(cur.playlistImport ?? DEFAULT_SETTINGS.playlistImport, patch.playlistImport),
-    webhooks: (patch.webhooks ? patch.webhooks.map(checkWebhook) : cur.webhooks).map((w) => ({ ...w, id: w.id || newId() })),
+    webhooks: (patch.webhooks ? patch.webhooks.map((w) => (cur.webhooks.some((c) => c.url === w?.url) ? w : checkWebhook(w))) : cur.webhooks).map((w) => ({ ...w, id: w.id || newId() })),
     arr: patch.arr !== undefined ? normaliseArr(patch.arr, cur.arr) : cur.arr,
     notificationAgents: patch.notificationAgents !== undefined ? mergeAgents(patch.notificationAgents, cur.notificationAgents, newId) : cur.notificationAgents ?? [],
     ai: mergeAi(cur.ai ?? DEFAULT_AI, patch, cur.aiDj.llm, cur.aiDj.tts),

@@ -125,11 +125,13 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
   const list = useRef<HTMLDivElement>(null);
   const prevAmbient = useRef<Palette | null>(null);
   const navigated = useRef(false);
+  const noPeople = useRef(false); // people search said 400 (no TMDB key): not asked again while the palette is open
   const listId = useId();
 
   // Open / close: remember focus and light, restore both if nothing was chosen.
   useEffect(() => {
     if (!open) return;
+    noPeople.current = false;
     const prevFocus = document.activeElement as HTMLElement | null;
     prevAmbient.current = getAmbient();
     navigated.current = false;
@@ -147,7 +149,6 @@ export default function CommandPalette({ open, onClose, ctx }: { open: boolean; 
     };
   }, [open]);
 
-  const noPeople = useRef(false);
   useEffect(() => {
     if (!open || debounced.length < 2) {
       setRemote(null);

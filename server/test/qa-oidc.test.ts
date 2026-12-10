@@ -52,6 +52,9 @@ test('SSO that cannot start sends the browser back to the sign-in page with the 
     const down = await app.inject({ url: '/api/v1/auth/oidc/start' });
     assert.equal(down.statusCode, 302);
     assert.match(String(down.headers.location), /^\/login#error=Could%20not%20reach%20the%20SSO%20provider/);
+    // From the app: back to the app's own sign-in return, which shows the reason.
+    const fromApp = await app.inject({ url: `/api/v1/auth/oidc/start?redirect=${encodeURIComponent('kinora://oidc')}` });
+    assert.match(String(fromApp.headers.location), /^kinora:\/\/oidc#error=App%20sign-in%20needs%20a%20code%20challenge/);
     // Opened by another address than the Public URL: back to the sign-in page, saying which address works.
     updateSettings({ publicUrl: 'https://media.example.com' });
     const elsewhere = await app.inject({ url: `/api/v1/auth/oidc/start?redirect=${encodeURIComponent('http://localhost/login')}` });

@@ -160,7 +160,11 @@ test('settings that become links or files are checked: public URL, plugin reposi
   }
   assert.equal(updateSettings({ publicUrl: ' https://media.example.com ' } as any).publicUrl, 'https://media.example.com');
   assert.equal(updateSettings({ publicUrl: '' } as any).publicUrl, null);
-  assert.throws(() => updateSettings({ plugins: { repositories: ['https://ok.example.com/repo.json', 'javascript:alert(1)'] } } as any), /web addresses/);
+  assert.throws(() => updateSettings({ plugins: { repositories: ['https://ok.example.com/repo.json', 'javascript:alert(1)'] } } as any), /must start with https/);
+  // The same rule as installing from the catalog: plain http only on this computer.
+  assert.throws(() => updateSettings({ plugins: { repositories: ['http://plugins.example.com/repo.json'] } } as any), /must start with https/);
+  assert.ok(updateSettings({ plugins: { repositories: ['http://localhost:8080/repo.json'] } } as any));
+  assert.throws(() => updateSettings({ plugins: { repositories: 'https://ok.example.com' } } as any), /must be a list/);
   assert.deepEqual(updateSettings({ plugins: { repositories: ['https://ok.example.com/repo.json'] } } as any).plugins.repositories, ['https://ok.example.com/repo.json']);
   updateSettings({ plugins: { repositories: [] } } as any);
 
@@ -178,6 +182,10 @@ test('settings that become links or files are checked: public URL, plugin reposi
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   assert.match(saveBrandingAsset('logo', 'logo.png', png).logoUrl ?? '', /logo-\d+\.png$/);
   assert.ok(saveBrandingAsset('favicon', 'icon.svg', Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>')).faviconUrl);
+  // Illustrator's classic export declares entities inside its doctype.
+  const illustrator = '<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [\n\t<!ENTITY ns_flows "http://ns.adobe.com/Flows/1.0/">\n]>\n<svg version="1.1" xmlns="http://www.w3.org/2000/svg"/>';
+  assert.ok(saveBrandingAsset('favicon', 'ai.svg', Buffer.from(illustrator)).faviconUrl);
+  assert.throws(() => saveBrandingAsset('logo', 'page.svg', Buffer.from('<html><body><svg></svg></body></html>')), /not a readable SVG image/);
   deleteBrandingAsset('logo');
   deleteBrandingAsset('favicon');
 
@@ -195,7 +203,14 @@ test('settings that become links or files are checked: public URL, plugin reposi
   assert.throws(() => updateSettings({ webhooks: [{ ...hook, url: 'file:///etc/passwd' }] } as any), /http:\/\/ or https:\/\//);
   assert.throws(() => updateSettings({ webhooks: [{ ...hook, url: 'https://user:secret@hooks.example.com/x' }] } as any), /user name and password/);
   assert.equal(updateSettings({ webhooks: [{ ...hook, url: ' https://hooks.example.com/x?token=abc ' }] } as any).webhooks[0]!.url, 'https://hooks.example.com/x?token=abc');
-  updateSettings({ webhooks: [] } as any);
+  assert.throws(() => updateSettings({ webhooks: [null] } as any), /http:\/\/ or https:\/\//);
+  assert.throws(() => updateSettings({ webhooks: 'https://hooks.example.com' } as any), /must be a list/);
+  // A value saved before these checks existed doesn't block saving the rest (the pages send every field back).
+  getSettings().webhooks.push({ ...hook, id: 'old', url: 'https://user:old@hooks.example.com/x' } as any);
+  getSettings().publicUrl = 'media.example.com';
+  const all = getSettings();
+  assert.equal(updateSettings({ ...all, webhooks: [...all.webhooks], serverName: 'Saved anyway' } as any).serverName, 'Saved anyway');
+  updateSettings({ webhooks: [], publicUrl: '', serverName: all.serverName } as any); // `all` is the object from before the save
   const { fetchFailure } = await import('../src/util/net.ts');
   const credErr = await fetch('https://user:secret@hooks.example.com/x').catch((e) => e);
   assert.doesNotMatch(fetchFailure(credErr), /secret/);

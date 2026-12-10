@@ -336,7 +336,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key; recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
-| `components/ui.tsx` Modal / Dropdown | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows in menus | web check: `npm test -w web`; by hand on /admin/libraries → Add library → Browse |
+| `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things
@@ -344,8 +344,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `MEDIAMAX_MDBLIST_API_BASE`, `MEDIAMAX_TRAKT_API_BASE`, `MEDIAMAX_SIMKL_API_BASE`).
 - Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one;
   text typed next to the mask (plain fields show it) replaces it (`unmask`: "•" never belongs to a key).
-- Why a fetch failed, in words: `util/net.ts fetchFailure(e)` ("connection refused", "host not found", "timed out"); it never
-  repeats an address (it may carry a token or password). Used by arr, the server imports, webhooks and notification agents.
+- Why a fetch failed, in words: `util/net.ts fetchFailure(e)` ("connection refused", "host not found", "timed out"); any
+  `scheme://…` address in the error text is replaced (it may carry a token or password). Used by arr, the server imports,
+  webhooks and notification agents.
+- Watch out: the settings pages send every field on each save. `updateSettings` checks only new or changed values (public URL,
+  webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
+  `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
+- Watch out (access): Movie Match shows each viewer only the matches they may see (`decide/match.ts`); playlists never copy a
+  member's art (`items.ts`); library folder paths are admin-only (`routes/library.ts`); a damaged report keeps its first
+  reporter (`damaged.ts`); the now-playing status filters "recently added" per viewer (`smarthome/nowplaying.ts`).
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
 - Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
 - DJ / sound analysis PCM: one ffmpeg decoder at `soundAnalysis.ts RATE`, `services/dj/soundAnalysis.ts decodeWindow`
@@ -354,7 +361,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (web): React passes submit and key events up through portals, so a `<form>` in a dialog opened from another
   form (FolderBrowser in LibraryForm) must `stopPropagation` its submit. Every open `Modal` listens on window: only the
   top-most `.modal` answers Escape and Tab (`components/ui.tsx`). `Dropdown` gives focus back to its button on Escape and
-  before running an item, and moves with Up/Down/Home/End unless tv/spatial.ts already handled the key.
+  before running an item, and moves with Up/Down/Home/End unless tv/spatial.ts already handled the key. The player's
+  `Popover` (player/controls.tsx) catches Escape on document in the capture phase, before the player's own handler (which
+  would leave the player), so it also hides the TV remote's Back from the player: it gives focus back to its button itself.
 - Watch out (web): when a request starts work the server reports by event (tasks, scans, history import), set the
   "running" state before awaiting the reply: a quick job's "finished" event can arrive before it (Tasks.tsx, Libraries.tsx,
   HistoryImport.tsx).

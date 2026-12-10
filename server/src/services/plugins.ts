@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { Item, PluginCatalogEntry, PluginInfo, PluginManifest, PluginRepositoryIndex, User } from '@mediamax/shared';
 import { config } from '../config.js';
 import { db } from '../db.js';
-import { getKv, setKv, getSettings } from './settings.js';
+import { getKv, setKv, getSettings, isPluginRepository } from './settings.js';
 import { bus } from './events.js';
 import { logger } from '../util/log.js';
 import { badRequest, conflict, HttpError, notFound } from '../util/errors.js';
@@ -466,7 +466,7 @@ export async function catalog(force = false): Promise<PluginCatalogEntry[]> {
   const entries: PluginCatalogEntry[] = [];
   for (const repo of getSettings().plugins.repositories) {
     try {
-      if (!/^https:\/\//i.test(repo) && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(repo)) throw new Error('repository must use https');
+      if (!isPluginRepository(repo)) throw new Error('repository must use https');
       const res = await fetch(repo, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/json' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const idx = (await res.json()) as PluginRepositoryIndex;

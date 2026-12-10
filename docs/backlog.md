@@ -68,3 +68,7 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Raw values in admin: task badges "ok"/"error", activity severity filters, "googlebooks: rate limited" (AA25).
 - Low — Live TV / DVR cosmetics: category chips ignore the TV/Radio tab, cancelled-before-start listed as Recorded, "tomorrow" for 33 h away, guide clipping (D8–D16); contrast of white on lime avatars and the red LIVE badge (D17).
 - Low — Account: password change silently removes the PIN; kids can open /settings/security by URL (actions refused); setup wizard and pairing wording (A9–A22).
+- Low — Secrets outside `SECRET_FIELDS` (arr key, AI and AI DJ keys, subs.ro, notification agents, metadata providers, ListenBrainz) keep "••••" only on an exact match: an API client sending "••••abc" saves it. The web pages select the mask on focus (fresh review 8).
+- Low — Home on a server with no content, when the user has hidden a row, says "You've hidden every row" instead of the empty-server message: the server drops hidden rows, so the page can't tell (fresh review 10).
+- Low — TV: Back with a Dropdown open on a normal page goes back a page instead of closing the menu (`spatial.ts` doesn't treat `.menu` as a dialog). Existed before (fresh review 13).
+- Low — `fetchFailure` replaces only `scheme://…` addresses; Node's fetch errors don't repeat addresses today (tried with a password, bad port, unknown scheme) (fresh review 6).

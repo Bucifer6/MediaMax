@@ -94,4 +94,14 @@
 - Why: the Write was refused (old file not read) while the parallel `git commit -F` used the previous commit's message; caught before pushing and amended (2026-12-10).
 - Areas: git | Added 2026-12-10 | Last confirmed 2026-12-10
 
+### L20: A listener that stops a key takes over everything else that key did
+- Do: before adding `stopPropagation` (or a capture-phase listener) for a key, grep every handler of that key, TV mode (`tv/spatial.ts`, `isTvMode`) included, and keep what they did (here: focus back to the button).
+- Why: the Popover's Escape fix hid the TV remote's Back from the player: focus fell to the page and the next Back left the player. Found by the fresh review, confirmed in a browser with `?tv=1` (2026-12-10).
+- Areas: web, player, tv | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L21: A new check on uploads or saved settings must pass real files and old saved values
+- Do: try a new content check with real exports (Illustrator, Inkscape…), and make a settings check apply only to values that are new or changed.
+- Why: the SVG check refused Illustrator logos, and one old webhook blocked saving every settings tab (fresh review, 2026-12-10).
+- Areas: server, settings, uploads | Added 2026-12-10 | Last confirmed 2026-12-10
+
 ## Retired

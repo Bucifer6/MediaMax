@@ -103,9 +103,10 @@ export default async function authRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { redirect?: string; deviceId?: string; deviceName?: string; platform?: string; codeChallenge?: string } }>('/auth/oidc/start', async (req, reply) => {
     // One origin for both the IdP callback and the allowed token redirect.
     const base = trimTrailingSlashes(getSettings().publicUrl ?? '') || `${req.protocol}://${req.host}`;
-    // The browser came by a link: a failure shows on this server's own sign-in page (a relative address, so nothing in
-    // the request picks where it goes), like the callback's #error=….
-    const back = (msg: string) => reply.redirect(`/login#error=${encodeURIComponent(msg)}`);
+    // A failure goes back with #error=… (as the callback does) to the app's sign-in return or this server's sign-in
+    // page: fixed addresses, so nothing in the request picks where the browser goes.
+    const to = oidc.isAppRedirect(req.query.redirect ?? '') ? 'kinora://oidc' : '/login';
+    const back = (msg: string) => reply.redirect(`${to}#error=${encodeURIComponent(msg)}`);
     let redirect: string;
     try {
       redirect = oidc.validateRedirect(req.query.redirect || `${base}/login`, base);

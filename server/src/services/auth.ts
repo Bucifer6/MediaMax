@@ -413,6 +413,9 @@ function validatePin(pin: string) {
   if (!/^\d{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits');
 }
 
+/** A display name as typed, at most 40 characters (whole ones: never half an emoji). */
+const cutName = (v: unknown) => [...String(v ?? '').trim()].slice(0, 40).join('');
+
 export async function createUser(req: CreateUserRequest): Promise<User> {
   return createUserHashed(req, await hashUserSecrets(req));
 }
@@ -432,7 +435,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
   db.insert('users', {
     id,
     username,
-    display_name: String(req.displayName ?? '').trim().slice(0, 40) || username,
+    display_name: cutName(req.displayName) || username,
     password_hash: req.password ? hashes.password_hash ?? null : null,
     pin_hash: req.pin ? hashes.pin_hash ?? null : null,
     pin_length: req.pin ? req.pin.length : null,
@@ -471,7 +474,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
     if (db.get('SELECT 1 FROM users WHERE username = ? AND id != ?', u, id)) throw conflict('Username already exists');
     patch.username = u;
   }
-  if (req.displayName !== undefined) patch.display_name = String(req.displayName ?? '').trim().slice(0, 40) || cur.username;
+  if (req.displayName !== undefined) patch.display_name = cutName(req.displayName) || cur.username;
   if (req.password !== undefined) patch.password_hash = hashes.password_hash ?? null;
   if (req.pin !== undefined) {
     if (req.pin) validatePin(req.pin);
@@ -602,7 +605,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     throw new HttpError(403, 'Ask the account owner to change this profile\'s name or PIN', 'profile_session');
   }
   const patch: Row = {};
-  if (req.displayName !== undefined) patch.display_name = String(req.displayName ?? '').trim().slice(0, 40) || cur.username;
+  if (req.displayName !== undefined) patch.display_name = cutName(req.displayName) || cur.username;
   if (req.password !== undefined) {
     // Checked against the hash read before the awaits; a password changed meanwhile must be re-entered.
     if (cur.password_hash && (!currentOk || cur.password_hash !== before.password_hash)) throw forbidden('Current password is incorrect');
@@ -893,7 +896,7 @@ async function checkSecondFactor(row: Row, code: string | undefined, key: string
   if (idx >= 0) {
     fresh.splice(idx, 1);
     db.run('UPDATE users SET recovery_codes = ? WHERE id = ?', JSON.stringify(fresh), row.id);
-    logActivity('user.2fa', `${row.display_name} signed in with a recovery code (${fresh.length} left)`, { userId: row.id, severity: 'warning' });
+    logActivity('user.2fa', `${row.display_name} used a recovery code (${fresh.length} left)`, { userId: row.id, severity: 'warning' });
     return;
   }
   recordFailure(key);

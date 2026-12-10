@@ -1952,7 +1952,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         startAtRef.current = startMs != null && items[start] ? { id: items[start]!.id, ms: startMs } : null;
         if (shuffleAll) setShuffleState(true);
         orderRef.current = items;
-        const mix = (shuffleAll || shuffle) && !hasAudioResume(items[start]!);
+        const mix = shuffleAll || (shuffle && !hasAudioResume(items[start]!));
         const list = !mix ? items : shuffleAll ? shuffled(items) : [items[start]!, ...shuffled(items.filter((_, i) => i !== start))];
         setQueue(list);
         setIndex(-1);
