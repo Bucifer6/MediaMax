@@ -96,7 +96,8 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-10 — Edit metadata refuses a year outside 1800–2200 and a rating outside 0–10 instead of saving it — Claude.
 - 2026-12-10 — Webhook addresses must start with http:// or https:// and can't hold a user name and password (fetch refuses them, so they could never be sent) — Claude.
 - 2026-12-10 — Text typed next to a masked secret replaces the stored secret (the server drops the "•" characters) instead of saving "••••abc" — Claude.
-- 2026-12-10 — Single sign-on that can't start sends the browser back to the sign-in page with `#error=…`, like the callback already did, instead of a raw JSON page — Claude.
+- 2026-12-10 — Single sign-on that can't start sends the browser to this server's own sign-in page (relative `/login#error=…`), instead of a raw JSON page. Never to the app's `redirect` address: CodeQL flagged that as a redirect picked by the request — Claude.
+- 2026-12-10 — The branding SVG check uses two flat patterns (find `<svg`; only an XML line, comments or a doctype before it) instead of one with a repeated group, which CodeQL flagged as slow on crafted files. Same files accepted and refused — Claude.
 - 2026-12-10 — A guide file with no channels and no programmes is a refresh error ("This is not an XMLTV guide"), not an empty guide refreshed "just now" — Claude.
 - 2026-12-10 — Branding images are checked by their content, not only their file name; the public URL and plugin repositories must be web addresses — Claude.
 - 2026-12-10 — Dates and times on web pages follow the interface language (`formatLocale()`), not the browser's — Claude.

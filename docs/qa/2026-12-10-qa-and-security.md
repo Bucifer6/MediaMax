@@ -102,3 +102,5 @@ devices, real TV hardware (the TV mode was driven in a desktop browser), GPU tra
 - Full server suite: 1,531 tests, 0 failures (6 skipped, as before). Web tests: 243 passing. Type checks clean.
 - The rebuilt server and web app were run again and the UI fixes checked in a real browser at desktop and phone sizes:
   rating panel, track page, menu keys, phone Home, folder browser, admin tasks, sleep menu, shuffle, queue, phone layouts.
+- GitHub's code scanner (CodeQL) flagged two things in the fixes: the SSO error redirect used an address from the request,
+  and the SVG upload check could be slowed by a crafted file. Both fixed, with their tests still passing.
