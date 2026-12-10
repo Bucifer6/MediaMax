@@ -589,7 +589,15 @@ export function getItem(user: User, id: string, withMedia = true): Item {
 /** Set by services/smart.ts (avoids a circular import). */
 export const smartHooks: { evaluate?: (user: User, filter: any, limit: number, offset: number) => Paged<Item> } = {};
 /** Told when a playlist's members, order or name change (its automatic cover is redrawn: music/autoCovers.ts). */
-export const playlistHooks: { changed?: (id: string) => void } = {};
+export const playlistHooks: { changed?: (id: string) => void; removedCover?: (imageId: string) => void } = {};
+
+/** Delete a playlist (its members go with it); a drawn cover nothing else shows is removed too. */
+export function deletePlaylistRow(id: string, ownerId?: string): boolean {
+  const poster = db.get<{ poster: string | null }>("SELECT poster FROM items WHERE id = ? AND type = 'playlist'", id)?.poster ?? null;
+  const gone = ownerId ? db.run('DELETE FROM items WHERE id = ? AND owner_id = ?', id, ownerId).changes : db.run('DELETE FROM items WHERE id = ?', id).changes;
+  if (gone && poster) playlistHooks.removedCover?.(poster);
+  return !!gone;
+}
 
 export function getChildren(user: User, id: string, q: { sort?: ItemSort; order?: 'asc' | 'desc'; limit?: number; offset?: number }): Paged<Item> {
   const parent = assertCanSee(user, id);

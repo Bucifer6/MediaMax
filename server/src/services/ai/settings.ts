@@ -97,8 +97,17 @@ const capOf = (v: unknown) => (v == null || v === '' ? null : int(v, 0, 1_000_00
  */
 const RETIRED_FREE_MODELS = new Set(['meta-llama/llama-3.3-70b-instruct:free']);
 export const OPENROUTER_FREE_MODEL = 'openrouter/free';
+/** The provider URL's host is openrouter.ai (or a subdomain of it). */
+function isOpenRouter(url: string | null | undefined): boolean {
+  try {
+    const h = new URL(url ?? '').hostname.toLowerCase();
+    return h === 'openrouter.ai' || h.endsWith('.openrouter.ai');
+  } catch {
+    return false;
+  }
+}
 export function currentFreeModel(url: string | null | undefined, model: string): string {
-  return /(^|\/\/|\.)openrouter\.ai(\/|:|$)/i.test(url ?? '') && RETIRED_FREE_MODELS.has(model.trim().toLowerCase()) ? OPENROUTER_FREE_MODEL : model;
+  return isOpenRouter(url) && RETIRED_FREE_MODELS.has(model.trim().toLowerCase()) ? OPENROUTER_FREE_MODEL : model;
 }
 
 /** Valid, de-duplicated chain (keys already resolved: `apiKey` is the stored secret or null). At most 12 providers. */

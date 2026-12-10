@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSea } from 'node:sea';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -196,21 +197,55 @@ export const ortNodeRuntime = () => (runtime ??= createOrtNodeRuntime());
  * downloaded copy, or a package installed by hand next to Vibe. Returns the module path to `require()` (the
  * separation process loads it) and its version, or null when none is there.
  */
-export function findOrtNode(explicit = process.env.MEDIAMAX_ORT_NODE_DIR, dataDir = config.dataDir): { module: string; version: string } | null {
-  const at = (base: string) => {
-    try {
-      const req = createRequire(path.join(base, 'noop.js'));
-      const pkg = req.resolve('onnxruntime-node/package.json');
-      return { module: req.resolve('onnxruntime-node'), version: String(JSON.parse(fs.readFileSync(pkg, 'utf8')).version) };
-    } catch {
-      return null;
-    }
-  };
-  if (explicit) return at(path.resolve(explicit));
+export function findOrtNode(explicit = process.env.MEDIAMAX_ORT_NODE_DIR, dataDir = config.dataDir, sea: boolean = isSea()): { module: string; version: string } | null {
+  if (explicit) return ortNodeAt(path.resolve(explicit));
   const d = ortNodeDir(dataDir);
   if (isReady(d)) {
-    const r = at(d);
+    const r = ortNodeAt(d);
     if (r) return r;
   }
-  return at(path.dirname(fileURLToPath(import.meta.url)));
+  // By hand: only an install folder's own node_modules (never a parent folder's, such as C:\node_modules, which any
+  // local account may create), and never for the standalone build (it downloads its verified copy).
+  if (sea) return null;
+  for (const base of installFolders(path.dirname(fileURLToPath(import.meta.url)))) {
+    const r = ortNodeAt(base);
+    if (r) return r;
+  }
+  return null;
+}
+
+/** onnxruntime-node in exactly `<base>/node_modules` (Node's ancestor search is not followed out of it), or null. */
+export function ortNodeAt(base: string): { module: string; version: string } | null {
+  try {
+    const root = path.join(base, 'node_modules');
+    if (!fs.existsSync(path.join(root, 'onnxruntime-node', 'package.json'))) return null;
+    const req = createRequire(path.join(base, 'noop.js'));
+    const inside = (f: string) => {
+      const rel = path.relative(root, f);
+      return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+    };
+    const pkg = req.resolve('onnxruntime-node/package.json');
+    const module = req.resolve('onnxruntime-node');
+    if (!inside(pkg) || !inside(module)) return null;
+    return { module, version: String(JSON.parse(fs.readFileSync(pkg, 'utf8')).version) };
+  } catch {
+    return null;
+  }
+}
+
+/** This module's folder and its parents up to the app's own root (the root package.json's folder, or the server package's parent), or none. */
+export function installFolders(from: string): string[] {
+  const out: string[] = [];
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    out.push(dir);
+    try {
+      const name = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name;
+      if (name === 'mediamax') return out;
+      // The Docker image keeps server/package.json but not the root one: the server's parent is the app folder.
+      if (name === '@mediamax/server') return [...out, path.dirname(dir)];
+    } catch {
+      /* not a package folder */
+    }
+    if (path.dirname(dir) === dir) return [];
+  }
 }

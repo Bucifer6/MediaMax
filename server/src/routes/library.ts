@@ -7,7 +7,7 @@ import type { User, CopyPlaylistRequest, CreateCollectionRequest, CreateLibraryR
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
-import { allowedLibraryIds, assertCanSee, assertPlaylistTakes, isPlaylistKind, playlistKindForItems, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, cardItem, copyPlaylist, createContainer, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
+import { allowedLibraryIds, assertCanSee, assertPlaylistTakes, isPlaylistKind, playlistKindForItems, assertNotGenerated, assertNotOthersPlaylist, assertWritablePlaylist, addToContainer, buildHome, cardItem, copyPlaylist, createContainer, deletePlaylistRow, genres, getChildren, getContainer, getItem, listContainers, nextItem, queryItems, removeFromContainer, reorderPlaylist, searchItems, setFavorite, setPlayed, setRating, similarItems, updateItem, updatePlaylist, reportProgress } from '../services/items.js';
 import { isDateAddedSource, recalculateDateAdded, scanLibrary, toLibrary } from '../services/scanner.js';
 import { getSettings } from '../services/settings.js';
 import { refreshItem } from '../services/metadata/index.js';
@@ -376,7 +376,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/playlists/:id', async (req) => {
     const { user } = requireUser(req);
     assertWritablePlaylist(getContainer(req.params.id, 'playlist', user), user);
-    db.run('DELETE FROM items WHERE id = ?', req.params.id);
+    deletePlaylistRow(req.params.id);
     return { ok: true };
   });
 }

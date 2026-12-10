@@ -114,3 +114,41 @@ test('an upload during drawing wins', { skip: !hasFfmpeg && 'ffmpeg not installe
   addToContainer(id, tracks.slice(0, 1));
   assert.equal(posterOf(id), upload);
 });
+
+test('a deleted playlist takes its drawn cover with it', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const { deletePlaylistRow, playlistHooks } = await import('../src/services/items.ts');
+  const { dropUnusedCover } = await import('../src/services/music/publish.ts');
+  playlistHooks.removedCover = dropUnusedCover;
+  const id = createContainer('playlist', 'Short-lived', user.id, tracks.slice(6, 15));
+  const img = (await refreshAutoCover(id))!;
+  const src = sourceOf(img)!;
+  assert.ok(fs.existsSync(src));
+  assert.ok(deletePlaylistRow(id, user.id));
+  assert.ok(!fs.existsSync(src), 'the file is removed');
+  assert.equal(db.get('SELECT 1 FROM images WHERE id = ?', img), undefined);
+});
+
+test('cover art: audio only, and a shared playlist only shows art from libraries everyone can see', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const { coverArt } = await import('../src/services/music/covers.ts');
+  // A film playlist: no film posters on the cover (a gradient with the name).
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'apc-films', 'Films', 'movies', '[]', OLD);
+  const file = path.join(artDir, 'film.jpg');
+  spawnSync(config.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=64x64', '-frames:v', '1', file]);
+  db.insert('items', { id: 'apc-film', library_id: 'apc-films', type: 'movie', title: 'R film', sort_title: 'r film', poster: registerImage(file), content_rating: 'R', added_at: OLD, updated_at: OLD });
+  const films = createContainer('playlist', 'Films', user.id, ['apc-film']);
+  db.run('UPDATE items SET poster = NULL WHERE id = ?', films);
+  const fimg = (await refreshAutoCover(films))!;
+  assert.ok(fimg && fimg !== posterOf('apc-film'));
+  assert.equal(coverArt('playlist', []).length, 0);
+  // Music in a second library only some people may see.
+  db.run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', 'apc-private', 'Private', 'music', '[]', OLD);
+  const secret = album('secret', 'white');
+  db.run("UPDATE items SET library_id = 'apc-private' WHERE id IN ('secret', 'secret-ar') OR parent_id = 'secret'");
+  await createUser({ username: 'apcrestricted', password: 'pass1234', libraryIds: [LIB] });
+  const mixed = createContainer('playlist', 'Shared mix', user.id, [...secret, ...tracks.slice(0, 12)]);
+  db.run('UPDATE items SET shared = 1 WHERE id = ?', mixed);
+  const shared = (await refreshAutoCover(mixed))!;
+  db.run('UPDATE items SET shared = 0 WHERE id = ?', mixed);
+  const priv = (await refreshAutoCover(mixed))!;
+  assert.ok(shared && priv && shared !== priv, 'the owner’s private copy may use the private album; the shared one may not');
+});
