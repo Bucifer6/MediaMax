@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.15
+version: 1.0.16
 ---
+
+**Playlists par type, numéros du Top 10 dans l’application et musique récente pour les nouveaux auditeurs dans 1.0.16**
+
+- **Les playlists sont séparées par type.** Playlists propose des onglets Musique, Podcasts, Livres audio et Autres médias, sur le web et dans les applications pour téléphone et TV. « Ajouter à une playlist » ne propose que des playlists du même type, et une nouvelle playlist prend le type du premier élément ajouté. Les playlists existantes sont classées selon la majorité de leurs éléments.
+- **Le Top 10 affiche ses numéros dans les applications pour téléphone et TV**, les mêmes grands chiffres détourés que sur le web.
+- **Les nouveaux auditeurs reçoivent de la musique récente.** Tant que vous n’avez pas aimé de morceaux ou écouté quelques titres, Fait pour vous et Votre DJ partent de la musique ajoutée le plus récemment au serveur et sortie le plus récemment, sans attendre d’historique d’écoute.
 
 **Vos propres images pour plus de films dans 1.0.15**
 

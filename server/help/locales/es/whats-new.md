@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.15
+version: 1.0.16
 ---
+
+**Listas por tipo, números del Top 10 en la app y música nueva para quien empieza en 1.0.16**
+
+- **Las listas de reproducción se separan por tipo.** Listas de reproducción tiene pestañas para Música, Pódcasts, Audiolibros y Otros contenidos, en la web y en las apps del móvil y la TV. «Añadir a una lista» solo ofrece listas del mismo tipo, y una lista nueva toma el tipo de lo primero que añades. Las listas existentes se ordenan según lo que son la mayoría de sus elementos.
+- **El Top 10 muestra sus números en las apps del móvil y la TV**, los mismos números grandes con contorno que en la web.
+- **Quien empieza a escuchar recibe música nueva.** Hasta que te gusten canciones o hayas puesto unas cuantas, Hecho para ti y Tu DJ empiezan por la música añadida más recientemente al servidor y la publicada más recientemente, en lugar de esperar a un historial.
 
 **Tus propias imágenes para más películas en 1.0.15**
 

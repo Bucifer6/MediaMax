@@ -1,7 +1,13 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.15
+version: 1.0.16
 ---
+
+**Playlist per tipo, numeri della Top 10 nell’app e musica nuova per chi inizia in 1.0.16**
+
+- **Le playlist sono separate per tipo.** Playlist ha le schede Musica, Podcast, Audiolibri e Altri contenuti, sul web e nelle app per telefono e TV. «Aggiungi a una playlist» propone solo playlist dello stesso tipo, e una nuova playlist prende il tipo della prima cosa che aggiungi. Le playlist esistenti vengono assegnate in base alla maggior parte dei loro elementi.
+- **La Top 10 mostra i suoi numeri nelle app per telefono e TV**, gli stessi grandi numeri con contorno del web.
+- **Chi inizia ad ascoltare riceve musica nuova.** Finché non hai messo mi piace a dei brani o non ne hai ascoltati alcuni, Fatte per te e Il tuo DJ partono dalla musica aggiunta più di recente al server e uscita più di recente, invece di aspettare una cronologia di ascolto.
 
 **Le tue immagini per più film in 1.0.15**
 
