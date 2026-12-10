@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.16
+version: 1.0.17
 ---
+
+**Connexion Plex corrigée dans 1.0.17**
+
+- **La connexion avec Plex fonctionne à nouveau** dans Importer des playlists et Importer mon historique. Le lien « Ouvrir la connexion Plex » se terminait par « We were unable to complete this request ». Il vous connecte désormais, et vous pouvez toujours saisir le code de 4 caractères sur plex.tv/link depuis n'importe quel appareil.
 
 **Playlists par type, numéros du Top 10 dans l’application et musique récente pour les nouveaux auditeurs dans 1.0.16**
 

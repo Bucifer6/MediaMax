@@ -1,7 +1,11 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.16
+version: 1.0.17
 ---
+
+**Inicio de sesión con Plex corregido en 1.0.17**
+
+- **Iniciar sesión con Plex vuelve a funcionar** en Importar listas e Importar mi historial. El enlace «Abrir el inicio de sesión de Plex» terminaba con «We were unable to complete this request». Ahora inicia la sesión, y también puedes escribir el código de 4 caracteres en plex.tv/link desde cualquier dispositivo.
 
 **Listas por tipo, números del Top 10 en la app y música nueva para quien empieza en 1.0.16**
 
