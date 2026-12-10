@@ -1,0 +1,73 @@
+name: Auto-tag release
+
+# A release is a version bump merged into main ("Release x.y.z" pull requests bump package.json, the workspaces and
+# server/src/config.ts together). On every push to main: when package.json's version has no v<version> tag yet, check the
+# version numbers agree, tag that commit and start the Release workflow on the tag (release.yml publishes a tag run).
+# A tag pushed with the workflow token does not start other workflows by itself, hence the explicit dispatch; a dispatch
+# on refs/tags/v* is a tag release to release.yml (publish=true). Merges that don't change the version do nothing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: auto-tag
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag and release
+    # Only the main repository releases (not forks).
+    if: github.repository == 'Bucifer6/MediaMax'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+      actions: write # start release.yml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: v
+        name: Version
+        shell: bash
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          srv=$(sed -n "s/^ *version: '\(.*\)',$/\1/p" server/src/config.ts)
+          tag="v$pkg"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists: nothing to release."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$pkg" != "$srv" ]]; then
+            echo "::error::Version mismatch: package.json $pkg, server/src/config.ts $srv. Bump them together."
+            exit 1
+          fi
+          for f in server/package.json shared/package.json web/package.json apps/mobile/package.json; do
+            v=$(node -p "require('./$f').version")
+            if [[ "$v" != "$pkg" ]]; then
+              echo "::error::Version mismatch: package.json $pkg, $f $v. Bump them together."
+              exit 1
+            fi
+          done
+          echo "New version $pkg: tagging $tag."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Tag
+        if: steps.v.outputs.tag != ''
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+      - name: Start the release
+        if: steps.v.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          echo "Release workflow started for $TAG."
