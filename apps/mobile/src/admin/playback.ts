@@ -216,7 +216,7 @@ const LLM_DEFS: LlmDef[] = [
   ['localai', 'admin.aiChain.localai', 'local', 'openai', 'http://localhost:8080/v1', 'llama-3.2-3b-instruct', 'admin.aiChain.selfHostedOpenaiCompatible'],
   ['groq', 'admin.aiChain.groq', 'free', 'openai', 'https://api.groq.com/openai/v1', 'llama-3.1-8b-instant', 'admin.aiChain.veryFastFreeTier'],
   ['gemini', 'admin.aiChain.googleGeminiFreeTier', 'free', 'gemini', 'https://generativelanguage.googleapis.com', 'gemini-2.0-flash', 'admin.aiChain.freeTierViaGoogle'],
-  ['openrouter', 'admin.aiChain.openrouterFreeModels', 'free', 'openai', 'https://openrouter.ai/api/v1', 'meta-llama/llama-3.3-70b-instruct:free', 'admin.aiChain.modelsEndingInFree'],
+  ['openrouter', 'admin.aiChain.openrouterFreeModels', 'free', 'openai', 'https://openrouter.ai/api/v1', 'openrouter/free', 'admin.aiChain.modelsEndingInFree'],
   ['mistral', 'admin.aiChain.mistral', 'free', 'openai', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'admin.aiChain.freeExperimentPlanAt'],
   ['cerebras', 'admin.aiChain.cerebras', 'free', 'openai', 'https://api.cerebras.ai/v1', 'llama3.1-8b', 'admin.aiChain.freeTierWithDaily'],
   ['openai', 'admin.aiChain.openai', 'paid', 'openai', 'https://api.openai.com/v1', 'gpt-4o-mini', 'admin.aiChain.smallModelsCostFractions'],

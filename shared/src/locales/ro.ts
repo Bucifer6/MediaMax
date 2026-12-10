@@ -3681,7 +3681,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.aiChain.selfHostedOpenaiCompatible': 'Server compatibil OpenAI găzduit de tine (Docker); folosește un model instalat.',
   'admin.aiChain.veryFastFreeTier': 'Foarte rapid. Nivel gratuit cu limite de rată — creează o cheie la console.groq.com.',
   'admin.aiChain.freeTierViaGoogle': 'Nivel gratuit prin Google AI Studio (aistudio.google.com). Promptările pe nivelul gratuit pot fi folosite de Google pentru a-și îmbunătăți modelele.',
-  'admin.aiChain.modelsEndingInFree': 'Modelele care se termină în „:free” nu costă nimic (cu limite de rată). Cheie la openrouter.ai.',
+  'admin.aiChain.modelsEndingInFree': 'openrouter/free alege un model gratuit disponibil (cu limite de rată, fără cost); sau alege unul care se termină în „:free”. Cheie la openrouter.ai.',
   'admin.aiChain.freeExperimentPlanAt': 'Plan gratuit „Experiment” la console.mistral.ai.',
   'admin.aiChain.freeTierWithDaily': 'Nivel gratuit cu limite zilnice de tokeni — cloud.cerebras.ai.',
   'admin.aiChain.smallModelsCostFractions': 'Modelele mici costă fracțiuni de cent per sesiune DJ.',

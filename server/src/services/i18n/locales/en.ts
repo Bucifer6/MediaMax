@@ -3756,7 +3756,7 @@ export const en = {
   'admin.aiChain.selfHostedOpenaiCompatible': 'Self-hosted OpenAI-compatible server (Docker); use a model you installed.',
   'admin.aiChain.veryFastFreeTier': 'Very fast. Free tier with rate limits — create a key at console.groq.com.',
   'admin.aiChain.freeTierViaGoogle': 'Free tier via Google AI Studio (aistudio.google.com). Free-tier prompts may be used by Google to improve its models.',
-  'admin.aiChain.modelsEndingInFree': 'Models ending in ":free" cost nothing (rate-limited). Key at openrouter.ai.',
+  'admin.aiChain.modelsEndingInFree': 'openrouter/free picks a free model that is up (rate-limited, costs nothing); or name one ending in ":free". Key at openrouter.ai.',
   'admin.aiChain.freeExperimentPlanAt': 'Free "Experiment" plan at console.mistral.ai.',
   'admin.aiChain.freeTierWithDaily': 'Free tier with daily token limits — cloud.cerebras.ai.',
   'admin.aiChain.smallModelsCostFractions': 'Small models cost fractions of a cent per DJ session.',

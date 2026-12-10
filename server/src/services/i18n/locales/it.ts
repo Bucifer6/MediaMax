@@ -3551,7 +3551,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.aiChain.selfHostedOpenaiCompatible': 'Server self-hosted compatibile con OpenAI (Docker); usa un modello che hai installato.',
   'admin.aiChain.veryFastFreeTier': 'Molto veloce. Piano gratuito con limiti di frequenza — crea una chiave su console.groq.com.',
   'admin.aiChain.freeTierViaGoogle': 'Piano gratuito tramite Google AI Studio (aistudio.google.com). I prompt del piano gratuito possono essere usati da Google per migliorare i suoi modelli.',
-  'admin.aiChain.modelsEndingInFree': 'I modelli che terminano con ":free" non costano nulla (con limiti di frequenza). Chiave su openrouter.ai.',
+  'admin.aiChain.modelsEndingInFree': 'openrouter/free sceglie un modello gratuito disponibile (con limiti di frequenza, senza costi); oppure indicane uno che termina con ":free". Chiave su openrouter.ai.',
   'admin.aiChain.freeExperimentPlanAt': 'Piano "Experiment" gratuito su console.mistral.ai.',
   'admin.aiChain.freeTierWithDaily': 'Piano gratuito con limiti giornalieri di token — cloud.cerebras.ai.',
   'admin.aiChain.smallModelsCostFractions': 'I modelli piccoli costano frazioni di centesimo per sessione DJ.',

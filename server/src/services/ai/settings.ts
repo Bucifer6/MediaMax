@@ -90,6 +90,17 @@ const TTS_KINDS: AiTtsKind[] = ['piper', 'kokoro', 'openai', 'elevenlabs'];
 const pid = (v: unknown, i: number) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : `p${i + 1}`);
 const capOf = (v: unknown) => (v == null || v === '' ? null : int(v, 0, 1_000_000, 0) || null);
 
+/**
+ * Free OpenRouter models our preset once suggested that OpenRouter has since withdrawn from the free tier (they answer
+ * 404 "unavailable for free"). A provider still on one moves to OpenRouter's free router, which picks a free model that
+ * is up; never to the paid slug the error suggests, which would cost money.
+ */
+const RETIRED_FREE_MODELS = new Set(['meta-llama/llama-3.3-70b-instruct:free']);
+export const OPENROUTER_FREE_MODEL = 'openrouter/free';
+export function currentFreeModel(url: string | null | undefined, model: string): string {
+  return /(^|\/\/|\.)openrouter\.ai(\/|:|$)/i.test(url ?? '') && RETIRED_FREE_MODELS.has(model.trim().toLowerCase()) ? OPENROUTER_FREE_MODEL : model;
+}
+
 /** Valid, de-duplicated chain (keys already resolved: `apiKey` is the stored secret or null). At most 12 providers. */
 export function normaliseLlmProviders(list: unknown[]): AiLlmProvider[] {
   const seen = new Set<string>();
@@ -102,7 +113,7 @@ export function normaliseLlmProviders(list: unknown[]): AiLlmProvider[] {
     seen.add(id);
     const kind = LLM_KINDS.includes(x.kind as AiLlmKind) ? (x.kind as AiLlmKind) : 'openai';
     out.push({
-      id, name: str(x.name, 80) ?? kind, kind, url: str(x.url) ?? '', model: str(x.model, 200) ?? '',
+      id, name: str(x.name, 80) ?? kind, kind, url: str(x.url) ?? '', model: currentFreeModel(str(x.url), str(x.model, 200) ?? ''),
       enabled: bool(x.enabled, true), paid: bool(x.paid, false), dailyCap: capOf(x.dailyCap), apiKey: str(x.apiKey, 500),
     });
   });
@@ -170,7 +181,7 @@ const nameFor = (url: string | null, kind: string) => {
 export function chainFromLegacyLlm(l: AiLlmSettings): AiLlmProvider[] {
   if (l.provider === 'none' || !l.url || !l.model) return [];
   const paid = /openai\.com|deepseek|anthropic/.test(l.url);
-  return [{ id: 'default', name: nameFor(l.url, l.provider), kind: l.provider, url: l.url, model: l.model, enabled: true, paid, dailyCap: null, apiKey: l.apiKey }];
+  return [{ id: 'default', name: nameFor(l.url, l.provider), kind: l.provider, url: l.url, model: currentFreeModel(l.url, l.model), enabled: true, paid, dailyCap: null, apiKey: l.apiKey }];
 }
 
 /** The DJ's old single voice as a one-item chain ('device' = empty chain: each device speaks). */
