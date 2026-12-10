@@ -70,6 +70,22 @@ open ios/*.xcworkspace                # Signing & Capabilities: your team; then 
 
 In the Organizer, **Distribute App > App Store Connect** uploads it to TestFlight.
 
+**One command to TestFlight:** `npm run release:ios` (`scripts/release-ios.sh`) does all of the above on your Mac:
+it checks out the newest `v*` tag (or the ref you give it) in a separate git worktree, generates the project, archives
+it with Xcode's automatic signing and uploads it to App Store Connect. Signing uses the Apple ID signed in to Xcode
+(**Xcode > Settings > Accounts**), so no Apple credentials go into the repository or to any CI service.
+
+```bash
+cp release-ios.local.env.example release-ios.local.env   # once: your team id (git-ignored)
+npm run release:ios                                       # newest release tag, CarPlay as in branding/defaults.json
+npm run release:ios -- v1.0.18 --siri                     # a given tag, with "Play … in Vibe"
+npm run release:ios -- --no-upload                        # dry run: archive and export only
+```
+
+Logs go to `~/Library/Logs/vibe-release-ios/`. Claude Code sessions on the same Mac (including ones started from a
+phone with Remote Control) can run it through the `release-ios` project skill. Each upload needs a new build number,
+which comes from the version: upload a version once, then release a newer one.
+
 **Android phones and tablets (Google Play):** sign with your Play **upload key**, not the key the GitHub release APKs
 are signed with.
 

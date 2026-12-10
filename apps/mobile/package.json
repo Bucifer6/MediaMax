@@ -65,6 +65,7 @@
     "prebuild:tv": "EXPO_TV=1 expo prebuild --clean",
     "prebuild:store": "EXPO_PUBLIC_VIBE_STORE=1 expo prebuild --clean",
     "prebuild:store:ios": "EXPO_PUBLIC_VIBE_STORE=1 expo prebuild --platform ios --clean",
+    "release:ios": "scripts/release-ios.sh",
     "prebuild:store:android": "EXPO_PUBLIC_VIBE_STORE=1 expo prebuild --platform android --clean",
     "prebuild:store:tv": "EXPO_TV=1 EXPO_PUBLIC_VIBE_STORE=1 expo prebuild --clean",
     "ios:tv": "EXPO_TV=1 expo run:ios",
