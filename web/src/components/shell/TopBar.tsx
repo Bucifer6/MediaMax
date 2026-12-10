@@ -57,7 +57,9 @@ export function UserMenu() {
 export function TopBar({ scrolled, onSearch, onMenu, serverLabel, drawerOpen }: { scrolled: boolean; onSearch: () => void; onMenu: () => void; serverLabel: string; drawerOpen: boolean }) {
   const navigate = useNavigate();
   const loc = useLocation();
-  const canGoBack = loc.pathname !== '/' && typeof window !== 'undefined' && window.history.length > 1;
+  // Every page but Home has a way back: the previous page, or Home when this one was opened directly (a link).
+  const canGoBack = loc.pathname !== '/';
+  const goBack = () => (loc.key === 'default' ? navigate('/') : navigate(-1));
   return (
     <header className={`topbar ${scrolled ? 'scrolled' : ''}`}>
       <div className="topbar-start">
@@ -65,7 +67,7 @@ export function TopBar({ scrolled, onSearch, onMenu, serverLabel, drawerOpen }: 
           <Icon name="menu" size={20} />
         </button>
         {canGoBack && (
-          <button className="btn-icon topbar-back" onClick={() => navigate(-1)} aria-label={tr('player.back')} title={tr('player.back')}>
+          <button className="btn-icon topbar-back" onClick={goBack} aria-label={tr('player.back')} title={tr('player.back')}>
             <Icon name="chevronLeft" size={22} />
           </button>
         )}

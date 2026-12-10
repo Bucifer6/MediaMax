@@ -167,7 +167,7 @@ export async function setLikedCover(userId: string): Promise<void> {
 }
 
 /** A replaced collage nothing shows any more (a copy of the playlist may still use it) is deleted with its image row. */
-function dropUnusedCover(imageId: string): void {
+export function dropUnusedCover(imageId: string): void {
   const src = db.get<{ source: string }>('SELECT source FROM images WHERE id = ?', imageId)?.source;
   if (!src || !src.startsWith(MIX_COVER_DIR() + path.sep)) return;
   if (db.get("SELECT 1 FROM items WHERE type = 'playlist' AND poster = ? LIMIT 1", imageId)) return;

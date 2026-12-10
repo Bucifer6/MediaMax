@@ -42,14 +42,16 @@ const ACCENTS: Record<string, string> = {
   'christmas-mix': 'D7263D',
   'new-releases': 'F5B83D',
 };
-/** What gets a drawn cover: the generated playlists and the New releases card. */
-export type CoverKind = GeneratedKind | 'new-releases';
+/** What gets a drawn cover: the generated playlists, the New releases card and people's own playlists without art. */
+export type CoverKind = GeneratedKind | 'new-releases' | 'playlist';
+/** Accents for people's own playlists (autoCovers.ts), picked by the playlist's id so each keeps its colour. */
+export const PLAYLIST_ACCENTS = ['E8457A', '2EC4B6', 'F4A93B', '5B7CFA', '3DDC97', 'C246F0', 'FF7A3D'];
 export const accentOf = (kind: CoverKind) => ACCENTS[kind] ?? 'E8457A';
 
 const hex = (c: string) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16));
 
 /** Up to four distinct pictures for a cover: the artists' (Daily Mix) or the tracks' album covers, in list order. */
-export function coverArt(kind: GeneratedKind, trackIds: string[], artistIds: string[] = []): string[] {
+export function coverArt(kind: GeneratedKind | 'playlist', trackIds: string[], artistIds: string[] = []): string[] {
   const out: string[] = [];
   const add = (p: string | null | undefined) => {
     if (p && !out.includes(p) && out.length < 4) out.push(p);
@@ -155,8 +157,8 @@ async function render(dest: string, inputs: string[], filter: string, title?: st
 const hasFont = () => fs.existsSync(path.join(config.fontsDir, FONT));
 
 /** Where the cover for these inputs is kept (a digest of everything drawn). */
-const coverDest = (kind: CoverKind, title: string, art: string[]) =>
-  path.join(MIX_COVER_DIR(), `${stableId('playlist-cover', String(COVER_VERSION), kind, accentOf(kind), title, String(hasFont()), ...art)}.jpg`);
+const coverDest = (kind: CoverKind, title: string, art: string[], accent = accentOf(kind)) =>
+  path.join(MIX_COVER_DIR(), `${stableId('playlist-cover', String(COVER_VERSION), kind, accent, title, String(hasFont()), ...art)}.jpg`);
 
 const drawing = new Set<string>();
 
@@ -178,11 +180,11 @@ export function cachedCover(kind: CoverKind, title: string, art: string[]): stri
  * A generated cover for one of a person's playlists, registered as an image (made once per set of inputs), or null
  * when it can't be drawn. `title` is drawn in the owner's language.
  */
-export async function playlistCover(kind: CoverKind, title: string, art: string[]): Promise<string | null> {
+export async function playlistCover(kind: CoverKind, title: string, art: string[], accentIn?: string): Promise<string | null> {
   if (kind === 'liked') return likedCover();
-  const accent = accentOf(kind);
+  const accent = accentIn && /^[0-9A-F]{6}$/i.test(accentIn) ? accentIn.toUpperCase() : accentOf(kind);
   const font = hasFont();
-  const dest = coverDest(kind, title, art);
+  const dest = coverDest(kind, title, art, accent);
   if (!fs.existsSync(dest)) {
     try {
       const files: string[] = [];

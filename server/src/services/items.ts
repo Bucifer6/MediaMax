@@ -588,6 +588,8 @@ export function getItem(user: User, id: string, withMedia = true): Item {
 
 /** Set by services/smart.ts (avoids a circular import). */
 export const smartHooks: { evaluate?: (user: User, filter: any, limit: number, offset: number) => Paged<Item> } = {};
+/** Told when a playlist's members, order or name change (its automatic cover is redrawn: music/autoCovers.ts). */
+export const playlistHooks: { changed?: (id: string) => void } = {};
 
 export function getChildren(user: User, id: string, q: { sort?: ItemSort; order?: 'asc' | 'desc'; limit?: number; offset?: number }): Paged<Item> {
   const parent = assertCanSee(user, id);
@@ -956,10 +958,12 @@ export function addToContainer(id: string, itemIds: string[], viewer?: User) {
       if (first) db.run('UPDATE items SET poster = ?, backdrop = COALESCE(backdrop, ?) WHERE id = ?', first.poster, first.backdrop, id);
     }
   });
+  playlistHooks.changed?.(id);
 }
 
 export function removeFromContainer(id: string, itemId: string) {
   db.run('DELETE FROM collection_items WHERE collection_id = ? AND item_id = ?', id, itemId);
+  playlistHooks.changed?.(id);
 }
 
 /** Playlist writes (add, remove, rename, reorder, delete, share): owner only, never a generated playlist. */
@@ -1053,6 +1057,7 @@ export function updatePlaylist(user: User, id: string, req: { title?: unknown; o
   if (!Object.keys(patch).length) return;
   patch.updated_at = nowIso();
   db.update('items', id, patch);
+  if (patch.title) playlistHooks.changed?.(id);
 }
 
 /**
@@ -1077,6 +1082,7 @@ export function reorderPlaylist(user: User, id: string, itemIds: unknown): void 
     order.forEach((itemId, i) => db.run('UPDATE collection_items SET sort = ? WHERE collection_id = ? AND item_id = ?', i + 1, id, itemId));
     db.run('UPDATE items SET updated_at = ? WHERE id = ?', nowIso(), id);
   });
+  playlistHooks.changed?.(id);
 }
 
 /** Save a copy: a new private playlist of the viewer's, holding the members they may see, in order. */
