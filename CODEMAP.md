@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, Your DJ no longer freezes the server; app mixes stay on the beat)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, app song menu)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -230,6 +230,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   anywhere near `s` (AVPlayer's default tolerance); every mix cue goes through `seekExact` (tests/automix.test.mjs lists the other seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
   Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
+- App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
+  Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
+  `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
+  play it (`startsNow`: nothing loaded, a live station, a queue that ran out). Play next goes after the song fading in during a
+  crossfade (`upNextAt`); Add to queue after earlier additions (`addToQueueAt`, `addedRef` in `music.tsx`, cleared by `playQueue`),
+  which a Your DJ switch keeps (`yourDj.ts switchQueue`). Watch out: iOS shows no second sheet while one is closing, so Add to
+  playlist opens from the menu's `onDismiss` there (`OptionSheet onDismiss`, iOS only).
 - Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
   One-tap Report on Now Playing, tap again to cancel (`DELETE /items/:id/damaged`; app `app/music.tsx`, web `components/ReportDamagedButton.tsx`; reason `reported`); admin pages

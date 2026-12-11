@@ -62,6 +62,7 @@ import {
   crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, seekExact, varyFx, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
+import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { useSession } from './session';
 import { t as tx } from '@/i18n';
@@ -542,6 +543,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const duckNow = () => duckerRef.current.factor(Date.now());
   /** A gap break is running for this transition key (the outgoing player is paused on purpose). */
   const gapRef = useRef<string | null>(null);
+  /** Songs added with Play next / Add to queue since the queue was last replaced: Add to queue goes after them. */
+  const addedRef = useRef(new Set<string>());
   /** Ends a gap break early; `cont` = carry on to the next track (assigned further down). */
   const abortGapRef = useRef<(cont: boolean) => boolean>(() => false);
   /** A Your DJ intro / "switch it up" acknowledgement to play once its track has started. */
@@ -1677,6 +1680,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const wanted = items[startIndex];
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
+      addedRef.current.clear();
       abortBlend();
       abortGapRef.current(false);
       hostRef.current?.cancel();
@@ -2233,7 +2237,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     abortGapRef.current(false);
     hostRef.current?.cancel();
     introduce({ ...sess, items: tracks }, true);
-    setQueue((q) => switchQueue(q, i, tracks));
+    setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
     abortBlend();
     // A short fade out of the current song, then the new segment.
     duckerRef.current.fadeOut(Date.now(), TURN_FADE_MS);
@@ -2320,7 +2324,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         seedAnalyses(sess.analyses);
         dispatchDj({ type: 'more', session: { ...sess, items: tracks } });
         const i = stRef.current.index;
-        setQueue((q) => switchQueue(q, i, tracks));
+        setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
       })
       .catch((e) => console.debug('[your dj] rules change', e));
   }, [activePresetId, dispatchDj, seedAnalyses]);
@@ -2372,8 +2376,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         seekAny(Math.max(0, Math.min(d - 1, p.currentTime + deltaMs / 1000)) * 1000);
       },
       playQueue,
-      enqueue: (items) => setQueue((q) => [...q, ...items.filter((i) => isAudioItem(i.type))]),
-      playNextInQueue: (item) => setQueue((q) => [...q.slice(0, index + 1), item, ...q.slice(index + 1)]),
+      enqueue: (items) => {
+        const add = items.filter((i) => isAudioItem(i.type));
+        if (!add.length) return;
+        setQueue((q) => {
+          const at = addToQueueAt(q, index, blendRef.current?.into.id, addedRef.current);
+          return [...q.slice(0, at), ...add, ...q.slice(at)];
+        });
+        for (const i of add) addedRef.current.add(i.id);
+      },
+      playNextInQueue: (item) => {
+        setQueue((q) => {
+          const at = upNextAt(q, index, blendRef.current?.into.id);
+          return [...q.slice(0, at), item, ...q.slice(at)];
+        });
+        addedRef.current.add(item.id);
+      },
       toggle: () => {
         const client = castClientRef.current;
         if (castModeRef.current && client) {

@@ -20,6 +20,7 @@ import { BackButton } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { SmartBadge } from '@/components/SmartBadge';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
+import { SongMenu, SongMenuButton } from '@/components/SongMenu';
 import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
@@ -241,6 +242,15 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
     }
   };
 
+  const canMove = perms.canReorder && tracks.length > 1;
+  const rowIndex = rowMenu ? tracks.findIndex((x) => x.id === rowMenu.id) : -1;
+  const moveOptions = canMove
+    ? [
+        { key: 'up', label: tx('web.playlist.moveUp'), icon: 'arrow-up' as const, disabled: rowIndex <= 0 },
+        { key: 'down', label: tx('web.playlist.moveDown'), icon: 'arrow-down' as const, disabled: rowIndex < 0 || rowIndex >= tracks.length - 1 },
+      ]
+    : [];
+
   const playAt = (i: number, shuffle = false) => {
     const tr = tracks[i];
     if (!tr) return;
@@ -311,16 +321,18 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             onClose={() => setActionsSheet(false)}
           />
           {perms.canRename ? <RenamePlaylistSheet visible={renameOpen} item={item} onClose={() => setRenameOpen(false)} onSaved={(u) => { onItem?.(u); invalidate('playlists'); }} /> : null}
+          {/* Songs get the song menu (with Move up / down on a playlist you can reorder); other rows only the moves. */}
+          <SongMenu
+            song={rowMenu?.type === 'track' ? rowMenu : null}
+            hereId={item.id}
+            extra={moveOptions}
+            onExtra={(k, row) => void moveTrack(row, k === 'up' ? -1 : 1)}
+            onClose={() => setRowMenu(null)}
+          />
           <OptionSheet
-            visible={!!rowMenu}
+            visible={!!rowMenu && rowMenu.type !== 'track'}
             title={rowMenu?.title}
-            options={(() => {
-              const i = rowMenu ? tracks.findIndex((x) => x.id === rowMenu.id) : -1;
-              return [
-                { key: 'up', label: tx('web.playlist.moveUp'), icon: 'arrow-up' as const, disabled: i <= 0 },
-                { key: 'down', label: tx('web.playlist.moveDown'), icon: 'arrow-down' as const, disabled: i < 0 || i >= tracks.length - 1 },
-              ];
-            })()}
+            options={moveOptions}
             onSelect={(k) => {
               const row = rowMenu;
               setRowMenu(null);
@@ -361,11 +373,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
               onChange={isLiked ? (fav) => (fav ? void children.refresh() : children.setData((d) => (d ? { ...d, items: d.items.filter((x) => x.id !== tr.id), total: Math.max(0, d.total - 1) } : d))) : undefined}
             />
           ) : null}
-          {perms.canReorder && tracks.length > 1 ? (
-            <Focusable onPress={() => setRowMenu(tr)} ringRadius={999} accessibilityLabel={tx('web.playlist.dragReorder')} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
-              {({ focused }) => <Icon name="ellipsis-vertical" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.primary : t.colors.textMuted} />}
-            </Focusable>
-          ) : null}
+          {tr.type === 'track' || canMove ? <SongMenuButton onPress={() => setRowMenu(tr)} label={tr.type === 'track' ? undefined : tx('web.playlist.dragReorder')} /> : null}
           {perms.owner && isPlaylist && !isSmart && !isGenerated ? (
             <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={tx('app.musicDetail.removeFromPlaylist', { title: tr.title })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
               {({ focused }) => <Icon name="remove-circle-outline" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.danger : t.colors.textMuted} />}

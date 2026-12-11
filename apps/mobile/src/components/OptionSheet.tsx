@@ -30,6 +30,7 @@ export function OptionSheet<K extends string | number>({
   sections,
   onSelect,
   onClose,
+  onDismiss,
 }: {
   visible: boolean;
   title?: string;
@@ -37,6 +38,8 @@ export function OptionSheet<K extends string | number>({
   sections?: SheetSection<K>[];
   onSelect: (key: K) => void;
   onClose: () => void;
+  /** iOS only: the sheet has finished closing (another sheet can open now; iOS shows no second one before). */
+  onDismiss?: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -44,7 +47,7 @@ export function OptionSheet<K extends string | number>({
   const firstSelected = preferredOptionKey(all.flatMap((s) => s.options));
 
   return (
-    <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible={visible} transparent animationType={t.isTV ? 'fade' : 'slide'} onRequestClose={onClose} onDismiss={onDismiss} supportedOrientations={['portrait', 'landscape']}>
       {/* Sheets sit on theme surfaces, also over the players: the ring goes back to the theme's text colour. */}
       <FocusRingColor.Provider value={null}>
       <View style={{ flex: 1, justifyContent: t.isTV ? 'center' : 'flex-end', alignItems: t.isTV ? 'center' : 'stretch' }}>

@@ -135,13 +135,15 @@ export function appendTracks(queue: Item[], items: Item[]): Item[] {
 
 /**
  * Queue after a switch / request: the current track keeps playing, the new segment replaces what was coming up, so
- * the very next track is the new direction. Tracks already played aren't repeated.
+ * the very next track is the new direction, after any songs the listener added (`added`: Play next / Add to queue),
+ * which stay. Tracks already played aren't repeated.
  */
-export function switchQueue(queue: Item[], index: number, items: Item[]): Item[] {
+export function switchQueue(queue: Item[], index: number, items: Item[], added: (id: string) => boolean = () => false): Item[] {
   const head = queue.slice(0, Math.max(0, index + 1));
-  const played = new Set(head.map((q) => q.id));
-  const fresh = items.filter((t) => !played.has(t.id) && (played.add(t.id), true));
-  return fresh.length ? [...head, ...fresh] : queue;
+  const mine = queue.slice(Math.max(0, index + 1)).filter((q) => added(q.id));
+  const seen = new Set([...head, ...mine].map((q) => q.id));
+  const fresh = items.filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
+  return fresh.length ? [...head, ...mine, ...fresh] : queue;
 }
 
 /** Short spoken / captioned acknowledgement for the DJ button (used when the server sends no intro). */
