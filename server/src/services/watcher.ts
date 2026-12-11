@@ -15,7 +15,7 @@ const log = logger('watcher');
 
 type PathMode = StorageLibraryInfo['watch']['mode'];
 /** A native watcher on one library folder, and when it was started (a failed one is started again after retryMs). */
-interface FolderWatch { w: DirWatcher; since: number }
+interface FolderWatch { w: DirWatcher; since: number; lastEventAt: number }
 interface LibWatch { key: string; mode: PathMode; folders: Map<string, FolderWatch> }
 
 /**
@@ -78,6 +78,7 @@ export function _restartPolling() {
 }
 let pollTimer: NodeJS.Timeout | null = null;
 let pollEvery = 0;
+let pollInFlight = false;
 /**
  * Debounce for watcher scans (copies settle meanwhile); more changed folders than MAX_PATHS → a full scan.
  * retryMs: how soon a library folder that couldn't be watched (share offline, drive not mounted) is tried again.
@@ -154,18 +155,23 @@ async function scanPaths(units: Map<string, { root: string; maybeFile: boolean }
  * sleeps or a flaky connection would otherwise start a full scan each time it came back).
  */
 function watchFolder(lib: { id: string; name: string }, p: string, again: boolean, polled = false): FolderWatch {
-  const w = new DirWatcher(p, (rel) => changed(lib.id, lib.name, p, rel));
+  const fw: FolderWatch = { w: null!, since: Date.now(), lastEventAt: 0 };
+  const w = new DirWatcher(p, (rel) => {
+    fw.lastEventAt = Date.now();
+    changed(lib.id, lib.name, p, rel);
+  });
+  fw.w = w;
   // The folder walk is asynchronous (a big library has tens of thousands of folders); counts fill in as it ends.
   void w.start().then((r) => {
-    if (w.failed) log.debug(`Cannot watch ${p}: ${r.error} (tried again every ${Math.round(watchTiming.retryMs / 60000)} min; scheduled scans still apply)`);
-    else if (r.error) log.debug(`Cannot fully watch ${p}: ${r.error} (scheduled scans still apply)`);
+    if (w.failed) log.warn(`Cannot watch ${p}: ${r.error} (tried again every ${Math.round(watchTiming.retryMs / 60000)} min; scheduled scans still apply)`);
+    else if (r.error) log.warn(`Cannot fully watch ${p}: ${r.error} (scheduled scans still apply)`);
     if (again && !w.failed) {
       // Back after being unreachable: whatever was added meanwhile was never reported, so scan the library.
       log.info(`Watching "${lib.name}" again (${p})`);
       if (!polled) changed(lib.id, lib.name, p);
     }
   });
-  return { w, since: Date.now() };
+  return fw;
 }
 
 /**
@@ -226,11 +232,13 @@ function syncPolling(needed: boolean) {
   pollTimer = null;
   pollEvery = every;
   if (!every) return;
-  pollTimer = setInterval(() => void pollOnce(), every * 60000);
+  pollTimer = setInterval(() => {
+    if (!pollInFlight) void pollOnce();
+  }, every * 60000);
   pollTimer.unref();
   // Poll now: after a restart this finds what changed while the server was down (the signatures are kept), and the
   // first signatures after a mode switch are taken, so a change in the first interval is seen.
-  void pollOnce();
+  if (!pollInFlight) void pollOnce();
 }
 
 /** The folders whose poll signature differs between two polls of a library folder (new and removed ones included). */
@@ -246,56 +254,71 @@ function changedFolders(prev: Map<string, string>, next: Map<string, string>): s
  * (a full scan when there are more than MAX_PATHS). Returns how many libraries had changes.
  */
 export async function pollOnce(): Promise<number> {
-  const s = getStorageSettings();
-  // Signatures from another mode may be of folders that weren't polled then: they'd look changed.
-  useSignaturesOf(s.watchMode);
-  const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
-  // Every root is read at once: one share that is asleep or slow (each gets a time limit) mustn't hold up the others.
-  // Auto mode polls only network shares (local folders have native watchers).
-  const roots = libs.flatMap((lib) => parseJson<string[]>(lib.paths, []).map((p) => ({ lib, p })))
-    .filter(({ p }) => s.watchMode !== 'auto' || pathWatchMode('auto', p) === 'poll');
-  const sigs = await Promise.all(roots.map(async ({ p }) => {
-    // Disk-friendly: only poll inside the window or when the disk is known to be awake.
-    if (s.diskFriendly && !inWindow(new Date(), s.windowStart, s.windowEnd) && (await stateForKey(diskKeyForPath(p))) !== 'active') return null;
-    return folderSignatures(p);
-  }));
-  // The mode was switched while this poll walked the folders (a big share takes minutes): a poll in the new mode owns
-  // the signatures now, and these would be filed under the wrong mode.
-  if (signaturesMode !== s.watchMode) return 0;
-  // Changed folders per library, in library order (null: too many, scan it all).
-  const found = new Map<string, { name: string; paths: string[] | null }>();
-  // Folders no longer polled (library removed or changed) are dropped.
-  const polled = new Set(roots.map(({ lib, p }) => `${lib.id}|${p}`));
-  let dirty = false;
-  for (const k of signatures.keys()) {
-    if (!polled.has(k)) {
-      signatures.delete(k);
-      dirty = true;
+  pollInFlight = true;
+  try {
+    const s = getStorageSettings();
+    // Signatures from another mode may be of folders that weren't polled then: they'd look changed.
+    useSignaturesOf(s.watchMode);
+    const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%' AND type != 'podcasts'");
+    // Every root is read at once: one share that is asleep or slow (each gets a time limit) mustn't hold up the others.
+    // Auto mode polls only network shares (local folders have native watchers).
+    const roots = libs.flatMap((lib) => parseJson<string[]>(lib.paths, []).map((p) => ({ lib, p })))
+      .filter(({ p }) => s.watchMode !== 'auto' || pathWatchMode('auto', p) === 'poll');
+    const sigs = await Promise.all(roots.map(async ({ p }) => {
+      // Disk-friendly: only poll inside the window or when the disk is known to be awake.
+      if (s.diskFriendly && !inWindow(new Date(), s.windowStart, s.windowEnd) && (await stateForKey(diskKeyForPath(p))) !== 'active') return null;
+      return folderSignatures(p);
+    }));
+    // The mode was switched while this poll walked the folders (a big share takes minutes): a poll in the new mode owns
+    // the signatures now, and these would be filed under the wrong mode.
+    if (signaturesMode !== s.watchMode) return 0;
+    // Changed folders per library, in library order (null: too many, scan it all).
+    const found = new Map<string, { name: string; paths: string[] | null }>();
+    // Folders no longer polled (library removed or changed) are dropped.
+    const polled = new Set(roots.map(({ lib, p }) => `${lib.id}|${p}`));
+    let dirty = false;
+    for (const k of signatures.keys()) {
+      if (!polled.has(k)) {
+        signatures.delete(k);
+        dirty = true;
+      }
     }
-  }
-  roots.forEach(({ lib, p }, i) => {
-    const sig = sigs[i];
-    if (sig == null) return;
-    const k = `${lib.id}|${p}`;
-    const prev = signatures.get(k);
-    signatures.set(k, sig);
-    if (!prev) {
+    const now = Date.now();
+    roots.forEach(({ lib, p }, i) => {
+      const sig = sigs[i];
+      if (sig == null) return;
+      const k = `${lib.id}|${p}`;
+      const prev = signatures.get(k);
+      signatures.set(k, sig);
+      if (!prev) {
+        dirty = true;
+        return;
+      }
+      const units = changedFolders(prev, sig);
+      if (!units.length) return;
       dirty = true;
-      return;
+      // On Windows SMB shares, ReadDirectoryChangesW can silently stop delivering events after a NAS sleep or reconnect
+      // without firing 'error'. If polling found changes that a live watcher missed, recycle that watcher.
+      const lw = watched.get(lib.id);
+      const fw = lw?.folders.get(p);
+      if (fw && !fw.w.failed && now - fw.since > 2 * 60000 && now - fw.lastEventAt > 2 * 60000) {
+        log.info(`Recycling silent watcher for "${lib.name}" (${p}) after poll detected missed changes`);
+        fw.w.close();
+        lw!.folders.set(p, watchFolder(lib, p, false, true));
+      }
+      const f = found.get(lib.id) ?? { name: lib.name, paths: [] };
+      f.paths = f.paths && f.paths.length + units.length <= MAX_PATHS ? [...f.paths, ...units] : null;
+      found.set(lib.id, f);
+    });
+    if (dirty) saveSignatures(s.watchMode);
+    for (const [libId, f] of found) {
+      log.info(`Folder changes found in "${f.name}" (poll), scanning${f.paths ? ` ${f.paths.length} folder(s)` : ''}`);
+      void scanLibrary(libId, f.paths ? { paths: f.paths } : {});
     }
-    const units = changedFolders(prev, sig);
-    if (!units.length) return;
-    dirty = true;
-    const f = found.get(lib.id) ?? { name: lib.name, paths: [] };
-    f.paths = f.paths && f.paths.length + units.length <= MAX_PATHS ? [...f.paths, ...units] : null;
-    found.set(lib.id, f);
-  });
-  if (dirty) saveSignatures(s.watchMode);
-  for (const [libId, f] of found) {
-    log.info(`Folder changes found in "${f.name}" (poll), scanning${f.paths ? ` ${f.paths.length} folder(s)` : ''}`);
-    void scanLibrary(libId, f.paths ? { paths: f.paths } : {});
+    return found.size;
+  } finally {
+    pollInFlight = false;
   }
-  return found.size;
 }
 
 export function watchInfo(libId: string): StorageLibraryInfo['watch'] {

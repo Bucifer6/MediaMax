@@ -84,7 +84,7 @@ function underNetworkRoot(p: string, roots: string[]): boolean {
 export function parseNetUse(text: string): string[] {
   const out = new Set<string>();
   for (const line of text.split(/\r?\n/)) {
-    const m = /(?:^|\s)([A-Za-z]:)\s+\\\\[^\\\s]/.exec(line);
+    const m = /(?:^|\s)([A-Za-z]:)\s+(?:\\\\[^\\\s]|https?:\/\/)/i.exec(line);
     if (m) out.add(m[1].toUpperCase());
   }
   return [...out];
@@ -114,7 +114,8 @@ let netRootsLoading: Promise<string[]> | null = null;
 
 /**
  * Network drive roots on Windows and macOS (Linux network mounts come from the mount table), refreshed in the
- * background every 5 minutes. A service account sees no mapped drives in `net use`, so Windows also asks CIM.
+ * background every 5 minutes. A service account sees no mapped drives in `net use`, so Windows also asks .NET
+ * DriveInfo (fast, no WMI) and CIM.
  */
 export function refreshNetworkRoots(): Promise<string[]> {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return Promise.resolve([]);
@@ -123,6 +124,10 @@ export function refreshNetworkRoots(): Promise<string[]> {
     if (process.platform === 'darwin') roots = parseDarwinMount(await runText('/sbin/mount', []));
     else {
       roots = parseNetUse(await runText('net', ['use']));
+      if (!roots.length) {
+        roots = parseDriveList(await runText('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          "[System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Network' } | ForEach-Object { $_.Name.Substring(0,2) }"]));
+      }
       if (!roots.length) {
         roots = parseDriveList(await runText('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
           '(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=4").DeviceID']));

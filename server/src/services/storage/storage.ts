@@ -10,13 +10,13 @@
 import type { DiskPowerState, StorageLibraryInfo, StorageSettings, StorageStatus } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { config } from '../../config.js';
-import { getKv, setKv } from '../settings.js';
+import { getKv, kvVersion, setKv } from '../settings.js';
 import { bus } from '../events.js';
 import { logger } from '../../util/log.js';
 import { parseJson } from '../../util/misc.js';
 import { inWindow, nextWindowStart, parseHm } from './window.js';
 import { PiggybackQueue } from './piggyback.js';
-import { combineStates, detectTools, diskKeyFor, diskState, findMount, isNetworkFs, isRotational, mounts, resolveDisks } from './mounts.js';
+import { combineStates, detectTools, diskKeyFor, diskState, findMount, isNetworkFs, isNetworkPath, isRotational, mounts, networkRootsKnown, resolveDisks } from './mounts.js';
 import type { PlaySession } from '../playback.js';
 
 const log = logger('storage');
@@ -36,8 +36,14 @@ export const isDiskTask = (id: string) => DISK_TASKS.includes(id);
 const KV = 'storage';
 const QUEUE_KV = 'storage:deferred';
 
+let storageCache: { ver: number; value: StorageSettings } | null = null;
+
 export function getStorageSettings(): StorageSettings {
-  return { ...DEFAULT_STORAGE, ...getKv<Partial<StorageSettings>>(KV, {}) };
+  const ver = kvVersion(KV);
+  if (storageCache && storageCache.ver === ver) return storageCache.value;
+  const value: StorageSettings = { ...DEFAULT_STORAGE, ...getKv<Partial<StorageSettings>>(KV, {}) };
+  storageCache = { ver, value };
+  return value;
 }
 
 function normaliseStorage(patch: Partial<StorageSettings> | undefined, cur = getStorageSettings()): StorageSettings {
@@ -77,11 +83,13 @@ function pathDisk(p: string): PathDisk {
   const res: PathDisk = {
     key: m ? diskKeyFor(m, p) : `path:${root ?? p}`,
     disks: m && !isNetworkFs(m.fsType) ? resolveDisks(m) : [],
-    network: m ? isNetworkFs(m.fsType) : false,
+    network: isNetworkPath(p, ms),
     mountPoint: m?.mountPoint ?? null, fsType: m?.fsType ?? null, source: m?.source ?? null,
   };
-  if (pathDiskCache.size > 5000) pathDiskCache.clear();
-  pathDiskCache.set(p, res);
+  if (networkRootsKnown()) {
+    if (pathDiskCache.size > 5000) pathDiskCache.clear();
+    pathDiskCache.set(p, res);
+  }
   return res;
 }
 
@@ -320,6 +328,7 @@ export function _resetStorage() {
   queueLoaded = true;
   lastPlan.clear();
   pathDiskCache.clear();
+  storageCache = null;
   piggybackRunning = null;
 }
 export const _queue = () => q();

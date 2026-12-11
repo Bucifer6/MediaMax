@@ -1144,11 +1144,15 @@ interface ScanScope { deep: string[]; shallow: string[] }
 async function scanScope(roots: string[], changed: string[]): Promise<ScanScope | null> {
   const deep = new Set<string>();
   const shallow = new Set<string>();
+  const win = process.platform === 'win32';
+  const norm = (s: string) => (win ? s.toLowerCase() : s);
+  const rootPrefix = (r: string) => (r.endsWith(path.sep) ? r : r + path.sep);
   for (const raw of changed) {
     const p = path.resolve(raw);
-    const root = roots.find((r) => p === r || p.startsWith(r + path.sep));
+    const pn = norm(p);
+    const root = roots.find((r) => pn === norm(r) || pn.startsWith(norm(rootPrefix(r))));
     if (!root) return null;
-    if (p === root) {
+    if (pn === norm(root)) {
       shallow.add(root);
       continue;
     }

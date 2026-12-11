@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 import type { Channel, Item } from '@/api/types';
 import { useTheme } from '@/theme';
@@ -9,6 +9,10 @@ import { Icon } from './Icon';
 import { MediaCard, type CardVariant } from './MediaCard';
 import { T } from './Text';
 import { t as tr } from '@/i18n';
+
+const itemKey = (i: Item) => i.id;
+const channelKey = (c: Channel) => c.id;
+const renderChannel = ({ item }: { item: Channel }) => <ChannelCard channel={item} />;
 
 export function RowHeader({ title, onSeeAll }: { title: string; onSeeAll?: () => void }) {
   const t = useTheme();
@@ -52,6 +56,11 @@ export const ItemRow = memo(function ItemRow({
   ranked?: boolean;
 }) {
   const t = useTheme();
+  const data = useMemo(() => (ranked ? items.slice(0, 10) : items), [ranked, items]);
+  const contentStyle = useMemo(
+    () => ({ paddingHorizontal: t.space.gutter, gap: ranked ? Math.round(t.card.gap / 2) : t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }),
+    [t, ranked],
+  );
   const renderItem = useCallback(
     ({ item, index }: { item: Item; index: number }) =>
       ranked ? (
@@ -61,18 +70,19 @@ export const ItemRow = memo(function ItemRow({
       ),
     [variant, onFocusItem, firstPreferred, spoiler, ranked],
   );
-  if (!items.length) return null;
+  if (!data.length) return null;
   return (
     <View style={{ marginBottom: t.space.lg }}>
       <RowHeader title={title} onSeeAll={onSeeAll} />
       <FlatList
         horizontal
-        data={ranked ? items.slice(0, 10) : items}
-        keyExtractor={(i) => i.id}
+        data={data}
+        keyExtractor={itemKey}
         renderItem={renderItem}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: ranked ? Math.round(t.card.gap / 2) : t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }}
+        contentContainerStyle={contentStyle}
         initialNumToRender={8}
+        maxToRenderPerBatch={6}
         windowSize={5}
         removeClippedSubviews={!t.isTV}
         {...(onSeeAll && t.isTV
@@ -134,6 +144,10 @@ const RankedCard = memo(function RankedCard({ item, rank, onFocusItem, hasTVPref
 
 export const ChannelRow = memo(function ChannelRow({ title, channels, onSeeAll }: { title: string; channels: Channel[]; onSeeAll?: () => void }) {
   const t = useTheme();
+  const contentStyle = useMemo(
+    () => ({ paddingHorizontal: t.space.gutter, gap: t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }),
+    [t],
+  );
   if (!channels.length) return null;
   return (
     <View style={{ marginBottom: t.space.lg }}>
@@ -141,10 +155,13 @@ export const ChannelRow = memo(function ChannelRow({ title, channels, onSeeAll }
       <FlatList
         horizontal
         data={channels}
-        keyExtractor={(c) => c.id}
-        renderItem={({ item }) => <ChannelCard channel={item} />}
+        keyExtractor={channelKey}
+        renderItem={renderChannel}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, gap: t.card.gap, paddingVertical: t.isTV ? t.s(14) : 0 }}
+        contentContainerStyle={contentStyle}
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={5}
         removeClippedSubviews={!t.isTV}
       />
     </View>

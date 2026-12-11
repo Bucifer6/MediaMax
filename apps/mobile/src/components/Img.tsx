@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { Image, type ImageContentFit } from 'expo-image';
 import { PixelRatio, Platform, type StyleProp, type ImageStyle } from 'react-native';
 import { useSession } from '@/state/session';
@@ -11,7 +12,7 @@ function bucketWidth(pt: number): number {
 }
 
 /** Server image (server-relative path) or an absolute/local URI. */
-export function Img({
+export const Img = memo(function Img({
   path,
   width,
   style,
@@ -30,20 +31,19 @@ export function Img({
   blurRadius?: number;
 }) {
   const { api } = useSession();
-  if (!path) return null;
-  const isLocal = /^(file|content|data|asset):/i.test(path);
-  const uri = isLocal ? path : api ? api.image(path, width ? bucketWidth(width) : undefined) : null;
-  if (!uri) return null;
+  const uri = !path ? null : /^(file|content|data|asset):/i.test(path) ? path : api ? api.image(path, width ? bucketWidth(width) : undefined) : null;
+  const source = useMemo(() => (uri ? { uri } : null), [uri]);
+  if (!source) return null;
   return (
     <Image
-      source={{ uri }}
+      source={source}
       style={style}
       contentFit={contentFit}
       transition={transition}
       cachePolicy="memory-disk"
-      recyclingKey={uri}
+      recyclingKey={source.uri}
       priority={priority}
       blurRadius={blurRadius}
     />
   );
-}
+});

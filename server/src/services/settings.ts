@@ -8,6 +8,11 @@ import { maskAgents, mergeAgents } from './notify/kinds.js';
 import { aiFromStored, mergeAi, publicProviders, resolveProviderKeys, DEFAULT_AI } from './ai/settings.js';
 import { trimTrailingSlashes } from '../util/misc.js';
 
+const kvVersions = new Map<string, number>();
+
+/** Monotonic counter bumped whenever `setKv(key, ...)` writes `key`, for safe in-memory caching of parsed KV rows. */
+export const kvVersion = (key: string): number => kvVersions.get(key) ?? 0;
+
 export function getKv<T>(key: string, fallback: T): T {
   const row = db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
   if (!row) return fallback;
@@ -20,6 +25,7 @@ export function getKv<T>(key: string, fallback: T): T {
 
 export function setKv(key: string, value: unknown) {
   db.upsert('settings', { key, value: JSON.stringify(value) }, 'key');
+  kvVersions.set(key, (kvVersions.get(key) ?? 0) + 1);
 }
 
 /** DJ analysis options, normalised: the beat model off unless turned on, threads 1–64 or automatic (null). */
