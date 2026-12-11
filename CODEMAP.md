@@ -386,10 +386,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
 - Smart TV apps (Samsung Tizen, LG webOS, Hisense VIDAA): `tv/build.mjs` packages `tv/shared/` (the start page). Watch out:
   `start.js candidates` tries an internet address over https only (any port typed); plain http only for a home-network
-  address (`isLocal`: private/loopback IPs, one-word and .local/.lan/.home names) or when http:// is typed.
-- Roku (`apps/roku/`, BrightScript): every API call goes through `components/tasks/ApiTask.brs`. Watch out: `tokenFor` sends
-  the saved sign-in only to the saved server (`m.global.serverUrl`); background requests (`MainScene.brs onBackgroundRequest`)
-  carry their token with the address it was taken for.
+  address (`isLocal`: the phone app's `isLocalHost` rule plus .home: private, loopback, link-local and Tailscale IPs, IPv6
+  private/link-local, one-word names, .local/.lan/.home/.internal/.home.arpa/.localdomain/.localhost/.ts.net) or when
+  http:// is typed (`:80` without a scheme means https's own port).
+- Roku (`apps/roku/`, BrightScript): signed-in API calls go through `components/tasks/ApiTask.brs` (`DiscoveryTask.brs`
+  makes its own, token-free `/system/info` requests). Watch out: `tokenFor` sends the saved sign-in only to the saved server
+  (`m.global.serverUrl`); background requests (`MainScene.brs onBackgroundRequest`) carry their token with the address it
+  was taken for and never fall back to the current one. Roku lint (`bsc`) is not in CI: run `npm run lint` in `apps/roku`.
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 

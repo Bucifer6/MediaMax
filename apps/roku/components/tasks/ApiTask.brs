@@ -22,14 +22,19 @@ sub addMediaMaxHeaders(xfer as object, token as string)
 end sub
 
 ' The sign-in token goes only to the server it belongs to. A background request carries its own token and the address it
-' was taken for (the current token may already be cleared, or be another server's by then); any other request gets the
-' current token only when it goes to the saved server, so checking a new address never sends it this one's.
+' was taken for (the current token may already be cleared, or be another server's by then), and uses those even when
+' empty; any other request gets the current token only when it goes to the saved server, so checking a new address
+' never sends it this one's.
 function tokenFor(req as object, url as string) as string
-    if isNonEmptyString(req.token) then return req.token
+    token = m.global.token
     server = m.global.serverUrl
-    if not isNonEmptyString(server) or not isNonEmptyString(m.global.token) then return ""
+    if req.DoesExist("token")
+        token = req.token
+        server = req.baseUrl
+    end if
+    if not isNonEmptyString(token) or not isNonEmptyString(server) then return ""
     if LCase(Left(url, Len(server) + 1)) <> LCase(server + "/") then return ""
-    return m.global.token
+    return token
 end function
 
 function performRequest(req as object) as object

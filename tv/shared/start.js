@@ -20,8 +20,9 @@
     for (var i = 0; i < KEYS.length; i++) { try { tizen.tvinputdevice.registerKey(KEYS[i]); } catch (e) {} }
   }
 
-  // A home-network address: a private or loopback IP (the phone app's rule), a one-word name or a .local/.lan/.home
-  // name. Only these are tried over plain http without http:// being typed, and get Vibe's default port when none is.
+  // A home-network address, as in the phone app (isLocalHost) plus .home: a private, loopback, link-local or Tailscale
+  // IP, a one-word name, or a .local/.lan/.home/.internal/.home.arpa/.localdomain/.localhost/.ts.net name. Only these
+  // are tried over plain http without http:// being typed, and get Vibe's default port when none is.
   function isLocal(host) {
     host = host.toLowerCase().replace(/^\[|\]$/g, '');
     var v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
@@ -30,12 +31,13 @@
       return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
     }
     if (host.indexOf(':') >= 0) return host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
-    return host.indexOf('.') < 0 || /\.(local|lan|home|internal|home\.arpa)$/.test(host);
+    return host.indexOf('.') < 0 || /\.(local|lan|home|internal|home\.arpa|localdomain|localhost|ts\.net)$/.test(host);
   }
   function clean(u) { return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '')); }
   // The addresses to try, in order, for what was typed:
   //   http(s)://… as typed (plain http to a home-network address with no port gets :8484);
-  //   no scheme, a server on the internet → https only, on the port typed if any: never plain http unless typed,
+  //   no scheme, a server on the internet → https only, on the port typed if any (:80 and :443 mean https's own
+  //     port): never plain http unless typed,
   //     because a sign-in sent over it can be read on the way (security fix, 2026-12-11);
   //   no scheme, home-network address → http with :8484; with a port typed, http then https (https first for :443).
   function candidates(v) {
@@ -80,7 +82,7 @@
         activeXhr = null;
         var onlyHttps = list.every(function (l) { return /^https:/i.test(l); });
         err.textContent = notVibe || ('Could not reach ' + list.join(' or ') + '. Check the address' +
-          (onlyHttps ? ' and that the server answers over https://.' : ' and that the TV is on the same network.'));
+          (onlyHttps ? ' and that the server answers over https://. For a server on your home network, type http:// in front of its address.' : ' and that the TV is on the same network.'));
         input.focus();
         return;
       }

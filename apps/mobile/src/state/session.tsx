@@ -8,7 +8,7 @@ import { likeStore } from './likes';
 import { AppState, Alert } from 'react-native';
 import * as Network from 'expo-network';
 import { offlineRetryDelay } from './reconnect';
-import { ApiError, MediaMaxClient, originOf, probeServer } from '@/api/client';
+import { ApiError, MediaMaxClient, probeServer, sameOrigin } from '@/api/client';
 import { getDeviceInfo } from '@/api/device';
 import { getJSON, secureGet, secureRemove, secureSet, setJSON } from '@/api/storage';
 import type { AuthResponse, Branding, DeviceInfo, FeatureFlags, SystemInfo, User, UserPreferences } from '@/api/types';
@@ -348,11 +348,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const existing = serversRef.current.find((s) => s.id === sys.id);
       // Any address can answer with a saved server's id, so the sign-in saved for one address never goes to another:
       // the same server at a new address is signed in to again (QA, 2026-12-11).
-      if (existing && (!originOf(baseUrl) || originOf(existing.url) !== originOf(baseUrl))) {
-        await Promise.all([secureRemove(tokenKey(existing.id)), setJSON(userKey(existing.id), null)]);
-      }
+      const moved = !!existing && !sameOrigin(existing.url, baseUrl);
+      if (moved) await Promise.all([secureRemove(tokenKey(existing.id)), setJSON(userKey(existing.id), null)]);
       const srv: SavedServer = existing
-        ? { ...existing, url: baseUrl, name: sys.name, lastUsedAt: now }
+        ? { ...existing, url: baseUrl, name: sys.name, lastUsedAt: now, ...(moved ? { userName: null } : {}) }
         : { id: sys.id, name: sys.name, url: baseUrl, addedAt: now, lastUsedAt: now };
       await persistServers([srv, ...serversRef.current.filter((s) => s.id !== sys.id)]);
       setUser(null);

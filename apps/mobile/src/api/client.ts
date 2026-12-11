@@ -182,6 +182,12 @@ export function originOf(url: string): string {
   return `${scheme}://${m[2].toLowerCase()}${port && !defaultPort ? `:${port}` : ''}`;
 }
 
+/** Whether two server addresses are the same origin, so a sign-in saved for one may be used with the other. */
+export function sameOrigin(a: string, b: string): boolean {
+  const o = originOf(a);
+  return o !== '' && o === originOf(b);
+}
+
 /**
  * A host on the local network, where plain HTTP may be used: loopback, private, link-local and CGNAT addresses
  * (Tailscale's 100.64.0.0/10, encrypted by WireGuard), localhost, single-label names and local-only domains (.local,

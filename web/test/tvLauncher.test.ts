@@ -37,6 +37,8 @@ test('a server on the internet is tried over https only, never plain http, unles
   assert.deepEqual(type('vibe.example.com').tried, ['https://vibe.example.com']);
   assert.deepEqual(type('vibe.example.com:8920').tried, ['https://vibe.example.com:8920']);
   assert.deepEqual(type('vibe.example.com:443').tried, ['https://vibe.example.com']);
+  assert.deepEqual(type('vibe.example.com:80').tried, ['https://vibe.example.com'], ':80 is http\'s port: https on its own');
+  assert.match(type('vibe.example.com').error, /type http:\/\/ in front/, 'says how to reach a plain-http home server');
   assert.deepEqual(type('90.84.236.69').tried, ['https://90.84.236.69'], 'a public IP is on the internet too');
   assert.match(type('vibe.example.com').error, /answers over https:\/\//);
   assert.deepEqual(type('http://vibe.example.com:8484').tried, ['http://vibe.example.com:8484'], 'typed http:// is honoured');
@@ -52,6 +54,9 @@ test('a home-network address is tried over plain http on the default port, as be
   assert.deepEqual(type('nas.local').tried, ['http://nas.local:8484']);
   assert.deepEqual(type('media').tried, ['http://media:8484']);
   assert.deepEqual(type('[fd00::5]').tried, ['http://[fd00::5]:8484']);
+  assert.deepEqual(type('nas.tail1234.ts.net').tried, ['http://nas.tail1234.ts.net:8484'], 'Tailscale names');
+  assert.deepEqual(type('nas.localdomain').tried, ['http://nas.localdomain:8484']);
+  assert.deepEqual(type('nas.tail1234.ts.net:8096').tried, ['http://nas.tail1234.ts.net:8096', 'https://nas.tail1234.ts.net:8096']);
   assert.deepEqual(type('192.168.1.20:8096').tried, ['http://192.168.1.20:8096', 'https://192.168.1.20:8096']);
   assert.match(type('192.168.1.20').error, /same network/);
   assert.deepEqual(type('172.32.1.2').tried, ['https://172.32.1.2'], 'just outside the private range');

@@ -2,7 +2,7 @@
 // local network only when the person chose it (typed http://, or agreed after `needs_http`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, candidateBaseUrls, hostOf, isLocalHost, originOf, probeServer } from '../src/api/client.ts';
+import { ApiError, candidateBaseUrls, hostOf, isLocalHost, originOf, probeServer, sameOrigin } from '../src/api/client.ts';
 
 test('origin of a server address: the saved sign-in only goes back to the same one (session.tsx addServer)', () => {
   assert.equal(originOf('https://Vibe.Example.com:443/api/v1'), 'https://vibe.example.com');
@@ -17,6 +17,12 @@ test('origin of a server address: the saved sign-in only goes back to the same o
   // Not an address: never matches a saved one.
   assert.equal(originOf('vibe.example.com'), '');
   assert.equal(originOf('https://vibe.example.com:99999999'), '');
+  // The decision addServer makes: keep the sign-in only for the same origin.
+  assert.equal(sameOrigin('https://vibe.example.com', 'HTTPS://Vibe.Example.com:443/api/v1'), true);
+  assert.equal(sameOrigin('http://192.168.1.5:8484', 'http://192.168.1.5:8484/'), true);
+  assert.equal(sameOrigin('https://vibe.example.com', 'https://other.example.com'), false);
+  assert.equal(sameOrigin('http://192.168.1.5:8484', 'http://192.168.1.6:8484'), false);
+  assert.equal(sameOrigin('not a url', 'not a url'), false, 'two unreadable addresses are never the same');
 });
 
 test('local and public hosts', () => {
