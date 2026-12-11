@@ -107,7 +107,7 @@
 ### L22: Build an owner's choice from the option text they picked, not from a summary of it
 - Do: before building an owner decision, re-read the exact option (label and description) and check each clause is in the spec and has a test.
 - Why: "DVR users; kids by rating" was built as "DVR users only"; kids never have DVR permission, so kids lost recordings the option kept for them. Caught while writing the spec, before review (2026-12-11).
-- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11
+- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11 (WebSocket timing, checked against the exact options)
 
 ### L23: To act as a client, sign in the way that client signs in
 - Do: when replaying an app's requests, get its token from the app's own sign-in (platform, device id), not a token made for another device.

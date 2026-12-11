@@ -63,6 +63,15 @@ test('a media token in a header is still media only: no account answers, no acti
   const patch = await app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers: { ...bearer, 'content-type': 'application/json' }, payload: { displayName: 'Changed' } });
   assert.equal(patch.statusCode, 403);
   assert.notEqual((await get('/api/v1/auth/me', { authorization: `Bearer ${session}` })).json().displayName, 'Changed');
+  // The same however it is sent: HEAD, and the X-Kinora-Token / X-MediaMax-Token headers.
+  assert.equal((await app.inject({ method: 'HEAD', url: '/api/v1/auth/me', headers: bearer })).statusCode, 403);
+  for (const name of ['x-kinora-token', 'x-mediamax-token']) {
+    assert.equal((await get('/api/v1/auth/me', { [name]: mmd })).json().error, 'url_token_media_only', name);
+    const post = await app.inject({ method: 'POST', url: '/api/v1/auth/ws-ticket', headers: { [name]: mmd } });
+    assert.equal(post.json().error, 'url_token_media_only', name);
+  }
+  // A session in the header with a media token in the address: the header's session is what counts.
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/auth/ws-ticket?token=${mmd}`, headers: { authorization: `Bearer ${session}` } })).statusCode, 200);
   // An administrator's media token in a header is not an administrator.
   const adminMmd = (await get('/api/v1/auth/url-token', { authorization: `Bearer ${adminSession}` })).json().token as string;
   assert.equal((await get('/api/v1/admin/network', { authorization: `Bearer ${adminMmd}` })).statusCode, 403);

@@ -23,9 +23,8 @@ export default async function wsRoutes(app: FastifyInstance) {
   app.get('/ws', { websocket: true }, (socket, req) => {
     // Only a one-time ticket (POST /auth/ws-ticket): a sign-in token in the address ends up in proxy logs (owner,
     // 2026-12-11; apps older than 1.0.11 still sent one and lose live updates until updated).
-    const ticket = (req.query as { ticket?: unknown }).ticket;
-    const ctx = typeof ticket === 'string' ? consumeDeviceTicket(ticket, 'ws') : null;
-    if (!ctx || ctx.viaUrlToken) {
+    const ctx = consumeDeviceTicket((req.query as { ticket?: unknown }).ticket, 'ws');
+    if (!ctx) {
       socket.send(JSON.stringify({ type: 'error', message: 'Authentication required' } satisfies ServerEvent));
       socket.close(4001, 'unauthorized');
       return;
