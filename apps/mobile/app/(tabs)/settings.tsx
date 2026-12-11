@@ -57,6 +57,7 @@ export default function SettingsScreen() {
   const bottom = useTabBarSpace();
   const [editing, setEditing] = useState(false);
   const [qualitySheet, setQualitySheet] = useState(false);
+  const [networkSheet, setNetworkSheet] = useState(false);
   const [languageSheet, setLanguageSheet] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [name, setName] = useState(user?.displayName ?? '');
@@ -210,6 +211,7 @@ export default function SettingsScreen() {
             <SettingRow icon="phone-portrait-outline" label={tr('settings.signedInDevices')} onPress={() => router.push('/settings/devices' as never)} />
             {downloads.supported && (caps.downloads || downloads.records.length) ? <SettingRow icon="download-outline" label={tr('settings.downloads')} value={formatBytes(downloads.totalBytes) || tr('settings.subtitles.off')} onPress={() => router.push('/(tabs)/downloads')} /> : null}
             {downloads.supported && caps.downloads ? <SettingRow icon="film-outline" label={tr('app.settings.downloadQuality')} value={qualityLabel(downloads.defaultQuality)} onPress={() => setQualitySheet(true)} /> : null}
+            {downloads.supported && caps.downloads ? <SettingRow icon="wifi-outline" label={tr('app.settings.downloadOver')} value={downloads.smart.wifiOnly ? tr('app.settings.wifiOnly') : tr('app.settings.wifiAndMobileData')} onPress={() => setNetworkSheet(true)} /> : null}
           </SettingSection>
 
           <SettingSection title={tr('settings.account')}>
@@ -275,6 +277,20 @@ export default function SettingsScreen() {
           setQualitySheet(false);
         }}
         onClose={() => setQualitySheet(false)}
+      />
+      {/* Every download (music, video, smart downloads) waits for Wi-Fi unless mobile data is allowed here (canTransfer). */}
+      <OptionSheet
+        visible={networkSheet}
+        title={tr('app.settings.downloadOver')}
+        options={[
+          { key: 'wifi', label: tr('app.settings.wifiOnly'), description: tr('app.settings.wifiOnlyHint'), selected: downloads.smart.wifiOnly },
+          { key: 'any', label: tr('app.settings.wifiAndMobileData'), description: tr('app.settings.mobileDataHint'), selected: !downloads.smart.wifiOnly },
+        ]}
+        onSelect={(k) => {
+          downloads.setSmart({ wifiOnly: k === 'wifi' });
+          setNetworkSheet(false);
+        }}
+        onClose={() => setNetworkSheet(false)}
       />
     </Screen>
   );
