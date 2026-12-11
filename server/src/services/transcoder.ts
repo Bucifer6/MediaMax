@@ -98,6 +98,8 @@ export interface TranscodeOptions {
    * (the provider dropped or stalled the connection), restart it and carry on with the next segment numbers.
    */
   liveResume?: boolean;
+  /** What log lines call the job (a live channel's name); its id when omitted. */
+  label?: string;
   /** Absolute ffprobe stream index for audio; null = first audio. */
   audioIndex: number | null;
   audioCopy: boolean;
@@ -617,6 +619,8 @@ export class TranscodeJob {
   private liveProgressAt = 0;
   private liveSeen = -1;
   private liveRestarts = 0;
+  /** Live: video made since `since` in run `run`, and whether a "can't keep up" warning is out. */
+  private liveRate = { since: 0, madeSec: 0, run: -1, slow: false };
   /** The watchdog killed the current run (a stall, not a failure of the command). */
   private stallKilled = false;
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
@@ -740,6 +744,7 @@ export class TranscodeJob {
       if (this.killed) return this.clearLiveTimers();
       const latest = this.latestSegment();
       if (latest > this.liveSeen) {
+        this.trackLiveRate(this.liveSeen, latest);
         this.liveSeen = latest;
         this.liveProgressAt = Date.now();
         this.liveRestarts = 0;
@@ -748,7 +753,7 @@ export class TranscodeJob {
       // Only a running process that has had its chance (a fresh run gets the same time to produce its first segment).
       if (!this.proc || this.exited || this.liveRestartTimer) return;
       if (Date.now() - Math.max(this.liveProgressAt, this.runStartedAt) < this.liveStallMs) return;
-      log.warn(`Live ${this.id}: no new video for ${Math.round(this.liveStallMs / 1000)}s, reconnecting`);
+      log.warn(`Live ${this.logName}: no new video for ${Math.round(this.liveStallMs / 1000)}s, reconnecting`);
       this.stallKilled = true;
       try {
         if (this.paused) this.proc.kill('SIGCONT');
@@ -758,6 +763,51 @@ export class TranscodeJob {
       }
     }, liveTiming.watchMs);
     this.liveWatch.unref?.();
+  }
+
+  private get logName() {
+    return this.opts.label ? `"${this.opts.label}"` : this.id;
+  }
+
+  /**
+   * Live: seconds of video made per second of clock time, over liveTiming.rateWindowMs. Below 0.9 every viewer's player
+   * runs dry and stops to load every few seconds, and nothing else would say why: warn once, and say when it recovers.
+   * Counted per run (a reconnect's gap is the stall watchdog's business), from the playlist's own segment lengths.
+   */
+  private trackLiveRate(prev: number, latest: number) {
+    const r = this.liveRate;
+    const now = Date.now();
+    if (r.run !== this.runStartedAt) {
+      Object.assign(r, { since: now, madeSec: 0, run: this.runStartedAt });
+      return;
+    }
+    const lengths = this.liveSegmentLengths();
+    for (let n = prev + 1; n <= latest; n++) r.madeSec += lengths.get(n) ?? this.segmentSeconds;
+    const secs = (now - r.since) / 1000;
+    if (secs * 1000 < liveTiming.rateWindowMs) return;
+    const rate = r.madeSec / secs;
+    Object.assign(r, { since: now, madeSec: 0 });
+    if (rate < 0.9 && !r.slow) {
+      r.slow = true;
+      const hint = this.opts.videoCopy ? "check the tuner's signal or the provider" : "turn on hardware transcoding (Admin → Settings → Transcoding) or check the tuner's signal";
+      log.warn(`Live ${this.logName}: only ${rate.toFixed(2)} s of video per second over the last ${Math.round(secs)}s, so players keep stopping to load; ${hint}`);
+    } else if (rate >= 0.97 && r.slow) {
+      r.slow = false;
+      log.info(`Live ${this.logName}: keeping up again (${rate.toFixed(2)} s of video per second)`);
+    }
+  }
+
+  /** Live: segment number → length in seconds, from ffmpeg's playlist (the last LIVE_SHORT_SEGMENTS segments). */
+  private liveSegmentLengths(): Map<number, number> {
+    const out = new Map<number, number>();
+    let txt = '';
+    try {
+      txt = fs.readFileSync(path.join(this.dir, 'ff.m3u8'), 'utf8');
+    } catch {
+      return out;
+    }
+    for (const m of txt.matchAll(/#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g)) out.set(Number(m[2]), Number(m[1]));
+    return out;
   }
 
   /**
@@ -774,13 +824,13 @@ export class TranscodeJob {
     }
     if (Date.now() - this.liveProgressAt > liveTiming.giveUpMs) {
       this.clearLiveTimers();
-      log.warn(`Live ${this.id}: giving up after ${Math.round(liveTiming.giveUpMs / 1000)}s without video (${reason})`);
+      log.warn(`Live ${this.logName}: giving up after ${Math.round(liveTiming.giveUpMs / 1000)}s without video (${reason})`);
       return false;
     }
     const delay = Math.min(liveTiming.restartMaxDelayMs, liveTiming.firstDelayMs * 2 ** this.liveRestarts);
     this.liveRestarts++;
     this.restarts++;
-    log.info(`Live ${this.id}: ${reason}; reconnecting in ${Math.round(delay / 1000)}s`);
+    log.info(`Live ${this.logName}: ${reason}; reconnecting in ${Math.round(delay / 1000)}s`);
     this.liveRestartTimer = setTimeout(() => {
       this.liveRestartTimer = null;
       if (this.killed) return;
@@ -1115,9 +1165,10 @@ const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream
 /** Live watchdog: how often it looks, the shortest stall it acts on, and when reconnecting stops. */
 /**
  * Live watchdog timing: how often it looks, the shortest stall it acts on (stallMs fixes it, for tests), the first and
- * longest pause before reconnecting, and how long without any new video before it gives up.
+ * longest pause before reconnecting, how long without any new video before it gives up, and the window over which it
+ * checks that a channel keeps up with real time.
  */
-export const liveTiming = { watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000 };
+export const liveTiming = { watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstDelayMs: 1000, restartMaxDelayMs: 30000, giveUpMs: 5 * 60_000, rateWindowMs: 120_000 };
 /**
  * Live HTTP inputs: fail a read that gets no data for 20 s (ffmpeg's default is to wait for ever), so a stalled
  * provider connection ends and is reconnected.

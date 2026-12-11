@@ -17,7 +17,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob } from '../transcoder.js';
-import { assertCanStartSession, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
+import { assertCanStartSession, getSession, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import type { AuthContext } from '../auth.js';
@@ -1024,12 +1024,22 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
   const rows = await channelCandidates(asked, { catchup: !!catchup });
   for (let i = 0; ; i++) {
     try {
-      return await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
+      const pi = await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
+      logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
+      return pi;
     } catch (e) {
       if (i >= rows.length - 1 || !isTunerFailure(e)) throw e;
       log.info(`${channel.name}: ${(e as Error).message}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
     }
   }
+}
+
+/** One line per channel started, like a film's: who, which channel, on what, and how it reaches the player. */
+function logLiveStart(ctx: AuthContext, channelName: string, sessionId: string, catchup: boolean) {
+  const how = getSession(sessionId)?.details?.stream.delivery ?? 'started';
+  const enc = liveJobBySession.get(sessionId)?.info;
+  const encoder = enc && enc.videoCodec !== 'copy' ? ` with ${enc.videoCodec} (${enc.hwAccel === 'none' ? 'software' : enc.hwAccel})` : '';
+  log.info(`${ctx.user.displayName} → live${catchup ? ' catch-up' : ''} "${channelName}" on ${ctx.device.deviceName || ctx.device.platform}: ${how}${encoder}`);
 }
 
 async function playChannelOn(
@@ -1086,7 +1096,7 @@ async function playChannelOn(
   if (!shared) {
     checkConnectionLimit(src, ctx, base.multiview);
     const job = new TranscodeJob(newId(), {
-      input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup,
+      input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup, label: channel.name,
       audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: 8000, maxHeight: reencode ? 1080 : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,
     });
     job.start(0);

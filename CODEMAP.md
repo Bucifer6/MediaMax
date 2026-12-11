@@ -202,6 +202,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
 
+### Live TV playback (`server/src/services/livetv/livetv.ts playChannelOn`, `transcoder.ts` live mode, `web/src/player/LivePlayer.tsx`)
+- Does: tuner and proxied channels become a shared HLS job per channel (remux, or re-encode for TV browsers and Apple
+  apps); viewers of the same channel and kind share it. One info line per channel started (`→ live "<channel>"`, how,
+  encoder); the job warns by channel name when it makes < 0.9 s of video per second over 2 minutes (`liveTiming.rateWindowMs`).
+- Watch out: a cold channel starts with 1 s segments, so a browser player sits 1.5–5 s behind the newest segment and
+  every late segment stalls it. After a stall `LivePlayer` holds until 8 s are buffered (`holdLiveStall`, max 12 s), and
+  not again until the picture has moved, so `watchStall` still reconnects a dead stream. Test a change with a real cold
+  start, not a channel already running (that one starts 12 s back and looks fine).
+
 ### Movie scanning (`server/src/services/scanner.ts scanMovies`, names `parser.ts`)
 - Does: a movie in its own folder is keyed by the folder path (item id = `stableId(lib, 'movie', key)`); one in a shared
   folder by "title|year". Its own folder's poster/fanart/logo/movie.nfo are read only for own folders (`movieLocal`).
@@ -410,6 +419,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
 | `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
 | `web/src/api/client.ts` 401 handling, `state/app.tsx` boot, `styles/tv.css` | staying signed in across a profile switch and a server restart; one focus ring on Genre / Year / sort chips with `?tv=1` | `web/test/unauthorized.test.ts`; in a browser with `?tv=1`: Library → Genre chip (one ring), scroll (solid top bar); stop the server, reload (Offline, Retry signs back in) |
+| `transcoder.ts` live mode (`watchLive`, `trackLiveRate`), `livetv.ts playChannelOn`, `web/src/player/LivePlayer.tsx` / `reconnect.ts` | channel start, reconnect after the provider drops, the hold after a stall, a dead stream still reconnecting | `server/test/live-recovery.test.ts`, `web/test/reconnect.test.ts`; in a browser with `?tv=1` on a cold channel: pause the server's ffmpeg 2.5 s twice (`kill -STOP`/`-CONT`): one hold, then no stall |
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things

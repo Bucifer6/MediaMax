@@ -139,4 +139,9 @@
 - Why: a 401 for a request sent before a profile switch signed the new session out; the LG TV app "keeps logging me out" (2026-12-11).
 - Areas: web api client, apps/mobile api | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `web/test/unauthorized.test.ts`
 
+### L29: Measure a live player's margin from a cold start, not just whether it plays
+- Do: for live playback changes, log buffered-ahead each second from a cold channel start and through a forced hiccup (`kill -STOP` the encoder 2–3 s).
+- Why: live TV "plays, loads, plays" on the owner's TV; a warm channel (12 s in hand) looked fine, a cold one had 1.5–5 s and stalled on every late segment (2026-12-11).
+- Areas: livetv, web player | Added 2026-12-11 | Last confirmed 2026-12-11
+
 ## Retired
