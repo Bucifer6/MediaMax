@@ -205,7 +205,7 @@ export async function notifyNewContent(itemIds: string[]): Promise<number> {
       const key = `${k.type}\u0000${sig}`;
       let seen = seenBy.get(key);
       if (!seen) {
-        seen = new Set(db.all<{ id: string }>(`SELECT i.id FROM json_each(?) j JOIN items i ON i.id = j.value WHERE ${a.sql}`, JSON.stringify(mine.map((r) => r.id)), ...a.params).map((r) => r.id));
+        seen = new Set(db.all<{ id: string }>(`SELECT i.id FROM json_each(?) j CROSS JOIN items i ON i.id = j.value WHERE ${a.sql}`, JSON.stringify(mine.map((r) => r.id)), ...a.params).map((r) => r.id));
         seenBy.set(key, seen);
       }
       const visible = mine.filter((r) => seen.has(r.id));

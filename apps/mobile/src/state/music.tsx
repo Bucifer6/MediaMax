@@ -59,11 +59,14 @@ import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  crossfadePlan, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, varyFx, type MixDeck,
+  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, seekExact, varyFx, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
+import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
-import { useSession } from './session';
+import { useCapabilities, useSession } from './session';
+import { useKeepReadySetting, useSongCache } from './songCache';
+import { flushFilePlays, sendFilePlay } from './filePlayReports';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
 import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
@@ -321,14 +324,24 @@ interface Standby {
 interface RunningBlend {
   runner: BlendRunner;
   into: Item;
-  phaseChecked: boolean;
+  /** When to check the beat phase next (null: none due, or a seek is still on its way). */
+  phaseAt: number | null;
+  /** How long the incoming player's last seek took (ms): a re-cue aims that far ahead. */
+  seekLeadMs: number;
   /** When the outgoing player was first seen stopped (outside-pause detection). */
   stoppedSince: number | null;
   lastPublish: number;
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
-  const { api, user, updatePreferences, status: sessionStatus } = useSession();
+  const { api, user, server, updatePreferences, status: sessionStatus } = useSession();
+  /** Whose kept stop reports these are (src/state/filePlayReports.ts). */
+  const reportOwner = server?.id && user?.id ? `${server.id}.${user.id}` : null;
+  const reportOwnerRef = useRef(reportOwner);
+  reportOwnerRef.current = reportOwner;
+  useEffect(() => {
+    if (api && reportOwner) void flushFilePlays(api, reportOwner);
+  }, [api, reportOwner]);
   const apiRef = useRef(api);
   apiRef.current = api;
   const downloads = useDownloads();
@@ -368,6 +381,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const sleepFactorRef = useRef(1);
   const [sleepRemainingMs, setSleepRemaining] = useState<number | null>(null);
   const session = useRef<PlaybackInfo | null>(null);
+  /** The song playing from a file on the phone (downloaded or kept ready): no server session, so its stop is reported on its own. */
+  const filePlayRef = useRef<string | null>(null);
   const loadedId = useRef<string | null>(null);
   /** Resume position to apply once the source has loaded (spoken audio). */
   const pendingSeek = useRef<number | null>(null);
@@ -447,6 +462,19 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   const blendRef = useRef<RunningBlend | null>(null);
   const sbRef = useRef<Standby>({ itemId: null, startMs: 0, state: 'none', token: 0, session: null, awaiting: false, replacedAt: 0 });
+  // Songs kept ready (Settings; null until read, so nothing is saved before a 0 there is known).
+  const keepReady = useKeepReadySetting();
+  const caps = useCapabilities();
+  const { get: keptFile } = useSongCache({
+    api,
+    // Saved through the download route, so only for accounts that may download.
+    count: downloads.supported && caps.downloads ? keepReady ?? 0 : 0,
+    queue,
+    index,
+    repeat,
+    downloaded: (id) => downloadsRef.current.get(id)?.state === 'done',
+    inUse: () => [sbRef.current.itemId, blendRef.current?.into.id],
+  });
   /** One-shot timer that starts a blend exactly on its mix-out point. */
   const armRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The live player's playback rate (music): 1, or a tempo match gliding back to 1 after a blend. */
@@ -539,6 +567,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const duckNow = () => duckerRef.current.factor(Date.now());
   /** A gap break is running for this transition key (the outgoing player is paused on purpose). */
   const gapRef = useRef<string | null>(null);
+  /** Songs added with Play next / Add to queue since the queue was last replaced: Add to queue goes after them. */
+  const addedRef = useRef(new Set<string>());
   /** Ends a gap break early; `cont` = carry on to the next track (assigned further down). */
   const abortGapRef = useRef<(cont: boolean) => boolean>(() => false);
   /** A Your DJ intro / "switch it up" acknowledgement to play once its track has started. */
@@ -743,7 +773,20 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Offline spoken audio: keep the resume position locally, like offline video.
       const cur = currentRef.current;
       if (!s && cur && spokenRef.current && positionMs > 0) downloadsRef.current.updateLocalPosition(cur.id, positionMs);
-      if (!api || !s) return;
+      if (!api) return;
+      if (!s) {
+        // A song played from a file has no server session: its play (history row, play count, Last.fm / ListenBrainz,
+        // Your DJ credit) is sent when it stops, by its own id (when the next song loads, the current one has already
+        // moved on), with how long it was listened to (a song mixed in starts part-way through).
+        const fileId = filePlayRef.current;
+        if (state !== 'stopped') return;
+        filePlayRef.current = null;
+        if (fileId && positionMs > 0) {
+          const listenedMs = Math.max(0, positionMs - trackStartPos.current);
+          sendFilePlay(api, reportOwnerRef.current, fileId, { positionMs, durationMs, state, listenedMs, endedAt: new Date().toISOString() });
+        }
+        return;
+      }
       const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: cur?.id };
       lastReportAtRef.current = Date.now();
       const req = api.sessionProgress(s.sessionId, body).catch(() => undefined);
@@ -822,7 +865,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         let uri: string;
         let headers: Record<string, string> | undefined;
         const local = downloadsRef.current.get(item.id);
+        // A kept song plays from its file, without a server session (its play is counted when it stops: report).
+        const kept = keptFile(item.id);
         if (local?.state === 'done' && local.fileUri) uri = local.fileUri;
+        else if (kept) uri = kept;
         else {
           try {
             // Full timeline (no startMs): positions stay the track's own, the player seeks to the mix-in point.
@@ -855,7 +901,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         sb.replacedAt = Date.now();
       })();
     },
-    [releaseStandby, standbyPlayer],
+    [releaseStandby, standbyPlayer, keptFile],
   );
 
   const stopGlide = () => {
@@ -880,6 +926,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       clearArm();
       const sb = sbRef.current;
       trackStartPos.current = Math.max(0, sb.startMs);
+      filePlayRef.current = !sb.session && into.type === 'track' ? into.id : null;
       session.current = sb.session;
       sb.session = null;
       sb.itemId = null;
@@ -1037,9 +1084,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       stopGlide();
       const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current });
+      // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
+      let cue: Promise<void> | null = null;
+      const cueFrom = Date.now();
       try {
-        // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
-        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) void inc.seekTo(plan.startInMs / 1000).catch(() => undefined);
+        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) cue = seekExact(inc, plan.startInMs).catch(() => undefined);
       } catch {
         /* ignore */
       }
@@ -1052,7 +1101,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           return { out: volumeRef.current * gainRef.current * sleepFactorRef.current * d, inc: volumeRef.current * intoGain * sleepFactorRef.current * d };
         },
       });
-      blendRef.current = { runner, into, phaseChecked: false, stoppedSince: null, lastPublish: Date.now() };
+      const rec: RunningBlend = { runner, into, phaseAt: cue ? null : Date.now() + PHASE_CHECK_MS, seekLeadMs: 0, stoppedSince: null, lastPublish: Date.now() };
+      blendRef.current = rec;
+      // The first beat check waits for the cue to land, or it would measure the seek on its way.
+      void cue?.finally(() => {
+        rec.seekLeadMs = Date.now() - cueFrom;
+        if (blendRef.current === rec) rec.phaseAt = Date.now() + PHASE_CHECK_MS;
+      });
       runner.start();
       // Radio Host: the transition it asked about starts now.
       const la = lastAskRef.current;
@@ -1102,7 +1157,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         const done = () => {
           if (tok === sb.token && sb.state === 'loading') sb.state = 'ready';
         };
-        if (sb.startMs > 20) void p.seekTo(sb.startMs / 1000).catch(() => undefined).finally(done);
+        if (sb.startMs > 20) void seekExact(p, sb.startMs).catch(() => undefined).finally(done);
         else done();
       }
     }
@@ -1136,12 +1191,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         report('paused');
         return;
       }
-      if (!b.phaseChecked && now - b.runner.startedAt >= 1000) {
-        // Beat-phase check once playback has settled: nudge the incoming rate briefly if it's off the beat.
-        b.phaseChecked = true;
+      if (b.phaseAt != null && now >= b.phaseAt) {
+        // Beat-phase check once playback has settled: a little off → a brief rate nudge; further off → cue the incoming
+        // track on the beat (aiming ahead by what its last seek took) and check again; still off → finish with a short
+        // fade instead of two tracks out of time.
+        b.phaseAt = null;
         try {
-          const err = b.runner.phaseError(posMs, standbyPlayer().currentTime * 1000);
-          if (err != null) b.runner.nudge(err);
+          const inc = standbyPlayer();
+          if (b.runner.checkPhase(posMs, inc.currentTime * 1000) === 'recue') {
+            const from = Date.now();
+            void seekExact(inc, b.runner.inPosFor(posMs + b.seekLeadMs * b.runner.plan.outRate))
+              .catch(() => undefined)
+              .finally(() => {
+                b.seekLeadMs = Date.now() - from;
+                if (blendRef.current === b) b.phaseAt = Date.now() + PHASE_CHECK_MS;
+              });
+          }
         } catch {
           /* ignore */
         }
@@ -1291,10 +1356,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       setError(null);
-      if (session.current) report('stopped');
+      if (session.current || filePlayRef.current) report('stopped');
       session.current = null;
       castModeRef.current = castOn;
       const local = downloadsRef.current.get(current.id);
+      const kept = keptFile(current.id);
       const isSpoken = isSpokenAudio(current.type);
       // Spoken audio resumes; music always starts at the top.
       const override = startOverride.current?.id === current.id ? startOverride.current.ms : null;
@@ -1357,6 +1423,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         uri = api.absolute(altRef.current.path);
       } else if (local?.state === 'done' && local.fileUri) {
         uri = local.fileUri;
+      } else if (kept) {
+        uri = kept;
       } else {
         try {
           const info = await startStream(api, current, { deviceProfile: audioDeviceProfile(), startMs: startMs > 0 ? Math.round(startMs) : undefined });
@@ -1379,6 +1447,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (session.current?.sessionId === mine) session.current = null;
         return;
       }
+      filePlayRef.current = !mine && !altRef.current && current.type === 'track' ? current.id : null;
       player.replace({ uri, headers: api.headersFor(uri) });
       try {
         player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
@@ -1656,6 +1725,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       const wanted = items[startIndex];
       const tracks = items.filter((i) => isAudioItem(i.type));
       if (!tracks.length) return;
+      addedRef.current.clear();
       abortBlend();
       abortGapRef.current(false);
       hostRef.current?.cancel();
@@ -2212,7 +2282,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     abortGapRef.current(false);
     hostRef.current?.cancel();
     introduce({ ...sess, items: tracks }, true);
-    setQueue((q) => switchQueue(q, i, tracks));
+    setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
     abortBlend();
     // A short fade out of the current song, then the new segment.
     duckerRef.current.fadeOut(Date.now(), TURN_FADE_MS);
@@ -2299,7 +2369,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         seedAnalyses(sess.analyses);
         dispatchDj({ type: 'more', session: { ...sess, items: tracks } });
         const i = stRef.current.index;
-        setQueue((q) => switchQueue(q, i, tracks));
+        setQueue((q) => switchQueue(q, i, tracks, (id) => addedRef.current.has(id)));
       })
       .catch((e) => console.debug('[your dj] rules change', e));
   }, [activePresetId, dispatchDj, seedAnalyses]);
@@ -2351,8 +2421,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         seekAny(Math.max(0, Math.min(d - 1, p.currentTime + deltaMs / 1000)) * 1000);
       },
       playQueue,
-      enqueue: (items) => setQueue((q) => [...q, ...items.filter((i) => isAudioItem(i.type))]),
-      playNextInQueue: (item) => setQueue((q) => [...q.slice(0, index + 1), item, ...q.slice(index + 1)]),
+      enqueue: (items) => {
+        const add = items.filter((i) => isAudioItem(i.type));
+        if (!add.length) return;
+        setQueue((q) => {
+          const at = addToQueueAt(q, index, blendRef.current?.into.id, addedRef.current);
+          return [...q.slice(0, at), ...add, ...q.slice(at)];
+        });
+        for (const i of add) addedRef.current.add(i.id);
+      },
+      playNextInQueue: (item) => {
+        setQueue((q) => {
+          const at = upNextAt(q, index, blendRef.current?.into.id);
+          return [...q.slice(0, at), item, ...q.slice(at)];
+        });
+        addedRef.current.add(item.id);
+      },
       toggle: () => {
         const client = castClientRef.current;
         if (castModeRef.current && client) {
@@ -2554,6 +2638,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (was === null || was === userId) return;
     if (!currentRef.current && !queueLenRef.current) return;
     session.current = null;
+    filePlayRef.current = null; // the last account's song is not this account's play
     stopRef.current();
   }, [userId]);
 

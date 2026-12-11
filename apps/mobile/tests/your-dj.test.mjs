@@ -71,6 +71,8 @@ test('queue helpers: history, append, switch keeps the current song and replaces
   assert.deepEqual(appendTracks(q, ['d', 'e', 'e'].map(item)).map((x) => x.id), ['a', 'b', 'c', 'd', 'e']);
   assert.deepEqual(switchQueue(q, 1, ['x', 'a', 'y'].map(item)).map((x) => x.id), ['a', 'b', 'x', 'y']);
   assert.deepEqual(switchQueue(q, 1, ['a'].map(item)).map((x) => x.id), ['a', 'b', 'c', 'd'], 'nothing new: unchanged');
+  // Songs the listener added (Play next / Add to queue) stay ahead of the new direction.
+  assert.deepEqual(switchQueue(q, 1, ['x', 'd', 'y'].map(item), (id) => id === 'd').map((x) => x.id), ['a', 'b', 'd', 'x', 'y']);
   assert.equal(switchAck({ id: 'g', kind: 'decade', title: 'Back to 2009', reason: 'Big for you then.' }), 'Switching it up. Back to 2009: Big for you then.');
 });
 

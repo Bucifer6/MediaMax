@@ -882,6 +882,13 @@ export interface ProgressReport {
    * registers it again when it ended while the stream plays on, and answers its id (`sessionId`) for the next report.
    */
   sourceToken?: string;
+  /**
+   * Only with POST /items/:id/progress for a song the app played from a file (no session): how long it was listened to
+   * (positionMs counts from the top, a song mixed in or resumed started later), and when it stopped (ISO), for a report
+   * sent late after a lost connection.
+   */
+  listenedMs?: number;
+  endedAt?: string;
 }
 
 /**

@@ -3,6 +3,7 @@ import { router, useIsFocused } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Item } from '@/api/types';
 import { Visualizer } from '@/player/Visualizer';
 import { npMode, panelChipActive, phoneArtSize, shortLayout, wideArtSize, wideColumnWidth } from '@/player/npLayout';
 import { CastButton } from '@/cast';
@@ -14,6 +15,7 @@ import { OptionSheet } from '@/components/OptionSheet';
 import { Button } from '@/components/Button';
 import { notify, showError } from '@/admin/ui';
 import { PlayOnSheet } from '@/components/PlayOnSheet';
+import { SongMenu } from '@/components/SongMenu';
 import { EmptyState } from '@/components/States';
 import { T } from '@/components/Text';
 import { BookmarksPanel } from '@/player/Bookmarks';
@@ -44,6 +46,8 @@ export default function NowPlaying() {
   const [panel, setPanel] = useState<Panel>('queue');
   const [speedSheet, setSpeedSheet] = useState(false);
   const [sleepSheet, setSleepSheet] = useState(false);
+  /** The song the menu was opened for (kept: in a mix the song playing can change while it is open). */
+  const [songMenu, setSongMenu] = useState<Item | null>(null);
   /** Tracks reported as damaged from here (one tap; the chip stays lit for them). */
   const [reported, setReported] = useState<Set<string>>(new Set());
   /** Phone Up Next: rows shown (Load more adds to it). */
@@ -234,6 +238,7 @@ export default function NowPlaying() {
         {m.mix && !m.castingTo ? <PanelChip icon="sync-outline" label={tr('app.music.endless2')} active={m.endless} onPress={() => m.setEndless(!m.endless)} /> : null}
         {isTrack ? <PanelChip icon="radio-outline" label={m.radio ? m.radio.label : tr('app.radio.title')} active={!!m.radio} onPress={() => router.push('/radio' as never)} /> : null}
         {isTrack ? <PanelChip icon="flag-outline" label={reported.has(cur.id) ? tr('app.damaged.reported') : tr('app.damaged.report')} active={reported.has(cur.id)} onPress={() => reportDamaged(cur.id)} /> : null}
+        {isTrack ? <PanelChip icon="ellipsis-horizontal" label={tr('web.nowPlayingScreen.moreOptions')} active={false} onPress={() => setSongMenu(cur)} /> : null}
         {isTrack && !m.castingTo && advancedDj ? <PanelChip icon="disc-outline" label={tr('settings.advancedDj')} active={false} onPress={() => openDj(cur)} /> : null}
         {canPlayOn && t.isTV ? <PanelChip icon="phone-portrait-outline" label={tr('app.music.playOn')} active={false} onPress={() => setPlayOn(true)} /> : null}
         {/* Phones stop from the header (hidden on TV, where Back only leaves the screen and the music keeps going). */}
@@ -469,6 +474,7 @@ export default function NowPlaying() {
         }}
         onClose={() => setSleepSheet(false)}
       />
+      <SongMenu song={songMenu} playing={songMenu?.id === cur?.id} onClose={() => setSongMenu(null)} />
       {canPlayOn ? (
         <PlayOnSheet visible={playOn} what={{ itemId: cur.id, positionMs: m.spoken ? m.positionMs : undefined, title: cur.title }} onClose={() => setPlayOn(false)} onSent={() => m.pause()} />
       ) : null}

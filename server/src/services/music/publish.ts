@@ -86,7 +86,7 @@ function overviewFor(userId: string, trackIds: string[], artistIds: string[] | u
   let ids = artistIds?.filter(Boolean) ?? [];
   if (!ids.length) {
     const counts = new Map<string, number>();
-    for (const r of db.iterate<{ a: string | null }>('SELECT i.grandparent_id a FROM json_each(?) j JOIN items i ON i.id = j.value ORDER BY j.key', JSON.stringify(trackIds))) {
+    for (const r of db.iterate<{ a: string | null }>('SELECT i.grandparent_id a FROM json_each(?) j CROSS JOIN items i ON i.id = j.value ORDER BY j.key', JSON.stringify(trackIds))) {
       if (r.a) counts.set(r.a, (counts.get(r.a) ?? 0) + 1);
     }
     ids = [...counts].sort((x, y) => y[1] - x[1]).map(([a]) => a); // stable: ties keep first-appearance order
@@ -110,7 +110,7 @@ function fallbackPoster(kind: GeneratedKind, trackIds: string[], artistIds: stri
     }
   }
   return db.get<{ poster: string | null }>(
-    `SELECT COALESCE(i.poster, al.poster, ar.poster) poster FROM json_each(?) j JOIN items i ON i.id = j.value
+    `SELECT COALESCE(i.poster, al.poster, ar.poster) poster FROM json_each(?) j CROSS JOIN items i ON i.id = j.value
      LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id
      WHERE COALESCE(i.poster, al.poster, ar.poster) IS NOT NULL ORDER BY j.key LIMIT 1`, JSON.stringify(trackIds.slice(0, 50)))?.poster ?? null;
 }

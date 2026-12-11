@@ -38,7 +38,8 @@ import com.google.common.util.concurrent.SettableFuture
  *   - spoken audio: back 15 s / forward 30 s in the prev/next slots, plus a playback-speed button
  *     whose icon and label show the current speed (tapping cycles through the app's speeds);
  *   - music longer than LONG_TRACK_MS (`longTrack`): back 15 s / forward 30 s in the secondary /
- *     overflow slots, so previous/next track keep the main slots.
+ *     overflow slots, so previous/next track keep the main slots;
+ *   - a library song (`track`): Mix it up, Start radio and Report damaged as overflow custom actions.
  * * Voice: Assistant "play …" requests reach [handlePlayRequest] with a search query and, when the
  *   Assistant understood more, MediaStore extras (focus = artist/album/song/playlist, artist, album),
  *   which are passed to JS as search hints.
@@ -59,11 +60,19 @@ class MediaMaxCarService : MediaLibraryService() {
     private const val ACTION_SEEK_BACK = "tv.mediamax.car.SEEK_BACK"
     private const val ACTION_SEEK_FORWARD = "tv.mediamax.car.SEEK_FORWARD"
     private const val ACTION_SPEED = "tv.mediamax.car.SPEED"
+    private const val ACTION_MIX_IT_UP = "tv.mediamax.car.MIX_IT_UP"
+    private const val ACTION_RADIO = "tv.mediamax.car.RADIO"
+    private const val ACTION_REPORT = "tv.mediamax.car.REPORT_DAMAGED"
     private const val MAX_CACHED_ITEMS = 2000
     private const val PLAY_SUPPRESS_MS = 2500L
     private val SEEK_BACK_COMMAND = SessionCommand(ACTION_SEEK_BACK, Bundle.EMPTY)
     private val SEEK_FORWARD_COMMAND = SessionCommand(ACTION_SEEK_FORWARD, Bundle.EMPTY)
     private val SPEED_COMMAND = SessionCommand(ACTION_SPEED, Bundle.EMPTY)
+    private val MIX_IT_UP_COMMAND = SessionCommand(ACTION_MIX_IT_UP, Bundle.EMPTY)
+    private val RADIO_COMMAND = SessionCommand(ACTION_RADIO, Bundle.EMPTY)
+    private val REPORT_COMMAND = SessionCommand(ACTION_REPORT, Bundle.EMPTY)
+    /** Custom actions that only name a JS command (no value). */
+    private val JS_COMMANDS = mapOf(ACTION_SPEED to "rate", ACTION_MIX_IT_UP to "mixItUp", ACTION_RADIO to "radio", ACTION_REPORT to "reportDamaged")
 
     /** Media3's speed icons, for the speeds that have one; others use the generic speed icon. */
     private fun speedIcon(rate: Double): Int =
@@ -135,6 +144,29 @@ class MediaMaxCarService : MediaLibraryService() {
       .setSessionCommand(SPEED_COMMAND)
       .setSlots(CommandButton.SLOT_OVERFLOW)
       .build()
+
+  /**
+   * A library song: Mix it up (Your DJ switches style, otherwise what's coming is shuffled), Start radio from it,
+   * and Report damaged (a filled flag once reported; a second tap cancels).
+   */
+  private fun songButtons(reported: Boolean): List<CommandButton> =
+    listOf(
+      CommandButton.Builder(CommandButton.ICON_SHUFFLE_STAR)
+        .setDisplayName(text(R.string.mediamax_car_mix_it_up))
+        .setSessionCommand(MIX_IT_UP_COMMAND)
+        .setSlots(CommandButton.SLOT_OVERFLOW)
+        .build(),
+      CommandButton.Builder(CommandButton.ICON_RADIO)
+        .setDisplayName(text(R.string.mediamax_car_start_radio))
+        .setSessionCommand(RADIO_COMMAND)
+        .setSlots(CommandButton.SLOT_OVERFLOW)
+        .build(),
+      CommandButton.Builder(if (reported) CommandButton.ICON_FLAG_FILLED else CommandButton.ICON_FLAG_UNFILLED)
+        .setDisplayName(text(if (reported) R.string.mediamax_car_reported else R.string.mediamax_car_report_damaged))
+        .setSessionCommand(REPORT_COMMAND)
+        .setSlots(CommandButton.SLOT_OVERFLOW)
+        .build(),
+    )
 
   /** A localised string from this module's resources (app language from JS, else the system's). */
   private fun text(id: Int, vararg args: Any): String = CarStrings.get(this, id, *args)
@@ -220,16 +252,16 @@ class MediaMaxCarService : MediaLibraryService() {
     when {
       state == null -> "none"
       state.spoken -> "spoken:${Math.round(state.rate * 100)}"
-      state.longTrack -> "long"
-      else -> "none"
+      else -> "${if (state.longTrack) "long" else "music"}:${state.track}:${state.reported}"
     }
 
   private fun buttons(): List<CommandButton> {
     val state = CarBridge.nowPlaying ?: return emptyList()
     return when {
       state.spoken -> listOf(seekBackButton(), seekForwardButton(), speedButton(state.rate))
-      state.longTrack -> listOf(longSeekBackButton(), longSeekForwardButton())
-      else -> emptyList()
+      else ->
+        (if (state.longTrack) listOf(longSeekBackButton(), longSeekForwardButton()) else emptyList()) +
+          (if (state.track) songButtons(state.reported) else emptyList())
     }
   }
 
@@ -402,6 +434,9 @@ class MediaMaxCarService : MediaLibraryService() {
         .add(SEEK_BACK_COMMAND)
         .add(SEEK_FORWARD_COMMAND)
         .add(SPEED_COMMAND)
+        .add(MIX_IT_UP_COMMAND)
+        .add(RADIO_COMMAND)
+        .add(REPORT_COMMAND)
         .build()
       return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
         .setAvailableSessionCommands(sessionCommands)
@@ -568,9 +603,10 @@ class MediaMaxCarService : MediaLibraryService() {
       customCommand: SessionCommand,
       args: Bundle,
     ): ListenableFuture<SessionResult> {
-      if (customCommand.customAction == ACTION_SPEED) {
-        // No value: JS moves to the next of the app's speeds and reports it back (new icon).
-        CarBridge.emit("onCommand", mapOf("command" to "rate", "value" to null))
+      JS_COMMANDS[customCommand.customAction]?.let { command ->
+        // No value. Speed: JS moves to the next of the app's speeds and reports it back (new icon); the song
+        // actions report back through the now-playing state too (Reported).
+        CarBridge.emit("onCommand", mapOf("command" to command, "value" to null))
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
       }
       val value = when (customCommand.customAction) {

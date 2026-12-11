@@ -8,6 +8,7 @@ import { ChannelRow, ItemRow, RowHeader } from '@/components/Row';
 import { Focusable } from '@/components/Focusable';
 import { Input } from '@/components/Input';
 import { ProgramSheet } from '@/components/ProgramSheet';
+import { SongMenu, SongMenuButton } from '@/components/SongMenu';
 import { Screen } from '@/components/Screen';
 import { EmptyState, ErrorState } from '@/components/States';
 import { useTabBarSpace } from '@/components/TabBar';
@@ -216,21 +217,26 @@ function ItemRowWithPress({ title, items, variant, onTrack, firstPreferred }: { 
 
 function TrackRow({ title, items, onTrack, firstPreferred }: { title: string; items: Item[]; onTrack: (i: Item) => void; firstPreferred?: boolean }) {
   const t = useTheme();
+  const [menu, setMenu] = useState<Item | null>(null);
   return (
     <View style={{ marginBottom: t.space.lg }}>
       <RowHeader title={title} />
       <View style={{ paddingHorizontal: t.space.gutter, gap: 2 }}>
         {items.slice(0, 12).map((i, idx) => (
-          <Focusable key={i.id} onPress={() => onTrack(i)} hasTVPreferredFocus={firstPreferred && idx === 0} focusScale={t.isTV ? 1.02 : 1} style={{ paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius }}>
-            <T weight="600" numberOfLines={1}>
-              {i.title}
-            </T>
-            <T variant="small" tone="muted" numberOfLines={1}>
-              {[i.grandparentTitle, i.parentTitle].filter(Boolean).join(' · ')}
-            </T>
-          </Focusable>
+          <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Focusable onPress={() => onTrack(i)} hasTVPreferredFocus={firstPreferred && idx === 0} focusScale={t.isTV ? 1.02 : 1} containerStyle={{ flex: 1 }} style={{ paddingVertical: t.space.sm, paddingHorizontal: t.space.sm, borderRadius: t.radius }}>
+              <T weight="600" numberOfLines={1}>
+                {i.title}
+              </T>
+              <T variant="small" tone="muted" numberOfLines={1}>
+                {[i.grandparentTitle, i.parentTitle].filter(Boolean).join(' · ')}
+              </T>
+            </Focusable>
+            {i.type === 'track' ? <SongMenuButton onPress={() => setMenu(i)} /> : null}
+          </View>
         ))}
       </View>
+      <SongMenu song={menu} onClose={() => setMenu(null)} />
     </View>
   );
 }

@@ -1,0 +1,73 @@
+// The car's music lists (src/car/tree.ts): Albums, Songs, Song radio and the phone's downloads, which play with no
+// connection.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CarTree } from '../src/car/tree.ts';
+
+const song = (id, extra = {}) => ({ id, type: 'track', title: `Song ${id}`, parentTitle: 'Album', grandparentTitle: 'Artist', userData: { lastPlayedAt: null }, ...extra });
+const album = (id) => ({ id, type: 'album', title: `Album ${id}`, parentTitle: 'Artist', userData: {} });
+
+/** A fake client: answers what the lists ask for, records the calls; `down` makes every request fail (no signal). */
+function fakeApi({ down = false } = {}) {
+  const calls = [];
+  const fail = () => Promise.reject(new Error('Network request failed'));
+  const api = {
+    calls,
+    image: () => null,
+    libraries: () => (calls.push('libraries'), down ? fail() : Promise.resolve([{ id: 'm', type: 'music' }])),
+    channels: () => (calls.push('channels'), down ? fail() : Promise.resolve({ items: [], total: 0 })),
+    items: (q) => {
+      calls.push(`items:${q.type}:${q.sort}`);
+      if (down) return fail();
+      if (q.type === 'album') return Promise.resolve({ items: [album('a1'), album('a2')] });
+      if (q.sort === 'lastPlayed') return Promise.resolve({ items: [song('r1', { userData: { lastPlayedAt: '2026-12-10' } }), song('never')] });
+      return Promise.resolve({ items: [song('s1'), song('s2')] });
+    },
+    item: (id) => (calls.push(`item:${id}`), down ? fail() : Promise.resolve(song(id))),
+  };
+  return api;
+}
+
+const tree = (api, { downloads = [], status = 'signed-in' } = {}) =>
+  new CarTree({ api, status, musicEnabled: true, player: () => ({ currentId: null, queue: [], index: 0 }), downloadedSongs: () => downloads });
+
+test('the Music tab has Albums, Songs and Song radio; Downloads only once the phone has downloaded songs', async () => {
+  const ids = async (t) => (await t.children('tab:music')).map((n) => n.id);
+  const without = await ids(tree(fakeApi()));
+  for (const id of ['music:albums', 'music:songs', 'music:songradio']) assert.ok(without.includes(id), id);
+  assert.ok(!without.includes('music:downloads'));
+  assert.ok((await ids(tree(fakeApi(), { downloads: [song('d1')] }))).includes('music:downloads'));
+});
+
+test('Albums opens each album; Songs plays from the picked song in its list', async () => {
+  const t = tree(fakeApi());
+  assert.deepEqual((await t.children('music:albums')).map((n) => [n.id, n.browsable]), [['album:a1', true], ['album:a2', true]]);
+  const songs = await t.children('music:songs');
+  const req = await t.resolvePlay(songs[1].id);
+  assert.equal(req.kind, 'queue');
+  assert.deepEqual([req.items.map((x) => x.id), req.index], [['s1', 's2'], 1]);
+});
+
+test('Song radio lists recently played songs; picking one starts a radio from it', async () => {
+  const t = tree(fakeApi());
+  const rows = await t.children('music:songradio');
+  assert.deepEqual(rows.map((n) => n.id), ['radio:r1'], 'only songs that were played');
+  assert.deepEqual(await t.resolvePlay('radio:r1'), { kind: 'radio', seed: { id: 'r1', title: 'Song r1' } });
+});
+
+test('downloads list and play with no connection (no request at all)', async () => {
+  const api = fakeApi({ down: true });
+  const t = tree(api, { downloads: [song('d1'), song('d2')] });
+  const rows = await t.children('music:downloads');
+  const req = await t.resolvePlay(rows[1].id);
+  assert.deepEqual([req.kind, req.items.map((x) => x.id), req.index], ['queue', ['d1', 'd2'], 1]);
+  assert.deepEqual(api.calls, []);
+});
+
+test('with no connection the car still offers the downloads; without any it says it cannot reach the server', async () => {
+  const roots = async (o) => (await tree(fakeApi({ down: true }), o).children('root')).map((n) => n.id);
+  assert.deepEqual(await roots({ downloads: [song('d1')] }), ['msg:offline', 'music:downloads']);
+  assert.deepEqual(await roots({ downloads: [song('d1')], status: 'offline' }), ['msg:offline', 'music:downloads']);
+  assert.deepEqual(await roots({ status: 'offline' }), ['msg:offline']);
+  await assert.rejects(tree(fakeApi({ down: true })).children('root'), /Network request failed/);
+});

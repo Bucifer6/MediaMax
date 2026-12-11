@@ -1,0 +1,49 @@
+// A song's Now Playing buttons in the car (Mix it up, Start radio, Report damaged): every command the car can send is
+// handled by the bridge, and both car apps (CarPlay, Android Auto) send the same names. The native code is only built
+// by CI, so these checks read the sources.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const BUTTONS = ['mixItUp', 'radio', 'reportDamaged'];
+
+test('every car command is handled by the bridge', () => {
+  const union = /export type CarCommand = ([^;]+);/.exec(read('modules/mediamax-car/index.ts'))[1];
+  const commands = [...union.matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  for (const b of BUTTONS) assert.ok(commands.includes(b), `${b} is a CarCommand`);
+  const bridge = read('src/car/CarBridge.tsx');
+  for (const c of commands) assert.match(bridge, new RegExp(`case '${c}':`), `CarBridge handles ${c}`);
+});
+
+test('the buttons show only for a library song, and the bridge tells the car which song that is', () => {
+  const bridge = read('src/car/CarBridge.tsx');
+  assert.match(bridge, /const track = current\?\.type === 'track' && !isStation\(current\);/);
+  assert.match(bridge, /track,\s*reported: isReported,/);
+  // Report damaged starts from what the server knows (it may have been reported from the phone) and a tap toggles.
+  assert.match(bridge, /api\.damagedState\(trackId\)/);
+  assert.match(bridge, /\(was \? a\.cancelDamaged\(id\) : a\.reportDamaged\(id\)\)/);
+  // Mix it up: Your DJ switches style, otherwise what's coming is shuffled.
+  assert.match(bridge, /if \(m\.yourDj\) void m\.djSwitch\(\);\s*else m\.setShuffle\(true\);/);
+});
+
+test('CarPlay sends the same command names and reads the same fields', () => {
+  const swift = read('modules/mediamax-car/ios/CarPlayController.swift');
+  for (const b of BUTTONS) assert.match(swift, new RegExp(`"${b}"`), `CarPlay sends ${b}`);
+  const shared = read('modules/mediamax-car/ios/CarShared.swift');
+  assert.match(shared, /@Field var track/);
+  assert.match(shared, /@Field var reported/);
+});
+
+test('Android Auto sends the same command names, with a label in every app language', () => {
+  const kt = read('modules/mediamax-car/android/src/main/java/tv/mediamax/car/MediaMaxCarService.kt');
+  for (const b of BUTTONS) assert.match(kt, new RegExp(`"${b}"`), `Android Auto sends ${b}`);
+  const records = read('modules/mediamax-car/android/src/main/java/tv/mediamax/car/CarRecords.kt');
+  assert.match(records, /\btrack\b/);
+  assert.match(records, /\breported\b/);
+  const names = ['mediamax_car_mix_it_up', 'mediamax_car_start_radio', 'mediamax_car_report_damaged', 'mediamax_car_reported'];
+  for (const dir of ['values', 'values-es', 'values-fr', 'values-it', 'values-ro']) {
+    const xml = read(`modules/mediamax-car/android/src/main/res/${dir}/strings.xml`);
+    for (const n of names) assert.match(xml, new RegExp(`<string name="${n}">[^<]+</string>`), `${dir} has ${n}`);
+  }
+});

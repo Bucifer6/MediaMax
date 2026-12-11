@@ -61,7 +61,7 @@ export function coverArt(kind: GeneratedKind | 'playlist', trackIds: string[], a
   }
   if (out.length < 4) {
     for (const r of db.iterate<{ p: string | null }>(
-      `SELECT COALESCE(al.poster, i.poster, ar.poster) p FROM json_each(?) j JOIN items i ON i.id = j.value
+      `SELECT COALESCE(al.poster, i.poster, ar.poster) p FROM json_each(?) j CROSS JOIN items i ON i.id = j.value
        LEFT JOIN items al ON al.id = i.parent_id LEFT JOIN items ar ON ar.id = i.grandparent_id ORDER BY j.key`,
       JSON.stringify(trackIds.slice(0, 200)))) {
       add(r.p);

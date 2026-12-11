@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Alert, BackHandler, FlatList, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
@@ -11,6 +11,9 @@ import { EmptyState } from '@/components/States';
 import { useTabBarSpace, useVisibleTabs } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { qualityLabel, useDownloads, type DownloadRecord } from '@/state/downloads';
+import { useDownloadedLists } from '@/state/downloadedLists';
+import { playableLists } from '@/utils/savedLists';
+import { ownerOf } from '@/state/downloadScope';
 import { waitingLabel } from '@/state/smartDownloads';
 import { useMusic } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
@@ -23,7 +26,7 @@ import { t as tr } from '@/i18n';
 export default function DownloadsScreen() {
   const t = useTheme();
   const caps = useCapabilities();
-  const { retry: reconnect, server } = useSession();
+  const { retry: reconnect, server, user } = useSession();
   const downloads = useDownloads();
   const music = useMusic();
   const bottom = useTabBarSpace();
@@ -44,6 +47,54 @@ export default function DownloadsScreen() {
     }, [isTab, t.isTV, backToSettings]),
   );
   const list = [...downloads.records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Albums and playlists saved with Download all: played whole, in their order, from the phone.
+  const owner = useMemo(() => ownerOf(server?.id, user?.id), [server?.id, user?.id]);
+  const saved = useDownloadedLists(owner);
+  const done = useMemo(() => new Map(downloads.records.filter((r) => r.state === 'done' && r.fileUri).map((r) => [r.id, r] as const)), [downloads.records]);
+  const lists = useMemo(() => playableLists(saved.lists, new Map([...done].map(([id, r]) => [id, r.item]))), [saved.lists, done]);
+  const removeList = (id: string, title: string, trackIds: string[]) =>
+    Alert.alert(tr('app.downloads.removeDownload'), title, [
+      { text: tr('player.cancel'), style: 'cancel' },
+      {
+        text: tr('item.remove'),
+        style: 'destructive',
+        onPress: () => {
+          for (const tid of trackIds) if (downloads.get(tid)) downloads.remove(tid);
+          saved.forget(id);
+        },
+      },
+    ]);
+  const listsHeader = lists.length ? (
+    <View style={{ gap: t.space.sm, marginBottom: t.space.md }}>
+      <T variant="small" weight="700" tone="muted">
+        {tr('app.downloads.albumsAndPlaylists')}
+      </T>
+      {lists.map(({ list: l, tracks }) => {
+        const art = done.get(tracks[0].id)?.posterUri;
+        return (
+          <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
+            <Focusable onPress={() => music.playQueue(tracks, 0)} containerStyle={{ flex: 1 }} style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.sm, borderRadius: t.radius, backgroundColor: t.colors.surface }}>
+              <View style={{ width: 64, height: 64, borderRadius: t.radius / 2, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+                {art ? <Img path={art} style={{ width: '100%', height: '100%' }} /> : <Icon name={l.type === 'album' ? 'disc-outline' : 'list-outline'} color={t.colors.textMuted} />}
+                <View style={{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 999, padding: 6 }}>
+                  <Icon name="play" size={16} color="#fff" />
+                </View>
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <T weight="700" numberOfLines={1}>
+                  {l.title}
+                </T>
+                <T variant="small" tone="muted" numberOfLines={1}>
+                  {[l.subtitle, tr('app.musicDetail.songs', { count: tracks.length })].filter(Boolean).join(' · ')}
+                </T>
+              </View>
+            </Focusable>
+            <Button icon="trash-outline" variant="secondary" onPress={() => removeList(l.id, l.title, l.trackIds)} accessibilityLabel={tr('item.remove')} />
+          </View>
+        );
+      })}
+    </View>
+  ) : null;
 
   const open = (r: DownloadRecord) => {
     if (r.state !== 'done') return;
@@ -103,6 +154,7 @@ export default function DownloadsScreen() {
         <FlatList
           data={list}
           keyExtractor={(r) => r.id}
+          ListHeaderComponent={listsHeader ?? undefined}
           contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingBottom: bottom, gap: t.space.sm }}
           renderItem={({ item: r }) => {
             const square = isAudioItem(r.item.type) || r.item.type === 'album';

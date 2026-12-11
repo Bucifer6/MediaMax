@@ -19,6 +19,8 @@ import { SettingRow, SettingSection } from '@/components/SettingRow';
 import { useTabBarSpace } from '@/components/TabBar';
 import { T } from '@/components/Text';
 import { DOWNLOAD_QUALITIES, qualityLabel, useDownloads } from '@/state/downloads';
+import { setKeepReady, useKeepReadySetting } from '@/state/songCache';
+import { KEEP_READY_CHOICES, KEEP_READY_DEFAULT } from '@/player/keepReady';
 import { useCapabilities, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { formatBytes } from '@/utils/format';
@@ -57,6 +59,10 @@ export default function SettingsScreen() {
   const bottom = useTabBarSpace();
   const [editing, setEditing] = useState(false);
   const [qualitySheet, setQualitySheet] = useState(false);
+  const [networkSheet, setNetworkSheet] = useState(false);
+  const [keepReadySheet, setKeepReadySheet] = useState(false);
+  const keepReady = useKeepReadySetting() ?? KEEP_READY_DEFAULT;
+  const songsLabel = (n: number) => (n ? tr('app.musicDetail.songs', { count: n }) : tr('settings.off'));
   const [languageSheet, setLanguageSheet] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [name, setName] = useState(user?.displayName ?? '');
@@ -210,6 +216,8 @@ export default function SettingsScreen() {
             <SettingRow icon="phone-portrait-outline" label={tr('settings.signedInDevices')} onPress={() => router.push('/settings/devices' as never)} />
             {downloads.supported && (caps.downloads || downloads.records.length) ? <SettingRow icon="download-outline" label={tr('settings.downloads')} value={formatBytes(downloads.totalBytes) || tr('settings.subtitles.off')} onPress={() => router.push('/(tabs)/downloads')} /> : null}
             {downloads.supported && caps.downloads ? <SettingRow icon="film-outline" label={tr('app.settings.downloadQuality')} value={qualityLabel(downloads.defaultQuality)} onPress={() => setQualitySheet(true)} /> : null}
+            {downloads.supported && caps.downloads ? <SettingRow icon="wifi-outline" label={tr('app.settings.downloadOver')} value={downloads.smart.wifiOnly ? tr('app.settings.wifiOnly') : tr('app.settings.wifiAndMobileData')} onPress={() => setNetworkSheet(true)} /> : null}
+            {downloads.supported && caps.downloads && caps.music ? <SettingRow icon="musical-notes-outline" label={tr('app.settings.songsKeptReady')} value={songsLabel(keepReady)} onPress={() => setKeepReadySheet(true)} /> : null}
           </SettingSection>
 
           <SettingSection title={tr('settings.account')}>
@@ -275,6 +283,37 @@ export default function SettingsScreen() {
           setQualitySheet(false);
         }}
         onClose={() => setQualitySheet(false)}
+      />
+      {/* Every download (music, video, smart downloads) waits for Wi-Fi unless mobile data is allowed here (canTransfer). */}
+      <OptionSheet
+        visible={networkSheet}
+        title={tr('app.settings.downloadOver')}
+        options={[
+          { key: 'wifi', label: tr('app.settings.wifiOnly'), description: tr('app.settings.wifiOnlyHint'), selected: downloads.smart.wifiOnly },
+          { key: 'any', label: tr('app.settings.wifiAndMobileData'), description: tr('app.settings.mobileDataHint'), selected: !downloads.smart.wifiOnly },
+        ]}
+        onSelect={(k) => {
+          downloads.setSmart({ wifiOnly: k === 'wifi' });
+          setNetworkSheet(false);
+        }}
+        onClose={() => setNetworkSheet(false)}
+      />
+      {/* The next songs of the queue are saved in the app's cache on any network (src/state/songCache.ts). */}
+      <OptionSheet
+        visible={keepReadySheet}
+        title={tr('app.settings.songsKeptReady')}
+        sections={[
+          { options: [{ key: 0, label: songsLabel(0), description: tr('app.settings.songsKeptReadyOffHint'), selected: keepReady === 0 }] },
+          {
+            title: tr('app.settings.songsKeptReadySavedAhead'),
+            options: KEEP_READY_CHOICES.filter((n) => n > 0).map((n) => ({ key: n, label: songsLabel(n), selected: keepReady === n })),
+          },
+        ]}
+        onSelect={(n) => {
+          setKeepReady(n);
+          setKeepReadySheet(false);
+        }}
+        onClose={() => setKeepReadySheet(false)}
       />
     </Screen>
   );

@@ -50,7 +50,7 @@ function followedArtists(userId: string, now: number = Date.now()): Followed[] {
   const weight = listeningProfile(userId, now).artists;
   const out: (Followed & { w: number; n: number })[] = [];
   for (const r of db.iterate<{ id: string; mbid: string | null }>(
-    "SELECT i.id, json_extract(i.external_ids, '$.musicbrainzArtist') mbid FROM json_each(?) j JOIN items i ON i.id = j.value WHERE i.type = 'artist'",
+    "SELECT i.id, json_extract(i.external_ids, '$.musicbrainzArtist') mbid FROM json_each(?) j CROSS JOIN items i ON i.id = j.value WHERE i.type = 'artist'",
     JSON.stringify([...ids]))) {
     if (r.mbid && isMbid(r.mbid)) out.push({ id: r.id, mbid: r.mbid, w: weight.get(r.id) ?? 0, n: plays.get(r.id) ?? 0 });
   }

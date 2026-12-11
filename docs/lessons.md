@@ -114,4 +114,19 @@
 - Why: the server takes the platform from the signed-in device, not from headers; a web token made the iPhone fix look like it did nothing (2026-12-11).
 - Areas: tests, reproductions, auth | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L24: Time a query on a big library before trusting it; check the plan of any join with json_each
+- Do: run new SQL on a large seed (`mix-scale.test.ts` has 50,000 tracks) and read `EXPLAIN QUERY PLAN`; join JSON id lists with CROSS JOIN.
+- Why: Your DJ's New music scanned 1,500 ids for each of 30,000 tracks: 3–5 s per top-up, the whole server frozen (owner's log, 2026-12-11).
+- Areas: server, SQL, dj | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `sql-json-joins.test.ts`
+
+### L25: Read the native side of a media call before relying on its defaults
+- Do: for timing-critical player calls (seek, rate, play), read the library's iOS/Android code for what an omitted argument means.
+- Why: expo-audio's `seekTo(s)` lets iOS land anywhere near `s`, so iPhone mixes could start off the beat (code reading after the owner's report, 2026-12-11).
+- Areas: apps/mobile, audio | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `automix.test.mjs` (mix seeks)
+
+### L26: A new way to record a play must do everything a session's start and stop do
+- Do: before adding a play path without a session, list every `bus.on('playback.start' | 'playback.stop')` listener and decide for each.
+- Why: phone file plays first only wrote history, so Last.fm / ListenBrainz and Your DJ credit would have missed most phone listens (fresh review, 2026-12-11).
+- Areas: server playback, scrobble, dj, apps/mobile music | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `file-plays.test.ts`
+
 ## Retired

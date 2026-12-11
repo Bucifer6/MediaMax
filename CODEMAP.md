@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, tuner channels re-encoded for Apple's player)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, car buttons and lists)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -126,6 +126,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
+- Owns data: `play_history` rows for live plays (a row per session, at start) and for the app's songs played from a file
+  (`recordFilePlay`, method `file`, from the stop report on POST `/items/:id/progress` in `routes/library.ts`; emits
+  `playback.file` for scrobblers and Your DJ, never `playback.start`/`stop`, so no webhooks / Home Assistant / Now playing).
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
 
@@ -223,9 +226,20 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
   random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
 - App transitions (`src/player/automix.ts`): `PHONE_CAPS` (all effects on), `fxGains` distinct shapes per style, `varyFx` per-pair
-  variety, `previousAction` (Previous measured from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes).
+  variety, `dropOutOnBeat` (a drop-out off the beat → short plain fade; Automix and `state/dj.tsx`), `previousAction` (Previous measured
+  from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes). On the beat: `state/music.tsx` checks the phase
+  `PHASE_CHECK_MS` after the blend's cue lands (`BlendRunner.checkPhase`): ≤ `PHASE_NUDGE_MAX_MS` nudge, else re-cue at `inPosFor`
+  aiming ahead by the last seek's time (`MAX_RECUES`), else `hurry` (a 2 s plain fade). Watch out: expo-audio's iOS `seekTo(s)` lands
+  anywhere near `s` (AVPlayer's default tolerance); every mix cue goes through `seekExact` (tests/automix.test.mjs lists the other seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
   Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
+- App song menu: `src/components/SongMenu.tsx` (+ `SongMenuButton`, the ⋮ on a row) on album / playlist rows (`MusicDetail.tsx`, with
+  Move up / down on reorderable playlists), search songs, an artist's Appears on, and Now Playing's More chip. Its actions are
+  `src/player/songActions.ts` (tests `tests/song-menu.test.mjs`). Play next / Add to queue start the song when nothing would
+  play it (`startsNow`: nothing loaded, a live station, a queue that ran out). Play next goes after the song fading in during a
+  crossfade (`upNextAt`); Add to queue after earlier additions (`addToQueueAt`, `addedRef` in `music.tsx`, cleared by `playQueue`),
+  which a Your DJ switch keeps (`yourDj.ts switchQueue`). Watch out: iOS shows no second sheet while one is closing, so Add to
+  playlist opens from the menu's `onDismiss` there (`OptionSheet onDismiss`, iOS only).
 - Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
   One-tap Report on Now Playing, tap again to cancel (`DELETE /items/:id/damaged`; app `app/music.tsx`, web `components/ReportDamagedButton.tsx`; reason `reported`); admin pages
@@ -243,6 +257,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
   `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
   `dj/session.ts` (Your DJ: club sets via `Sess.set` / `lanesFor` / `startingSet`, "Switch it up" lanes, Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
+- Watch out: a JSON id list joined to items must be `json_each(?) j CROSS JOIN items i ON i.id = j.value`. With a plain JOIN
+  SQLite may walk the whole list for every track (Your DJ's New music froze the server 4–5 s per top-up). Enforced by
+  `server/test/sql-json-joins.test.ts`; Your DJ speed on 50,000 tracks: `mix-scale.test.ts`.
 - Song recognition: `recognise.ts` (`recognise-music` task: AcoustID identification of tracks without a recording MBID,
   then per-song tags from `recordingTags.ts` (MusicBrainz, ListenBrainz, Last.fm) into `track_genres`, `recognitionStatus()`),
   `artistSimilarity.ts` (ListenBrainz labs similar artists → `artist_similarity`), `trackGenres.ts` (`resolveTrackStyles`
@@ -294,6 +311,32 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   overlay / clock), `src/player/PlayerGestures.tsx` (brightness + volume swipes, expo-brightness), `src/player/ParentalGuide.tsx`,
   `src/player/ExternalPlayerScreen.tsx` + `modules/mediamax-media/.../ExternalPlayer.kt` (subtitle extras, auto-next), `app/settings/playback.tsx`,
   `src/components/MediaCard.tsx` + `Row.tsx` (spoiler blur), `src/screens/detail/ShowDetail.tsx`.
+- Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
+  (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
+  also the Wi-Fi toggle in `app/settings/downloads.tsx`); `setSmart` copies it onto this device's smart rules.
+- Songs kept ready: `src/state/songCache.ts` (`useSongCache`, called by `MusicProvider`) saves the next N queue tracks
+  (`src/player/keepReady.ts keepReadyIds`; Settings → Songs kept ready, 0-20, default 5, stored under `vibe.music.keepReady`,
+  read through `useKeepReadySetting`) one at a time from `/stream/download/:itemId` into `Paths.cache/keep-ready/<id>.<ext>`,
+  on any network, only when `caps.downloads`. A HEAD first gives the container (`containerFromDisposition`); one not in
+  `audioDeviceProfile().containers` isn't fetched and that song streams. Play order in `music.tsx` (main load and
+  `preloadStandby`): download → kept file → stream. A song from a file has no server session: `filePlayRef` holds its id
+  and `report('stopped')` sends POST `/items/:id/progress` with `listenedMs` / `endedAt` (`src/state/filePlayReports.ts`;
+  a report that finds no connection is kept per server+account and sent again; pure part `src/player/filePlays.ts`), where
+  the server adds the history row (`playback.ts recordFilePlay`, method `file`) and emits `playback.file` (Last.fm /
+  ListenBrainz in `scrobble.ts`, Your DJ credit in `dj/session.ts`). Watch out: the folder is emptied at every app start; files leave once outside the
+  window (the song playing and the standby stay); a download stops when its song leaves the window; none below 1 GB free.
+- Downloaded albums and playlists: Download all (`src/screens/detail/MusicDetail.tsx downloadAll`) also remembers the list
+  (`src/state/downloadedLists.ts rememberList`, device key `vibe.downloads.lists.<server>.<user>`; pure part
+  `src/utils/savedLists.ts`). Downloads (`app/(tabs)/downloads.tsx`) shows "Albums and playlists" first: each plays its
+  downloaded songs in the list's order with no connection; its bin removes those songs and forgets the list. A list shows
+  while one of its songs is downloaded. Online, any downloaded song already plays from the phone (`music.tsx`).
+- Car (CarPlay / Android Auto): `src/car/CarBridge.tsx` (commands, now playing) + `src/car/tree.ts` (lists) +
+  `modules/mediamax-car` (Swift `CarPlayController.swift`, Kotlin `MediaMaxCarService.kt`). Music tab: Shuffle all, Liked,
+  Playlists, Artists, Albums, Songs, Song radio (recently played → `radio:<id>` → `PlayRequest` kind `radio`), Downloads
+  (`downloadedSongs` from `useDownloads`; lists and plays with no request, also at root when the server can't be reached),
+  Radio stations. A song's Now Playing buttons (`track` on `CarNowPlaying`): Mix it up (Your DJ: `djSwitch`, else shuffle),
+  Start radio, Report damaged (`reported`; read with `damagedState`, a tap toggles). Watch out: Swift/Kotlin only compile
+  in CI (iPhone simulator / Android jobs); command names must match in all three (`tests/car-buttons.test.mjs`).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)
@@ -339,6 +382,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
+| `dj/session.ts` builders (`baseWhere`, segment queries) | Your DJ start and top-ups stay well under a second on a large library: they run on the main thread | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
 | `livetv.ts playChannelOn` copy / re-encode choice | an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; web and Android still get the copy; radio stays one shared remux | `livetv-followups.test.ts` |
 | `childMode.ts` / `sea-entry.ts` (standalone build) | helper processes are the binary itself with `--vibe-child=<name>`; only names in CHILD_NAMES start a child | `child-mode.test.ts`, `dj-beat-model.test.ts` |
@@ -346,6 +390,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| `modules/mediamax-car` commands / `CarNowPlaying` fields | `CarBridge.tsx`, `CarPlayController.swift`, `MediaMaxCarService.kt` + strings | `car-buttons.test.mjs`, `car-tree.test.mjs`, `car-policy.test.mjs`, CI iPhone simulator + Android |
+| POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
 | `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |

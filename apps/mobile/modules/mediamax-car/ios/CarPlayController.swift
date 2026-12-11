@@ -27,7 +27,7 @@ final class CarPlayController: NSObject {
   private var pending: [String: (Result<[CarNode], CarError>) -> Void] = [:]
   private var sequence = 0
   private var nowPlaying: CarNowPlayingRecord?
-  /// Which extra Now Playing buttons are shown ("spoken", "long", "none"); nil = not set up yet.
+  /// Which extra Now Playing buttons are shown (mode, song, reported); nil = not set up yet.
   private var nowPlayingButtons: String?
   private var observingNowPlaying = false
   /// A Siri "play …" request that arrived before JS was ready (cold launch by Siri).
@@ -330,9 +330,12 @@ final class CarPlayController: NSObject {
     let template = CPNowPlayingTemplate.shared
     template.isUpNextButtonEnabled = (nowPlaying?.queueLength ?? 0) > 1
     let mode = nowPlaying?.spoken == true ? "spoken" : nowPlaying?.longTrack == true ? "long" : "none"
-    if nowPlayingButtons != mode {
-      nowPlayingButtons = mode
-      template.updateNowPlayingButtons(Self.buttons(for: mode))
+    let track = nowPlaying?.track == true
+    let reported = nowPlaying?.reported == true
+    let key = "\(mode):\(track):\(reported)"
+    if nowPlayingButtons != key {
+      nowPlayingButtons = key
+      template.updateNowPlayingButtons(Self.buttons(for: mode, track: track, reported: reported))
     }
   }
 
@@ -341,20 +344,37 @@ final class CarPlayController: NSObject {
   ///   controls already show ±15/30 s (expo-audio's skip commands).
   /// * Long music (mixes, live sets): back 15 s / forward 30 s, so the system controls keep
   ///   previous/next track.
-  private static func buttons(for mode: String) -> [CPNowPlayingButton] {
-    switch mode {
-    case "spoken":
+  /// * A library song: Mix it up (Your DJ switches style, otherwise what's coming is shuffled), Start radio
+  ///   from it, and Report damaged (shown selected once reported; a second tap cancels). At most 5 in all.
+  private static func buttons(for mode: String, track: Bool, reported: Bool) -> [CPNowPlayingButton] {
+    if mode == "spoken" {
       return [CPNowPlayingPlaybackRateButton(handler: { _ in
         CarEventEmitter.shared.emit("onCommand", ["command": "rate"])
       })]
-    case "long":
-      return [
+    }
+    var out: [CPNowPlayingButton] = []
+    if mode == "long" {
+      out += [
         skipButton(symbol: "gobackward.15", deltaMs: -15_000),
         skipButton(symbol: "goforward.30", deltaMs: 30_000),
       ]
-    default:
-      return []
     }
+    if track {
+      out += [
+        commandButton(symbol: "wand.and.stars", command: "mixItUp"),
+        commandButton(symbol: "dot.radiowaves.left.and.right", command: "radio"),
+        commandButton(symbol: reported ? "flag.fill" : "flag", command: "reportDamaged", selected: reported),
+      ]
+    }
+    return out
+  }
+
+  private static func commandButton(symbol: String, command: String, selected: Bool = false) -> CPNowPlayingButton {
+    let button = CPNowPlayingImageButton(image: UIImage(systemName: symbol) ?? UIImage(), handler: { _ in
+      CarEventEmitter.shared.emit("onCommand", ["command": command])
+    })
+    button.isSelected = selected
+    return button
   }
 
   private static func skipButton(symbol: String, deltaMs: Double) -> CPNowPlayingButton {

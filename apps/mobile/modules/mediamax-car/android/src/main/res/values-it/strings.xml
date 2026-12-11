@@ -6,4 +6,8 @@
   <string name="mediamax_car_open_app">Apri Vibe</string>
   <string name="mediamax_car_not_ready">Apri Vibe sul telefono per iniziare ad ascoltare</string>
   <string name="mediamax_car_timeout">Impossibile raggiungere il media server</string>
+  <string name="mediamax_car_mix_it_up">Mescola</string>
+  <string name="mediamax_car_start_radio">Avvia radio</string>
+  <string name="mediamax_car_report_damaged">Segnala come danneggiato</string>
+  <string name="mediamax_car_reported">Segnalato come danneggiato</string>
 </resources>

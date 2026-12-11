@@ -16,6 +16,7 @@ import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
 import { MediaCard } from '@/components/MediaCard';
+import { SongMenu, SongMenuButton } from '@/components/SongMenu';
 import { Badge } from '@/components/Panel';
 import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
@@ -100,34 +101,39 @@ export function ArtistDiscography({ artist, fallback }: { artist: Item; fallback
 function AppearsOn({ tracks }: { tracks: Item[] }) {
   const t = useTheme();
   const music = useMusic();
+  const [menu, setMenu] = useState<Item | null>(null);
   const list = tracks.slice(0, 20);
   return (
     <View style={{ marginBottom: t.space.lg }}>
       <SectionTitle>{tr('web.artistMusic.appearsOn')}</SectionTitle>
+      <SongMenu song={menu} onClose={() => setMenu(null)} />
       {list.map((tk, i) => (
-        <Focusable
-          key={tk.id}
-          onPress={() => music.playQueue(list, i)}
-          accessibilityRole="button"
-          accessibilityLabel={tr('item.playTitle', { title: tk.title })}
-          focusScale={t.isTV ? 1.02 : 1}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.gutter, paddingVertical: 8 }}
-        >
-          <View style={{ width: 44, height: 44, borderRadius: 6, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
-            {tk.posterUrl ? <Img path={tk.posterUrl} width={44} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-note-outline" size={18} color={t.colors.textMuted} />}
-          </View>
-          <View style={{ flex: 1 }}>
-            <T weight="600" numberOfLines={1}>
-              {tk.title}
+        <View key={tk.id} style={{ flexDirection: 'row', alignItems: 'center', paddingRight: t.space.gutter - 8 }}>
+          <Focusable
+            onPress={() => music.playQueue(list, i)}
+            containerStyle={{ flex: 1 }}
+            accessibilityRole="button"
+            accessibilityLabel={tr('item.playTitle', { title: tk.title })}
+            focusScale={t.isTV ? 1.02 : 1}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingLeft: t.space.gutter, paddingRight: t.space.sm, paddingVertical: 8 }}
+          >
+            <View style={{ width: 44, height: 44, borderRadius: 6, overflow: 'hidden', backgroundColor: t.colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
+              {tk.posterUrl ? <Img path={tk.posterUrl} width={44} style={{ width: '100%', height: '100%' }} /> : <Icon name="musical-note-outline" size={18} color={t.colors.textMuted} />}
+            </View>
+            <View style={{ flex: 1 }}>
+              <T weight="600" numberOfLines={1}>
+                {tk.title}
+              </T>
+              <T variant="small" tone="muted" numberOfLines={1}>
+                {[tk.music?.displayArtist ?? tk.grandparentTitle, tk.parentTitle].filter(Boolean).join(' · ')}
+              </T>
+            </View>
+            <T variant="small" tone="muted">
+              {tk.durationMs ? formatClock(tk.durationMs) : ''}
             </T>
-            <T variant="small" tone="muted" numberOfLines={1}>
-              {[tk.music?.displayArtist ?? tk.grandparentTitle, tk.parentTitle].filter(Boolean).join(' · ')}
-            </T>
-          </View>
-          <T variant="small" tone="muted">
-            {tk.durationMs ? formatClock(tk.durationMs) : ''}
-          </T>
-        </Focusable>
+          </Focusable>
+          <SongMenuButton onPress={() => setMenu(tk)} />
+        </View>
       ))}
     </View>
   );

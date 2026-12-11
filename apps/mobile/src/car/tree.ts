@@ -3,7 +3,9 @@
  *
  *   root
  *   ├── tab:home       Continue listening (audiobooks, podcast episodes) · Recently played (music)
- *   ├── tab:music      Shuffle all · Liked Songs › tracks · Playlists › tracks · Artists › albums › tracks
+ *   ├── tab:music      Shuffle all · Liked Songs › tracks · Playlists › tracks · Artists › albums › tracks ·
+ *   │                  Albums › tracks · Songs · Song radio › songs (each starts a radio) · Downloads (no signal needed)
+ *   │                  · Radio stations
  *   ├── tab:books      In progress · All books (each plays and resumes the book)
  *   └── tab:podcasts   Shows › newest episodes
  *
@@ -11,10 +13,12 @@
  * `features.music` flag is on). Lists are capped (driving-safe, and CarPlay may cut lists to 12 rows
  * anyway). Ids are opaque strings for the native side:
  *
- *   browsable  tab:*, music:playlists, music:artists, artist:<id>, album:<id>, playlist:<id>,
- *              podcast:<id>, queue
+ *   browsable  tab:*, music:playlists, music:artists, music:albums, music:songs, music:songradio, music:downloads,
+ *              artist:<id>, album:<id>, playlist:<id>, podcast:<id>, queue
  *   playable   music:shuffle, book:<id> (resume), episode:<id>, q:<index> (jump in the queue),
- *              play:<context>:<index>:<itemId> (a track within a list held in `contexts`)
+ *              play:<context>:<index>:<itemId> (a track within a list held in `contexts`), radio:<trackId>
+ *
+ * Downloads (and the songs of a list already shown) play with no connection: those ids need no request.
  */
 import type { MediaMaxClient } from '@/api/client';
 import type { Channel, Item, Library } from '@/api/types';
@@ -35,6 +39,7 @@ const LIMIT = {
   playlists: 50,
   artists: 200,
   albums: 50,
+  allAlbums: 200,
   tracks: 200,
   books: 100,
   booksInProgress: 5,
@@ -58,10 +63,16 @@ export interface CarTreeEnv {
   /** Live TV is on and this profile may watch it (radio stations come from Live TV). */
   liveTvEnabled?: boolean;
   player: () => { currentId: string | null; queue: Item[]; index: number };
+  /** Songs downloaded on this phone, newest first (they play with no connection). */
+  downloadedSongs?: () => Item[];
 }
 
 /** What to do when something is picked in the car. */
-export type PlayRequest = { kind: 'queue'; items: Item[]; index: number; shuffle?: boolean } | { kind: 'jump'; index: number } | { kind: 'none' };
+export type PlayRequest =
+  | { kind: 'queue'; items: Item[]; index: number; shuffle?: boolean }
+  | { kind: 'jump'; index: number }
+  | { kind: 'radio'; seed: { id: string; title: string } }
+  | { kind: 'none' };
 
 const message = (id: string, title: string, subtitle?: string): CarNode => ({ id: `msg:${id}`, title, subtitle: subtitle ?? null, browsable: false, playable: false });
 
@@ -77,12 +88,17 @@ export class CarTree {
   private hasRadio: Promise<boolean> | null = null;
   private stationCache = new Map<string, Channel>();
 
-  constructor(private env: CarTreeEnv) {}
+  private env: CarTreeEnv;
+
+  constructor(env: CarTreeEnv) {
+    this.env = env;
+  }
 
   // --------------------------------------------------------------- browse
 
   async children(parentId: string): Promise<CarNode[]> {
     if (parentId === 'root') return this.root();
+    if (parentId === 'music:downloads') return this.trackNodes(this.downloaded());
     const api = this.requireApi();
     switch (parentId) {
       case 'tab:home':
@@ -93,7 +109,12 @@ export class CarTree {
           { id: 'music:liked', title: tr('music.liked.title'), browsable: true, playable: false, mediaType: 'playlist' },
           { id: 'music:playlists', title: tr('nav.playlists'), browsable: true, playable: false, mediaType: 'folder' },
           { id: 'music:artists', title: tr('web.playRules.artists'), browsable: true, playable: false, mediaType: 'folder' },
-          ...((await this.sections()).radio ? [{ id: 'music:radio', title: tr('web.sourceForm.radio'), browsable: true, playable: false, mediaType: 'folder' } as CarNode] : []),
+          { id: 'music:albums', title: tr('web.library.albums'), browsable: true, playable: false, mediaType: 'folder' },
+          { id: 'music:songs', title: tr('web.search.songs'), browsable: true, playable: false, mediaType: 'folder' },
+          { id: 'music:songradio', title: tr('app.car.songRadio'), subtitle: tr('app.car.songRadioHint'), browsable: true, playable: false, mediaType: 'folder' },
+          ...this.downloadsTab(),
+          // Without a connection the list still opens (downloads play); the stations need the server.
+          ...((await this.sections().catch(() => null))?.radio ? [{ id: 'music:radio', title: tr('web.sourceForm.radio'), browsable: true, playable: false, mediaType: 'folder' } as CarNode] : []),
         ];
       case 'music:radio':
       case 'tab:radio':
@@ -125,6 +146,20 @@ export class CarTree {
         const res = await api.items({ type: 'artist', sort: 'title', order: 'asc', limit: LIMIT.artists });
         return res.items.map((a) => ({ id: `artist:${a.id}`, title: a.title, artworkUrl: this.art(a), browsable: true, playable: false, mediaType: 'artist' }));
       }
+      case 'music:albums': {
+        const res = await api.items({ type: 'album', sort: 'title', order: 'asc', limit: LIMIT.allAlbums });
+        return res.items.map((a) => this.albumNode(a, a.parentTitle ?? null));
+      }
+      case 'music:songs': {
+        const res = await api.items({ type: 'track', sort: 'title', order: 'asc', limit: LIMIT.tracks });
+        return this.trackNodes(res.items);
+      }
+      case 'music:songradio': {
+        // Recently played songs: each starts a radio from itself (like Start radio on the phone).
+        const recent = await this.recentTracks(api, LIMIT.tracks);
+        if (!recent.length) return [message('songradio-empty', tr('app.car.nothingToPlay'))];
+        return recent.map((t) => ({ id: `radio:${t.id}`, title: t.title, subtitle: t.grandparentTitle ?? t.parentTitle ?? null, artworkUrl: this.art(t), browsable: false, playable: true, mediaType: 'track', explicit: isExplicit(t) }));
+      }
       case 'queue':
         return this.queue();
     }
@@ -138,7 +173,7 @@ export class CarTree {
           const tracks = await api.items({ ancestorId: id, type: 'track', sort: 'title', order: 'asc', limit: LIMIT.tracks });
           return this.trackNodes(tracks.items);
         }
-        return albums.map((a) => ({ id: `album:${a.id}`, title: a.title, subtitle: a.year ? String(a.year) : null, artworkUrl: this.art(a), browsable: true, playable: false, mediaType: 'album', explicit: isExplicit(a) }));
+        return albums.map((a) => this.albumNode(a, a.year ? String(a.year) : null));
       }
       case 'album': {
         const res = await api.children(id, { sort: 'index', order: 'asc', limit: LIMIT.tracks });
@@ -159,9 +194,15 @@ export class CarTree {
   private async root(): Promise<CarNode[]> {
     const { status, api, needsProfilePick } = this.env;
     if (status === 'booting') throw new Error(tr('app.car.connecting'));
-    if (status === 'offline') return [message('offline', tr('app.car.cantReach'), tr('app.car.checkConnection'))];
+    const cantReach = () => [message('offline', tr('app.car.cantReach'), tr('app.car.checkConnection')), ...this.downloadsTab()];
+    if (status === 'offline') return cantReach();
     if (status !== 'signed-in' || !api || needsProfilePick) return [message('signin', tr('app.car.signIn'), tr('app.car.chooseServer'))];
-    const has = await this.sections();
+    // No connection right now: the songs downloaded on the phone still play.
+    const has = await this.sections().catch((e: unknown) => {
+      if (this.downloaded().length) return null;
+      throw e;
+    });
+    if (!has) return cantReach();
     const tabs: CarNode[] = [];
     if (has.music || has.books || has.podcasts) tabs.push({ id: 'tab:home', title: tr('nav.home'), icon: 'house.fill', browsable: true, playable: false, mediaType: 'folder' });
     if (has.music) tabs.push({ id: 'tab:music', title: tr('settings.music'), icon: 'music.note', browsable: true, playable: false, mediaType: 'folder' });
@@ -251,9 +292,17 @@ export class CarTree {
     return out;
   }
 
-  private async recentTracks(api: MediaMaxClient): Promise<Item[]> {
-    const res = await api.items({ type: 'track', sort: 'lastPlayed', order: 'desc', limit: LIMIT.recent * 2 }).catch(() => null);
-    return (res?.items ?? []).filter((t) => t.userData.lastPlayedAt).slice(0, LIMIT.recent);
+  private async recentTracks(api: MediaMaxClient, limit: number = LIMIT.recent): Promise<Item[]> {
+    const res = await api.items({ type: 'track', sort: 'lastPlayed', order: 'desc', limit: limit * 2 }).catch(() => null);
+    return (res?.items ?? []).filter((t) => t.userData.lastPlayedAt).slice(0, limit);
+  }
+
+  private downloaded(): Item[] {
+    return this.env.downloadedSongs?.() ?? [];
+  }
+
+  private downloadsTab(): CarNode[] {
+    return this.downloaded().length ? [{ id: 'music:downloads', title: tr('settings.downloads'), icon: 'arrow.down.circle.fill', browsable: true, playable: false, mediaType: 'folder' }] : [];
   }
 
   private async books(api: MediaMaxClient): Promise<CarNode[]> {
@@ -358,8 +407,21 @@ export class CarTree {
       if (!Number.isInteger(idx) || idx < 0 || idx >= queue.length) return { kind: 'none' };
       return { kind: 'jump', index: idx };
     }
+    if (kind === 'play') {
+      // play:<context>:<index>:<itemId>, from the list it was shown in (no request: works without a connection).
+      const [ctx, indexAndId] = split(rest);
+      const [index, itemId] = split(indexAndId);
+      const list = this.contexts.get(ctx);
+      const i = Number(index);
+      if (list && list[i]?.id === itemId) return { kind: 'queue', items: list, index: i };
+      return { kind: 'queue', items: [await this.requireApi().item(itemId)], index: 0 };
+    }
     const api = this.requireApi();
     switch (kind) {
+      case 'radio': {
+        const t = await api.item(rest);
+        return t.type === 'track' ? { kind: 'radio', seed: { id: t.id, title: t.title } } : { kind: 'none' };
+      }
       case 'music': {
         if (rest !== 'shuffle') return { kind: 'none' };
         return this.shuffleAll(api);
@@ -371,15 +433,6 @@ export class CarTree {
       case 'station': {
         const c = this.stationCache.get(rest) ?? (await api.channel(rest));
         return { kind: 'queue', items: [stationItem(c)], index: 0 };
-      }
-      case 'play': {
-        // play:<context>:<index>:<itemId>
-        const [ctx, indexAndId] = split(rest);
-        const [index, itemId] = split(indexAndId);
-        const list = this.contexts.get(ctx);
-        const i = Number(index);
-        if (list && list[i]?.id === itemId) return { kind: 'queue', items: list, index: i };
-        return { kind: 'queue', items: [await api.item(itemId)], index: 0 };
       }
     }
     return { kind: 'none' };
@@ -451,6 +504,10 @@ export class CarTree {
   }
 
   // ---------------------------------------------------------------- nodes
+
+  private albumNode(a: Item, subtitle: string | null): CarNode {
+    return { id: `album:${a.id}`, title: a.title, subtitle, artworkUrl: this.art(a), browsable: true, playable: false, mediaType: 'album', explicit: isExplicit(a) };
+  }
 
   private trackNodes(tracks: Item[]): CarNode[] {
     if (!tracks.length) return [message('no-tracks', tr('app.car.nothingToPlay'))];

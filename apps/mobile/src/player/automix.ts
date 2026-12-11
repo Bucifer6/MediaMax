@@ -136,28 +136,37 @@ function pairHash(a: string, b: string): number {
 /**
  * Variety for the Auto style: the planners pick the effect from energy and key, which made most pairs a swap (beat-
  * matched) or a plain crossfade (not), so a set sounded like one transition over and over. Some pairs (stable per
- * pair) get another fitting effect: a beat-matched swap may become a drop-out (rising energy) or a long blend; a plain
- * crossfade may become a short drop-out or a slow fade. Other styles keep exactly what was planned.
+ * pair) get another fitting effect: a beat-matched swap may become a drop-out (rising energy) or a long blend, a long
+ * blend a swap; a plain crossfade may become a slow fade (never a drop-out: see dropOutOnBeat). Other styles keep
+ * exactly what was planned.
  */
 export function varyFx(tr: DjTransition, a: Pick<Item, 'id'>, b: Pick<Item, 'id'>, style: DjTransitionPreference, energyDelta = 0): DjTransition {
   if (style !== 'auto' || tr.crossfadeMs < 1500) return tr;
   const h = pairHash(a.id, b.id) % 6;
   const fx = tr.fx ?? 'none';
   let next: DjTransitionFx = fx;
-  let crossfadeMs = tr.crossfadeMs;
   if (tr.style === 'blend') {
     if (fx === 'bassSwap' && h === 0 && energyDelta >= -0.05) next = 'echo';
     else if (fx === 'bassSwap' && h === 1) next = 'none';
     else if (fx === 'none' && h <= 1) next = 'bassSwap';
-  } else if (fx === 'none') {
-    if (h <= 1) {
-      next = 'echo';
-      crossfadeMs = Math.min(crossfadeMs, 4000);
-    } else if (h === 2) next = 'filter';
-  }
-  if (next === fx && crossfadeMs === tr.crossfadeMs) return tr;
-  const swapAtMs = next === 'bassSwap' ? tr.swapAtMs ?? Math.round(crossfadeMs / 2) : undefined;
-  return { ...tr, fx: next, crossfadeMs, swapAtMs };
+  } else if (fx === 'none' && h <= 1) next = 'filter';
+  if (next === fx) return tr;
+  const swapAtMs = next === 'bassSwap' ? tr.swapAtMs ?? Math.round(tr.crossfadeMs / 2) : undefined;
+  return { ...tr, fx: next, swapAtMs };
+}
+
+/** Longest plain crossfade a drop-out off the beat becomes (dropOutOnBeat). */
+export const OFF_BEAT_FADE_MS = 4000;
+
+/**
+ * A drop-out (echo) needs the beats lined up: on the phone it is a volume shape, the new track a hint under the old
+ * one until the old one drops out on its beat and the new one takes over at full level. Between tracks whose beats
+ * aren't matched the hint clashes and the take-over lands off the new track's beat, so it becomes a short plain
+ * crossfade. Used for Automix (sanitizePlan) and the advanced DJ (state/dj.tsx).
+ */
+export function dropOutOnBeat(tr: DjTransition): DjTransition {
+  if (tr.fx !== 'echo' || tr.style === 'blend') return tr;
+  return { ...tr, fx: 'none', swapAtMs: undefined, crossfadeMs: Math.min(tr.crossfadeMs, OFF_BEAT_FADE_MS) };
 }
 
 /** Automix default for music when the listener hasn't chosen (audiobooks and podcasts never automix). */
@@ -314,14 +323,15 @@ export function planAutomix(
 /**
  * Make a plan (server's or local) safe for the player: Automix never stretches past its own limit (it then
  * becomes a plain crossfade), the music-player rules hold (applyMusicRules), the plan is reduced to what the player
- * can render (`caps`, reducePlan), and the crossfade fits before the end of the outgoing track.
+ * can render (`caps`, reducePlan), a drop-out needs matched beats (dropOutOnBeat), and the crossfade fits before
+ * the end of the outgoing track.
  */
 export function sanitizePlan(
   tr: DjTransition, a: Item, aa: TrackAnalysis | null, b: Item, ab: TrackAnalysis | null, style: DjTransitionPreference, maxStretch = AUTOMIX_MAX_STRETCH,
   caps: PlayerCapabilities | null = null,
 ): DjTransition {
-  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return reducePlan(applyMusicRules(fixedFade(a, aa, b, ab, style), a, aa, b, ab), caps);
-  tr = reducePlan(applyMusicRules(tr, a, aa, b, ab), caps);
+  if (tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) > maxStretch + 1e-9) return dropOutOnBeat(reducePlan(applyMusicRules(fixedFade(a, aa, b, ab, style), a, aa, b, ab), caps));
+  tr = dropOutOnBeat(reducePlan(applyMusicRules(tr, a, aa, b, ab), caps));
   const durA = aa?.durationMs || a.durationMs || 0;
   if (durA > 0 && tr.mixOutMs + tr.crossfadeMs > durA + 50) {
     const len = Math.min(tr.crossfadeMs, Math.max(0, durA - tr.mixOutMs));
@@ -483,12 +493,24 @@ export function blendWallMs(tr: Pick<DjTransition, 'crossfadeMs'>, outRate = 1):
 }
 
 /**
+ * Largest beat-phase error a rate nudge removes (ms): at most 2 % faster or slower, so 60 ms takes 3 s. Past it the
+ * incoming track is cued again (BlendRunner.checkPhase): a bigger nudge would flam for most of the blend.
+ */
+export const PHASE_NUDGE_MAX_MS = 60;
+/** Re-cues of the incoming track per blend before it finishes as a short fade instead (BlendRunner.hurry). */
+export const MAX_RECUES = 2;
+/** The first beat-phase check runs this long after the incoming track starts, and again this long after a re-cue. */
+export const PHASE_CHECK_MS = 1000;
+/** A blend that can't be brought onto the beat finishes as a plain fade this long (BlendRunner.hurry). */
+export const HURRY_MS = 2000;
+
+/**
  * Beat-phase correction for the incoming deck after it started: playback can start a few tens of ms off the
  * planned beat (timer jitter, output start-up). Returns a short rate nudge (like a DJ touching the platter) that
  * removes `errMs` (incoming ahead > 0) within `windowMs`, or null when it's already tight.
  */
 export function phaseNudge(errMs: number, rate: number, windowMs = 2000, maxNudge = 0.02): { rate: number; holdMs: number } | null {
-  if (!Number.isFinite(errMs) || Math.abs(errMs) < 12 || Math.abs(errMs) > 400) return null;
+  if (!Number.isFinite(errMs) || Math.abs(errMs) < 12 || Math.abs(errMs) > PHASE_NUDGE_MAX_MS) return null;
   // Removing e ms of media time at rate r × (1 ± n) takes e / (r × n) ms.
   const n = Math.min(maxNudge, Math.abs(errMs) / (rate * windowMs));
   const holdMs = Math.abs(errMs) / (rate * n);
@@ -619,10 +641,20 @@ export function prepareBlend(
   if (late > AUTOMIX_LATE_MS) tr = { ...tr, style: 'fade', tempoRatio: 1, fx: 'none', crossfadeMs: Math.min(AUTOMIX_LATE_FADE_MS, leftWall * rate0) };
   const beat = tr.style === 'blend' && Math.abs((tr.tempoRatio || 1) - 1) <= maxStretch + 1e-9;
   const rates = beat ? matchRates(tr.tempoRatio, rate0, maxStretch) : { inRate: 1, outRate: rate0 };
-  const startInMs = tr.mixInMs + (beat && late > 0 ? late * rates.inRate : 0);
+  // Late: as far into the incoming track as the beats are apart by now (the same sum as BlendRunner.inPosFor).
+  const startInMs = tr.mixInMs + (beat && late > 0 ? ((at.posMs - tr.mixOutMs) * rates.inRate) / rates.outRate : 0);
   const durMs = Math.max(200, Math.min(tr.crossfadeMs / rates.outRate, leftWall));
   const { kSwap, kCut } = transitionPoints(tr, rates.outRate);
   return { tr, durMs, inRate: rates.inRate, outRate: rates.outRate, prevOutRate: rate0, startInMs: Math.max(0, startInMs), kSwap, kCut, beat, label: automixLabel(tr) };
+}
+
+/**
+ * Seek a mix player exactly (both tolerances 0). expo-audio's iOS seekTo(s) lets AVPlayer land wherever is quickest,
+ * often hundreds of ms away, and the beats flam; Android ignores the tolerances and seeks exactly anyway. Every mix
+ * cue goes through here (tests/automix.test.mjs checks no other seek was added).
+ */
+export function seekExact(p: { seekTo(seconds: number, toleranceMillisBefore?: number, toleranceMillisAfter?: number): Promise<void> }, ms: number): Promise<void> {
+  return p.seekTo(Math.max(0, ms) / 1000, 0, 0);
 }
 
 /** One player as the blend sees it. */
@@ -640,13 +672,18 @@ export type BlendState = 'idle' | 'running' | 'done' | 'cut';
  * the host steps it with (a 50 ms timer in the foreground, player status updates in the background, where
  * Android pauses JS timers). `levels()` is each player's full level (volume × ReplayGain × sleep fade).
  *  - complete(): the incoming track takes over (the blend ran its course, or the listener skipped);
- *  - cut(): pause / seek / track change: the outgoing track is back at full level, the incoming one dropped.
+ *  - cut(): pause / seek / track change: the outgoing track is back at full level, the incoming one dropped;
+ *  - hurry(): the beats can't be lined up: the rest becomes a short plain fade.
  */
 export class BlendRunner {
   state: BlendState = 'idle';
   startedAt = 0;
   /** Beat-phase nudge in progress: back to the matched rate at this time. */
   private nudgeUntil: number | null = null;
+  /** Set by hurry(): the fade runs from this progress and angle on the equal-power circle, over `ms` from `at`. */
+  private hurried: { at: number; ms: number; p0: number; a0: number } | null = null;
+  /** Times the incoming track was cued again to bring it onto the beat (checkPhase). */
+  private recues = 0;
   readonly plan: BlendPlan;
   private readonly out: MixDeck;
   private readonly inc: MixDeck;
@@ -674,7 +711,20 @@ export class BlendRunner {
   progress(): number {
     if (this.state === 'done') return 1;
     if (this.state !== 'running') return 0;
+    const h = this.hurried;
+    if (h) return h.p0 + (1 - h.p0) * this.hurryShare();
     return Math.max(0, Math.min(1, (this.host.now() - this.startedAt) / Math.max(1, this.plan.durMs)));
+  }
+
+  private hurryShare(): number {
+    const h = this.hurried!;
+    return Math.max(0, Math.min(1, (this.host.now() - h.at) / h.ms));
+  }
+
+  /** The hurried fade's levels: on along the equal-power circle from where it was to all incoming. */
+  private hurryGains(): { out: number; inc: number } {
+    const a = this.hurried!.a0 + (Math.PI / 2 - this.hurried!.a0) * this.hurryShare();
+    return { out: Math.max(0, Math.cos(a)), inc: Math.min(1, Math.sin(a)) };
   }
 
   /** Advance the volumes; completes the blend at its end. Returns the state after the step. */
@@ -686,7 +736,7 @@ export class BlendRunner {
       this.inc.setRate(this.plan.inRate);
     }
     const p = this.progress();
-    const g = fxGains(this.plan.tr.fx ?? 'none', p, this.plan.kSwap, this.plan.kCut);
+    const g = this.hurried ? this.hurryGains() : fxGains(this.plan.tr.fx ?? 'none', p, this.plan.kSwap, this.plan.kCut);
     const lv = this.host.levels();
     this.out.setVolume(lv.out * g.out);
     this.inc.setVolume(lv.inc * g.inc);
@@ -696,9 +746,42 @@ export class BlendRunner {
 
   /** How far the incoming track is off the outgoing one's beat (ms, incoming ahead > 0); null unless beat-matched. */
   phaseError(outPosMs: number, inPosMs: number): number | null {
-    if (!this.plan.beat || this.state !== 'running') return null;
+    if (!this.plan.beat || this.state !== 'running' || this.hurried) return null;
+    return inPosMs - this.inPosFor(outPosMs);
+  }
+
+  /** Where the incoming track is on the beat while the outgoing one is at `outPosMs`. */
+  inPosFor(outPosMs: number): number {
     const { tr, inRate, outRate } = this.plan;
-    return inPosMs - (tr.mixInMs + (outPosMs - tr.mixOutMs) * (inRate / outRate));
+    return tr.mixInMs + (outPosMs - tr.mixOutMs) * (inRate / outRate);
+  }
+
+  /**
+   * Beat-phase check: 'ok' when on the beat or a nudge brings it back quickly; 'recue' when it's further off (the
+   * host cues the incoming track at inPosFor() and checks again); 'hurried' when it still is after MAX_RECUES, so the
+   * rest of the blend became a short plain fade rather than two tracks out of time.
+   */
+  checkPhase(outPosMs: number, inPosMs: number): 'ok' | 'recue' | 'hurried' {
+    const err = this.phaseError(outPosMs, inPosMs);
+    if (err == null || Math.abs(err) <= PHASE_NUDGE_MAX_MS) {
+      if (err != null) this.nudge(err);
+      return 'ok';
+    }
+    if (this.recues < MAX_RECUES) {
+      this.recues++;
+      return 'recue';
+    }
+    return this.hurry() ? 'hurried' : 'ok';
+  }
+
+  /** Finish within `ms` as a plain equal-power fade from the levels playing now. False when not running or already that close. */
+  hurry(ms = HURRY_MS): boolean {
+    if (this.state !== 'running' || this.hurried) return false;
+    const p = this.progress();
+    if (this.plan.durMs * (1 - p) <= ms) return false;
+    const g = fxGains(this.plan.tr.fx ?? 'none', p, this.plan.kSwap, this.plan.kCut);
+    this.hurried = { at: this.host.now(), ms, p0: p, a0: Math.atan2(g.inc, g.out) };
+    return true;
   }
 
   /** Nudge the incoming rate briefly to remove a phase error (like touching the platter). True when applied. */

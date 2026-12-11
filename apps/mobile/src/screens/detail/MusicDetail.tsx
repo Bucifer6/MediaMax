@@ -20,12 +20,15 @@ import { BackButton } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { SmartBadge } from '@/components/SmartBadge';
 import { SmartPlaylistSheet } from '@/components/SmartPlaylistSheet';
+import { SongMenu, SongMenuButton } from '@/components/SongMenu';
 import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
 import { useMusic } from '@/state/music';
 import { useRemote } from '@/state/remote';
-import { useApi, useCapabilities } from '@/state/session';
+import { useApi, useCapabilities, useSession } from '@/state/session';
+import { rememberList } from '@/state/downloadedLists';
+import { ownerOf } from '@/state/downloadScope';
 import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -144,6 +147,13 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const advancedDj = useAdvancedDj();
   const tracks = children.data?.items ?? [];
   const audio = tracks.filter((x) => isAudioItem(x.type));
+  const { server, user } = useSession();
+  /** Download all: the songs, and (album or playlist) the list itself, so Downloads can play it whole offline. */
+  const downloadAll = () => {
+    void downloads.download(audio, 'original');
+    const owner = ownerOf(server?.id, user?.id);
+    if (owner) void rememberList(owner, item, audio).catch(() => undefined);
+  };
   const total = tracks.reduce((n, x) => n + (x.durationMs ?? 0), 0);
   const narrators = isBook ? (item.people ?? []).filter((p) => p.role?.toLowerCase() === 'narrator').map((p) => p.name) : [];
   const author = isBook ? item.parentTitle ?? item.people?.find((p) => p.role?.toLowerCase() === 'author')?.name ?? null : null;
@@ -241,6 +251,15 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
     }
   };
 
+  const canMove = perms.canReorder && tracks.length > 1;
+  const rowIndex = rowMenu ? tracks.findIndex((x) => x.id === rowMenu.id) : -1;
+  const moveOptions = canMove
+    ? [
+        { key: 'up', label: tx('web.playlist.moveUp'), icon: 'arrow-up' as const, disabled: rowIndex <= 0 },
+        { key: 'down', label: tx('web.playlist.moveDown'), icon: 'arrow-down' as const, disabled: rowIndex < 0 || rowIndex >= tracks.length - 1 },
+      ]
+    : [];
+
   const playAt = (i: number, shuffle = false) => {
     const tr = tracks[i];
     if (!tr) return;
@@ -266,7 +285,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {caps.music && item.type === 'album' && audio.some((x) => x.type === 'track') ? <Button label={tx('app.radio.title')} icon="radio-outline" variant="secondary" onPress={() => openRadio(item)} accessibilityLabel={tx('web.miniPlayer.albumRadio')} /> : null}
             {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
             {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
-            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={() => downloads.download(audio, 'original')} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
+            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={downloadAll} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}
@@ -311,16 +330,18 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             onClose={() => setActionsSheet(false)}
           />
           {perms.canRename ? <RenamePlaylistSheet visible={renameOpen} item={item} onClose={() => setRenameOpen(false)} onSaved={(u) => { onItem?.(u); invalidate('playlists'); }} /> : null}
+          {/* Songs get the song menu (with Move up / down on a playlist you can reorder); other rows only the moves. */}
+          <SongMenu
+            song={rowMenu?.type === 'track' ? rowMenu : null}
+            hereId={item.id}
+            extra={moveOptions}
+            onExtra={(k, row) => void moveTrack(row, k === 'up' ? -1 : 1)}
+            onClose={() => setRowMenu(null)}
+          />
           <OptionSheet
-            visible={!!rowMenu}
+            visible={!!rowMenu && rowMenu.type !== 'track'}
             title={rowMenu?.title}
-            options={(() => {
-              const i = rowMenu ? tracks.findIndex((x) => x.id === rowMenu.id) : -1;
-              return [
-                { key: 'up', label: tx('web.playlist.moveUp'), icon: 'arrow-up' as const, disabled: i <= 0 },
-                { key: 'down', label: tx('web.playlist.moveDown'), icon: 'arrow-down' as const, disabled: i < 0 || i >= tracks.length - 1 },
-              ];
-            })()}
+            options={moveOptions}
             onSelect={(k) => {
               const row = rowMenu;
               setRowMenu(null);
@@ -361,11 +382,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
               onChange={isLiked ? (fav) => (fav ? void children.refresh() : children.setData((d) => (d ? { ...d, items: d.items.filter((x) => x.id !== tr.id), total: Math.max(0, d.total - 1) } : d))) : undefined}
             />
           ) : null}
-          {perms.canReorder && tracks.length > 1 ? (
-            <Focusable onPress={() => setRowMenu(tr)} ringRadius={999} accessibilityLabel={tx('web.playlist.dragReorder')} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
-              {({ focused }) => <Icon name="ellipsis-vertical" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.primary : t.colors.textMuted} />}
-            </Focusable>
-          ) : null}
+          {tr.type === 'track' || canMove ? <SongMenuButton onPress={() => setRowMenu(tr)} label={tr.type === 'track' ? undefined : tx('web.playlist.dragReorder')} /> : null}
           {perms.owner && isPlaylist && !isSmart && !isGenerated ? (
             <Focusable onPress={() => void removeTrack(tr)} ringRadius={999} accessibilityLabel={tx('app.musicDetail.removeFromPlaylist', { title: tr.title })} style={{ padding: t.isTV ? t.s(10) : 8, borderRadius: 999 }}>
               {({ focused }) => <Icon name="remove-circle-outline" size={t.isTV ? t.s(24) : 22} color={focused ? t.colors.danger : t.colors.textMuted} />}
