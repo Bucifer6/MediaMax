@@ -11,16 +11,31 @@ sub runRequest()
 end sub
 
 ' Device headers the server records for the session list (X-Kinora-*; the server also accepts X-MediaMax-*) plus the bearer token.
-sub addMediaMaxHeaders(xfer as object, token as dynamic)
+sub addMediaMaxHeaders(xfer as object, token as string)
     g = m.global
     xfer.AddHeader("Accept", "application/json")
     xfer.AddHeader("X-Kinora-Device-Id", g.deviceId)
     xfer.AddHeader("X-Kinora-Device-Name", g.deviceName)
     xfer.AddHeader("X-Kinora-Platform", "roku")
     xfer.AddHeader("X-Kinora-Version", g.appVersion)
-    if not isNonEmptyString(token) then token = g.token
-    if isNonEmptyString(token) then xfer.AddHeader("Authorization", "Bearer " + token)
+    if token <> "" then xfer.AddHeader("Authorization", "Bearer " + token)
 end sub
+
+' The sign-in token goes only to the server it belongs to. A background request carries its own token and the address it
+' was taken for (the current token may already be cleared, or be another server's by then), and uses those even when
+' empty; any other request gets the current token only when it goes to the saved server, so checking a new address
+' never sends it this one's.
+function tokenFor(req as object, url as string) as string
+    token = m.global.token
+    server = m.global.serverUrl
+    if req.DoesExist("token")
+        token = req.token
+        server = req.baseUrl
+    end if
+    if not isNonEmptyString(token) or not isNonEmptyString(server) then return ""
+    if LCase(Left(url, Len(server) + 1)) <> LCase(server + "/") then return ""
+    return token
+end function
 
 function performRequest(req as object) as object
     res = { id: req.id, ok: false, status: 0, data: invalid, error: "", errorCode: "", context: req.context }
@@ -49,8 +64,7 @@ function performRequest(req as object) as object
         xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
         xfer.InitClientCertificates()
     end if
-    ' An explicit token (background requests) wins over the current one, which may already be cleared.
-    addMediaMaxHeaders(xfer, req.token)
+    addMediaMaxHeaders(xfer, tokenFor(req, url))
 
     method = UCase(req.method)
     started = false

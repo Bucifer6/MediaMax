@@ -25,6 +25,8 @@ Checks
   music players sign each call themselves, so nothing of a browser session is exposed).
 - Kept for now: the WebSocket still accepts a session token in the address. The apps moved to one-time tickets in
   1.0.11 (2026-12-09); older installed apps would lose remote control and live updates. Removal is in the backlog.
+- Changed in 1.0.24 (docs/specs/2026-12-11-security-1.0.24.md): a media token in a header is media-only too, and the
+  WebSocket takes one-time tickets only.
 
 Checks
 - A full session token in `?token=` streams a file, but `GET /auth/me?token=…` is refused (`url_token_media_only`),

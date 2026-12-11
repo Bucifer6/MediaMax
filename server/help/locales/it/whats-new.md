@@ -1,7 +1,23 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.23
+version: 1.0.24
 ---
+
+**Il tuo DJ, un menu su ogni brano e musica senza segnale in 1.0.24**
+
+- **Il tuo DJ non blocca più il server.** Con una grande libreria musicale, ogni volta che Il tuo DJ cercava altri brani il server si fermava 4–5 secondi e metteva in pausa film e musica di tutti. Ora ci vuole molto meno di mezzo secondo.
+- **L’app TV ti tiene connesso.** Sui televisori LG e Samsung, cambiare profilo o il riavvio del server dopo un aggiornamento poteva riportarti alla schermata di accesso. Ora un server che si sta riavviando mostra **Riprova** e resti connesso. I pulsanti di filtro come Genere e Anno mostrano un solo contorno chiaro quando sono selezionati invece di due, e la barra in alto resta piena mentre scorri.
+- **La TV in diretta continua anche con le interruzioni.** Sui televisori e nel browser, un canale poteva andare per qualche secondo, fermarsi a caricare e poi ripartire. Dopo un’interruzione il lettore ora aspetta di avere qualche secondo di scorta, così le successive passano inosservate. Il registro del server ora mostra ogni canale avviato, come arriva al lettore e un avviso quando un canale non può essere convertito alla stessa velocità con cui viene riprodotto.
+- **Un menu su ogni brano nell’app del telefono:** riproduci dopo, aggiungi alla coda, aggiungi alla playlist, avvia radio, vai all’album o all’artista, scarica e segnala come danneggiato.
+- **La musica continua anche con poco segnale.** Mentre ascolti, il telefono salva in anticipo i brani successivi (5 di base, da 0 a 20 in **Impostazioni → Brani tenuti pronti**), in Wi-Fi o con dati mobili.
+- **Album e playlist scaricati suonano senza connessione.** Dopo **Scarica tutto** su un album o una playlist, compare in **Download → Album e playlist** e si riproduce per intero offline.
+- **Scarica con Solo Wi-Fi, o Wi-Fi e dati mobili**: una scelta chiara nelle Impostazioni. Solo Wi-Fi resta l’impostazione di base.
+- **I mix DJ sul telefono restano a tempo.** Le transizioni partono esattamente sul battito, e una che non si riesce a tenere a tempo diventa una breve dissolvenza invece di due brani fuori tempo.
+- **Di più in CarPlay e Android Auto.** In riproduzione arrivano **Mescola**, **Avvia radio** e **Segnala come danneggiato**. La scheda Musica aggiunge Album, Brani, Radio da un brano e Download, che suonano senza connessione.
+- **I brani ascoltati dal telefono contano.** I brani scaricati e quelli tenuti pronti ora si aggiungono alla cronologia, alle statistiche («Da un file sul telefono»), a Last.fm, a ListenBrainz e a Il tuo DJ.
+- **Accessi più sicuri.** Il token di un link multimediale ora serve solo a riprodurre contenuti, comunque venga inviato, quindi non può leggere né modificare un account. Il telecomando e gli aggiornamenti in tempo reale accettano solo un pass monouso (le app dalla 1.0.11 lo usano già). L’app del telefono ti chiede di accedere di nuovo quando un server salvato compare a un altro indirizzo; l’app Roku non invia più il tuo accesso a un server che sta solo verificando; e la pagina iniziale di Samsung, LG e Hisense raggiunge un server su internet solo tramite https://, a meno che tu non scriva http://.
+- **Corretto:** nel browser, un video che una volta non si caricava continuava a non funzionare finché non si ricaricava la pagina.
+- L’aggiornamento del server porta le correzioni di Il tuo DJ, dell’app TV, della TV in diretta e di sicurezza del server. Le novità per telefono, Roku e pagina iniziale di Samsung, LG e Hisense richiedono la nuova versione di quelle app.
 
 **TV in diretta su iPhone, iPad e Apple TV in 1.0.23**
 

@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, car buttons and lists)
+Updated: 2026-12-11 (release 1.0.24)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -81,6 +81,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Fewer per page: guide 30 channels (60 elsewhere), Live TV list 40 (80).
 - Measure: `node scripts/perf/tv-pages.mjs --label=x` (TV mode, 4× CPU, seeded large library). Tests:
   `server/test/home-rows.test.ts`; the e2e TV journey (`scripts/e2e-journeys.mjs --only=tv`).
+
+### Web sign-in and TV look (`web/src/api/client.ts`, `web/src/state/app.tsx`, `web/src/styles/tv.css`)
+- Signing out on 401: `handle()` fires `mm:unauthorized` (app.tsx then clears token and user) only when the token the
+  request was sent with is still the stored one. Watch out: never read the token after `fetch` returns, or a 401 for a
+  request sent before a profile switch or sign-in throws the new session away (LG TV "keeps logging me out", 2026-12-11).
+- Boot: `/auth/me` refused (401/403) → sign-in page; down or busy (no answer, 408, 429, 5xx) → the Offline screen with
+  Retry, keeping the session; any other error → sign-in, so a device is never stuck on Retry.
+- TV focus: one ring per D-pad stop. A focusable inside a styled wrapper (`.chip-select` select, `.search-field`) gets
+  no outline of its own; the wrapper's `:focus-within` draws it. TV browsers draw backdrop blur badly, so the scrolled
+  top bar is solid in TV mode. Older webOS (Chromium < 111) has no `color-mix`: those tokens are invalid there (backlog).
 
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
@@ -191,6 +201,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (mounted in `components/Layout.tsx`); focus trailers: `components/Cards.tsx` PosterCard `focusTrailer`. Spoiler blur: `components/Cards.tsx`, `pages/Home.tsx`, `pages/ItemDetail.tsx`
   (CSS in `styles/player.css`).
 - Watch out: libass (ASS via WASM) only takes a constant offset, so AutoSync's rate/group fixes apply in text mode only.
+- Watch out: hls.js loads on demand through `engine.ts loadHls` (`loadOnce`): a failed download is forgotten and tried again;
+  never keep a bare `import()` promise for it.
+
+### Live TV playback (`server/src/services/livetv/livetv.ts playChannelOn`, `transcoder.ts` live mode, `web/src/player/LivePlayer.tsx`)
+- Does: tuner and proxied channels become a shared HLS job per channel (remux, or re-encode for TV browsers and Apple
+  apps); viewers of the same channel and kind share it. One info line per channel started (`→ live "<channel>"`, how,
+  encoder); the job warns by channel name when it makes < 0.9 s of video per second over 2 minutes (`liveTiming.rateWindowMs`).
+- Watch out: a cold channel starts with 1 s segments, so a browser player sits 1.5–5 s behind the newest segment and
+  every late segment stalls it. After a stall `LivePlayer` holds until 8 s are buffered (`holdLiveStall`, max 12 s), and
+  not again until the picture has moved, so `watchStall` still reconnects a dead stream. Test a change with a real cold
+  start, not a channel already running (that one starts 12 s back and looks fine).
+- Watch out: during a hold the `<video>` is paused but the viewer is watching: anything that reads `video.paused` as
+  "the viewer paused" must also check the hold (`heldPaused()` in LivePlayer; `data-live-hold` on the element for the TV
+  remote's Play/Pause keys in `tv/spatial.ts`). Those keys are ignored unless trusted: test them with real key events
+  (Playwright CDP `Input.dispatchKeyEvent`, keyCode 415 Play / 19 Pause), not `dispatchEvent`.
 
 ### Movie scanning (`server/src/services/scanner.ts scanMovies`, names `parser.ts`)
 - Does: a movie in its own folder is keyed by the folder path (item id = `stableId(lib, 'movie', key)`); one in a shared
@@ -338,6 +363,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Start radio, Report damaged (`reported`; read with `damagedState`, a tap toggles). Watch out: Swift/Kotlin only compile
   in CI (iPhone simulator / Android jobs); command names must match in all three (`tests/car-buttons.test.mjs`).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
+- Watch out (saved servers): kept by server id (`src/state/session.tsx addServer`; token `mediamax.token.<id>`, user
+  `mediamax.user.<id>`). When a saved id turns up at another address (`src/api/client.ts originOf` differs), its saved sign-in
+  is dropped first, so a different machine claiming the same id never receives it.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)
 - Does: Vibe's own Android player view: ExoPlayer engine, optional libmpv engine (`VIBE_MPV=0` leaves it out), automatic
@@ -356,6 +384,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `webos` (`tv/webos-version.mjs`,
   `tv/webosbrew-manifest.mjs`). No iOS build is attached to releases: the iPhone / iPad app ships through the App Store.
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
+- Smart TV apps (Samsung Tizen, LG webOS, Hisense VIDAA): `tv/build.mjs` packages `tv/shared/` (the start page). Watch out:
+  `start.js candidates` tries an internet address over https only (any port typed); plain http only for a home-network
+  address (`isLocal`: the phone app's `isLocalHost` rule plus .home: private, loopback, link-local and Tailscale IPs, IPv6
+  private/link-local, one-word names, .local/.lan/.home/.internal/.home.arpa/.localdomain/.localhost/.ts.net) or when
+  http:// is typed (`:80` without a scheme means https's own port).
+- Roku (`apps/roku/`, BrightScript): signed-in API calls go through `components/tasks/ApiTask.brs` (`DiscoveryTask.brs`
+  makes its own, token-free `/system/info` requests). Watch out: `tokenFor` sends the saved sign-in only to the saved server
+  (`m.global.serverUrl`); background requests (`MainScene.brs onBackgroundRequest`) carry their token with the address it
+  was taken for and never fall back to the current one. Roku lint (`bsc`) is not in CI: run `npm run lint` in `apps/roku`.
 - Watch out: app version comes from `VIBE_APP_VERSION` in release builds (`app.config.ts versionCodeOf`); deep links are
   `<scheme>://player/<id>`; artwork in Play Next uses public image URLs (no token leaves the app).
 
@@ -395,10 +432,17 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
 | `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |
-| `http.ts authHook` / `addressTokenGuard`, `app.ts corsFor` | media URLs on web, app and Cast (HLS, downloads, subtitles, trickplay, CSV), TV wrappers' `/system/info` check, Subsonic web players, plugin pages | `address-token-cors.test.ts`, `security-audit.test.ts`, `streaming.test.ts`, `pairing.test.ts` |
+| `http.ts authHook` / `addressTokenGuard`, `app.ts corsFor` | media URLs on web, app and Cast (HLS, downloads, subtitles, trickplay, CSV), TV wrappers' `/system/info` check, Subsonic web players, plugin pages; a media token in a header gets no account answers | `address-token-cors.test.ts`, `security-audit.test.ts`, `streaming.test.ts`, `pairing.test.ts`, `auth-followups.test.ts`, `security-fixes-2.test.ts`, `security-review-1-0-14.test.ts` |
+| `routes/ws.ts` (WebSocket sign-in) | web and phone remote control and live updates (they ask POST `/auth/ws-ticket` first); a ticket works once | `security-audit.test.ts`, `pairing.test.ts` |
+| `apps/mobile/src/state/session.tsx addServer` / `client.ts originOf` | the same server found at a new address asks for sign-in again; the same address keeps it | `apps/mobile/tests/connect-https.test.mjs` |
+| `apps/roku/components/tasks/ApiTask.brs tokenFor` | the sign-in goes only to the saved server: checking a new address sends none; background requests keep their own server | `npm run lint` in `apps/roku` (no BrightScript test runner here) |
+| `tv/shared/start.js candidates` / `isLocal` | Samsung/LG/Hisense start page: internet addresses over https only unless http:// is typed; home-network ones over http on :8484 | `web/test/tvLauncher.test.ts`, `node tv/build.mjs` |
+| `web/src/player/engine.ts loadHls` (`loadOnce`) | a failed hls.js download is tried again at the next play, no reload needed | `web/test/loadOnce.test.ts` |
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
 | `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
+| `web/src/api/client.ts` 401 handling, `state/app.tsx` boot, `styles/tv.css` | staying signed in across a profile switch and a server restart; one focus ring on Genre / Year / sort chips with `?tv=1` | `web/test/unauthorized.test.ts`; in a browser with `?tv=1`: Library → Genre chip (one ring), scroll (solid top bar); stop the server, reload (Offline, Retry signs back in) |
+| `transcoder.ts` live mode (`watchLive`, `trackLiveRate`), `livetv.ts playChannelOn`, `web/src/player/LivePlayer.tsx` / `reconnect.ts` | channel start, reconnect after the provider drops, the hold after a stall, a dead stream still reconnecting | `server/test/live-recovery.test.ts`, `web/test/reconnect.test.ts`; in a browser with `?tv=1` on a cold channel: pause the server's ffmpeg 2.5 s twice (`kill -STOP`/`-CONT`): one hold, then no stall; during a hold the remote's Play changes nothing and Pause stays paused |
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things
@@ -415,11 +459,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (access): Movie Match shows each viewer only the matches they may see (`decide/match.ts`); playlists never copy a
   member's art (`items.ts`); library folder paths are admin-only (`routes/library.ts`); a damaged report keeps its first
   reporter (`damaged.ts`); the now-playing status filters "recently added" per viewer (`smarthome/nowplaying.ts`).
-- Watch out (auth, `http.ts authHook`): a token in the address (`?token=`) is a media credential whatever its kind (`inAddress` +
-  `viaUrlToken`): writes with one are not signed in, `requireAdmin` refuses it, and `addressTokenGuard` turns a 2xx JSON answer
-  into 403 `url_token_media_only`. A route clients open by URL must answer non-JSON (media, image, file); everything else takes the
-  token in a header. Not covered: `routes/ws.ts` still reads a session from the address (apps before 1.0.11), plugin pages
-  (`mmp_`, `routes/plugins.ts`) and `?api_key=`.
+- Watch out (auth, `http.ts authHook`): a token in the address (`?token=`) is a media credential whatever its kind, and so is a
+  media token (`mmd_` / `mmu_`, `GET /auth/url-token`) wherever it comes, an Authorization header included (`inAddress` +
+  `viaUrlToken`): anything but GET/HEAD is refused before the route runs (403 `url_token_media_only`; OPTIONS is just not
+  signed in), `requireAdmin` refuses it, and `addressTokenGuard` turns a 2xx JSON answer into that 403. A route clients open by
+  URL must answer non-JSON (media, image, file); everything else takes a session token in a header. The WebSocket
+  (`routes/ws.ts`) takes only a one-time `?ticket=` from POST `/auth/ws-ticket` (no token since 1.0.24). Not covered: plugin
+  pages (`mmp_`, `routes/plugins.ts`) and `?api_key=`.
 - Watch out (CORS, `app.ts corsFor`): full CORS with credentials only for the request's own host, the Public URL and Admin → Network
   → Other websites (`NetworkSettings.allowedOrigins`, kept as origins). Any other site gets `/api/v1/system/info` (TV wrappers check
   an address with it), GET/HEAD with `?token=` (Cast's default receiver, players), any method with `?token=` under

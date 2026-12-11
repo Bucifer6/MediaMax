@@ -2,7 +2,7 @@
 <!-- One HTTP request to the Vibe REST API (/api/v1), run off the render thread. -->
 <component name="ApiTask" extends="Task">
   <interface>
-    <!-- { id, method, path, body, context, timeoutMs?, baseUrl?, followUp? } ; path is relative to /api/v1 unless it starts with http -->
+    <!-- { id, method, path, body, context, timeoutMs?, baseUrl?, followUp?, token? } ; path is relative to /api/v1 unless it starts with http; the saved token goes only to the saved server (tokenFor) -->
     <field id="request" type="assocarray" />
     <!-- { id, ok, status, data, error, errorCode, context } -->
     <field id="response" type="assocarray" />

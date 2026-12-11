@@ -49,7 +49,10 @@ test('media URLs carry a signed, expiring token, never the session token, and it
   assert.ok(!token.includes(session));
   assert.ok(Date.parse(expiresAt) > Date.now() + 23 * 3600_000);
   assert.equal(auth.authenticate(session)!.token.startsWith('mmd_'), true, 'what the server puts in URLs');
-  assert.equal((await call(token, 'GET', '/auth/me')).statusCode, 200, 'it signs media requests in');
+  assert.equal(auth.authenticate(token)?.user.id, u.id, 'it signs media requests in');
+  const me = await call(token, 'GET', '/auth/me');
+  assert.equal(me.statusCode, 403, 'but it opens media only, never account answers');
+  assert.equal(me.json().error, 'url_token_media_only');
   const change = await call(token, 'PATCH', '/auth/me', { password: 'pw-999999', currentPassword: 'pw-123456' });
   assert.equal(change.statusCode, 403, change.body);
   assert.equal((await call(token, 'POST', '/auth/me/2fa/setup')).statusCode, 403);

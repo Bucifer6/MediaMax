@@ -22,12 +22,14 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Watch together: no per-socket rate limit on syncplay.buffering toggles; `syncplay.command` action / itemId aren't allow-listed (pre-existing).
 - Low — Mobile volume swipe changes the player volume (capped by the device volume) and does nothing while casting.
 - Medium — Source tokens live in memory (a server restart means re-opening the stream list); fine for now.
-- Medium — The WebSocket (`routes/ws.ts`) still accepts a session token in the address, for apps older than 1.0.11; remove once those are updated (apps use one-time tickets now).
 - Medium — Web karaoke can't fetch `/stems/model` and `/items/:id/stems/source`: it opens them with `withToken` (an `mmd_` token) and both routes call `requireAdmin(req)` without `{ mediaUrl: true }`, so admins get 403 (existed before; fresh review 2026-12-11).
 - Low — iOS app: check on a device that Keychain AutoFill doesn't offer the owner's saved password in the "leave kids profile" field (`secureTextEntry`, `autoComplete="off"`).
 - Low — `getNetwork()` reads SQLite for every cross-origin request that isn't the own address or Public URL (each Cast segment); cache it if it ever shows up in profiles.
 - Low — A `videos` library whose folders include the DVR's recordings folder is marked `dvr` and hidden from people without DVR permission; there is no admin control for the mark.
 - Low — `?api_key=` in the address still gives full API access (integrations rely on it); consider treating it like `?token=` (media only).
+- Medium (security) — A Samsung/LG/Hisense TV whose start page fell back to plain http for an internet address before 1.0.24 keeps that saved `http://` address (`tv/shared/start.js` can't tell it from a typed one). Consider trying https first for a saved http internet address, at the cost of a wait on servers that really are http only.
+- Low — Roku `ApiTask.tokenFor` has no automatic test: no BrightScript runner works here (`brs` fails even on hello world), and Roku lint (`bsc`) is not in CI. Lint only, by hand.
+- Low — Web: older Chromium in some TVs may keep a failed `import('hls.js')` for the life of the page, so the 1.0.24 retry (`engine.ts loadOnce`) would fail at once there; works on current Chromium (checked headless). Check on one TV.
 - Low — Rating-limited profiles that aren't kids profiles switch to a grown-up profile without a PIN freely (only kids profiles are asked for the owner's password).
 - Low — Web source player uses the browser's own `<video>`: MKV / HEVC streams the browser can't decode don't play there, and external subtitles need CORS + WebVTT; route them through the main player later.
 - Low — Discover / Home rows for shows from catalog plugins (movies only open the picker today).
@@ -92,3 +94,9 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - (Should) Songs played from a file: a song cut off by the app being closed or killed is never reported (no session, no 10 s progress), so that play is missing from history; streamed plays get their row when they start.
 - (Nit) Songs kept ready check only the container, not the codec (e.g. ALAC in .m4a on Android): such a file may fail to play where the stream would be converted; downloads behave the same.
 - (Nit) Phone: Play on a song left loaded while a video owned the Chromecast reports the cast position (the video's) for that song; with a file play it now writes a history row too.
+- (Should) Translations: Spanish, French and Italian each miss about 300 phone and web strings, Romanian 139 (e.g. every `app.damaged.*` since 1.0.18); they show in English. A test listing keys missing per language would keep new ones from slipping through.
+- (Should) TV look on older webOS/Tizen (Chromium < 111): every `color-mix` token in tokens.css (`--line`, `--hover-strong`, `--surface-glass`, the focus ring's halo) is invalid there and falls back to nothing; the build targets chrome87. Needs plain-colour fallbacks before the `color-mix` lines.
+- (Should, security) Live TV log lines `Live "<channel>": <reason>` and `Transcode … failed: <msg>` include ffmpeg's last error lines, which can contain an IPTV provider URL with its username and password; pass them through `redactUrl` (services/diagnostics.ts) or a shared helper in util/.
+- (Nit) The new `→ live` start line names the device; film start lines name only the user. Harmless on the owner's own server log, but the two should match.
+- (Nit) TV mode: other wrappers may still draw two rings, a wrapper's plus its input's: `.yd-request` and `.tag-box` (Your DJ), `.code-wrap` (admin).
+- (Nit) The Offline screen says "can't reach the server" also when the server is busy (429) and ignores `retryAfter`; it has no automatic retry.

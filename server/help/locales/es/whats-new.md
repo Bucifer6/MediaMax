@@ -1,7 +1,23 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.23
+version: 1.0.24
 ---
+
+**Tu DJ, un menú en cada canción y música sin cobertura en 1.0.24**
+
+- **Tu DJ ya no congela el servidor.** En una biblioteca de música grande, cada vez que Tu DJ pedía más canciones el servidor se detenía 4–5 segundos y pausaba las películas y la música de todos. Ahora tarda mucho menos de medio segundo.
+- **La app de TV mantiene tu sesión.** En televisores LG y Samsung, cambiar de perfil o que el servidor se reiniciara tras una actualización podía devolverte a la pantalla de inicio de sesión. Ahora, si el servidor se está reiniciando, aparece **Reintentar** y sigues con la sesión iniciada. Los botones de filtro como Género y Año muestran un solo marco claro al seleccionarlos, en lugar de dos, y la barra superior queda sólida al desplazarte.
+- **La TV en directo sigue pese a los cortes.** En televisores y en el navegador, un canal podía reproducirse unos segundos, pararse a cargar y volver a empezar. Tras un corte, el reproductor espera ahora a tener unos segundos de reserva, así que los siguientes pasan desapercibidos. El registro del servidor muestra ahora cada canal que se inicia, cómo llega al reproductor y un aviso cuando un canal no se puede convertir tan rápido como se reproduce.
+- **Un menú en cada canción de la app del teléfono:** reproducir a continuación, agregar a la cola, agregar a una lista, iniciar radio, ir al álbum o al artista, descargar e informar de que está dañada.
+- **La música sigue aunque la señal sea débil.** Mientras escuchas, el teléfono guarda por adelantado las siguientes canciones (5 por defecto, de 0 a 20 en **Ajustes → Canciones preparadas**), con Wi-Fi o datos móviles.
+- **Los álbumes y listas descargados suenan sin conexión.** Tras **Descargar todo** en un álbum o una lista, aparece en **Descargas → Álbumes y listas** y se reproduce entero sin conexión.
+- **Descargar con Solo Wi-Fi, o Wi-Fi y datos móviles**: una elección clara en Ajustes. Solo Wi-Fi sigue siendo la opción por defecto.
+- **Las mezclas DJ en el teléfono siguen el ritmo.** Las transiciones empiezan justo en el tiempo, y una que no puede mantenerse a tiempo se convierte en un fundido corto en lugar de dos canciones descompasadas.
+- **Más en CarPlay y Android Auto.** Reproduciendo ahora incluye **Dale un giro**, **Iniciar radio** e **Informar de que está dañada**. La pestaña Música añade Álbumes, Canciones, Radio de canción y Descargas, que suenan sin conexión.
+- **Las canciones reproducidas desde el teléfono cuentan.** Las canciones descargadas y las preparadas se suman ahora a tu historial, a las estadísticas («Desde un archivo del teléfono»), a Last.fm, a ListenBrainz y a Tu DJ.
+- **Inicios de sesión más seguros.** El token de un enlace multimedia ahora solo reproduce contenido, se envíe como se envíe, así que no puede leer ni cambiar una cuenta. El control remoto y las actualizaciones en directo solo aceptan un pase de un solo uso (las apps desde la 1.0.11 ya lo usan). La app del teléfono te pide iniciar sesión de nuevo cuando un servidor guardado aparece en otra dirección; la app de Roku ya no envía tu sesión a un servidor que solo está comprobando; y la página de inicio de Samsung, LG y Hisense llega a un servidor en internet solo por https://, salvo que escribas http://.
+- **Corregido:** en el navegador, un vídeo que no cargaba una vez seguía fallando hasta recargar la página.
+- La actualización del servidor trae las correcciones de Tu DJ, de la app de TV, de la TV en directo y de seguridad del servidor. Los cambios del teléfono, de Roku y de la página de inicio de Samsung, LG y Hisense necesitan la nueva versión de esas apps.
 
 **TV en directo en iPhone, iPad y Apple TV en 1.0.23**
 

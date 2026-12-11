@@ -16,13 +16,14 @@ const { TranscodeJob, liveTiming, buildArgs } = await import('../src/services/tr
 function fakeFfmpeg(work: string, mode: 'exit' | 'hang', count: number): string {
   const fake = path.join(work, 'ffmpeg');
   fs.writeFileSync(fake, `#!/bin/sh
-echo "$@" >> "${path.join(work, 'runs.log')}"
-start=0; prev=""
+start=0; prev=""; pattern=""
 for a; do
   [ "$prev" = "-start_number" ] && start="$a"
   [ "$prev" = "-hls_segment_filename" ] && pattern="$a"
   prev="$a"; out="$a"
 done
+[ -z "$pattern" ] && exit 0 # the server's own checks (-version, -filters): not a channel
+echo "$@" >> "${path.join(work, 'runs.log')}"
 dir=$(dirname "$out")
 i=0
 while [ $i -lt ${count} ]; do
@@ -130,4 +131,70 @@ test('live HTTP inputs get a read timeout; files and RTSP do not', () => {
   const dir = os.tmpdir();
   assert.ok(buildArgs(opts('http://p.example/x.ts'), dir, 0, 'none').args.includes('-rw_timeout'));
   assert.ok(!buildArgs(opts('rtsp://192.168.1.5/?src=1'), dir, 0, 'none').args.includes('-rw_timeout'));
+});
+
+/**
+ * A stand-in ffmpeg that finishes a segment about every 0.2 s, each `rate` × the clock time it took (so a busy test
+ * machine can't make a steady channel look slow), with a rolling playlist of finished segments.
+ */
+function tricklingFfmpeg(t: { after: (fn: () => void) => void }, rate: number) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-live-rate-'));
+  const fake = path.join(work, 'ffmpeg');
+  fs.writeFileSync(fake, `#!/bin/sh
+start=0; prev=""; job=""
+for a; do [ "$prev" = "-start_number" ] && start="$a"; [ "$a" = "-hls_segment_filename" ] && job=1; prev="$a"; out="$a"; done
+[ -z "$job" ] && exit 0 # the server's own checks (-version, -filters): not a channel
+dir=$(dirname "$out"); n=$start; last=$(date +%s.%N); lens=""
+while :; do
+  sleep 0.2
+  now=$(date +%s.%N)
+  len=$(awk "BEGIN { printf \\"%.3f\\", ($now - $last) * ${rate} }"); last=$now
+  echo seg > "$dir/seg$n.ts"
+  lens="$(printf '%s\\n%s %s' "$lens" "$n" "$len" | tail -n 8)"
+  { echo '#EXTM3U'; printf '%s\\n' "$lens" | while read -r k l; do [ -n "$k" ] && printf '#EXTINF:%s,\\nseg%s.ts\\n' "$l" "$k"; done; } > "$out.tmp" && mv "$out.tmp" "$out"
+  n=$((n + 1))
+done
+`);
+  fs.chmodSync(fake, 0o755);
+  const real = config.ffmpeg;
+  const saved = { ...liveTiming };
+  config.ffmpeg = fake;
+  Object.assign(liveTiming, { watchMs: 50, stallMs: 5000, rateWindowMs: 1500 });
+  t.after(() => {
+    config.ffmpeg = real;
+    Object.assign(liveTiming, saved);
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+}
+
+const { recentLogLines } = await import('../src/util/log.ts');
+const rateLines = (name: string) => recentLogLines(500).filter((l) => l.includes(`Live "${name}"`) && /s of video per second/.test(l));
+
+function namedLiveJob(label: string, videoCopy: boolean) {
+  return new TranscodeJob(`live-${Math.random().toString(36).slice(2)}`, {
+    input: 'http://tuner.example/auto/v1', startSec: 0, durationSec: null, mode: 'live', liveResume: true, label,
+    audioIndex: null, audioCopy: false, videoCopy, bitrate: 8000, maxHeight: null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: true,
+  });
+}
+
+test('a live channel made slower than real time is logged once, by name, with what to do', async (t) => {
+  tricklingFfmpeg(t, 0.5); // half real time
+  const job = namedLiveJob('Slow One', false);
+  t.after(() => job.stop());
+  job.start(0);
+  await until(() => rateLines('Slow One').length > 0, 10000);
+  await new Promise((r) => setTimeout(r, 2000)); // another window: still slow, but no second warning
+  const lines = rateLines('Slow One');
+  assert.equal(lines.length, 1, lines.join('\n'));
+  assert.match(lines[0], /\[WARN\].*only 0\.(4[5-9]|5[0-5]) s of video per second.*players keep stopping to load; turn on hardware transcoding/);
+});
+
+test('a live channel that keeps up with real time logs no warning', async (t) => {
+  tricklingFfmpeg(t, 1); // real time
+  const job = namedLiveJob('Steady One', true);
+  t.after(() => job.stop());
+  job.start(0);
+  await new Promise((r) => setTimeout(r, 5000));
+  assert.ok(job.segmentExists(10), 'the fake made segments');
+  assert.deepEqual(rateLines('Steady One'), []);
 });

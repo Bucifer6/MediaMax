@@ -24,7 +24,8 @@ import { rememberChannel } from '../livetv/recent';
 import '../styles/epg.css';
 import type { TextCue } from './subtitles/types';
 import { t as tr } from '../i18n';
-import { reconnectBudget, watchStall } from './reconnect';
+import { holdLiveStall, reconnectBudget, watchStall } from './reconnect';
+import { bufferAhead } from './videoPair';
 
 type PlayStep = boolean | 'reencode';
 const TV_BROWSER = isTvPlatform(platformTag());
@@ -54,6 +55,20 @@ export default function LivePlayer() {
   /** The step the current stream was started with, and whether it has played (a later failure is a dropout, not a codec problem). */
   const stepRef = useRef<PlayStep>(false);
   const startedRef = useRef(false);
+  // A live stall being held until a few seconds are in (holdLiveStall): its cancel function; and where the picture was
+  // when the last hold ended, so a stream that has really stopped is not held again and again (watchStall reconnects it).
+  // While held the element is paused but the viewer is still watching: data-live-hold says so to the TV remote's
+  // Play/Pause keys (tv/spatial.ts), and heldPaused() is "paused" as the viewer sees it.
+  const holdRef = useRef<(() => void) | null>(null);
+  const holdEndRef = useRef(-1);
+  const catchupRef = useRef(catchup);
+  catchupRef.current = catchup;
+  const endHold = () => {
+    holdRef.current?.();
+    holdRef.current = null;
+    if (videoRef.current) delete videoRef.current.dataset.liveHold;
+  };
+  const heldPaused = (v: HTMLVideoElement) => v.paused && !holdRef.current;
   const reconnects = useRef(reconnectBudget());
   const [channel, setChannel] = useState<Channel | null>(null);
   const [lineup, setLineup] = useState<Channel[]>([]);
@@ -180,7 +195,7 @@ export default function LivePlayer() {
     window.clearTimeout(startTimer.current);
     const from = v.currentTime;
     startTimer.current = window.setTimeout(() => {
-      if (gen !== genRef.current || castingRef.current || (v.paused && v.readyState >= 2)) return;
+      if (gen !== genRef.current || castingRef.current || (heldPaused(v) && v.readyState >= 2)) return;
       if (v.currentTime > from + 0.5) return;
       if (!isHls && step === false) {
         void play(true);
@@ -212,7 +227,9 @@ export default function LivePlayer() {
   useEffect(() => {
     const v = videoRef.current;
     if (!v || catchup) return;
-    return watchStall(v, () => {
+    // A held stall still counts as playing, so a stream that has really stopped is reconnected 30 s in, hold or not.
+    const watched = { get currentTime() { return v.currentTime; }, get paused() { return heldPaused(v); }, get ended() { return v.ended; } };
+    return watchStall(watched, () => {
       if (!reconnect()) {
         setError(tr('web.player.streamStopped'));
         setBuffering(false);
@@ -239,6 +256,8 @@ export default function LivePlayer() {
     endSession();
     attached.current?.destroy();
     attached.current = null;
+    endHold();
+    holdEndRef.current = -1;
     try {
       preloadHls();
       const pi = await api.livetv.play(channelId, {
@@ -314,10 +333,36 @@ export default function LivePlayer() {
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    const onPlay = () => { setPaused(false); report('playing'); };
-    const onPause = () => { setPaused(true); report('paused'); };
-    const onWait = () => setBuffering(true);
-    const onPlaying = () => setBuffering(false);
+    const onPlay = () => {
+      // Played from outside the player (media keys, the browser's media controls) during a hold: the hold is over.
+      if (holdRef.current) endHold();
+      setPaused(false);
+      report('playing');
+    };
+    const onPause = () => {
+      if (holdRef.current) return; // held for a stall: still "playing" to the viewer and the server
+      setPaused(true);
+      report('paused');
+    };
+    const onWait = () => {
+      setBuffering(true);
+      if (catchupRef.current || castingRef.current || !startedRef.current || holdRef.current || v.seeking) return;
+      if (v.currentTime < holdEndRef.current + 1) return;
+      holdRef.current = holdLiveStall(() => bufferAhead(v), () => {
+        holdRef.current = null;
+        delete v.dataset.liveHold;
+        holdEndRef.current = v.currentTime;
+        v.play().catch(() => {
+          setPaused(true);
+          setBuffering(false);
+        });
+      });
+      v.dataset.liveHold = '1';
+      v.pause();
+    };
+    const onPlaying = () => {
+      if (!holdRef.current) setBuffering(false);
+    };
     const onTime = () => {
       if (v.currentTime > 0.5) startedRef.current = true;
       setPositionMs(v.currentTime * 1000);
@@ -341,6 +386,7 @@ export default function LivePlayer() {
       v.removeEventListener('timeupdate', onTime);
       window.clearInterval(iv);
       window.removeEventListener('pagehide', unload);
+      endHold();
     };
   }, [report, endSession]);
 
@@ -361,6 +407,7 @@ export default function LivePlayer() {
     if (cast.connected && !castingRef.current) {
       castingRef.current = true;
       setCasting(true);
+      endHold();
       videoRef.current?.pause();
       endSession();
       attached.current?.destroy();
@@ -456,6 +503,14 @@ export default function LivePlayer() {
       castRef.current.playOrPause();
       return;
     }
+    if (holdRef.current) {
+      // Pause pressed while a stall is held (the button shows Pause): stay paused, as asked.
+      endHold();
+      setPaused(true);
+      setBuffering(false);
+      report('paused');
+      return;
+    }
     if (v.paused) void v.play();
     else v.pause();
   };
@@ -463,7 +518,7 @@ export default function LivePlayer() {
   // Pause / resume from the admin dashboard (or another of this user's devices).
   useServerEvent((ev) => {
     if (ev.type !== 'remote.command' || !videoRef.current) return;
-    const isPaused = castingRef.current ? castRef.current.remote.isPaused : videoRef.current.paused;
+    const isPaused = castingRef.current ? castRef.current.remote.isPaused : heldPaused(videoRef.current);
     if (ev.action === 'togglePause' || (ev.action === 'pause' && !isPaused) || (ev.action === 'play' && isPaused)) togglePlay();
   });
 

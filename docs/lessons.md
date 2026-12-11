@@ -8,7 +8,7 @@
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
 - Do: write the edit script with the Write tool, then run it. The script checks every replacement first and writes no file unless all apply.
-- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11).
+- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11). Slipped twice more on 2026-12-11 (a Python heredoc for start.js, a What's new script that wrote as it went); both happened to apply cleanly, so no harm, but read this lesson before any multi-file edit.
 - Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-11
 - Slipped again 2026-12-10 (QA pass): five small edits went through heredocs; none broke, but L2/L10 still stand.
 
@@ -107,7 +107,7 @@
 ### L22: Build an owner's choice from the option text they picked, not from a summary of it
 - Do: before building an owner decision, re-read the exact option (label and description) and check each clause is in the spec and has a test.
 - Why: "DVR users; kids by rating" was built as "DVR users only"; kids never have DVR permission, so kids lost recordings the option kept for them. Caught while writing the spec, before review (2026-12-11).
-- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11
+- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11 (WebSocket timing, checked against the exact options)
 
 ### L23: To act as a client, sign in the way that client signs in
 - Do: when replaying an app's requests, get its token from the app's own sign-in (platform, device id), not a token made for another device.
@@ -128,5 +128,25 @@
 - Do: before adding a play path without a session, list every `bus.on('playback.start' | 'playback.stop')` listener and decide for each.
 - Why: phone file plays first only wrote history, so Last.fm / ListenBrainz and Your DJ credit would have missed most phone listens (fresh review, 2026-12-11).
 - Areas: server playback, scrobble, dj, apps/mobile music | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `file-plays.test.ts`
+
+### L27: A test of something random checks more than one sample, or fixes the randomness
+- Do: when output has a random part (radio tie-breaks, sampled scoring), measure how often one sample misses (run it a few hundred times) and assert on several samples or a seeded random.
+- Why: radio-seed's "reaches the seed album" failed on main after the 1.0.24 merge with unchanged code; one radio misses about 1 time in 130 (2026-12-11).
+- Areas: server tests, dj | Added 2026-12-11 | Last confirmed 2026-12-11
+
+### L28: Decide what an answer means from the state when the request was sent
+- Do: when an async answer changes shared state (signs out, clears, overwrites), capture what it depends on (token, id, generation) before sending and check it is still current when the answer lands.
+- Why: a 401 for a request sent before a profile switch signed the new session out; the LG TV app "keeps logging me out" (2026-12-11).
+- Areas: web api client, apps/mobile api | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `web/test/unauthorized.test.ts`
+
+### L29: Measure a live player's margin from a cold start, not just whether it plays
+- Do: for live playback changes, log buffered-ahead each second from a cold channel start and through a forced hiccup (`kill -STOP` the encoder 2–3 s).
+- Why: live TV "plays, loads, plays" on the owner's TV; a warm channel (12 s in hand) looked fine, a cold one had 1.5–5 s and stalled on every late segment (2026-12-11).
+- Areas: livetv, web player | Added 2026-12-11 | Last confirmed 2026-12-11
+
+### L30: Show the input reaches the code before trusting "nothing happened"
+- Do: when a check passes because something did not happen (a key ignored, no warning logged), first show the same input does something where it should.
+- Why: a browser check "Play during a hold changes nothing" passed with keys the TV handler ignores (untrusted `dispatchEvent`); Pause showed it, and the check was redone with real key events (2026-12-11).
+- Areas: web player, tv, tests | Added 2026-12-11 | Last confirmed 2026-12-11
 
 ## Retired

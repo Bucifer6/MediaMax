@@ -84,8 +84,9 @@ function handleRemote(key: string, target: Element | null): boolean {
   };
   switch (key) {
     case 'MediaPlayPause': if (!player) return false; send(target, ' '); return true;
-    case 'MediaPlay': if (!player) return false; if (video?.paused) send(target, ' '); return true;
-    case 'MediaPause': if (!player) return false; if (video && !video.paused) send(target, ' '); return true;
+    // data-live-hold: live TV paused itself to fill up after a hiccup (LivePlayer): still playing to the viewer.
+    case 'MediaPlay': if (!player) return false; if (video?.paused && !video.dataset.liveHold) send(target, ' '); return true;
+    case 'MediaPause': if (!player) return false; if (video && (!video.paused || video.dataset.liveHold)) send(target, ' '); return true;
     case 'MediaStop': if (!player) return false; send(target, 'Escape'); return true;
     case 'MediaFastForward': if (!player) return false; send(target, 'ArrowRight'); return true;
     case 'MediaRewind': if (!player) return false; send(target, 'ArrowLeft'); return true;

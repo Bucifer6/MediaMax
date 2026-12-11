@@ -44,7 +44,8 @@ const get = (url: string, t: string) => app.inject({ method: 'GET', url: `/api/v
 
 /** A connected socket that records every event it receives. */
 async function connect(token: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?token=${token}`);
+  const { ticket } = (await post('/auth/ws-ticket', token)).json() as { ticket: string };
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?ticket=${encodeURIComponent(ticket)}`);
   sockets.push(ws);
   const got: ServerEvent[] = [];
   ws.on('message', (m: Buffer) => got.push(JSON.parse(m.toString())));

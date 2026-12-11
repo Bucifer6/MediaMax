@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { ClientEvent, ServerEvent } from '@mediamax/shared';
-import { authenticate, issueDeviceTicket, consumeDeviceTicket, currentDeviceSession } from '../services/auth.js';
+import { issueDeviceTicket, consumeDeviceTicket, currentDeviceSession } from '../services/auth.js';
 import { events, type WsClient } from '../services/events.js';
 import { serverId } from '../services/settings.js';
 import { handleSyncPlay, leaveAll } from '../services/syncplay.js';
 import { listSessions } from '../services/playback.js';
 import { newId } from '../util/ids.js';
-import { extractToken, requireUser, noCache } from '../http.js';
+import { requireUser, noCache } from '../http.js';
 import { announcePairedFor, announceTv, commandTargets, keyTargets, remoteStateExtras, REMOTE_KEYS } from '../services/pairing.js';
 
 /** How often an open socket pings and re-checks its session (tests shorten it). */
@@ -21,9 +21,10 @@ export default async function wsRoutes(app: FastifyInstance) {
     return { ticket: issueDeviceTicket(requireUser(req), 'ws') };
   });
   app.get('/ws', { websocket: true }, (socket, req) => {
-    const ticket = (req.query as { ticket?: string }).ticket;
-    const ctx = ticket === undefined ? authenticate(extractToken(req)) : consumeDeviceTicket(ticket, 'ws');
-    if (!ctx || ctx.viaUrlToken) {
+    // Only a one-time ticket (POST /auth/ws-ticket): a sign-in token in the address ends up in proxy logs (owner,
+    // 2026-12-11; apps older than 1.0.11 still sent one and lose live updates until updated).
+    const ctx = consumeDeviceTicket((req.query as { ticket?: unknown }).ticket, 'ws');
+    if (!ctx) {
       socket.send(JSON.stringify({ type: 'error', message: 'Authentication required' } satisfies ServerEvent));
       socket.close(4001, 'unauthorized');
       return;

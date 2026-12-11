@@ -3,7 +3,7 @@
 All types referenced below live in [`shared/src/types.ts`](../shared/src/types.ts).
 
 * Base path: `/api/v1`
-* Auth: `Authorization: Bearer <token>`. `?token=<token>` in the address only opens media (`<video>`, HLS segments, images, subtitles, downloads): GET/HEAD only, never as an administrator, and a JSON answer to it is refused with 403 `url_token_media_only`. The WebSocket takes a one-time `?ticket=` from `POST /auth/ws-ticket` (`?token=` there is still accepted for apps older than 1.0.11).
+* Auth: `Authorization: Bearer <token>`. `?token=<token>` in the address only opens media (`<video>`, HLS segments, images, subtitles, downloads), and so does a media token (`mmd_…`/`mmu_…` from `GET /auth/url-token`) wherever it is sent, a header included: GET/HEAD only, never as an administrator; any other method is refused with 403 `url_token_media_only` before the route runs, and so is a JSON answer. The WebSocket takes only a one-time `?ticket=` from `POST /auth/ws-ticket` (since 1.0.24 `?token=` is refused).
 * CORS: browsers may use the whole API (with credentials) only from the server's own address, its Public URL and `NetworkSettings.allowedOrigins` (Admin → Network → Other websites). Other sites get `/system/info`, URLs carrying `?token=` (GET/HEAD; any method under `/plugins/`) and `/rest/` (Subsonic), without credentials.
 * Also accepted on every request (optional): headers `X-Kinora-Device-Id`, `X-Kinora-Device-Name`, `X-Kinora-Platform`, `X-Kinora-Version` (the original `X-MediaMax-*` names are accepted too; when both are sent the `X-Kinora-*` value wins; likewise `X-Kinora-Token` / `X-MediaMax-Token` as an alternative to the bearer header). `Platform`: `web`, `ios`, `android`, `tvos`, `androidtv`, `roku`, `other` (unknown values are stored as `other`).
 * JSON in/out. Errors are `ApiError` with an HTTP status.
@@ -81,7 +81,7 @@ The original Emby paths still work as aliases for `:source = emby`: `/admin/emby
 `allowRequest4k` (default false) lets a non-admin tick "Also request in 4K" when a 4K Radarr/Sonarr exists.
 
 ## Playlist import
-Each person imports their own music playlists (Playlists → Import playlists). Except the sign-in callback (see below), every route needs a signed-in user: a session token, or an API key (`X-Api-Key` or `?api_key=`, acting as its user); a media-URL `?token=` is refused with 403 `api_key_not_allowed` everywhere but `job.csv`. Except `GET /playlist-import`, the user must not be a
+Each person imports their own music playlists (Playlists → Import playlists). Except the sign-in callback (see below), every route needs a signed-in user: a session token, or an API key (`X-Api-Key` or `?api_key=`, acting as its user); a media token (in the address or a header) is refused with 403 `url_token_media_only` everywhere but `job.csv`. Except `GET /playlist-import`, the user must not be a
 kids profile and the admin switch `playlistImport.enabled` (default on) must be on; otherwise 403 `forbidden`. `GET /playlist-import` always answers for a signed-in user: with the switch off or on a kids profile it returns 200 with `enabled: false`. The settings
 live in `PUT /settings` under `playlistImport` (`enabled`, `spotify.clientId`, `tidal.clientId` / `clientSecret`,
 `google.clientId` / `clientSecret` / `apiKey`; secrets are write-only, `••••` keeps the stored value). Sources
@@ -294,7 +294,9 @@ the hardware path) and `toneMap`.
   `DELETE /playback/sessions/:id`. Users can turn previews off with the `autoplayPreviews` preference.
 
 ## WebSocket
-`GET /api/v1/ws?token=` — server sends `ServerEvent` JSON frames, client may send `ClientEvent`.
+`POST /api/v1/auth/ws-ticket` (signed in with a session, not a media token) → `{ ticket }`, then `GET /api/v1/ws?ticket=` within
+30 s; a ticket works once. Without a valid ticket the socket gets `{ type: 'error' }` and closes with code 4001. The server sends
+`ServerEvent` JSON frames, the client may send `ClientEvent`.
 SyncPlay (watch together): `syncplay.create` → server replies `syncplay.state` with a `code`; friends send `syncplay.join` with the room id or code; any member's `syncplay.command` is broadcast to everyone in the room.
 Clock: `syncplay.ping { sentAt }` → `syncplay.pong { sentAt, serverAt }` (clients estimate the server offset from the shortest
 round trips, `syncClock.ts`). Buffering: `syncplay.buffering { room, buffering }` marks the member; while anyone buffers during

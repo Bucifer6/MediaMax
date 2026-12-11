@@ -58,8 +58,9 @@ test('behind a media-URL token an administrator acts as an ordinary user, even w
   const collection = { kind: 'collection', title: 'For everyone', filter: { rules: [] } };
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/smart', headers: bearer(media), payload: collection })).statusCode, 403);
   assert.ok([403, 404].includes((await app.inject({ method: 'POST', url: '/api/v1/items/sr14-movie/markers', headers: bearer(media), payload: { type: 'intro', startMs: 0, endMs: 60000 } })).statusCode));
-  const devices = (await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(media) })).json() as { deviceName: string }[];
-  assert.ok(!devices.some((d) => d.deviceName === 'Other TV'));
+  const devices = await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(media) });
+  assert.equal(devices.statusCode, 403, 'a media token never reads the device list');
+  assert.ok(!devices.body.includes('Other TV'));
   // The administrator's own session still can.
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/smart', headers: bearer(session), payload: collection })).statusCode, 200);
   assert.ok(((await app.inject({ url: '/api/v1/auth/devices?all=true', headers: bearer(session) })).json() as { deviceName: string }[]).some((d) => d.deviceName === 'Other TV'));

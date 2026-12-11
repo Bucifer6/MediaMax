@@ -82,7 +82,10 @@ test('a radio from a song in a 60k library can reach a track inserted last', asy
   const ms = performance.now() - t0;
   assert.ok(mix.tracks.length > 0, 'a radio');
   assert.equal(mix.tracks[0].item.id, 'rs-last-t0');
-  // The rest of the seed's album sits at the very end of the library, beyond any old candidate cap.
-  assert.ok(mix.tracks.slice(1).some((t) => t.item.id.startsWith('rs-last-')), 'reaches the seed album');
   assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
+  // The rest of the seed's album sits at the very end of the library, beyond any old candidate cap (which kept it out
+  // of every radio). Each step scores a random sample of a library this size, so about 1 radio in 130 picks none of
+  // it by chance: any of three reaching it shows it is reachable (CI flaked on one radio, 2026-12-11).
+  const reaches = (m: typeof mix) => m.tracks.slice(1).some((t) => t.item.id.startsWith('rs-last-'));
+  assert.ok(reaches(mix) || [1, 2].some(() => reaches(buildMix(u, { seedItemId: 'rs-last-t0', count: 25 }))), 'reaches the seed album');
 });

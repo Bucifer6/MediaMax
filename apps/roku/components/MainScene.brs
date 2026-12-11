@@ -364,9 +364,13 @@ sub onBackgroundRequest()
     if m.bgTasks = invalid then m.bgTasks = {}
     m.bgSeq = m.bgSeq + 1
     id = "bg" + m.bgSeq.ToStr()
+    ' The token and the server it belongs to travel together: the request may run after a sign-out or a server change.
     followUp = r.followUp
-    if followUp <> invalid then followUp["token"] = m.global.token
-    task.request = { id: id, method: r.method, path: r.path, body: r.body, followUp: followUp, token: m.global.token }
+    if followUp <> invalid
+        followUp["token"] = m.global.token
+        followUp["baseUrl"] = m.global.serverUrl
+    end if
+    task.request = { id: id, method: r.method, path: r.path, body: r.body, followUp: followUp, token: m.global.token, baseUrl: m.global.serverUrl }
     task.observeField("response", "onBackgroundDone")
     m.bgTasks[id] = task
     task.control = "RUN"

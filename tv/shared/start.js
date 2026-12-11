@@ -20,19 +20,26 @@
     for (var i = 0; i < KEYS.length; i++) { try { tizen.tvinputdevice.registerKey(KEYS[i]); } catch (e) {} }
   }
 
-  // A home-network address: an IP, localhost, a one-word name or a .local/.lan/.home name. Only these get Vibe's
-  // default port when none is typed; a domain name is usually behind a reverse proxy on the standard ports.
+  // A home-network address, as in the phone app (isLocalHost) plus .home: a private, loopback, link-local or Tailscale
+  // IP, a one-word name, or a .local/.lan/.home/.internal/.home.arpa/.localdomain/.localhost/.ts.net name. Only these
+  // are tried over plain http without http:// being typed, and get Vibe's default port when none is.
   function isLocal(host) {
-    host = host.toLowerCase();
-    return /^\[.*\]$/.test(host) || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf('.') < 0 ||
-      /\.(local|lan|home|internal|home\.arpa)$/.test(host);
+    host = host.toLowerCase().replace(/^\[|\]$/g, '');
+    var v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+    if (v4) {
+      var a = +v4[1], b = +v4[2];
+      return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+    }
+    if (host.indexOf(':') >= 0) return host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
+    return host.indexOf('.') < 0 || /\.(local|lan|home|internal|home\.arpa|localdomain|localhost|ts\.net)$/.test(host);
   }
   function clean(u) { return u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '')); }
   // The addresses to try, in order, for what was typed:
   //   http(s)://… as typed (plain http to a home-network address with no port gets :8484);
-  //   no scheme, home-network address → http with :8484 unless a port was typed;
-  //   no scheme, domain name → https first, then http on :8484, then plain http;
-  //   no scheme, a port typed → http, then https (https first for :443).
+  //   no scheme, a server on the internet → https only, on the port typed if any (:80 and :443 mean https's own
+  //     port): never plain http unless typed,
+  //     because a sign-in sent over it can be read on the way (security fix, 2026-12-11);
+  //   no scheme, home-network address → http with :8484; with a port typed, http then https (https first for :443).
   function candidates(v) {
     v = (v || '').trim().replace(/\/+$/, '');
     if (!v) return null;
@@ -46,9 +53,9 @@
     var local = isLocal(u.hostname);
     function variant(protocol, port) { var w = new URL(u.href); w.protocol = protocol; if (port !== undefined) w.port = port; return clean(w); }
     if (schemed) return [u.protocol === 'http:' && !typedPort && local ? variant('http:', '8484') : clean(u)];
+    if (!local) return [variant('https:')];
     if (typedPort) return u.port === '443' ? [variant('https:', ''), clean(u)] : [clean(u), variant('https:')];
-    if (local) return [variant('http:', '8484')];
-    return [variant('https:', ''), variant('http:', '8484'), variant('http:', '')];
+    return [variant('http:', '8484')];
   }
   var connectSeq = 0;
   var activeXhr = null;
@@ -73,7 +80,9 @@
       if (seq !== connectSeq) return;
       if (n >= list.length) {
         activeXhr = null;
-        err.textContent = notVibe || ('Could not reach ' + list.join(' or ') + '. Check the address and that the TV is on the same network.');
+        var onlyHttps = list.every(function (l) { return /^https:/i.test(l); });
+        err.textContent = notVibe || ('Could not reach ' + list.join(' or ') + '. Check the address' +
+          (onlyHttps ? ' and that the server answers over https://. For a server on your home network, type http:// in front of its address.' : ' and that the TV is on the same network.'));
         input.focus();
         return;
       }

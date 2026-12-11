@@ -56,3 +56,22 @@ export function watchStall(v: StallTarget, onStall: () => void, opts: { stallMs?
   }, opts.checkMs ?? 2000);
   return () => clearInterval(iv);
 }
+
+/** After a live stall: the seconds of video to wait for before playing on, the longest wait, and how often to look. */
+export const LIVE_REBUFFER = { seconds: 8, maxMs: 12_000, everyMs: 250 };
+
+/**
+ * A stalled live player sits at the very edge of what the server has made, and browsers play on as soon as the next
+ * frame is in, so every later hiccup (a segment a moment late, Wi-Fi) stops the picture again: "plays a few seconds,
+ * loads, plays". Hold a stall until `seconds` are buffered ahead (or `maxMs` passes), then `resume`, as the phone and
+ * Apple TV players already do. Returns a cancel function.
+ */
+export function holdLiveStall(ahead: () => number, resume: () => void, opts = LIVE_REBUFFER): () => void {
+  const t0 = Date.now();
+  const iv = setInterval(() => {
+    if (ahead() < opts.seconds && Date.now() - t0 < opts.maxMs) return;
+    clearInterval(iv);
+    resume();
+  }, opts.everyMs);
+  return () => clearInterval(iv);
+}

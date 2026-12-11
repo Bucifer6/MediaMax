@@ -667,7 +667,7 @@ export interface AuthContext {
   token: string;
   /** Signed in with such a URL token: enough to stream, never to change credentials or run the server (http.ts). */
   viaUrlToken?: boolean;
-  /** The token came in the address (`?token=`), whatever its kind: media only, no JSON answers (http.ts authHook). */
+  /** Media only, no JSON answers (http.ts authHook): a token in the address (`?token=`), or a media token anywhere. */
   inAddress?: boolean;
 }
 

@@ -215,11 +215,11 @@ test('API keys: media URLs carry a signed, expiring token, never the key itself'
   assert.ok(ctx.token.startsWith('mmu_'));
   assert.ok(!ctx.token.includes(created.key) && !ctx.token.includes(created.key.slice(4)));
   // The URL token authenticates as the key (e.g. ?token= on HLS / trickplay URLs)...
-  let r = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { authorization: `Bearer ${ctx.token}` } });
-  assert.equal(r.statusCode, 200, r.body);
-  assert.equal(r.json().id, u.id);
-  // ...only for media while it is in the address (owner, 2026-12-11)...
-  r = await app.inject({ method: 'GET', url: `/api/v1/auth/me?token=${encodeURIComponent(ctx.token)}` });
+  assert.equal(auth.authenticate(ctx.token)?.user.id, u.id);
+  // ...only for media, in the address or in a header (owner, 2026-12-11)...
+  let r = await app.inject({ method: 'GET', url: `/api/v1/auth/me?token=${encodeURIComponent(ctx.token)}` });
+  assert.equal(r.json().error, 'url_token_media_only');
+  r = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: { authorization: `Bearer ${ctx.token}` } });
   assert.equal(r.json().error, 'url_token_media_only');
   // ...and with the key's limits: no credential actions.
   r = await app.inject({ method: 'GET', url: '/api/v1/auth/api-keys', headers: { authorization: `Bearer ${ctx.token}` } });

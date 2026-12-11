@@ -2234,7 +2234,7 @@ export interface DirectoryEntry {
 }
 
 /* ------------------------------------------------------------------ */
-/* Realtime (WebSocket `/api/v1/ws?token=`)                            */
+/* Realtime (WebSocket `/api/v1/ws?ticket=`)                           */
 /* ------------------------------------------------------------------ */
 
 export type ServerEvent =
