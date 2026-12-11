@@ -1,7 +1,19 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.23
+version: 1.0.24
 ---
+
+**Tu DJ, un menú en cada canción y música sin cobertura en 1.0.24**
+
+- **Tu DJ ya no congela el servidor.** En una biblioteca de música grande, cada vez que Tu DJ pedía más canciones el servidor se detenía 4–5 segundos y pausaba las películas y la música de todos. Ahora tarda mucho menos de medio segundo.
+- **Un menú en cada canción de la app del teléfono:** reproducir a continuación, agregar a la cola, agregar a una lista, iniciar radio, ir al álbum o al artista, descargar e informar de que está dañada.
+- **La música sigue aunque la señal sea débil.** Mientras escuchas, el teléfono guarda por adelantado las siguientes canciones (5 por defecto, de 0 a 20 en **Ajustes → Canciones preparadas**), con Wi-Fi o datos móviles.
+- **Los álbumes y listas descargados suenan sin conexión.** Tras **Descargar todo** en un álbum o una lista, aparece en **Descargas → Álbumes y listas** y se reproduce entero sin conexión.
+- **Descargar con Solo Wi-Fi, o Wi-Fi y datos móviles**: una elección clara en Ajustes. Solo Wi-Fi sigue siendo la opción por defecto.
+- **Las mezclas DJ en el teléfono siguen el ritmo.** Las transiciones empiezan justo en el tiempo, y una que no puede mantenerse a tiempo se convierte en un fundido corto en lugar de dos canciones descompasadas.
+- **Más en CarPlay y Android Auto.** Reproduciendo ahora incluye **Dale un giro**, **Iniciar radio** e **Informar de que está dañada**. La pestaña Música añade Álbumes, Canciones, Radio de canción y Descargas, que suenan sin conexión.
+- **Las canciones reproducidas desde el teléfono cuentan.** Las canciones descargadas y las preparadas se suman ahora a tu historial, a las estadísticas («Desde un archivo del teléfono»), a Last.fm, a ListenBrainz y a Tu DJ.
+- Salvo la corrección de Tu DJ, todo esto necesita la nueva versión de la app del teléfono.
 
 **TV en directo en iPhone, iPad y Apple TV en 1.0.23**
 

@@ -129,4 +129,9 @@
 - Why: phone file plays first only wrote history, so Last.fm / ListenBrainz and Your DJ credit would have missed most phone listens (fresh review, 2026-12-11).
 - Areas: server playback, scrobble, dj, apps/mobile music | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `file-plays.test.ts`
 
+### L27: A test of something random checks more than one sample, or fixes the randomness
+- Do: when output has a random part (radio tie-breaks, sampled scoring), measure how often one sample misses (run it a few hundred times) and assert on several samples or a seeded random.
+- Why: radio-seed's "reaches the seed album" failed on main after the 1.0.24 merge with unchanged code; one radio misses about 1 time in 130 (2026-12-11).
+- Areas: server tests, dj | Added 2026-12-11 | Last confirmed 2026-12-11
+
 ## Retired
