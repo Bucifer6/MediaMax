@@ -1,7 +1,11 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.21
+version: 1.0.23
 ---
+
+**Live TV on iPhone, iPad and Apple TV in 1.0.23**
+
+- **TV channels from an HDHomeRun or another TV tuner play on iPhone, iPad and Apple TV.** They kept loading because Apple's player can't show the video format tuners send. The server now converts it for these apps, so no app update is needed. Each channel watched on an Apple device is converted once, however many people watch it. Radio and internet TV channels are unchanged.
 
 **Security choices and a full check-up in 1.0.21**
 

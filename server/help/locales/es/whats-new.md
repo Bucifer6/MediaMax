@@ -1,7 +1,11 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.21
+version: 1.0.23
 ---
+
+**TV en directo en iPhone, iPad y Apple TV en 1.0.23**
+
+- **Los canales de TV de un HDHomeRun u otro sintonizador de TV se reproducen en iPhone, iPad y Apple TV.** Se quedaban cargando porque el reproductor de Apple no puede mostrar el formato de vídeo que envían los sintonizadores. Ahora el servidor lo convierte para estas apps, así que no hace falta actualizar la app. Cada canal que se ve en un dispositivo de Apple se convierte una sola vez, lo vean cuantas personas lo vean. La radio y los canales de TV por internet no cambian.
 
 **Decisiones de seguridad y una revisión completa en 1.0.21**
 
