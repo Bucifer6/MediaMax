@@ -172,6 +172,8 @@ test("a kids profile leaving for a profile with no PIN needs the account owner's
   let r = await toGran({});
   assert.equal(r.statusCode, 401);
   assert.equal(r.json().error, 'password_required');
+  // Asking what is needed is not a wrong guess: it never uses up the household's 20 tries per address.
+  for (let i = 0; i < 21; i++) assert.equal((await toGran({})).json().error, 'password_required');
   r = await toGran({ password: 'not-it' });
   assert.equal(r.statusCode, 401);
   assert.equal(r.json().error, 'password_invalid');

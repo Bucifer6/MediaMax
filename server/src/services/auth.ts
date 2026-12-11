@@ -22,7 +22,7 @@ import { builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
 import { isHexColor } from './playerPrefs.js';
 import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
-import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { limitAddress, Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
 
@@ -861,7 +861,7 @@ export async function login(username: string, password: string, device: Partial<
   // Wrong passwords lock the account only for the client that sent them (5 tries; the per-address limit in
   // routes/auth.ts covers every account), so someone else can't keep the real owner locked out (owner, 2026-12-11).
   // Wrong two-step codes, which need the right password, still add up across clients (checkSecondFactor).
-  const key = `${account}@${remoteAddr ?? '?'}`;
+  const key = `${account}@${limitAddress(remoteAddr)}`;
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {

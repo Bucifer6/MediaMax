@@ -110,10 +110,13 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-11 — Sign-in lockout per account and address — anyone knowing the admin's name could keep them locked out — owner.
 - 2026-12-11 — Only DVR users see recordings; kids profiles see them within their rating — recordings were visible to everyone — owner.
 - 2026-12-11 — Wrong owner passwords from a kids profile count on the owner's confirm-with-password lockout (5 tries, 15 minutes); an owner with no password (SSO only) is answered "set a PIN on that profile" — the same rule as other password confirmations, and nothing to ask otherwise — Claude.
-- 2026-12-11 — The password field to leave a kids profile asks the browser not to fill it in (`autocomplete="off"`) — a saved owner password would defeat it — Claude.
+- 2026-12-11 — The password field to leave a kids profile asks the browser not to fill it in (`autocomplete="new-password"` on the web, which browsers respect; `off` in the app) — a saved owner password would defeat it — Claude.
 - 2026-12-11 — "Kids see recordings within their rating" read as: kids profiles of an account allowed to use the DVR (kids never record themselves, so "DVR users only" would hide them all) — Claude.
 - 2026-12-11 — The website list is Admin → Network → Other websites (`allowedOrigins`, stored as origins, at most 50) — the page already about addresses and proxies — Claude.
 - 2026-12-11 — The Subsonic API (`/rest/`) stays open to other websites without credentials — web music players use it and sign each call themselves; no browser session is involved — Claude.
 - 2026-12-11 — The WebSocket keeps accepting a session token in the address for now — the apps moved to one-time tickets only in 1.0.11 (2 days ago); older installed apps would lose remote control and live updates. In the backlog to remove — Claude.
 - 2026-12-11 — Address tokens get no JSON by the answer's content type (one onSend check), not a list of routes — new API routes are covered without anyone remembering a list — Claude.
+- 2026-12-11 — Sign-in limits count an IPv6 client by its /64, not its full address — one home or attacker holds a whole /64, and per-address counting would otherwise allow endless guesses (fresh review) — Claude.
+- 2026-12-11 — Plugin admin pages keep working from their sandboxed frame (`Origin: null`): any method with `?token=` under `/api/v1/plugins/` gets CORS without credentials; listed websites get every method, not only GET/HEAD/POST (fresh review) — Claude.
+- 2026-12-11 — "Enter the PIN / password" answers on profile switching no longer count against the household's per-address tries — they are the client asking, not guessing — Claude.
 - 2026-12-11 — Wrong two-step codes still add up across addresses (50 → 15 minutes) — they need the right password first, and 6-digit codes are guessable from many addresses — Claude.

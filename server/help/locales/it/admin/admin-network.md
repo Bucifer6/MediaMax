@@ -44,6 +44,10 @@ Usa la **modalità di test** (staging di Let's Encrypt) mentre sistemi DNS e por
 
 Imposta **Amministrazione → Impostazioni del server → Generale → URL pubblico** (per esempio `https://media.example.com`). Viene usato nei link, negli inviti, nella schermata del codice di accesso della TV e nei webhook.
 
+## Altri siti web {#other-websites}
+
+Le pagine web di altri indirizzi non possono usare l’API da un browser; l’indirizzo del server e il suo URL pubblico possono sempre. Aggiungi una tua app web su un altro indirizzo in **Amministrazione → Rete e HTTPS → Altri siti web** (per esempio `https://app.example.com`). Qualsiasi altro sito può ancora leggere il nome del server (le app TV verificano un indirizzo con esso), riprodurre i link multimediali che contengono un token (Chromecast) e usare l’API Subsonic (lettori musicali web).
+
 ## Non riesci a connetterti da fuori? {#can-t-connect-from-outside}
 
 Vedi [Non riesco a connettermi da fuori casa](help:remote-connection). Dietro CGNAT (comune con la banda larga mobile) le connessioni in entrata non possono funzionare in alcun modo; usa Cloudflare Tunnel o Tailscale.

@@ -35,7 +35,7 @@ Attiva **Profilo bambini** quando aggiungi o modifichi un profilo. Un profilo pe
 - usa un tema più semplice e giocoso;
 - non ha la pagina Scopri né le richieste, e nemmeno la TV in diretta, a meno che l'amministratore non la consenta.
 
-Per passare da un profilo per bambini al profilo del titolare viene chiesto il PIN del titolare, se è impostato, così i bambini non possono tornare indietro da soli.
+Per passare da un profilo per bambini a un profilo per adulti viene chiesto il PIN di quel profilo o, se non ne ha uno, la password del titolare dell’account, così i bambini non possono cambiare profilo da soli. Se il titolare accede solo con il single sign-on (senza password), imposta un PIN per quel profilo.
 
 ## Cosa non possono fare i profili {#what-profiles-can-t-do}
 

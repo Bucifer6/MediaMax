@@ -30,7 +30,7 @@ docker exec crowdsec cscli machines add mediamax-dashboard --password '<choose o
 
 ## Protecția integrată {#built-in-protection}
 
-- După 5 autentificări eșuate, un cont se blochează pentru 15 minute, indiferent de adresa de la care vin încercările. Se deblochează singur (sau repornește serverul).
+- După 5 autentificări eșuate, un cont se blochează pentru 15 minute pentru adresa de la care vin încercările (adresele IPv6 contează după /64-ul lor), așa că nimeni nu te poate bloca din altă parte. Codurile greșite de verificare în doi pași îl blochează peste tot după 50 de încercări. Se deblochează singur (sau repornește serverul).
 - Autentificările eșuate sunt scrise în `logs/security.log`, pe care îl citesc fail2ban și CrowdSec.
 - Cheile API pentru integrări pot fi doar scrise în paginile de administrare, nu și citite.
 

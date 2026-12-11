@@ -15,7 +15,7 @@ import type { FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { badRequest, forbidden, HttpError, notFound, retryLater } from '../util/errors.js';
 import { db } from '../db.js';
-import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { limitAddress, Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { trimTrailingSlashes } from '../util/misc.js';
 import { imageExtension } from '../util/sniff.js';
 import { isLanTrustedRequest } from '../util/crossSite.js';
@@ -44,7 +44,7 @@ const attempts = new Map<string, Failure>();
 /** Attempts from an IP still being checked (async password hashing) count until they finish. */
 const pending = new Pending();
 function rateLimit(ip: string | null) {
-  const k = ip ?? 'unknown';
+  const k = limitAddress(ip);
   const a = attempts.get(k);
   const live = a && a.until > Date.now() ? a.n : 0;
   if (live + pending.count(k) >= 10) {
@@ -53,7 +53,7 @@ function rateLimit(ip: string | null) {
   }
 }
 function recordFail(ip: string | null) {
-  const k = ip ?? 'unknown';
+  const k = limitAddress(ip);
   const a = attempts.get(k);
   if (!a || a.until < Date.now()) {
     sweepExpired(attempts);

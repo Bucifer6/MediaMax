@@ -30,7 +30,7 @@ docker exec crowdsec cscli machines add mediamax-dashboard --password '<choose o
 
 ## Built-in protection
 
-- After 5 failed sign-ins an account locks for 15 minutes, whatever address the attempts come from. It unlocks by itself (or restart the server).
+- After 5 failed sign-ins an account locks for 15 minutes for the address the attempts came from (IPv6 addresses count by their /64), so nobody can lock you out from elsewhere. Wrong two-step codes lock it everywhere after 50 tries. It unlocks by itself (or restart the server).
 - Failed sign-ins are written to `logs/security.log`, which fail2ban and CrowdSec read.
 - API keys for integrations are write-only in the admin pages.
 

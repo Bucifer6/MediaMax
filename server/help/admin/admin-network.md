@@ -44,6 +44,10 @@ Use **Test mode** (Let's Encrypt staging) while you get DNS and ports right, to 
 
 Set **Admin → Server settings → General → Public URL** (for example `https://media.example.com`). It is used in links, invites, the TV sign-in code screen and webhooks.
 
+## Other websites
+
+Web pages on other addresses can't use the API from a browser; the server's own address and its Public URL always can. Add a web app of your own on another address under **Admin → Network & HTTPS → Other websites** (for example `https://app.example.com`). Any other site can still read the server's name (the TV apps check an address with it), play media links that carry a token (Chromecast) and use the Subsonic API (web music players).
+
 ## Can't connect from outside?
 
 See [Can't connect from outside home](help:remote-connection). Behind CGNAT (common on mobile broadband) incoming connections can't work at all; use Cloudflare Tunnel or Tailscale.

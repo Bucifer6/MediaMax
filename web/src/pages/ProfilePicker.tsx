@@ -103,7 +103,7 @@ export default function ProfilePicker() {
             <ProfileAvatar name={pwFor.displayName} url={pwFor.avatarUrl} color={pwFor.color} size={88} kids={pwFor.isKids} />
             <h2>{pwFor.displayName}</h2>
             <p className="muted">{tr('web.profilePicker.enterTheOwnerPassword')}</p>
-            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" aria-label={tr('settings.password')} autoFocus />
+            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-label={tr('settings.password')} autoFocus />
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="btn btn-primary btn-lg btn-block" disabled={busy || !password}>{tr('item.continue')}</button>
           </form>

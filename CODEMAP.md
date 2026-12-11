@@ -90,7 +90,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   a default changed in `DEFAULT_PREFS` also changes every existing user who never saved that field.
 - Watch out (sign-in lockout, `auth.ts` `failures`): wrong passwords lock `u:<username>@<address>` (5 tries, that client only, so nobody
   can lock the admin out from elsewhere); wrong two-step codes also add up on `u:<username>` from every client (50); PINs lock
-  `p:<userId>`; confirm-with-password `c:<userId>`. `routes/auth.ts` adds a per-address limit (10 per 10 minutes).
+  `p:<userId>`; confirm-with-password `c:<userId>`. `routes/auth.ts` adds a per-address limit (10 per 10 minutes). "Address" is
+  `util/lockout.ts limitAddress`: IPv6 counts by its /64, or one client could guess from endless addresses.
 - Watch out (profiles, `profiles.ts switchProfile`): a target with a PIN takes its PIN; a kids profile leaving for a grown-up profile
   with no PIN takes the account owner's password (`password_required` / `password_invalid`, the owner's `c:` lockout); an owner
   with no password (SSO only) gets `pin_needed`. Web `ProfilePicker.tsx` and app `app/profiles.tsx` show the password field.
@@ -342,7 +343,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
-| `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts` |
+| `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |
 | `http.ts authHook` / `addressTokenGuard`, `app.ts corsFor` | media URLs on web, app and Cast (HLS, downloads, subtitles, trickplay, CSV), TV wrappers' `/system/info` check, Subsonic web players, plugin pages | `address-token-cors.test.ts`, `security-audit.test.ts`, `streaming.test.ts`, `pairing.test.ts` |
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
@@ -370,10 +371,14 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (`mmp_`, `routes/plugins.ts`) and `?api_key=`.
 - Watch out (CORS, `app.ts corsFor`): full CORS with credentials only for the request's own host, the Public URL and Admin → Network
   → Other websites (`NetworkSettings.allowedOrigins`, kept as origins). Any other site gets `/api/v1/system/info` (TV wrappers check
-  an address with it), GET/HEAD with `?token=` (Cast's default receiver, players) and `/rest/` (Subsonic web players), without
-  credentials.
+  an address with it), GET/HEAD with `?token=` (Cast's default receiver, players), any method with `?token=` under
+  `/api/v1/plugins/` (plugin admin pages: a sandboxed frame, `Origin: null`) and `/rest/` (Subsonic web players), without
+  credentials. Any `token=` in the URL opens CORS, even a junk one: safe only because no route trusts cookies, and the
+  home-network routes check `assertNotCrossSite`; keep both true.
 - Watch out (recordings): `libraries.dvr` marks the DVR's library (`dvr.ts ensureRecordingsLibrary`); `items.ts allowedLibraryIds`
   hides it from users without DVR permission, except kids profiles of an account that may record (rating limits as anywhere).
+  A `videos` library whose folder list includes the recordings folder itself is marked too: point recordings at a folder of
+  their own, or that whole library is hidden from people without DVR permission.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
 - Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
 - DJ / sound analysis PCM: one ffmpeg decoder at `soundAnalysis.ts RATE`, `services/dj/soundAnalysis.ts decodeWindow`

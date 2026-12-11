@@ -35,7 +35,7 @@ Activa **Perfil infantil** al añadir o editar un perfil. Un perfil infantil:
 - usa un tema más sencillo y divertido;
 - no tiene la página Descubrir ni solicitudes, y tampoco TV en vivo salvo que el administrador lo permita.
 
-Al salir de un perfil infantil para ir al perfil del titular se pide el PIN del titular si tiene uno, para que los niños no puedan volver por su cuenta.
+Al salir de un perfil infantil hacia un perfil de adulto se pide el PIN de ese perfil o, si no tiene, la contraseña del titular de la cuenta, para que los niños no puedan cambiar por su cuenta. Si el titular solo inicia sesión con inicio de sesión único (sin contraseña), ponle un PIN a ese perfil.
 
 ## Lo que no pueden hacer los perfiles {#what-profiles-can-t-do}
 

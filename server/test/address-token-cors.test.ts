@@ -68,6 +68,14 @@ test('CORS: own address, Public URL and listed websites get the API; other sites
   assert.equal(acao(r), evil);
   r = await get('/rest/ping.view?f=json', { origin: evil });
   assert.equal(acao(r), evil);
+  // Plugin admin pages run in a sandboxed frame (Origin: null) and call their own routes with ?token=mmp_…, any method.
+  r = await app.inject({ method: 'OPTIONS', url: '/api/v1/plugins/demo/test?token=mmp_x', headers: { origin: 'null', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+  assert.equal(r.statusCode, 204);
+  assert.equal(acao(r), 'null');
+  assert.equal(r.headers['access-control-allow-credentials'], undefined);
+  // …but not other API routes.
+  r = await app.inject({ method: 'OPTIONS', url: `/api/v1/auth/ws-ticket?token=${session}`, headers: { origin: 'null', 'access-control-request-method': 'POST' } });
+  assert.equal(acao(r), undefined);
 
   // The server's own address.
   r = await get('/api/v1/auth/me', { host: 'vibe.local:8484', origin: 'http://vibe.local:8484', authorization: `Bearer ${session}` });
@@ -86,6 +94,8 @@ test('CORS: own address, Public URL and listed websites get the API; other sites
   assert.equal(r.statusCode, 204);
   assert.equal(acao(r), 'https://app.example.com');
   assert.equal(r.headers['access-control-allow-credentials'], 'true');
+  r = await app.inject({ method: 'OPTIONS', url: '/api/v1/auth/me', headers: { origin: 'https://app.example.com', 'access-control-request-method': 'PUT' } });
+  assert.match(String(r.headers['access-control-allow-methods']), /PUT/);
   assert.throws(() => saveNetwork({ allowedOrigins: ['ftp://files.example.com'] }), /isn't a web address/);
 });
 

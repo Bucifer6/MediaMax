@@ -63,6 +63,25 @@ test('ordinary two-step sign-ins are not failures: a household behind one addres
   auth._resetSignInLockouts();
 });
 
+test('IPv6 clients count by their /64: new addresses inside one /64 are the same address', async () => {
+  const { limitAddress } = await import('../src/util/lockout.ts');
+  assert.equal(limitAddress('2001:DB8:1:2::5'), '2001:db8:1:2::/64');
+  assert.equal(limitAddress('2001:db8:1:2:ffff:1:2:3'), '2001:db8:1:2::/64');
+  assert.equal(limitAddress('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(limitAddress('fe80::1%eth0'), 'fe80:0:0:0::/64');
+  assert.equal(limitAddress('::ffff:192.0.2.7'), '192.0.2.7');
+  assert.equal(limitAddress('192.0.2.7'), '192.0.2.7');
+  assert.equal(limitAddress(null), '?');
+
+  auth._resetSignInLockouts();
+  await auth.createUser({ username: 'lc-six', password: 'pass1234' });
+  for (let i = 1; i <= 5; i++) assert.equal((await login('lc-six', 'not-it', `2001:db8:1:2::${i}`)).statusCode, 401);
+  const locked = await login('lc-six', 'pass1234', '2001:db8:1:2:ffff::9');
+  assert.equal(locked.statusCode, 429);
+  assert.equal(locked.json().error, 'account_locked');
+  assert.equal((await login('lc-six', 'pass1234', '2001:db8:1:3::1')).statusCode, 200, 'another /64 is another address');
+});
+
 test('per-address sign-in limit: too_many_attempts with retryAfter', async () => {
   auth._resetSignInLockouts();
   const ip = '10.30.0.1';

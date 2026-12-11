@@ -30,7 +30,7 @@ docker exec crowdsec cscli machines add mediamax-dashboard --password '<choose o
 
 ## Protection intégrée {#built-in-protection}
 
-- Après 5 connexions échouées, un compte est verrouillé pendant 15 minutes, quelle que soit l’adresse d’où viennent les tentatives. Il se déverrouille tout seul (ou redémarrez le serveur).
+- Après 5 connexions échouées, un compte est verrouillé pendant 15 minutes pour l’adresse d’où viennent les tentatives (les adresses IPv6 comptent par leur /64) : personne ne peut donc vous bloquer depuis ailleurs. Les codes de validation en deux étapes erronés le verrouillent partout après 50 essais. Il se déverrouille tout seul (ou redémarrez le serveur).
 - Les connexions échouées sont écrites dans `logs/security.log`, que fail2ban et CrowdSec lisent.
 - Les clés API des intégrations sont en écriture seule dans les pages d’administration.
 

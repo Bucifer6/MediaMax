@@ -35,7 +35,7 @@ Aggiungi le sorgenti in **Amministrazione → Sorgenti TV in diretta → Aggiung
 - **Margine iniziale predefinito** e **Margine finale predefinito** in minuti.
 - **Rileva pubblicità**: esegue comskip sulle registrazioni terminate e aggiunge i marcatori *Salta pubblicità* (comskip deve essere installato).
 
-Gli utenti hanno anche bisogno del permesso **Registrazione DVR** (**Amministrazione → Utenti**).
+Gli utenti hanno anche bisogno del permesso **Registrazione DVR** (**Amministrazione → Utenti**). Solo chi lo ha vede la libreria **Recordings**; i profili per bambini dei loro account vedono le registrazioni entro il loro limite di classificazione.
 
 Se il server si riavvia durante una registrazione, quando torna attivo continua a registrare in una seconda parte e unisce le parti in un unico file al termine del programma. La registrazione indica poi per quanto tempo è stata interrotta. Se le parti non possono essere unite, non viene eliminato nulla: la parte aggiuntiva viene conservata accanto alla registrazione, elencata insieme a essa ed eliminata quando elimini la registrazione.
 

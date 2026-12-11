@@ -113,23 +113,26 @@ export function webAppCsp(host?: string): string {
 }
 
 const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length'];
+const methods = 'GET,HEAD,POST,PUT,PATCH,DELETE';
 /**
  * CORS (owner, 2026-12-11). The server's own address, its Public URL and Admin → Network's other websites may use the
  * whole API from a browser. Any other site gets only what needs no session: the public server info (TV apps check an
- * address), media opened with a token in the address (Cast receivers, players) and the Subsonic API (web music
- * players sign each call themselves).
+ * address), media opened with a token in the address (Cast receivers, players), plugin admin pages (a sandboxed frame,
+ * so `Origin: null`, calling their own routes with `?token=mmp_…`) and the Subsonic API (web music players sign each
+ * call themselves). There are no auth cookies: a token-carrying URL is only as good as its token.
  */
 function corsFor(req: FastifyRequest) {
   const origin = req.headers.origin;
   if (!origin) return { origin: false };
   if (URL.parse(origin)?.host === req.host || [URL.parse(getSettings().publicUrl ?? '')?.origin, ...getNetwork().allowedOrigins].includes(origin)) {
-    return { origin: true, credentials: true, exposedHeaders };
+    return { origin: true, credentials: true, methods, exposedHeaders };
   }
   const path = req.url.split('?')[0];
   const method = req.method === 'OPTIONS' ? req.headers['access-control-request-method'] : req.method;
   const read = method === 'GET' || method === 'HEAD';
-  const open = path.startsWith('/rest/') || (read && (path === '/api/v1/system/info' || /[?&]token=/.test(req.url)));
-  return open ? { origin: true, exposedHeaders } : { origin: false };
+  const token = /[?&]token=/.test(req.url);
+  const open = path.startsWith('/rest/') || (token && path.startsWith('/api/v1/plugins/')) || (read && (path === '/api/v1/system/info' || token));
+  return open ? { origin: true, methods, exposedHeaders } : { origin: false };
 }
 
 /** Every registered route (method + path), for the route-table auth test. */
