@@ -124,4 +124,9 @@
 - Why: expo-audio's `seekTo(s)` lets iOS land anywhere near `s`, so iPhone mixes could start off the beat (code reading after the owner's report, 2026-12-11).
 - Areas: apps/mobile, audio | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `automix.test.mjs` (mix seeks)
 
+### L26: A new way to record a play must do everything a session's start and stop do
+- Do: before adding a play path without a session, list every `bus.on('playback.start' | 'playback.stop')` listener and decide for each.
+- Why: phone file plays first only wrote history, so Last.fm / ListenBrainz and Your DJ credit would have missed most phone listens (fresh review, 2026-12-11).
+- Areas: server playback, scrobble, dj, apps/mobile music | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `file-plays.test.ts`
+
 ## Retired
