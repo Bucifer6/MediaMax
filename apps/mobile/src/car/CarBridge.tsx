@@ -5,7 +5,8 @@
  *  - answers the car's browse and search requests from `CarTree` (REST API, current session),
  *  - plays what is picked in the car through the existing queue (`useMusic().playQueue`), so the
  *    phone's mini player, lock screen, Chromecast hand-off and progress reporting stay in charge,
- *  - applies transport commands from the car (play/pause, skip, ±15/30 s, speed, voice seeks),
+ *  - applies transport commands from the car (play/pause, skip, ±15/30 s, speed, voice seeks) and a song's
+ *    Now Playing buttons (Mix it up, Start radio, Report damaged),
  *  - plays voice requests (Google Assistant / Android Auto "play …", Siri "Play … in Vibe"),
  *    waiting for the session to be restored when the app was cold-started by the request,
  *  - mirrors the player state to the car (`updateNowPlaying`; Android Auto shows it as its Now
@@ -14,12 +15,15 @@
  * Renders nothing, and is not mounted at all where the native module does not exist (Expo Go, web,
  * TV builds, builds made without the config plugin).
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SPEEDS, useMusic } from '@/state/music';
 import { useCapabilities, useSession } from '@/state/session';
+import { useDownloads } from '@/state/downloads';
 import { MediaMaxCar, type CarCommand, type CarNowPlaying, type CarPlayFromSearch, type MediaMaxCarNativeModule } from '../../modules/mediamax-car';
 import { nextSpeed, normalizeSpeed, syncCarLanguage, type VoiceSearchHints } from './policy';
 import { CarTree, type PlayRequest } from './tree';
+import { radioLabel, radioRequest } from '@/player/radioOptions';
+import { isStation } from '@/player/station';
 import { t as tr, type LocaleCode } from '@/i18n';
 import { explicitTitle, isExplicit } from '@/utils/explicit';
 
@@ -27,6 +31,14 @@ import { explicitTitle, isExplicit } from '@/utils/explicit';
 export function CarBridge({ locale }: { locale: LocaleCode }) {
   if (!MediaMaxCar) return null;
   return <CarBridgeInner car={MediaMaxCar} locale={locale} />;
+}
+
+/** A radio from one song (the Now Playing button, or a pick in Song radio), as Start radio on the phone. */
+function startRadioFrom(m: ReturnType<typeof useMusic>, seed: { id: string; title: string }) {
+  m.startRadio(radioRequest({ seed }), radioLabel({ seed })).then(
+    (ok) => ok || console.warn('[car] not enough music for a radio from', seed.id),
+    (e: unknown) => console.warn('[car] could not start radio:', errorMessage(e)),
+  );
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error && e.message ? e.message : tr('web.subtitleSearch.somethingWentWrong'));
@@ -45,6 +57,30 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   const music = useMusic();
   const musicRef = useRef(music);
   musicRef.current = music;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  /** Songs this listener has reported as damaged (from the phone or the car): the Report button shows it, a tap cancels. */
+  const [reported, setReported] = useState<ReadonlySet<string>>(() => new Set());
+  const reportedRef = useRef(reported);
+  reportedRef.current = reported;
+  const markReported = useCallback((id: string, on: boolean) => {
+    setReported((prev) => {
+      if (prev.has(id) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  // Songs downloaded on the phone (the car's Downloads list; they play with no connection), newest first.
+  const { records } = useDownloads();
+  const downloadedSongs = useMemo(
+    () => records.filter((r) => r.state === 'done' && r.fileUri && r.item.type === 'track').sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r) => r.item),
+    [records],
+  );
+  const downloadedRef = useRef(downloadedSongs);
+  downloadedRef.current = downloadedSongs;
 
   const tree = useMemo(
     () =>
@@ -58,6 +94,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           const m = musicRef.current;
           return { currentId: m.current?.id ?? null, queue: m.queue, index: m.index };
         },
+        downloadedSongs: () => downloadedRef.current,
       }),
     [api, status, needsProfilePick, caps.music, caps.liveTv],
   );
@@ -87,12 +124,24 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     car.invalidate(null);
   }, [tree, car]);
 
+  // The first download, or the last one deleted: the Downloads list appears in (or leaves) the Music tab.
+  const hasDownloads = downloadedSongs.length > 0;
+  const firstDownloads = useRef(true);
+  useEffect(() => {
+    if (firstDownloads.current) {
+      firstDownloads.current = false;
+      return;
+    }
+    car.invalidate(null);
+  }, [hasDownloads, car]);
+
   // Requests from the car.
   useEffect(() => {
     const apply = (req: PlayRequest) => {
       const m = musicRef.current;
       if (req.kind === 'queue' && req.items.length) m.playQueue(req.items, req.index, req.shuffle ? { shuffle: true } : undefined);
       else if (req.kind === 'jump') m.jumpTo(req.index);
+      else if (req.kind === 'radio') startRadioFrom(m, req.seed);
     };
     const play = (resolve: () => Promise<PlayRequest>) => {
       resolve().then(apply, (e: unknown) => console.warn('[car] could not start playback:', errorMessage(e)));
@@ -123,6 +172,29 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
         case 'seekBy':
           if (typeof value === 'number') m.skip(value);
           break;
+        case 'mixItUp':
+          // Your DJ: a different style; otherwise what's coming is shuffled.
+          if (m.yourDj) void m.djSwitch();
+          else m.setShuffle(true);
+          break;
+        case 'radio': {
+          const cur = m.current;
+          if (cur?.type === 'track' && !isStation(cur)) startRadioFrom(m, { id: cur.id, title: cur.title });
+          break;
+        }
+        case 'reportDamaged': {
+          const id = m.current?.type === 'track' && !isStation(m.current) ? m.current.id : null;
+          const a = apiRef.current;
+          if (!id || !a) break;
+          // Shown at once (like the phone's Report chip), put back if the server says no.
+          const was = reportedRef.current.has(id);
+          markReported(id, !was);
+          (was ? a.cancelDamaged(id) : a.reportDamaged(id)).catch((e: unknown) => {
+            markReported(id, was);
+            console.warn('[car] could not report the song:', errorMessage(e));
+          });
+          break;
+        }
         case 'rate': {
           // Music always plays at 1x. No value: the speed button (next speed); a value: the speed
           // the system asked for (e.g. Assistant "play at 1.5x speed").
@@ -197,9 +269,21 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
   // send on changes and when the position jumps (seek, buffering).
   const { current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue, index, error } = music;
   const artworkUrl = current && api ? api.image(current.posterUrl ?? current.thumbUrl, 600) : null;
+  const track = current?.type === 'track' && !isStation(current);
+  // Whether this listener already reported the song playing (maybe from the phone): asked once per song.
+  const trackId = track ? current.id : null;
+  useEffect(() => {
+    if (!trackId || !api) return;
+    let live = true;
+    api.damagedState(trackId).then((r) => live && markReported(trackId, r.reported), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [trackId, api, markReported]);
   const lastSent = useRef<{ at: number; positionMs: number; key: string } | null>(null);
   useEffect(() => {
-    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl]);
+    const isReported = !!current && reported.has(current.id);
+    const key = JSON.stringify([current?.id ?? null, playing, buffering, Math.round(durationMs / 1000), spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, isReported]);
     const now = Date.now();
     const prev = lastSent.current;
     if (prev && prev.key === key) {
@@ -226,6 +310,8 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
           queueLength: queue.length,
           error,
           explicit: isExplicit(current),
+          track,
+          reported: isReported,
         }
       : null;
     try {
@@ -233,7 +319,7 @@ function CarBridgeInner({ car, locale }: { car: MediaMaxCarNativeModule; locale:
     } catch {
       /* ignore */
     }
-  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl]);
+  }, [car, current, playing, buffering, positionMs, durationMs, spoken, longTrack, rate, queue.length, index, error, artworkUrl, track, reported]);
 
   return null;
 }

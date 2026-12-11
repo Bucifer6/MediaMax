@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, downloaded albums and playlists)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, car buttons and lists)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -327,6 +327,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `src/utils/savedLists.ts`). Downloads (`app/(tabs)/downloads.tsx`) shows "Albums and playlists" first: each plays its
   downloaded songs in the list's order with no connection; its bin removes those songs and forgets the list. A list shows
   while one of its songs is downloaded. Online, any downloaded song already plays from the phone (`music.tsx`).
+- Car (CarPlay / Android Auto): `src/car/CarBridge.tsx` (commands, now playing) + `src/car/tree.ts` (lists) +
+  `modules/mediamax-car` (Swift `CarPlayController.swift`, Kotlin `MediaMaxCarService.kt`). Music tab: Shuffle all, Liked,
+  Playlists, Artists, Albums, Songs, Song radio (recently played → `radio:<id>` → `PlayRequest` kind `radio`), Downloads
+  (`downloadedSongs` from `useDownloads`; lists and plays with no request, also at root when the server can't be reached),
+  Radio stations. A song's Now Playing buttons (`track` on `CarNowPlaying`): Mix it up (Your DJ: `djSwitch`, else shuffle),
+  Start radio, Report damaged (`reported`; read with `damagedState`, a tap toggles). Watch out: Swift/Kotlin only compile
+  in CI (iPhone simulator / Android jobs); command names must match in all three (`tests/car-buttons.test.mjs`).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)
@@ -380,6 +387,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| `modules/mediamax-car` commands / `CarNowPlaying` fields | `CarBridge.tsx`, `CarPlayController.swift`, `MediaMaxCarService.kt` + strings | `car-buttons.test.mjs`, `car-tree.test.mjs`, `car-policy.test.mjs`, CI iPhone simulator + Android |
 | POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |

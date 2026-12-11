@@ -64,14 +64,19 @@ export interface CarNowPlaying {
   error: string | null;
   /** Explicit lyrics (Android Auto badge; the title also ends in "🅴" for screens that can't draw one). */
   explicit?: boolean;
+  /** A library song (not spoken audio or a live station): Mix it up, Start radio and Report damaged buttons. */
+  track?: boolean;
+  /** Reported as damaged from the car: the Report button shows it (a second tap cancels). */
+  reported?: boolean;
 }
 
 /**
  * Transport commands from the car / system. `seekTo` and `seekBy` carry milliseconds. `rate` without
  * a value means "next speed" (speed button); with a value it is the speed the system asked for
- * (Android: Assistant "play at 1.5x speed" / `setPlaybackParameters`).
+ * (Android: Assistant "play at 1.5x speed" / `setPlaybackParameters`). A song's Now Playing buttons send
+ * `mixItUp`, `radio` (radio from the song playing) and `reportDamaged` (toggles).
  */
-export type CarCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seekTo' | 'seekBy' | 'rate' | 'stop';
+export type CarCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seekTo' | 'seekBy' | 'rate' | 'stop' | 'mixItUp' | 'radio' | 'reportDamaged';
 
 /** Structured hints a voice assistant may send with "play …" (Siri INMediaSearch, Assistant extras). */
 export type CarSearchType = 'track' | 'album' | 'artist' | 'playlist' | 'audiobook' | 'podcast' | 'episode' | 'music';

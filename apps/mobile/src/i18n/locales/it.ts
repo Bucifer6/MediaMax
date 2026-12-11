@@ -6264,6 +6264,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.playback.skipEndCreditsAutomatically': 'Salta i titoli di coda automaticamente',
   'app.car.continueListening': 'Continua ad ascoltare',
   'app.car.recentlyPlayed': 'Ascoltati di recente',
+  'app.car.songRadio': 'Radio da un brano',
+  'app.car.songRadioHint': 'Scegli un brano per avviare una radio',
   'app.car.allBooks': 'Tutti i libri',
   'app.language.en': 'Inglese',
   'app.language.fr': 'Francese',

@@ -41,6 +41,10 @@ class NowPlayingRecord : Record {
   @Field val queueLength: Int = 0
   @Field val error: String? = null
   @Field val explicit: Boolean = false
+  /** A library song (not spoken audio or a live station): Mix it up, Start radio and Report damaged actions. */
+  @Field val track: Boolean = false
+  /** Reported as damaged from the car: the Report action shows a filled flag (a second tap cancels). */
+  @Field val reported: Boolean = false
 }
 
 /**

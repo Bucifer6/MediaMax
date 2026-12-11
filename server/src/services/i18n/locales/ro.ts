@@ -6513,6 +6513,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.playback.skipEndCreditsAutomatically': 'Sari automat peste genericul de final',
   'app.car.continueListening': 'Continuă ascultarea',
   'app.car.recentlyPlayed': 'Redate recent',
+  'app.car.songRadio': 'Radio dintr-o melodie',
+  'app.car.songRadioHint': 'Alege o melodie ca să pornești un radio',
   'app.car.allBooks': 'Toate cărțile',
   'app.language.en': 'Engleză',
   'app.language.fr': 'Franceză',

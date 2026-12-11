@@ -6333,6 +6333,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'app.playback.skipEndCreditsAutomatically': 'Omitir los créditos finales automáticamente',
   'app.car.continueListening': 'Seguir escuchando',
   'app.car.recentlyPlayed': 'Escuchado recientemente',
+  'app.car.songRadio': 'Radio de canción',
+  'app.car.songRadioHint': 'Elige una canción para iniciar una radio',
   'app.car.allBooks': 'Todos los libros',
   'app.language.en': 'Inglés',
   'app.language.fr': 'Francés',

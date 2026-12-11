@@ -6,4 +6,8 @@
   <string name="mediamax_car_open_app">Deschide Vibe</string>
   <string name="mediamax_car_not_ready">Deschide Vibe pe telefon ca să începi să asculți</string>
   <string name="mediamax_car_timeout">Serverul media nu poate fi accesat</string>
+  <string name="mediamax_car_mix_it_up">Amestecă</string>
+  <string name="mediamax_car_start_radio">Pornește radioul</string>
+  <string name="mediamax_car_report_damaged">Raportează deteriorată</string>
+  <string name="mediamax_car_reported">Raportată ca deteriorată</string>
 </resources>

@@ -22,7 +22,8 @@ struct CarNode: Record {
 
 /// Mirror of the phone player (`CarNowPlaying` in JS). On iOS the Now Playing screen itself is filled
 /// by expo-audio through MPNowPlayingInfoCenter / MPRemoteCommandCenter; this only drives the extra
-/// CarPlay buttons (Up Next, playback rate, ±15/30 s for long music tracks).
+/// CarPlay buttons (Up Next, playback rate, ±15/30 s for long music tracks, a song's Mix it up / Start radio /
+/// Report damaged).
 struct CarNowPlayingRecord: Record {
   @Field var id: String? = nil
   @Field var title: String = ""
@@ -41,6 +42,10 @@ struct CarNowPlayingRecord: Record {
   @Field var hasPrevious: Bool = false
   @Field var queueLength: Int = 0
   @Field var error: String? = nil
+  /// A library song (not spoken audio or a live station): Mix it up, Start radio and Report damaged buttons.
+  @Field var track: Bool = false
+  /// Reported as damaged from the car: the Report button shows selected (a second tap cancels).
+  @Field var reported: Bool = false
 }
 
 struct CarError: Error {
