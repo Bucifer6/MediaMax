@@ -619,8 +619,8 @@ export class TranscodeJob {
   private liveProgressAt = 0;
   private liveSeen = -1;
   private liveRestarts = 0;
-  /** Live: video made since `since` in run `run`, and whether a "can't keep up" warning is out. */
-  private liveRate = { since: 0, madeSec: 0, run: -1, slow: false };
+  /** Live: video made since `since` in run `run` (segments up to `counted`), and whether a "can't keep up" warning is out. */
+  private liveRate = { since: 0, madeSec: 0, run: -1, counted: -1, slow: false };
   /** The watchdog killed the current run (a stall, not a failure of the command). */
   private stallKilled = false;
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
@@ -744,7 +744,7 @@ export class TranscodeJob {
       if (this.killed) return this.clearLiveTimers();
       const latest = this.latestSegment();
       if (latest > this.liveSeen) {
-        this.trackLiveRate(this.liveSeen, latest);
+        this.trackLiveRate();
         this.liveSeen = latest;
         this.liveProgressAt = Date.now();
         this.liveRestarts = 0;
@@ -772,17 +772,20 @@ export class TranscodeJob {
   /**
    * Live: seconds of video made per second of clock time, over liveTiming.rateWindowMs. Below 0.9 every viewer's player
    * runs dry and stops to load every few seconds, and nothing else would say why: warn once, and say when it recovers.
-   * Counted per run (a reconnect's gap is the stall watchdog's business), from the playlist's own segment lengths.
+   * Counted per run (a reconnect's gap is the stall watchdog's business) from the playlist, which lists finished
+   * segments with their real lengths (a segment's file exists from the moment ffmpeg starts writing it).
    */
-  private trackLiveRate(prev: number, latest: number) {
+  private trackLiveRate() {
     const r = this.liveRate;
     const now = Date.now();
+    const lengths = this.liveSegmentLengths();
+    const newest = Math.max(-1, ...lengths.keys());
     if (r.run !== this.runStartedAt) {
-      Object.assign(r, { since: now, madeSec: 0, run: this.runStartedAt });
+      Object.assign(r, { since: now, madeSec: 0, run: this.runStartedAt, counted: newest });
       return;
     }
-    const lengths = this.liveSegmentLengths();
-    for (let n = prev + 1; n <= latest; n++) r.madeSec += lengths.get(n) ?? this.segmentSeconds;
+    for (const [n, len] of lengths) if (n > r.counted) r.madeSec += len;
+    r.counted = Math.max(r.counted, newest);
     const secs = (now - r.since) / 1000;
     if (secs * 1000 < liveTiming.rateWindowMs) return;
     const rate = r.madeSec / secs;

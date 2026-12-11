@@ -132,19 +132,26 @@ test('live HTTP inputs get a read timeout; files and RTSP do not', () => {
   assert.ok(!buildArgs(opts('rtsp://192.168.1.5/?src=1'), dir, 0, 'none').args.includes('-rw_timeout'));
 });
 
-/** A stand-in ffmpeg that writes a segment of `len` seconds every 0.2 s, for ever, with a rolling playlist. */
-function tricklingFfmpeg(t: { after: (fn: () => void) => void }, len: number) {
+/**
+ * A stand-in ffmpeg that finishes a segment about every 0.2 s, each `rate` × the clock time it took (so a busy test
+ * machine can't make a steady channel look slow), with a rolling playlist of finished segments.
+ */
+function tricklingFfmpeg(t: { after: (fn: () => void) => void }, rate: number) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-live-rate-'));
   const fake = path.join(work, 'ffmpeg');
   fs.writeFileSync(fake, `#!/bin/sh
-start=0; prev=""
-for a; do [ "$prev" = "-start_number" ] && start="$a"; prev="$a"; out="$a"; done
-dir=$(dirname "$out"); n=$start
+start=0; prev=""; job=""
+for a; do [ "$prev" = "-start_number" ] && start="$a"; [ "$a" = "-hls_segment_filename" ] && job=1; prev="$a"; out="$a"; done
+[ -z "$job" ] && exit 0 # the server's own checks (-version, -filters): not a channel
+dir=$(dirname "$out"); n=$start; last=$(date +%s.%N); lens=""
 while :; do
+  sleep 0.2
+  now=$(date +%s.%N)
+  len=$(awk "BEGIN { printf \\"%.3f\\", ($now - $last) * ${rate} }"); last=$now
   echo seg > "$dir/seg$n.ts"
-  k=$((n - 7)); [ $k -lt $start ] && k=$start
-  { echo '#EXTM3U'; while [ $k -le $n ]; do echo "#EXTINF:${len},"; echo "seg$k.ts"; k=$((k + 1)); done; } > "$out.tmp" && mv "$out.tmp" "$out"
-  n=$((n + 1)); sleep 0.2
+  lens="$(printf '%s\\n%s %s' "$lens" "$n" "$len" | tail -n 8)"
+  { echo '#EXTM3U'; printf '%s\\n' "$lens" | while read -r k l; do [ -n "$k" ] && printf '#EXTINF:%s,\\nseg%s.ts\\n' "$l" "$k"; done; } > "$out.tmp" && mv "$out.tmp" "$out"
+  n=$((n + 1))
 done
 `);
   fs.chmodSync(fake, 0o755);
@@ -170,7 +177,7 @@ function namedLiveJob(label: string, videoCopy: boolean) {
 }
 
 test('a live channel made slower than real time is logged once, by name, with what to do', async (t) => {
-  tricklingFfmpeg(t, 0.1); // 0.1 s of video every 0.2 s: half real time
+  tricklingFfmpeg(t, 0.5); // half real time
   const job = namedLiveJob('Slow One', false);
   t.after(() => job.stop());
   job.start(0);
@@ -178,11 +185,11 @@ test('a live channel made slower than real time is logged once, by name, with wh
   await new Promise((r) => setTimeout(r, 2000)); // another window: still slow, but no second warning
   const lines = rateLines('Slow One');
   assert.equal(lines.length, 1, lines.join('\n'));
-  assert.match(lines[0], /\[WARN\].*only 0\.[45]\d s of video per second.*players keep stopping to load; turn on hardware transcoding/);
+  assert.match(lines[0], /\[WARN\].*only 0\.(4[5-9]|5[0-5]) s of video per second.*players keep stopping to load; turn on hardware transcoding/);
 });
 
 test('a live channel that keeps up with real time logs no warning', async (t) => {
-  tricklingFfmpeg(t, 0.2); // 0.2 s of video every 0.2 s (a little under, with the shell's own time)
+  tricklingFfmpeg(t, 1); // real time
   const job = namedLiveJob('Steady One', true);
   t.after(() => job.stop());
   job.start(0);
