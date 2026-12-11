@@ -73,6 +73,9 @@ html.tv .vp-center { display: none; }
 .vp .pc-left > .btn-icon:first-child { width: 48px; height: 48px; }
 .vp .volume-slider { background: linear-gradient(to right, #fff var(--val, 100%), rgb(255 255 255 / 0.28) var(--val, 100%)); }
 .vp .popover { right: 0; bottom: calc(100% + 14px); border-radius: var(--r); background: rgb(16 16 22 / 0.88); border: 1px solid rgb(255 255 255 / 0.12); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.8); padding: 6px; }
+/* Menus in the top bar (sleep timer) open downwards; an open menu sits above the end-of-film panel. */
+.vp .player-top .popover { top: calc(100% + 14px); bottom: auto; }
+.vp .player-top:has(.popover), .vp .player-bottom:has(.popover) { z-index: 9; }
 .vp .option { min-height: 40px; border-radius: var(--r-xs); }
 .vp .option:hover { background: rgb(255 255 255 / 0.08); }
 .vp .option.selected { background: rgb(255 255 255 / 0.1); color: #fff; }

@@ -44,6 +44,10 @@ Utilisez le **Mode test** (environnement de staging de Let's Encrypt) pendant qu
 
 Renseignez **Administration → Paramètres du serveur → Général → URL publique** (par exemple `https://media.example.com`). Elle est utilisée dans les liens, les invitations, l’écran de code de connexion de la TV et les webhooks.
 
+## Autres sites web {#other-websites}
+
+Les pages web d’autres adresses ne peuvent pas utiliser l’API depuis un navigateur ; l’adresse du serveur et son URL publique le peuvent toujours. Ajoutez une application web à vous sur une autre adresse dans **Administration → Réseau et HTTPS → Autres sites web** (par exemple `https://app.example.com`). Tout autre site peut encore lire le nom du serveur (les applications TV vérifient une adresse avec), lire les liens média qui portent un jeton (Chromecast) et utiliser l’API Subsonic (lecteurs de musique web).
+
 ## Impossible de se connecter depuis l’extérieur ? {#can-t-connect-from-outside}
 
 Consultez [Impossible de se connecter hors de chez soi](help:remote-connection). Derrière un CGNAT (courant avec les connexions mobiles), les connexions entrantes ne peuvent pas fonctionner du tout ; utilisez Cloudflare Tunnel ou Tailscale.

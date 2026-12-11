@@ -26,7 +26,7 @@ export interface GuideChannelIn {
   number?: string | null;
 }
 
-export type MatchMethod = 'id' | 'number' | 'callsign' | 'name' | 'fuzzy';
+type MatchMethod = 'id' | 'number' | 'callsign' | 'name' | 'fuzzy';
 
 export interface MatchResult {
   guideId: string;
@@ -180,7 +180,7 @@ function trigrams(s: string): Map<string, number> {
   return g;
 }
 
-export function trigramDice(a: string, b: string): number {
+function trigramDice(a: string, b: string): number {
   if (!a || !b) return 0;
   if (a === b) return 1;
   const ga = trigrams(a);

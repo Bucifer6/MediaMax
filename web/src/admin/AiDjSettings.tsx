@@ -8,7 +8,7 @@ import { withToken } from '../api/client';
 import { useToast } from '../state/toast';
 import { Field, Spinner, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 
 export { GROUP_LABEL, LLM_PRESETS, TTS_PRESETS, llmFromPreset, ttsFromPreset, moveItem, healthTone } from './aiChain';
 export type { LlmPreset, TtsPreset, ProviderGroup } from './aiChain';
@@ -75,7 +75,7 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
               <div className="ai-chain-row">
                 <span className="ai-chain-grip" aria-hidden><Icon name="drag" size={16} /></span>
                 <span className="ai-chain-pos">{i + 1}</span>
-                <span className={`ai-dot ai-dot-${tone}`} title={tone === 'ok' ? tr('admin.aiDjSettings.working') : tone === 'cooling' ? tr('admin.aiDjSettings.coolingDownUntil', { toLocaleTimeString: new Date(h!.cooldownUntil!).toLocaleTimeString() }) : tone === 'error' ? tr('admin.aiDjSettings.lastError', { lastError: h?.lastError }) : p.enabled ? tr('admin.aiDjSettings.notUsedYet') : tr('player.off')} />
+                <span className={`ai-dot ai-dot-${tone}`} title={tone === 'ok' ? tr('admin.aiDjSettings.working') : tone === 'cooling' ? tr('admin.aiDjSettings.coolingDownUntil', { toLocaleTimeString: new Date(h!.cooldownUntil!).toLocaleTimeString(formatLocale()) }) : tone === 'error' ? tr('admin.aiDjSettings.lastError', { lastError: h?.lastError }) : p.enabled ? tr('admin.aiDjSettings.notUsedYet') : tr('player.off')} />
                 <button className="ai-chain-name" onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}>
                   <strong>{p.name}</strong>
                   <span className="muted"> · {kind === 'llm' ? LLM_KIND_LABEL[(p as AiLlmProvider).kind] : TTS_KIND_LABEL[tp.kind]}{p.model ? ` · ${p.model}` : ''}</span>
@@ -86,7 +86,7 @@ export function ProviderChainEditor<P extends AnyProvider>({ kind, list, onChang
                 <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i - 1))} disabled={i === 0} aria-label={tr('admin.branding.moveUp')}><Icon name="chevronUp" size={16} /></button>
                 <button className="btn-icon" onClick={() => onChange(moveItem(list, i, i + 1))} disabled={i === list.length - 1} aria-label={tr('admin.branding.moveDown')}><Icon name="chevronDown" size={16} /></button>
               </div>
-              {tone === 'error' || tone === 'cooling' ? <p className="ai-chain-error">{h?.lastError}{h?.lastErrorAt ? ` · ${new Date(h.lastErrorAt).toLocaleString()}` : ''}</p> : null}
+              {tone === 'error' || tone === 'cooling' ? <p className="ai-chain-error">{h?.lastError}{h?.lastErrorAt ? ` · ${new Date(h.lastErrorAt).toLocaleString(formatLocale())}` : ''}</p> : null}
               {isOpen && (
                 <div className="ai-chain-body form-grid">
                   <div className="form-row">

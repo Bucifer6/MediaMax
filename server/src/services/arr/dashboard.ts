@@ -34,7 +34,7 @@ const records = (body: any): any[] => (Array.isArray(body) ? body : Array.isArra
 
 /* ------------------------------- queue ------------------------------ */
 
-export function mapQueueRecord(kind: ArrKind, r: any): ArrQueueItem {
+function mapQueueRecord(kind: ArrKind, r: any): ArrQueueItem {
   const size = Number(r.size) || 0;
   const left = Number(r.sizeleft ?? r.sizeLeft) || 0;
   const warnings: string[] = [];
@@ -85,7 +85,7 @@ export function getQueue(opts: { timeoutMs?: number } = {}): Promise<ArrListResp
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
-export function mapCalendar(kind: ArrKind, list: any[], from: Date, to: Date): ArrCalendarEntry[] {
+function mapCalendar(kind: ArrKind, list: any[], from: Date, to: Date): ArrCalendarEntry[] {
   const inRange = (d: string | null | undefined) => !!d && new Date(d) >= new Date(day(from)) && new Date(d) <= to;
   const out: ArrCalendarEntry[] = [];
   for (const x of list ?? []) {
@@ -119,7 +119,7 @@ export function getCalendar(days = 14): Promise<ArrListResponse<ArrCalendarEntry
 
 /* ------------------------------- wanted ----------------------------- */
 
-export function mapWanted(kind: ArrKind, list: any[]): ArrWantedEntry[] {
+function mapWanted(kind: ArrKind, list: any[]): ArrWantedEntry[] {
   return (list ?? []).slice(0, 50).map((x): ArrWantedEntry => {
     if (kind === 'radarr') return { id: x.id, title: `${x.title}${x.year ? ` (${x.year})` : ''}`, subtitle: x.studio ?? null, date: x.digitalRelease ?? x.physicalRelease ?? x.inCinemas ?? null };
     if (kind === 'sonarr') return { id: x.id, title: x.series?.title ?? 'Unknown show', subtitle: [epCode(x), x.title].filter(Boolean).join(' · ') || null, date: x.airDateUtc ?? x.airDate ?? null };
@@ -250,7 +250,7 @@ export async function itemInfo(itemId: string): Promise<ArrItemInfo> {
   return { matches: matches.sort((a, b) => Number(a.instance.is4k) - Number(b.instance.is4k)), bazarr };
 }
 
-export async function findInArr(i: ArrInstance, title: string, ids: Record<string, string>): Promise<ArrItemMatch | null> {
+async function findInArr(i: ArrInstance, title: string, ids: Record<string, string>): Promise<ArrItemMatch | null> {
   const web = trimTrailingSlashes(i.url);
   if (i.kind === 'radarr') {
     if (!ids.tmdb) return null;

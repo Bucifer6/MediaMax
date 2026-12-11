@@ -16,7 +16,7 @@ import { nowIso } from '../util/misc.js';
 import { assertCanSee, getItem, nextItem, reportProgress, selectItems, setPlayed } from './items.js';
 import type { AuthContext } from './auth.js';
 
-export const KEEP_COUNTS = [1, 3, 5, 10];
+const KEEP_COUNTS = [1, 3, 5, 10];
 const QUALITIES: DownloadQuality[] = ['original', '1080p', '720p', '480p'];
 /** Longest "delete watched after" delay (30 days). */
 const MAX_DELETE_HOURS = 720;
@@ -103,7 +103,7 @@ const EPISODE_ORDER = 'ORDER BY COALESCE(i.parent_idx,0) = 0, COALESCE(i.parent_
  * first unplayed after the last watched, else the first unplayed), in watching order, specials last. Hidden episodes
  * (library access, parental limits) never appear.
  */
-export function nextUnwatched(user: User, showId: string, n: number): Item[] {
+function nextUnwatched(user: User, showId: string, n: number): Item[] {
   if (!canSee(user, showId) || n <= 0) return [];
   const start = nextItem(user, showId);
   if (!start) return [];

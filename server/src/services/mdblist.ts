@@ -20,7 +20,7 @@ const key = () => getSettings().mdblist?.apiKey || null;
 interface MdbRating { source?: string; value?: number | null; score?: number | null }
 
 /** MDBList's ratings in Vibe's scales: imdb / tmdb / mal 0–10, letterboxd 0–5, the rest 0–100. */
-export function mapMdbRatings(list: MdbRating[] | null | undefined): ItemRatings {
+function mapMdbRatings(list: MdbRating[] | null | undefined): ItemRatings {
   const out: ItemRatings = {};
   for (const r of list ?? []) {
     const v = typeof r.value === 'number' && r.value >= 0 ? r.value : null;
@@ -40,7 +40,7 @@ export function mapMdbRatings(list: MdbRating[] | null | undefined): ItemRatings
 }
 
 /** Fetch and store one title's ratings. Returns false when MDBList doesn't know it. */
-export async function refreshMdbRatings(item: Row): Promise<boolean> {
+async function refreshMdbRatings(item: Row): Promise<boolean> {
   const apiKey = key();
   if (!apiKey) return false;
   const ids = parseJson<Record<string, string>>(item.external_ids, {});
@@ -139,5 +139,3 @@ export function mdblistRowIds(list: string | undefined): string[] {
   }
   return c?.ids ?? [];
 }
-
-export const clearMdbListCache = () => listCache.clear();

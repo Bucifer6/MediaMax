@@ -67,7 +67,7 @@ export function AddToContainerModal({ open, onClose, items, kind }: { open: bool
   return (
     <Modal open={open} onClose={onClose} title={kind === 'playlist' ? tr('item.addToPlaylist') : tr('item.addToCollection')} size="sm">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'playlist' ? tr('web.itemModals.newPlaylistName') : tr('web.itemModals.newCollectionName')} />
+        <input className="input" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'playlist' ? tr('web.itemModals.newPlaylistName') : tr('web.itemModals.newCollectionName')} />
         <button className="btn btn-primary" disabled={busy || !title.trim()}>
           <Icon name="plus" size={16} /> {tr('admin.serverImport.create')}
         </button>
@@ -445,7 +445,7 @@ export function EditMetadataModal({ open, onClose, item, onUpdated, initialView 
           <Field label={label('tagline', tr('web.itemModals.field.tagline'))}><input className="input" value={f.tagline} onChange={(e) => set('tagline', e.target.value)} /></Field>
         </div>
         <div className="form-row form-row-3">
-          <Field label={label('year', tr('web.itemModals.field.year'))}><input className="input" type="number" value={f.year} onChange={(e) => set('year', e.target.value)} /></Field>
+          <Field label={label('year', tr('web.itemModals.field.year'))}><input className="input" type="number" min="1800" max="2200" value={f.year} onChange={(e) => set('year', e.target.value)} /></Field>
           <Field label={label('communityRating', tr('web.itemModals.field.communityRating'))}><input className="input" type="number" step="0.1" min="0" max="10" value={f.communityRating} onChange={(e) => set('communityRating', e.target.value)} /></Field>
           <Field label={label('contentRating', tr('web.itemModals.field.contentRating'))}>
             <input className="input" list="mm-ratings" value={f.contentRating} onChange={(e) => set('contentRating', e.target.value)} />

@@ -1,7 +1,18 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.20
+version: 1.0.21
 ---
+
+**Security choices and a full check-up in 1.0.21**
+
+- **Leaving a kids profile needs a grown-up.** A kids profile switching to a profile that has no PIN now asks for the account owner's password. If the owner signs in only with single sign-on, give that profile a PIN instead.
+- **Recordings are for DVR users.** Only admins and people allowed to use the DVR see recorded TV. Kids profiles of those accounts see recordings within their rating.
+- **Nobody else can lock you out.** Wrong passwords now lock an account only for the network they came from, so someone else can't keep you from signing in. Checks of your current password or two-step code now stop after 5 wrong tries.
+- **Links only open media.** A sign-in token in a web address now only opens videos, music, pictures and downloads. Other websites can no longer use your account from the browser, except those an admin adds under **Admin → Network → Other websites**. Scripts that put a token in the address to call the API must send it in the Authorization header instead.
+- **Fixed:** cancelling a recording between two parts deleted what was already recorded; Smart home settings lost your typing every few seconds; tapping a rating star on a phone opened a cast member; the folder browser's Go saved the library form behind it.
+- **Players:** the sleep timer menu, Escape, shuffle order, clearing the queue, Watch again and marking the last track or audiobook part as played all work as they should.
+- **Admin:** tasks and library scans no longer stay on "Running…", bulk Edit permissions changes only what you changed, masked keys are no longer damaged when you type next to them, and single sign-on errors show as messages.
+- **A lighter server:** less code, and Admin → Users loads with 3 database queries instead of one per user.
 
 **Smoother DJ sets, choosable notifications and playlist covers in 1.0.20**
 

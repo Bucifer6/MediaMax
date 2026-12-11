@@ -13,7 +13,7 @@ import { dateOf, stripHtml, yearOf, type BuiltinProvider, type ProviderItem, typ
 
 const ASIN_BRACKETED = /[[({]\s*(B0[0-9A-Z]{8}|\d{9}[\dX])\s*[\])}]/i;
 const ASIN_BARE = /(?:^|[\s_.-])(B0[0-9A-Z]{8})(?=$|[\s_.-])/;
-export const isAsin = (s: string) => /^(B0[0-9A-Z]{8}|\d{9}[\dX])$/i.test(s.trim());
+const isAsin = (s: string) => /^(B0[0-9A-Z]{8}|\d{9}[\dX])$/i.test(s.trim());
 
 /** ASIN from a folder or file name: "Project Hail Mary [B08G9PRS1K]" or "B08G9PRS1K - Project Hail Mary". */
 export function asinFromPath(p: string | null | undefined): string | null {
@@ -42,13 +42,13 @@ async function asinFromTags(itemId: string): Promise<string | null> {
 
 /** Audnexus/Audible regions; picked from the metadata language's country (en-GB → uk). */
 const REGIONS = ['us', 'uk', 'ca', 'au', 'in', 'de', 'fr', 'it', 'es', 'jp'];
-export function audibleRegion(): string {
+function audibleRegion(): string {
   const c = ((getSettings().metadataLanguage || 'en-US').split('-')[1] ?? 'US').toLowerCase();
   const r = c === 'gb' ? 'uk' : c;
   return REGIONS.includes(r) ? r : 'us';
 }
 
-export async function audnexusBook(asin: string, ttlHours?: number): Promise<any | null> {
+async function audnexusBook(asin: string, ttlHours?: number): Promise<any | null> {
   const r = await providerFetch('audnexus', url(baseUrl('audnexus'), `/books/${encodeURIComponent(asin)}`, { region: audibleRegion() }), { ttlHours });
   return r.data && r.data.asin ? r.data : null;
 }
@@ -60,7 +60,7 @@ async function chapters(asin: string): Promise<Chapter[]> {
     .map((c: any) => ({ title: String(c.title ?? ''), startMs: Number(c.startOffsetMs), endMs: Number(c.startOffsetMs) + Number(c.lengthMs) }));
 }
 
-export function bookResult(b: any, ch: Chapter[]): ProviderResult {
+function bookResult(b: any, ch: Chapter[]): ProviderResult {
   const people: Person[] = [
     ...(b.authors ?? []).map((a: any) => ({ name: a.name, role: 'Author', kind: 'writer' as const, imageUrl: null })),
     ...(b.narrators ?? []).map((n: any) => ({ name: n.name, role: 'Narrator', kind: 'actor' as const, imageUrl: null })),

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { Item, PluginCatalogEntry, PluginInfo, PluginManifest, PluginRepositoryIndex, User } from '@mediamax/shared';
 import { config } from '../config.js';
 import { db } from '../db.js';
-import { getKv, setKv, getSettings } from './settings.js';
+import { getKv, setKv, getSettings, isPluginRepository } from './settings.js';
 import { bus } from './events.js';
 import { logger } from '../util/log.js';
 import { badRequest, conflict, HttpError, notFound } from '../util/errors.js';
@@ -26,7 +26,7 @@ export const pluginsDir = () => {
 /* ----------------------------- plugin API ---------------------------- */
 
 export type PluginRouteAuth = 'public' | 'user' | 'admin';
-export interface PluginRequest {
+interface PluginRequest {
   method: string;
   path: string;
   params: Record<string, string>;
@@ -46,7 +46,7 @@ export interface PluginTask {
 }
 
 /** Fields a metadata provider may return; only unlocked, empty-or-provider-owned fields are applied. */
-export interface PluginMetadata {
+interface PluginMetadata {
   overview?: string;
   tagline?: string;
   genres?: string[];
@@ -64,9 +64,9 @@ export interface MetadataProvider {
 }
 
 /** A subtitle source (see services/subtitleProviders/types.ts for the full contract). */
-export type PluginSubtitleProvider = SubtitleProvider;
+type PluginSubtitleProvider = SubtitleProvider;
 
-export interface PluginContext {
+interface PluginContext {
   id: string;
   version: string;
   serverVersion: string;
@@ -131,7 +131,7 @@ function installedDir(id: string): string {
   return dir;
 }
 
-export function readManifest(dir: string): PluginManifest {
+function readManifest(dir: string): PluginManifest {
   const file = path.join(dir, 'plugin.json');
   if (!fs.existsSync(file)) throw badRequest('Plugin package has no plugin.json');
   let m: PluginManifest;
@@ -163,7 +163,7 @@ function settingValues(m: PluginManifest, stored: Record<string, unknown>): Reco
   return out;
 }
 
-function makeContext(m: PluginManifest, dir: string, l: Loaded): PluginContext {
+function makeContext(m: PluginManifest, l: Loaded): PluginContext {
   const plog = logger(`plugin:${m.id}`);
   const kvKey = (k: string) => `pluginkv:${m.id}:${k}`;
   // Lazy imports avoid a cycle at module load.
@@ -286,7 +286,7 @@ async function activate(id: string): Promise<void> {
     if (typeof activateFn !== 'function') throw new Error('Plugin entry must export an activate(ctx) function');
     l.deactivate = mod.deactivate ?? mod.default?.deactivate;
     await Promise.race([
-      Promise.resolve(activateFn(makeContext(manifest, dir, l))),
+      Promise.resolve(activateFn(makeContext(manifest, l))),
       new Promise((_, rej) => setTimeout(() => rej(new Error('activate() timed out after 15s')), 15000)),
     ]);
     loaded.set(id, l);
@@ -466,7 +466,7 @@ export async function catalog(force = false): Promise<PluginCatalogEntry[]> {
   const entries: PluginCatalogEntry[] = [];
   for (const repo of getSettings().plugins.repositories) {
     try {
-      if (!/^https:\/\//i.test(repo) && !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(repo)) throw new Error('repository must use https');
+      if (!isPluginRepository(repo)) throw new Error('repository must use https');
       const res = await fetch(repo, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/json' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const idx = (await res.json()) as PluginRepositoryIndex;
@@ -498,18 +498,19 @@ function withInstalled(entries: PluginCatalogEntry[]): PluginCatalogEntry[] {
 /* ------------------------- integration points ------------------------ */
 
 export const pluginTasks = (): PluginTask[] => [...loaded.values()].flatMap((l) => l.tasks);
-export const metadataProviders = (): MetadataProvider[] => [...loaded.values()].flatMap((l) => l.providers);
+const metadataProviders = (): MetadataProvider[] => [...loaded.values()].flatMap((l) => l.providers);
 export const pluginSubtitleProviders = (): SubtitleProvider[] => [...loaded.values()].flatMap((l) => l.subtitleProviders);
 
 export function findRoute(id: string, method: string, subPath: string): { handler: PluginRouteHandler; auth: PluginRouteAuth; params: Record<string, string> } | null {
   const l = loaded.get(id);
   if (!l) return null;
   // Empty segments (leading/trailing/doubled slashes) drop out here; no /\/+$/ on a path anyone can send (quadratic).
+  // Fastify has already decoded the path: decoding again would make a literal % a server error.
   const parts = subPath.split('/').filter(Boolean);
   for (const r of l.routes) {
     if (r.method !== method || r.parts.length !== parts.length) continue;
     const params: Record<string, string> = {};
-    if (r.parts.every((p, i) => (p.startsWith(':') ? ((params[p.slice(1)] = decodeURIComponent(parts[i])), true) : p === parts[i]))) return { handler: r.handler, auth: r.auth, params };
+    if (r.parts.every((p, i) => (p.startsWith(':') ? ((params[p.slice(1)] = parts[i]), true) : p === parts[i]))) return { handler: r.handler, auth: r.auth, params };
   }
   return null;
 }

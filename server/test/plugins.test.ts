@@ -40,6 +40,10 @@ test('tar extraction writes files and refuses path traversal', () => {
   assert.throws(() => extractTarGz(tarOf([{ name: '../../escape.txt', data: 'x' }]), dir), /Unsafe path/);
   assert.throws(() => extractTarGz(tarOf([{ name: '/etc/passwd-x', data: 'x' }]), dir), /Unsafe path/);
   assert.ok(!fs.existsSync(path.join(dir, '..', '..', 'escape.txt')));
+  // A bad upload is the uploader's mistake (400), not a server error.
+  for (const bad of [Buffer.from('not an archive'), tarOf([{ name: '../x', data: 'x' }])]) {
+    assert.throws(() => extractTarGz(bad, dir), (e: { statusCode?: number }) => e.statusCode === 400);
+  }
 });
 
 test('version comparison', () => {
@@ -99,4 +103,25 @@ test('plugin admin pages and handlers accept the scoped page token for their own
       assert.equal((await app.inject({ url: page })).statusCode, 401);
     }
   }
+});
+
+test('plugin route parameters arrive decoded once: a literal % is a value, not a server error', async t => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const { pluginsDir, loadAll } = await import('../src/services/plugins.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const admin = await createUser({ username: 'plugin-echo', password: 'password123', isAdmin: true });
+  const session = { authorization: 'Bearer ' + issueToken(admin.id, { deviceId: 'plugin-echo-device' }).token };
+  const id = 'example.echo';
+  const dir = path.join(pluginsDir(), id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ id, name: id, version: '1', main: 'index.cjs', capabilities: ['routes'] }));
+  fs.writeFileSync(path.join(dir, 'index.cjs'), "exports.activate = ctx => ctx.http.route('GET', '/echo/:v', (r) => ({ v: r.params.v }), { auth: 'user' });");
+  await loadAll();
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/plugins/${id}/enable`, headers: session })).statusCode, 200);
+  const echo = (v: string) => app.inject({ url: `/api/v1/plugins/${id}/echo/${v}`, headers: session });
+  assert.deepEqual((await echo('a%25')).json(), { v: 'a%' });
+  assert.deepEqual((await echo('%2541')).json(), { v: '%41' });
+  assert.deepEqual((await echo('caf%C3%A9')).json(), { v: 'café' });
 });

@@ -3,7 +3,7 @@
  */
 import type { NotificationAgent, NotificationAgentKind, NotificationAgentKindInfo, NotifyEvent } from '@mediamax/shared';
 
-export const MASK = '••••';
+const MASK = '••••';
 
 export const AGENT_KINDS: NotificationAgentKindInfo[] = [
   { kind: 'discord', label: 'Discord', fields: [
@@ -46,7 +46,7 @@ export const AGENT_KINDS: NotificationAgentKindInfo[] = [
   ] },
 ];
 
-export const NOTIFY_EVENTS: NotifyEvent[] = [
+const NOTIFY_EVENTS: NotifyEvent[] = [
   'request.pending', 'request.auto_approved', 'request.approved', 'request.declined', 'request.available', 'request.failed', 'request.comment',
   'issue.created', 'issue.comment', 'issue.resolved', 'issue.reopened',
 ];

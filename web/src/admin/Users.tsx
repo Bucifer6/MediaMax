@@ -151,7 +151,7 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
         )}
         <div className="form-row">
           <Field label={tr('settings.security.username')}><input className="input" value={f.username} onChange={(e) => set('username', e.target.value)} autoComplete="off" /></Field>
-          <Field label={tr('settings.displayName')}><input className="input" value={f.displayName} onChange={(e) => set('displayName', e.target.value)} /></Field>
+          <Field label={tr('settings.displayName')}><input className="input" maxLength={40} value={f.displayName} onChange={(e) => set('displayName', e.target.value)} /></Field>
         </div>
         <div className="form-row">
           <Field label={initial ? tr('settings.newPassword') : tr('settings.password')} hint={initial ? tr('admin.users.leaveBlankToKeep') : tr('admin.users.optionalForPinOnly')}>
@@ -296,7 +296,6 @@ export function UsersAdmin() {
                     <div className="badge-row">
                       {u.isAdmin && <Badge tone="primary">{tr('nav.admin')}</Badge>}
                       {u.disabled && <Badge tone="danger">{tr('admin.users.disabled')}</Badge>}
-                      {u.showOnSignIn && <Badge tone="muted">{tr('admin.users.onSignInScreen')}</Badge>}
                       {u.hasPin && <Badge tone="muted"><Icon name="lock" size={10} /> PIN</Badge>}
                       {u.totpEnabled && <Badge tone="success"><Icon name="shield" size={10} /> 2FA</Badge>}
                       {u.maxStreams != null && <Badge tone="muted">{tr('admin.invites.streams', { count: u.maxStreams })}</Badge>}
@@ -311,8 +310,8 @@ export function UsersAdmin() {
                     </div>
                     {!u.isAdmin && u.requestPermissions && <div className="muted user-perm-sum">{permissionSummary(u.requestPermissions)}</div>}
                   </td>
-                  <td>{u.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
-                  <td className="muted">{relativeTime(u.lastSeenAt)}</td>
+                  <td data-label={tr('admin.users.ratingLimit')}>{u.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
+                  <td className="muted" data-label={tr('admin.users.lastSeen')}>{relativeTime(u.lastSeenAt)}</td>
                   <td className="td-actions">
                     <Dropdown
                       trigger={({ onClick }) => <button className="btn-icon" onClick={onClick} aria-label={tr('item.actions')}><Icon name="more" /></button>}
@@ -348,8 +347,8 @@ export function UsersAdmin() {
                       </div>
                       {p.requestPermissions && <div className="muted user-perm-sum">{permissionSummary(p.requestPermissions)}</div>}
                     </td>
-                    <td>{p.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
-                    <td className="muted">{relativeTime(p.lastSeenAt)}</td>
+                    <td data-label={tr('admin.users.ratingLimit')}>{p.maxContentRating ?? <span className="muted">{tr('settings.subtitles.off')}</span>}</td>
+                    <td className="muted" data-label={tr('admin.users.lastSeen')}>{relativeTime(p.lastSeenAt)}</td>
                     <td className="td-actions">
                       <button className="btn-icon" onClick={() => void openProfile(u.id, p.id)} aria-label={tr('admin.users.editProfileDisplayname', { displayName: p.displayName })}><Icon name="edit" /></button>
                     </td>
@@ -407,10 +406,11 @@ export function UsersAdmin() {
   );
 }
 
-/** Apply the same request permissions (and optionally quota) to several users at once. */
+/** Apply request permission changes (and optionally a quota) to several users at once: only what was changed here is sent, so each user keeps the rest. */
 function BulkEditModal({ open, users, defaults, onClose, onDone }: { open: boolean; users: User[]; defaults: { permissions: RequestPermissions; quotas: RequestQuotas } | null; onClose: () => void; onDone: (u: User[]) => void }) {
   const toast = useToast();
   const [perms, setPerms] = useState<RequestPermissions>(DEFAULT_REQUEST_PERMISSIONS);
+  const [start, setStart] = useState<RequestPermissions>(DEFAULT_REQUEST_PERMISSIONS);
   const [applyQuota, setApplyQuota] = useState(false);
   const [quotas, setQuotas] = useState<RequestQuotas | null>(null);
   const [busy, setBusy] = useState(false);
@@ -418,14 +418,17 @@ function BulkEditModal({ open, users, defaults, onClose, onDone }: { open: boole
   const [lastKey, setLastKey] = useState('');
   if (open && key !== lastKey) {
     setLastKey(key);
-    setPerms(users[0]?.requestPermissions ?? defaults?.permissions ?? DEFAULT_REQUEST_PERMISSIONS);
+    const first = users[0]?.requestPermissions ?? defaults?.permissions ?? DEFAULT_REQUEST_PERMISSIONS;
+    setStart(first);
+    setPerms(first);
     setApplyQuota(false);
     setQuotas(null);
   }
   const save = async () => {
     setBusy(true);
     try {
-      const out = await seerrApi.bulkUsers({ userIds: users.map((u) => u.id), requestPermissions: perms, ...(applyQuota ? { requestQuotas: quotas } : {}) });
+      const changed = Object.fromEntries(Object.entries(perms).filter(([k, v]) => v !== start[k as keyof RequestPermissions])) as Partial<RequestPermissions>;
+      const out = await seerrApi.bulkUsers({ userIds: users.map((u) => u.id), requestPermissions: changed, ...(applyQuota ? { requestQuotas: quotas } : {}) });
       toast.success(tr('admin.users.updatedLengthUserLength2', { count: out.length }));
       onDone(out);
     } catch (e) {

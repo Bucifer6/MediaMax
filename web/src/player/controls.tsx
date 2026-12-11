@@ -116,6 +116,7 @@ export function SeekBar({
       ref={ref}
       role="slider"
       tabIndex={0}
+      aria-label={tr('web.lyricsEditor.playbackPosition')}
       aria-valuemin={0}
       aria-valuemax={Math.round(dur / 1000)}
       aria-valuenow={Math.round(shown / 1000)}
@@ -201,15 +202,30 @@ export function VolumeControl({ volume, muted, onVolume, onMute }: { volume: num
 /** Popover panel anchored above a control button. */
 export function Popover({ open, onClose, children, className }: { open: boolean; onClose: () => void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  // What had focus as the menu opened (its button). Noted only then: the player moves focus into some menus afterwards.
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) opener.current = document.activeElement as HTMLElement | null;
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
+    // Escape closes the menu only: caught before the player's own shortcut, which would leave the player. That skips
+    // the player's TV handling too (the remote's Back), so focus inside the menu goes back to its button here.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      if (ref.current?.contains(document.activeElement)) opener.current?.focus();
+      onClose();
+    };
     const t = window.setTimeout(() => document.addEventListener('mousedown', h), 0);
+    document.addEventListener('keydown', esc, true);
     return () => {
       window.clearTimeout(t);
       document.removeEventListener('mousedown', h);
+      document.removeEventListener('keydown', esc, true);
     };
   }, [open, onClose]);
   if (!open) return null;

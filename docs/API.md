@@ -3,7 +3,8 @@
 All types referenced below live in [`shared/src/types.ts`](../shared/src/types.ts).
 
 * Base path: `/api/v1`
-* Auth: `Authorization: Bearer <token>` **or** `?token=<token>` (for `<video>`, HLS segments, WebSocket).
+* Auth: `Authorization: Bearer <token>`. `?token=<token>` in the address only opens media (`<video>`, HLS segments, images, subtitles, downloads): GET/HEAD only, never as an administrator, and a JSON answer to it is refused with 403 `url_token_media_only`. The WebSocket takes a one-time `?ticket=` from `POST /auth/ws-ticket` (`?token=` there is still accepted for apps older than 1.0.11).
+* CORS: browsers may use the whole API (with credentials) only from the server's own address, its Public URL and `NetworkSettings.allowedOrigins` (Admin → Network → Other websites). Other sites get `/system/info`, URLs carrying `?token=` (GET/HEAD; any method under `/plugins/`) and `/rest/` (Subsonic), without credentials.
 * Also accepted on every request (optional): headers `X-Kinora-Device-Id`, `X-Kinora-Device-Name`, `X-Kinora-Platform`, `X-Kinora-Version` (the original `X-MediaMax-*` names are accepted too; when both are sent the `X-Kinora-*` value wins; likewise `X-Kinora-Token` / `X-MediaMax-Token` as an alternative to the bearer header). `Platform`: `web`, `ios`, `android`, `tvos`, `androidtv`, `roku`, `other` (unknown values are stored as `other`).
 * JSON in/out. Errors are `ApiError` with an HTTP status.
 * 🔓 = public, 🔑 = any signed-in user, 🛡️ = admin only.
@@ -54,7 +55,8 @@ the WebSocket emits `branding.updated`.
 
 Sign-in errors carry a stable `error` code for clients to translate (the `message` stays English): 401 `invalid_credentials`
 (wrong username / password), 401 `pin_invalid` (wrong PIN, sign-in screen and profile switching), 429 `account_locked`
-(5 failures for the account or PIN: 15 minutes), 429 `too_many_attempts` (too many tries from one address), 429 `pin_locked`
+(15 minutes after 5 wrong passwords for the account from one address (IPv6: one /64), 50 wrong two-step codes from
+anywhere, or 5 wrong PINs), 429 `too_many_attempts` (too many tries from one address), 429 `pin_locked`
 (profile switching). The 429s add `retryAfter` (seconds) to the body and a `Retry-After` header.
 
 ## Users 🛡️
@@ -325,7 +327,7 @@ owners carry `profileCount` (> 0 → show the picker after sign-in). A profile's
 | GET 🔓 | `/avatars` | | `BuiltinAvatar[]` |
 | GET 🔓 | `/avatars/:id.svg` | | SVG image |
 | GET 🔑 | `/auth/account/profiles` | | `AccountProfile[]` — owner first, `current` marks this session |
-| POST 🔑 | `/auth/profiles/:id/switch` | `SwitchProfileRequest` `{ pin? }` | `AuthResponse` for the target, on this device; the previous session on the device ends. 401 `pin_required` / `pin_invalid`, 429 `pin_locked` after 5 wrong PINs (15 min). Works from the owner's or any profile's session of the account; switching back to the owner needs the owner's PIN if set |
+| POST 🔑 | `/auth/profiles/:id/switch` | `SwitchProfileRequest` `{ pin?, password? }` | `AuthResponse` for the target, on this device; the previous session on the device ends. 401 `pin_required` / `pin_invalid`, 429 `pin_locked` after 5 wrong PINs (15 min). Works from the owner's or any profile's session of the account; a profile with a PIN needs it. A kids profile switching to a grown-up profile without a PIN needs the account owner's password: 401 `password_required` / `password_invalid`, 429 `account_locked` after 5 wrong; 403 `pin_needed` when the owner has no password (SSO only) |
 | GET 🔑 | `/profiles/settings` | | `ProfileSettings` |
 | GET 👤 | `/profiles` | | `Profile[]` (the owner's) |
 | POST 👤 | `/profiles` | `CreateProfileRequest` | `Profile` — 409 `profile_limit` over `maxPerAccount` |

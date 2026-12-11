@@ -2,6 +2,7 @@ import type { ArrInstance, ArrInstanceRef, ArrKind, ArrOptions, ArrTestRequest }
 import { getSettings, SECRET_MASK } from '../settings.js';
 import { badRequest, HttpError, notFound } from '../../util/errors.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { fetchFailure } from '../../util/net.js';
 
 /**
  * HTTP client for Radarr/Sonarr/Lidarr/Readarr/Bazarr.
@@ -13,11 +14,11 @@ import { trimTrailingSlashes } from '../../util/misc.js';
 export const ARR_LABEL: Record<ArrKind, string> = { radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr', readarr: 'Readarr', bazarr: 'Bazarr' };
 
 /** API prefix per kind: Radarr/Sonarr v3, Lidarr/Readarr v1, Bazarr unversioned. */
-export const apiPrefix = (kind: ArrKind) => (kind === 'radarr' || kind === 'sonarr' ? '/api/v3' : kind === 'bazarr' ? '/api' : '/api/v1');
+const apiPrefix = (kind: ArrKind) => (kind === 'radarr' || kind === 'sonarr' ? '/api/v3' : kind === 'bazarr' ? '/api' : '/api/v1');
 
 type Conn = Pick<ArrInstance, 'kind' | 'url' | 'apiKey'>;
 
-export function baseUrl(url: string): string {
+function baseUrl(url: string): string {
   const base = trimTrailingSlashes(String(url ?? '').trim());
   if (!/^https?:\/\/[^/]/i.test(base)) throw badRequest('Service URL must start with http:// or https://');
   return base;
@@ -36,11 +37,7 @@ export async function arrFetch<T = any>(inst: Conn, path: string, init: RequestI
       signal: AbortSignal.timeout(timeoutMs ?? 20000),
     });
   } catch (e) {
-    const err = e as Error & { cause?: { code?: string; message?: string; errors?: { code?: string }[] } };
-    const code = err.cause?.code ?? err.cause?.errors?.[0]?.code;
-    const FRIENDLY: Record<string, string> = { ECONNREFUSED: 'connection refused', ENOTFOUND: 'host not found', EAI_AGAIN: 'host not found', ETIMEDOUT: 'timed out', EHOSTUNREACH: 'host unreachable', ECONNRESET: 'connection reset' };
-    const msg = err.name === 'TimeoutError' ? 'timed out' : code ? FRIENDLY[code] ?? code : err.cause?.message ?? err.message;
-    throw new HttpError(502, `Can't reach ${ARR_LABEL[inst.kind]}: ${msg}`, 'arr_unreachable');
+    throw new HttpError(502, `Can't reach ${ARR_LABEL[inst.kind]}: ${fetchFailure(e)}`, 'arr_unreachable');
   }
   const text = await res.text();
   let body: any = null;
@@ -114,13 +111,16 @@ export async function arrOptions(conn: Conn): Promise<ArrOptions> {
       music ? soft(arrFetch<any[]>(conn, '/metadataprofile'), []) : Promise.resolve([]),
       conn.kind === 'sonarr' && /^3\./.test(String(version ?? '')) ? soft(arrFetch<any[]>(conn, '/languageprofile'), []) : Promise.resolve(null),
     ]);
+    // Something that answered the status call but not these lists is not the app it claims to be.
+    if (!Array.isArray(profiles) || !Array.isArray(roots)) return { ...empty, message: `That address did not answer like ${ARR_LABEL[conn.kind]}`, appName, version };
+    const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
     return {
       ok: true, message: `${appName} ${version ?? ''}`.trim(), appName, version,
-      qualityProfiles: (profiles ?? []).map((p: any) => ({ id: p.id, name: p.name })),
-      rootFolders: (roots ?? []).map((r: any) => ({ path: r.path, freeSpace: r.freeSpace ?? null })),
-      tags: (tags ?? []).map((t: any) => ({ id: t.id, label: t.label })),
-      ...(music ? { metadataProfiles: (meta ?? []).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
-      ...(langs ? { languageProfiles: langs.map((p: any) => ({ id: p.id, name: p.name })) } : {}),
+      qualityProfiles: profiles.map((p: any) => ({ id: p.id, name: p.name })),
+      rootFolders: roots.map((r: any) => ({ path: r.path, freeSpace: r.freeSpace ?? null })),
+      tags: list(tags).map((t: any) => ({ id: t.id, label: t.label })),
+      ...(music ? { metadataProfiles: list(meta).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
+      ...(langs ? { languageProfiles: list(langs).map((p: any) => ({ id: p.id, name: p.name })) } : {}),
     };
   } catch (e) {
     return { ...empty, message: (e as Error).message };

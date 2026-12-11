@@ -22,6 +22,7 @@ import { NotificationAgentsPanel } from './NotificationAgents';
 import { QuotaEditor, DEFAULT_QUOTAS } from './RequestPermissionsEditor';
 import { t as tr } from '../i18n';
 import { helpPath } from '../utils/helpLinks';
+import { copyText } from '../pages/SecuritySettings';
 
 const TABS = ['general', 'transcoding', 'cinema', 'segments', 'ratings', 'aidj', 'karaoke', 'dvr', 'requests', 'notifications', 'arr', 'sso', 'trickplay', 'subtitles', 'trakt', 'lastfm', 'playlistImport', 'dlna', 'webhooks', 'metadata'] as const;
 type Tab = (typeof TABS)[number];
@@ -527,7 +528,7 @@ export function ServerSettingsAdmin() {
                 <div className="copy-row" key={svc}>
                   <span className="muted" style={{ minWidth: 56, fontWeight: 600 }}>{svc === 'spotify' ? 'Spotify' : 'Tidal'}</span>
                   <code className="mono">{piRedirect(svc)}</code>
-                  <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(piRedirect(svc)); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
+                  <button type="button" className="btn btn-sm" onClick={() => void copyText(piRedirect(svc)).then((ok) => (ok ? toast.success(tr('admin.serverSettings.copied')) : toast.error(tr('settings.security.copyFailedSelectThe'))))}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
                 </div>
               ))}
               <p className="muted" style={{ marginTop: 8 }}>{tr('admin.playlistImport.redirectHint')}</p>
@@ -581,7 +582,7 @@ export function ServerSettingsAdmin() {
               <strong><Icon name="info" size={16} /> {tr('admin.serverSettings.redirectUriToRegister')}</strong>
               <div className="copy-row">
                 <code className="mono">{callbackUrl}</code>
-                <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(callbackUrl); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
+                <button type="button" className="btn btn-sm" onClick={() => void copyText(callbackUrl).then((ok) => (ok ? toast.success(tr('admin.serverSettings.copied')) : toast.error(tr('settings.security.copyFailedSelectThe'))))}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
               </div>
               {!s.publicUrl && <p className="muted" style={{ marginTop: 8 }}>{tr('admin.serverSettings.setAPublicUrl')}</p>}
             </div>

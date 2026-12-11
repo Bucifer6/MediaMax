@@ -26,9 +26,7 @@ import { syncWithAlass } from './tools.js';
 import { lang2 } from './lang.js';
 import { providerLabel, refreshMediaSubs, saveSubtitle, setProviderLabel } from './storage.js';
 
-export type { SubtitleProvider, SubtitleQuery, ProviderSubtitle } from './types.js';
-export { movieHash } from './opensubtitles.js';
-export { downloadedSubs, subtitlesDir, refreshMediaSubs, deleteDownloadedSubtitle } from './storage.js';
+export { deleteDownloadedSubtitle } from './storage.js';
 
 const log = logger('subtitles');
 
@@ -36,7 +34,7 @@ const log = logger('subtitles');
 
 const BUILTIN: SubtitleProvider[] = [openSubtitlesProvider, subsRoProvider];
 
-export function allProviders(): SubtitleProvider[] {
+function allProviders(): SubtitleProvider[] {
   const plugins = pluginSubtitleProviders();
   for (const p of plugins) setProviderLabel(p.id, p.name);
   return [...BUILTIN, ...plugins];

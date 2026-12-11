@@ -23,7 +23,7 @@ export function setKv(key: string, value: unknown) {
 }
 
 /** DJ analysis options, normalised: the beat model off unless turned on, threads 1–64 or automatic (null). */
-export function djAnalysisOf(v: Partial<DjAnalysisSettings> | undefined | null): DjAnalysisSettings {
+function djAnalysisOf(v: Partial<DjAnalysisSettings> | undefined | null): DjAnalysisSettings {
   const t = Number(v?.beatModelThreads);
   return { beatModel: v?.beatModel === true, beatModelThreads: v?.beatModelThreads != null && Number.isFinite(t) && t >= 1 ? Math.min(64, Math.round(t)) : null };
 }
@@ -217,6 +217,12 @@ export function getSettings(): ServerSettings {
 
 export const SECRET_MASK = '••••';
 
+/** The mask sent back keeps the stored secret; text typed next to it (plain fields show the mask) replaces it. Keys never contain "•". */
+function unmask(v: unknown, old: unknown): unknown {
+  if (typeof v !== 'string' || !v.includes('•')) return v;
+  return v.replace(/•/g, '').trim() || old;
+}
+
 type PlaylistImportSettings = ServerSettings['playlistImport'];
 const PLAYLIST_IMPORT_SECRETS: [keyof Omit<PlaylistImportSettings, 'enabled'>, string][] = [['spotify', 'clientSecret'], ['tidal', 'clientSecret'], ['google', 'clientSecret'], ['google', 'apiKey']];
 
@@ -229,11 +235,18 @@ function mergePlaylistImport(cur: PlaylistImportSettings, patch?: Partial<{ [K i
     for (const key of Object.keys(DEFAULT_SETTINGS.playlistImport[sec])) {
       const old = (cur[sec] as Record<string, string | null> | undefined)?.[key] ?? null;
       const v = (patch?.[sec] as Record<string, unknown> | undefined)?.[key];
-      o[key] = v === SECRET_MASK ? old : text(v, old);
+      o[key] = text(unmask(v, old), old);
     }
     out[sec] = o;
   }
   return out as PlaylistImportSettings;
+}
+
+function checkWebhook<T extends { url: string }>(w: T): T {
+  const url = String(w?.url ?? '').trim();
+  if (!isWebUrl(url)) throw badRequest('Webhook addresses must start with http:// or https://');
+  if (URL.parse(url)!.username || URL.parse(url)!.password) throw badRequest('A webhook address cannot hold a user name and password: use a token in the address instead');
+  return { ...w, url };
 }
 
 /** Other write-only secrets: [section, key] (section null = top level). Sent masked, a masked value back keeps them. */
@@ -272,8 +285,27 @@ export function publicSettings(s: ServerSettings = getSettings()): ServerSetting
   };
 }
 
+/** A web address (http or https): what the public URL and webhooks must be. */
+export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?? '');
+/** Where plugins may come from: https, or plain http on this computer only (for testing). */
+export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
+
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const cur = getSettings();
+  // The settings pages send every field on each save: only new or changed values are checked, so one saved before a
+  // check existed doesn't block saving the rest.
+  // The public URL is shown before sign-in (/system/info) and starts invite and app links.
+  if (patch.publicUrl != null) {
+    const u = String(patch.publicUrl).trim();
+    if (u && u !== cur.publicUrl && !isWebUrl(u)) throw badRequest('Public URL must be a web address starting with http:// or https://');
+    patch = { ...patch, publicUrl: u || null };
+  }
+  const repos = patch.plugins?.repositories;
+  if (repos != null && !Array.isArray(repos)) throw badRequest('Plugin repositories must be a list');
+  if (patch.webhooks != null && !Array.isArray(patch.webhooks)) throw badRequest('Webhooks must be a list');
+  if (repos?.some((u) => !cur.plugins.repositories.includes(u) && String(u).trim() && !isPluginRepository(String(u).trim()))) {
+    throw badRequest('Plugin repositories must start with https:// (http:// only on this computer, for testing)');
+  }
   // The masked placeholder means "keep the stored key".
   if (patch.aiDj?.llm?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj, llm: { ...patch.aiDj.llm, apiKey: cur.aiDj.llm.apiKey } } };
   if (patch.aiDj?.tts?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj!, tts: { ...patch.aiDj!.tts!, apiKey: cur.aiDj.tts.apiKey } } };
@@ -283,10 +315,11 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   if (Array.isArray(patch.ai?.ttsProviders)) patch = { ...patch, ai: { ...patch.ai!, ttsProviders: resolveProviderKeys(patch.ai!.ttsProviders, cur.ai?.ttsProviders ?? [], SECRET_MASK) } };
   for (const [sec, key] of SECRET_FIELDS) {
     const p = patch as Record<string, any>;
+    const c = cur as Record<string, any>;
     if (sec === null) {
-      if (p[key] === SECRET_MASK) patch = { ...patch, [key]: (cur as Record<string, any>)[key] };
-    } else if (p[sec]?.[key] === SECRET_MASK) {
-      patch = { ...patch, [sec]: { ...p[sec], [key]: (cur as Record<string, any>)[sec]?.[key] ?? null } };
+      if (typeof p[key] === 'string') patch = { ...patch, [key]: unmask(p[key], c[key]) };
+    } else if (typeof p[sec]?.[key] === 'string') {
+      patch = { ...patch, [sec]: { ...p[sec], [key]: unmask(p[sec][key], c[sec]?.[key] ?? null) } };
     }
   }
   for (const k of ['radarr', 'sonarr'] as const) {
@@ -327,7 +360,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
     },
     ratingPosters: normaliseRatingPosters(cur.ratingPosters ?? DEFAULT_SETTINGS.ratingPosters!, patch.ratingPosters),
     playlistImport: mergePlaylistImport(cur.playlistImport ?? DEFAULT_SETTINGS.playlistImport, patch.playlistImport),
-    webhooks: (patch.webhooks ?? cur.webhooks).map((w) => ({ ...w, id: w.id || newId() })),
+    webhooks: (patch.webhooks ? patch.webhooks.map((w) => (cur.webhooks.some((c) => c.url === w?.url) ? w : checkWebhook(w))) : cur.webhooks).map((w) => ({ ...w, id: w.id || newId() })),
     arr: patch.arr !== undefined ? normaliseArr(patch.arr, cur.arr) : cur.arr,
     notificationAgents: patch.notificationAgents !== undefined ? mergeAgents(patch.notificationAgents, cur.notificationAgents, newId) : cur.notificationAgents ?? [],
     ai: mergeAi(cur.ai ?? DEFAULT_AI, patch, cur.aiDj.llm, cur.aiDj.tts),
@@ -347,7 +380,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
  * Crowdsourced skip segments: switches, a write-only IntroDB key and an http(s) parental-guide URL template that
  * must contain {imdb}. A bad template is refused rather than silently stored.
  */
-export function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<SkipSegmentSettings> | undefined | null): SkipSegmentSettings {
+function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<SkipSegmentSettings> | undefined | null): SkipSegmentSettings {
   const p = patch && typeof patch === 'object' ? patch : {};
   const key = p.introDbApiKey === undefined ? cur.introDbApiKey : typeof p.introDbApiKey === 'string' && p.introDbApiKey.trim() ? p.introDbApiKey.trim().slice(0, 200) : null;
   let url = cur.parentalGuideUrl;
@@ -366,7 +399,7 @@ export function normaliseSkipSegments(cur: SkipSegmentSettings, patch: Partial<S
 }
 
 /** Rating posters: an http(s) template with {imdb} or {tmdb} (it usually holds the service's key, so it is write-only). */
-export function normaliseRatingPosters(cur: RatingPosterSettings, patch: Partial<RatingPosterSettings> | undefined | null): RatingPosterSettings {
+function normaliseRatingPosters(cur: RatingPosterSettings, patch: Partial<RatingPosterSettings> | undefined | null): RatingPosterSettings {
   const p = patch && typeof patch === 'object' ? patch : {};
   let url = cur.urlTemplate;
   if (p.urlTemplate !== undefined) {

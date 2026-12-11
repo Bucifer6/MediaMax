@@ -35,7 +35,7 @@ export function parseSatipCap(cap: string | null | undefined): { total: number; 
 }
 
 /** Tiny tag reader for UPnP device descriptions (no XML dependency). */
-export function xmlTag(xml: string, tag: string): string | null {
+function xmlTag(xml: string, tag: string): string | null {
   // Opening tag, then the first closing tag after it (linear; see renderers/xml.ts).
   const open = new RegExp(`<(?:[\\w-]+:)?${tag}(?:\\s[^<>]*)?>`, 'i').exec(xml);
   const close = open ? new RegExp(`</(?:[\\w-]+:)?${tag}>`, 'gi') : null;
@@ -73,7 +73,7 @@ export function parseDescription(xml: string): SatipDescription {
 const hostOf = (url: string) => new URL(baseUrl(url)).hostname;
 
 /** Places SAT>IP servers usually keep their description (tried when none was discovered). */
-export function descriptionCandidates(url: string, explicit?: string | null): string[] {
+function descriptionCandidates(url: string, explicit?: string | null): string[] {
   const out: string[] = [];
   if (explicit) out.push(explicit);
   if (/\.xml(\?|$)/i.test(url)) out.push(baseUrl(url));
@@ -83,7 +83,7 @@ export function descriptionCandidates(url: string, explicit?: string | null): st
   return [...new Set(out)];
 }
 
-export async function describe(s: SatipSourceLike, http = new TunerHttp({}, s.userAgent || USER_AGENT)): Promise<(SatipDescription & { descriptionUrl: string }) | null> {
+async function describe(s: SatipSourceLike, http = new TunerHttp({}, s.userAgent || USER_AGENT)): Promise<(SatipDescription & { descriptionUrl: string }) | null> {
   // Tried in parallel (closed ports fail fast, a missing host would otherwise cost every timeout in turn); first in order wins.
   const urls = descriptionCandidates(s.url, s.options.descriptionUrl);
   const found = await Promise.all(urls.map(async (u) => {

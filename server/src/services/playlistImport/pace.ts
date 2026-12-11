@@ -3,7 +3,7 @@
 // cut to 500 characters, but it is still read), so a fixed count can't bound how long the server is held up.
 
 /** Work done between two turns of the event loop. */
-export const SLICE_MS = 10;
+const SLICE_MS = 10;
 
 let longest = 0;
 

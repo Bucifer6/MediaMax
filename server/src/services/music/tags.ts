@@ -51,7 +51,7 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 export const isMbid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
 /** All valid UUIDs in a tag value (handles ";", "/", NUL, ", " and repeated-key joins). */
-export function mbids(v: string | null | undefined): string[] {
+function mbids(v: string | null | undefined): string[] {
   if (!v) return [];
   return [...new Set((String(v).match(UUID_RE) ?? []).map((x) => x.toLowerCase()))];
 }
@@ -63,7 +63,7 @@ export function normKey(k: string): string {
   return base.toLowerCase().replace(/^txxx[:/]?/, '').replace(/[\s_\-.]+/g, '');
 }
 
-export function normTags(tags: Record<string, string | undefined | null>): Record<string, string> {
+function normTags(tags: Record<string, string | undefined | null>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(tags)) {
     if (v === undefined || v === null || v === '') continue;
@@ -75,7 +75,7 @@ export function normTags(tags: Record<string, string | undefined | null>): Recor
 }
 
 /** Split a multi-value name tag. "/" only splits when the MBID count says so (AC/DC stays whole). */
-export function splitNames(v: string | null | undefined, expected = 0): string[] {
+function splitNames(v: string | null | undefined, expected = 0): string[] {
   if (!v) return [];
   let parts = String(v).split(/\s*[;\u0000]\s*/).map((s) => s.trim()).filter(Boolean);
   if (parts.length === 1 && expected > 1) {
@@ -86,7 +86,7 @@ export function splitNames(v: string | null | undefined, expected = 0): string[]
 }
 
 const RELEASE_TYPES = new Set(['album', 'single', 'ep', 'broadcast', 'other', 'compilation', 'soundtrack', 'spokenword', 'interview', 'audiobook', 'audio drama', 'live', 'remix', 'dj-mix', 'mixtape/street', 'mixtape', 'demo', 'field recording']);
-export function parseReleaseTypes(v: string | null | undefined): string[] {
+function parseReleaseTypes(v: string | null | undefined): string[] {
   if (!v) return [];
   const out: string[] = [];
   for (const raw of String(v).split(/\s*[;,/\u0000]\s*/)) {

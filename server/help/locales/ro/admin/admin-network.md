@@ -44,6 +44,10 @@ Folosește **Mod de test** (mediul de staging Let's Encrypt) cât timp pui la pu
 
 Setează **Administrare → Setări server → General → URL public** (de exemplu `https://media.example.com`). Este folosit în linkuri, invitații, ecranul cu codul de conectare de pe TV și webhookuri.
 
+## Alte site-uri web {#other-websites}
+
+Paginile web de la alte adrese nu pot folosi API-ul dintr-un browser; adresa proprie a serverului și URL-ul său public pot întotdeauna. Adaugă o aplicație web proprie de pe altă adresă în **Administrare → Rețea și HTTPS → Alte site-uri web** (de exemplu `https://app.example.com`). Orice alt site poate în continuare să citească numele serverului (aplicațiile TV verifică o adresă cu el), să redea linkurile media care au un token (Chromecast) și să folosească API-ul Subsonic (playere de muzică web).
+
 ## Nu te poți conecta din afara casei? {#can-t-connect-from-outside}
 
 Vezi [Nu mă pot conecta din afara casei](help:remote-connection). În spatele CGNAT (des întâlnit la internetul mobil) conexiunile de intrare nu pot funcționa deloc; folosește Cloudflare Tunnel sau Tailscale.

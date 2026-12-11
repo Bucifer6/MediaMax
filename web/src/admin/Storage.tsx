@@ -7,14 +7,14 @@ import { Badge, ErrorState, Field, Skeleton, Spinner, Switch } from '../componen
 import { Icon } from '../components/Icon';
 import { relativeTime } from '../utils/format';
 import { AdminHeader } from './AdminRoutes';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 
 const DISK_TONE: Record<DiskPowerState, 'success' | 'muted' | 'primary' | 'warning'> = { active: 'success', idle: 'primary', standby: 'muted', unknown: 'warning' };
 const DISK_LABEL: Record<DiskPowerState, string> = { get active() { return tr('admin.invites.active'); }, get idle() { return tr('admin.storage.idle'); }, get standby() { return tr('admin.storage.standbyAsleep'); }, get unknown() { return tr('admin.storage.unknown'); } };
 
 function fmtTime(iso: string | null) {
   if (!iso) return '';
-  return new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleString(formatLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 export function StorageAdmin() {

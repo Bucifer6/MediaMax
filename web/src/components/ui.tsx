@@ -203,13 +203,14 @@ export function Modal({
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const key = (e: KeyboardEvent) => {
+      // Only the top-most dialog answers Escape and Tab (one opened from another sits after it in the page).
+      const all = document.querySelectorAll('.modal');
+      if (!ref.current || all[all.length - 1] !== ref.current) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
-      } else if (e.key === 'Tab' && ref.current) {
-        // Keep keyboard focus inside the dialog (the page behind is inert for the user); only the top-most one traps.
-        const all = document.querySelectorAll('.modal');
-        if (all[all.length - 1] !== ref.current) return;
+      } else if (e.key === 'Tab') {
+        // Keep keyboard focus inside the dialog (the page behind is inert for the user).
         const els = [...ref.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
           .filter((el) => el.offsetParent !== null || el === document.activeElement);
         if (!els.length) return;
@@ -272,12 +273,18 @@ export function Dropdown({ trigger, items, align = 'right', className }: { trigg
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
+  // Focus goes back to the button that opened the menu (it comes first in the dropdown), not to the page.
+  const focusTrigger = () => ref.current?.querySelector<HTMLElement>('button, a, [tabindex]')?.focus();
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      focusTrigger();
+    };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
     return () => {
@@ -295,7 +302,20 @@ export function Dropdown({ trigger, items, align = 'right', className }: { trigg
     <div className={`dropdown ${className ?? ''}`} ref={ref}>
       {trigger({ onClick: () => setOpen((o) => !o), open })}
       {open && (
-        <div className={`menu menu-${align} ${up ? 'menu-up' : ''}`} role="menu">
+        <div
+          className={`menu menu-${align} ${up ? 'menu-up' : ''}`}
+          role="menu"
+          onKeyDown={(e) => {
+            // Up/Down/Home/End move through the items (a TV remote's arrows are already handled by tv/spatial.ts).
+            if (e.defaultPrevented) return;
+            const els = [...e.currentTarget.querySelectorAll<HTMLElement>('.menu-item:not(:disabled)')];
+            const at = els.indexOf(document.activeElement as HTMLElement);
+            const to = ({ ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: els.length - 1 } as Record<string, number>)[e.key];
+            if (to === undefined || !els.length) return;
+            e.preventDefault();
+            els[(to + els.length) % els.length]!.focus();
+          }}
+        >
           {items.map((it, i) =>
             it.divider ? (
               <div key={i} className="menu-divider" />
@@ -308,6 +328,7 @@ export function Dropdown({ trigger, items, align = 'right', className }: { trigg
                 disabled={it.disabled}
                 onClick={() => {
                   setOpen(false);
+                  focusTrigger();
                   it.onClick?.();
                 }}
               >

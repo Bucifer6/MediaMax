@@ -10,8 +10,8 @@ import type { SourceCtx } from './signin.js';
  * collaborate on (others are listed but Spotify won't hand over their items), and each playlist's tracks.
  */
 
-export const SPOTIFY_UNREADABLE = 'Spotify only shares playlists you own or collaborate on: copy it into a playlist of your own in Spotify, or export it with TuneMyMusic and upload the file';
-export const SPOTIFY_LIKED_UNREADABLE = "Spotify didn't share your Liked Songs with this server: download your account data from Spotify (Account → Privacy settings) and upload YourLibrary.json instead";
+const SPOTIFY_UNREADABLE = 'Spotify only shares playlists you own or collaborate on: copy it into a playlist of your own in Spotify, or export it with TuneMyMusic and upload the file';
+const SPOTIFY_LIKED_UNREADABLE = "Spotify didn't share your Liked Songs with this server: download your account data from Spotify (Account → Privacy settings) and upload YourLibrary.json instead";
 const LIST_PAGE = 50;
 const ITEMS_PAGE = 100;
 const LIKED_PAGE = 50;

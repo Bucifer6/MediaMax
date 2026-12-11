@@ -263,7 +263,6 @@
   .program-panel { animation: none; }
 }
 @media (max-width: 700px) {
-  .livetv-page .page-header-actions { flex-wrap: nowrap; }
   .livetv-page .page-header-actions .btn { --btn-h: 36px; padding: 0 12px; font-size: var(--t-sm); }
 }
 

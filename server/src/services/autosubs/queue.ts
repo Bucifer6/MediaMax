@@ -33,7 +33,7 @@ import { translateCues } from './translate.js';
 
 const log = logger('auto-subtitles');
 
-export const AI_PROVIDER_ID = 'ai-whisper';
+const AI_PROVIDER_ID = 'ai-whisper';
 export const AI_LABEL = 'Auto-generated (AI)';
 setProviderLabel(AI_PROVIDER_ID, AI_LABEL);
 
@@ -152,7 +152,7 @@ export interface PipelineDeps {
   now?: () => number;
 }
 
-export function defaultDeps(opts: { ignoreWindow?: boolean } = {}): PipelineDeps {
+function defaultDeps(opts: { ignoreWindow?: boolean } = {}): PipelineDeps {
   const s = aiSettings().autoSubtitles;
   return {
     transcribe: transcriberFor(s),
@@ -176,7 +176,7 @@ const readJson = <T,>(file: string): T | null => {
   }
 };
 
-export class SkipJob extends Error {}
+class SkipJob extends Error {}
 class Paused extends Error {}
 
 /** Run (or resume) one job. Resolves to the final status. */

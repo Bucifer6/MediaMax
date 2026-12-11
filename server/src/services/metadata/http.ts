@@ -307,7 +307,7 @@ function store(key: string, provider: string, status: number, data: unknown, ttl
   }
 }
 
-export function pruneCache() {
+function pruneCache() {
   db.run('DELETE FROM metadata_cache WHERE expires_at < ?', Date.now());
 }
 

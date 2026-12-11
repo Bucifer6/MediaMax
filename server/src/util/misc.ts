@@ -1,7 +1,7 @@
 export const nowIso = () => new Date().toISOString();
 
 /** Remote media must use a network protocol — never file:, concat:, pipe: etc. (a hostile playlist could read local files). */
-export const SAFE_URL = /^(https?|rtmps?|rtsp|rtp|udp|srt):\/\//i;
+const SAFE_URL = /^(https?|rtmps?|rtsp|rtp|udp|srt):\/\//i;
 export const isSafeRemoteUrl = (u: string | null | undefined) => !!u && SAFE_URL.test(u.trim());
 /** FFmpeg input options that restrict remote inputs to network protocols. */
 export const REMOTE_PROTOCOLS = ['-protocol_whitelist', 'http,https,tcp,tls,crypto,rtmp,rtmps,rtmpt,rtsp,rtp,udp,srt,httpproxy'];
@@ -53,9 +53,8 @@ export function isPlausibleEmail(s: string): boolean {
   return dot > 0 && dot < domain.length - 1;
 }
 
-export const bool = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
-
-export function toInt(v: unknown, def: number, min = -Infinity, max = Infinity): number {
+/** A whole number from a query value, clamped to [min, max] and to safe integers (SQLite refuses a bigger LIMIT/OFFSET). */
+export function toInt(v: unknown, def: number, min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER): number {
   const n = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);
   if (!Number.isFinite(n)) return def;
   return Math.max(min, Math.min(max, Math.trunc(n)));

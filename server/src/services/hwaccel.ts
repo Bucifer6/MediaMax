@@ -55,7 +55,7 @@ export const ENCODERS: Record<HwAccel, Partial<Record<TranscodeVideoCodec, strin
 export const encoderFor = (hw: HwAccel, codec: TranscodeVideoCodec): string | null => ENCODERS[hw][codec] ?? null;
 
 /** HEVC/AV1 reach the same quality as H.264 at roughly 60–70% of the bitrate. */
-export const CODEC_BITRATE_FACTOR: Record<TranscodeVideoCodec, number> = { h264: 1, hevc: 0.65, av1: 0.6 };
+const CODEC_BITRATE_FACTOR: Record<TranscodeVideoCodec, number> = { h264: 1, hevc: 0.65, av1: 0.6 };
 export const codecBitrate = (h264Kbps: number, codec: TranscodeVideoCodec) => Math.max(200, Math.round(h264Kbps * CODEC_BITRATE_FACTOR[codec]));
 
 /** Accelerators whose decoder can hand GPU surfaces straight to GPU filters (the "full" pipeline). */
@@ -223,7 +223,7 @@ export type DeinterlaceMode = 'interlaced' | 'auto' | null;
 export const isInterlacedFieldOrder = (fieldOrder: string | null | undefined) => !!fieldOrder && /^(tt|bb|tb|bt)$/.test(fieldOrder);
 
 /** GPU deinterlacer filter per full-pipeline accelerator (none for RKMPP: interlaced sources use the hybrid path). */
-export const HW_DEINTERLACE_FILTER: Partial<Record<HwAccel, string>> = { vaapi: 'deinterlace_vaapi', qsv: 'vpp_qsv', nvenc: 'yadif_cuda' };
+const HW_DEINTERLACE_FILTER: Partial<Record<HwAccel, string>> = { vaapi: 'deinterlace_vaapi', qsv: 'vpp_qsv', nvenc: 'yadif_cuda' };
 
 export function cpuDeinterlace(mode: Exclude<DeinterlaceMode, null>): string {
   return `bwdif=mode=${mode === 'interlaced' ? 'send_field' : 'send_frame'}:parity=auto:deint=interlaced`;
@@ -504,7 +504,7 @@ const AMF_QUALITY: Record<EncoderProfile, string> = { default: 'speed', speed: '
 const X26X_PRESET: Partial<Record<EncoderProfile, string>> = { speed: 'superfast', quality: 'medium', lowLatency: 'veryfast' };
 
 /** H.264 level for libx264: 4.1 up to 1080p30, 4.2 for 1080p50/60, 5.1 above 1080p. */
-export function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
+function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
   if (height && height > 1080) return '5.1';
   if (height && height > 720 && fps && fps > 30) return '4.2';
   return '4.1';

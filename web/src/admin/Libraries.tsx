@@ -51,11 +51,13 @@ export function LibrariesAdmin() {
   const list = [...(libs.data ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
   const doScan = async (l: Library, refreshMetadata = false) => {
+    // Shown before the request: a quick scan's "finished" event can arrive before the reply.
+    setScan((s) => ({ ...s, [l.id]: { progress: 0, get message() { return tr('admin.libraries.starting'); } } }));
     try {
       await api.libraries.scan(l.id, refreshMetadata);
-      setScan((s) => ({ ...s, [l.id]: { progress: 0, get message() { return tr('admin.libraries.starting'); } } }));
       toast.success(tr('admin.libraries.startedFor', { value: refreshMetadata ? tr('admin.libraries.metadataRefresh') : tr('admin.libraries.scan'), name: l.name }));
     } catch (e) {
+      setScan(({ [l.id]: _, ...rest }) => rest);
       toast.error(e);
     }
   };

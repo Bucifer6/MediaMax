@@ -7,7 +7,7 @@ import { normKey } from './normalise.js';
 import { JsonSyntaxError, parseJsonPaced } from './json.js';
 import { pacer } from './pace.js';
 
-export type PlaylistFileFormat = 'spotify-json' | 'spotify-library' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf';
+type PlaylistFileFormat = 'spotify-json' | 'spotify-library' | 'exportify' | 'tunemymusic' | 'soundiiz' | 'takeout' | 'csv' | 'm3u' | 'xspf' | 'jspf';
 
 export interface ParsedPlaylistFile {
   format: PlaylistFileFormat;
@@ -26,7 +26,7 @@ const MAX_LIST_NAME = 200;
 /** Columns read per CSV row (the rest are ignored): exports have a few dozen at most. */
 const MAX_FIELDS = 200;
 /** Playlists read from one file (TuneMyMusic CSV, Spotify JSON): the rest are left out, and the result says so. */
-export const MAX_FILE_PLAYLISTS = 500;
+const MAX_FILE_PLAYLISTS = 500;
 const turn = () => new Promise<void>((r) => setImmediate(r));
 /**
  * The first `n` characters, as a string of its own. Fields are cut out of the file's text, and V8 keeps a cut-out piece

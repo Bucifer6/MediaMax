@@ -85,3 +85,12 @@ test('rating a track above someone\'s cap hides it at once (same cache key, chan
   assert.ok(!after.has('ma-pop-t1'), 'the newly R-rated track is gone without waiting for the cache');
   assert.ok(after.has('ma-pop-t0'));
 });
+
+test('Edit metadata refuses impossible numbers: year outside 1800–2200, rating outside 0–10', async () => {
+  const { updateItem } = await import('../src/services/items.ts');
+  for (const bad of [{ year: -5 }, { year: 99999 }, { communityRating: 99 }, { communityRating: -3 }]) {
+    assert.throws(() => updateItem('ma-pop-t0', bad as any), /must be between/, JSON.stringify(bad));
+  }
+  updateItem('ma-pop-t0', { year: 1999, communityRating: 7.5 });
+  updateItem('ma-pop-t0', { year: null, communityRating: null });
+});

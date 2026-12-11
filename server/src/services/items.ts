@@ -22,7 +22,12 @@ import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
 export function allowedLibraryIds(user: User): string[] {
   const feats = getBranding().features;
-  let rows = db.all<{ id: string; type: string }>('SELECT id, type FROM libraries');
+  let rows = db.all<{ id: string; type: string; dvr: number }>('SELECT id, type, dvr FROM libraries');
+  // The DVR's recordings: only for people allowed to record, and the kids profiles of accounts that may (owner,
+  // 2026-12-11; kids never record themselves, auth.ts). Kids see them within their rating limit, as in any library.
+  if (!user.isAdmin && !user.allowDvr && !(user.isKids && user.parentUserId && db.get('SELECT 1 FROM users WHERE id = ? AND (is_admin = 1 OR allow_dvr = 1)', user.parentUserId))) {
+    rows = rows.filter((r) => !r.dvr);
+  }
   if (!feats.iptvVod) rows = rows.filter((r) => !r.type.startsWith('iptv-'));
   if (!feats.music) rows = rows.filter((r) => r.type !== 'music');
   if (!feats.photos) rows = rows.filter((r) => r.type !== 'photos');
@@ -832,10 +837,16 @@ export function updateItem(id: string, req: UpdateItemRequest): void {
   if (!cur) throw notFound('Item not found');
   const patch: Row = { updated_at: nowIso() };
   const locked = new Set(parseJson<string[]>(cur.locked_fields, []));
+  const inRange = (what: string, min: number, max: number) => (v: unknown) => {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) throw badRequest(`${what} must be between ${min} and ${max}`);
+    return n;
+  };
   const map: [keyof UpdateItemRequest, string, (v: any) => any][] = [
     ['title', 'title', String], ['sortTitle', 'sort_title', (v) => String(v).toLowerCase()], ['originalTitle', 'original_title', (v) => v],
-    ['year', 'year', (v) => (v == null ? null : Number(v))], ['overview', 'overview', (v) => v], ['tagline', 'tagline', (v) => v],
-    ['contentRating', 'content_rating', (v) => v || null], ['communityRating', 'community_rating', (v) => (v == null ? null : Number(v))],
+    ['year', 'year', inRange('Year', 1800, 2200)], ['overview', 'overview', (v) => v], ['tagline', 'tagline', (v) => v],
+    ['contentRating', 'content_rating', (v) => v || null], ['communityRating', 'community_rating', inRange('Rating', 0, 10)],
     ['genres', 'genres', (v) => JSON.stringify(v ?? [])], ['studios', 'studios', (v) => JSON.stringify(v ?? [])],
   ];
   if (req.title !== undefined && (typeof req.title !== 'string' || !req.title.trim())) throw badRequest('Title can\'t be empty');
@@ -959,9 +970,10 @@ export function addToContainer(id: string, itemIds: string[], viewer?: User) {
       const kind = playlistKindForItems(members);
       if (kind) db.run('UPDATE items SET playlist_kind = ? WHERE id = ?', kind, id);
     }
-    // Use first member's artwork if the container has none.
-    const c = db.get('SELECT poster, backdrop FROM items WHERE id = ?', id);
-    if (c && !c.poster) {
+    // A collection without artwork uses its first member's. Playlists get a drawn cover instead (music/autoCovers.ts):
+    // a member's art could show a title to people the playlist is shared with who may not see that title.
+    const c = db.get('SELECT type, poster FROM items WHERE id = ?', id);
+    if (c && c.type === 'collection' && !c.poster) {
       const first = db.get(`SELECT COALESCE(i.poster, g.poster) poster, COALESCE(i.backdrop, g.backdrop) backdrop FROM collection_items ci JOIN items i ON i.id = ci.item_id LEFT JOIN items g ON g.id = i.grandparent_id WHERE ci.collection_id = ? ORDER BY ci.sort LIMIT 1`, id);
       if (first) db.run('UPDATE items SET poster = ?, backdrop = COALESCE(backdrop, ?) WHERE id = ?', first.poster, first.backdrop, id);
     }
@@ -1065,7 +1077,8 @@ export function updatePlaylist(user: User, id: string, req: { title?: unknown; o
   if (!Object.keys(patch).length) return;
   patch.updated_at = nowIso();
   db.update('items', id, patch);
-  if (patch.title) playlistHooks.changed?.(id);
+  // A new title, or new viewers (sharing): the drawn cover only uses art everyone who can open it may see.
+  if (patch.title || patch.shared !== undefined) playlistHooks.changed?.(id);
 }
 
 /**
@@ -1104,7 +1117,7 @@ export function copyPlaylist(user: User, id: string, title?: unknown): string {
 /* ------------------------------- home ------------------------------ */
 
 /** A movie joins Continue watching only once this share of it is watched (its resume point is kept either way). */
-export const MOVIE_CONTINUE_MIN = 0.1;
+const MOVIE_CONTINUE_MIN = 0.1;
 
 export function continueWatching(user: User, limit = 20): Item[] {
   // Movies with an unknown length are kept (nothing to measure against).

@@ -27,7 +27,7 @@ const DEFS: Def[] = [
 const svg = (d: Def) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240"><rect width="120" height="120" rx="24" fill="${d.bg}"/>${d.body}</svg>`;
 
-export const AVATAR_IDS = DEFS.map((d) => d.id);
+const AVATAR_IDS = DEFS.map((d) => d.id);
 export const isBuiltinAvatar = (id: unknown): id is string => typeof id === 'string' && AVATAR_IDS.includes(id);
 export const builtinAvatarUrl = (id: string) => `/api/v1/avatars/${id}.svg`;
 export const avatarColor = (id: string) => DEFS.find((d) => d.id === id)?.bg ?? null;

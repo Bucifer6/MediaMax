@@ -8,7 +8,7 @@ import { fork, spawn, type ChildProcess, type StdioOptions } from 'node:child_pr
 import { isSea } from 'node:sea';
 
 /** Helpers that can run as a child of the standalone executable. */
-export const CHILD_NAMES = ['beat-this'] as const;
+const CHILD_NAMES = ['beat-this'] as const;
 export type ChildName = (typeof CHILD_NAMES)[number];
 
 const FLAG = '--vibe-child=';

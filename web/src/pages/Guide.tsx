@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { ProgramModal, ProgramPanel } from '../components/ProgramModal';
 import { formatTime } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/epg.css';
 
 const HOURS = 12;
@@ -199,7 +199,7 @@ export default function GuidePage() {
     today.setHours(0, 0, 0, 0);
     for (let i = -3; i <= 7; i++) {
       const d = new Date(today.getTime() + i * 86400000);
-      out.push({ label: i === 0 ? tr('web.calendar.today') : i === -1 ? tr('web.cards.yesterday') : i === 1 ? tr('web.cards.tomorrow') : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }), t: d.getTime() });
+      out.push({ label: i === 0 ? tr('web.calendar.today') : i === -1 ? tr('web.cards.yesterday') : i === 1 ? tr('web.cards.tomorrow') : d.toLocaleDateString(formatLocale(), { weekday: 'short', day: 'numeric' }), t: d.getTime() });
     }
     return out;
   }, []);
@@ -274,7 +274,7 @@ export default function GuidePage() {
           <div className="guide-grid" ref={scroller} onScroll={onScroll} style={{ ['--px' as string]: `${PX}px`, ['--ch-w' as string]: `${CH_W}px`, ['--row-h' as string]: `${ROW_H}px` }}>
             <div className="guide-inner" style={{ width: width + CH_W }}>
               <div className="guide-ruler">
-                <div className="guide-corner">{new Date(start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</div>
+                <div className="guide-corner">{new Date(start).toLocaleDateString(formatLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}</div>
                 <div className="guide-times" style={{ width }}>
                   {slots.map((t) => (
                     <span key={t} className="guide-time" style={{ left: ((t - start) / 60000) * PX }}>

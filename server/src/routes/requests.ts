@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type {
   BulkRequestAction, BulkUpdateUsersRequest, CreateIssueRequest, CreateMediaRequest, EditMediaRequest, NotificationAgent, RequestListQuery, RequestMediaType, User,
 } from '@mediamax/shared';
-import { requireAdmin, requireUser, requireActingUser } from '../http.js';
+import { requireAdmin, requireActingUser } from '../http.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { toInt } from '../util/misc.js';
 import { db } from '../db.js';

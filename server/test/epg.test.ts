@@ -404,6 +404,12 @@ test('global xz guide, priority changes, local file with time-zone override', { 
   assert.equal(row.start, new Date(hourStart - 2 * H - 2 * H).toISOString(), 'wall clock read as +02:00');
   await assert.rejects(epg.createEpgSource({ name: 'bad tz', kind: 'xmltv', config: { path: file, timezone: 'Mars/Olympus' } }), /time zone/);
   await assert.rejects(epg.createEpgSource({ name: 'rel', kind: 'xmltv', config: { path: 'relative.xml' } }), /absolute/);
+  // Any other file (a web page, a password file…) is refused with a reason rather than kept as an empty guide.
+  const junk = path.join(tmp, 'not-a-guide.txt');
+  fs.writeFileSync(junk, 'root:x:0:0:root:/root:/bin/bash\n<html><body>Sign in</body></html>\n');
+  const g4 = await epg.createEpgSource({ name: 'Junk', kind: 'xmltv', config: { path: junk } });
+  await epg.refreshEpgSource(g4.id); // the refresh creating it started
+  assert.match(epg.listEpgSources().find((s) => s.id === g4.id)!.lastError ?? '', /not an XMLTV guide/);
 });
 
 test('large guide refresh swaps channel by channel: old programmes replaced, dropped channels cleared, no staging rows left', async () => {

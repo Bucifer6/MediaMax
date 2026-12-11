@@ -47,7 +47,7 @@ const toRule = (r: Row): RecordingRule => ({
  * Mark scheduled recordings that would exceed their source's tuner/connection limit.
  * Greedy by priority (then creation time); in-progress recordings always keep their slot.
  */
-export function recomputeConflicts() {
+function recomputeConflicts() {
   const now = nowIso();
   const rows = db.all(`SELECT r.*, c.source_id, s.max_connections FROM recordings r JOIN channels c ON c.id = r.channel_id JOIN live_sources s ON s.id = c.source_id
     WHERE r.status IN ('scheduled','recording') AND r.end > ? ORDER BY CASE r.status WHEN 'recording' THEN 0 ELSE 1 END, r.priority DESC, r.created_at`, now);
@@ -233,11 +233,16 @@ export function cancelRecording(user: User, id: string) {
   if (r.created_by !== user.id && !user.isAdmin) throw forbidden();
   if (finishing.has(id)) throw badRequest('This recording is being saved; try again in a moment');
   const p = active.get(id);
-  if (p) {
-    p.kill('SIGINT');
+  if (p || r.status === 'scheduled' || r.status === 'recording') {
     db.run("UPDATE recordings SET status = 'cancelled' WHERE id = ?", id);
-  } else if (r.status === 'scheduled') {
-    db.run("UPDATE recordings SET status = 'cancelled' WHERE id = ?", id);
+    // A running ffmpeg saves what it recorded when it stops. Between two parts (the stream dropped, or the server
+    // restarted) none runs: save the parts recorded so far here, or they'd be lost.
+    if (p) p.kill('SIGINT');
+    else if (r.status === 'recording') {
+      resumeTries.delete(id);
+      resumeNotBefore.delete(id);
+      void finishRecording(id, null, '').catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
+    }
   } else {
     // Completed/failed: delete its file(s) + item.
     deleteRecordingFiles(r);
@@ -254,12 +259,16 @@ const safe = (s: string) => {
   return /^[.\s]*$/.test(n) ? 'Recording' : n;
 };
 
+/** The library recordings are imported into, marked `dvr`: only people with DVR permission see it (items.ts). */
 function ensureRecordingsLibrary(dir: string): string {
   const libs = db.all("SELECT * FROM libraries WHERE type = 'videos'");
   const hit = libs.find((l) => parseJson<string[]>(l.paths, []).includes(dir));
-  if (hit) return hit.id;
+  if (hit) {
+    if (!hit.dvr) db.run('UPDATE libraries SET dvr = 1 WHERE id = ?', hit.id);
+    return hit.id;
+  }
   const id = newId();
-  db.insert('libraries', { id, name: 'Recordings', type: 'videos', paths: JSON.stringify([dir]), fetch_metadata: 0, sort_order: 99, created_at: nowIso() });
+  db.insert('libraries', { id, name: 'Recordings', type: 'videos', paths: JSON.stringify([dir]), fetch_metadata: 0, sort_order: 99, created_at: nowIso(), dvr: 1 });
   return id;
 }
 

@@ -15,7 +15,7 @@ import { isoDurationMs } from './youtube.js';
 const ACCEPT = 'application/vnd.api+json';
 const MAX_PAGES = 1000;
 const LOOKUP_BATCH = 20;
-export const TIDAL_LIKED_UNREADABLE = "Tidal didn't share your collection tracks with this server: export them with TuneMyMusic and upload the file";
+const TIDAL_LIKED_UNREADABLE = "Tidal didn't share your collection tracks with this server: export them with TuneMyMusic and upload the file";
 
 const expired = () => new UpstreamError('Tidal sign-in has expired: sign in again', 'signin_expired', 401);
 

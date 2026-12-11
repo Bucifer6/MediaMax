@@ -121,7 +121,7 @@ export function RemoteAccessAdmin() {
       <div className="settings-card guidance">
         <h2><Icon name="shield" size={18} /> {tr('admin.remoteAccess.useHttps')}</h2>
         <p>{tr('admin.remoteAccess.upnpExposesVibeOver')} <a href="https://caddyserver.com" target="_blank" rel="noreferrer" className="link-strong">Caddy <Icon name="external" size={12} /></a> {tr('admin.remoteAccess.thisIsATwo')}</p>
-        <pre className="code-block"><code>{tr('admin.remoteAccess.mediaExampleCom', { value: st?.port ?? 8484 })}</code></pre>
+        <pre className="code-block"><code>{tr('admin.remoteAccess.mediaExampleCom', { value: String(st?.port ?? 8484) })}</code></pre>
         <p className="muted">{tr('admin.remoteAccess.pointADnsRecord')}</p>
         <h2><Icon name="server" size={18} /> {tr('admin.remoteAccess.runningInDocker')}</h2>
         <p className="muted">{tr('admin.remoteAccess.upnpDiscoveryNeedsTo')}<code>{'network_mode: host'}</code> {tr('admin.remoteAccess.inDockerComposeOr')} <code>{'--network host'}</code>{tr('admin.remoteAccess.withTheDefaultBridge')}</p>

@@ -39,7 +39,7 @@ function toNotification(r: Row, t: Translate): AppNotification {
 const SELECT = `SELECT n.*, COALESCE(i.thumb, i.poster, g.poster, p.poster) img FROM notifications n
   LEFT JOIN items i ON i.id = n.item_id LEFT JOIN items g ON g.id = i.grandparent_id LEFT JOIN items p ON p.id = i.parent_id`;
 
-export const unreadCount = (userId: string) => db.get<{ n: number }>('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read_at IS NULL', userId)!.n;
+const unreadCount = (userId: string) => db.get<{ n: number }>('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read_at IS NULL', userId)!.n;
 
 export function listNotifications(user: User, limit = 50, unreadOnly = false, t: Translate = userT(user)): NotificationsResponse {
   const rows = db.all(`${SELECT} WHERE n.user_id = ? ${unreadOnly ? 'AND n.read_at IS NULL' : ''} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?`, user.id, toInt(limit, 50, 1, 200));
@@ -100,7 +100,7 @@ export function notify(userId: string, n: NewNotification, loaded?: User): AppNo
 const code = (s: number | null, e: number | null): NotifyText | null => (s != null && e != null ? `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}` : e != null ? tx('server.notif.episodeNumber', { number: e }) : null);
 
 /** Who should hear about new episodes of `showId`: viewers who watched/started it or put it on My List. */
-export function showFollowers(showId: string): string[] {
+function showFollowers(showId: string): string[] {
   return db.all<{ uid: string }>(
     `SELECT DISTINCT ud.user_id uid FROM items e JOIN user_data ud ON ud.item_id = e.id
      WHERE e.grandparent_id = ? AND e.type = 'episode' AND (ud.played = 1 OR ud.position_ms > 0)

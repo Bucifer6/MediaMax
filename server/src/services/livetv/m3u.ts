@@ -1,5 +1,5 @@
 /** Extended M3U playlist parser (tvg-*, group-title, catchup attributes). */
-export interface M3uEntry {
+interface M3uEntry {
   name: string;
   url: string;
   tvgId: string | null;

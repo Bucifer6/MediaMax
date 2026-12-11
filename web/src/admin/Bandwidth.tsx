@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BandwidthReport } from '@mediamax/shared';
 import { formatBitrate } from '../utils/format';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import { chartWindow, hourlyRows, nearest, stackPaths, xTicks, yTicks } from './bandwidthChart';
 
 const H = 200;
@@ -10,7 +10,7 @@ const PAD = { top: 10, right: 12, bottom: 24, left: 64 };
 /** "0 kbps" rather than a dash: nothing streaming is a real value here. */
 export const rate = (kbps: number) => (kbps > 0 ? formatBitrate(kbps) : '0 kbps');
 
-const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const clock = (t: number) => new Date(t).toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' });
 
 /** Stacked area of the last 24 hours (home network below, remote on top), with a crosshair tooltip and a table view. */
 export function BandwidthChart({ report }: { report: BandwidthReport }) {

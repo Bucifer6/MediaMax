@@ -19,7 +19,7 @@
 const WINDOW_MS = 30_000;
 const MIN_SEGMENT_BYTES = 256 * 1024;
 const SPEED_KEEP_MS = 4 * 3600_000;
-export const BUCKET_MS = 250;
+const BUCKET_MS = 250;
 const SKIP_START_MS = 1000;
 const MIN_RUN_BUCKETS = 3;
 
@@ -47,7 +47,7 @@ export function recordSent(sessionId: string, bytes: number, at = Date.now()) {
 }
 
 /** One connection-speed sample (kbps). */
-export function recordSpeed(sessionId: string, kbps: number, at = Date.now()) {
+function recordSpeed(sessionId: string, kbps: number, at = Date.now()) {
   if (!(kbps > 0) || !Number.isFinite(kbps)) return;
   const l = meter(sessionId).speeds;
   l.push({ at, kbps: Math.round(kbps) });

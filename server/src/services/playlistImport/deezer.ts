@@ -8,7 +8,7 @@ export const MAX_PLAYLIST_TRACKS = 10_000;
 const PAGE = 100;
 const PRIVATE_MSG = 'This Deezer playlist is private: make it public in Deezer, or upload an export file';
 
-export const isDeezerHost = (h: string) => h === 'deezer.com' || h.endsWith('.deezer.com');
+const isDeezerHost = (h: string) => h === 'deezer.com' || h.endsWith('.deezer.com');
 
 /** /<lang>/playlist/<id> on a deezer.com host → the playlist id. */
 export function deezerPlaylistId(u: URL): string | null {

@@ -44,7 +44,7 @@ export interface TvSchedule {
 }
 
 /** Status + next airing episode from a TMDB `/tv/{id}` response. */
-export function scheduleFrom(t: any): TvSchedule {
+function scheduleFrom(t: any): TvSchedule {
   const n = t?.next_episode_to_air;
   return {
     status: typeof t?.status === 'string' ? t.status : null,
@@ -83,7 +83,7 @@ let lastCall = 0;
  * lookups that decide a match, so a failed lookup is not mistaken for "TMDB has no such title": the item is not marked
  * as fetched and the next scan or the missing-metadata task tries it again.
  */
-export class TmdbUnavailableError extends Error {
+class TmdbUnavailableError extends Error {
   constructor(path: string) {
     super(`TMDB unavailable (${path})`);
     this.name = 'TmdbUnavailableError';

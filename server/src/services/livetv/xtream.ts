@@ -34,7 +34,7 @@ async function getJson<T>(c: XtreamCreds, params: Record<string, string>, timeou
   }
 }
 
-export interface XtreamAuth {
+interface XtreamAuth {
   user_info?: { auth?: number; status?: string; exp_date?: string | null; active_cons?: string | number; max_connections?: string | number; is_trial?: string | number; allowed_output_formats?: string[] };
   server_info?: { url?: string; port?: string; https_port?: string; server_protocol?: string; timezone?: string; timestamp_now?: number };
 }
@@ -75,7 +75,7 @@ export interface XVodInfo {
 }
 export const vodInfo = (c: XtreamCreds, id: string) => getJson<XVodInfo>(c, { action: 'get_vod_info', vod_id: id });
 
-export interface XEpisode { id: string; episode_num: number | string; title?: string; container_extension?: string; season?: number | string; info?: { plot?: string; duration_secs?: number; movie_image?: string; releasedate?: string; rating?: string | number; air_date?: string } }
+interface XEpisode { id: string; episode_num: number | string; title?: string; container_extension?: string; season?: number | string; info?: { plot?: string; duration_secs?: number; movie_image?: string; releasedate?: string; rating?: string | number; air_date?: string } }
 export interface XSeriesInfo {
   seasons?: { season_number: number; name?: string; cover?: string; cover_big?: string; overview?: string; air_date?: string }[];
   info?: XSeries;

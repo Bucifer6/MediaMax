@@ -35,7 +35,7 @@ Activează **Profil pentru copii** când adaugi sau editezi un profil. Un profil
 - folosește o temă mai simplă și jucăușă;
 - nu are pagina Descoperă sau cereri și nici TV live, decât dacă administratorul permite.
 
-Trecerea de la un profil pentru copii la profilul proprietarului cere PIN-ul proprietarului, dacă e setat, ca cei mici să nu poată schimba singuri înapoi.
+Trecerea de la un profil pentru copii la un profil de adult cere PIN-ul acelui profil sau, dacă nu are unul, parola titularului contului, ca cei mici să nu poată schimba singuri. Dacă titularul se conectează doar prin autentificare unică (fără parolă), setează un PIN pentru acel profil.
 
 ## Ce nu pot face profilurile {#what-profiles-can-t-do}
 

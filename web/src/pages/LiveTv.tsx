@@ -127,7 +127,7 @@ export default function LiveTvPage() {
         <div className="segmented lt-kind" role="tablist" aria-label={tr('web.liveTv.tvOrRadio')}>
           {(['tv', 'radio'] as const).map((k) => (
             <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'active' : ''} onClick={() => { setKind(k); filter('', false); }}>
-              <Icon name={k === 'tv' ? 'tv' : 'music'} size={16} /> {k === 'tv' ? 'TV' : tr('web.sourceForm.radio')}
+              <Icon name={k === 'tv' ? 'tv' : 'music'} size={16} /> {k === 'tv' ? tr('web.requests.quotaTv') : tr('web.sourceForm.radio')}
             </button>
           ))}
         </div>
@@ -150,7 +150,7 @@ export default function LiveTvPage() {
 
       <section className="lt-on-now" aria-labelledby="lt-on-now">
         <div className="lt-list-head">
-          <h2 id="lt-on-now">{kind === 'radio' ? tr('web.sourceForm.radio') : tr('web.liveTv.onNow')}{total > 0 && <span className="lt-count">{total.toLocaleString()} {kind === 'radio' ? 'station' : 'channel'}{total === 1 ? '' : 's'}</span>}</h2>
+          <h2 id="lt-on-now">{kind === 'radio' ? tr('web.sourceForm.radio') : tr('web.liveTv.onNow')}{total > 0 && <span className="lt-count">{tr(kind === 'radio' ? 'web.liveTv.stationCount' : 'web.liveTv.channelCount', { count: total })}</span>}</h2>
           <Input icon="search" inputSize="sm" className="lt-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('web.liveTv.findAChannel')} aria-label={tr('admin.guideAdmin.searchChannels')} />
         </div>
         <div className="chip-scroller lt-filters" role="group" aria-label={tr('web.liveTv.filterChannels')}>

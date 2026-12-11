@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-10 (branch claude/intelligent-pascal-xd8edr)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, the owner's four security choices)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -26,6 +26,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Copies of shared code: `node scripts/sync-types.mjs` (CI fails if they drift).
 - Server tests: `npm test` (all) · one file: `cd server && node --import tsx --import ./test/setup.ts --test test/<name>.test.ts`.
 - Web tests: `npm test -w web` · Mobile: `cd apps/mobile && npx tsc --noEmit && npm test`.
+- Unused code: `server/tsconfig.json` and `shared/tsconfig.json` have `noUnusedLocals` + `noUnusedParameters`, so the build
+  fails on an unused import, variable, parameter or non-exported function (shared has them too, because its synced copies
+  in server/src are compiled with them). Export only what another file (a test included) imports.
+- Speed: `npm run perf` (see docs/PERFORMANCE.md) · one request's SQL: `node scripts/perf/trace.mjs <api path>`.
 
 ## Areas
 ### Shared contract (`shared/src/`)
@@ -84,6 +88,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   clamped; a free-form field sent as `null` is cleared. Language prefs are only checked when they change, so old stored values survive.
 - Watch out: new users and profiles get `NEW_USER_PREFS` stored (Original quality: `maxBitrate: null, autoQuality: false`), not `DEFAULT_PREFS`:
   a default changed in `DEFAULT_PREFS` also changes every existing user who never saved that field.
+- Watch out (sign-in lockout, `auth.ts` `failures`): wrong passwords lock `u:<username>@<address>` (5 tries, that client only, so nobody
+  can lock the admin out from elsewhere); wrong two-step codes also add up on `u:<username>` from every client (50); PINs lock
+  `p:<userId>`; confirm-with-password `c:<userId>`. `routes/auth.ts` adds a per-address limit (10 per 10 minutes). "Address" is
+  `util/lockout.ts limitAddress`: IPv6 counts by its /64, or one client could guess from endless addresses.
+- Watch out (profiles, `profiles.ts switchProfile`): a target with a PIN takes its PIN; a kids profile leaving for a grown-up profile
+  with no PIN takes the account owner's password (`password_required` / `password_invalid`, the owner's `c:` lockout); an owner
+  with no password (SSO only) gets `pin_needed`. Web `ProfilePicker.tsx` and app `app/profiles.tsx` show the password field.
 
 ### Library watching (`server/src/services/watcher.ts`, `storage/storage.ts`, `storage/mounts.ts`)
 - Does: Admin → Storage → Detect new files. `auto` (default) = native watchers on local folders, polling (every
@@ -330,9 +341,57 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
+| `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
+| `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |
+| `http.ts authHook` / `addressTokenGuard`, `app.ts corsFor` | media URLs on web, app and Cast (HLS, downloads, subtitles, trickplay, CSV), TV wrappers' `/system/info` check, Subsonic web players, plugin pages | `address-token-cors.test.ts`, `security-audit.test.ts`, `streaming.test.ts`, `pairing.test.ts` |
+| `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
+| `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
+| `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
+| `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things
 - Env overrides for outside services: `MEDIAMAX_<SERVICE>_API_BASE` (e.g. `MEDIAMAX_INTRODB_API_BASE`, `MEDIAMAX_ANISKIP_API_BASE`,
   `MEDIAMAX_MDBLIST_API_BASE`, `MEDIAMAX_TRAKT_API_BASE`, `MEDIAMAX_SIMKL_API_BASE`).
-- Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one.
+- Write-only secrets: `settings.ts SECRET_FIELDS` + `SECRET_MASK` ('••••'): a masked value sent back keeps the stored one;
+  text typed next to the mask (plain fields show it) replaces it (`unmask`: "•" never belongs to a key).
+- Why a fetch failed, in words: `util/net.ts fetchFailure(e)` ("connection refused", "host not found", "timed out"); any
+  `scheme://…` address in the error text is replaced (it may carry a token or password). Used by arr, the server imports,
+  webhooks and notification agents.
+- Watch out: the settings pages send every field on each save. `updateSettings` checks only new or changed values (public URL,
+  webhooks, plugin repositories), so a value saved before a check existed doesn't block the rest. Plugin repositories:
+  `settings.ts isPluginRepository` (https, or http on this computer), the same rule `plugins.ts catalog()` uses.
+- Watch out (access): Movie Match shows each viewer only the matches they may see (`decide/match.ts`); playlists never copy a
+  member's art (`items.ts`); library folder paths are admin-only (`routes/library.ts`); a damaged report keeps its first
+  reporter (`damaged.ts`); the now-playing status filters "recently added" per viewer (`smarthome/nowplaying.ts`).
+- Watch out (auth, `http.ts authHook`): a token in the address (`?token=`) is a media credential whatever its kind (`inAddress` +
+  `viaUrlToken`): writes with one are not signed in, `requireAdmin` refuses it, and `addressTokenGuard` turns a 2xx JSON answer
+  into 403 `url_token_media_only`. A route clients open by URL must answer non-JSON (media, image, file); everything else takes the
+  token in a header. Not covered: `routes/ws.ts` still reads a session from the address (apps before 1.0.11), plugin pages
+  (`mmp_`, `routes/plugins.ts`) and `?api_key=`.
+- Watch out (CORS, `app.ts corsFor`): full CORS with credentials only for the request's own host, the Public URL and Admin → Network
+  → Other websites (`NetworkSettings.allowedOrigins`, kept as origins). Any other site gets `/api/v1/system/info` (TV wrappers check
+  an address with it), GET/HEAD with `?token=` (Cast's default receiver, players), any method with `?token=` under
+  `/api/v1/plugins/` (plugin admin pages: a sandboxed frame, `Origin: null`) and `/rest/` (Subsonic web players), without
+  credentials. Any `token=` in the URL opens CORS, even a junk one: safe only because no route trusts cookies, and the
+  home-network routes check `assertNotCrossSite`; keep both true.
+- Watch out (recordings): `libraries.dvr` marks the DVR's library (`dvr.ts ensureRecordingsLibrary`); `items.ts allowedLibraryIds`
+  hides it from users without DVR permission, except kids profiles of an account that may record (rating limits as anywhere).
+  A `videos` library whose folder list includes the recordings folder itself is marked too: point recordings at a folder of
+  their own, or that whole library is hidden from people without DVR permission.
 - Errors: `server/src/util/errors.ts` (`HttpError`, `badRequest`, `forbidden`, `notFound`).
+- Background child processes (ffmpeg, whisper, tesseract …): `util/lowPriority.ts lowPriority(spawn(…))` (nice 19 / IDLE).
+- DJ / sound analysis PCM: one ffmpeg decoder at `soundAnalysis.ts RATE`, `services/dj/soundAnalysis.ts decodeWindow`
+  (`analysis.ts decodePcm` wraps it). `dj/beatThisChild.ts` keeps its own 22050 Hz decoder on purpose: it is a child
+  process that imports nothing from the server.
+- Watch out (web): React passes submit and key events up through portals, so a `<form>` in a dialog opened from another
+  form (FolderBrowser in LibraryForm) must `stopPropagation` its submit. Every open `Modal` listens on window: only the
+  top-most `.modal` answers Escape and Tab (`components/ui.tsx`). `Dropdown` gives focus back to its button on Escape and
+  before running an item, and moves with Up/Down/Home/End unless tv/spatial.ts already handled the key. The player's
+  `Popover` (player/controls.tsx) catches Escape on document in the capture phase, before the player's own handler (which
+  would leave the player), so it also hides the TV remote's Back from the player: it gives focus back to its button itself.
+- Watch out (web): when a request starts work the server reports by event (tasks, scans, history import), set the
+  "running" state before awaiting the reply: a quick job's "finished" event can arrive before it (Tasks.tsx, Libraries.tsx,
+  HistoryImport.tsx).
+- Watch out: server tests load modules with `await import('../src/…')`, which dead-code tools (knip) don't follow; grep
+  `server/test` before removing an export. `toUser(row, allRows?)`: pass every user row when converting a list (no query per user).

@@ -117,7 +117,7 @@ function Profile() {
           <p className="muted">{user.parentUserId ? (user.ownerName ? tr('settings.profileOnAccount', { name: user.ownerName }) : tr('settings.profileOnAnAccount')) : `@${user.username}`} {user.isAdmin && <Badge tone="primary">{tr('nav.admin')}</Badge>}</p>
         </div>
       </div>
-      <Field label={tr('settings.displayName')} hint={user.parentUserId ? tr('settings.theAccountOwnerCan') : undefined}><input className="input" value={name} onChange={(e) => setName(e.target.value)} disabled={!!user.parentUserId} /></Field>
+      <Field label={tr('settings.displayName')} hint={user.parentUserId ? tr('settings.theAccountOwnerCan') : undefined}><input className="input" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} disabled={!!user.parentUserId} /></Field>
       <div className="form-actions"><button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <Spinner size={18} /> : tr('settings.audio.save')}</button></div>
     </form>
   );

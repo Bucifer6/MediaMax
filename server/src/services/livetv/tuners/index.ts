@@ -16,7 +16,7 @@ import * as e2 from './enigma2.js';
 import * as satip from './satip.js';
 import type { TunerOptions, TunerSync } from './types.js';
 
-export { discoverAll, discoverSatip, discoverHdhomerun, type DiscoveredDevice } from './discovery.js';
+export { discoverAll } from './discovery.js';
 export type { TunerOptions } from './types.js';
 
 const log = logger('tuners');

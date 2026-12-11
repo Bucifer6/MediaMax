@@ -32,7 +32,7 @@ export interface TunerSync {
   warnings: string[];
 }
 
-export interface GuideChannelOut {
+interface GuideChannelOut {
   id: string;
   name: string;
   altNames: string[];
@@ -41,7 +41,7 @@ export interface GuideChannelOut {
   icon: string | null;
 }
 
-export interface GuideProgrammeOut {
+interface GuideProgrammeOut {
   channel: string;
   start: string;
   end: string;

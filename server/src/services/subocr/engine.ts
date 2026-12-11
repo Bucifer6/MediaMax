@@ -12,11 +12,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { spawn } from 'node:child_process';
 import type { OcrEngineReport } from '@mediamax/shared';
 import { config } from '../../config.js';
 import { REMOTE_PROTOCOLS } from '../../util/misc.js';
+import { lowPriority } from '../../util/lowPriority.js';
 import { findOnPath } from '../subtitleProviders/tools.js';
 import { translator } from '../translate.js';
 import type { Translate } from '../i18n/core.js';
@@ -32,10 +32,10 @@ export function resolveTesseract(): string | null {
   return findOnPath(['tesseract']);
 }
 
-export interface CaptureResult { ok: boolean; code: number | null; stdout: string; stderr: string; aborted: boolean }
+interface CaptureResult { ok: boolean; code: number | null; stdout: string; stderr: string; aborted: boolean }
 
 /** Run a program at the lowest priority and collect its output; killed on timeout or abort. */
-export function runCapture(bin: string, args: string[], opts: { timeoutMs: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv }): Promise<CaptureResult> {
+function runCapture(bin: string, args: string[], opts: { timeoutMs: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv }): Promise<CaptureResult> {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -47,11 +47,7 @@ export function runCapture(bin: string, args: string[], opts: { timeoutMs: numbe
       resolve({ ok: false, code: null, stdout: '', stderr: (e as Error).message, aborted: false });
       return;
     }
-    try {
-      if (p.pid) os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
-    } catch {
-      /* not permitted: normal priority */
-    }
+    lowPriority(p);
     const kill = () => {
       aborted = true;
       p.kill('SIGKILL');
@@ -172,7 +168,7 @@ export function parseShowinfoTime(line: string): number | null {
 }
 
 /** One text block of a closed screen change, cut out for Tesseract. */
-export interface BlockImage { image: GrayFrame; top: boolean; box: Box }
+interface BlockImage { image: GrayFrame; top: boolean; box: Box }
 /** A screen change that has ended: its time and text blocks. */
 export interface RawEvent { startMs: number; endMs: number; blocks: BlockImage[] }
 
@@ -234,12 +230,7 @@ export async function readBitmapTrack(
   opts: { durationMs?: number | null; signal?: AbortSignal; onEvent: (e: RawEvent) => Promise<void> | void; onTime?: (ms: number) => void },
 ): Promise<number> {
   if (opts.signal?.aborted) throw new Error('stopped');
-  const proc = spawn(config.ffmpeg, ocrExtractArgs(input, streamIndex), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  try {
-    if (proc.pid) os.setPriority(proc.pid, os.constants.priority.PRIORITY_LOW);
-  } catch {
-    /* normal priority */
-  }
+  const proc = lowPriority(spawn(config.ffmpeg, ocrExtractArgs(input, streamIndex), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
   const kill = () => proc.kill('SIGKILL');
   opts.signal?.addEventListener('abort', kill, { once: true });
   // Frame times from showinfo, in frame order; a frame may arrive on stdout before its line on stderr.

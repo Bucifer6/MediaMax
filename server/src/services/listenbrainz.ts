@@ -30,7 +30,7 @@ const MAX_QUEUE = 5000;
 
 interface Account { user_id: string; token: string; username: string | null; server_url: string | null; scrobble: number; feedback: number; last_error: string | null }
 
-export class LbError extends Error {
+class LbError extends Error {
   constructor(message: string, readonly status: number | null, readonly retryable: boolean) {
     super(message);
   }
@@ -334,7 +334,7 @@ function kindOf(title: string, patch: string | undefined): LbRecommendationList[
 }
 
 /** JSPF playlist tracks → raw recommendations. */
-export function jspfTracks(pl: any): RawRec[] {
+function jspfTracks(pl: any): RawRec[] {
   return (pl?.track ?? []).map((t: any) => {
     const ids = ([] as string[]).concat(t.identifier ?? []);
     const rec = ids.map((i) => MB_REC.exec(i)?.[1]).find(Boolean) ?? null;
@@ -345,7 +345,7 @@ export function jspfTracks(pl: any): RawRec[] {
 }
 
 /** Match recommendations to library tracks the user can see: by recording MBID, else artist + title. */
-export function matchToLibrary(user: User, recs: RawRec[]): LbRecommendedTrack[] {
+function matchToLibrary(user: User, recs: RawRec[]): LbRecommendedTrack[] {
   const mbids = [...new Set(recs.map((r) => r.recordingMbid).filter(isMbid))];
   const byMbid = new Map<string, Item>();
   for (let i = 0; i < mbids.length; i += 300) {

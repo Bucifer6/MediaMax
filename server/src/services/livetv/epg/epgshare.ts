@@ -12,7 +12,7 @@ import { logger } from '../../../util/log.js';
 import { getKv, setKv } from '../../settings.js';
 
 const log = logger('epgshare');
-export const EPGSHARE_BASE = 'https://epgshare01.online/epgshare01/';
+const EPGSHARE_BASE = 'https://epgshare01.online/epgshare01/';
 
 /** Country files (as listed on the site, Nov 2026). */
 const FILES: [file: string, country: string, name: string][] = [
@@ -34,7 +34,7 @@ const FILES: [file: string, country: string, name: string][] = [
   ['UY1', 'UY', 'Uruguay'], ['VN1', 'VN', 'Vietnam'], ['ZA1', 'ZA', 'South Africa'],
 ];
 
-export const presetId = (file: string) => `epgshare01-${file.toLowerCase()}`;
+const presetId = (file: string) => `epgshare01-${file.toLowerCase()}`;
 export const EPGSHARE_PRESETS: EpgPreset[] = FILES.map(([file, country, name]) => ({
   id: presetId(file), provider: 'epgshare01', country, countryName: name, name: `epgshare01 · ${name} (${file})`, url: `${EPGSHARE_BASE}epg_ripper_${file}.xml.gz`,
 }));
@@ -124,12 +124,10 @@ const defaultFetch: Fetcher = async (url) => {
   return res.text();
 };
 
-/** Score every country file against the live channels (TV only; radio rarely has a guide). */
-export async function detectFiles(fetcher: Fetcher = defaultFetch): Promise<{ file: string; score: number }[]> {
-  return (await detect(fetcher)).scores;
-}
-
-/** detectFiles, plus how many live channels there were and how many country lists could not be fetched. */
+/**
+ * Score every country file against the live channels (TV only; radio rarely has a guide), plus how many live channels
+ * there were and how many country lists could not be fetched.
+ */
 async function detect(fetcher: Fetcher = defaultFetch): Promise<{ scores: { file: string; score: number }[]; channels: number; failed: number }> {
   const names = db.all<{ name: string }>(
     `SELECT COALESCE(json_extract(c.custom, '$.name'), c.name) name FROM channels c JOIN live_sources s ON s.id = c.source_id

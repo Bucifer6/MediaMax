@@ -5,10 +5,10 @@
  */
 import { USER_AGENT } from '../../../util/userAgent.js';
 import { trimTrailingSlashes } from '../../../util/misc.js';
-export const HDHR_DEFAULT_GUIDE = 'https://api.hdhomerun.com/api/guide.php';
-export const hdhrGuideUrl = () => process.env.MEDIAMAX_HDHR_GUIDE_URL || HDHR_DEFAULT_GUIDE;
+const HDHR_DEFAULT_GUIDE = 'https://api.hdhomerun.com/api/guide.php';
+const hdhrGuideUrl = () => process.env.MEDIAMAX_HDHR_GUIDE_URL || HDHR_DEFAULT_GUIDE;
 
-export interface HdhrGuideProgramme {
+interface HdhrGuideProgramme {
   StartTime: number;
   EndTime: number;
   Title: string;
@@ -30,7 +30,7 @@ export interface HdhrGuideChannel {
   Guide?: HdhrGuideProgramme[];
 }
 
-export function deviceBase(url: string): string {
+function deviceBase(url: string): string {
   const base = trimTrailingSlashes(url.trim()).replace(/\/(lineup|discover)\.json$/i, '');
   return /^https?:\/\//i.test(base) ? base : `http://${base}`;
 }

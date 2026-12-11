@@ -13,12 +13,12 @@ import { USER_AGENT } from '../../../util/userAgent.js';
 import crypto from 'node:crypto';
 import { trimTrailingSlashes } from '../../../util/misc.js';
 
-export const SD_DEFAULT_BASE = 'https://json.schedulesdirect.org/20141201';
+const SD_DEFAULT_BASE = 'https://json.schedulesdirect.org/20141201';
 /** Overridable for tests and self-hosted mirrors. */
-export const sdBase = () => trimTrailingSlashes(process.env.MEDIAMAX_SD_URL || SD_DEFAULT_BASE);
+const sdBase = () => trimTrailingSlashes(process.env.MEDIAMAX_SD_URL || SD_DEFAULT_BASE);
 export const SD_USER_AGENT = `${USER_AGENT} (self-hosted media server)`;
-export const SD_BATCH = 5000;
-export const SD_ARTWORK_BATCH = 500;
+const SD_BATCH = 5000;
+const SD_ARTWORK_BATCH = 500;
 const TOKEN_TTL_MS = 23 * 3600000;
 
 export const sha1Hex = (s: string) => crypto.createHash('sha1').update(s, 'utf8').digest('hex');
@@ -44,7 +44,7 @@ export interface SdStationMapEntry {
   channelMinor?: number;
 }
 
-export interface SdStation {
+interface SdStation {
   stationID: string;
   name?: string;
   callsign?: string;

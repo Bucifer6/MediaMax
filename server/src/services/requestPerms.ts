@@ -14,8 +14,8 @@ import { parseJson } from '../util/misc.js';
 import { getSettings } from './settings.js';
 
 const LEVELS: RequestPermissionLevel[] = ['none', 'request', 'auto'];
-export const PERMISSION_KINDS: RequestPermissionKind[] = ['movie', 'show', 'movie4k', 'show4k', 'music', 'book'];
-export const QUOTA_KINDS: RequestQuotaKind[] = ['movie', 'show', 'music', 'book'];
+const PERMISSION_KINDS: RequestPermissionKind[] = ['movie', 'show', 'movie4k', 'show4k', 'music', 'book'];
+const QUOTA_KINDS: RequestQuotaKind[] = ['movie', 'show', 'music', 'book'];
 
 export const DEFAULT_PERMISSIONS: RequestPermissions = {
   movie: 'request', show: 'request', movie4k: 'none', show4k: 'none', music: 'request', book: 'request',
@@ -45,7 +45,7 @@ const quota = (q: unknown, base: RequestQuota): RequestQuota => {
 };
 
 /** Quotas seeded from the legacy "weekly limit" (which counted every request): the same number per kind per 7 days. */
-export const quotasFromWeekly = (weekly: number): RequestQuotas => {
+const quotasFromWeekly = (weekly: number): RequestQuotas => {
   const q = { limit: Math.max(0, Math.round(weekly || 0)), days: 7 };
   return { movie: { ...q }, show: { ...q }, music: { ...q }, book: { ...q } };
 };
@@ -61,7 +61,7 @@ export const defaultQuotas = (s: ReqSettings = getSettings().requests): RequestQ
   s.defaultQuotas ? normalizeQuotas(s.defaultQuotas, quotasFromWeekly(s.weeklyLimit ?? 0)) : quotasFromWeekly(s.weeklyLimit ?? 0);
 
 /** Permissions for a user row with nothing stored: what the old `allowRequest4k` + auto-approve list meant. */
-export function legacyPermissions(r: Row): RequestPermissions {
+function legacyPermissions(r: Row): RequestPermissions {
   const auto = (getSettings().requests.autoApproveUserIds ?? []).includes(r.id);
   const base: RequestPermissionLevel = auto ? 'auto' : 'request';
   const uhd: RequestPermissionLevel = r.allow_request_4k ? base : 'none';
@@ -134,7 +134,7 @@ export function effectivePermissions(user: User): RequestPermissions {
 export const canManageRequests = (user: User) => user.isAdmin || effectivePermissions(user).manageRequests;
 
 /** Permission kind for a request type (+4K copy). */
-export function permissionKind(type: RequestMediaType, uhd = false): RequestPermissionKind {
+function permissionKind(type: RequestMediaType, uhd = false): RequestPermissionKind {
   if (type === 'movie') return uhd ? 'movie4k' : 'movie';
   if (type === 'show') return uhd ? 'show4k' : 'show';
   if (type === 'book') return 'book';
@@ -153,10 +153,10 @@ export function requestLevel(user: User, type: RequestMediaType, also4k = false)
   return base === 'auto' && uhd === 'auto' ? 'auto' : 'request';
 }
 
-export const quotasFor = (user: User): RequestQuotas => (user.requestQuotas ? normalizeQuotas(user.requestQuotas, defaultQuotas()) : defaultQuotas());
+const quotasFor = (user: User): RequestQuotas => (user.requestQuotas ? normalizeQuotas(user.requestQuotas, defaultQuotas()) : defaultQuotas());
 
 /** Is this user exempt from the quota of a kind? */
-export function quotaExempt(user: User, kind: RequestQuotaKind): boolean {
+function quotaExempt(user: User, kind: RequestQuotaKind): boolean {
   if (user.isAdmin) return true;
   const s = getSettings().requests;
   const p = effectivePermissions(user);

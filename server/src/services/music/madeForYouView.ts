@@ -48,7 +48,7 @@ export function newReleaseSummary(userId: string, t: Translate = translator('en'
 }
 
 /** Mixes the person can't have yet for want of listening, in the order dailyMix, discoverWeekly, onRepeat. */
-export function lockedKinds(userId: string, now: number = Date.now()): MadeForYouLock[] {
+function lockedKinds(userId: string, now: number = Date.now()): MadeForYouLock[] {
   const stored = new Set(db.all<{ generated: string }>("SELECT generated FROM items WHERE type = 'playlist' AND owner_id = ? AND generated IS NOT NULL", userId).map((r) => r.generated));
   const has: Record<MadeForYouLock, boolean> = {
     dailyMix: [...stored].some((k) => k.startsWith('daily-mix-')),

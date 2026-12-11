@@ -1,6 +1,22 @@
 /** Shared bits of the sign-in failure lockouts (services/auth, services/profiles, routes/auth, routes/subsonic). */
 export type Failure = { n: number; until: number };
 
+/**
+ * The address a sign-in limit counts: IPv6 by its /64 (one home, or one attacker, holds a whole /64 and could otherwise
+ * guess from endless addresses), IPv4 and IPv4-mapped IPv6 as the IPv4 address.
+ */
+export function limitAddress(ip: string | null | undefined): string {
+  if (!ip) return '?';
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('%')[0].toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
 /** Failure maps are keyed by unauthenticated input (usernames, IPs): past this size, expired entries are dropped. */
 export const SWEEP_AT = 10_000;
 

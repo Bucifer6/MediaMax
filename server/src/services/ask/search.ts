@@ -90,7 +90,7 @@ const GROUP_OF = new Map<string, string[]>();
 for (const g of GROUPS) for (const w of g) GROUP_OF.set(w, [...new Set([...(GROUP_OF.get(w) ?? []), ...g])]);
 
 /** A keyword and its concept group, folded. */
-export const expandKeyword = (k: string) => {
+const expandKeyword = (k: string) => {
   const f = fold(k);
   return GROUP_OF.get(f) ?? GROUP_OF.get(f.replace(/s$/, '')) ?? [f];
 };
@@ -200,7 +200,7 @@ const canonGenres = (json: string) => {
 };
 
 /** Find the "like <title>" item in the viewer's libraries (exact title first, then prefix, then contains). */
-export function findLikeItem(user: User, title: string): { id: string; title: string; genres: string } | null {
+function findLikeItem(user: User, title: string): { id: string; title: string; genres: string } | null {
   const a = accessClause(user, 'i');
   const t = title.trim();
   if (!t) return null;

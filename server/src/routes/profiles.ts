@@ -7,16 +7,16 @@ import { avatarSvg, listAvatars } from '../services/avatars.js';
 import { HttpError, notFound, retryLater } from '../util/errors.js';
 import { saveAvatar } from './auth.js';
 import { stopUserSessions } from '../services/playback.js';
-import { sweepExpired, type Failure } from '../util/lockout.js';
+import { limitAddress, sweepExpired, type Failure } from '../util/lockout.js';
 
 /* Per-IP limit on PIN guesses across all profiles (the per-profile lockout lives in the service). */
 const attempts = new Map<string, Failure>();
 function ipLimit(ip: string | null) {
-  const a = attempts.get(ip ?? '?');
+  const a = attempts.get(limitAddress(ip));
   if (a && a.until > Date.now() && a.n >= 20) throw retryLater(429, 'Too many attempts. Try again in a few minutes.', 'too_many_attempts', (a.until - Date.now()) / 1000);
 }
 function ipFail(ip: string | null) {
-  const k = ip ?? '?';
+  const k = limitAddress(ip);
   const a = attempts.get(k);
   if (!a || a.until < Date.now()) {
     sweepExpired(attempts);
@@ -44,9 +44,10 @@ export default async function profileRoutes(app: FastifyInstance) {
     const ip = remoteAddr(req);
     ipLimit(ip);
     try {
-      return await profiles.switchProfile(ctx, req.params.id, req.body?.pin, ip ?? undefined);
+      return await profiles.switchProfile(ctx, req.params.id, req.body?.pin, ip ?? undefined, req.body?.password);
     } catch (e) {
-      if (e instanceof HttpError && e.statusCode === 401) ipFail(ip);
+      // "Enter the PIN / password" is the client asking what is needed, not a wrong guess.
+      if (e instanceof HttpError && e.statusCode === 401 && e.code !== 'pin_required' && e.code !== 'password_required') ipFail(ip);
       throw e;
     }
   });

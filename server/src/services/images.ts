@@ -76,7 +76,7 @@ const CACHE_EXT: Record<string, string> = {
 };
 
 /** How long a request waits for artwork on a slow share before answering "unavailable" (the copy carries on). */
-export const LOCAL_ARTWORK_WAIT_MS = 8000;
+const LOCAL_ARTWORK_WAIT_MS = 8000;
 const copying = new Map<string, Promise<string | null>>();
 
 /** cacheLocalCopy, once per image at a time, waited for at most LOCAL_ARTWORK_WAIT_MS. */
@@ -150,10 +150,6 @@ function signingKey(): Buffer {
     setKv(IMAGE_KEY, k);
   }
   return (imageKey = Buffer.from(k, 'base64url'));
-}
-/** Forget the cached key (tests, a restored database). */
-export function forgetImageKey() {
-  imageKey = null;
 }
 const signatureOf = (id: string) => crypto.createHmac('sha256', signingKey()).update(`image:${id}`).digest('base64url').slice(0, 22);
 

@@ -169,7 +169,7 @@ function validLiveIds(ids: string[] | null | undefined): string[] | null {
 }
 
 export async function createEpgSource(req: CreateEpgSourceRequest): Promise<EpgSource> {
-  if (!req?.name?.trim()) throw badRequest('Name is required');
+  if (typeof req?.name !== 'string' || !req.name.trim()) throw badRequest('Name is required');
   if (!['xmltv', 'schedulesdirect', 'hdhomerun'].includes(req.kind)) throw badRequest('Unknown guide kind');
   const { config, secret } = cleanConfig(req.kind, req.config ?? {});
   if (req.kind === 'schedulesdirect' && !secret) throw badRequest('Schedules Direct needs a password');
@@ -204,7 +204,7 @@ export function updateEpgSource(id: string, req: UpdateEpgSourceRequest): EpgSou
   if (req.enabled !== undefined) patch.enabled = !!req.enabled;
   if (!r.managed_by) {
     if (req.name !== undefined) {
-      if (!req.name.trim()) throw badRequest('Name is required');
+      if (typeof req.name !== 'string' || !req.name.trim()) throw badRequest('Name is required');
       patch.name = req.name.trim();
     }
     if (req.config) {
@@ -295,7 +295,7 @@ export function syncLegacyGuides(liveSourceId: string): boolean {
  * Guide drivers: provider guides that come from a device API instead of XMLTV (TVHeadend, Enigma2/OpenWebif).
  * Registered by services/livetv/tuners; the provider-guide row then holds `{ driver }` instead of `{ urls }`.
  */
-export interface GuideDriverSink {
+interface GuideDriverSink {
   channel(c: GuideChannelRec): void;
   decide(): void;
   programme(p: ProgrammeRec): void;
@@ -375,7 +375,7 @@ export interface GuideChannelRec {
   icon: string | null;
 }
 
-export interface ProgrammeRec {
+interface ProgrammeRec {
   channel: string;
   start: string;
   end: string;
@@ -439,7 +439,7 @@ function loadGuideChannels(guideId: string): GuideChannelRec[] {
 }
 
 /** Re-run automatic matching of one guide against all its live channels (no download). */
-export function matchGuide(guideId: string) {
+function matchGuide(guideId: string) {
   const g = getEpgSourceRow(guideId);
   storeCandidates(guideId, computeCandidates(g, loadGuideChannels(guideId)));
 }
@@ -653,11 +653,13 @@ async function loadXmltv(g: Row, w: GuideWriter, warnings: string[], ua: string 
   for (const input of inputs) {
     try {
       const stream = await openXmltv(input, { userAgent: ua });
-      await parseXmltvReadable(stream, {
+      const got = await parseXmltvReadable(stream, {
         timezone: c.timezone ?? null,
         onChannel: (ch) => w.channel({ id: ch.id, name: ch.names[0] ?? ch.id, altNames: ch.names.slice(1), callsign: null, number: ch.number ?? null, icon: ch.icon }),
         onProgramme: (p) => w.programme(p),
       });
+      // A web page or any other file parses as "nothing": say so instead of a quiet empty guide.
+      if (!got.channels && !got.programmes) throw new Error('This is not an XMLTV guide (no channels or programmes in it)');
       w.nextInput();
       ok++;
     } catch (e) {
@@ -718,7 +720,7 @@ function patchState(id: string, patch: Record<string, unknown>) {
 const sdErr = (e: unknown) => (e instanceof SdError ? new HttpError(e.status === 401 || e.status === 403 || e.code === 4003 ? 400 : 502, e.message, 'schedules_direct') : e);
 
 /** GET /status, keeping the account's lineup list in the source state. */
-export async function sdSyncStatus(id: string): Promise<SdStatus> {
+async function sdSyncStatus(id: string): Promise<SdStatus> {
   const client = sdClient(id);
   const st = await client.status();
   const lineups: SdLineup[] = (st.lineups ?? []).filter((l) => !l.isDeleted).map((l) => ({ lineup: l.lineup, name: l.name ?? l.lineup, transport: l.transport ?? '', location: l.location ?? '' }));
@@ -1039,7 +1041,7 @@ export function resolveMatches(channelIds?: string[]) {
 }
 
 /** Rebuild time-shifted programme copies (`sh:<minutes>:<id>`) for channels with an offset. */
-export function materializeShifts() {
+function materializeShifts() {
   const needed = db.all<{ k: string; s: string; ch: string; off: number }>('SELECT DISTINCT guide_key k, guide_source_id s, guide_channel_id ch, guide_offset off FROM channels WHERE guide_key IS NOT NULL AND guide_offset != 0 AND guide_source_id IS NOT NULL');
   db.tx(() => {
     db.run("DELETE FROM programs WHERE id >= 'sh:' AND id < 'sh;'");
@@ -1118,7 +1120,7 @@ function toMatch(r: Row): ChannelMatch {
   };
 }
 
-export function getMatch(channelId: string): ChannelMatch {
+function getMatch(channelId: string): ChannelMatch {
   const r = db.get(
     `SELECT c.*, s.name source_name, g.name guide_name, ec.name guide_channel_name, ${HAS_GUIDE_SQL} has_guide FROM channels c JOIN live_sources s ON s.id = c.source_id
      LEFT JOIN epg_sources g ON g.id = c.guide_source_id LEFT JOIN epg_channels ec ON ec.epg_source_id = c.guide_source_id AND ec.id = c.guide_channel_id WHERE c.id = ?`, nowIso(), channelId);

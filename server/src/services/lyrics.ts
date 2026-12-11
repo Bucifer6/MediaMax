@@ -54,14 +54,14 @@ interface Found {
 }
 
 /** Text (LRC or plain) → found lyrics; null when empty. */
-export function fromText(text: string, source: Source): Found | null {
+function fromText(text: string, source: Source): Found | null {
   const p = parseLrcText(text);
   if (p.synced.length) return { source, lines: p.synced, synced: true, meta: p.meta };
   const lines = plainToLines(p.plain);
   return lines.some((l) => l.text) ? { source, lines, synced: false, meta: p.meta } : null;
 }
 
-export function sidecarCandidates(file: string): { file: string; source: 'lrc' | 'txt' }[] {
+function sidecarCandidates(file: string): { file: string; source: 'lrc' | 'txt' }[] {
   const base = file.replace(/\.[^./\\]+$/, '');
   return [
     { file: `${base}.lrc`, source: 'lrc' },
@@ -71,7 +71,7 @@ export function sidecarCandidates(file: string): { file: string; source: 'lrc' |
   ];
 }
 
-export function readSidecar(file: string): Found | null {
+function readSidecar(file: string): Found | null {
   for (const c of sidecarCandidates(file)) {
     let buf: Buffer;
     try {
@@ -143,12 +143,12 @@ export async function readEmbedded(file: string): Promise<Found | null> {
 
 /* ------------------------------------------------------------------ user edits & offsets */
 
-export function getEdit(itemId: string): { lrc: string; editedAt: string } | null {
+function getEdit(itemId: string): { lrc: string; editedAt: string } | null {
   const r = db.get<{ lrc: string; edited_at: string }>('SELECT lrc, edited_at FROM lyrics_edits WHERE item_id = ?', itemId);
   return r ? { lrc: r.lrc, editedAt: r.edited_at } : null;
 }
 
-export function getUserOffset(userId: string, itemId: string): number {
+function getUserOffset(userId: string, itemId: string): number {
   return db.get<{ offset_ms: number }>('SELECT offset_ms FROM lyrics_offsets WHERE user_id = ? AND item_id = ?', userId, itemId)?.offset_ms ?? 0;
 }
 
@@ -228,7 +228,7 @@ function toLyrics(itemId: string, f: Found, extra: Partial<Lyrics> = {}): Lyrics
 }
 
 /** Local lyrics for a file (sidecar → embedded); synced beats plain. */
-export async function localLyrics(file: string): Promise<{ synced: Found | null; plain: Found | null }> {
+async function localLyrics(file: string): Promise<{ synced: Found | null; plain: Found | null }> {
   let plain: Found | null = null;
   const side = readSidecar(file);
   if (side?.synced) return { synced: side, plain: null };

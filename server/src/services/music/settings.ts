@@ -3,7 +3,7 @@ import { getKv, setKv, SECRET_MASK } from '../settings.js';
 
 /** Music identification settings (Server settings → Metadata → Music identification), stored under the `music` key. */
 
-export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
+const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   acoustid: { apiKey: process.env.ACOUSTID_API_KEY ?? null, autoIdentify: false, autoApplyScore: 0 },
   missingHide: { singles: true, eps: false, compilations: true, live: true, other: true },
   recognition: { enabled: true },

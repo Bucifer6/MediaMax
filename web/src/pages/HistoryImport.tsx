@@ -83,7 +83,9 @@ export function HistoryImportCard() {
       const body = source === 'plex'
         ? { source, pinId: pin?.pinId, serverId, ...want }
         : { source, url: url.trim() || undefined, username: username.trim(), password, ...want };
-      setJob(await api.historyImport.run(body));
+      const started = await api.historyImport.run(body);
+      // A quick failure can come by server event before this reply: keep the finished state, not "running".
+      setJob((cur) => (cur?.id === started.id && cur.status !== 'running' ? cur : started));
       setPassword('');
       if (source === 'plex') {
         setPin(null);

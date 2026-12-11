@@ -24,14 +24,15 @@ export function clientHeader(req: Pick<FastifyRequest, 'headers'>, name: string)
   return undefined;
 }
 
-export function extractToken(req: FastifyRequest): string | null {
+function headerToken(req: FastifyRequest): string | null {
   const h = req.headers.authorization;
   if (h?.startsWith('Bearer ')) return h.slice(7).trim();
-  const x = clientHeader(req, 'token');
-  if (x) return x;
+  return clientHeader(req, 'token') ?? null;
+}
+
+export function extractToken(req: FastifyRequest): string | null {
   const q = (req.query as Record<string, unknown> | undefined)?.token;
-  if (typeof q === 'string' && q) return q;
-  return null;
+  return headerToken(req) ?? (typeof q === 'string' && q ? q : null);
 }
 
 export async function authHook(req: FastifyRequest) {
@@ -42,8 +43,18 @@ export async function authHook(req: FastifyRequest) {
   const token = apiKey ? null : extractToken(req);
   req.auth = apiKey ? authenticateApiKey(apiKey) : authenticate(token);
   if (req.auth && token) rememberValidToken(token);
+  // A token in the address (<video>, <img>, downloads, Cast) only opens media, whatever kind of token it is (owner,
+  // 2026-12-11): reads only, never as an administrator, and no JSON answers (addressTokenGuard). Headers carry sessions.
+  if (req.auth && token && !headerToken(req)) req.auth = req.method === 'GET' || req.method === 'HEAD' ? { ...req.auth, viaUrlToken: true, inAddress: true } : null;
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
+}
+
+/** onSend: an API answer (JSON) to a token in the address is refused, so a leaked media link can't read the account. */
+export async function addressTokenGuard(req: FastifyRequest, reply: FastifyReply, payload: unknown) {
+  if (!req.auth?.inAddress || reply.statusCode >= 300 || !String(reply.getHeader('content-type') ?? '').includes('json')) return payload;
+  reply.code(403).type('application/json; charset=utf-8');
+  return JSON.stringify({ error: 'url_token_media_only', message: 'A token in the address only opens media; send it in the Authorization header', statusCode: 403 });
 }
 
 export function requireUser(req: FastifyRequest): AuthContext {

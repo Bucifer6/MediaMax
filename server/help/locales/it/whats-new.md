@@ -1,7 +1,18 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.20
+version: 1.0.21
 ---
+
+**Scelte di sicurezza e un controllo completo in 1.0.21**
+
+- **Per uscire da un profilo bambini serve un adulto.** Un profilo bambini che passa a un profilo senza PIN ora chiede la password del titolare dell'account. Se il titolare accede solo con il single sign-on, imposta invece un PIN su quel profilo.
+- **Le registrazioni sono per chi usa il DVR.** Solo gli amministratori e chi è autorizzato a usare il DVR vede la TV registrata. I profili bambini di quegli account vedono le registrazioni entro la loro classificazione.
+- **Nessun altro può bloccarti l'accesso.** Le password sbagliate ora bloccano un account solo per la rete da cui arrivano, così nessun altro può impedirti di accedere. I controlli della password attuale o del codice di verifica in due passaggi si fermano dopo 5 tentativi sbagliati.
+- **I link aprono solo i contenuti.** Un token di accesso in un indirizzo web ora apre solo video, musica, immagini e download. Gli altri siti web non possono più usare il tuo account dal browser, tranne quelli che un amministratore aggiunge in **Amministrazione → Rete → Altri siti web**. Gli script che mettono un token nell'indirizzo per chiamare l'API devono inviarlo nell'intestazione Authorization.
+- **Corretto:** annullare una registrazione tra due parti cancellava quanto già registrato; le impostazioni di Casa intelligente perdevano quello che scrivevi ogni pochi secondi; toccare una stella di valutazione sul telefono apriva un membro del cast; il pulsante Vai del selettore di cartelle salvava il modulo della libreria dietro di esso.
+- **Lettori:** il menu del timer di spegnimento, Esc, l'ordine casuale, svuotare la coda, Guarda di nuovo e segnare come riprodotti l'ultimo brano o l'ultima parte dell'audiolibro funzionano come devono.
+- **Amministrazione:** le attività e le scansioni della libreria non restano più su «In esecuzione…», Modifica permessi in blocco cambia solo ciò che hai cambiato, le chiavi nascoste non si rovinano più quando scrivi accanto, e gli errori del single sign-on appaiono come messaggi.
+- **Un server più leggero:** meno codice, e Amministrazione → Utenti si carica con 3 query al database invece di una per utente.
 
 **Set DJ più fluidi, notifiche a scelta e copertine delle playlist in 1.0.20**
 

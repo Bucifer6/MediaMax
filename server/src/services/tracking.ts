@@ -78,7 +78,7 @@ bus.on('watchlist.changed', ({ user, itemId, on }: { user: User; itemId: string;
 });
 
 /** Collects changes during one sync, then applies them in one transaction. */
-export class TrackingImport {
+class TrackingImport {
   readonly result: TrackingSyncResult = { watched: 0, resumed: 0, watchlist: 0, rated: 0, notInLibrary: 0 };
   private readonly changed = new Set<string>();
 

@@ -26,7 +26,7 @@ const log = logger('covers');
 
 /** Bump when the drawing changes: every cover is made again (old files go as their playlists are refreshed). */
 const COVER_VERSION = 2;
-export const COVER_SIZE = 600;
+const COVER_SIZE = 600;
 export const MIX_COVER_DIR = () => path.join(config.imageCacheDir, 'mixes');
 const FONT = 'Outfit-Bold.ttf';
 
@@ -46,7 +46,7 @@ const ACCENTS: Record<string, string> = {
 export type CoverKind = GeneratedKind | 'new-releases' | 'playlist';
 /** Accents for people's own playlists (autoCovers.ts), picked by the playlist's id so each keeps its colour. */
 export const PLAYLIST_ACCENTS = ['E8457A', '2EC4B6', 'F4A93B', '5B7CFA', '3DDC97', 'C246F0', 'FF7A3D'];
-export const accentOf = (kind: CoverKind) => ACCENTS[kind] ?? 'E8457A';
+const accentOf = (kind: CoverKind) => ACCENTS[kind] ?? 'E8457A';
 
 const hex = (c: string) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16));
 
@@ -110,7 +110,7 @@ export function coverFilter(n: number, accent: string, title: string | null, has
 }
 
 /** The Liked Songs cover graph: violet → pink diagonal gradient with a white heart (no inputs, no font). Pure. */
-export function likedFilter(): string {
+function likedFilter(): string {
   const S = COVER_SIZE;
   const grad = (a: number, b: number) => `'${a}+(${b - a})*(X+Y)/${2 * S}'`;
   // Heart: (x²+y²−1)³ − x²y³ ≤ 0 around the centre, scaled to a third of the cover.
@@ -214,8 +214,8 @@ export async function likedCover(): Promise<string | null> {
 
 /* ------------------------------ posters from a video frame ------------------------------ */
 
-export const POSTER_W = 400;
-export const POSTER_H = 600;
+const POSTER_W = 400;
+const POSTER_H = 600;
 /** Drawn fallback posters (and the frames they come from) live here; nothing else writes into it. */
 export const FALLBACK_ART_DIR = () => path.join(config.imageCacheDir, 'fallback');
 
@@ -240,7 +240,7 @@ export function wrapTitle(title: string, width = 14, maxLines = 3): string[] {
 }
 
 /** The graph of a 2:3 poster from one frame (input 0): cropped, darkened at the bottom, title (and year) from files. Pure. */
-export function framePosterFilter(lines: number, hasYear: boolean, hasFont: boolean): string {
+function framePosterFilter(lines: number, hasYear: boolean, hasFont: boolean): string {
   const W = POSTER_W;
   const H = POSTER_H;
   const parts = [

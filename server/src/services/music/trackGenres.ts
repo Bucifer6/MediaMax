@@ -15,7 +15,7 @@ export interface ResolvedStyles {
   learnedChristmas: boolean;
 }
 
-export const SOURCE_WEIGHT: Record<GenreSource, number> = {
+const SOURCE_WEIGHT: Record<GenreSource, number> = {
   own: 1.0, musicbrainz: 0.8, lastfm: 0.7, listenbrainz: 0.6, album: 0.45, artist: 0.3, learned: 0.25,
 };
 
@@ -32,9 +32,9 @@ const MIN_RELATIVE = 0.25;
  * An online source makes a song Christmas only when its whole-word Christmas tags carry at least this share of the
  * source's total tag count (an equal share per tag when counts are missing): a low-count tail tag is noise.
  */
-export const ONLINE_CHRISTMAS_MIN_SHARE = 0.2;
+const ONLINE_CHRISTMAS_MIN_SHARE = 0.2;
 /** Tags kept per online source and song (heaviest first): Last.fm sends up to 100, and its tail is noise. */
-export const MAX_TAGS_PER_SOURCE = 20;
+const MAX_TAGS_PER_SOURCE = 20;
 
 /**
  * Online tag text -> its style and whether it says Christmas. Crowd tags repeat across a library ("rock", "seen live"),

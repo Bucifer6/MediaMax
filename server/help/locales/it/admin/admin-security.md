@@ -30,7 +30,7 @@ docker exec crowdsec cscli machines add mediamax-dashboard --password '<choose o
 
 ## Protezione integrata {#built-in-protection}
 
-- Dopo 5 accessi non riusciti un account viene bloccato per 15 minuti, da qualunque indirizzo provengano i tentativi. Si sblocca da solo (oppure riavvia il server).
+- Dopo 5 accessi non riusciti un account viene bloccato per 15 minuti per l’indirizzo da cui provengono i tentativi (gli indirizzi IPv6 contano per il loro /64), così nessuno può bloccarti da altrove. I codici di verifica in due passaggi errati lo bloccano ovunque dopo 50 tentativi. Si sblocca da solo (oppure riavvia il server).
 - Gli accessi non riusciti vengono scritti in `logs/security.log`, che fail2ban e CrowdSec leggono.
 - Le chiavi API delle integrazioni sono di sola scrittura nelle pagine di amministrazione.
 

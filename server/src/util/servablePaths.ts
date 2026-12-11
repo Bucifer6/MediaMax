@@ -33,6 +33,7 @@ function toRoot(root: string): Root {
 const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const under = (p: string, prefix: string) => fold(p).startsWith(fold(prefix));
 
+/** Reads the libraries table on every call (a tiny table), so a library added a moment ago is served at once. */
 function load(): Root[] {
   const libPaths = db.all<{ paths: string }>('SELECT paths FROM libraries ORDER BY id').map((l) => l.paths);
   let recordings: string | null = null;
@@ -52,18 +53,13 @@ function load(): Root[] {
   return roots;
 }
 
-/** Read on every call (a tiny table), so a library added a moment ago is served at once. */
-export function servableRoots(): string[] {
-  return load().map((r) => r.prefix);
-}
-
 /** Drop the cached folder list (tests). */
 export function forgetServableRoots() {
   cached = null;
 }
 
 /**
- * `p` resolved to an absolute path when it lies inside one of `servableRoots()` (or `extraRoots`), else null.
+ * `p` resolved to an absolute path when it lies inside one of the folders `load()` lists (or `extraRoots`), else null.
  * Exact prefix match on the resolved path (no `..` escapes; a sibling such as D:\Movies2 never matches D:\Movies).
  */
 export function confinedPath(p: string, extraRoots: string[] = []): string | null {

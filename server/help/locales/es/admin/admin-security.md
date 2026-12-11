@@ -30,7 +30,7 @@ docker exec crowdsec cscli machines add mediamax-dashboard --password '<choose o
 
 ## Protección integrada {#built-in-protection}
 
-- Tras 5 inicios de sesión fallidos, una cuenta se bloquea durante 15 minutos, vengan de la dirección que vengan los intentos. Se desbloquea sola (o reinicia el servidor).
+- Tras 5 inicios de sesión fallidos, una cuenta se bloquea durante 15 minutos para la dirección de la que vinieron los intentos (las direcciones IPv6 cuentan por su /64), así que nadie puede bloquearte desde otro sitio. Los códigos de verificación en dos pasos incorrectos la bloquean en todas partes tras 50 intentos. Se desbloquea sola (o reinicia el servidor).
 - Los inicios de sesión fallidos se anotan en `logs/security.log`, que leen fail2ban y CrowdSec.
 - En las páginas de administración, las claves de API de las integraciones son de solo escritura.
 

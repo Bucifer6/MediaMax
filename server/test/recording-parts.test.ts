@@ -73,6 +73,30 @@ test('two parts are joined into one file, the parts removed, the gap noted and t
   assert.equal(db.get('SELECT path FROM media WHERE item_id = ?', api.itemId)!.path, p1);
   assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM media WHERE path = ?', p2)!.n, 0);
   assert.equal(completed, 1);
+
+  // Only people allowed to record see the Recordings library and what is in it (owner, 2026-12-11).
+  const { getUser } = await import('../src/services/auth.ts');
+  const { allowedLibraryIds, itemsByIds } = await import('../src/services/items.ts');
+  const libId = db.get<{ library_id: string }>('SELECT library_id FROM items WHERE id = ?', api.itemId)!.library_id;
+  assert.equal(db.get<{ dvr: number }>('SELECT dvr FROM libraries WHERE id = ?', libId)!.dvr, 1);
+  const viewer = getUser((await createUser({ username: 'rec-viewer', password: 'pw-123456', allowDvr: false })).id);
+  const recorder = getUser((await createUser({ username: 'rec-recorder', password: 'pw-123456', allowDvr: true })).id);
+  assert.ok(!allowedLibraryIds(viewer).includes(libId));
+  assert.deepEqual(itemsByIds(viewer, [api.itemId!]), []);
+  assert.ok(allowedLibraryIds(recorder).includes(libId));
+  assert.equal(itemsByIds(recorder, [api.itemId!]).length, 1);
+  // Kids profiles never record, but those of an account that may see recordings within their rating limit.
+  const { createProfile } = await import('../src/services/profiles.ts');
+  const kidsOf = async (owner: typeof viewer) => getUser((await createProfile(owner, owner.id, { displayName: `${owner.username} kids`, isKids: true })).id);
+  const recorderKids = await kidsOf(recorder);
+  const viewerKids = await kidsOf(viewer);
+  assert.equal(recorderKids.allowDvr, false);
+  assert.ok(allowedLibraryIds(recorderKids).includes(libId));
+  assert.ok(!allowedLibraryIds(viewerKids).includes(libId));
+  db.run("UPDATE items SET content_rating = 'TV-MA' WHERE id = ?", api.itemId);
+  assert.deepEqual(itemsByIds(recorderKids, [api.itemId!]), [], 'above the kids rating limit');
+  db.run("UPDATE items SET content_rating = 'TV-Y' WHERE id = ?", api.itemId);
+  assert.equal(itemsByIds(recorderKids, [api.itemId!]).length, 1);
 });
 
 test('when the parts cannot be joined nothing is lost: the leftover is tracked, shown and deleted with the recording', async () => {
@@ -106,6 +130,25 @@ test('when the parts cannot be joined nothing is lost: the leftover is tracked, 
   assert.ok(!fs.existsSync(p1) && !fs.existsSync(p2));
   assert.equal(db.get('SELECT 1 FROM recordings WHERE id = ?', 'rec-bad'), undefined);
   assert.equal(db.get('SELECT 1 FROM media WHERE path IN (?, ?)', p1, p2), undefined);
+});
+
+test('cancelling a recording between two parts keeps what was recorded (saved as cancelled), as when it is running', async () => {
+  const dir = path.join(recRoot, 'Late News');
+  fs.mkdirSync(dir, { recursive: true });
+  const p1 = path.join(dir, 'Late News (2026-03-01 2000).ts');
+  makeTs(p1, 3);
+  // The stream dropped and the next part has not started yet: still "recording", one part on disk, no ffmpeg.
+  insertRecording('rec-gap', 'Late News', { path: p1, parts: JSON.stringify([{ path: p1, startedAt: t(0), endedAt: t(10) }]) });
+  const saved = new Promise<void>((resolve) => bus.on('recording.completed', (r: any) => r.id === 'rec-gap' && resolve()));
+
+  cancelRecording(admin, 'rec-gap');
+  await saved;
+
+  const r = row('rec-gap');
+  assert.equal(r.status, 'cancelled');
+  assert.ok(fs.existsSync(p1), 'the recorded part is kept');
+  assert.equal(r.path, p1);
+  assert.ok(rec('rec-gap').itemId, 'and can be watched from the Recordings library');
 });
 
 test('a recording resumed after a restart records a new part and joins it when the programme ends', async (tt) => {

@@ -23,7 +23,7 @@ import { HW_LABELS, encoderFor, maxEncoderSessions } from './hwaccel.js';
 
 type Transcoding = ServerSettings['transcoding'];
 
-export const BASIC_ENTRY = 'basic';
+const BASIC_ENTRY = 'basic';
 export const SOFTWARE_ENTRY = 'software';
 
 /** What the transcode needs, for entry conditions. */
@@ -103,7 +103,7 @@ export function conditionsMatch(c: TranscodeTargetConditions | undefined, r: Sel
 }
 
 /** The detect result of an entry's device: by device key first (it follows the card when it is renumbered), else by node/index. */
-export function methodFor(t: Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): HwMethodResult | null {
+function methodFor(t: Pick<TranscodeTarget, 'hwAccel' | 'deviceKey' | 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, report: HwDetectReport | null, s: Pick<Transcoding, 'vaapiDevice' | 'gpuIndex' | 'qsvApi'>, platform: string = process.platform): HwMethodResult | null {
   if (!report || t.hwAccel === 'none') return report?.methods.find((m) => m.hwAccel === 'none') ?? null;
   const same = report.methods.filter((m) => m.hwAccel === t.hwAccel && m.available);
   if (t.deviceKey) {
@@ -173,7 +173,7 @@ export function entryCodec(hw: HwAccel, wanted: TranscodeVideoCodec, works: (c: 
 }
 
 /** Whether the detect step saw this device's decoder fail for this kind of source (8-bit H.264 / 10-bit HEVC). */
-export function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'sourceCodec' | 'tenBit'>): boolean {
+function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'sourceCodec' | 'tenBit'>): boolean {
   const failed = (x: HwMethodResult['decode']) => !!x && !x.works && !x.skipped;
   if (!m) return false;
   if (r.tenBit && failed(m.tenBit)) return true;

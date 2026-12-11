@@ -243,7 +243,7 @@ function visibleIds(user: User, ids: string[]): Set<string> {
 }
 
 /** Write one user's own haul (exported for tests). */
-export function writeOwnHaul(s: ImportSource, user: User, haul: Haul, job: SelfImportJob) {
+function writeOwnHaul(s: ImportSource, user: User, haul: Haul, job: SelfImportJob) {
   const all = [...haul.watched, ...haul.resume, ...haul.favorites, ...haul.history];
   const ok = visibleIds(user, [...new Set(all.filter((x) => x.m).map((x) => x.m!.id))]);
   const seen = (x: { m: { id: string } | null }) => !!x.m && ok.has(x.m.id);

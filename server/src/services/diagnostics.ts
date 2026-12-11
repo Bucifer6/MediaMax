@@ -30,7 +30,7 @@ const PUBLIC_VIEWS: Record<string, () => unknown> = {
   securityDashboard: () => publicSecuritySettings(),
 };
 
-export const REDACTED = '[redacted]';
+const REDACTED = '[redacted]';
 
 /** Setting keys that are dropped outright (signing secrets with no diagnostic value). */
 // watch:pollSignatures lists every library folder path: not needed for a bug report.
@@ -59,7 +59,7 @@ export function redactUrl(value: string): string {
 }
 
 /** Deep copy of settings-like data with every secret removed. */
-export function redactValue(v: unknown, key = '', depth = 0): unknown {
+function redactValue(v: unknown, key = '', depth = 0): unknown {
   if (depth > 12) return REDACTED;
   if (v === null || v === undefined) return v;
   if (typeof v === 'string') {
@@ -92,7 +92,7 @@ export function redactText(text: string): string {
 }
 
 /** The last `maxBytes` of a file, starting at a line boundary. */
-export function tail(file: string, maxBytes: number): string {
+function tail(file: string, maxBytes: number): string {
   let fd: number | null = null;
   try {
     const size = fs.statSync(file).size;

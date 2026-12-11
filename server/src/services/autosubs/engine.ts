@@ -14,6 +14,7 @@ import type { AutoSubtitleSettings, AutoSubtitleStatus, WhisperEngineReport, Whi
 import { config } from '../../config.js';
 import { logger } from '../../util/log.js';
 import { readZip } from '../../util/zip.js';
+import { lowPriority } from '../../util/lowPriority.js';
 import { findOnPath } from '../subtitleProviders/tools.js';
 import { openaiUrl } from '../ai/llm.js';
 import { buildWhisperArgs, parseVerboseJson, parseWhisperJson, type Cue } from './srt.js';
@@ -23,7 +24,7 @@ import type { Translate } from '../i18n/core.js';
 
 const log = logger('auto-subtitles');
 
-export const whisperDir = () => path.join(config.dataDir, 'ai', 'whisper');
+const whisperDir = () => path.join(config.dataDir, 'ai', 'whisper');
 const binDir = () => path.join(whisperDir(), 'bin');
 const modelsDir = () => path.join(whisperDir(), 'models');
 
@@ -39,7 +40,7 @@ export const WHISPER_MODELS: Record<WhisperModelSize, { file: string; mb: number
 export const whisperModels = (t: Translate) =>
   Object.fromEntries(Object.entries(WHISPER_MODELS).map(([k, m]) => [k, { ...m, note: t(`server.ai.model.${k}`) }])) as typeof WHISPER_MODELS;
 
-export const modelUrl = (size: WhisperModelSize) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODELS[size].file}`;
+const modelUrl = (size: WhisperModelSize) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODELS[size].file}`;
 
 const exe = (name: string) => (process.platform === 'win32' ? `${name}.exe` : name);
 
@@ -58,7 +59,7 @@ export function resolveWhisperBinary(s: AutoSubtitleSettings): string | null {
   return findOnPath(['whisper-cli', 'whisper-cpp', 'whisper.cpp']);
 }
 
-export function resolveModel(s: AutoSubtitleSettings): string {
+function resolveModel(s: AutoSubtitleSettings): string {
   return s.modelPath || path.join(modelsDir(), WHISPER_MODELS[s.model].file);
 }
 
@@ -78,7 +79,7 @@ export function engineReport(s: AutoSubtitleSettings, t: Translate = translator(
 }
 
 /** CPU threads for whisper: the setting, else half the cores (at least 1, at most 8). */
-export const whisperThreads = (s: AutoSubtitleSettings) => (s.threads > 0 ? s.threads : Math.max(1, Math.min(8, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2))));
+const whisperThreads = (s: AutoSubtitleSettings) => (s.threads > 0 ? s.threads : Math.max(1, Math.min(8, Math.floor((os.availableParallelism?.() ?? os.cpus().length) / 2))));
 
 /* ----------------------------- processes ----------------------------- */
 
@@ -96,11 +97,7 @@ export function runLowPriority(bin: string, args: string[], opts: { timeoutMs: n
       resolve({ ok: false, code: null, stderr: (e as Error).message, aborted: false });
       return;
     }
-    try {
-      if (p.pid) os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
-    } catch {
-      /* not permitted: run at normal priority */
-    }
+    lowPriority(p);
     const kill = () => {
       aborted = true;
       p.kill('SIGKILL');
@@ -124,7 +121,7 @@ export function runLowPriority(bin: string, args: string[], opts: { timeoutMs: n
   });
 }
 
-export interface TranscribeRequest {
+interface TranscribeRequest {
   wav: string;
   offsetMs: number;
   language: string | null;
@@ -138,7 +135,7 @@ export interface Transcriber {
 }
 
 /** whisper.cpp on one chunk (16 kHz mono WAV). */
-export function whisperCppTranscriber(s: AutoSubtitleSettings): Transcriber {
+function whisperCppTranscriber(s: AutoSubtitleSettings): Transcriber {
   return async (r) => {
     const bin = resolveWhisperBinary(s);
     if (!bin) throw new Error('whisper.cpp is not installed');
@@ -153,7 +150,7 @@ export function whisperCppTranscriber(s: AutoSubtitleSettings): Transcriber {
 }
 
 /** OpenAI-compatible /audio/transcriptions (or /audio/translations for English) on one chunk. */
-export function apiTranscriber(s: AutoSubtitleSettings, fetchImpl: typeof fetch = fetch): Transcriber {
+function apiTranscriber(s: AutoSubtitleSettings, fetchImpl: typeof fetch = fetch): Transcriber {
   return async (r) => {
     if (!s.apiUrl) throw new Error('No speech-to-text API configured');
     const form = new FormData();
@@ -204,6 +201,7 @@ async function fetchToFile(url: string, dest: string, maxBytes: number, fetchImp
   return hash.digest('hex');
 }
 
+/** Runs one download at a time; never rejects: a failure is kept in the status (state 'error') the settings page polls. */
 function runDownload(what: string, job: () => Promise<void>): Promise<void> {
   if (dlRunning) return dlRunning;
   Object.assign(dl, { state: 'downloading', what, received: 0, total: 0, error: null });
@@ -255,8 +253,8 @@ export function releaseAssetName(platform = process.platform, arch = process.arc
  */
 export function downloadWhisperBinary(fetchImpl: typeof fetch = fetch): Promise<void> {
   const asset = releaseAssetName();
-  if (!asset) return Promise.reject(new Error('whisper.cpp only publishes ready-made programs for Windows. On Linux/macOS install it from your package manager (e.g. "brew install whisper-cpp") or build it, then set its path.'));
   return runDownload('whisper.cpp', async () => {
+    if (!asset) throw new Error('whisper.cpp only publishes ready-made programs for Windows. On Linux/macOS install it from your package manager (e.g. "brew install whisper-cpp") or build it, then set its path.');
     const rel = await fetchImpl('https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest', { headers: { accept: 'application/vnd.github+json', 'user-agent': 'media-server' } });
     if (!rel.ok) throw new Error(`GitHub HTTP ${rel.status}`);
     const j = (await rel.json()) as { tag_name?: string; assets?: { name: string; browser_download_url: string; digest?: string | null }[] };

@@ -91,7 +91,7 @@ export function trickplayArgs(o: TrickplayArgsInput): string[] {
 }
 
 /** Generate sprite sheets for one media file. Uses keyframe-only decoding so it is fast even for 4K. */
-export function generate(mediaId: string, file: string, durationMs: number, width: number, height: number | null, mtime: number, range: VideoRangeInfo | null = null): Promise<boolean> {
+function generate(mediaId: string, file: string, durationMs: number, width: number, height: number | null, mtime: number, range: VideoRangeInfo | null = null): Promise<boolean> {
   const s = getSettings().trickplay;
   const interval = Math.max(2, s.intervalSeconds);
   const w = Math.max(120, Math.min(480, s.width));

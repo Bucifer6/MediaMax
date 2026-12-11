@@ -202,6 +202,13 @@ test('test connection loads profiles, root folders, tags (and metadata profiles 
   assert.equal((await client.arrOptions({ kind: 'radarr', url: 'http://127.0.0.1:1', apiKey: KEY })).ok, false);
   // A saved instance can be tested with the masked key.
   assert.equal(client.testConn({ id: 'radarr', kind: 'radarr', url: mocks.radarr.url, apiKey: settings.SECRET_MASK }).apiKey, KEY);
+  // Something that answers the status call like Radarr but not the lists: a clear message, not a crash text.
+  const fake = http.createServer((req, res) => res.end(JSON.stringify(req.url?.includes('system/status') ? { appName: 'Radarr', version: '5' } : { error: 'nope' })));
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  const odd = await client.arrOptions({ kind: 'radarr', url: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`, apiKey: KEY });
+  fake.close();
+  assert.equal(odd.ok, false);
+  assert.match(odd.message, /did not answer like Radarr/);
 });
 
 /* ------------------------------------------------------------------ */

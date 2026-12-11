@@ -79,7 +79,7 @@ export default function InvitePage() {
             {user && <p className="login-message">{tr('web.invite.youreSignedInAs')} {user.displayName || user.username}. {tr('web.invite.signsInAsNew')}</p>}
             <label className="field">
               <span className="field-label">{tr('settings.displayName')}</span>
-              <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" placeholder={tr('web.sourceForm.optional')} autoFocus />
+              <input className="input" maxLength={40} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" placeholder={tr('web.sourceForm.optional')} autoFocus />
             </label>
             <label className="field">
               <span className="field-label">{tr('settings.security.username')}</span>

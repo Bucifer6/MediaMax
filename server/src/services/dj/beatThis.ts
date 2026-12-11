@@ -14,8 +14,8 @@
  */
 
 export const BT_RATE = 22050;
-export const BT_HOP = 441;
-export const BT_FPS = BT_RATE / BT_HOP; // 50
+const BT_HOP = 441;
+const BT_FPS = BT_RATE / BT_HOP; // 50
 export const BT_BANDS = 128;
 const N_FFT = 1024;
 const BINS = N_FFT / 2 + 1;

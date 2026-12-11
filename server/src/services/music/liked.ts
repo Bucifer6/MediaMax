@@ -9,7 +9,7 @@ import { db } from '../../db.js';
 import { nowIso, sortTitle } from '../../util/misc.js';
 import { likedCover } from './covers.js';
 
-export const LIKED_TITLE = 'Liked Songs';
+const LIKED_TITLE = 'Liked Songs';
 
 export function likedPlaylistId(userId: string): string | null {
   return db.get<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND owner_id = ? AND generated = 'liked' LIMIT 1", userId)?.id ?? null;

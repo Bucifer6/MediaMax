@@ -10,10 +10,10 @@ import { readYouTubePlaylist } from './youtube.js';
  * goes through the YouTube Data API reader with the user's token.
  */
 
-export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const MAX_LIST_PAGES = 40;
-export const YOUTUBE_LIKED_UNREADABLE = "YouTube didn't share your liked videos with this server: make a playlist of them in YouTube and import that, or upload a Google Takeout file";
+const YOUTUBE_LIKED_UNREADABLE = "YouTube didn't share your liked videos with this server: make a playlist of them in YouTube and import that, or upload a Google Takeout file";
 
 const expired = () => new UpstreamError('Google sign-in has expired: sign in again', 'signin_expired', 401);
 const clean = (s: unknown) => String(s ?? '').replace(/[^\w .:-]/g, '').slice(0, 80);

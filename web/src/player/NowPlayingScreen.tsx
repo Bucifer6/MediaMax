@@ -100,7 +100,7 @@ function NpQueue() {
           <button className="btn btn-xs btn-ghost on-media" onClick={() => jumpToCurrent()} title={tr('web.nowPlayingScreen.scrollToTheTrack')}>
             <Icon name="music" size={14} /> {tr('web.phoneRemote.nowPlaying')}
           </button>
-          <button className="btn btn-xs btn-ghost on-media" onClick={m.clear}>{tr('admin.users.clear')}</button>
+          <button className="btn btn-xs btn-ghost on-media" onClick={m.clearUpNext}>{tr('admin.users.clear')}</button>
         </span>
       </div>
       <ol className="np-queue" ref={list}>
@@ -181,8 +181,8 @@ export default function NowPlaying() {
     const key = (e: KeyboardEvent) => {
       if (editing) return;
       if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
-        // An open menu / popover closes first.
-        if (document.querySelector('.now-playing .menu, .now-playing .popover-panel')) return;
+        // An open menu, popover or dialog (Play rules) closes first.
+        if (document.querySelector('.now-playing .menu, .now-playing .popover-panel, .modal')) return;
         e.preventDefault();
         e.stopPropagation();
         np.close();

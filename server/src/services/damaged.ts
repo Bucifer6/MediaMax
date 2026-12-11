@@ -27,7 +27,8 @@ export function reportDamaged(user: User, itemId: string, body: { reason?: unkno
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 500) : null;
   db.run(
     `INSERT INTO damaged_reports (item_id, user_id, reason, note, reported_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(item_id) DO UPDATE SET user_id = excluded.user_id, reason = excluded.reason, note = excluded.note, reported_at = excluded.reported_at`,
+     ON CONFLICT(item_id) DO UPDATE SET reason = excluded.reason, note = excluded.note, reported_at = excluded.reported_at
+     WHERE damaged_reports.user_id IS excluded.user_id`,
     itemId, user.id, reason, note, nowIso());
   logActivity('media.damaged', `${user.displayName ?? user.username} reported "${row.title}" as damaged (${reason})`, { userId: user.id, userName: user.username, severity: 'warning' });
   return { ok: true };

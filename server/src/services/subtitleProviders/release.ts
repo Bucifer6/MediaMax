@@ -7,7 +7,7 @@
  */
 import { parseEpisodeName, stripExt, VIDEO_EXT, SUB_EXT } from '../parser.js';
 
-export type ReleaseSource = 'remux' | 'bluray' | 'web-dl' | 'webrip' | 'web' | 'hdtv' | 'dvdrip';
+type ReleaseSource = 'remux' | 'bluray' | 'web-dl' | 'webrip' | 'web' | 'hdtv' | 'dvdrip';
 
 export interface ReleaseInfo {
   source: ReleaseSource | null;

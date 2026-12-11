@@ -28,7 +28,7 @@ const log = logger('ort-node');
 
 export const ORT_NODE_VERSION = '1.31.1';
 /** npm tarballs and their integrity (sha512, base64) as published on registry.npmjs.org. */
-export const ORT_NODE_PACKAGES = [
+const ORT_NODE_PACKAGES = [
   {
     name: 'onnxruntime-node',
     url: `https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-${ORT_NODE_VERSION}.tgz`,
@@ -65,7 +65,7 @@ export interface OrtNodeState {
   version: string;
 }
 
-export const ortNodeDir = (dataDir = config.dataDir) => path.join(dataDir, 'stems', 'ort-node', ORT_NODE_VERSION);
+const ortNodeDir = (dataDir = config.dataDir) => path.join(dataDir, 'stems', 'ort-node', ORT_NODE_VERSION);
 const isReady = (dir: string) =>
   fs.existsSync(path.join(dir, '.complete')) && fs.existsSync(path.join(dir, 'node_modules', 'onnxruntime-node', 'package.json'));
 

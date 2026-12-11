@@ -35,7 +35,7 @@ const ssdpTarget = () => {
   return { host: '239.255.255.250', port: 1900 };
 };
 
-export function parseSsdpResponse(msg: string): { location: string | null; st: string | null; usn: string | null } {
+function parseSsdpResponse(msg: string): { location: string | null; st: string | null; usn: string | null } {
   const h: Record<string, string> = {};
   for (const line of msg.split(/\r?\n/).slice(1)) {
     const i = line.indexOf(':');
@@ -121,7 +121,7 @@ export function hdhrDiscoverPacket(): Buffer {
   return Buffer.concat([body, crc]);
 }
 
-export function parseHdhrReply(buf: Buffer, from: string): DiscoveredDevice | null {
+function parseHdhrReply(buf: Buffer, from: string): DiscoveredDevice | null {
   if (buf.length < 8 || buf.readUInt16BE(0) !== 0x0003) return null;
   const len = buf.readUInt16BE(2);
   if (buf.length < 4 + len + 4 || crc32(buf.subarray(0, 4 + len)) !== buf.readUInt32LE(4 + len)) return null;

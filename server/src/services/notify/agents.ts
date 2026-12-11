@@ -9,6 +9,8 @@ import { getKv, getSettings } from '../settings.js';
 import { logger } from '../../util/log.js';
 import { sendMail } from './smtp.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import { fetchFailure } from '../../util/net.js';
+import { AGENT_KINDS } from './kinds.js';
 
 const log = logger('notify');
 
@@ -32,6 +34,8 @@ async function post(url: string, body: unknown, headers: Record<string, string> 
     headers: { 'Content-Type': 'application/json', 'User-Agent': UA(), ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
+  }).catch((e) => {
+    throw new Error(`Can't send: ${fetchFailure(e)}`);
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}${await res.text().then((t) => (t ? `: ${t.slice(0, 200)}` : '')).catch(() => '')}`);
 }
@@ -57,7 +61,7 @@ function avatarUrl(): string | null {
 }
 
 /** Send one message through one agent (throws on failure). */
-export async function sendWith(agent: NotificationAgent, m: NotifyMessage): Promise<void> {
+async function sendWith(agent: NotificationAgent, m: NotifyMessage): Promise<void> {
   const c = agent.config ?? {};
   switch (agent.kind) {
     case 'discord':
@@ -108,6 +112,8 @@ export function dispatch(m: NotifyMessage): Promise<{ id: string; ok: boolean; e
 
 /** Test button: send a sample message through an agent (the saved one with this id, or an unsaved draft). */
 export async function testAgent(agent: NotificationAgent): Promise<NotificationTestResult> {
+  const missing = AGENT_KINDS.find((k) => k.kind === agent.kind)?.fields.filter((f) => f.required && !String(agent.config?.[f.key] ?? '').trim());
+  if (missing?.length) return { ok: false, message: `Fill in: ${missing.map((f) => f.label).join(', ')}` };
   try {
     await sendWith(agent, {
       event: 'test', title: `Test from ${getSettings().serverName || 'Vibe'}`, body: 'Notifications from Vibe work. 🎬',

@@ -20,7 +20,7 @@ export interface Box {
 }
 
 /** Pixels darker than this are drawn (text, outline, box); the background is pure white. */
-export const INK = 250;
+const INK = 250;
 
 /* ------------------------------------ PGM ------------------------------------ */
 

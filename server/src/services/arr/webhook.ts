@@ -118,7 +118,7 @@ export function mapPath(p: string, mappings: ArrPathMapping[]): string {
 }
 
 /** Libraries that contain a path (or that live inside it, e.g. a deleted root). */
-export function librariesForPath(p: string): { id: string; name: string }[] {
+function librariesForPath(p: string): { id: string; name: string }[] {
   const target = path.resolve(p);
   return db.all('SELECT id, name, type, paths FROM libraries').filter((l) => {
     if (String(l.type).startsWith('iptv-') || l.type === 'podcasts') return false;
@@ -157,7 +157,7 @@ export async function _flush() {
 }
 
 /** Queue a rescan of one library; bursts within the window collapse into a single scan. */
-export function scheduleScan(libId: string, reason: string) {
+function scheduleScan(libId: string, reason: string) {
   const cur = pending.get(libId);
   if (cur) {
     cur.reasons.add(reason);

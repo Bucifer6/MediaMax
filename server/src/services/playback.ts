@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type {
   ActiveSession, SessionDetails, AudioComforts, AudioStream, DeviceProfile, HlsRendition, MediaSource, PlayMethod, PlaybackInfo, PlaybackPrepareRequest, PlaybackPrepareResult, PlaybackRequest,
-  SubtitleStream, SubtitleTrack, Marker, User,
+  SubtitleStream, Marker, User,
   TranscodeVideoCodec,
 } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
@@ -127,7 +127,7 @@ export function transcodeDirInUse(): (name: string) => boolean {
 export const transcodeCount = (except?: Set<string>) => [...sessions.values()].filter((s) => s.job && s.method === 'transcode' && !except?.has(s.id)).length;
 
 let broadcastTimer: NodeJS.Timeout | null = null;
-export function broadcastSessions() {
+function broadcastSessions() {
   if (broadcastTimer) return;
   broadcastTimer = setTimeout(() => {
     broadcastTimer = null;
@@ -431,13 +431,6 @@ const MIME_BY_CONTAINER: Record<string, string> = {
   mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav', opus: 'audio/ogg',
 };
 
-export function subtitleTracks(ctx: AuthContext, mediaId: string, subs: SubtitleStream[]): SubtitleTrack[] {
-  return subs.filter((s) => TEXT_SUB_CODECS.has(s.codec)).map((s) => ({
-    index: s.index, language: s.language, title: s.title, default: s.default, forced: s.forced,
-    url: `/api/v1/stream/subtitles/${mediaId}/${s.index}.vtt${tokenQuery(ctx)}`,
-  }));
-}
-
 /* ------------------------------ planning ---------------------------- */
 
 /**
@@ -469,7 +462,7 @@ export interface PlaybackPlan {
 }
 
 /** Cache key: the same user, device, item and (decision-relevant parts of the) request decide the same way. */
-export function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackRequest, isLocal: boolean): string {
+function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackRequest, isLocal: boolean): string {
   const u = ctx.user;
   return stableJson({
     u: u.id, d: ctx.deviceRowId, i: itemId, m: req.mediaId ?? null, a: req.audioStreamIndex ?? null, s: req.subtitleStreamIndex ?? null,
@@ -484,7 +477,7 @@ export function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackR
 const mediaSignature = (r: Row | undefined) =>
   r ? `${r.mtime ?? ''}|${r.size ?? ''}|${r.probed_at ?? ''}|${r.video_range ?? ''}|${r.audio ?? ''}|${r.subs ?? ''}` : '';
 
-export const PLAN_TTL_MS = 60_000;
+const PLAN_TTL_MS = 60_000;
 /** Decisions cached by prepare / start. Invalid once the settings change or the file is rescanned (new probe data). */
 export const planCache = new PlanCache<PlaybackPlan>({
   ttlMs: PLAN_TTL_MS,
@@ -494,7 +487,7 @@ export const planCache = new PlanCache<PlaybackPlan>({
 });
 
 /** Run the playback decision for a request (lazy probes included). No session, job or history: see startPlayback. */
-export async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, key?: string): Promise<PlaybackPlan> {
+async function planPlayback(ctx: AuthContext, itemId: string, req: PlaybackRequest, remoteAddr: string | null, key?: string): Promise<PlaybackPlan> {
   const item = getItem(ctx.user, itemId, true);
   const preview = !!req.preview;
   if (preview && !(item.type === 'video' && item.parentId && item.extraType === 'trailer')) throw badRequest('Previews are only available for trailers');
@@ -685,9 +678,9 @@ function spawnJob(plan: PlaybackPlan, startMs: number, id = newId()): SpawnedJob
 /* ------------------------------ warm-up ----------------------------- */
 
 /** Unused warm jobs are stopped after this. */
-export const WARM_TTL_MS = 40_000;
+const WARM_TTL_MS = 40_000;
 /** Warm jobs server-wide (each device holds at most one). */
-export const WARM_MAX_JOBS = 2;
+const WARM_MAX_JOBS = 2;
 /** Minimum time between two new warm jobs of one device (tests lower it). */
 export const warmTuning = { minIntervalMs: 1000 };
 const lastWarmSpawn = new Map<string, number>();

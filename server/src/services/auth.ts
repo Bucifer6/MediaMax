@@ -3,7 +3,7 @@ import { normaliseHostPrefs } from './dj/rulesNormalise.js';
 import crypto from 'node:crypto';
 import type { LinkPreview,
   ApiKey, AuthResponse, CreatedApiKey, CreateUserRequest, TotpEnabled, TotpSetup, Device, DeviceInfo, LinkCodeResponse, LinkPollResponse, Platform,
-  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, PosterRatingSource, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
+  AudioComforts, AutoSkipPrefs, MusicEq, PosterBadgeKind, PosterBadges, ProfileSettings, PublicProfile, SubtitleStyle, SubtitleTextFilter, UpdateMeRequest, UpdateUserRequest, User, UserPreferences,
 } from '@mediamax/shared';
 import { NOTIFICATION_TOPICS, POSTER_BADGE_KINDS, POSTER_RATING_SOURCES, type NotificationPrefs } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
@@ -22,7 +22,7 @@ import { builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
 import { isHexColor } from './playerPrefs.js';
 import { isLocale } from './i18n/core.js';
 import { normalizeComforts } from './audio.js';
-import { Pending, sweepExpired, type Failure } from '../util/lockout.js';
+import { limitAddress, Pending, sweepExpired, type Failure } from '../util/lockout.js';
 import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
 
@@ -61,9 +61,9 @@ export type UserSecretHashes = Awaited<ReturnType<typeof hashUserSecrets>>;
 
 /* ------------------------------ users ------------------------------ */
 
-export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { size: 'medium', color: 'white', background: 'shadow', font: 'default', position: 'bottom' };
+const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = { size: 'medium', color: 'white', background: 'shadow', font: 'default', position: 'bottom' };
 
-export const DEFAULT_PREFS: UserPreferences = {
+const DEFAULT_PREFS: UserPreferences = {
   audioLanguage: null, subtitleLanguage: null, subtitleMode: 'auto', autoplayNext: true, skipIntros: false, maxBitrate: null, themeId: null,
   replayGain: 'auto', subtitleStyle: DEFAULT_SUBTITLE_STYLE, musicCrossfadeSec: 0,
 };
@@ -126,7 +126,7 @@ export function normalizeSubtitleStyle(input: unknown, base: SubtitleStyle = DEF
 }
 
 /** Subtitle text filter limits: replacement rules per profile and characters per side of a rule. */
-export const TEXT_FILTER_MAX_RULES = 50;
+const TEXT_FILTER_MAX_RULES = 50;
 const TEXT_FILTER_MAX_CHARS = 60;
 
 /** One replacement side: plain text on one line, spaces collapsed, control characters removed. */
@@ -173,8 +173,8 @@ const SKIP_KEYS = ['intro', 'recap', 'preview', 'commercial', 'credits'] as cons
  * profile, whose subtitle swear-word filter is on unless the profile turned it off.
  */
 /** Music equaliser preference (web player): 10 bands clamped to ±12 dB in 0.5 dB steps. */
-export const MUSIC_EQ_BANDS = 10;
-export function normalizeMusicEq(v: unknown): MusicEq | null {
+const MUSIC_EQ_BANDS = 10;
+function normalizeMusicEq(v: unknown): MusicEq | null {
   if (!v || typeof v !== 'object') return null;
   const e = v as Partial<MusicEq>;
   const src = Array.isArray(e.gains) ? e.gains : [];
@@ -194,7 +194,7 @@ const LEGACY_QUALITY_BADGES: PosterBadgeKind[] = ['resolution', 'hdr', 'dolbyVis
  * given (at most 4 ratings, 10 badges); positions, styles and sizes from their lists; 1–8 badges shown. Settings saved
  * before the overlays were split (`quality` / `newTag`) turn into the matching badges. Null: no overlays.
  */
-export function normalizePosterBadges(v: unknown): PosterBadges | null {
+function normalizePosterBadges(v: unknown): PosterBadges | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const pb = v as Partial<PosterBadges>;
   const pick = <T extends string>(x: unknown, list: readonly T[], dflt: T): T => (list.includes(x as T) ? (x as T) : dflt);
@@ -301,7 +301,8 @@ export function mergePrefs(stored: Partial<UserPreferences>, patch: Partial<User
   return prefs;
 }
 
-export function toUser(r: Row): User {
+/** `all`: every user row, when the caller has them (listUsers), so owners and profile counts need no query per user. */
+export function toUser(r: Row, all?: Row[]): User {
   const u: User = {
     id: r.id,
     username: r.username,
@@ -338,16 +339,16 @@ export function toUser(r: Row): User {
   };
   if (!r.avatar && isBuiltinAvatar(r.avatar_builtin)) u.avatarUrl = builtinAvatarUrl(r.avatar_builtin);
   if (r.parent_user_id) {
-    const owner = db.get('SELECT * FROM users WHERE id = ?', r.parent_user_id);
+    const owner = all ? all.find((o) => o.id === r.parent_user_id) : db.get('SELECT * FROM users WHERE id = ?', r.parent_user_id);
     if (owner) applyAccountLimits(u, r, owner);
   } else {
-    u.profileCount = db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE parent_user_id = ?', r.id)!.n;
+    u.profileCount = all ? all.filter((o) => o.parent_user_id === r.id).length : db.get<{ n: number }>('SELECT COUNT(*) n FROM users WHERE parent_user_id = ?', r.id)!.n;
   }
   return u;
 }
 
 /** The stricter of two rating limits (null = unrestricted). */
-export function stricterRating(a: string | null | undefined, b: string | null | undefined): string | null {
+function stricterRating(a: string | null | undefined, b: string | null | undefined): string | null {
   const la = ratingLevel(a);
   const lb = ratingLevel(b);
   if (la === null || la < 0) return lb === null || lb < 0 ? a || b || null : b!;
@@ -381,7 +382,7 @@ function applyAccountLimits(u: User, r: Row, owner: Row) {
   u.ownerName = owner.display_name;
 }
 
-export const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
+const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount: 6, kidsLiveTv: false, kidsDefaultRating: 'PG', kidsHideUnrated: true, kidsHideExplicit: true };
 export function profileSettings(): ProfileSettings {
   const s = { ...DEFAULT_PROFILE_SETTINGS, ...(getSettings().profiles ?? {}) };
   s.maxPerAccount = Math.max(1, Math.min(20, Math.round(Number(s.maxPerAccount) || DEFAULT_PROFILE_SETTINGS.maxPerAccount)));
@@ -393,7 +394,7 @@ export const qualifiedName = (u: Pick<User, 'displayName' | 'ownerName' | 'paren
   u.parentUserId && u.ownerName ? `${u.ownerName} › ${u.displayName}` : u.displayName;
 
 /** The account (owner) user id of a user or profile. */
-export const accountIdOf = (u: Pick<User, 'id' | 'parentUserId'>) => u.parentUserId || u.id;
+const accountIdOf = (u: Pick<User, 'id' | 'parentUserId'>) => u.parentUserId || u.id;
 
 export const userCount = () => db.get<{ n: number }>('SELECT COUNT(*) n FROM users')!.n;
 
@@ -403,11 +404,17 @@ export function getUserRow(id: string): Row {
   return r;
 }
 export const getUser = (id: string) => toUser(getUserRow(id));
-export const listUsers = () => db.all('SELECT * FROM users ORDER BY is_admin DESC, display_name').map(toUser);
+export function listUsers(): User[] {
+  const rows = db.all('SELECT * FROM users ORDER BY is_admin DESC, display_name');
+  return rows.map((r) => toUser(r, rows));
+}
 
 function validatePin(pin: string) {
   if (!/^\d{4,8}$/.test(pin)) throw badRequest('PIN must be 4-8 digits');
 }
+
+/** A display name as typed, at most 40 characters (whole ones: never half an emoji). */
+const cutName = (v: unknown) => [...String(v ?? '').trim()].slice(0, 40).join('');
 
 export async function createUser(req: CreateUserRequest): Promise<User> {
   return createUserHashed(req, await hashUserSecrets(req));
@@ -428,7 +435,7 @@ export function createUserHashed(req: CreateUserRequest, hashes: UserSecretHashe
   db.insert('users', {
     id,
     username,
-    display_name: req.displayName?.trim() || username,
+    display_name: cutName(req.displayName) || username,
     password_hash: req.password ? hashes.password_hash ?? null : null,
     pin_hash: req.pin ? hashes.pin_hash ?? null : null,
     pin_length: req.pin ? req.pin.length : null,
@@ -467,7 +474,7 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
     if (db.get('SELECT 1 FROM users WHERE username = ? AND id != ?', u, id)) throw conflict('Username already exists');
     patch.username = u;
   }
-  if (req.displayName !== undefined) patch.display_name = req.displayName.trim() || cur.username;
+  if (req.displayName !== undefined) patch.display_name = cutName(req.displayName) || cur.username;
   if (req.password !== undefined) patch.password_hash = hashes.password_hash ?? null;
   if (req.pin !== undefined) {
     if (req.pin) validatePin(req.pin);
@@ -562,7 +569,7 @@ export async function deleteOwnAccount(id: string, confirm: { password?: string;
   if (cur.parent_user_id) throw badRequest('Profiles are removed by the account owner, in Settings, Profiles.');
   if (cur.is_admin && adminCount() <= 1) throw badRequest('You are the only administrator. Make someone else an administrator first, or uninstall the server to remove everything.');
   if (cur.password_hash) {
-    if (!confirm.password || !(await verifySecret(confirm.password, cur.password_hash))) throw badRequest('That password is not correct.');
+    if (!confirm.password || !(await confirmSecret(id, () => verifySecret(confirm.password!, cur.password_hash)))) throw badRequest('That password is not correct.');
   } else if ((confirm.username ?? '').trim().toLowerCase() !== String(cur.username).toLowerCase()) {
     throw badRequest('Type your username to confirm.');
   }
@@ -590,7 +597,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
   const before = getUserRow(userId);
   // A new password or PIN needs the current password: a stolen session must not plant a sign-in secret of its own.
   const changesSecret = req.password !== undefined || req.pin !== undefined;
-  const currentOk = changesSecret && before.password_hash ? await verifySecret(req.currentPassword ?? '', before.password_hash) : true;
+  const currentOk = changesSecret && before.password_hash ? await confirmSecret(userId, () => verifySecret(req.currentPassword ?? '', before.password_hash)) : true;
   const hashes = await hashUserSecrets(req);
   const cur = getUserRow(userId);
   // Profiles have no password; their name and PIN are managed by the account owner (Settings → Profiles).
@@ -598,7 +605,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
     throw new HttpError(403, 'Ask the account owner to change this profile\'s name or PIN', 'profile_session');
   }
   const patch: Row = {};
-  if (req.displayName !== undefined) patch.display_name = req.displayName.trim() || cur.username;
+  if (req.displayName !== undefined) patch.display_name = cutName(req.displayName) || cur.username;
   if (req.password !== undefined) {
     // Checked against the hash read before the awaits; a password changed meanwhile must be re-entered.
     if (cur.password_hash && (!currentOk || cur.password_hash !== before.password_hash)) throw forbidden('Current password is incorrect');
@@ -660,6 +667,8 @@ export interface AuthContext {
   token: string;
   /** Signed in with such a URL token: enough to stream, never to change credentials or run the server (http.ts). */
   viaUrlToken?: boolean;
+  /** The token came in the address (`?token=`), whatever its kind: media only, no JSON answers (http.ts authHook). */
+  inAddress?: boolean;
 }
 
 const PLATFORMS: Platform[] = ['web', 'ios', 'android', 'tvos', 'androidtv', 'roku', 'other'];
@@ -761,7 +770,7 @@ function deviceContext(key: string, column: 'd.token_hash' | 'd.id', incomingTok
  * Media URLs end up in proxy logs, Cast receivers and browser history; these expire after a day and stop working as
  * soon as the device signs out, and they can't be used to change a password, PIN or 2FA.
  */
-export const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
+const DEVICE_URL_TOKEN_PREFIX = 'mmd_';
 /** How long past its day a URL token keeps working while in use, and how long "in use" may pause. */
 const URL_TOKEN_MAX_EXTENSION_MS = 6 * 24 * 3600_000;
 const URL_TOKEN_IDLE_MS = 15 * 60_000;
@@ -786,12 +795,14 @@ function authenticateDeviceUrlToken(token: string): AuthContext | null {
 }
 
 /*
- * Per-account lockout: 5 failures → 15 minutes, independent of client IP (which can't be trusted). Keys: `u:<username>`
- * (password sign-in) and `p:<userId>` (PIN). The PIN budget is shared by every way of entering a PIN (sign-in screen
- * here, profile switching in profiles.ts), so each path can't be guessed against separately.
+ * Lockouts: 5 failures → 15 minutes. Keys: `u:<username>@<address>` (wrong passwords, per account and client address, so
+ * nobody can lock the real owner out from elsewhere), `u:<username>` (wrong two-step codes from every address together:
+ * they need the right password first) and `p:<userId>` (PIN, per profile: a 4-digit PIN has too few values to allow 5
+ * tries per address). The PIN budget is shared by every way of entering a PIN (sign-in screen here, profile switching in
+ * profiles.ts), so each path can't be guessed against separately.
  */
 const failures = new Map<string, Failure>();
-/** Wrong passwords for one account from all clients together before it locks for everyone (15 minutes). */
+/** Wrong two-step codes for one account from all clients together before it locks for everyone (15 minutes). */
 const ACCOUNT_WIDE_FAILURES = 50;
 /** Attempts still being checked count as failures until they finish (the hash compare runs off-thread). */
 const pending = new Pending();
@@ -814,6 +825,19 @@ function recordFailure(key: string) {
   } else f.n++;
 }
 const clearFailures = (key: string) => failures.delete(key);
+/**
+ * A signed-in user confirming with their current password or a two-step code (change password or PIN, delete the
+ * account, turn two-step sign-in off): 5 wrong tries lock it for 15 minutes, as at sign-in, so a stolen session can't
+ * guess its way to the password.
+ */
+export async function confirmSecret(userId: string, check: () => Promise<boolean>): Promise<boolean> {
+  const key = `c:${userId}`;
+  assertNotLocked(key);
+  const ok = await pending.run(key, check);
+  if (ok) clearFailures(key);
+  else recordFailure(key);
+  return ok;
+}
 /** The shared sign-in lockout, for the other PIN entry points (profiles.ts). */
 export const signInLockout = { assertNotLocked, recordFailure, clear: clearFailures, pending, pinKey: (userId: string) => `p:${userId}` };
 /** Tests only. */
@@ -826,7 +850,7 @@ export const _resetSignInLockouts = () => failures.clear();
 let dummy: Promise<string> | null = null;
 const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
 
-export const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
+const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
 export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
@@ -834,9 +858,10 @@ export async function login(username: string, password: string, device: Partial<
     throw badRequest('username and password must be strings');
   }
   const account = `u:${String(username ?? '').trim().toLowerCase()}`;
-  // Wrong passwords lock the account for the client that sent them (5 tries), so someone else can't keep the real
-  // owner locked out; across all clients a much higher count still stops distributed guessing.
-  const key = `${account}@${remoteAddr ?? '?'}`;
+  // Wrong passwords lock the account only for the client that sent them (5 tries; the per-address limit in
+  // routes/auth.ts covers every account), so someone else can't keep the real owner locked out (owner, 2026-12-11).
+  // Wrong two-step codes, which need the right password, still add up across clients (checkSecondFactor).
+  const key = `${account}@${limitAddress(remoteAddr)}`;
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {
@@ -846,7 +871,6 @@ export async function login(username: string, password: string, device: Partial<
     const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
     if (!row || !ok) {
       recordFailure(key);
-      recordFailure(account);
       logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: String(username ?? ''), reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).
@@ -876,7 +900,7 @@ async function checkSecondFactor(row: Row, code: string | undefined, key: string
   if (idx >= 0) {
     fresh.splice(idx, 1);
     db.run('UPDATE users SET recovery_codes = ? WHERE id = ?', JSON.stringify(fresh), row.id);
-    logActivity('user.2fa', `${row.display_name} signed in with a recovery code (${fresh.length} left)`, { userId: row.id, severity: 'warning' });
+    logActivity('user.2fa', `${row.display_name} used a recovery code (${fresh.length} left)`, { userId: row.id, severity: 'warning' });
     return;
   }
   recordFailure(key);
@@ -893,8 +917,6 @@ async function checkSecondFactor(row: Row, code: string | undefined, key: string
  * a single process, and after a restart the window has long passed.
  */
 const lastTotpStep = new Map<string, number>();
-/** Tests only. */
-export const _resetTotpReplay = () => lastTotpStep.clear();
 
 /** The time step (current, or one either side for clock drift) whose code matches, or null. */
 function totpStep(secretB32: string, code: string, at = Date.now()): number | null {
@@ -937,10 +959,21 @@ export async function totpEnable(userId: string, code: string): Promise<TotpEnab
   return { recoveryCodes: recoveryCodes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`) };
 }
 
-export function totpDisable(userId: string, code: string, actorIsAdmin = false) {
+export async function totpDisable(userId: string, code: string, actorIsAdmin = false) {
   const row = getUserRow(userId);
   if (!row.totp_enabled) return;
-  if (!actorIsAdmin && !(row.totp_secret && acceptTotp(userId, row.totp_secret, code))) throw badRequest('That code is not valid');
+  if (!actorIsAdmin) {
+    // An authenticator or a recovery code, as at sign-in, with the same lockout as confirmSecret (checkSecondFactor
+    // counts the wrong codes itself).
+    const key = `c:${userId}`;
+    assertNotLocked(key);
+    try {
+      await pending.run(key, () => checkSecondFactor(row, String(code ?? ''), key));
+    } catch {
+      throw badRequest('That code is not valid');
+    }
+    clearFailures(key);
+  }
   db.run("UPDATE users SET totp_enabled = 0, totp_secret = NULL, recovery_codes = '[]' WHERE id = ?", userId);
   logActivity('user.2fa', `Two-factor authentication turned off for ${row.display_name}`, { userId, severity: 'warning' });
 }
@@ -953,7 +986,7 @@ export function listApiKeys(userId: string): ApiKey[] {
 }
 
 export function createApiKey(userId: string, name: string): CreatedApiKey {
-  if (!name?.trim()) throw badRequest('Give the key a name');
+  if (typeof name !== 'string' || !name.trim()) throw badRequest('Give the key a name');
   if (db.get<{ n: number }>('SELECT COUNT(*) n FROM api_keys WHERE user_id = ?', userId)!.n >= 50) throw badRequest('Too many API keys');
   const key = `mmk_${newToken()}`;
   const id = newId();
@@ -992,7 +1025,7 @@ function apiKeyContext(row: Row | undefined): AuthContext | null {
  * so a restart invalidates outstanding URLs (clients ask for fresh ones, as after any session change). Long enough for
  * a film with pauses; the key being deleted or its user disabled ends it at once (checked on every use).
  */
-export const API_URL_TOKEN_PREFIX = 'mmu_';
+const API_URL_TOKEN_PREFIX = 'mmu_';
 export const API_URL_TOKEN_TTL_MS = 24 * 3600_000;
 const urlTokenSecret = crypto.randomBytes(32);
 const urlTokenSig = (body: string) => crypto.createHmac('sha256', urlTokenSecret).update(body).digest('base64url');
@@ -1035,7 +1068,7 @@ function authenticateApiUrlToken(token: string): AuthContext | null {
  * Whether the public sign-in screen may list users to this client at all: the profile picker is on, the admin lets
  * it show users, and (by default) the client is on the home network. Unauthenticated, so it never lists anyone else.
  */
-export function signInListAllowed(remoteAddr: string | null | undefined): boolean {
+function signInListAllowed(remoteAddr: string | null | undefined): boolean {
   if (!getBranding().features.profilePicker) return false;
   const s = signInScreenOf(getSettings().signInScreen);
   return s.showUsers && (!s.homeNetworkOnly || isLocalAddress(remoteAddr));

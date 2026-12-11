@@ -1405,7 +1405,7 @@ export default function VideoPlayer() {
           e.preventDefault();
           if (e.key === 'Enter') {
             togglePlay();
-            flash(v.paused ? tr('common.play') : tr('player.pause'));
+            flash(v.paused ? tr('player.pause') : tr('common.play'));
           }
           poke();
           focusControls();
@@ -1418,7 +1418,7 @@ export default function VideoPlayer() {
         case 'k':
         case 'MediaPlayPause':
           togglePlay();
-          flash(v.paused ? tr('common.play') : tr('player.pause'));
+          flash(v.paused ? tr('player.pause') : tr('common.play'));
           break;
         case 'ArrowLeft':
         case 'j': {
@@ -1799,7 +1799,7 @@ export default function VideoPlayer() {
 
       {ended && !showUpNext && (!marathonId || marathon.cancelled) && (
         <div className="player-center ended">
-          <button className="btn btn-primary btn-lg" autoFocus onClick={() => seekTo(0)}><Icon name="refresh" size={18} /> {tr('player.watchAgain')}</button>
+          <button className="btn btn-primary btn-lg" autoFocus onClick={() => { seekTo(0); togglePlay(); }}><Icon name="refresh" size={18} /> {tr('player.watchAgain')}</button>
           <button className="btn btn-glass btn-lg" onClick={exit}>{tr('player.back')}</button>
         </div>
       )}

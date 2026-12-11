@@ -33,7 +33,7 @@ const TYPES = new Set(['album', 'ep', 'single']);
 interface Followed { id: string; mbid: string }
 
 /** The artists a person follows by listening, best first (see the header). */
-export function followedArtists(userId: string, now: number = Date.now()): Followed[] {
+function followedArtists(userId: string, now: number = Date.now()): Followed[] {
   const since = new Date(now - FOLLOW_DAYS * DAY).toISOString();
   const until = new Date(now).toISOString();
   const plays = new Map<string, number>();

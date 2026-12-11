@@ -35,7 +35,7 @@ Add sources under **Admin → Live TV sources → Add source**.
 - **Default start padding** and **Default end padding** in minutes.
 - **Detect commercials**: runs comskip on finished recordings and adds *Skip ad break* markers (comskip must be installed).
 
-Users also need the **DVR recording** permission (**Admin → Users**).
+Users also need the **DVR recording** permission (**Admin → Users**). Only people with it see the **Recordings** library; the kids profiles of their accounts see recordings within their rating limit.
 
 If the server restarts during a recording, it carries on recording into a second part when it is back, and joins the parts into one file when the programme ends. The recording then says how long it was interrupted for. If the parts can't be joined, nothing is deleted: the extra part is kept next to the recording, listed with it, and deleted when you delete the recording.
 

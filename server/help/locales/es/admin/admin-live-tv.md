@@ -35,7 +35,7 @@ Añade fuentes en **Administración → Fuentes de TV en directo → Añadir fue
 - **Margen inicial predeterminado** y **Margen final predeterminado**, en minutos.
 - **Detectar anuncios**: ejecuta comskip en las grabaciones terminadas y añade marcas de *Saltar pausa publicitaria* (comskip debe estar instalado).
 
-Los usuarios también necesitan el permiso **Grabación en DVR** (**Administración → Usuarios**).
+Los usuarios también necesitan el permiso **Grabación en DVR** (**Administración → Usuarios**). Solo quienes lo tienen ven la biblioteca **Recordings**; los perfiles infantiles de sus cuentas ven las grabaciones dentro de su límite de clasificación.
 
 Si el servidor se reinicia durante una grabación, sigue grabando en una segunda parte cuando vuelve y une las partes en un solo archivo cuando termina el programa. La grabación indica después durante cuánto tiempo se interrumpió. Si las partes no se pueden unir, no se elimina nada: la parte adicional se conserva junto a la grabación, aparece con ella y se elimina cuando eliminas la grabación.
 

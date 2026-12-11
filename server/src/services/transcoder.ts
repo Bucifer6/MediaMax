@@ -43,7 +43,7 @@ export const hasEncoder = (e: string) => (encoderCache ??= listCaps('-encoders')
 export const parseOpenclBt2390 = (help: string | null | undefined) => !!help && /^\s*bt2390\b/m.test(help);
 
 /** Whether `ffmpeg -h filter=subtitles` lists the `alpha` option (FFmpeg 5.0+). */
-export const parseSubtitlesAlpha = (help: string | null | undefined) => !!help && /^\s*alpha\s/m.test(help);
+const parseSubtitlesAlpha = (help: string | null | undefined) => !!help && /^\s*alpha\s/m.test(help);
 
 let featureCache: { openclBt2390: boolean; subtitlesAlpha: boolean } | null = null;
 /** Build-dependent filter options (observed from this ffmpeg build, never assumed from its name). Cached per process. */
@@ -296,7 +296,7 @@ export function placeboConfirmed(): boolean {
 }
 
 /** The detect result for the configured accelerator/device, if detection has run (or a valid report was cached). */
-export function detectedMethod(hw: HwAccel): HwMethodResult | null {
+function detectedMethod(hw: HwAccel): HwMethodResult | null {
   const detectReport = getDetectReport();
   if (!detectReport || hw === 'none') return null;
   const s = getSettings().transcoding;
@@ -319,7 +319,7 @@ export function encoderWorksOn(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMet
 }
 
 /** The detect step found this VA-API / QSV encoder only works with -low_power 1 (VDEnc-only GPUs). */
-export function encoderLowPower(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodResult | null | undefined = undefined): boolean {
+function encoderLowPower(hw: HwAccel, codec: TranscodeVideoCodec, m: HwMethodResult | null | undefined = undefined): boolean {
   if (hw !== 'vaapi' && hw !== 'qsv') return false;
   return !!((m === undefined ? detectedMethod(hw) : m)?.encode[codec] as { lowPower?: boolean } | undefined)?.lowPower;
 }
@@ -537,14 +537,14 @@ export function workerEncoderWorks(hw: HwAccel, codec: TranscodeVideoCodec, m: H
 }
 
 /** The ffmpeg build of a worker, from its detect report (filters it lists, features it recorded). */
-export function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<BuildContext['device']>['caps']> {
+function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<BuildContext['device']>['caps']> {
   const filters = new Set(report?.ffmpeg.filters ?? []);
   const f = (report?.ffmpeg as { features?: { openclBt2390?: boolean; subtitlesAlpha?: boolean } } | undefined)?.features;
   return { hasFilter: (x) => filters.has(x), features: { openclBt2390: !!f?.openclBt2390, subtitlesAlpha: !!f?.subtitlesAlpha } };
 }
 
 /** The transcoding entries to try for a job, best first (gpuSelect.buildChain with this server's detect results and load). */
-export function selectChain(o: TranscodeOptions): ResolvedTarget[] {
+function selectChain(o: TranscodeOptions): ResolvedTarget[] {
   const t = getSettings().transcoding;
   const { chain, skipped } = buildChain(t, {
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
@@ -1122,7 +1122,7 @@ export const liveTiming = { watchMs: 5000, stallMinMs: 30000, stallMs: 0, firstD
  * Live HTTP inputs: fail a read that gets no data for 20 s (ffmpeg's default is to wait for ever), so a stalled
  * provider connection ends and is reconnected.
  */
-export const liveReadTimeoutArgs = (input: string | null | undefined): string[] => (input && /^https?:/i.test(input.trim()) ? ['-rw_timeout', '20000000'] : []);
+const liveReadTimeoutArgs = (input: string | null | undefined): string[] => (input && /^https?:/i.test(input.trim()) ? ['-rw_timeout', '20000000'] : []);
 /** A waiting request this far from the player's latest one belongs to a position the player has left. */
 const SUPERSEDED_SEGMENTS = 8;
 

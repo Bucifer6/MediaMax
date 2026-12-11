@@ -51,7 +51,7 @@ const ISO2: Record<string, string> = {
   dut: 'nl', nld: 'nl', gre: 'el', ell: 'el', tur: 'tr', bul: 'bg', srp: 'sr', hrv: 'hr', scc: 'sr', scr: 'hr', cze: 'cs', ces: 'cs', slo: 'sk', slk: 'sk',
   ukr: 'uk', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', ara: 'ar', heb: 'he', swe: 'sv', nor: 'no', dan: 'da', fin: 'fi', hin: 'hi', tha: 'th', vie: 'vi',
 };
-export function languageName(code: string | null | undefined): string | null {
+function languageName(code: string | null | undefined): string | null {
   if (!code || code === 'und') return null;
   const c = code.toLowerCase();
   try {
@@ -69,10 +69,10 @@ const CODEC_NAMES: Record<string, string> = {
   pcm_s16le: 'PCM', pcm_s24le: 'PCM', subrip: 'SRT', srt: 'SRT', ass: 'ASS', ssa: 'SSA', webvtt: 'VTT', mov_text: 'MP4 text',
   hdmv_pgs_subtitle: 'PGS', pgssub: 'PGS', dvd_subtitle: 'VobSub', dvdsub: 'VobSub', dvb_subtitle: 'DVB',
 };
-export const codecName = (c: string | null | undefined) => (c ? CODEC_NAMES[c.toLowerCase()] ?? c.toUpperCase() : null);
+const codecName = (c: string | null | undefined) => (c ? CODEC_NAMES[c.toLowerCase()] ?? c.toUpperCase() : null);
 
 const CONTAINERS: Record<string, string> = { mpegts: 'MPEG-TS', ts: 'MPEG-TS', m2ts: 'M2TS', matroska: 'MKV', mkv: 'MKV', mov: 'MOV', mp4: 'MP4', m4v: 'MP4', webm: 'WEBM', avi: 'AVI', hls: 'HLS' };
-export const containerName = (c: string | null | undefined) => (c ? CONTAINERS[c.toLowerCase()] ?? c.toUpperCase() : null);
+const containerName = (c: string | null | undefined) => (c ? CONTAINERS[c.toLowerCase()] ?? c.toUpperCase() : null);
 
 /** Encoder names (libx264, h264_qsv, hevc_nvenc …) → codec label. */
 const encoderCodec = (enc: string) => codecName(enc.replace(/^lib/, '').replace(/^x26([45])$/, (_, d) => (d === '4' ? 'h264' : 'hevc')).replace(/_(qsv|nvenc|vaapi|videotoolbox|amf|v4l2m2m|rkmpp|mf)$/, ''));
@@ -95,18 +95,18 @@ const channelLabel = (n: number, layout?: string | null) => {
   return n >= 8 ? '7.1' : n >= 6 ? '5.1' : n === 2 ? 'stereo' : n === 1 ? 'mono' : `${n} ch`;
 };
 
-export function audioLabel(a: AudioStream): string {
+function audioLabel(a: AudioStream): string {
   const parts = [languageName(a.language), a.formatLabel || codecName(a.codec), channelLabel(a.channels, a.channelLayout)].filter(Boolean);
   return `${parts.join(' ')}${a.default ? ' (Default)' : ''}`;
 }
 
-export function subtitleLabel(s: SubtitleStream): string {
+function subtitleLabel(s: SubtitleStream): string {
   const flags = [s.forced && 'Forced', s.external ? 'External' : 'Embedded'].filter(Boolean).join(', ');
   return `${[languageName(s.language) ?? s.title ?? 'Unknown', codecName(s.codec)].filter(Boolean).join(' ')} (${flags})`;
 }
 
 /** Decision reasons ("bitrate 12000k exceeds 8000k") in plain words, like Emby's "Reducing bitrate due to quality setting". */
-export function friendlyReason(r: string): string {
+function friendlyReason(r: string): string {
   const m = r.match(/^bitrate (\d+)k exceeds (\d+)k$/);
   if (m) return `Reducing bitrate: source ${fmtKbps(+m[1])} is above the ${fmtKbps(+m[2])} limit`;
   return r.charAt(0).toUpperCase() + r.slice(1);

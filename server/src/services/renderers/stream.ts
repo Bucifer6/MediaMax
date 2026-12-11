@@ -25,7 +25,7 @@ export interface StreamClaims {
   x: number;
 }
 
-export type StreamFormatId = 'direct' | 'ts' | 'mp4' | 'mp3' | 'flac';
+type StreamFormatId = 'direct' | 'ts' | 'mp4' | 'mp3' | 'flac';
 
 let secret: Buffer | null = null;
 function key(): Buffer {

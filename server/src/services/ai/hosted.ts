@@ -68,7 +68,7 @@ export function isLocalProvider(p: Pick<AiLlmProvider | AiTtsProvider, 'kind' | 
 }
 
 /** Who receives data from a hosted provider, for the apps' permission prompt: "OpenAI (api.openai.com)". */
-export function recipientOf(p: { name?: string; kind: string; url?: string | null }): AiHostedRecipient {
+function recipientOf(p: { name?: string; kind: string; url?: string | null }): AiHostedRecipient {
   let host = '';
   try {
     host = new URL(p.url || DEFAULT_URLS[p.kind] || '').hostname;

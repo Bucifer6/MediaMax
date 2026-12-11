@@ -97,7 +97,7 @@ interface KnownPlayer { user: string; device: string; platform: string; lastSeen
  * Assistant derives entity ids from device + entity name (sensor.<server_name>_active_streams,
  * sensor.<device>_<user>_now_playing), which works across HA versions.
  */
-export function discoveryConfigs(s: HomeAssistantSettings['mqtt'], players: Record<string, KnownPlayer>, sid = serverId()): { topic: string; payload: Record<string, unknown> }[] {
+function discoveryConfigs(s: HomeAssistantSettings['mqtt'], players: Record<string, KnownPlayer>, sid = serverId()): { topic: string; payload: Record<string, unknown> }[] {
   const t = topics(s, sid);
   const serverName = getSettings().serverName;
   const device = { identifiers: [t.node], name: serverName, manufacturer: 'Vibe', model: 'Media server', sw_version: config.version, ...(getSettings().publicUrl ? { configuration_url: getSettings().publicUrl } : {}) };
@@ -142,7 +142,7 @@ export function discoveryConfigs(s: HomeAssistantSettings['mqtt'], players: Reco
 }
 
 /** JSON the per-device sensors and webhook-like consumers read. */
-export function playerState(e: NowPlayingEntry | null, p: KnownPlayer) {
+function playerState(e: NowPlayingEntry | null, p: KnownPlayer) {
   if (!e) return { state: 'idle', user: p.user, client: p.device, platform: p.platform };
   return {
     state: e.state === 'paused' ? 'paused' : 'playing',
@@ -202,7 +202,7 @@ export async function publishDiscovery(): Promise<number> {
 }
 
 /** Current server-wide state plus the per-device sensors (only changed payloads are sent). */
-export async function publishState(force = false) {
+async function publishState(force = false) {
   if (!client?.connected) return;
   const s = getHaSettings().mqtt;
   const t = topics(s);
@@ -250,7 +250,7 @@ async function publishRecent() {
 
 export type PlaybackAction = 'started' | 'paused' | 'resumed' | 'stopped' | 'ended';
 
-export function eventPayload(action: PlaybackAction, e: NowPlayingEntry) {
+function eventPayload(action: PlaybackAction, e: NowPlayingEntry) {
   return {
     event_type: action, user: e.user, client: e.device, platform: e.platform, title: e.title, series: e.series, season: e.season, episode: e.episode,
     media_type: e.mediaType, poster_url: e.posterUrl, progress: e.progressPercent, transcode: e.transcode, hdr: e.hdr, session_id: e.sessionId, item_id: e.itemId,
@@ -371,7 +371,7 @@ function scheduleReconnect(gen: number) {
 }
 
 /** (Re)apply settings: disconnect and connect again with the stored config. */
-export async function restartHomeAssistant() {
+async function restartHomeAssistant() {
   generation++;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;

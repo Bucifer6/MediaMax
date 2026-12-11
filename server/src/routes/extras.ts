@@ -28,7 +28,7 @@ import { autoSync } from '../services/autosync.js';
 import { parentalGuide, submitMarker } from '../services/skipSegments.js';
 
 /** Subtitle downloads per non-admin user per hour (provider quotas are the server's, shared by everyone). */
-export const SUBTITLE_DOWNLOADS_PER_HOUR = 30;
+const SUBTITLE_DOWNLOADS_PER_HOUR = 30;
 const subtitleDownloads = new Map<string, number[]>();
 function assertSubtitleDownloadAllowed(user: User) {
   if (user.isAdmin) return;

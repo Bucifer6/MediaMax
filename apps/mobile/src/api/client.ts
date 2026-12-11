@@ -139,6 +139,8 @@ const SIGN_IN_ERRORS: Record<string, { key: MessageKey; defaultMinutes?: number 
   account_locked: { key: 'web.login.accountLocked', defaultMinutes: 15 },
   too_many_attempts: { key: 'web.login.tooManyAttempts', defaultMinutes: 10 },
   pin_locked: { key: 'web.login.pinLocked', defaultMinutes: 15 },
+  password_invalid: { key: 'admin.security.wrongPassword' },
+  pin_needed: { key: 'web.profilePicker.needsAPin' },
 };
 
 /** A sign-in / PIN error in the interface language by its code (with the wait), or null for other errors. */
@@ -521,9 +523,9 @@ export class MediaMaxClient {
   deleteProfile(id: string) {
     return this.del<{ ok: boolean }>(`/profiles/${encodeURIComponent(id)}`);
   }
-  /** Switch this device to another profile of the account (401 `pin_required` / `pin_invalid` for PIN profiles). */
-  switchProfile(id: string, pin?: string) {
-    return this.post<AuthResponse>(`/auth/profiles/${encodeURIComponent(id)}/switch`, { pin }, { allow401: true });
+  /** Switch this device to another profile of the account (401 `pin_required` / `pin_invalid` for PIN profiles; `password_required` / `password_invalid` for the owner's password when a kids profile leaves for one with no PIN). */
+  switchProfile(id: string, pin?: string, password?: string) {
+    return this.post<AuthResponse>(`/auth/profiles/${encodeURIComponent(id)}/switch`, { pin, password }, { allow401: true });
   }
   linkRequest() {
     return this.post<LinkCodeResponse>('/auth/link/request', { ...this.device });

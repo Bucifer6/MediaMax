@@ -9,7 +9,7 @@ import path from 'node:path';
 const at = process.argv.indexOf('worker');
 /** argv[1] for `node index.js worker`, argv[1] or [2] for the packaged program (Node SEA repeats the executable). */
 export const WORKER_MODE = at >= 1 && at <= 2;
-export const workerArgv = WORKER_MODE ? process.argv.slice(at + 1) : [];
+const workerArgv = WORKER_MODE ? process.argv.slice(at + 1) : [];
 
 /** `--name value` from the worker's arguments. */
 export const workerOption = (name: string): string | undefined => {

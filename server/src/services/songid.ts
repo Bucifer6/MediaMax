@@ -72,7 +72,7 @@ function run(cmd: string, args: string[], timeoutMs = 30_000): Promise<{ code: n
 }
 
 /** Cut `clipMs` of audio starting at `startMs` (selected audio stream, else the first) into a mono-mixed WAV file. */
-export async function extractClip(file: string, startMs: number, out: string, audioStream?: number | null): Promise<void> {
+async function extractClip(file: string, startMs: number, out: string, audioStream?: number | null): Promise<void> {
   const map = audioStream != null && Number.isInteger(audioStream) && audioStream >= 0 ? `0:${audioStream}` : '0:a:0';
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-ss', (Math.max(0, startMs) / 1000).toFixed(3), '-i', file,
     '-t', (SONG_ID.clipMs / 1000).toFixed(3), '-map', map, '-vn', '-sn', '-ac', '2', '-ar', '44100', '-f', 'wav', '-y', out];
@@ -81,7 +81,7 @@ export async function extractClip(file: string, startMs: number, out: string, au
 }
 
 /** The best usable AcoustID candidate (with a title), or null. */
-export function bestCandidate(cands: AcoustIdCandidate[], minScore = 0.4): AcoustIdCandidate | null {
+function bestCandidate(cands: AcoustIdCandidate[], minScore = 0.4): AcoustIdCandidate | null {
   return cands.find((c) => c.title && c.score >= minScore) ?? null;
 }
 

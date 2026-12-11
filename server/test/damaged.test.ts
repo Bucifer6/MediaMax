@@ -73,6 +73,12 @@ test('pressing Report again cancels it: only the reporter (or an admin) can', as
   const O = { authorization: `Bearer ${tok(other.id, 'dm-o')}` };
   await post('/items/dm-t2/damaged', V, {});
   assert.equal((await del('/items/dm-t2/damaged', O)).json().removed, false, "someone else's report stays");
+  // Reporting it too doesn't take the report over (which would let the second person cancel or reword it).
+  assert.equal((await post('/items/dm-t2/damaged', O, { reason: 'other', note: 'mine now' })).statusCode, 200);
+  assert.equal((await del('/items/dm-t2/damaged', O)).json().removed, false, 'still the first reporter’s');
+  const kept = (await get('/damaged', A)).json().find((r: { item: { id: string } }) => r.item.id === 'dm-t2');
+  assert.equal(kept.reportedBy, viewer.displayName);
+  assert.equal(kept.note, null);
   assert.equal((await del('/items/dm-t2/damaged', A)).json().removed, true, 'an admin may cancel any');
 });
 

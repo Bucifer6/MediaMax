@@ -6,7 +6,7 @@
 import { Worker } from 'node:worker_threads';
 import { db } from '../../db.js';
 
-export function normalise(v: Float32Array): Float32Array {
+function normalise(v: Float32Array): Float32Array {
   let s = 0;
   for (let i = 0; i < v.length; i++) s += v[i] * v[i];
   const n = Math.sqrt(s) || 1;
@@ -15,8 +15,8 @@ export function normalise(v: Float32Array): Float32Array {
   return out;
 }
 
-export const toBlob = (v: Float32Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
-export const fromBlob = (b: Uint8Array) => {
+const toBlob = (v: Float32Array) => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+const fromBlob = (b: Uint8Array) => {
   const copy = new Uint8Array(b.byteLength);
   copy.set(b);
   return new Float32Array(copy.buffer);

@@ -50,7 +50,7 @@ const LANG3: Record<string, string> = {
   en: 'eng', de: 'deu', fr: 'fra', es: 'spa', it: 'ita', ja: 'jpn', pt: 'por', nl: 'nld', sv: 'swe', da: 'dan', no: 'nor', nb: 'nor', fi: 'fin',
   pl: 'pol', ru: 'rus', zh: 'zho', ko: 'kor', cs: 'ces', hu: 'hun', tr: 'tur', el: 'ell', he: 'heb', ar: 'ara',
 };
-export const tvdbLang = () => LANG3[(getSettings().metadataLanguage || 'en').slice(0, 2).toLowerCase()] ?? 'eng';
+const tvdbLang = () => LANG3[(getSettings().metadataLanguage || 'en').slice(0, 2).toLowerCase()] ?? 'eng';
 
 const SEASON_TYPE: Record<EpisodeOrder, string> = { aired: 'default', dvd: 'dvd', absolute: 'absolute' };
 
@@ -63,7 +63,7 @@ async function findSeries(item: ProviderItem, cfg: MetadataProviderConfig): Prom
 }
 
 /** All episodes of a series in one ordering (paged, capped at 20 pages = 10k episodes). */
-export async function seriesEpisodes(cfg: MetadataProviderConfig, seriesId: string, order: EpisodeOrder): Promise<RemoteEpisodeInfo[]> {
+async function seriesEpisodes(cfg: MetadataProviderConfig, seriesId: string, order: EpisodeOrder): Promise<RemoteEpisodeInfo[]> {
   const out: RemoteEpisodeInfo[] = [];
   for (let page = 0; page < 20; page++) {
     const r = await get<any>(cfg, `/series/${encodeURIComponent(seriesId)}/episodes/${SEASON_TYPE[order]}/${tvdbLang()}`, { page });

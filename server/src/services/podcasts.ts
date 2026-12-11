@@ -177,8 +177,8 @@ function syncFeed(feedRow: Row, feed: ParsedFeed): string[] {
 }
 
 /** Per non-admin user: feeds they may add, and how many of them may download episodes to the server's disk. */
-export const MAX_FEEDS_PER_USER = 300;
-export const MAX_AUTO_DOWNLOAD_FEEDS_PER_USER = 25;
+const MAX_FEEDS_PER_USER = 300;
+const MAX_AUTO_DOWNLOAD_FEEDS_PER_USER = 25;
 
 function assertAutoDownloadAllowed(userId: string, isAdmin: boolean, exceptFeed?: string) {
   if (isAdmin) return;
@@ -269,7 +269,7 @@ export async function refreshAll(progress?: (p: number) => void): Promise<number
 const MAX_EPISODE_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** Download the newest `count` episodes that are not on disk yet, so they play offline and survive feed removal. */
-export async function downloadNew(feedId: string, count: number) {
+async function downloadNew(feedId: string, count: number) {
   const r = db.get('SELECT * FROM podcast_feeds WHERE id = ?', feedId);
   if (!r) return;
   const dir = path.join(config.dataDir, 'podcasts', String(r.id)); // the stored id, not the caller's

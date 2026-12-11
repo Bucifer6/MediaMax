@@ -39,7 +39,7 @@ import { trimTrailingSlashes } from '../util/misc.js';
 const log = logger('updates');
 
 /** owner/name of the GitHub repository releases come from (MEDIAMAX_UPDATE_REPO / KINORA_UPDATE_REPO for forks). */
-export const updateRepo = () => process.env.MEDIAMAX_UPDATE_REPO || 'Bucifer6/MediaMax';
+const updateRepo = () => process.env.MEDIAMAX_UPDATE_REPO || 'Bucifer6/MediaMax';
 const apiBase = () => trimTrailingSlashes(process.env.MEDIAMAX_UPDATE_API || 'https://api.github.com');
 const UPDATE_TASK = 'Vibe update';
 const UPDATER_TASK = 'Vibe updater';
@@ -219,7 +219,7 @@ export function pickWindowsAssets(list: Asset[], version: string): { setup: Asse
  * A release download the server trusts: this repository's GitHub release downloads only, or the overridden API base
  * (tests, a GitHub Enterprise mirror).
  */
-export function trustedDownloadUrl(url: unknown): boolean {
+function trustedDownloadUrl(url: unknown): boolean {
   if (typeof url !== 'string') return false;
   const custom = process.env.MEDIAMAX_UPDATE_API ? apiBase() + '/' : null;
   return url.toLowerCase().startsWith(`https://github.com/${updateRepo()}/releases/download/`.toLowerCase()) || (!!custom && url.startsWith(custom));
@@ -421,7 +421,7 @@ export async function initUpdates() {
 }
 
 /** Remove what an earlier update left behind (old downloads, the one-off scheduled task). */
-export function cleanupAfterUpdate() {
+function cleanupAfterUpdate() {
   const dir = path.join(config.cacheDir, 'updates');
   try {
     for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { force: true });

@@ -207,7 +207,7 @@ function idsOf(externalIds: string | null): Record<string, string | number> | nu
 }
 
 /** The SIMKL body part for one item: movies[] or shows[] (episodes nested under their show). */
-export function simklEntry(itemId: string, extra: Record<string, unknown> = {}): { movies?: unknown[]; shows?: unknown[] } | null {
+function simklEntry(itemId: string, extra: Record<string, unknown> = {}): { movies?: unknown[]; shows?: unknown[] } | null {
   const i = db.get<{ type: string; external_ids: string; grandparent_id: string | null; parent_idx: number | null; idx: number | null }>(
     'SELECT type, external_ids, grandparent_id, parent_idx, idx FROM items WHERE id = ?', itemId);
   if (!i) return null;

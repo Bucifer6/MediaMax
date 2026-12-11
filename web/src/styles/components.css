@@ -21,6 +21,7 @@
 .empty-icon { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 20px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); margin-bottom: 10px; }
 .empty-state h3 { font-family: var(--font-display); font-size: var(--t-xl); font-weight: 600; letter-spacing: -0.015em; }
 .empty-state p { color: var(--text-2); max-width: 46ch; }
+.empty-state h3, .empty-state p { overflow-wrap: anywhere; }
 .empty-action { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .empty-state.compact { padding: 32px 16px; }
 
@@ -367,7 +368,8 @@
   .hero-actions .hero-play { flex: 1; min-width: 0; }
   .hero-actions .btn.hero-secondary { width: 44px; padding: 0; justify-content: center; flex: none; }
   .hero-actions .hero-secondary .hero-btn-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .hero-dots { top: 12px; bottom: auto; }
+  /* Under the top bar (not over the bell and avatar), level with the collapse button on the other side. */
+  .hero-dots { top: calc(var(--topbar-h) + 24px); bottom: auto; left: var(--gutter); right: auto; }
   .hero-collapse { top: calc(var(--topbar-h) + 8px); }
 }
 

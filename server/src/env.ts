@@ -5,9 +5,9 @@
  * this module copies each newer variable over its MEDIAMAX_ twin before anything else looks at the environment
  * (config.ts imports it first).
  */
-export const ENV_PREFIX = 'VIBE_';
+const ENV_PREFIX = 'VIBE_';
 /** The original prefix: the name the rest of the server code reads. */
-export const LEGACY_ENV_PREFIX = 'MEDIAMAX_';
+const LEGACY_ENV_PREFIX = 'MEDIAMAX_';
 
 export function applyEnvAliases(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   // Oldest alias first, so the newest name is the one left in MEDIAMAX_<NAME>.

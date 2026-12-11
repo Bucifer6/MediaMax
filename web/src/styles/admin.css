@@ -568,8 +568,8 @@ a.session-art:hover { transform: scale(1.04); }
   .admin .users-table td:nth-child(6) { grid-column: 3; grid-row: 1; align-self: center; }
   .admin .users-table td:nth-child(3) { grid-column: 2 / 4; grid-row: 2; margin-top: 8px; }
   .admin .users-table td:nth-child(4), .admin .users-table td:nth-child(5) { grid-column: 2 / 4; font-size: var(--t-xs); color: var(--text-3); margin-top: 4px; }
-  .admin .users-table td:nth-child(4)::before { content: 'Rating limit: '; }
-  .admin .users-table td:nth-child(5)::before { content: 'Last seen '; }
+  /* Phones have no column headers: each cell shows its own (translated) label. */
+  .admin .users-table td[data-label]::before { content: attr(data-label) ': '; }
   .admin .users-table tr.user-profile-row td:first-child + td .user-cell { padding-left: 22px; }
   .admin .users-table .user-cell { gap: 10px; }
 }

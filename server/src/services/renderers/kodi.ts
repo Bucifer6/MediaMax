@@ -15,7 +15,7 @@ const toTime = (ms: number): KodiTime => {
   return { hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60, milliseconds: Math.max(0, Math.floor(ms)) % 1000 };
 };
 
-export class KodiError extends Error {}
+class KodiError extends Error {}
 
 /** Kodi over JSON-RPC (HTTP POST /jsonrpc, optional basic auth). Kodi plays nearly everything, so it gets the original file. */
 export class KodiDriver implements RendererDriver {

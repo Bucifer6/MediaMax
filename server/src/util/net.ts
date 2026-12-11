@@ -128,6 +128,17 @@ function guardedRequest(url: URL, init: RequestInit): Promise<Response> {
   });
 }
 
+const FETCH_FAILURES: Record<string, string> = { ECONNREFUSED: 'connection refused', ENOTFOUND: 'host not found', EAI_AGAIN: 'host not found', ETIMEDOUT: 'timed out', EHOSTUNREACH: 'host unreachable', ECONNRESET: 'connection reset' };
+
+/** Why a fetch failed, in a few words ("connection refused", "timed out"…). Hides any scheme://… address: it may carry a token or password. */
+export function fetchFailure(e: unknown): string {
+  const err = (e ?? {}) as Error & { cause?: { code?: string; message?: string; errors?: { code?: string }[] } };
+  const code = err.cause?.code ?? err.cause?.errors?.[0]?.code;
+  if (err.name === 'TimeoutError') return 'timed out';
+  if (code) return FETCH_FAILURES[code] ?? code;
+  return String(err.cause?.message ?? err.message ?? 'unknown error').replace(/[a-z][\w+.-]*:\/\/\S+/gi, '(address)');
+}
+
 export async function safeFetch(url: string, init: RequestInit = {}, maxRedirects = 5, opts: { allowPrivate?: boolean } = {}): Promise<Response> {
   if (opts.allowPrivate) return allowPrivateStore.run(true, () => safeFetch(url, init, maxRedirects));
   let current = url;

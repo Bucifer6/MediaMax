@@ -17,7 +17,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob } from '../transcoder.js';
-import { assertCanStartSession, registerSession, replacedSessionIds, stopSession, type PlaySession } from '../playback.js';
+import { assertCanStartSession, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import type { AuthContext } from '../auth.js';
@@ -93,7 +93,7 @@ function toChannel(r: Row): Channel {
 }
 
 /** Radio station: the admin's override (custom.radio) or what the source reported. */
-export const isRadioRow = (r: Row): boolean => {
+const isRadioRow = (r: Row): boolean => {
   const o = parseJson<Record<string, any>>(r.custom, {}).radio;
   return typeof o === 'boolean' ? o : !!r.radio;
 };
@@ -103,7 +103,7 @@ const RADIO_SQL = (a: string) => `COALESCE(json_extract(${a}.custom, '$.radio'),
 
 /** Every source's copy of a channel shares this key: the name and number the source itself reports (admin renames don't split them). */
 const DUP_KEY = (a: string) => `lower(trim(${a}.name)) || '|' || COALESCE(${a}.number, '')`;
-export const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
+const failoverMode = () => getSettings().liveTvSourceMode !== 'separate';
 
 /** Other enabled sources' copies of this channel, in source order (oldest source first). */
 function backupRows(r: Row): Row[] {
@@ -191,6 +191,7 @@ export function getSourceRow(id: string): Row {
 }
 
 function validateSource(req: Partial<CreateLiveSourceRequest>) {
+  for (const k of ['name', 'url', 'username', 'password', 'userAgent', 'epgUrl'] as const) if (req[k] != null && typeof req[k] !== 'string') throw badRequest(`${k} must be text`);
   if (req.type && !['xtream', 'm3u', 'hdhomerun', ...tuners.TUNER_TYPES].includes(req.type)) throw badRequest('Unknown source type');
   if (req.url !== undefined && !/^https?:\/\/|^[\w.-]+(:\d+)?/.test(req.url)) throw badRequest('Invalid URL');
   if (req.epgUrl) {
@@ -201,7 +202,7 @@ function validateSource(req: Partial<CreateLiveSourceRequest>) {
 }
 
 /** A source's EPG field may hold several XMLTV URLs (comma- or newline-separated), in priority order. */
-export const splitEpgUrls = (v: string | null | undefined) => [...new Set((v ?? '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean))];
+const splitEpgUrls = (v: string | null | undefined) => [...new Set((v ?? '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean))];
 const normEpg = (v: string | null | undefined) => splitEpgUrls(v).join('\n') || null;
 
 export function createSource(req: CreateLiveSourceRequest): LiveSource {
@@ -215,7 +216,7 @@ export function createSource(req: CreateLiveSourceRequest): LiveSource {
     id, name: req.name.trim(), type: req.type, url: req.type === 'xtream' ? xt.normalizeBase(req.url) : req.url.trim(), username: req.username || null, password: req.password || null,
     // Tuner streams carry device credentials / RTSP: always through the server.
     epg_url: normEpg(req.epgUrl), enabled: req.enabled ?? true, proxy_streams: tuner ? true : req.proxyStreams ?? true, import_vod: req.importVod ?? req.type === 'xtream',
-    import_series: req.importSeries ?? req.type === 'xtream', user_agent: req.userAgent || null, refresh_hours: req.refreshIntervalHours ?? 12, created_at: nowIso(),
+    import_series: req.importSeries ?? req.type === 'xtream', user_agent: req.userAgent || null, refresh_hours: toInt(req.refreshIntervalHours, 12, 1, 168), created_at: nowIso(),
     options: JSON.stringify(options),
   });
   logActivity('livetv.source', `Live TV source "${req.name}" added`);
@@ -241,7 +242,7 @@ export function updateSource(id: string, req: UpdateLiveSourceRequest): LiveSour
   if (req.importVod !== undefined) patch.import_vod = req.importVod;
   if (req.importSeries !== undefined) patch.import_series = req.importSeries;
   if (req.userAgent !== undefined) patch.user_agent = req.userAgent || null;
-  if (req.refreshIntervalHours !== undefined) patch.refresh_hours = Math.max(1, req.refreshIntervalHours);
+  if (req.refreshIntervalHours !== undefined) patch.refresh_hours = toInt(req.refreshIntervalHours, 12, 1, 168);
   db.update('live_sources', id, patch);
   if (patch.epg_url !== undefined || patch.name !== undefined) epg.syncLegacyGuides(id);
   if (patch.url || patch.username || patch.password || patch.options !== undefined || patch.import_vod !== undefined || patch.import_series !== undefined || patch.epg_url !== undefined) void refreshSource(id);
@@ -1002,7 +1003,7 @@ export async function openChannelStream(r: Row, url: string, signal: AbortSignal
   return Readable.fromWeb(res.body as any);
 }
 
-export function channelUserAgent(r: Row): string {
+function channelUserAgent(r: Row): string {
   const custom = parseJson<Record<string, any>>(r.custom, {});
   const src = db.get<{ user_agent: string | null }>('SELECT user_agent FROM live_sources WHERE id = ?', r.source_id);
   return custom.userAgent || src?.user_agent || USER_AGENT;
@@ -1206,4 +1207,3 @@ export async function openTunerRecording(sourceId: string, recId: string, signal
   }
 }
 
-export { stopSession };

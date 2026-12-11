@@ -8,7 +8,7 @@ import { Badge, Button, EmptyState, ErrorState, Field, Modal, PageHeader, Skelet
 import { Icon } from '../components/Icon';
 import { formatBytes, formatTime, relativeTime, weekdayNames } from '../utils/format';
 import { HelpLink } from '../components/HelpLink';
-import { t as tr } from '../i18n';
+import { formatLocale, t as tr } from '../i18n';
 import '../styles/epg.css';
 
 type Tab = 'upcoming' | 'completed' | 'rules';
@@ -39,7 +39,7 @@ function RecordingRow({ r, onDelete, onPriority }: { r: Recording; onDelete: (r:
     <li className={`rec-row ${r.status === 'recording' ? 'is-recording' : ''} ${conflict ? 'is-conflict' : ''} ${r.status === 'failed' ? 'is-failed' : ''}`}>
       <div className="rec-when">
         <strong>{formatTime(r.start)} – {formatTime(r.end)}</strong>
-        <span>{r.status === 'scheduled' ? relativeTime(r.start) : new Date(r.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+        <span>{r.status === 'scheduled' ? relativeTime(r.start) : new Date(r.start).toLocaleDateString(formatLocale(), { weekday: 'short', day: 'numeric', month: 'short' })}</span>
       </div>
       <div className="rec-info">
         <div className="rec-title">
@@ -94,7 +94,7 @@ function byDay(list: Recording[]): [string, Recording[]][] {
     const d = new Date(r.start);
     d.setHours(0, 0, 0, 0);
     const diff = Math.round((d.getTime() - today.getTime()) / 86400000);
-    const key = r.status === 'recording' ? tr('web.dvr.recordingNow') : diff === 0 ? tr('web.dvr.today') : diff === 1 ? tr('web.dvr.tomorrow') : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+    const key = r.status === 'recording' ? tr('web.dvr.recordingNow') : diff === 0 ? tr('web.dvr.today') : diff === 1 ? tr('web.dvr.tomorrow') : d.toLocaleDateString(formatLocale(), { weekday: 'long', day: 'numeric', month: 'short' });
     if (!out.has(key)) out.set(key, []);
     out.get(key)!.push(r);
   }

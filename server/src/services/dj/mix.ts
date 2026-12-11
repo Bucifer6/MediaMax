@@ -7,7 +7,6 @@ import { parseJson } from '../../util/misc.js';
 import { getAnalysis, type MixFeatures } from './analysis.js';
 import { keyCompatibility } from './dsp.js';
 import { bestMixPoints, firstDownbeat, firstQuarterEnd, lastQuarterStart, phraseAt, phraseMixPoints } from './phrases.js';
-export { firstDownbeat };
 import { skipStats } from './ai.js';
 import { effectiveRules, type EffectiveRules } from './rules.js';
 import { getFeatureMap, type FeatureMap, type TrackFeatures } from '../music/featureMap.js';
@@ -18,11 +17,11 @@ import { blendProfiles, ladderLevel, ladderMin, narrowByLadder, profileOf, style
 import { artistAffinity } from '../music/artistSimilarity.js';
 
 /** Mix mode beat-matches among this many of the most similar tracks. */
-export const MIX_TOP_K = 40;
+const MIX_TOP_K = 40;
 /** With at least this many Christmas songs available, a Christmas radio plays only Christmas songs (until they run out). */
 export const CHRISTMAS_MIN = 15;
 /** Weight of the anchor (seed) against the last few tracks played in the style profile a radio follows. */
-export const ANCHOR_WEIGHT = 0.6;
+const ANCHOR_WEIGHT = 0.6;
 /** Most tracks an anchor keeps (and a request may send). */
 const ANCHOR_MAX = 50;
 
@@ -79,7 +78,7 @@ export function tempoDistance(a: number | null, b: number | null): { d: number; 
  */
 export const SET_TEMPO_TIERS = [0.04, 0.08, 0.12];
 /** A tempo tier is used when it holds at least this many candidates (or every candidate there is). */
-export const TEMPO_TIER_MIN = 3;
+const TEMPO_TIER_MIN = 3;
 
 /** Index of the tier of SET_TEMPO_TIERS `bpm` falls in after `refBpm`; tiers.length for an unknown tempo, +1 for a far one. */
 export function tempoTier(refBpm: number | null | undefined, bpm: number | null | undefined): number {
@@ -369,7 +368,7 @@ function candsForIds(user: User, ids: Iterable<string>, allowed: Uint8Array, max
  * A requested energy band (percentiles 0–1 of the analysed tracks' energy) as raw energy bounds; null when no band was
  * asked for, or it covers everything. Percentiles, because raw energy depends on the library (mastering, genres).
  */
-export function energyBand(map: FeatureMap, min: unknown, max: unknown): { lo: number; hi: number } | null {
+function energyBand(map: FeatureMap, min: unknown, max: unknown): { lo: number; hi: number } | null {
   const q = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
   const a = q(min, 0);
   const b = q(max, 1);
@@ -389,7 +388,7 @@ export function energyBand(map: FeatureMap, min: unknown, max: unknown): { lo: n
  * Every track of the whole library the person may hear (access, rating cap, enforced restrictions and their play
  * rules) that matches the request's filters (library, genres, years, BPM, track length), with their features.
  */
-export function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules): Cand[] {
+function candidatesFor(user: User, request: DjMixRequest, rules: EffectiveRules): Cand[] {
   // With the Christmas occasion, genres that are all Christmas tags are dropped (the occasion asks for it and hands over; see buildMix).
   const req = withoutChristmasGenres(request);
   // A Christmas tag ("Xmas") among the genres, asked for or in a play rule, means Christmas music whatever the library
@@ -542,7 +541,7 @@ export interface ScoreCtx {
 }
 
 /** Unit-length z-scored vectors by track id (cosine similarity = dot product). */
-export interface VecIndex {
+interface VecIndex {
   get(id: string): Float64Array | undefined;
 }
 const EMPTY_INDEX: VecIndex = { get: () => undefined };
@@ -622,7 +621,7 @@ const keyCompat = (a: string | null, b: string | null) => {
 const energyFit = (energy: number, target: number) => Math.max(0, 1 - Math.abs(energy - target) * 3);
 
 /** How well `c` beat-matches out of `prev`: key, tempo and the energy target. Null when either side is unanalysed. */
-export function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number | null {
+function mixability(ctx: ScoreCtx, prev: Cand | null, c: Cand, target: number): number | null {
   if (!prev?.f || !c.f) return null;
   let s = 0;
   if (ctx.harmonic) {
@@ -929,7 +928,7 @@ function analysisLoader() {
 
 const MAX_ORDER_IDS = 5000;
 /** Play as mix narrows to the closest style that has any track left (min 1), so a run lasts until it is used up. */
-export const ORDER_LADDER_MIN = 1;
+const ORDER_LADDER_MIN = 1;
 /** Play as mix follows the style of this many last tracks. */
 const ORDER_RUN_TRACKS = 8;
 

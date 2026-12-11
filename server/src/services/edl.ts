@@ -10,27 +10,15 @@ import { config } from '../config.js';
 
 const log = logger('edl');
 
-export { parseEdl } from '../util/edl.js';
 import { parseEdl } from '../util/edl.js';
 import { warnIgnoredProgramSetting } from '../util/programSettings.js';
 
 export const edlPathFor = (mediaPath: string) => path.join(path.dirname(mediaPath), `${path.basename(mediaPath, path.extname(mediaPath))}.edl`);
 
-/** Replace an item's commercial markers with those from `<video>.edl`, if present. Returns the number imported. */
-export function importSidecarEdl(itemId: string, mediaPath: string): number {
-  const edl = edlPathFor(mediaPath);
-  let text: string;
-  try {
-    const st = fs.statSync(edl);
-    if (!st.isFile() || st.size > 1024 * 1024) return 0;
-    text = fs.readFileSync(edl, 'utf8');
-  } catch {
-    return 0;
-  }
-  return applyEdl(itemId, text);
-}
-
-/** importSidecarEdl without blocking the server: the scanner checks every file, usually on a network share. */
+/**
+ * Replace an item's commercial markers with those from `<video>.edl`, if present. Returns the number imported.
+ * Never blocks the server: the scanner checks every file, usually on a network share.
+ */
 export async function importSidecarEdlAsync(itemId: string, mediaPath: string): Promise<number> {
   const edl = edlPathFor(mediaPath);
   let text: string;

@@ -35,7 +35,7 @@ Ajoutez des sources dans **Administration → Sources TV en direct → Ajouter u
 - **Marge de début par défaut** et **Marge de fin par défaut**, en minutes.
 - **Détecter les publicités** : exécute comskip sur les enregistrements terminés et ajoute des repères *Passer la pub* (comskip doit être installé).
 
-Les utilisateurs ont aussi besoin de l’autorisation **Enregistrement DVR** (**Administration → Utilisateurs**).
+Les utilisateurs ont aussi besoin de l’autorisation **Enregistrement DVR** (**Administration → Utilisateurs**). Seules les personnes qui l’ont voient la bibliothèque **Recordings** ; les profils enfant de leurs comptes voient les enregistrements dans la limite de leur classification.
 
 Si le serveur redémarre pendant un enregistrement, il poursuit l’enregistrement dans une seconde partie à son retour, puis réunit les parties en un seul fichier à la fin du programme. L’enregistrement indique alors pendant combien de temps il a été interrompu. Si les parties ne peuvent pas être réunies, rien n’est supprimé : la partie supplémentaire est conservée à côté de l’enregistrement, listée avec lui, et supprimée lorsque vous supprimez l’enregistrement.
 

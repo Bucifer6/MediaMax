@@ -7,14 +7,15 @@
 - Areas: server/test | Added 2026-11-28 | Last confirmed 2026-12-09
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
-- Do: write the edit script with the Write tool, then run it.
-- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28).
-- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-09
+- Do: write the edit script with the Write tool, then run it. The script checks every replacement first and writes no file unless all apply.
+- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11).
+- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-11
+- Slipped again 2026-12-10 (QA pass): five small edits went through heredocs; none broke, but L2/L10 still stand.
 
 ### L3: Work in your own worktree when other sessions may share the checkout
 - Do: `git worktree add ../mediamax-nuvio <branch>` and work only there; never commit in a folder someone else switches branches in.
 - Why: another session switched the shared checkout to main mid-change, so the phase 1 commit landed on local main (2026-11-28).
-- Areas: git | Added 2026-11-28 | Last confirmed 2026-12-09
+- Areas: git | Added 2026-11-28 | Last confirmed 2026-12-10
 
 ### L4: Spreading a handler bag after your own props replaces them
 - Do: compose event handlers (call both) instead of `onFocus={…} {...peekHandlers(item)}`.
@@ -48,7 +49,7 @@
 ### L10: Python edit scripts written through a bash heredoc still mangle backslashes
 - Do: write escaped strings (Windows paths, regexes) with the Edit tool, or the edit script with the Write tool (L2).
 - Why: a UNC path in a heredoc'd Python script lost half its backslashes on the way into the test, so the test failed (2026-12-06).
-- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-09
+- Areas: tooling | Added 2026-12-06 | Last confirmed 2026-12-10
 ### L11: A path check that passes on Linux CI can still refuse real files on Windows
 - Do: compare Windows paths case-insensitively, and run any path-confinement change on Windows against real folders (ids with mixed case).
 - Why: `confinedPath` compared `realpath` with `===`; on Windows it returned `…\JQ\…` for a stored `…\jQ\…`, so 1,173 artworks answered 404 for three days (0.9.21 → 1.0.11, found 2026-12-09).
@@ -62,5 +63,50 @@
 - Do: run name-parsing changes on a sample of real folder and file names, and when a key feeds a stable id, carry the old item's user data over on change (both directions).
 - Why: stripExt on folder names turned "Vol. 2 (2017)" into "Vol" with no year, so 33 movies ignored their own poster and NFO (found 2026-12-09); fixing it moves their key and id.
 - Areas: server/src/services/parser.ts, scanner.ts | Added 2026-12-09 | Last confirmed 2026-12-09
+
+### L14: Dead-code tools are wrong both ways; check each name with grep
+- Do: before removing an export a tool calls unused, grep `server/test` (and the rest of the repo) for the name; then grep every export for names no other file mentions, which the tool may have missed.
+- Why: knip called `resetBandwidthUsage` and `DEFAULT_STREAMING` unused, but tests load them with `await import()`. It also missed 16 unused exports (14 in auth.ts), apparently because routes use `import * as auth`. The review caught those (2026-12-10).
+- Areas: server/src, server/test | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L15: Time a query rewrite with common and rare search terms
+- Do: benchmark a new query plan on the perf seed with a word that matches little and one that matches a lot (`%a%`).
+- Why: matching programme titles on the title index first was 4× faster for "shadow" and 160× slower for "a" (2026-12-10).
+- Areas: server/src/services (SQL) | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L16: Edit translations in shared/src/locales, then run sync-types
+- Do: change `shared/src/locales/*.ts` only and run `npm run -s sync-types`; never `web/src/i18n/locales` (or server / mobile copies).
+- Why: a QA fix went into the web copy first; the next sync would have thrown it away (2026-12-10). Same rule as CODEMAP's shared-copy note.
+- Areas: shared/src/locales, web/src/i18n | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L17: A UI test must look at the address the app really uses
+- Do: read the route table (`/play/:id`, `/api/v1`) before writing a browser check, and print what it saw next to PASS/FAIL.
+- Why: the QA check script tested `/watch/` and `/api`, so it reported a player "closed" that was still open (2026-12-10).
+- Areas: QA scripts, web routes | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L18: Hand testers one bug class to look for: state set after an await that a server event can beat
+- Do: when a request starts work the server reports by event, set the local state before the request and let a finished event win.
+- Why: three screens had it (Tasks "Running…" forever, library Scan "Starting… 0%", history import "Reading…"); the QA testers found them only by clicking fast tasks (2026-12-10). CODEMAP "Shared things" has the rule.
+- Areas: web/src/admin, web/src/pages | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L19: Write the commit message file, check it, then commit (never in the same parallel batch)
+- Do: write the message to a fresh file name (or read the old one first), and run `git commit` only after the write succeeded.
+- Why: the Write was refused (old file not read) while the parallel `git commit -F` used the previous commit's message; caught before pushing and amended (2026-12-10).
+- Areas: git | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L20: A listener that stops a key takes over everything else that key did
+- Do: before adding `stopPropagation` (or a capture-phase listener) for a key, grep every handler of that key, TV mode (`tv/spatial.ts`, `isTvMode`) included, and keep what they did (here: focus back to the button).
+- Why: the Popover's Escape fix hid the TV remote's Back from the player: focus fell to the page and the next Back left the player. Found by the fresh review, confirmed in a browser with `?tv=1` (2026-12-10).
+- Areas: web, player, tv | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L21: A new check on uploads or saved settings must pass real files and old saved values
+- Do: try a new content check with real exports (Illustrator, Inkscape…), and make a settings check apply only to values that are new or changed.
+- Why: the SVG check refused Illustrator logos, and one old webhook blocked saving every settings tab (fresh review, 2026-12-10).
+- Areas: server, settings, uploads | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L22: Build an owner's choice from the option text they picked, not from a summary of it
+- Do: before building an owner decision, re-read the exact option (label and description) and check each clause is in the spec and has a test.
+- Why: "DVR users; kids by rating" was built as "DVR users only"; kids never have DVR permission, so kids lost recordings the option kept for them. Caught while writing the spec, before review (2026-12-11).
+- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11
 
 ## Retired

@@ -24,7 +24,7 @@ const log = logger('renderers');
 
 /* ------------------------------- settings ------------------------------ */
 
-export const DEFAULT_RENDERER_SETTINGS: RendererSettings = { enabled: true, mdns: true, allowPublicHosts: false, streamBaseUrl: null };
+const DEFAULT_RENDERER_SETTINGS: RendererSettings = { enabled: true, mdns: true, allowPublicHosts: false, streamBaseUrl: null };
 
 export const rendererSettings = (): RendererSettings => ({ ...DEFAULT_RENDERER_SETTINGS, ...getKv<Partial<RendererSettings>>('renderers.settings', {}) });
 
@@ -205,7 +205,7 @@ export function listRenderers(): Renderer[] {
   return visible().map(toRenderer).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export const lastDiscoveryAt = () => (lastDiscovery ? new Date(lastDiscovery).toISOString() : null);
+const lastDiscoveryAt = () => (lastDiscovery ? new Date(lastDiscovery).toISOString() : null);
 
 function getKnown(id: string): Known {
   if (!rendererSettings().enabled) throw notFound('Play to devices is disabled');

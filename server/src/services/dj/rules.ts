@@ -11,9 +11,9 @@ import { sourceWhere } from './mix.js';
 import { invalidateAllowed } from '../music/allowed.js';
 import { christmasIdsJson } from '../music/featureMap.js';
 import { isChristmasTag } from '../music/genres.js';
-import { normaliseHostPrefs, normalisePresets, normaliseRules, rulesEmpty } from './rulesNormalise.js';
+import { normalisePresets, normaliseRules, rulesEmpty } from './rulesNormalise.js';
 
-export { normaliseRules, normalisePresets, rulesEmpty, normaliseHostPrefs };
+export { normaliseRules, rulesEmpty };
 
 /* ---------------------------- enforced (admin) ---------------------------- */
 
@@ -228,9 +228,3 @@ export function rulesWhere(user: User, e: Pick<EffectiveRules, 'sets'> | null | 
   return { where, params };
 }
 
-/** Does this track pass the rules? (one query; for single checks such as "start with X"). */
-export function trackAllowed(user: User, itemId: string, e: Pick<EffectiveRules, 'sets'>): boolean {
-  if (!e.sets.length) return true;
-  const w = rulesWhere(user, e);
-  return !!db.get(`SELECT 1 FROM items i WHERE i.id = ? AND ${w.where.join(' AND ')}`, itemId, ...w.params);
-}

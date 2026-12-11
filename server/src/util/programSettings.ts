@@ -14,6 +14,3 @@ export function warnIgnoredProgramSetting(setting: string, saved: string | null 
   log.warn(`The saved ${setting} "${v}" is no longer used: helper programs are set with the ${envName} environment variable ` +
     `(default: ${defaultName} on the PATH). Set ${envName}=${v} and restart Vibe to keep using it.`);
 }
-
-/** Tests only. */
-export const _resetProgramSettingWarnings = () => warned.clear();

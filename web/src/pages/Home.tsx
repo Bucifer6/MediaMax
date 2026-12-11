@@ -174,7 +174,7 @@ export function Home() {
   const djAt = djAvailable ? placeYourDj(rest, layout?.order ?? [], layout?.hidden ?? []) : -1;
   const hasContent = rows.some((r) => r.items.length || r.channels?.length || r.locked?.length || r.newReleases);
 
-  if (!hasContent) {
+  if (!hasContent && !layout?.hidden?.length) {
     return (
       <div className="page">
         <EmptyState
@@ -228,6 +228,7 @@ export function Home() {
           </Fragment>
         ))}
         {djAt >= rest.length && <YourDjCard />}
+        {!hasContent && !showHero && djAt < 0 && <EmptyState icon="edit" title={t('home.allHidden')} />}
       </div>
       {!tv && customizing && (
         <Suspense fallback={null}>

@@ -22,6 +22,13 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Watch together: no per-socket rate limit on syncplay.buffering toggles; `syncplay.command` action / itemId aren't allow-listed (pre-existing).
 - Low — Mobile volume swipe changes the player volume (capped by the device volume) and does nothing while casting.
 - Medium — Source tokens live in memory (a server restart means re-opening the stream list); fine for now.
+- Medium — The WebSocket (`routes/ws.ts`) still accepts a session token in the address, for apps older than 1.0.11; remove once those are updated (apps use one-time tickets now).
+- Medium — Web karaoke can't fetch `/stems/model` and `/items/:id/stems/source`: it opens them with `withToken` (an `mmd_` token) and both routes call `requireAdmin(req)` without `{ mediaUrl: true }`, so admins get 403 (existed before; fresh review 2026-12-11).
+- Low — iOS app: check on a device that Keychain AutoFill doesn't offer the owner's saved password in the "leave kids profile" field (`secureTextEntry`, `autoComplete="off"`).
+- Low — `getNetwork()` reads SQLite for every cross-origin request that isn't the own address or Public URL (each Cast segment); cache it if it ever shows up in profiles.
+- Low — A `videos` library whose folders include the DVR's recordings folder is marked `dvr` and hidden from people without DVR permission; there is no admin control for the mark.
+- Low — `?api_key=` in the address still gives full API access (integrations rely on it); consider treating it like `?token=` (media only).
+- Low — Rating-limited profiles that aren't kids profiles switch to a grown-up profile without a PIN freely (only kids profiles are asked for the owner's password).
 - Low — Web source player uses the browser's own `<video>`: MKV / HEVC streams the browser can't decode don't play there, and external subtitles need CORS + WebVTT; route them through the main player later.
 - Low — Discover / Home rows for shows from catalog plugins (movies only open the picker today).
 - Low — Mobile: source catalogs and auto-play aren't shown yet (the stream picker is).
@@ -43,3 +50,32 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Poll signatures (`watch:pollSignatures`) repeat each root path per folder (~2–3 MB for a 20k-folder share, rewritten on each poll that sees a change); store folder names relative to the root.
 - Low — `confinedPath`: add a Windows test that a junction inside the data folder pointing at another data-folder file is still refused.
 - Low — `server/test/livetv-followups.test.ts` "an .xz guide download that fails mid-way stops xz" hangs on Windows (xz is killed, exit 143, but the test never finishes); passes on Linux CI. `npm test` on Windows waits on it indefinitely (found 2026-12-09).
+- Low — Home calls accessClause → allowedLibraryIds → getBranding once per row (~37 settings reads and ~18 library-list reads per load, under 1 ms in all); a per-request memo would remove them.
+- Low — Live TV programme search scans every programme title (~50 ms with a 200,000-programme guide); an FTS5 trigram index would fix it at the cost of extra writes on each guide refresh.
+- Low — Filtered library pages (genre, unwatched) count the total with json_each on every page (~20–30 ms on 20,000 movies).
+- Low — The SQLite cache (64 MB) and memory map (256 MB) make the server look large in Task Manager on big libraries; the map is file cache the OS can take back. Lower them only with a perf run.
+
+## From the QA and security pass (2026-12-10, docs/qa/2026-12-10-qa-and-security.md)
+- Medium — TV focus: nothing focused after a page loads; Down skips rows on Home and Live TV; Back doesn't restore focus (D5).
+- Medium — Server error messages are English in every language (only sign-in errors are translated) (A8); app.damaged.* has no fr/es/it text; "Season 1" / "Recordings" made by the server are English (D7).
+- Medium — A failed Live TV refresh says "Refreshed just now": `last_refresh_at` is also the retry back-off (B6).
+- Medium — Unsaved changes are dropped without asking (Branding studio, Server settings) (B13).
+- Medium — Plugin catalog hides broken repositories and fetches them one after another (20 s each) (B14).
+- Medium — Live TV sources, Xtream, Home Assistant, CrowdSec and Ollama still say "fetch failed": use `util/net.ts fetchFailure` there too (B5).
+- Low — Collections copy the first member's art: a kids profile can see an R-rated poster as a collection cover (F3).
+- Low — Settings accepted without checks: negative remote bitrate, unbounded idle seconds, auto-approve rating 11, empty recordings path, unknown DLNA user / pre-roll library ids; several fields are clamped silently with a success message (AA12, AA13, B17).
+- Low — GET /settings shows `lastfm.apiKey` and webhook addresses (with tokens) unmasked to admins (AA11).
+- Low — Search: screen-reader count says "1 results"; your own playlists aren't searched; a double space finds nothing (R16).
+- Low — Calendar week label has no year and "New episodes this week" ignores the week (R13); library Year filter always lists 2027–1920 (R14).
+- Low — Audiobook chapters after the first show "02" instead of their tag title (only the first file's tags are read) (R15, P14).
+- Low — Playlist and collection menus offer Edit metadata / Refresh / Remove from library (R18); "Mark watched" on music (R17, P25).
+- Low — Roulette and Movie Match offer music genres (R11); "It's a match!" overlay is see-through (R12).
+- Low — Player: no queue reordering (P9); audiobook mini player has no ±skip (P22); confusing picture-size / quality icons (P16).
+- Low — Users: PINs shown in clear text; "Invalid username" doesn't give the rules; a bad user id in /wrapped shows a page (AA23, AA24, AA29).
+- Low — Raw values in admin: task badges "ok"/"error", activity severity filters, "googlebooks: rate limited" (AA25).
+- Low — Live TV / DVR cosmetics: category chips ignore the TV/Radio tab, cancelled-before-start listed as Recorded, "tomorrow" for 33 h away, guide clipping (D8–D16); contrast of white on lime avatars and the red LIVE badge (D17).
+- Low — Account: password change silently removes the PIN; kids can open /settings/security by URL (actions refused); setup wizard and pairing wording (A9–A22).
+- Low — Secrets outside `SECRET_FIELDS` (arr key, AI and AI DJ keys, subs.ro, notification agents, metadata providers, ListenBrainz) keep "••••" only on an exact match: an API client sending "••••abc" saves it. The web pages select the mask on focus (fresh review 8).
+- Low — Home on a server with no content, when the user has hidden a row, says "You've hidden every row" instead of the empty-server message: the server drops hidden rows, so the page can't tell (fresh review 10).
+- Low — TV: Back with a Dropdown open on a normal page goes back a page instead of closing the menu (`spatial.ts` doesn't treat `.menu` as a dialog). Existed before (fresh review 13).
+- Low — `fetchFailure` replaces only `scheme://…` addresses; Node's fetch errors don't repeat addresses today (tried with a password, bad port, unknown scheme) (fresh review 6).

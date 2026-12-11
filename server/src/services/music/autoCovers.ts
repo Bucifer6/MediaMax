@@ -152,7 +152,7 @@ function drain(): Promise<void> {
 }
 
 /** Redraw a playlist's automatic cover soon (debounced: a burst of adds draws once). */
-export function queueAutoCover(id: string | null | undefined): void {
+function queueAutoCover(id: string | null | undefined): void {
   if (!id || !enabled) return;
   pending.add(id);
   if (timer && Date.now() - waitingSince >= MAX_WAIT_MS) return; // due soon anyway
@@ -169,7 +169,7 @@ export function queueAutoCover(id: string | null | undefined): void {
  * Every plain playlist, for changes the hooks don't see (imports, members removed from the library). An unchanged
  * drawn cover is found on disk and not drawn again; one playlist at a time, with a pause between.
  */
-export function sweepAutoCovers(): Promise<void> {
+function sweepAutoCovers(): Promise<void> {
   for (const r of db.all<{ id: string }>("SELECT id FROM items WHERE type = 'playlist' AND generated IS NULL")) pending.add(r.id);
   return drain();
 }

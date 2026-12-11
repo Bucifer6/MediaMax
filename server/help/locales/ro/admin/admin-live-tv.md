@@ -35,7 +35,7 @@ Adaugă surse în **Administrare → Surse TV live → Adaugă sursă**.
 - **Marja implicită la început** și **Marja implicită la final**, în minute.
 - **Detectează reclamele**: rulează comskip pe înregistrările terminate și adaugă marcaje *Sari peste reclame* (comskip trebuie să fie instalat).
 
-Utilizatorii au nevoie și de permisiunea **Înregistrare DVR** (**Administrare → Utilizatori**).
+Utilizatorii au nevoie și de permisiunea **Înregistrare DVR** (**Administrare → Utilizatori**). Doar cei care o au văd biblioteca **Recordings**; profilurile pentru copii ale conturilor lor văd înregistrările în limita clasificării lor.
 
 Dacă serverul repornește în timpul unei înregistrări, continuă să înregistreze într-o a doua parte când revine și unește părțile într-un singur fișier când emisiunea se termină. Înregistrarea arată apoi cât timp a fost întreruptă. Dacă părțile nu pot fi unite, nu se șterge nimic: partea în plus este păstrată lângă înregistrare, listată împreună cu ea și ștearsă când ștergi înregistrarea.
 

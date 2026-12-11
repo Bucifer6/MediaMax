@@ -23,13 +23,13 @@ import { dbTrace } from '../db.js';
 const log = logger('watchdog');
 
 /** How long the main thread may go without a heartbeat before the watchdog reports it. */
-export const STALL_REPORT_MS = 10_000;
+const STALL_REPORT_MS = 10_000;
 const HEARTBEAT_MS = 500;
 const SLOTS = 4; // Float64: heartbeat time, heap used, heap limit, rss
 const INFLIGHT_BYTES = 4096;
 const QUERY_BYTES = 2048;
 /** Queries slower than this are logged with their SQL when they finish. */
-export const SLOW_QUERY_MS = 2000;
+const SLOW_QUERY_MS = 2000;
 
 const inflight = new Map<object, { label: string; at: number }>();
 

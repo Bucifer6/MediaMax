@@ -13,7 +13,7 @@ import { logger } from '../util/log.js';
 
 const log = logger('backup');
 /** Folders (under the data dir) included in backups. Caches, transcodes, trickplay and media are not. */
-export const BACKUP_DIRS = restoreFolders;
+const BACKUP_DIRS = restoreFolders;
 const backupsDir = () => {
   const d = path.join(config.dataDir, 'backups');
   fs.mkdirSync(d, { recursive: true, mode: 0o700 });

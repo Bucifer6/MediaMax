@@ -17,7 +17,7 @@ export interface ProviderItem {
   replace: boolean;
 }
 
-export type ArtKind = 'poster' | 'backdrop' | 'logo' | 'thumb' | 'clearart' | 'discart' | 'banner';
+type ArtKind = 'poster' | 'backdrop' | 'logo' | 'thumb' | 'clearart' | 'discart' | 'banner';
 export interface ArtCandidate {
   kind: ArtKind;
   url: string;
@@ -115,6 +115,3 @@ export const yearOf = (d: string | number | null | undefined): number | null => 
 
 /** "2008-01-20T00:00:00Z" → "2008-01-20" (date part only, if it looks like one). */
 export const dateOf = (d: string | null | undefined): string | null => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null);
-
-/** Metadata language "en-US" → ISO 639-1 "en". */
-export const lang2 = (metadataLanguage: string | null | undefined) => (metadataLanguage || 'en-US').slice(0, 2).toLowerCase();

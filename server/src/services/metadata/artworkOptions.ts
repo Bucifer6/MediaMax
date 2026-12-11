@@ -79,7 +79,7 @@ const fileKey = (u: string | null | undefined) => {
 const optionId = (url: string) => crypto.createHash('sha1').update(url).digest('base64url').slice(0, 16);
 
 /** Preferred language first (then English, then no text); for backdrops and thumbnails, no text first. Pure. */
-export function rankTmdb(list: TmdbImage[], kind: ArtworkKind, lang: string): TmdbImage[] {
+function rankTmdb(list: TmdbImage[], kind: ArtworkKind, lang: string): TmdbImage[] {
   const textless = kind === 'backdrop' || kind === 'thumb';
   const rank = (l: string | null) => (textless ? (l === null ? 0 : l === lang ? 1 : 2) : l === lang ? 0 : l === 'en' ? 1 : l === null ? 2 : 3);
   return [...list].sort((a, b) => rank(a.language) - rank(b.language) || b.score * Math.log1p(b.votes) - a.score * Math.log1p(a.votes) || (b.width ?? 0) - (a.width ?? 0));
@@ -134,9 +134,4 @@ export function chooseArtwork(itemId: string, kind: ArtworkKind, optionId: strin
   if (!row) throw notFound('Item not found');
   const locked = parseJson<string[]>(row.locked_fields, []);
   db.run(`UPDATE items SET ${kind} = ?, locked_fields = ? WHERE id = ?`, registerImage(url), JSON.stringify([...new Set([...locked, kind])]), itemId);
-}
-
-/** Test hook. */
-export function _resetOffers(): void {
-  offered.clear();
 }

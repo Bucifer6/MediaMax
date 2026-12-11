@@ -36,7 +36,7 @@ const addr = (s: string) => {
   return s.trim();
 };
 
-export function buildMessage(m: Mail, date = new Date()): string {
+function buildMessage(m: Mail, date = new Date()): string {
   const body = Buffer.from(m.text.replace(/\r?\n/g, '\r\n')).toString('base64').replace(/.{76}/g, '$&\r\n');
   return [
     `From: ${m.from}`, `To: ${m.to.join(', ')}`, `Subject: ${encWord(m.subject)}`, `Date: ${date.toUTCString()}`,

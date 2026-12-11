@@ -50,7 +50,7 @@ function doviFallback(dv: DolbyVisionInfo, transfer: string | null): VideoRangeI
   return dv.profile === 9 || dv.profile === 10 ? 'sdr' : null;
 }
 
-export function doviProfileLabel(dv: DolbyVisionInfo): string {
+function doviProfileLabel(dv: DolbyVisionInfo): string {
   // 8.1 / 8.2 / 8.4 (HEVC) and 10.1 / 10.2 / 10.4 (AV1): profile + base-layer compatibility id.
   if ((dv.profile === 8 || dv.profile === 10) && dv.blCompatId != null && [1, 2, 4].includes(dv.blCompatId)) return `${dv.profile}.${dv.blCompatId}`;
   return String(dv.profile);
@@ -153,7 +153,7 @@ export const STRIP_DOVI_BSF = 'filter_units=remove_types=62|63';
 const OK = (delivery: VideoRangeDelivery): RangeDecision => ({ ok: true, delivery, toneMap: false, videoBsf: null, needsRemux: false, reasons: [] });
 const TONEMAP = (reason: string): RangeDecision => ({ ok: false, delivery: 'tonemap', toneMap: true, videoBsf: null, needsRemux: false, reasons: [reason] });
 
-export function doviProfileSupported(caps: VideoRangeCapabilities, dv: DolbyVisionInfo): boolean {
+function doviProfileSupported(caps: VideoRangeCapabilities, dv: DolbyVisionInfo): boolean {
   if (!caps.dolbyVision) return false;
   const list = caps.dolbyVisionProfiles;
   // A DV client without a list: assume the common single-layer profiles 5 and 8.x.

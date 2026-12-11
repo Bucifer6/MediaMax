@@ -4,12 +4,12 @@ import { setDefaultCacheTtl } from './http.js';
 
 /** Built-in metadata provider settings live in their own settings key (`metadata`), edited on Server settings → Metadata. */
 
-export const BUILTIN_IDS: BuiltinProviderId[] = ['tvdb', 'fanart', 'audiodb', 'audnexus', 'openlibrary', 'googlebooks', 'lrclib', 'omdb', 'musicbrainz', 'deezer'];
+const BUILTIN_IDS: BuiltinProviderId[] = ['tvdb', 'fanart', 'audiodb', 'audnexus', 'openlibrary', 'googlebooks', 'lrclib', 'omdb', 'musicbrainz', 'deezer'];
 export const ALL_IDS: MetadataProviderId[] = ['tmdb', ...BUILTIN_IDS];
 const TARGETS: ArtworkTarget[] = ['movie', 'show', 'artist', 'album', 'audiobook'];
 
 /** Keyless providers are on by default; the ones that need a key are off until one is entered. */
-export const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
+const DEFAULT_METADATA_SETTINGS: MetadataSettings = {
   providers: {
     tvdb: { enabled: false, apiKey: process.env.TVDB_API_KEY ?? null, pin: null },
     fanart: { enabled: false, apiKey: process.env.FANART_API_KEY ?? null },

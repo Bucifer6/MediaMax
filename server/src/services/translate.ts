@@ -43,7 +43,7 @@ export function acceptLanguages(header: string | string[] | undefined): string[]
   }).filter((x) => x.tag && x.tag !== '*' && x.q > 0).sort((a, b) => b.q - a.q || a.i - b.i).map((x) => x.tag).slice(0, 10);
 }
 
-export const userLocale = (user: Pick<User, 'preferences'> | null | undefined, languages: readonly string[] = []): LocaleCode =>
+const userLocale = (user: Pick<User, 'preferences'> | null | undefined, languages: readonly string[] = []): LocaleCode =>
   resolveLocale(user?.preferences?.uiLanguage ?? null, languages);
 
 /** The language of the person making this request. */

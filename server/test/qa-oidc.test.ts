@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getSettings, updateSettings } from '../src/services/settings.js';
 import { startLogin, finishLogin } from '../src/services/oidc.js';
+import { buildApp } from '../src/app.js';
 
 test('SSO rejects missing/invalid expiry and a UserInfo identity that differs from the ID token', async () => {
   const originalSettings = getSettings().oidc;
@@ -38,5 +39,30 @@ test('SSO rejects missing/invalid expiry and a UserInfo identity that differs fr
   } finally {
     globalThis.fetch = originalFetch;
     updateSettings({ oidc: originalSettings });
+  }
+});
+
+test('SSO that cannot start sends the browser back to the sign-in page with the reason, not a raw error page', async () => {
+  const app = await buildApp();
+  const { oidc: original, publicUrl } = getSettings();
+  const originalFetch = globalThis.fetch;
+  updateSettings({ oidc: { ...original, enabled: true, issuer: 'https://qa-idp-down.test', clientId: 'vibe-qa' } });
+  globalThis.fetch = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+  try {
+    const down = await app.inject({ url: '/api/v1/auth/oidc/start' });
+    assert.equal(down.statusCode, 302);
+    assert.match(String(down.headers.location), /^\/login#error=Could%20not%20reach%20the%20SSO%20provider/);
+    // From the app: back to the app's own sign-in return, which shows the reason.
+    const fromApp = await app.inject({ url: `/api/v1/auth/oidc/start?redirect=${encodeURIComponent('kinora://oidc')}` });
+    assert.match(String(fromApp.headers.location), /^kinora:\/\/oidc#error=App%20sign-in%20needs%20a%20code%20challenge/);
+    // Opened by another address than the Public URL: back to the sign-in page, saying which address works.
+    updateSettings({ publicUrl: 'https://media.example.com' });
+    const elsewhere = await app.inject({ url: `/api/v1/auth/oidc/start?redirect=${encodeURIComponent('http://localhost/login')}` });
+    assert.equal(elsewhere.statusCode, 302);
+    assert.match(String(elsewhere.headers.location), /^\/login#error=Single%20sign-on%20only%20works%20from%20https%3A%2F%2Fmedia\.example\.com/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    updateSettings({ oidc: original, publicUrl });
+    await app.close();
   }
 });

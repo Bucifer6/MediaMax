@@ -9,6 +9,7 @@ import { formatBytes } from '../utils/format';
 import { ARR_ICON, ARR_NAME } from './Downloads';
 import { t as tr } from '../i18n';
 import '../styles/arr.css';
+import { copyText } from '../pages/SecuritySettings';
 
 const MASK = '••••';
 const KINDS: { kind: ArrKind; what: string; port: number }[] = [
@@ -113,7 +114,7 @@ export function ArrSettingsPanel({ value, onChange, publicUrl }: { value: ArrIns
         {hook.loading && !hook.data ? <Skeleton h={38} /> : hook.error ? <p className="form-error">{hook.error}</p> : (
           <div className="copy-row">
             <code className="mono">{hookUrl}</code>
-            <button type="button" className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(hookUrl); toast.success(tr('admin.serverSettings.copied')); }}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
+            <button type="button" className="btn btn-sm" onClick={() => void copyText(hookUrl).then((ok) => (ok ? toast.success(tr('admin.serverSettings.copied')) : toast.error(tr('settings.security.copyFailedSelectThe'))))}><Icon name="copy" size={14} /> {tr('admin.serverSettings.copy')}</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void regenerate()}><Icon name="refresh" size={14} /> {tr('admin.arrSettings.newUrl')}</button>
           </div>
         )}

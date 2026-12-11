@@ -143,9 +143,9 @@ test('play proxy: provider headers + Range; remote URLs to the LAN are refused; 
   const blocked = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${web.token}?token=${token}` });
   assert.equal(blocked.statusCode, 400);
   assert.match(blocked.body, /not allowed/);
-  const play = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token } });
+  const play = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${token}` }, payload: { token: nas.token } });
   assert.equal(play.json().url, `/api/v1/sources/play/${nas.token}`);
-  const speed = await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest?token=${token}`, payload: { token: nas.token } });
+  const speed = await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest`, headers: { authorization: `Bearer ${token}` }, payload: { token: nas.token } });
   assert.equal(speed.json().bytes, 1000);
   const viewerToken = issueToken(viewer.id, { deviceId: 'so-v', deviceName: 't', platform: 'web' }).token;
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/streams?itemId=so-m1&token=${viewerToken}` })).statusCode, 403);
@@ -163,8 +163,8 @@ test('home-network-only accounts: source streams refused from the internet; stre
   const remotePlay = await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${token}`, ...internet });
   assert.equal(remotePlay.statusCode, 403);
   assert.match(remotePlay.body, /remote_not_allowed/);
-  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token }, ...internet })).statusCode, 403);
-  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest?token=${token}`, payload: { token: nas.token }, ...internet })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${token}` }, payload: { token: nas.token }, ...internet })).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/sources/speedtest`, headers: { authorization: `Bearer ${token}` }, payload: { token: nas.token }, ...internet })).statusCode, 403);
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/subtitle/${nas.token}/0?token=${token}`, ...internet })).statusCode, 403);
   // At home it plays.
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${token}`, remoteAddress: '192.168.1.5' })).statusCode, 200);
@@ -175,7 +175,7 @@ test('home-network-only accounts: source streams refused from the internet; stre
     itemId: null, channelId: null, mediaId: null, method: 'directplay', job: null, title: 'x', subtitle: null, posterUrl: null, durationMs: null, remoteAddr: null,
   });
   try {
-    const limited = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${token}`, payload: { token: nas.token }, remoteAddress: '192.168.1.5' });
+    const limited = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${token}` }, payload: { token: nas.token }, remoteAddress: '192.168.1.5' });
     assert.equal(limited.statusCode, 429);
   } finally {
     stopSession(other.id, 'stopped', false);
@@ -193,7 +193,7 @@ test('a running source stream holds a play session: counts towards the stream li
   const r = await src.findStreams(getUser(acct.id), q, 'so-m1');
   const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
   const home = { remoteAddress: '192.168.1.5' };
-  const resolve = (t: string) => app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${t}`, payload: { token: nas.token, session: true }, ...home });
+  const resolve = (t: string) => app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${t}` }, payload: { token: nas.token, session: true }, ...home });
 
   const first = await resolve(tv);
   assert.equal(first.statusCode, 200);
@@ -215,7 +215,7 @@ test('a running source stream holds a play session: counts towards the stream li
 
   // Heartbeats keep it alive; the proxy's byte requests too.
   s.lastActivity = 0;
-  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${sid}/progress?token=${tv}`, payload: { positionMs: 5000, state: 'playing' } })).json().ok, true);
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${sid}/progress`, headers: { authorization: `Bearer ${tv}` }, payload: { positionMs: 5000, state: 'playing' } })).json().ok, true);
   assert.ok(Date.now() - s.lastActivity < 5000);
   s.lastActivity = 0;
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${tv}`, headers: { range: 'bytes=0-9' }, ...home })).statusCode, 206);
@@ -224,7 +224,7 @@ test('a running source stream holds a play session: counts towards the stream li
   assert.ok(pb.getSession(sid), 'still alive');
 
   // Stopped by the player: the slot is free.
-  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${sid}?token=${tv}` })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/playback/sessions/${sid}`, headers: { authorization: `Bearer ${tv}` } })).statusCode, 200);
   assert.equal(pb.getSession(sid), undefined);
   const second = await resolve(phone);
   assert.equal(second.statusCode, 200);
@@ -249,14 +249,14 @@ test('session opt-in: older clients resolve with the limit check only; new ones 
   const r = await src.findStreams(getUser(acct.id), q, 'so-m1');
   const nas = r.streams.find((s) => s.name === 'NAS 1080p')!;
   const before = pb.listSessions().length;
-  const old = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${t}`, payload: { token: nas.token }, remoteAddress: '192.168.1.5' });
+  const old = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${t}` }, payload: { token: nas.token }, remoteAddress: '192.168.1.5' });
   assert.equal(old.statusCode, 200);
   assert.equal(old.json().sessionId, undefined, 'no session for a client that did not ask');
   assert.equal(pb.listSessions().length, before);
   // Its byte requests don't start one either.
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${t}`, headers: { range: 'bytes=0-9' }, remoteAddress: '192.168.1.5' })).statusCode, 206);
   assert.equal(pb.listSessions().length, before);
-  const neu = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${t}`, payload: { token: nas.token, session: true }, remoteAddress: '192.168.1.5' });
+  const neu = await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${t}` }, payload: { token: nas.token, session: true }, remoteAddress: '192.168.1.5' });
   const sid = neu.json().sessionId as string;
   assert.ok(pb.getSession(sid));
   const row = db.get<{ source: string; title: string; item_id: string | null }>('SELECT source, title, item_id FROM play_history WHERE id = ?', pb.getSession(sid)!.historyId);
@@ -276,8 +276,8 @@ test('a source stream whose session ended gets a new one from its heartbeat or b
   const home = { remoteAddress: '192.168.1.5' };
   const mine = () => pb.listSessions().filter((x) => x.userId === acct.id);
   const bytes = () => app.inject({ method: 'GET', url: `/api/v1/sources/play/${nas.token}?token=${tv}`, headers: { range: 'bytes=0-9' }, ...home });
-  const beat = (body: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/sources/heartbeat?token=${tv}`, payload: { token: nas.token, ...body }, ...home });
-  const sid = (await app.inject({ method: 'POST', url: `/api/v1/sources/resolve?token=${tv}`, payload: { token: nas.token, session: true }, ...home })).json().sessionId as string;
+  const beat = (body: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/sources/heartbeat`, headers: { authorization: `Bearer ${tv}` }, payload: { token: nas.token, ...body }, ...home });
+  const sid = (await app.inject({ method: 'POST', url: `/api/v1/sources/resolve`, headers: { authorization: `Bearer ${tv}` }, payload: { token: nas.token, session: true }, ...home })).json().sessionId as string;
   assert.equal(pb.getSession(sid)!.durationMs, null);
 
   // A live session: the heartbeat keeps it and learns the length from the player.
@@ -304,7 +304,7 @@ test('a source stream whose session ended gets a new one from its heartbeat or b
 
   // Progress reports with the source token (the app's heartbeat, compatible with older servers) switch to it too.
   pb.stopSession(s3.id, 'stopped', false);
-  const viaProgress = (await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${s3.id}/progress?token=${tv}`, payload: { positionMs: 3000, state: 'playing', sourceToken: nas.token }, ...home })).json();
+  const viaProgress = (await app.inject({ method: 'POST', url: `/api/v1/playback/sessions/${s3.id}/progress`, headers: { authorization: `Bearer ${tv}` }, payload: { positionMs: 3000, state: 'playing', sourceToken: nas.token }, ...home })).json();
   assert.equal(viaProgress.ok, true);
   assert.ok(viaProgress.sessionId && viaProgress.sessionId !== s3.id && pb.getSession(viaProgress.sessionId));
 
@@ -346,7 +346,7 @@ test('a source stream whose session ended gets a new one from its heartbeat or b
   const last = (await beat({ positionMs: 7000, state: 'playing' })).json().sessionId as string;
   assert.ok(last);
   const adminToken = issueToken(admin.id, { deviceId: 'so-r-admin', deviceName: 'a', platform: 'web' }).token;
-  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/sessions/${last}?token=${adminToken}` })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/sessions/${last}`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode, 200);
   assert.equal((await beat({ positionMs: 8000, state: 'playing' })).statusCode, 403);
   assert.equal((await bytes()).statusCode, 403);
   assert.equal(mine().length, 0);

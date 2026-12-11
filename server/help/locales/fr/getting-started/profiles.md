@@ -35,7 +35,7 @@ Activez **Profil enfant** lors de l’ajout ou de la modification d’un profil.
 - utilise un thème plus simple et ludique ;
 - n’a ni page Découvrir ni demandes, et pas de TV en direct sauf si l’administrateur l’autorise.
 
-Pour quitter un profil enfant et passer au profil du titulaire, le code PIN du titulaire est demandé s’il en a défini un : les enfants ne peuvent donc pas revenir en arrière seuls.
+Pour quitter un profil enfant vers un profil adulte, le code PIN de ce profil est demandé ou, s’il n’en a pas, le mot de passe du titulaire du compte : les enfants ne peuvent donc pas changer de profil seuls. Si le titulaire se connecte uniquement par authentification unique (sans mot de passe), donnez un code PIN à ce profil.
 
 ## Ce que les profils ne peuvent pas faire {#what-profiles-can-t-do}
 

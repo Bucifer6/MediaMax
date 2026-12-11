@@ -7,7 +7,7 @@ import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
 import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
-import { safeFetch, textLimited, TooLargeError } from '../../util/net.js';
+import { fetchFailure, safeFetch, textLimited, TooLargeError } from '../../util/net.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
 import { syncLiked } from '../music/liked.js';
@@ -77,7 +77,7 @@ export interface Conn { source: ImportSource; url: string; apiKey: string; publi
  * Largest reply read from a media server or plex.tv (after decompression): the URL can be anyone's server, and a
  * small compressed reply must not be able to inflate into gigabytes in memory.
  */
-export const IMPORT_MAX_BODY = 64 * 1024 * 1024;
+const IMPORT_MAX_BODY = 64 * 1024 * 1024;
 
 const readBudget = new AsyncLocalStorage<{ left: number }>();
 
@@ -132,15 +132,10 @@ export class UpstreamError extends HttpError {
   }
 }
 
-const FRIENDLY: Record<string, string> = { ECONNREFUSED: 'connection refused', ENOTFOUND: 'host not found', EAI_AGAIN: 'host not found', ETIMEDOUT: 'timed out', EHOSTUNREACH: 'host unreachable', ECONNRESET: 'connection reset' };
-
 /** "Can't reach X: connection refused" from a failed fetch (never includes the URL, which may carry a token). */
 export function unreachable(e: unknown, label: string, code: string): UpstreamError {
   if (e instanceof HttpError) return e instanceof UpstreamError ? e : new UpstreamError(`Can't reach ${label}: ${e.message}`, code, 0);
-  const err = e as Error & { cause?: { code?: string; message?: string } };
-  const c = err.cause?.code;
-  const msg = err.name === 'TimeoutError' ? 'timed out' : c ? FRIENDLY[c] ?? c : err.cause?.message ?? err.message;
-  return new UpstreamError(`Can't reach ${label}: ${msg}`, code, 0);
+  return new UpstreamError(`Can't reach ${label}: ${fetchFailure(e)}`, code, 0);
 }
 
 export type Query = Record<string, string | number | boolean | undefined>;
@@ -180,8 +175,8 @@ export async function allPages<T>(page: (start: number, size: number) => Promise
 
 /* --------------------------- paths & libraries --------------------------- */
 
-export const normPath = (p: string) => trimTrailingSlashes(String(p ?? '').trim().replace(/\\/g, '/'));
-export const pathKey = (p: string) => normPath(p).toLowerCase();
+const normPath = (p: string) => trimTrailingSlashes(String(p ?? '').trim().replace(/\\/g, '/'));
+const pathKey = (p: string) => normPath(p).toLowerCase();
 
 /** Apply the longest matching prefix mapping (case-insensitive, `\` and `/` treated alike). */
 export function mapPath(p: string, mappings: ImportPathMapping[]): string {
@@ -250,7 +245,7 @@ export interface SourceUser<R = unknown> { id: string; name: string; lastActivit
 
 export const setMap = (s: ImportSource, kind: string, sourceId: string, localId: string) =>
   db.upsert('import_map', { source: s, kind, source_id: sourceId, local_id: localId, imported_at: nowIso() }, 'source,kind,source_id');
-export const getMap = (s: ImportSource, kind: string, sourceId: string) =>
+const getMap = (s: ImportSource, kind: string, sourceId: string) =>
   db.get<{ local_id: string }>('SELECT local_id FROM import_map WHERE source = ? AND kind = ? AND source_id = ?', s, kind, sourceId)?.local_id ?? null;
 
 /** The Vibe account a source user corresponds to: an earlier import's mapping first, then the username. */
@@ -305,7 +300,7 @@ export type SrcSeries = Pick<SrcItem, 'id' | 'title' | 'year' | 'providerIds' | 
 /** Per-user state of a title on the source. */
 export interface UserData { played?: boolean; playCount?: number; positionMs?: number; lastPlayed?: string | null; favorite?: boolean }
 
-export type How = 'provider' | 'path' | 'title';
+type How = 'provider' | 'path' | 'title';
 export interface Match { id: string; how: How }
 export interface Entry { item: SrcItem; m: Match | null; ud?: UserData }
 export interface HistoryEntry { item: SrcItem; m: Match | null; at: string; durationMs?: number | null; client?: string | null }
@@ -314,7 +309,7 @@ export interface SrcList { id: string; name: string; items: Entry[] }
 const normTitle = (t: string | null | undefined) => String(t ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/^(the|a|an)\s+/, '').replace(/[^a-z0-9]+/g, '');
 
 /** Provider id keys (`tmdb:603`, `imdb:tt0133093`, `tvdb:121361`) from a source's ids or Vibe's external_ids. */
-export function providerKeys(ids: Record<string, unknown> | null | undefined): string[] {
+function providerKeys(ids: Record<string, unknown> | null | undefined): string[] {
   const out: string[] = [];
   for (const [k, v] of Object.entries(ids ?? {})) {
     const key = k.toLowerCase();

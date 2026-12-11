@@ -8,9 +8,9 @@
  */
 import type { AiDjSettings, AiLlmKind, AiLlmProvider, AiLlmSettings, AiSettings, AiTtsKind, AiTtsProvider, AiWeatherLocation, AutoSubtitleSettings, ServerSettings } from '@mediamax/shared';
 
-export const DEFAULT_LLM: AiLlmSettings = { provider: 'none', url: null, model: null, apiKey: null, maxRequestsPerDay: 300 };
+const DEFAULT_LLM: AiLlmSettings = { provider: 'none', url: null, model: null, apiKey: null, maxRequestsPerDay: 300 };
 
-export const DEFAULT_AUTO_SUBTITLES: AutoSubtitleSettings = {
+const DEFAULT_AUTO_SUBTITLES: AutoSubtitleSettings = {
   engine: 'whisper-cpp', whisperPath: null, model: 'base', modelPath: null, threads: 0,
   apiUrl: null, apiModel: null, apiKey: null, languages: [], windowStart: '01:00', windowEnd: '07:00', translate: true, libraryIds: [],
 };
@@ -37,7 +37,7 @@ function int(v: unknown, min: number, max: number, d: number): number {
 const hhmm = (v: unknown, d: string) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
 const langs = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[a-z]{2,3}$/.test(x)))].slice(0, 10) : []);
 
-export function normaliseLlm(v: Partial<AiLlmSettings> | undefined, d: AiLlmSettings = DEFAULT_LLM): AiLlmSettings {
+function normaliseLlm(v: Partial<AiLlmSettings> | undefined, d: AiLlmSettings = DEFAULT_LLM): AiLlmSettings {
   const x = v ?? {};
   return {
     provider: x.provider === 'ollama' || x.provider === 'openai' || x.provider === 'none' ? x.provider : d.provider,
@@ -49,7 +49,7 @@ export function normaliseLlm(v: Partial<AiLlmSettings> | undefined, d: AiLlmSett
 }
 
 /** Every field present and valid; `prev` supplies values the patch leaves out. */
-export function normaliseAi(v: Partial<AiSettings> | undefined, prev: AiSettings = DEFAULT_AI): AiSettings {
+function normaliseAi(v: Partial<AiSettings> | undefined, prev: AiSettings = DEFAULT_AI): AiSettings {
   const x = v ?? {};
   const f = (x.features ?? {}) as Partial<AiSettings['features']>;
   const a = { ...prev.autoSubtitles, ...(x.autoSubtitles ?? {}) } as AutoSubtitleSettings;
@@ -129,7 +129,7 @@ export function normaliseLlmProviders(list: unknown[]): AiLlmProvider[] {
   return out;
 }
 
-export function normaliseTtsProviders(list: unknown[]): AiTtsProvider[] {
+function normaliseTtsProviders(list: unknown[]): AiTtsProvider[] {
   const seen = new Set<string>();
   const out: AiTtsProvider[] = [];
   list.forEach((raw, i) => {
@@ -187,14 +187,14 @@ const nameFor = (url: string | null, kind: string) => {
 };
 
 /** The single legacy model as a one-item chain (empty when none was configured). */
-export function chainFromLegacyLlm(l: AiLlmSettings): AiLlmProvider[] {
+function chainFromLegacyLlm(l: AiLlmSettings): AiLlmProvider[] {
   if (l.provider === 'none' || !l.url || !l.model) return [];
   const paid = /openai\.com|deepseek|anthropic/.test(l.url);
   return [{ id: 'default', name: nameFor(l.url, l.provider), kind: l.provider, url: l.url, model: currentFreeModel(l.url, l.model), enabled: true, paid, dailyCap: null, apiKey: l.apiKey }];
 }
 
 /** The DJ's old single voice as a one-item chain ('device' = empty chain: each device speaks). */
-export function chainFromLegacyTts(t: Partial<AiDjSettings['tts']> | undefined): AiTtsProvider[] {
+function chainFromLegacyTts(t: Partial<AiDjSettings['tts']> | undefined): AiTtsProvider[] {
   if (!t) return [];
   if (t.provider === 'piper' && t.voiceModel) {
     return [{ id: 'default', name: 'Piper', kind: 'piper', url: '', piperPath: t.piperPath ?? null, voiceModel: t.voiceModel, speaker: t.speaker ?? null, model: null, voice: null, enabled: true, paid: false, dailyCap: null, apiKey: null }];
@@ -210,7 +210,7 @@ export function chainFromLegacyTts(t: Partial<AiDjSettings['tts']> | undefined):
  * Keep the legacy single-model field describing the chain for older apps, backups and embeddings: the first enabled
  * Ollama / OpenAI-compatible provider, else provider 'none' (the rest of `llm` kept).
  */
-export function mirrorLegacyLlm(ai: AiSettings): AiSettings {
+function mirrorLegacyLlm(ai: AiSettings): AiSettings {
   const p = (ai.llmProviders ?? []).find((x) => x.enabled && (x.kind === 'ollama' || x.kind === 'openai') && x.url && x.model);
   const llm: AiLlmSettings = p
     ? { provider: p.kind as 'ollama' | 'openai', url: p.url, model: p.model, apiKey: p.apiKey ?? null, maxRequestsPerDay: ai.llm.maxRequestsPerDay }

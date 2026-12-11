@@ -35,7 +35,7 @@ Turn on **Kids profile** when adding or editing a profile. A kids profile:
 - uses a simpler, playful theme;
 - has no Discover page or requests, and no Live TV unless the admin allows it.
 
-Leaving a kids profile for the owner's profile asks for the owner's PIN when one is set, so children can't switch back on their own.
+Leaving a kids profile for a grown-up profile asks for that profile's PIN or, when it has none, for the account owner's password, so children can't switch on their own. If the owner signs in only with single sign-on (no password), give that profile a PIN.
 
 ## What profiles can't do
 
