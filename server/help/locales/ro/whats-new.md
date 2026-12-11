@@ -1,7 +1,18 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.20
+version: 1.0.21
 ---
+
+**Alegeri de securitate și o verificare completă în 1.0.21**
+
+- **Ieșirea dintr-un profil pentru copii cere un adult.** Un profil pentru copii care trece la un profil fără PIN cere acum parola titularului contului. Dacă titularul se conectează doar prin autentificare unică, pune un PIN pe acel profil.
+- **Înregistrările sunt pentru cei care folosesc DVR-ul.** Doar administratorii și cei care au voie să folosească DVR-ul văd emisiunile înregistrate. Profilurile pentru copii ale acestor conturi văd înregistrările din limita lor de vârstă.
+- **Nimeni altcineva nu-ți poate bloca accesul.** Parolele greșite blochează acum un cont doar pentru rețeaua din care vin, așa că altcineva nu te mai poate împiedica să te conectezi. Verificările parolei curente sau ale codului de autentificare în doi pași se opresc după 5 încercări greșite.
+- **Linkurile deschid doar conținut media.** Un token de conectare într-o adresă web deschide acum doar videoclipuri, muzică, imagini și descărcări. Alte site-uri web nu-ți mai pot folosi contul din browser, în afară de cele pe care un administrator le adaugă în **Administrare → Rețea → Alte site-uri web**. Scripturile care pun un token în adresă ca să apeleze API-ul trebuie să-l trimită în antetul Authorization.
+- **Reparat:** anularea unei înregistrări între două părți ștergea ce se înregistrase deja; setările Casă inteligentă pierdeau ce scriai la câteva secunde; atingerea unei stele de notă pe telefon deschidea un membru al distribuției; butonul Mergi din navigatorul de foldere salva formularul bibliotecii din spatele lui.
+- **Playere:** meniul temporizatorului de oprire, Escape, ordinea aleatorie, golirea cozii, Vezi din nou și marcarea ultimei piese sau a ultimei părți dintr-o carte audio ca redată funcționează cum trebuie.
+- **Administrare:** sarcinile și scanările bibliotecii nu mai rămân la „Rulează…”, Editează permisiunile în bloc schimbă doar ce ai schimbat, cheile ascunse nu se mai strică atunci când scrii lângă ele, iar erorile autentificării unice apar ca mesaje.
+- **Un server mai ușor:** mai puțin cod, iar Administrare → Utilizatori se încarcă cu 3 interogări în baza de date în loc de una pentru fiecare utilizator.
 
 **Seturi DJ mai fluente, notificări la alegere și coperți pentru liste în 1.0.20**
 

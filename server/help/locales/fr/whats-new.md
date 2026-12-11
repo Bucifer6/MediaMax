@@ -1,7 +1,18 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.20
+version: 1.0.21
 ---
+
+**Choix de sécurité et vérification complète dans 1.0.21**
+
+- **Quitter un profil enfant demande un adulte.** Un profil enfant qui passe à un profil sans code PIN demande désormais le mot de passe du titulaire du compte. Si le titulaire se connecte uniquement par authentification unique, donnez plutôt un code PIN à ce profil.
+- **Les enregistrements sont pour ceux qui utilisent le magnétoscope.** Seuls les administrateurs et les personnes autorisées à utiliser le magnétoscope voient la TV enregistrée. Les profils enfants de ces comptes voient les enregistrements dans la limite de leur classification.
+- **Personne d'autre ne peut bloquer votre compte.** Les mauvais mots de passe ne bloquent plus un compte que pour le réseau d'où ils viennent, donc quelqu'un d'autre ne peut plus vous empêcher de vous connecter. Les vérifications de votre mot de passe actuel ou de votre code de validation en deux étapes s'arrêtent après 5 essais ratés.
+- **Les liens n'ouvrent que les médias.** Un jeton de connexion dans une adresse web n'ouvre plus que les vidéos, la musique, les images et les téléchargements. Les autres sites web ne peuvent plus utiliser votre compte depuis le navigateur, sauf ceux qu'un administrateur ajoute dans **Administration → Réseau → Autres sites web**. Les scripts qui mettent un jeton dans l'adresse pour appeler l'API doivent l'envoyer dans l'en-tête Authorization.
+- **Corrigé :** annuler un enregistrement entre deux parties supprimait ce qui était déjà enregistré ; les réglages Maison connectée perdaient votre saisie toutes les quelques secondes ; toucher une étoile de note sur téléphone ouvrait un membre de la distribution ; le bouton Aller de l'explorateur de dossiers enregistrait le formulaire de bibliothèque derrière lui.
+- **Lecteurs :** le menu de la minuterie, Échap, l'ordre aléatoire, vider la file, Regarder à nouveau et marquer comme lu le dernier morceau ou la dernière partie d'un livre audio fonctionnent comme prévu.
+- **Administration :** les tâches et les analyses de bibliothèque ne restent plus sur « En cours… », Modifier les autorisations en lot ne change que ce que vous avez changé, les clés masquées ne sont plus abîmées quand vous tapez à côté, et les erreurs d'authentification unique s'affichent comme des messages.
+- **Un serveur plus léger :** moins de code, et Administration → Utilisateurs se charge avec 3 requêtes à la base de données au lieu d'une par utilisateur.
 
 **Des sets DJ plus fluides, des notifications au choix et des pochettes de listes dans 1.0.20**
 

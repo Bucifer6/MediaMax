@@ -1,7 +1,18 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.20
+version: 1.0.21
 ---
+
+**Decisiones de seguridad y una revisión completa en 1.0.21**
+
+- **Salir de un perfil infantil requiere a un adulto.** Un perfil infantil que cambia a un perfil sin PIN ahora pide la contraseña del titular de la cuenta. Si el titular solo inicia sesión con inicio de sesión único, pon un PIN a ese perfil.
+- **Las grabaciones son para quien usa el DVR.** Solo los administradores y las personas con permiso para usar el DVR ven la TV grabada. Los perfiles infantiles de esas cuentas ven las grabaciones dentro de su clasificación.
+- **Nadie más puede bloquear tu cuenta.** Las contraseñas incorrectas ahora bloquean una cuenta solo para la red de la que vienen, así que otra persona no puede impedirte iniciar sesión. Las comprobaciones de tu contraseña actual o de tu código de verificación en dos pasos se detienen tras 5 intentos fallidos.
+- **Los enlaces solo abren contenido.** Un token de sesión en una dirección web ahora solo abre vídeos, música, imágenes y descargas. Otros sitios web ya no pueden usar tu cuenta desde el navegador, salvo los que un administrador añada en **Administración → Red → Otros sitios web**. Los scripts que ponen un token en la dirección para llamar a la API deben enviarlo en la cabecera Authorization.
+- **Corregido:** cancelar una grabación entre dos partes borraba lo ya grabado; los ajustes de Hogar inteligente perdían lo que escribías cada pocos segundos; tocar una estrella de valoración en el móvil abría un miembro del reparto; el botón Ir del explorador de carpetas guardaba el formulario de la biblioteca que había detrás.
+- **Reproductores:** el menú del temporizador, Escape, el orden aleatorio, vaciar la cola, Ver de nuevo y marcar como reproducida la última pista o parte del audiolibro funcionan como deben.
+- **Administración:** las tareas y los análisis de biblioteca ya no se quedan en «Ejecutando…», Editar permisos en bloque cambia solo lo que cambias, las claves ocultas ya no se estropean al escribir junto a ellas y los errores del inicio de sesión único se muestran como mensajes.
+- **Un servidor más ligero:** menos código, y Administración → Usuarios carga con 3 consultas a la base de datos en lugar de una por usuario.
 
 **Sesiones de DJ más fluidas, notificaciones a tu elección y portadas de listas en 1.0.20**
 
