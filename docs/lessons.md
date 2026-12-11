@@ -109,4 +109,9 @@
 - Why: "DVR users; kids by rating" was built as "DVR users only"; kids never have DVR permission, so kids lost recordings the option kept for them. Caught while writing the spec, before review (2026-12-11).
 - Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L23: To act as a client, sign in the way that client signs in
+- Do: when replaying an app's requests, get its token from the app's own sign-in (platform, device id), not a token made for another device.
+- Why: the server takes the platform from the signed-in device, not from headers; a web token made the iPhone fix look like it did nothing (2026-12-11).
+- Areas: tests, reproductions, auth | Added 2026-12-11 | Last confirmed 2026-12-11
+
 ## Retired

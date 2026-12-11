@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, the owner's four security choices)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, tuner channels re-encoded for Apple's player)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -230,6 +230,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `POST /damaged/scan|dismiss|delete`; table `damaged_reports`). Delete removes files only inside the item's library folders.
   One-tap Report on Now Playing, tap again to cancel (`DELETE /items/:id/damaged`; app `app/music.tsx`, web `components/ReportDamagedButton.tsx`; reason `reported`); admin pages
   app `app/admin/damaged.tsx`, web `web/src/admin/Damaged.tsx` (`/admin/damaged`). Test: `server/test/damaged.test.ts`.
+- Live TV copy or re-encode: `livetv.ts playChannelOn`. Tuner channels (HDHomeRun and the tuner backends, `isBroadcastSource`) are
+  re-encoded to progressive H.264 for TV browsers (`reencode: 'broadcast'`) and, without asking, for the iPhone/iPad/Apple TV apps:
+  the signed-in device's platform `ios`/`tvos`, because Apple's player decodes neither MPEG-2 nor interlaced video. Radio is never
+  re-encoded. Test: `livetv-followups.test.ts`.
 - Per-profile channel order: `GET/PUT /livetv/channel-order` (`livetv.ts channelOrder`), `components/ArrangeChannels.tsx`,
   `app/live/arrange.tsx`; test `server/test/livetv-channel-order.test.ts`.
 
@@ -336,6 +340,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
+| `livetv.ts playChannelOn` copy / re-encode choice | an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; web and Android still get the copy; radio stays one shared remux | `livetv-followups.test.ts` |
 | `childMode.ts` / `sea-entry.ts` (standalone build) | helper processes are the binary itself with `--vibe-child=<name>`; only names in CHILD_NAMES start a child | `child-mode.test.ts`, `dj-beat-model.test.ts` |
 | `music/autoCovers.ts` | drawn covers only replace no cover, a drawn one or one copied from a member; uploads win a race; made-for-you playlists untouched | `playlist-auto-covers.test.ts` |
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |

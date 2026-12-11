@@ -167,7 +167,27 @@ test('re-encoded live HLS: TV browsers get tuner channels re-encoded, kept apart
   const hdJob = live.liveJobBySession.get(hd.sessionId)!;
   assert.equal(hdJob.opts.videoCopy, false, 'HDHomeRun channels are re-encoded for TV browsers');
   assert.equal(hdJob.opts.maxHeight, 1080);
-  for (const s of [plain, bcast, re, hd]) stopSession(s.sessionId, 'stopped');
+
+  // The iPhone, iPad and Apple TV apps don't ask, but Apple's player can't decode tuner video: they get the re-encode
+  // by default, shared with the TV browser. M3U channels stay copied for them, and other players that don't ask keep the copy.
+  const apple = (id: string, platform: 'ios' | 'tvos') => authenticate(issueToken(admin.id, { deviceId: id, deviceName: id, platform }).token)!;
+  const phone = await live.playChannel(apple('livefu-ios', 'ios'), 'fu-hd', {}, '127.0.0.1');
+  assert.equal(live.liveJobBySession.get(phone.sessionId), hdJob, 'the iPhone app gets the re-encoded tuner channel');
+  const appleTv = await live.playChannel(apple('livefu-tvos', 'tvos'), 'fu-hd', { forceHls: true }, '127.0.0.1');
+  assert.equal(live.liveJobBySession.get(appleTv.sessionId), hdJob, 'so does the Apple TV app');
+  const phoneM3u = await live.playChannel(apple('livefu-ios2', 'ios'), 'fu-re', {}, '127.0.0.1');
+  assert.equal(live.liveJobBySession.get(phoneM3u.sessionId), plainJob, 'an M3U channel is still copied for the iPhone');
+  const web = await live.playChannel(device('livefu-e'), 'fu-hd', {}, '127.0.0.1');
+  assert.equal(live.liveJobBySession.get(web.sessionId)!.opts.videoCopy, true, "a player that doesn't ask still gets the copy");
+  // Radio has no video: the iPhone's radio player and a TV browser share the plain remux.
+  addChannel('fu-radio', 'fu.radio', { source: 'fu-hdhr', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/radio.ts` });
+  db.run("UPDATE channels SET radio = 1 WHERE id = 'fu-radio'");
+  const radio = await live.playChannel(apple('livefu-ios3', 'ios'), 'fu-radio', { forceHls: true }, '127.0.0.1');
+  const radioJob = live.liveJobBySession.get(radio.sessionId)!;
+  assert.equal(radioJob.opts.videoCopy, true, 'radio is not re-encoded');
+  const radioTv = await live.playChannel(device('livefu-f'), 'fu-radio', { reencode: 'broadcast' }, '127.0.0.1');
+  assert.equal(live.liveJobBySession.get(radioTv.sessionId), radioJob, 'one remux for every radio listener');
+  for (const s of [plain, bcast, re, hd, phone, appleTv, phoneM3u, web, radio, radioTv]) stopSession(s.sessionId, 'stopped');
 });
 
 /* ------------------------------ 2. programme search ------------------------------ */

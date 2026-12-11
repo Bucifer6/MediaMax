@@ -79,3 +79,7 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Home on a server with no content, when the user has hidden a row, says "You've hidden every row" instead of the empty-server message: the server drops hidden rows, so the page can't tell (fresh review 10).
 - Low — TV: Back with a Dropdown open on a normal page goes back a page instead of closing the menu (`spatial.ts` doesn't treat `.menu` as a dialog). Existed before (fresh review 13).
 - Low — `fetchFailure` replaces only `scheme://…` addresses; Node's fetch errors don't repeat addresses today (tried with a password, bad port, unknown scheme) (fresh review 6).
+- Medium — Live re-encodes scale SD (576) and 720p tuner channels up to 1080p: the source height isn't known for live jobs. Needs `min(ih,1080)` in each GPU scaler (`hwaccel.ts hwScale`; QSV already rejects -2), tested on real VA-API, QSV, NVENC and RKMPP.
+- Medium — Web: an MPEG-2 tuner channel plays sound with a black picture in browsers that can't decode it; `LivePlayer.tsx watchStart` only checks the clock, so it never asks for the re-encode (also check `videoWidth`).
+- Low — Android app: tuner channels are copied; phones without an MPEG-2 decoder would keep loading like the iPhone did (no report yet).
+- Medium — The owner's server log (1.0.22) shows the event loop blocked 2–8 s many times (once 24 s), often while `POST /dj/session/:id/more` or artwork requests run. Find what runs synchronously there.
