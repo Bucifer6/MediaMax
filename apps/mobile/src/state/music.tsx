@@ -59,7 +59,7 @@ import { useOnline } from '@/utils/connectivity';
 import { deviceSpeech } from '@/utils/speech';
 import {
   AUTOMIX_DEFAULT, AUTOMIX_MAX_STRETCH, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, previousAction, automixAction, automixApplies, BlendRunner, glideMs, glideRate, isGaplessJoin, nextQueueIndex, pausedFromOutside, trackEndLoadsNext,
-  crossfadePlan, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, varyFx, type MixDeck,
+  crossfadePlan, PHASE_CHECK_MS, PHONE_CAPS, planAutomix, prepareBlend, sanitizePlan, seekExact, varyFx, type MixDeck,
 } from '@/player/automix';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { useDownloads } from './downloads';
@@ -321,7 +321,10 @@ interface Standby {
 interface RunningBlend {
   runner: BlendRunner;
   into: Item;
-  phaseChecked: boolean;
+  /** When to check the beat phase next (null: none due, or a seek is still on its way). */
+  phaseAt: number | null;
+  /** How long the incoming player's last seek took (ms): a re-cue aims that far ahead. */
+  seekLeadMs: number;
   /** When the outgoing player was first seen stopped (outside-pause detection). */
   stoppedSince: number | null;
   lastPublish: number;
@@ -1037,9 +1040,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       stopGlide();
       const plan = prepareBlend(tr, { posMs, durMs, rate: liveRateRef.current });
+      // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
+      let cue: Promise<void> | null = null;
+      const cueFrom = Date.now();
       try {
-        // Exactly on the planned mix-in (plus however late the start is, so the beats still meet).
-        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) void inc.seekTo(plan.startInMs / 1000).catch(() => undefined);
+        if (Math.abs(inc.currentTime * 1000 - plan.startInMs) > 60) cue = seekExact(inc, plan.startInMs).catch(() => undefined);
       } catch {
         /* ignore */
       }
@@ -1052,7 +1057,13 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           return { out: volumeRef.current * gainRef.current * sleepFactorRef.current * d, inc: volumeRef.current * intoGain * sleepFactorRef.current * d };
         },
       });
-      blendRef.current = { runner, into, phaseChecked: false, stoppedSince: null, lastPublish: Date.now() };
+      const rec: RunningBlend = { runner, into, phaseAt: cue ? null : Date.now() + PHASE_CHECK_MS, seekLeadMs: 0, stoppedSince: null, lastPublish: Date.now() };
+      blendRef.current = rec;
+      // The first beat check waits for the cue to land, or it would measure the seek on its way.
+      void cue?.finally(() => {
+        rec.seekLeadMs = Date.now() - cueFrom;
+        if (blendRef.current === rec) rec.phaseAt = Date.now() + PHASE_CHECK_MS;
+      });
       runner.start();
       // Radio Host: the transition it asked about starts now.
       const la = lastAskRef.current;
@@ -1102,7 +1113,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         const done = () => {
           if (tok === sb.token && sb.state === 'loading') sb.state = 'ready';
         };
-        if (sb.startMs > 20) void p.seekTo(sb.startMs / 1000).catch(() => undefined).finally(done);
+        if (sb.startMs > 20) void seekExact(p, sb.startMs).catch(() => undefined).finally(done);
         else done();
       }
     }
@@ -1136,12 +1147,22 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         report('paused');
         return;
       }
-      if (!b.phaseChecked && now - b.runner.startedAt >= 1000) {
-        // Beat-phase check once playback has settled: nudge the incoming rate briefly if it's off the beat.
-        b.phaseChecked = true;
+      if (b.phaseAt != null && now >= b.phaseAt) {
+        // Beat-phase check once playback has settled: a little off → a brief rate nudge; further off → cue the incoming
+        // track on the beat (aiming ahead by what its last seek took) and check again; still off → finish with a short
+        // fade instead of two tracks out of time.
+        b.phaseAt = null;
         try {
-          const err = b.runner.phaseError(posMs, standbyPlayer().currentTime * 1000);
-          if (err != null) b.runner.nudge(err);
+          const inc = standbyPlayer();
+          if (b.runner.checkPhase(posMs, inc.currentTime * 1000) === 'recue') {
+            const from = Date.now();
+            void seekExact(inc, b.runner.inPosFor(posMs + b.seekLeadMs * b.runner.plan.outRate))
+              .catch(() => undefined)
+              .finally(() => {
+                b.seekLeadMs = Date.now() - from;
+                if (blendRef.current === b) b.phaseAt = Date.now() + PHASE_CHECK_MS;
+              });
+          }
         } catch {
           /* ignore */
         }

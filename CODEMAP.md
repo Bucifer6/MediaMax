@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, Your DJ no longer freezes the server)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, Your DJ no longer freezes the server; app mixes stay on the beat)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -223,7 +223,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   moods use `energyMin`/`energyMax` percentiles: `dj/mix.ts energyBand`), `state/music.tsx startRadio` / `playRandom` (`radio` state;
   random play is plain, no blends). Entry points: Now Playing chip, `MusicDetail.tsx` album/artist buttons, `app/library/[id].tsx`.
 - App transitions (`src/player/automix.ts`): `PHONE_CAPS` (all effects on), `fxGains` distinct shapes per style, `varyFx` per-pair
-  variety, `previousAction` (Previous measured from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes).
+  variety, `dropOutOnBeat` (a drop-out off the beat → short plain fade; Automix and `state/dj.tsx`), `previousAction` (Previous measured
+  from where a mixed-in track started), `GLIDE_MIN_*` (few rate changes). On the beat: `state/music.tsx` checks the phase
+  `PHASE_CHECK_MS` after the blend's cue lands (`BlendRunner.checkPhase`): ≤ `PHASE_NUDGE_MAX_MS` nudge, else re-cue at `inPosFor`
+  aiming ahead by the last seek's time (`MAX_RECUES`), else `hurry` (a 2 s plain fade). Watch out: expo-audio's iOS `seekTo(s)` lands
+  anywhere near `s` (AVPlayer's default tolerance); every mix cue goes through `seekExact` (tests/automix.test.mjs lists the other seeks).
   iOS: `apps/mobile/patches/expo-audio+*.patch` keeps `setPlaybackRate` from re-assigning the pitch algorithm (dropouts).
   Now Playing on phones scrolls as a whole; its panel is a full screen tall (`app/music.tsx panelH`). Tests: `tests/automix.test.mjs`.
 - Damaged tracks: `server/src/services/damaged.ts` + `routes/damaged.ts` (`POST/GET /items/:id/damaged`, admin `GET /damaged`,

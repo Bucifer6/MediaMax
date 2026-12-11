@@ -119,4 +119,9 @@
 - Why: Your DJ's New music scanned 1,500 ids for each of 30,000 tracks: 3–5 s per top-up, the whole server frozen (owner's log, 2026-12-11).
 - Areas: server, SQL, dj | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `sql-json-joins.test.ts`
 
+### L25: Read the native side of a media call before relying on its defaults
+- Do: for timing-critical player calls (seek, rate, play), read the library's iOS/Android code for what an omitted argument means.
+- Why: expo-audio's `seekTo(s)` lets iOS land anywhere near `s`, so iPhone mixes could start off the beat (code reading after the owner's report, 2026-12-11).
+- Areas: apps/mobile, audio | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `automix.test.mjs` (mix seeks)
+
 ## Retired

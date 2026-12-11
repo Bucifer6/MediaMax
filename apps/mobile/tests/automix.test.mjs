@@ -1,12 +1,13 @@
 // Automix (lite DJ) on the phone: the planner (port of web/src/player/automix.ts) and the two-player blend
 // scheduling / cut logic used by src/state/music.tsx (run: npm test in apps/mobile).
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   automixAction, automixApplies, automixLabel, BlendRunner, camelotMatch, fixedFade, foldTempo, fxGains, glideRate, isGaplessJoin, matchRates,
   nextBarMs, nextQueueIndex, pausedFromOutside, phaseNudge, trackEndLoadsNext, pickFx, planAutomix, prepareBlend, sanitizePlan, transitionPoints,
   AUTOMIX_ARM_MS, AUTOMIX_LATE_FADE_MS, AUTOMIX_PRELOAD_LEAD_MS,
-  applyMusicRules, previousAction, varyFx, GLIDE_MIN_STEP, crossfadePlan, fadeLengthMs, fadeSimilarity, reducePlan, PHONE_CAPS, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
+  applyMusicRules, previousAction, varyFx, GLIDE_MIN_STEP, HURRY_MS, PHASE_NUDGE_MAX_MS, MAX_RECUES, dropOutOnBeat, seekExact, OFF_BEAT_FADE_MS, crossfadePlan, fadeLengthMs, fadeSimilarity, reducePlan, PHONE_CAPS, MAX_INTRO_SKIP_MS, MAX_OUTRO_CUT_MS, MIN_IN_BODY_MS, MIN_OUT_BODY_MS,
 } from '../src/player/automix.ts';
 
 const item = (id, extra = {}) => ({ id, type: 'track', title: id, durationMs: 240000, parentId: null, index: null, ...extra });
@@ -296,6 +297,83 @@ test('beat-phase check nudges the incoming rate briefly, then goes back to the m
   assert.equal(rig().runner.phaseError(0, 0), null, 'plain fades have no phase');
 });
 
+test('beat-phase check: a little off is nudged, further off is cued again, still off finishes as a short fade', () => {
+  const tr = fade({ style: 'blend', tempoRatio: 1, crossfadeMs: 16000 });
+  const { clock, inc, runner } = rig(tr);
+  runner.start();
+  // Outgoing at 201 s is 1 s past the mix-out (200 s): the incoming track belongs 1 s past its mix-in (500 ms).
+  assert.equal(runner.inPosFor(201000), 1500);
+  assert.equal(runner.checkPhase(201000, 1500), 'ok', 'on the beat');
+  assert.equal(runner.checkPhase(201000, 1500 + PHASE_NUDGE_MAX_MS - 10), 'ok', 'close enough to nudge');
+  assert.ok(inc.rate < 1, 'nudged back');
+  clock.t += 3500;
+  runner.step();
+  assert.equal(inc.rate, 1, 'a nudge is over within a few seconds');
+  assert.ok(PHASE_NUDGE_MAX_MS / 0.02 <= 3000, 'the largest nudged error is gone in 3 s at the 2 % nudge');
+
+  const r2 = rig(tr);
+  r2.runner.start();
+  assert.equal(r2.runner.checkPhase(201000, 1500 + PHASE_NUDGE_MAX_MS + 40), 'recue', '100 ms off is too far for a nudge');
+  assert.equal(r2.inc.rate, 1, 'no nudge for it');
+  assert.equal(r2.runner.checkPhase(202000, 2500), 'ok', 'back on the beat after the re-cue');
+
+  const r3 = rig(tr);
+  r3.runner.start();
+  r3.clock.t += 4000;
+  r3.runner.step();
+  const before = { out: r3.out.volume, inc: r3.inc.volume };
+  for (let i = 0; i < MAX_RECUES; i++) assert.equal(r3.runner.checkPhase(204000, 6000), 'recue');
+  assert.equal(r3.runner.checkPhase(204000, 6000), 'hurried', 'still off after the re-cues');
+  assert.equal(r3.runner.phaseError(204000, 6000), null, 'no more checks once hurried');
+  r3.runner.step();
+  assert.ok(Math.abs(r3.out.volume - before.out) < 1e-6 && Math.abs(r3.inc.volume - before.inc) < 1e-6, 'the short fade starts from the levels playing');
+  r3.clock.t += HURRY_MS / 2;
+  r3.runner.step();
+  assert.ok(r3.out.volume < before.out && r3.inc.volume > before.inc, 'old track going, new one coming');
+  assert.ok(r3.runner.progress() > 0.5 && r3.runner.progress() < 1);
+  r3.clock.t += HURRY_MS / 2;
+  assert.equal(r3.runner.step(), 'done', 'over within the short fade, not the planned 16 s');
+  assert.equal(r3.out.playing, false);
+  assert.equal(r3.inc.volume, r3.levels.inc);
+
+  const r4 = rig(tr);
+  r4.runner.start();
+  r4.clock.t += 15000;
+  assert.equal(r4.runner.hurry(), false, 'already within the short fade of the end');
+  for (let i = 0; i < MAX_RECUES; i++) r4.runner.checkPhase(215000, 99999);
+  assert.equal(r4.runner.checkPhase(215000, 99999), 'ok', 'too near the end to hurry: it just ends');
+  assert.equal(rig().runner.checkPhase(0, 99999), 'ok', 'plain fades have no beat to check');
+});
+
+test('a late beat-matched start lands where the beat check expects, at any rates', () => {
+  const tr = fade({ style: 'blend', tempoRatio: 1.05, crossfadeMs: 16000 });
+  const plan = prepareBlend(tr, { posMs: 203000, durMs: 240000, rate: 1.03 });
+  const runner = new BlendRunner(plan, { setVolume() {}, setRate() {}, play() {}, pause() {} }, { setVolume() {}, setRate() {}, play() {}, pause() {} }, { now: () => 0, levels: () => ({ out: 1, inc: 1 }) });
+  assert.ok(Math.abs(plan.startInMs - runner.inPosFor(203000)) < 1e-6, `${plan.startInMs} vs ${runner.inPosFor(203000)}`);
+});
+
+test('a drop-out needs matched beats: off the beat it is a short plain crossfade', () => {
+  const echo = fade({ style: 'fade', fx: 'echo', crossfadeMs: 9000 });
+  const plain = dropOutOnBeat(echo);
+  assert.equal(plain.fx, 'none');
+  assert.equal(plain.crossfadeMs, OFF_BEAT_FADE_MS);
+  const matched = fade({ style: 'blend', fx: 'echo', crossfadeMs: 9000 });
+  assert.equal(dropOutOnBeat(matched), matched);
+  const slow = fade({ style: 'fade', fx: 'filter', crossfadeMs: 9000 });
+  assert.equal(dropOutOnBeat(slow), slow, 'a slow fade has no switch-over to miss');
+});
+
+test('the mix seeks land exactly (iOS lands anywhere near without zero tolerances)', async () => {
+  const calls = [];
+  await seekExact({ seekTo: async (...a) => void calls.push(a) }, 12345);
+  assert.deepEqual(calls, [[12.345, 0, 0]]);
+  // Every other seek in the two players is a restart from 0 or the listener's own; a new mix cue must use seekExact.
+  const src = (p) => readFileSync(new URL(`../src/state/${p}`, import.meta.url), 'utf8');
+  const direct = (text) => [...text.matchAll(/\.seekTo\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(direct(src('music.tsx')), ['0', 'ms / 1000', 'Math.max(0, ms / 1000'], 'music.tsx seeks other than seekExact');
+  assert.deepEqual(direct(src('dj.tsx')), ['0'], 'dj.tsx seeks other than seekExact');
+});
+
 test('tempo glide and outside-pause detection', () => {
   assert.equal(glideRate(1.04, 0, 8000), 1.04);
   assert.ok(Math.abs(glideRate(1.04, 4000, 8000) - 1.02) < 1e-12);
@@ -396,7 +474,7 @@ test('Previous goes back a track until the song has played 4 s from where it sta
   assert.equal(previousAction({ posMs: 1000, startPosMs: 8000, index: 2, repeat: 'off' }), 'back', 'seeked before the start point');
 });
 
-test('Auto style varies the transition per pair; other styles keep the plan', () => {
+test('Auto style varies the transition per pair (never a drop-out off the beat); other styles keep the plan', () => {
   const blend = { mixOutMs: 1000, mixInMs: 0, crossfadeMs: 30000, tempoRatio: 1, style: 'blend', keyMatch: 'perfect', bpmDelta: 0, fx: 'bassSwap', swapAtMs: 15000 };
   const fade = { ...blend, style: 'fade', fx: 'none', crossfadeMs: 6000, swapAtMs: undefined };
   const fxs = new Set();
@@ -407,10 +485,9 @@ test('Auto style varies the transition per pair; other styles keep the plan', ()
     fxs.add(`fade:${varyFx(fade, a, b, 'auto').fx}`);
     assert.deepEqual(varyFx(blend, a, b, 'auto', 0.1), varyFx(blend, a, b, 'auto', 0.1), 'stable per pair');
     assert.equal(varyFx(blend, a, b, 'smooth', 0.1), blend);
-    const f = varyFx(fade, a, b, 'auto');
-    if (f.fx === 'echo') assert.ok(f.crossfadeMs <= 4000, 'a drop-out is short');
   }
-  for (const want of ['bassSwap', 'echo', 'none', 'fade:none', 'fade:echo', 'fade:filter']) assert.ok(fxs.has(want), want);
+  for (const want of ['bassSwap', 'echo', 'none', 'fade:none', 'fade:filter']) assert.ok(fxs.has(want), want);
+  assert.equal(fxs.size, 5, 'no drop-out for a pair whose beats are not matched');
   assert.ok(GLIDE_MIN_STEP >= 0.01, 'tempo glides change the rate in few, audible-free steps');
 });
 test('local automix merges only in the last quarter of A and the first quarter of B', () => {

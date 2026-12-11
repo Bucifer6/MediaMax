@@ -38,7 +38,7 @@
  * Phone and TV only: CarPlay / Android Auto keep driving src/state/music.tsx.
  */
 import { useAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP } from '@/player/automix';
+import { dropOutOnBeat, fxGains, GLIDE_MIN_INTERVAL_MS, GLIDE_MIN_STEP, seekExact } from '@/player/automix';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type MediaMaxClient } from '@/api/client';
 import { audioDeviceProfile } from '@/api/profiles';
@@ -910,9 +910,9 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
       if (!loaded) continue;
       d.awaitingLoad = false;
       const token = d.token;
-      if (d.seekMs > 300) {
-        d.player
-          .seekTo(d.seekMs / 1000)
+      // Exactly on the mix-in point, even a short way in: a few hundred ms off the beat is heard as a flam.
+      if (d.seekMs > 20) {
+        seekExact(d.player, d.seekMs)
           .catch(() => undefined)
           .finally(() => {
             if (token === d.token) d.ready = true;
@@ -957,7 +957,8 @@ export function DjProvider({ children }: { children: React.ReactNode }) {
 
       // 2. Start the transition.
       if (nextTrack && next.qIndex === nextIdx && next.ready) {
-        const tr = nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
+        const planned = nextTrack.transition ?? (live.track ? fallbackTransition(live.track, nextTrack) : null);
+        const tr = planned ? dropOutOnBeat(planned) : null;
         const force = forceRef.current;
         if (!live.track) {
           if (!holdForOpening(nextTrack, now)) beginFade(0, 1);
