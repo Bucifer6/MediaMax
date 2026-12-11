@@ -1,7 +1,11 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.21
+version: 1.0.23
 ---
+
+**TV en direct sur iPhone, iPad et Apple TV dans 1.0.23**
+
+- **Les chaînes TV d'un HDHomeRun ou d'un autre tuner TV se lisent sur iPhone, iPad et Apple TV.** Elles restaient en chargement parce que le lecteur d'Apple ne peut pas afficher le format vidéo envoyé par les tuners. Le serveur le convertit désormais pour ces apps, donc aucune mise à jour de l'app n'est nécessaire. Chaque chaîne regardée sur un appareil Apple n'est convertie qu'une fois, quel que soit le nombre de spectateurs. La radio et les chaînes TV par internet ne changent pas.
 
 **Choix de sécurité et vérification complète dans 1.0.21**
 

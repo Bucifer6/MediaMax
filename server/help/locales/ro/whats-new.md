@@ -1,7 +1,11 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.21
+version: 1.0.23
 ---
+
+**TV în direct pe iPhone, iPad și Apple TV în 1.0.23**
+
+- **Canalele TV de la un HDHomeRun sau alt tuner TV merg pe iPhone, iPad și Apple TV.** Rămâneau la încărcare pentru că playerul Apple nu poate afișa formatul video trimis de tunere. Acum serverul îl convertește pentru aceste aplicații, așa că nu e nevoie de o actualizare a aplicației. Fiecare canal urmărit pe un dispozitiv Apple este convertit o singură dată, oricâți oameni l-ar urmări. Radioul și canalele TV de pe internet nu se schimbă.
 
 **Alegeri de securitate și o verificare completă în 1.0.21**
 

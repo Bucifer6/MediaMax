@@ -1041,8 +1041,11 @@ async function playChannelOn(
   const upstream = channelStreamUrl(r, catchup);
   const q = `?token=${encodeURIComponent(ctx.token)}`;
   // Re-encode (deinterlaced, H.264) instead of copying the video: asked for by TV browsers for tuner channels, or by a
-  // player whose copied stream would not start.
-  const reencode = req.reencode === 'always' || (req.reencode === 'broadcast' && isBroadcastSource(src.type));
+  // player whose copied stream would not start. Apple's player (the iPhone, iPad and Apple TV apps) decodes neither the
+  // MPEG-2 nor the interlaced video tuners send, and those apps don't ask, so they get it for tuner channels by default.
+  // Radio has no video to re-encode.
+  const mode = req.reencode ?? (ctx.device.platform === 'ios' || ctx.device.platform === 'tvos' ? 'broadcast' : undefined);
+  const reencode = !radio && (mode === 'always' || (mode === 'broadcast' && isBroadcastSource(src.type)));
   const wantsTs = !req.forceHls && !reencode && (req.deviceProfile?.containers ?? []).map((c) => c.toLowerCase()).includes('ts');
   const isUpstreamHls = /\.m3u8(\?|$)/i.test(upstream);
   const now = channel.nowPlaying;

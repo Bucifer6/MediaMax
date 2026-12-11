@@ -1,7 +1,7 @@
 {
   "name": "mediamax",
   "private": true,
-  "version": "1.0.22",
+  "version": "1.0.23",
   "license": "MIT",
   "description": "Vibe - self-hosted media server for your own films, shows, music and photos, with live TV, DVR and fully server-driven branding.",
   "workspaces": [
