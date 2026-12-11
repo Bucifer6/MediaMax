@@ -5021,6 +5021,7 @@ export const en = {
   'app.discover.noMoviesOrShows': 'No movies or shows matched “{term}”.',
   'app.discover.nothingIsTrendingRight': 'Nothing is trending right now.',
   'app.downloads.removeDownload': 'Remove download?',
+  'app.downloads.albumsAndPlaylists': 'Albums and playlists',
   'app.downloads.onThisDevice': '{value} on this device{value2}',
   'app.downloads.resumeAll': 'Resume all',
   'app.downloads.pauseAll': 'Pause all',

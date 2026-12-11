@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, songs kept ready)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, downloaded albums and playlists)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -322,6 +322,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   and `report('stopped')` sends POST `/items/:id/progress`, where the server adds the history row (`playback.ts
   recordFilePlay`, method `file`). Watch out: the folder is emptied at every app start; files leave once outside the
   window (the song playing and the standby stay); a download stops when its song leaves the window; none below 1 GB free.
+- Downloaded albums and playlists: Download all (`src/screens/detail/MusicDetail.tsx downloadAll`) also remembers the list
+  (`src/state/downloadedLists.ts rememberList`, device key `vibe.downloads.lists.<server>.<user>`; pure part
+  `src/utils/savedLists.ts`). Downloads (`app/(tabs)/downloads.tsx`) shows "Albums and playlists" first: each plays its
+  downloaded songs in the list's order with no connection; its bin removes those songs and forgets the list. A list shows
+  while one of its songs is downloaded. Online, any downloaded song already plays from the phone (`music.tsx`).
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)

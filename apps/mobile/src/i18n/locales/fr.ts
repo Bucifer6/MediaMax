@@ -4730,6 +4730,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'app.discover.noMoviesOrShows': 'Aucun film ni aucune série ne correspond à « {term} ».',
   'app.discover.nothingIsTrendingRight': 'Rien n’est en tendance pour le moment.',
   'app.downloads.removeDownload': 'Supprimer le téléchargement ?',
+  'app.downloads.albumsAndPlaylists': 'Albums et playlists',
   'app.downloads.onThisDevice': '{value} sur cet appareil{value2}',
   'app.downloads.resumeAll': 'Tout reprendre',
   'app.downloads.pauseAll': 'Tout mettre en pause',

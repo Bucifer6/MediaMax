@@ -26,7 +26,9 @@ import { T } from '@/components/Text';
 import { useDownloads } from '@/state/downloads';
 import { useMusic } from '@/state/music';
 import { useRemote } from '@/state/remote';
-import { useApi, useCapabilities } from '@/state/session';
+import { useApi, useCapabilities, useSession } from '@/state/session';
+import { rememberList } from '@/state/downloadedLists';
+import { ownerOf } from '@/state/downloadScope';
 import { useTheme } from '@/theme';
 import { formatClock, formatDuration, itemTypeLabel, progressFraction } from '@/utils/format';
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
@@ -145,6 +147,13 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
   const advancedDj = useAdvancedDj();
   const tracks = children.data?.items ?? [];
   const audio = tracks.filter((x) => isAudioItem(x.type));
+  const { server, user } = useSession();
+  /** Download all: the songs, and (album or playlist) the list itself, so Downloads can play it whole offline. */
+  const downloadAll = () => {
+    void downloads.download(audio, 'original');
+    const owner = ownerOf(server?.id, user?.id);
+    if (owner) void rememberList(owner, item, audio).catch(() => undefined);
+  };
   const total = tracks.reduce((n, x) => n + (x.durationMs ?? 0), 0);
   const narrators = isBook ? (item.people ?? []).filter((p) => p.role?.toLowerCase() === 'narrator').map((p) => p.name) : [];
   const author = isBook ? item.parentTitle ?? item.people?.find((p) => p.role?.toLowerCase() === 'author')?.name ?? null : null;
@@ -276,7 +285,7 @@ export function TrackListDetail({ item, onUserData, onItem }: { item: Item; onUs
             {caps.music && item.type === 'album' && audio.some((x) => x.type === 'track') ? <Button label={tx('app.radio.title')} icon="radio-outline" variant="secondary" onPress={() => openRadio(item)} accessibilityLabel={tx('web.miniPlayer.albumRadio')} /> : null}
             {caps.music && advancedDj && (item.type === 'album' || isPlaylist) && audio.some((x) => x.type === 'track') ? <Button label={tx('app.dj.startDjMix')} icon="disc-outline" variant="secondary" onPress={() => openDj(item)} /> : null}
             {isGenerated ? null : <Button icon={item.userData.favorite ? 'heart' : 'heart-outline'} variant="secondary" onPress={toggleFavorite} accessibilityLabel={tx('item.favourite')} />}
-            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={() => downloads.download(audio, 'original')} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
+            {caps.downloads && downloads.supported && audio.length ? <Button icon="arrow-down-circle-outline" variant="secondary" onPress={downloadAll} accessibilityLabel={tx('app.musicDetail.downloadAll')} /> : null}
             {remote.enabled && audio.length ? <Button icon="phone-portrait-outline" label={t.isTV ? tx('app.music.playOn') : undefined} variant="secondary" onPress={() => setPlayOnSheet(true)} accessibilityLabel={tx('app.music.playOnAnotherDevice')} /> : null}
             {!isPlaylist && tracks.length ? <Button icon="list-outline" label={t.isTV ? tx('admin.branding.playlist') : undefined} variant="secondary" onPress={() => setPlaylistSheet(true)} accessibilityLabel={tx('item.addToPlaylist')} /> : null}
             {isPlaylist && isSmart && !isGenerated ? <Button icon="options-outline" label={t.isTV ? tx('item.editRules') : undefined} variant="secondary" onPress={() => setEditRules(true)} accessibilityLabel={tx('app.musicDetail.editSmartPlaylistRules')} /> : null}

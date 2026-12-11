@@ -4704,6 +4704,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'app.discover.noMoviesOrShows': 'Nessun film o serie TV corrisponde a “{term}”.',
   'app.discover.nothingIsTrendingRight': 'Al momento non c\'è nulla di tendenza.',
   'app.downloads.removeDownload': 'Rimuovere il download?',
+  'app.downloads.albumsAndPlaylists': 'Album e playlist',
   'app.downloads.onThisDevice': '{value} su questo dispositivo{value2}',
   'app.downloads.resumeAll': 'Riprendi tutto',
   'app.downloads.pauseAll': 'Metti tutto in pausa',

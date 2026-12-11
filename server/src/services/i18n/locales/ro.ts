@@ -4878,6 +4878,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'app.discover.noMoviesOrShows': 'Niciun film sau serial nu s-a potrivit cu „{term}”.',
   'app.discover.nothingIsTrendingRight': 'Nimic nu este în tendințe acum.',
   'app.downloads.removeDownload': 'Elimini descărcarea?',
+  'app.downloads.albumsAndPlaylists': 'Albume și playlisturi',
   'app.downloads.onThisDevice': '{value} pe acest dispozitiv{value2}',
   'app.downloads.resumeAll': 'Reia tot',
   'app.downloads.pauseAll': 'Pune tot pe pauză',
