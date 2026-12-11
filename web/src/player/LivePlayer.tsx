@@ -7,7 +7,7 @@ import { errorMessage } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
-import { attachStream, type Attached } from './engine';
+import { attachStream, preloadHls, type Attached } from './engine';
 import { isTvPlatform, platformTag } from './capabilities';
 import { SeekBar, VolumeControl } from './controls';
 import { absoluteUrl, castContentType, claimCast, useCast } from './cast';
@@ -240,6 +240,7 @@ export default function LivePlayer() {
     attached.current?.destroy();
     attached.current = null;
     try {
+      preloadHls();
       const pi = await api.livetv.play(channelId, {
         forceHls: forceHls || undefined,
         // TV browsers decode with the set's hardware, which can stall on broadcast video (MPEG-2, interlaced) without

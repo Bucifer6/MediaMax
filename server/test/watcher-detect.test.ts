@@ -42,38 +42,39 @@ test('network shares are polled every 15 minutes unless set otherwise, and as of
 
 test('a poll that finds new media scans only the folders that changed', async () => {
   storage.saveStorageSettings({ watchMode: 'poll' });
-  const root = mkRoot('poll');
-  touch(path.join(root, 'Show A', 'Season 1', 'Show A S01E01.mkv'));
-  touch(path.join(root, 'Show B', 'Show B S01E01.mkv'));
-  addLib('wd-poll', 'shows', [root]);
-  try {
-    await scanLibrary('wd-poll');
-    const showB = new Date('2026-01-01T00:00:00Z');
-    fs.utimesSync(path.join(root, 'Show B'), showB, showB);
-    assert.equal(await pollOnce(), 0, 'first signatures');
-    assert.equal(await pollOnce(), 0, 'nothing changed');
+    const root = mkRoot('poll');
+    touch(path.join(root, 'Show A', 'Season 1', 'Show A S01E01.mkv'));
+    touch(path.join(root, 'Show B', 'Show B S01E01.mkv'));
+    touch(path.join(root, 'Show U', 'Show U S01E01.mkv'));
+    addLib('wd-poll', 'shows', [root]);
+    try {
+      await scanLibrary('wd-poll');
+      const showB = new Date('2026-01-01T00:00:00Z');
+      fs.utimesSync(path.join(root, 'Show B'), showB, showB);
+      assert.equal(await pollOnce(), 0, 'first signatures');
+      assert.equal(await pollOnce(), 0, 'nothing changed');
 
-    // A new episode deep inside a show, and a new show.
-    touch(path.join(root, 'Show A', 'Season 1', 'Show A S01E02.mkv'));
-    bump(path.join(root, 'Show A', 'Season 1'));
-    touch(path.join(root, 'Show C', 'Show C S01E01.mkv'));
-    bump(root);
-    // Written to Show B without its folder's timestamp moving (a file overwritten in place): a partial scan leaves it.
-    touch(path.join(root, 'Show B', 'Show B S01E02.mkv'));
-    fs.utimesSync(path.join(root, 'Show B'), showB, showB);
-    db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-poll'");
-    assert.equal(await pollOnce(), 1);
-    await settle('wd-poll');
-    assert.deepEqual(files('wd-poll'), ['Show A S01E01.mkv', 'Show A S01E02.mkv', 'Show B S01E01.mkv', 'Show C S01E01.mkv']);
+      // A new episode deep inside a show, a new show, and a new file in Show B with its folder mtime preserved (SMB/NAS).
+      touch(path.join(root, 'Show A', 'Season 1', 'Show A S01E02.mkv'));
+      bump(path.join(root, 'Show A', 'Season 1'));
+      touch(path.join(root, 'Show C', 'Show C S01E01.mkv'));
+      bump(root);
+      touch(path.join(root, 'Show B', 'Show B S01E02.mkv'));
+      fs.utimesSync(path.join(root, 'Show B'), showB, showB);
+      // Show U is untouched: make its existing file unreadable only in spirit by checking its mtime/file list stays intact.
+      db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-poll'");
+      assert.equal(await pollOnce(), 1);
+      await settle('wd-poll');
+      assert.deepEqual(files('wd-poll'), ['Show A S01E01.mkv', 'Show A S01E02.mkv', 'Show B S01E01.mkv', 'Show B S01E02.mkv', 'Show C S01E01.mkv', 'Show U S01E01.mkv']);
 
-    // A file straight into the library folder, and a removed show.
-    touch(path.join(root, 'Loose S01E01.mkv'));
-    fs.rmSync(path.join(root, 'Show C'), { recursive: true });
-    bump(root);
-    db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-poll'");
-    assert.equal(await pollOnce(), 1);
-    await settle('wd-poll');
-    assert.deepEqual(files('wd-poll'), ['Loose S01E01.mkv', 'Show A S01E01.mkv', 'Show A S01E02.mkv', 'Show B S01E01.mkv']);
+      // A file straight into the library folder, and a removed show.
+      touch(path.join(root, 'Loose S01E01.mkv'));
+      fs.rmSync(path.join(root, 'Show C'), { recursive: true });
+      bump(root);
+      db.run("UPDATE libraries SET last_scan_at = NULL WHERE id = 'wd-poll'");
+      assert.equal(await pollOnce(), 1);
+      await settle('wd-poll');
+      assert.deepEqual(files('wd-poll'), ['Loose S01E01.mkv', 'Show A S01E01.mkv', 'Show A S01E02.mkv', 'Show B S01E01.mkv', 'Show B S01E02.mkv', 'Show U S01E01.mkv']);
   } finally {
     storage.saveStorageSettings({ watchMode: 'auto' });
     db.run("DELETE FROM libraries WHERE id = 'wd-poll'");

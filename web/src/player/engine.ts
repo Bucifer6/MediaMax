@@ -66,11 +66,24 @@ function isTs(info: PlaybackInfo) {
   return /mp2t|mpegts/i.test(info.mimeType) || /\.ts(\?|$)/i.test(info.url);
 }
 
+let hlsMod: Promise<typeof import('hls.js')> | null = null;
+
+/** Start fetching the hls.js chunk in parallel with POST /playback so it is ready when stream info arrives. */
+export function preloadHls() {
+  if (hlsMod) return;
+  if (typeof window !== 'undefined' && ('MediaSource' in window || 'ManagedMediaSource' in window)) {
+    hlsMod = import('hls.js');
+    hlsMod.catch(() => {
+      hlsMod = null;
+    });
+  }
+}
+
 /** Attach a PlaybackInfo stream to a media element using the best engine available. */
 export async function attachStream(el: HTMLMediaElement, info: PlaybackInfo, opts: AttachOptions): Promise<Attached> {
   const url = info.url;
   if (info.isHls) {
-    const Hls = (await import('hls.js')).default;
+    const Hls = (await (hlsMod ?? (hlsMod = import('hls.js')))).default;
     if (Hls.isSupported()) {
       const token = getToken();
       const hls = new Hls({

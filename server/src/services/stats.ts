@@ -112,44 +112,132 @@ export function userStats(userId: string, year: number | null): UserStats {
 }
 
 export function serverStats(days: number): ServerStats {
-  const since = new Date(Date.now() - days * 86400000).toISOString();
-  const rows = db.all(`${HISTORY_SELECT.replace('SELECT h.*', 'SELECT h.*, CASE WHEN o.id IS NOT NULL THEN o.display_name || \' › \' || u.display_name ELSE u.display_name END uname')} LEFT JOIN users u ON u.id = h.user_id LEFT JOIN users o ON o.id = u.parent_user_id WHERE h.started_at >= ? ORDER BY h.started_at`, since);
-  const byUser = new Map<string, { userId: string; userName: string; plays: number; minutes: number }>();
-  const byPlatform = new Map<string, number>();
-  const byMethod = new Map<string, number>();
-  const items = new Map<string, StatsTopEntry>();
-  const byDay = new Map<string, { plays: number; minutes: number }>();
-  let total = 0;
-  for (const r of rows) {
-    const min = minutesOf(r);
-    total += min;
-    const u = byUser.get(r.user_id) ?? { userId: r.user_id, userName: r.uname ?? 'Deleted user', plays: 0, minutes: 0 };
-    u.plays++;
-    u.minutes += min;
-    byUser.set(r.user_id, u);
-    byPlatform.set(r.platform ?? 'other', (byPlatform.get(r.platform ?? 'other') ?? 0) + 1);
-    byMethod.set(r.method ?? 'direct', (byMethod.get(r.method ?? 'direct') ?? 0) + 1);
-    const day = r.started_at.slice(0, 10);
-    const d = byDay.get(day) ?? { plays: 0, minutes: 0 };
-    d.plays++;
-    d.minutes += min;
-    byDay.set(day, d);
-    if (r.itype === 'episode' && r.grandparent_id) bump(items, r.grandparent_id, { itemId: r.grandparent_id, title: r.gtitle, subtitle: null, posterUrl: imageUrl(r.gposter) }, min);
-    else if (r.item_id && r.ititle) bump(items, r.item_id, { itemId: r.item_id, title: r.ititle, subtitle: r.itype === 'track' ? r.gtitle : null, posterUrl: imageUrl(r.iposter ?? r.pposter) }, min);
-    else if (r.source === 'external' && r.title) bump(items, `ext:${r.title}`, { itemId: null, title: r.title, subtitle: null, posterUrl: null }, min);
-    else if (r.channel_id) bump(items, `ch:${r.channel_id}`, { itemId: null, title: r.cname ?? 'Live TV', subtitle: 'Live TV', posterUrl: imageUrl(r.clogo) }, min);
-  }
+  const nowMs = Date.now();
+  const since = new Date(nowMs - days * 86400000).toISOString();
+  // Exact same per-row minutes calculation as minutesOf(), evaluated in SQLite so tens of thousands of play_history
+  // rows don't have to be materialized into JS objects.
+  const rawMs = `CASE WHEN COALESCE(h.duration_ms, 0) > 0 THEN h.duration_ms WHEN h.ended_at IS NULL THEN MAX(0, CAST((julianday('now') - julianday(h.started_at)) * 86400000 AS REAL)) ELSE 0 END`;
+  const minsExpr = `MAX(0.0, CASE WHEN i.duration_ms > 0 THEN MIN(${rawMs}, i.duration_ms * 1.1) ELSE ${rawMs} END / 60000.0)`;
+
+  const totals = db.get<{ plays: number; minutes: number }>(
+    `SELECT COUNT(*) AS plays, COALESCE(SUM(${minsExpr}), 0) AS minutes
+     FROM play_history h LEFT JOIN items i ON i.id = h.item_id WHERE h.started_at >= ?`,
+    since,
+  ) ?? { plays: 0, minutes: 0 };
+
+  const byUser = db.all<{ userId: string; userName: string; plays: number; minutes: number }>(
+    `SELECT h.user_id AS userId,
+            COALESCE(CASE WHEN o.id IS NOT NULL THEN o.display_name || ' › ' || u.display_name ELSE u.display_name END, 'Deleted user') AS userName,
+            COUNT(*) AS plays,
+            ROUND(COALESCE(SUM(${minsExpr}), 0)) AS minutes
+     FROM play_history h
+     LEFT JOIN items i ON i.id = h.item_id
+     LEFT JOIN users u ON u.id = h.user_id
+     LEFT JOIN users o ON o.id = u.parent_user_id
+     WHERE h.started_at >= ?
+     GROUP BY h.user_id
+     ORDER BY SUM(${minsExpr}) DESC`,
+    since,
+  );
+
+  const byPlatform = db.all<{ platform: string; plays: number }>(
+    `SELECT COALESCE(platform, 'other') AS platform, COUNT(*) AS plays
+     FROM play_history WHERE started_at >= ?
+     GROUP BY COALESCE(platform, 'other')
+     ORDER BY plays DESC`,
+    since,
+  );
+
+  const byMethod = db.all<{ method: string; plays: number }>(
+    `SELECT COALESCE(method, 'direct') AS method, COUNT(*) AS plays
+     FROM play_history WHERE started_at >= ?
+     GROUP BY COALESCE(method, 'direct')
+     ORDER BY plays DESC`,
+    since,
+  );
+
+  const dayRows = db.all<{ date: string; plays: number; minutes: number }>(
+    `SELECT substr(h.started_at, 1, 10) AS date, COUNT(*) AS plays, ROUND(COALESCE(SUM(${minsExpr}), 0)) AS minutes
+     FROM play_history h LEFT JOIN items i ON i.id = h.item_id
+     WHERE h.started_at >= ?
+     GROUP BY substr(h.started_at, 1, 10)`,
+    since,
+  );
+  const byDay = new Map(dayRows.map((d) => [d.date, d]));
   const playsByDay: ServerStats['playsByDay'] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    const date = new Date(nowMs - i * 86400000).toISOString().slice(0, 10);
     const d = byDay.get(date);
-    playsByDay.push({ date, plays: d?.plays ?? 0, minutes: Math.round(d?.minutes ?? 0) });
+    playsByDay.push({ date, plays: d?.plays ?? 0, minutes: d?.minutes ?? 0 });
   }
+
+  const topRows = db.all<{ itemId: string | null; title: string; subtitle: string | null; poster: string | null; plays: number; minutes: number }>(
+    `SELECT
+       CASE
+         WHEN i.type = 'episode' AND i.grandparent_id IS NOT NULL THEN i.grandparent_id
+         WHEN h.item_id IS NOT NULL AND i.title IS NOT NULL THEN h.item_id
+         ELSE NULL
+       END AS itemId,
+       CASE
+         WHEN i.type = 'episode' AND i.grandparent_id IS NOT NULL THEN g.title
+         WHEN h.item_id IS NOT NULL AND i.title IS NOT NULL THEN i.title
+         WHEN h.source = 'external' AND h.title IS NOT NULL THEN h.title
+         ELSE COALESCE(c.name, 'Live TV')
+       END AS title,
+       CASE
+         WHEN i.type = 'episode' AND i.grandparent_id IS NOT NULL THEN NULL
+         WHEN h.item_id IS NOT NULL AND i.title IS NOT NULL THEN CASE WHEN i.type = 'track' THEN g.title ELSE NULL END
+         WHEN h.source = 'external' AND h.title IS NOT NULL THEN NULL
+         ELSE 'Live TV'
+       END AS subtitle,
+       CASE
+         WHEN i.type = 'episode' AND i.grandparent_id IS NOT NULL THEN g.poster
+         WHEN h.item_id IS NOT NULL AND i.title IS NOT NULL THEN COALESCE(i.poster, p.poster)
+         WHEN h.source = 'external' AND h.title IS NOT NULL THEN NULL
+         ELSE c.logo
+       END AS poster,
+       COUNT(*) AS plays,
+       SUM(${minsExpr}) AS minutes
+     FROM play_history h
+     LEFT JOIN items i ON i.id = h.item_id
+     LEFT JOIN items p ON p.id = i.parent_id
+     LEFT JOIN items g ON g.id = i.grandparent_id
+     LEFT JOIN channels c ON c.id = h.channel_id
+     WHERE h.started_at >= ?
+       AND (
+         (i.type = 'episode' AND i.grandparent_id IS NOT NULL)
+         OR (h.item_id IS NOT NULL AND i.title IS NOT NULL)
+         OR (h.source = 'external' AND h.title IS NOT NULL)
+         OR h.channel_id IS NOT NULL
+       )
+     GROUP BY
+       CASE
+         WHEN i.type = 'episode' AND i.grandparent_id IS NOT NULL THEN i.grandparent_id
+         WHEN h.item_id IS NOT NULL AND i.title IS NOT NULL THEN h.item_id
+         WHEN h.source = 'external' AND h.title IS NOT NULL THEN 'ext:' || h.title
+         ELSE 'ch:' || h.channel_id
+       END
+     ORDER BY minutes DESC, plays DESC
+     LIMIT 15`,
+    since,
+  );
+  const topItems: StatsTopEntry[] = topRows.map((r) => ({
+    itemId: r.itemId,
+    title: r.title,
+    subtitle: r.subtitle,
+    posterUrl: imageUrl(r.poster),
+    plays: r.plays,
+    minutes: Math.round(r.minutes),
+  }));
+
   return {
-    days, totalPlays: rows.length, totalMinutes: Math.round(total),
-    byUser: [...byUser.values()].map((u) => ({ ...u, minutes: Math.round(u.minutes) })).sort((a, b) => b.minutes - a.minutes),
-    byPlatform: [...byPlatform.entries()].map(([platform, plays]) => ({ platform, plays })).sort((a, b) => b.plays - a.plays),
-    byMethod: [...byMethod.entries()].map(([method, plays]) => ({ method, plays })).sort((a, b) => b.plays - a.plays),
-    topItems: top(items, 15), playsByDay,
+    days,
+    totalPlays: totals.plays,
+    totalMinutes: Math.round(totals.minutes),
+    byUser: byUser.map((u) => ({ userId: u.userId, userName: u.userName, plays: u.plays, minutes: Math.round(u.minutes) })),
+    byPlatform: byPlatform.map((p) => ({ platform: p.platform, plays: p.plays })),
+    byMethod: byMethod.map((m) => ({ method: m.method, plays: m.plays })),
+    topItems,
+    playsByDay,
   };
 }

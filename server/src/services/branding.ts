@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Branding, BrandingAssetKind, HomeRowConfig, Theme, ThemeSchedule } from '@mediamax/shared';
 import { productName } from '../util/product.js';
-import { getKv, setKv, getSettings } from './settings.js';
+import { getKv, kvVersion, setKv, getSettings } from './settings.js';
 import { BUILTIN_THEMES, DEFAULT_THEME_ID } from './themes.js';
 import { db } from '../db.js';
 import { config } from '../config.js';
@@ -93,10 +93,16 @@ function upgradeStoredDefaults() {
   setKv('branding.defaultsVersion', DEFAULTS_VERSION);
 }
 
+let storedCache: { ver: number; value: StoredBranding } | null = null;
+
 function stored(): StoredBranding {
   upgradeStoredDefaults();
+  const ver = kvVersion('branding');
+  if (storedCache && storedCache.ver === ver) return storedCache.value;
   const s = getKv<Partial<StoredBranding>>('branding', {});
-  return { ...DEFAULTS, ...s, splash: { ...DEFAULTS.splash, ...(s.splash ?? {}) } };
+  const value: StoredBranding = { ...DEFAULTS, ...s, splash: { ...DEFAULTS.splash, ...(s.splash ?? {}) } };
+  storedCache = { ver, value };
+  return value;
 }
 
 const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -270,17 +276,17 @@ export function saveBrandingAsset(kind: BrandingAssetKind, filename: string, dat
   const name = `${kind}-${Date.now()}${ext}`;
   for (const f of fs.readdirSync(config.assetsDir)) if (f.startsWith(kind + '-')) fs.rmSync(path.join(config.assetsDir, f), { force: true });
   fs.writeFileSync(path.join(config.assetsDir, name), data);
-  const cur = stored();
-  ASSET_FIELD[kind](cur, `/api/v1/branding/assets/${name}`);
-  return save(cur);
+  const next = { ...stored() };
+  ASSET_FIELD[kind](next, `/api/v1/branding/assets/${name}`);
+  return save(next);
 }
 
 export function deleteBrandingAsset(kind: BrandingAssetKind): Branding {
   if (!(kind in ASSET_FIELD)) throw badRequest('Unknown asset kind');
   for (const f of fs.readdirSync(config.assetsDir)) if (f.startsWith(kind + '-')) fs.rmSync(path.join(config.assetsDir, f), { force: true });
-  const cur = stored();
-  ASSET_FIELD[kind](cur, null);
-  return save(cur);
+  const next = { ...stored() };
+  ASSET_FIELD[kind](next, null);
+  return save(next);
 }
 
 /** CSS variables for the default theme + custom CSS, for zero-JS embedding. */

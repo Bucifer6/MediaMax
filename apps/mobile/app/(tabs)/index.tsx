@@ -115,7 +115,9 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
   const heroStyle = t.theme.heroStyle;
   const hero = heroStyle !== 'none' ? rows.find((r) => r.type === 'hero') : undefined;
   const logo = branding?.logoWideUrl ?? branding?.logoUrl;
-  const bodyRows = rows.filter((r) => r !== hero && r.type !== 'hero');
+  const bodyRows = useMemo(() => rows.filter((r) => r !== hero && r.type !== 'hero'), [rows, hero]);
+  const seeAllMap = useMemo(() => new Map(bodyRows.map((r) => [r.id, seeAllFor(r)])), [bodyRows]);
+  const goLive = useCallback(() => router.push('/(tabs)/live'), []);
   // The hero's artwork extends under the side safe areas; rows stay inside them.
   const sides = useBleed();
   const bleed = bleedScroll(sides);
@@ -133,11 +135,11 @@ function PhoneHome({ rows, refreshing, onRefresh }: { rows: HomeRow[]; refreshin
         {bodyRows.map((row) => (
           <Fragment key={row.id}>
             {row.type === 'live-now' || row.type === 'favorite-channels' ? (
-              <ChannelRow title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} onSeeAll={() => router.push('/(tabs)/live')} />
+              <ChannelRow title={rowTitle(row) || DEFAULT_TITLES[row.type]} channels={row.channels ?? []} onSeeAll={goLive} />
             ) : row.type === 'madeforyou' ? (
               <MadeForYouRow title={rowTitle(row) || tr('home.row.madeForYou')} items={row.items} newReleases={row.newReleases} locked={row.locked} />
             ) : (
-              <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllFor(row)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} ranked={row.type === 'top10'} />
+              <ItemRow title={rowTitle(row) || DEFAULT_TITLES[row.type] || ''} items={row.items} variant={variantFor(row)} onSeeAll={seeAllMap.get(row.id)} spoiler={spoilerRow(row, user?.preferences.blurNextUp)} ranked={row.type === 'top10'} />
             )}
           </Fragment>
         ))}

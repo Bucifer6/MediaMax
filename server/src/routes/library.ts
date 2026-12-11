@@ -24,6 +24,7 @@ import { similarTo } from '../services/recommend.js';
 import { similarSongs } from '../services/dj/mix.js';
 import { fileExists } from '../util/fileAsync.js';
 import { imageExtension } from '../util/sniff.js';
+import { syncWatchers } from '../services/watcher.js';
 
 const LIB_TYPES = ['movies', 'shows', 'music', 'photos', 'videos', 'audiobooks'];
 
@@ -65,6 +66,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const max = db.get<{ m: number | null }>('SELECT MAX(sort_order) m FROM libraries')?.m ?? 0;
     db.insert('libraries', { id, name: b.name.trim().slice(0, 100), type: b.type, paths: JSON.stringify(paths), fetch_metadata: b.fetchMetadata ?? true, sort_order: (max ?? 0) + 1, created_at: nowIso(), date_added: dateAdded });
     logActivity('library.create', `Library "${b.name}" created`, { userId: a.user.id, userName: a.user.displayName });
+    if (process.env.MEDIAMAX_NO_WATCH !== '1') syncWatchers();
     void scanLibrary(id);
     return toLibrary(db.get('SELECT * FROM libraries WHERE id = ?', id)!);
   });
@@ -90,7 +92,10 @@ export default async function libraryRoutes(app: FastifyInstance) {
       patch.paths = JSON.stringify(paths);
     }
     db.update('libraries', req.params.id, patch);
-    if (patch.paths) void scanLibrary(req.params.id);
+    if (patch.paths) {
+      if (process.env.MEDIAMAX_NO_WATCH !== '1') syncWatchers();
+      void scanLibrary(req.params.id);
+    }
     return toLibrary(db.get('SELECT * FROM libraries WHERE id = ?', req.params.id)!);
   });
 
@@ -101,6 +106,7 @@ export default async function libraryRoutes(app: FastifyInstance) {
     db.run('DELETE FROM libraries WHERE id = ?', req.params.id);
     refreshFeatureMap();
     invalidateAllowed();
+    if (process.env.MEDIAMAX_NO_WATCH !== '1') syncWatchers();
     logActivity('library.delete', `Library "${lib.name}" removed`, { userId: a.user.id, userName: a.user.displayName });
     return { ok: true };
   });

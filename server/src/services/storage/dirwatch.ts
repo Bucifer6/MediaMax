@@ -19,7 +19,7 @@ export interface DirWatchResult { directories: number; error: string | null }
 
 /** Folder walks (walkFolders) give the event loop a turn every this many folders, and read this many at once. */
 const YIELD_EVERY = 200;
-const WALK_CONCURRENCY = 4;
+const WALK_CONCURRENCY = 8;
 /** How long a library root gets to answer before it counts as unreachable (a sleeping network share can take minutes). */
 export const rootCheck = { timeoutMs: 15000 };
 
@@ -61,11 +61,24 @@ export class DirWatcher {
       if (this.closed) return this.result();
       try {
         const w = fs.watch(this.root, { recursive: true, persistent: false }, (_ev, file) => {
-          if (file && !IGNORED_FILES.test(String(file)) && !String(file).split(/[\\/]/).some((p) => IGNORED_DIRS.test(p))) this.onChange(String(file));
+          if (this.closed) return;
+          if (!file) {
+            // Buffer overflow (ERROR_NOTIFY_ENUM_DIR) or coalesced SMB notification without a path: trigger a scan.
+            this.onChange('');
+            return;
+          }
+          const rel = String(file);
+          if (!IGNORED_FILES.test(rel) && !rel.split(/[\\/]/).some((p) => IGNORED_DIRS.test(p))) this.onChange(rel);
         });
         w.on('error', (e) => {
           this.error = e.message;
           this.drop(this.root); // the share went away: watch it again when it's back
+        });
+        w.on('close', () => {
+          if (!this.closed && this.watchers.has(this.root)) {
+            this.error ??= 'Watcher closed unexpectedly';
+            this.drop(this.root);
+          }
         });
         this.watchers.set(this.root, w);
       } catch (e) {
@@ -140,10 +153,10 @@ export class DirWatcher {
 
 /**
  * Poll-mode signatures, one per top-level folder of `root` (a show, a movie folder, an artist: what a scan groups by)
- * plus one for `root` itself, so a poll can scan just the folders that changed. Folder modification times only
- * (adding/removing/renaming a file changes its folder's mtime), so no per-file stat. Used for network shares where
- * inotify sees nothing. Digests (SHA-1 per folder and time, XORed per top-level folder), not the joined lists: those
- * were multi-MB strings per big library, kept between polls. Null when the root can't be reached.
+ * plus one for `root` itself, so a poll can scan just the folders that changed. Uses folder modification times AND the
+ * directory entry names already returned by readdir (no per-file stat), so added/removed/renamed files are caught even
+ * when a NAS/SMB share caches or preserves folder mtimes. Digests (SHA-1 per folder, XORed per top-level folder), not
+ * joined lists: those were multi-MB strings per big library, kept between polls. Null when the root can't be reached.
  */
 export async function folderSignatures(root: string, maxDirs = 100000): Promise<Map<string, string> | null> {
   if (!(await reachable(root))) return null;
@@ -151,11 +164,19 @@ export async function folderSignatures(root: string, maxDirs = 100000): Promise<
   // unique, so entries can't cancel out).
   const sums = new Map<string, Buffer>();
   let n = 0;
-  await walkFolders(root, async (d) => {
+  await walkFolders(root, async (d, entries) => {
     if (n >= maxDirs) return 'stop';
     n++;
     try {
-      const digest = crypto.createHash('sha1').update(`${d}:${(await fs.promises.stat(d)).mtimeMs}`).digest();
+      const h = crypto.createHash('sha1').update(`${d}:${(await fs.promises.stat(d)).mtimeMs}`);
+      if (entries) {
+        const names = entries
+          .filter((e) => !IGNORED_DIRS.test(e.name) && !IGNORED_FILES.test(e.name))
+          .map((e) => e.name)
+          .sort();
+        for (const name of names) h.update('\0').update(name);
+      }
+      const digest = h.digest();
       const rel = path.relative(root, d);
       const unit = rel ? path.join(root, rel.split(path.sep)[0]) : root;
       let sum = sums.get(unit);
@@ -165,7 +186,7 @@ export async function folderSignatures(root: string, maxDirs = 100000): Promise<
     } catch {
       return 'skip'; // vanished
     }
-  });
+  }, true);
   return new Map([...sums].map(([unit, sum]) => [unit, sum.toString('hex')]));
 }
 
@@ -186,7 +207,7 @@ export async function folderSignature(root: string, maxDirs = 100000): Promise<s
  * are read asynchronously, a few at once (one after another takes several times as long as a sync walk), with a
  * turn for other work every YIELD_EVERY folders. `visit` decides per folder: read its subfolders, skip them, or stop.
  */
-async function walkFolders(root: string, visit: (dir: string) => WalkStep | Promise<WalkStep>) {
+async function walkFolders(root: string, visit: (dir: string, entries?: fs.Dirent[]) => WalkStep | Promise<WalkStep>, passEntries = false) {
   const stack = [root];
   let n = 0;
   let busy = 0;
@@ -202,10 +223,12 @@ async function walkFolders(root: string, visit: (dir: string) => WalkStep | Prom
       }
       busy++;
       try {
-        const step = await visit(d);
+        const entries = passEntries ? await fs.promises.readdir(d, { withFileTypes: true }) : undefined;
+        const step = await visit(d, entries);
         if (step === 'stop') stopped = true;
         if (step !== 'descend') continue;
-        for (const e of await fs.promises.readdir(d, { withFileTypes: true })) if (e.isDirectory() && !IGNORED_DIRS.test(e.name)) stack.push(path.join(d, e.name));
+        const list = entries ?? await fs.promises.readdir(d, { withFileTypes: true });
+        for (const e of list) if (e.isDirectory() && !IGNORED_DIRS.test(e.name)) stack.push(path.join(d, e.name));
       } catch {
         /* unreadable or vanished */
       } finally {

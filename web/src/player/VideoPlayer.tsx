@@ -9,7 +9,7 @@ import { errorMessage } from '../api/client';
 import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
 import { useMusic } from './music';
-import { attachStream, type Attached } from './engine';
+import { attachStream, preloadHls, type Attached } from './engine';
 import { profileWithBitrate, QUALITY_OPTIONS } from './deviceProfile';
 import { capabilitiesReady } from './capabilities';
 import { audioCaps, audioCapsReady } from './audioCaps';
@@ -494,8 +494,8 @@ export default function VideoPlayer() {
     attached.current?.destroy();
     attached.current = null;
     try {
-      await capabilitiesReady(); // HDR / 10-bit detection (bounded wait), so the profile carries videoRange
-      await audioCapsReady(); // speaker channels / multichannel / Atmos (bounded wait)
+      preloadHls();
+      await Promise.all([capabilitiesReady(), audioCapsReady()]); // HDR / 10-bit + multichannel detection in parallel
       if (stale()) return;
       const pi = await api.playback.start(itemId, await playbackRequest(opts));
       if (stale()) {
