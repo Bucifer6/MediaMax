@@ -93,3 +93,6 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - (Nit) Songs kept ready check only the container, not the codec (e.g. ALAC in .m4a on Android): such a file may fail to play where the stream would be converted; downloads behave the same.
 - (Nit) Phone: Play on a song left loaded while a video owned the Chromecast reports the cast position (the video's) for that song; with a file play it now writes a history row too.
 - (Should) Translations: Spanish, French and Italian each miss about 300 phone and web strings, Romanian 139 (e.g. every `app.damaged.*` since 1.0.18); they show in English. A test listing keys missing per language would keep new ones from slipping through.
+- (Should) TV look on older webOS/Tizen (Chromium < 111): every `color-mix` token in tokens.css (`--line`, `--hover-strong`, `--surface-glass`, the focus ring's halo) is invalid there and falls back to nothing; the build targets chrome87. Needs plain-colour fallbacks before the `color-mix` lines.
+- (Nit) TV mode: other wrappers may still draw two rings, a wrapper's plus its input's: `.yd-request` and `.tag-box` (Your DJ), `.code-wrap` (admin).
+- (Nit) The Offline screen says "can't reach the server" also when the server is busy (429) and ignores `retryAfter`; it has no automatic retry.

@@ -64,16 +64,16 @@ interface RequestOptions {
   silent401?: boolean;
 }
 
-function headers(json: boolean): Record<string, string> {
+function headers(json: boolean, token: string | null): Record<string, string> {
   // The interface language, so text the server writes (notifications, Wrapped, AI status) comes back in it.
   const h: Record<string, string> = { ...deviceHeaders(), 'Accept-Language': getLocale() };
-  const token = getToken();
   if (token) h.Authorization = `Bearer ${token}`;
   if (json) h['Content-Type'] = 'application/json';
   return h;
 }
 
-async function handle<T>(res: Response, silent401?: boolean): Promise<T> {
+/** sentToken: the token the request went out with, read before fetch (read here, it would already be a newer one). */
+async function handle<T>(res: Response, silent401: boolean | undefined, sentToken: string | null): Promise<T> {
   if (!res.ok) {
     let err: Partial<ApiError> = {};
     try {
@@ -81,7 +81,10 @@ async function handle<T>(res: Response, silent401?: boolean): Promise<T> {
     } catch {
       /* not json */
     }
-    if (res.status === 401 && !silent401 && getToken()) {
+    // Sign out only if the session that was refused is still this device's: a request sent before a profile switch
+    // or a new sign-in replaced the token comes back 401 and must not throw the new session away. (A 401 that lands
+    // during a profile switch, before the new token is stored, still signs out; the switch then signs straight in.)
+    if (res.status === 401 && !silent401 && sentToken && getToken() === sentToken) {
       window.dispatchEvent(new CustomEvent('mm:unauthorized'));
     }
     throw new ApiRequestError(
@@ -98,11 +101,12 @@ async function handle<T>(res: Response, silent401?: boolean): Promise<T> {
 }
 
 export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  const token = getToken();
   let res: Response;
   try {
     res = await fetch(API_BASE + path + buildQuery(opts.query), {
       method,
-      headers: headers(opts.body !== undefined),
+      headers: headers(opts.body !== undefined, token),
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
       keepalive: opts.keepalive,
@@ -111,19 +115,20 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
     if ((e as Error).name === 'AbortError') throw e;
     throw new ApiRequestError(0, 'network', 'Cannot reach the server');
   }
-  return handle<T>(res, opts.silent401);
+  return handle<T>(res, opts.silent401, token);
 }
 
 export async function upload<T>(path: string, file: File | Blob, field = 'file'): Promise<T> {
   const form = new FormData();
   form.append(field, file);
+  const token = getToken();
   let res: Response;
   try {
-    res = await fetch(API_BASE + path, { method: 'POST', headers: headers(false), body: form });
+    res = await fetch(API_BASE + path, { method: 'POST', headers: headers(false, token), body: form });
   } catch {
     throw new ApiRequestError(0, 'network', 'Cannot reach the server');
   }
-  return handle<T>(res);
+  return handle<T>(res, false, token);
 }
 
 export const http = {

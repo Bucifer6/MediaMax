@@ -6,6 +6,7 @@ version: 1.0.24
 **Your DJ, a song menu and music without signal in 1.0.24**
 
 - **Your DJ no longer freezes the server.** On a large music library, each time Your DJ fetched more songs the server stopped for 4–5 seconds, pausing everyone's films and music. It now takes well under half a second.
+- **The TV app keeps you signed in.** On LG and Samsung TVs, switching profile or the server restarting after an update could send you back to the sign-in page. Now a server that is restarting shows **Retry** and you stay signed in. Filter buttons such as Genre and Year show one clear ring when selected instead of two, and the top bar stays solid as you scroll.
 - **A menu on every song in the phone app:** Play next, Add to queue, Add to playlist, Start radio, Go to album or artist, Download and Report damaged.
 - **Music keeps going through weak signal.** While you listen, the phone saves the next songs ahead of time (5 by default, 0 to 20 under **Settings → Songs kept ready**), on Wi-Fi or mobile data.
 - **Downloaded albums and playlists play with no connection.** After **Download all** on an album or playlist, it shows under **Downloads → Albums and playlists** and plays whole offline.
@@ -13,7 +14,7 @@ version: 1.0.24
 - **DJ mixes on phones stay on the beat.** Blends start exactly on the beat, and one that can't be kept in time becomes a short plain fade instead of two songs out of step.
 - **More in CarPlay and Android Auto.** Now Playing gets **Mix it up**, **Start radio** and **Report damaged**. The Music tab adds Albums, Songs, Song radio and Downloads, which play with no connection.
 - **Songs played from the phone count.** Downloaded songs and songs kept ready now add to your history, Stats ("From a file on the phone"), Last.fm, ListenBrainz and Your DJ.
-- Apart from the Your DJ fix, these need the new version of the phone app.
+- Apart from the Your DJ and TV fixes, these need the new version of the phone app.
 
 **Live TV on iPhone, iPad and Apple TV in 1.0.23**
 

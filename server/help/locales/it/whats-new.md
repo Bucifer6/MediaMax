@@ -6,6 +6,7 @@ version: 1.0.24
 **Il tuo DJ, un menu su ogni brano e musica senza segnale in 1.0.24**
 
 - **Il tuo DJ non blocca più il server.** Con una grande libreria musicale, ogni volta che Il tuo DJ cercava altri brani il server si fermava 4–5 secondi e metteva in pausa film e musica di tutti. Ora ci vuole molto meno di mezzo secondo.
+- **L’app TV ti tiene connesso.** Sui televisori LG e Samsung, cambiare profilo o il riavvio del server dopo un aggiornamento poteva riportarti alla schermata di accesso. Ora un server che si sta riavviando mostra **Riprova** e resti connesso. I pulsanti di filtro come Genere e Anno mostrano un solo contorno chiaro quando sono selezionati invece di due, e la barra in alto resta piena mentre scorri.
 - **Un menu su ogni brano nell’app del telefono:** riproduci dopo, aggiungi alla coda, aggiungi alla playlist, avvia radio, vai all’album o all’artista, scarica e segnala come danneggiato.
 - **La musica continua anche con poco segnale.** Mentre ascolti, il telefono salva in anticipo i brani successivi (5 di base, da 0 a 20 in **Impostazioni → Brani tenuti pronti**), in Wi-Fi o con dati mobili.
 - **Album e playlist scaricati suonano senza connessione.** Dopo **Scarica tutto** su un album o una playlist, compare in **Download → Album e playlist** e si riproduce per intero offline.
@@ -13,7 +14,7 @@ version: 1.0.24
 - **I mix DJ sul telefono restano a tempo.** Le transizioni partono esattamente sul battito, e una che non si riesce a tenere a tempo diventa una breve dissolvenza invece di due brani fuori tempo.
 - **Di più in CarPlay e Android Auto.** In riproduzione arrivano **Mescola**, **Avvia radio** e **Segnala come danneggiato**. La scheda Musica aggiunge Album, Brani, Radio da un brano e Download, che suonano senza connessione.
 - **I brani ascoltati dal telefono contano.** I brani scaricati e quelli tenuti pronti ora si aggiungono alla cronologia, alle statistiche («Da un file sul telefono»), a Last.fm, a ListenBrainz e a Il tuo DJ.
-- A parte la correzione di Il tuo DJ, serve la nuova versione dell’app del telefono.
+- A parte le correzioni di Il tuo DJ e della TV, serve la nuova versione dell’app del telefono.
 
 **TV in diretta su iPhone, iPad e Apple TV in 1.0.23**
 

@@ -134,4 +134,9 @@
 - Why: radio-seed's "reaches the seed album" failed on main after the 1.0.24 merge with unchanged code; one radio misses about 1 time in 130 (2026-12-11).
 - Areas: server tests, dj | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L28: Decide what an answer means from the state when the request was sent
+- Do: when an async answer changes shared state (signs out, clears, overwrites), capture what it depends on (token, id, generation) before sending and check it is still current when the answer lands.
+- Why: a 401 for a request sent before a profile switch signed the new session out; the LG TV app "keeps logging me out" (2026-12-11).
+- Areas: web api client, apps/mobile api | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `web/test/unauthorized.test.ts`
+
 ## Retired

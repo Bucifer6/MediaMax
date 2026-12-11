@@ -30,6 +30,9 @@ html.tv .sidebar:focus-within .brand-compact { display: none; }
 /* The bar spans the screen (its frosted background has no gap at the edge); its controls sit in the safe area. */
 html.tv .topbar { height: calc(var(--topbar-h) + var(--tv-y)); padding-top: var(--tv-y); padding-right: calc(var(--gutter) + var(--tv-x)); }
 html.tv .topbar-kbd { display: none; }
+/* Scrolled, the bar is solid: TV browsers draw the frosted glass (color-mix + backdrop blur) see-through or not at
+   all, so the page showed through behind Back and Search; a blur is also costly on a TV's GPU. */
+html.tv .topbar.scrolled { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.tv .main { padding-top: calc(var(--topbar-h) + var(--tv-y)); padding-right: var(--tv-x); padding-bottom: calc(var(--tv-y) + 40px + var(--mini-h)); }
 html.tv .hero { margin-top: calc((var(--topbar-h) + var(--tv-y)) * -1); margin-right: calc(var(--tv-x) * -1); }
 html.tv .hero-content { padding-bottom: calc(var(--tv-y) + 48px); }
@@ -73,6 +76,10 @@ html.tv .home-tools .btn { min-height: 48px; padding: 0 16px; }
 /* Library toolbar: no sticky bar (focus scrolling would hide the grid under it); bigger chips. */
 html.tv .lib-toolbar { position: static; border-bottom: 0; background: none; }
 html.tv .chip-select select { font-size: 0.8rem; }
+/* A select chip (Genre, Year, sort) is one D-pad stop: the TV ring goes round the chip, not round the select inside it
+   as well (that drew a second, square ring over the label). */
+html.tv .chip-select select:focus, html.tv .chip-select select:focus-visible { outline: none; }
+html.tv .chip-select:focus-within { outline: 4px solid var(--focus); outline-offset: 4px; box-shadow: none; }
 html.tv .jumpbar button { width: 36px; height: 30px; font-size: 0.75rem; }
 html.tv .lib-list-row { padding: 12px; }
 html.tv .lib-list-row:focus { outline: 4px solid var(--focus); outline-offset: 0; background: var(--hover-strong); }

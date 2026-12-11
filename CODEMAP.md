@@ -82,6 +82,16 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Measure: `node scripts/perf/tv-pages.mjs --label=x` (TV mode, 4× CPU, seeded large library). Tests:
   `server/test/home-rows.test.ts`; the e2e TV journey (`scripts/e2e-journeys.mjs --only=tv`).
 
+### Web sign-in and TV look (`web/src/api/client.ts`, `web/src/state/app.tsx`, `web/src/styles/tv.css`)
+- Signing out on 401: `handle()` fires `mm:unauthorized` (app.tsx then clears token and user) only when the token the
+  request was sent with is still the stored one. Watch out: never read the token after `fetch` returns, or a 401 for a
+  request sent before a profile switch or sign-in throws the new session away (LG TV "keeps logging me out", 2026-12-11).
+- Boot: `/auth/me` refused (401/403) → sign-in page; down or busy (no answer, 408, 429, 5xx) → the Offline screen with
+  Retry, keeping the session; any other error → sign-in, so a device is never stuck on Retry.
+- TV focus: one ring per D-pad stop. A focusable inside a styled wrapper (`.chip-select` select, `.search-field`) gets
+  no outline of its own; the wrapper's `:focus-within` draws it. TV browsers draw backdrop blur badly, so the scrolled
+  top bar is solid in TV mode. Older webOS (Chromium < 111) has no `color-mix`: those tokens are invalid there (backlog).
+
 ### Preferences & users (`server/src/services/auth.ts`)
 - Does: users, sessions, per-profile `UserPreferences` (`mergePrefs` validates and merges every PATCH /me).
 - Watch out: `normalizeSubtitleStyle` — preset fields come from fixed lists, free-form fields (scale, colours, outline …) are
@@ -399,6 +409,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `items.ts allowedLibraryIds` (DVR library) | recordings for DVR users only, kids profiles of DVR accounts by rating, Home's recordings row | `recording-parts.test.ts` |
 | `dvr.ts cancelRecording` / recording parts | cancelling between two parts keeps what was recorded (saved as cancelled) | `recording-parts.test.ts` |
 | `components/ui.tsx` Modal / Dropdown, `player/controls.tsx` Popover | a dialog opened from a dialog (Escape closes one), menus by keyboard, TV remote arrows and Back in menus and player menus | no web unit test covers these: in a browser on /admin/libraries → Add library → Browse, and the player with `?tv=1` (open a menu, Back, Back) |
+| `web/src/api/client.ts` 401 handling, `state/app.tsx` boot, `styles/tv.css` | staying signed in across a profile switch and a server restart; one focus ring on Genre / Year / sort chips with `?tv=1` | `web/test/unauthorized.test.ts`; in a browser with `?tv=1`: Library → Genre chip (one ring), scroll (solid top bar); stop the server, reload (Offline, Retry signs back in) |
 | `oidc.ts` / `/auth/oidc/start` | failures go back to the sign-in page as `#error=` (unreachable issuer, page opened by another address than the Public URL) | `qa-oidc.test.ts` |
 
 ## Shared things

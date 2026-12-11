@@ -6,6 +6,7 @@ version: 1.0.24
 **DJ-ul tău, un meniu pe fiecare piesă și muzică fără semnal în 1.0.24**
 
 - **DJ-ul tău nu mai blochează serverul.** Pe o bibliotecă muzicală mare, de fiecare dată când DJ-ul tău cerea alte piese, serverul se oprea 4–5 secunde și punea pe pauză filmele și muzica tuturor. Acum durează mult sub o jumătate de secundă.
+- **Aplicația TV te ține conectat.** Pe televizoarele LG și Samsung, schimbarea profilului sau repornirea serverului după o actualizare te putea trimite înapoi la ecranul de conectare. Acum, un server care repornește arată **Reîncearcă** și rămâi conectat. Butoanele de filtrare precum Gen și An arată un singur contur clar când sunt selectate, nu două, iar bara de sus rămâne plină când derulezi.
 - **Un meniu pe fiecare piesă în aplicația de telefon:** redă următorul, adaugă în coadă, adaugă în playlist, pornește radioul, mergi la album sau la artist, descarcă și raportează deteriorată.
 - **Muzica merge mai departe și cu semnal slab.** Cât asculți, telefonul salvează din timp piesele următoare (5 implicit, între 0 și 20 la **Setări → Piese pregătite din timp**), pe Wi-Fi sau pe date mobile.
 - **Albumele și playlisturile descărcate merg fără conexiune.** După **Descarcă tot** pe un album sau playlist, apare la **Descărcări → Albume și playlisturi** și se redă întreg offline.
@@ -13,7 +14,7 @@ version: 1.0.24
 - **Mixurile DJ de pe telefon rămân pe ritm.** Tranzițiile încep exact pe bătaie, iar una care nu poate fi ținută în ritm devine o trecere scurtă în loc de două piese decalate.
 - **Mai mult în CarPlay și Android Auto.** Ecranul Se redă primește **Amestecă**, **Pornește radioul** și **Raportează deteriorată**. Fila Muzică adaugă Albume, Piese, Radio dintr-o melodie și Descărcări, care merg fără conexiune.
 - **Piesele ascultate de pe telefon contează.** Piesele descărcate și cele pregătite din timp se adaugă acum la istoric, la statistici („Dintr-un fișier de pe telefon”), la Last.fm, la ListenBrainz și la DJ-ul tău.
-- În afară de reparația pentru DJ-ul tău, toate acestea cer noua versiune a aplicației de telefon.
+- În afară de reparațiile pentru DJ-ul tău și pentru TV, toate acestea cer noua versiune a aplicației de telefon.
 
 **TV în direct pe iPhone, iPad și Apple TV în 1.0.23**
 

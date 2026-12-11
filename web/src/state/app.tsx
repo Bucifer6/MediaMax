@@ -129,7 +129,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (meRes.status === 'rejected') {
           const e = meRes.reason;
           if (e instanceof ApiRequestError && (e.status === 401 || e.status === 403)) setToken(null);
-          else if (e instanceof ApiRequestError && e.status === 0) {
+          else if (e instanceof ApiRequestError && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500)) {
+            // The server restarting after an update, a proxy's 502, rate limited: the session may be fine, so offer
+            // Retry rather than the sign-in page, which looked like being signed out on TVs. Any other error still
+            // falls through to sign-in, so a device is never stuck on Retry.
             setStatus('offline');
             return;
           }

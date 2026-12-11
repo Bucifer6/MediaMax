@@ -6,6 +6,7 @@ version: 1.0.24
 **Votre DJ, un menu sur chaque titre et de la musique sans réseau dans 1.0.24**
 
 - **Votre DJ ne fige plus le serveur.** Sur une grande bibliothèque musicale, chaque fois que Votre DJ cherchait d’autres titres, le serveur s’arrêtait 4 à 5 secondes et mettait en pause les films et la musique de tout le monde. Cela prend maintenant bien moins d’une demi-seconde.
+- **L’app TV vous garde connecté.** Sur les téléviseurs LG et Samsung, changer de profil ou un redémarrage du serveur après une mise à jour pouvait vous renvoyer à l’écran de connexion. Désormais, un serveur en train de redémarrer affiche **Réessayer** et vous restez connecté. Les boutons de filtre comme Genre et Année affichent un seul contour net à la sélection au lieu de deux, et la barre du haut reste opaque quand vous faites défiler.
 - **Un menu sur chaque titre dans l’app du téléphone :** lire ensuite, ajouter à la file d’attente, ajouter à une playlist, lancer la radio, aller à l’album ou à l’artiste, télécharger et signaler comme abîmé.
 - **La musique continue quand le réseau faiblit.** Pendant l’écoute, le téléphone enregistre à l’avance les titres suivants (5 par défaut, de 0 à 20 dans **Paramètres → Chansons gardées prêtes**), en Wi-Fi ou en données mobiles.
 - **Les albums et playlists téléchargés se lisent sans connexion.** Après **Tout télécharger** sur un album ou une playlist, il apparaît dans **Téléchargements → Albums et playlists** et se lit en entier hors ligne.
@@ -13,7 +14,7 @@ version: 1.0.24
 - **Les mixes DJ sur téléphone restent dans le rythme.** Les enchaînements commencent pile sur le temps, et un enchaînement impossible à garder en rythme devient un court fondu au lieu de deux titres décalés.
 - **Plus de choses dans CarPlay et Android Auto.** L’écran En cours de lecture gagne **Mélanger**, **Lancer la radio** et **Signaler comme abîmé**. L’onglet Musique ajoute Albums, Titres, Radio d’un titre et Téléchargements, qui se lisent sans connexion.
 - **Les titres lus depuis le téléphone comptent.** Les titres téléchargés et ceux gardés prêts s’ajoutent maintenant à votre historique, aux statistiques (« Depuis un fichier sur le téléphone »), à Last.fm, à ListenBrainz et à Votre DJ.
-- À part la correction de Votre DJ, tout cela demande la nouvelle version de l’app du téléphone.
+- À part les corrections de Votre DJ et de la TV, tout cela demande la nouvelle version de l’app du téléphone.
 
 **TV en direct sur iPhone, iPad et Apple TV dans 1.0.23**
 
