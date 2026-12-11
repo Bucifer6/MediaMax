@@ -235,6 +235,19 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   return { ok: true };
 }
 
+/**
+ * A song the app played from a file on the phone (downloaded or kept ready) has no server session, so its history row
+ * (stats, taste, Your DJ, Your Year) comes with its stop report: `listenedMs` back from now. Call after the visibility check.
+ */
+export function recordFilePlay(ctx: AuthContext, itemId: string, listenedMs: number) {
+  const row = db.get<{ type: string; duration_ms: number | null }>('SELECT type, duration_ms FROM items WHERE id = ?', itemId);
+  if (row?.type !== 'track' || !(listenedMs > 0)) return;
+  const ms = Math.round(Math.min(listenedMs, row.duration_ms && row.duration_ms > 0 ? row.duration_ms : 86_400_000));
+  const end = Date.now();
+  db.run('INSERT INTO play_history (user_id, item_id, started_at, ended_at, duration_ms, method, platform) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ctx.user.id, itemId, new Date(end - ms).toISOString(), new Date(end).toISOString(), ms, 'file', ctx.device.platform);
+}
+
 /** Server shutdown: stop every session so no ffmpeg transcode outlives the server. */
 export function stopAllSessions() {
   for (const id of [...sessions.keys()]) stopSession(id, 'shutdown', false);

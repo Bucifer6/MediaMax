@@ -17,6 +17,7 @@ import { ensureIptvDetails, searchLive } from '../services/livetv/livetv.js';
 import { logActivity } from '../services/activity.js';
 import { badRequest, notFound } from '../util/errors.js';
 import { networkPathHint } from '../util/winpaths.js';
+import { recordFilePlay } from '../services/playback.js';
 import { newId } from '../util/ids.js';
 import { nowIso, toInt } from '../util/misc.js';
 import { detectSeason } from '../services/introdetect.js';
@@ -186,7 +187,12 @@ export default async function libraryRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string }; Body: { positionMs: number; durationMs?: number; state: 'playing' | 'paused' | 'stopped' } }>('/items/:id/progress', async (req) => {
     const b = req.body ?? ({} as any);
     const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
-    return reportProgress(requireUser(req).user, req.params.id, Number(b.positionMs) || 0, durationMs, b.state);
+    const a = requireUser(req);
+    const positionMs = Number(b.positionMs) || 0;
+    const ud = reportProgress(a.user, req.params.id, positionMs, durationMs, b.state);
+    // Only the app's songs played from a file report a stop here (a streamed play stops through its session).
+    if (b.state === 'stopped') recordFilePlay(a, req.params.id, positionMs);
+    return ud;
   });
 
   app.patch<{ Params: { id: string }; Body: UpdateItemRequest }>('/items/:id', async (req) => {

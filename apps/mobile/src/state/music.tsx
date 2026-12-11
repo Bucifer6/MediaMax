@@ -64,7 +64,8 @@ import {
 import { isAudioItem, isSpokenAudio } from '@/utils/library';
 import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
-import { useSession } from './session';
+import { useCapabilities, useSession } from './session';
+import { useKeepReadySetting, useSongCache } from './songCache';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
 import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
@@ -372,6 +373,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   const sleepFactorRef = useRef(1);
   const [sleepRemainingMs, setSleepRemaining] = useState<number | null>(null);
   const session = useRef<PlaybackInfo | null>(null);
+  /** The song playing from a file on the phone (downloaded or kept ready): no server session, so its stop is reported on its own. */
+  const filePlayRef = useRef<string | null>(null);
   const loadedId = useRef<string | null>(null);
   /** Resume position to apply once the source has loaded (spoken audio). */
   const pendingSeek = useRef<number | null>(null);
@@ -451,6 +454,19 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   const blendRef = useRef<RunningBlend | null>(null);
   const sbRef = useRef<Standby>({ itemId: null, startMs: 0, state: 'none', token: 0, session: null, awaiting: false, replacedAt: 0 });
+  // Songs kept ready (Settings; null until read, so nothing is saved before a 0 there is known).
+  const keepReady = useKeepReadySetting();
+  const caps = useCapabilities();
+  const { get: keptFile } = useSongCache({
+    api,
+    // Saved through the download route, so only for accounts that may download.
+    count: downloads.supported && caps.downloads ? keepReady ?? 0 : 0,
+    queue,
+    index,
+    repeat,
+    downloaded: (id) => downloadsRef.current.get(id)?.state === 'done',
+    inUse: () => [sbRef.current.itemId, blendRef.current?.into.id],
+  });
   /** One-shot timer that starts a blend exactly on its mix-out point. */
   const armRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The live player's playback rate (music): 1, or a tempo match gliding back to 1 after a blend. */
@@ -749,7 +765,16 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       // Offline spoken audio: keep the resume position locally, like offline video.
       const cur = currentRef.current;
       if (!s && cur && spokenRef.current && positionMs > 0) downloadsRef.current.updateLocalPosition(cur.id, positionMs);
-      if (!api || !s) return;
+      if (!api) return;
+      if (!s) {
+        // A song played from a file has no server session: its play (history, play count, scrobble at 90 %) is sent when
+        // it stops. By its own id: when the next song loads, the current one has already moved on.
+        const fileId = filePlayRef.current;
+        if (state !== 'stopped') return;
+        filePlayRef.current = null;
+        if (fileId && positionMs > 0) api.itemProgress(fileId, { positionMs, durationMs, state }).catch(() => undefined);
+        return;
+      }
       const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: cur?.id };
       lastReportAtRef.current = Date.now();
       const req = api.sessionProgress(s.sessionId, body).catch(() => undefined);
@@ -828,7 +853,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         let uri: string;
         let headers: Record<string, string> | undefined;
         const local = downloadsRef.current.get(item.id);
+        // A kept song plays from its file, without a server session (its play is counted when it stops: report).
+        const kept = keptFile(item.id);
         if (local?.state === 'done' && local.fileUri) uri = local.fileUri;
+        else if (kept) uri = kept;
         else {
           try {
             // Full timeline (no startMs): positions stay the track's own, the player seeks to the mix-in point.
@@ -861,7 +889,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         sb.replacedAt = Date.now();
       })();
     },
-    [releaseStandby, standbyPlayer],
+    [releaseStandby, standbyPlayer, keptFile],
   );
 
   const stopGlide = () => {
@@ -886,6 +914,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       clearArm();
       const sb = sbRef.current;
       trackStartPos.current = Math.max(0, sb.startMs);
+      filePlayRef.current = !sb.session && into.type === 'track' ? into.id : null;
       session.current = sb.session;
       sb.session = null;
       sb.itemId = null;
@@ -1315,10 +1344,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       setError(null);
-      if (session.current) report('stopped');
+      if (session.current || filePlayRef.current) report('stopped');
       session.current = null;
       castModeRef.current = castOn;
       const local = downloadsRef.current.get(current.id);
+      const kept = keptFile(current.id);
       const isSpoken = isSpokenAudio(current.type);
       // Spoken audio resumes; music always starts at the top.
       const override = startOverride.current?.id === current.id ? startOverride.current.ms : null;
@@ -1381,6 +1411,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         uri = api.absolute(altRef.current.path);
       } else if (local?.state === 'done' && local.fileUri) {
         uri = local.fileUri;
+      } else if (kept) {
+        uri = kept;
       } else {
         try {
           const info = await startStream(api, current, { deviceProfile: audioDeviceProfile(), startMs: startMs > 0 ? Math.round(startMs) : undefined });
@@ -1403,6 +1435,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         if (session.current?.sessionId === mine) session.current = null;
         return;
       }
+      filePlayRef.current = !mine && !altRef.current && current.type === 'track' ? current.id : null;
       player.replace({ uri, headers: api.headersFor(uri) });
       try {
         player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
@@ -2593,6 +2626,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (was === null || was === userId) return;
     if (!currentRef.current && !queueLenRef.current) return;
     session.current = null;
+    filePlayRef.current = null; // the last account's song is not this account's play
     stopRef.current();
   }, [userId]);
 

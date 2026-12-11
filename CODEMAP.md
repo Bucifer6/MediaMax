@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, app song menu)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, songs kept ready)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -126,6 +126,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
+- Owns data: `play_history` rows for live plays (a row per session, at start) and for the app's songs played from a file
+  (`recordFilePlay`, method `file`, from the stop report on POST `/items/:id/progress` in `routes/library.ts`).
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
 
@@ -311,6 +313,15 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Downloads: `src/state/downloads.tsx` (queue; every transfer passes `smartDownloads.ts canTransfer`), device settings `SmartSettings`
   (`wifiOnly` default on). Settings → Download over sets `wifiOnly` for all downloads, music and video (`app/(tabs)/settings.tsx`;
   also the Wi-Fi toggle in `app/settings/downloads.tsx`); `setSmart` copies it onto this device's smart rules.
+- Songs kept ready: `src/state/songCache.ts` (`useSongCache`, called by `MusicProvider`) saves the next N queue tracks
+  (`src/player/keepReady.ts keepReadyIds`; Settings → Songs kept ready, 0-20, default 5, stored under `vibe.music.keepReady`,
+  read through `useKeepReadySetting`) one at a time from `/stream/download/:itemId` into `Paths.cache/keep-ready/<id>.<ext>`,
+  on any network, only when `caps.downloads`. A HEAD first gives the container (`containerFromDisposition`); one not in
+  `audioDeviceProfile().containers` isn't fetched and that song streams. Play order in `music.tsx` (main load and
+  `preloadStandby`): download → kept file → stream. A song from a file has no server session: `filePlayRef` holds its id
+  and `report('stopped')` sends POST `/items/:id/progress`, where the server adds the history row (`playback.ts
+  recordFilePlay`, method `file`). Watch out: the folder is emptied at every app start; files leave once outside the
+  window (the song playing and the standby stay); a download stops when its song leaves the window; none below 1 GB free.
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 
 ### Native player engine (`apps/mobile/modules/mediamax-player/`)
@@ -364,6 +375,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `notifications.ts` topics (`notify`, `notifyNewContent`) | every kind maps to a topic in `NOTIFICATION_TOPIC`; new titles respect accessClause; a library's first scan (`initial`) announces nothing | `notification-topics.test.ts`, `discovery.test.ts` |
 | `ServerSettings` sections | `settings.ts` getSettings/updateSettings/publicSettings (masking) | `playback-prefs.test.ts`, `qa-api.test.ts` |
 | playback start (`startPlayback`) | markers, track choice, warm-up | `qa-playback.test.ts`, `instant-play.test.ts` |
+| POST `/items/:id/progress` (`reportProgress`, `recordFilePlay`) | play count / scrobble at 90 %, history rows for the app's file plays (stats, taste, Your DJ, Your Year) | `file-plays.test.ts`, `profiles.test.ts` |
 | `auth.ts` confirm-with-password / code (`confirmSecret`, `totpDisable`), `routes/auth.ts limited()` | 5 wrong tries lock the `c:<userId>` key (also the owner's password from a kids profile); recovery codes turn 2FA off; an ordinary two-step sign-in (`totp_required`) is not an IP failure | `auth-followups.test.ts`, `lockout-codes.test.ts`, `profiles.test.ts` |
 | `auth.ts` sign-in lockout keys (`login`, `checkSecondFactor`) | wrong passwords lock per account + address; wrong two-step codes add up across addresses | `lockout-codes.test.ts`, `auth-followups.test.ts`, `security-audit.test.ts` |
 | `profiles.ts switchProfile` | PIN profiles, kids → grown-up profile without a PIN (owner's password), SSO-only owners, the PIN pad and password field on web and app | `profiles.test.ts`, `auth-followups.test.ts`; in a browser: sign in as an owner with no PIN, switch to a kids profile, then back (password asked, wrong one refused) |

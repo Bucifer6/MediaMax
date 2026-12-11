@@ -16,6 +16,7 @@ const METHODS: Record<string, { label: string; color: string }> = {
   remux: { get label() { return tr('admin.stats.directStreamRemux'); }, color: 'var(--c-accent)' },
   transcode: { get label() { return tr('admin.stats.transcode'); }, color: 'var(--c-warning)' },
   live: { get label() { return tr('nav.liveTv'); }, color: 'var(--c-danger)' },
+  file: { get label() { return tr('admin.stats.fromAFile'); }, color: 'var(--c-primary)' },
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
