@@ -51,3 +51,22 @@ test(`buildMix radio on ${TRACKS} tracks with timbre and sound vectors`, async (
   console.log(`buildMix radio, ${TRACKS} tracks: ${times.map((t) => t.toFixed(0)).join(' / ')} ms`);
   for (const ms of times) assert.ok(ms < 4000, `${ms.toFixed(0)} ms`);
 });
+
+test(`Your DJ start and top-ups on ${TRACKS} tracks stay quick (they block the server while they run)`, async () => {
+  const { getUser } = await import('../src/services/auth.ts');
+  const { startSession, moreSession, getSession } = await import('../src/services/dj/session.ts');
+  const user = getUser((await createUser({ username: 'mxs-dj', password: 'pass1234' })).id)!;
+  getFeatureMap(); // built outside the timing
+  const timed = async <T>(f: () => Promise<T>): Promise<[number, T]> => {
+    const t0 = performance.now();
+    const r = await f();
+    return [performance.now() - t0, r];
+  };
+  const [startMs, s] = await timed(() => startSession(user, {}));
+  const sess = getSession(user, s.id)!;
+  const more: number[] = [];
+  for (let k = 0; k < 3; k++) more.push((await timed(() => moreSession(user, sess, {})))[0]);
+  console.log(`Your DJ, ${TRACKS} tracks: start ${startMs.toFixed(0)} ms, more ${more.map((t) => t.toFixed(0)).join(' / ')} ms`);
+  // A new listener's "New music" joined a 1,500-id list to every track (seconds per top-up, the whole server frozen).
+  for (const ms of [startMs, ...more]) assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+});

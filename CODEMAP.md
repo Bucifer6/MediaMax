@@ -1,5 +1,5 @@
 # Code map: Vibe (MediaMax)
-Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, tuner channels re-encoded for Apple's player)
+Updated: 2026-12-11 (branch claude/trusting-gauss-ul2rev, Your DJ no longer freezes the server)
 
 ## What this is
 Vibe is a self-hosted media server (movies, TV, live TV/IPTV, DVR, music, audiobooks, podcasts) plus white-label clients:
@@ -243,6 +243,9 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   album rule, `items.occasion` override: `christmas` / `none` / automatic), `similarity.ts` (style profiles, widening ladder),
   `featureMap.ts` (per-track style, family and `christmas`), `dj/mix.ts` (`buildMix` radio and mix mode, `orderTracks` style runs),
   `dj/session.ts` (Your DJ: club sets via `Sess.set` / `lanesFor` / `startingSet`, "Switch it up" lanes, Christmas chip), `madeForYou.ts` (Christmas Mix, no carols in the others).
+- Watch out: a JSON id list joined to items must be `json_each(?) j CROSS JOIN items i ON i.id = j.value`. With a plain JOIN
+  SQLite may walk the whole list for every track (Your DJ's New music froze the server 4–5 s per top-up). Enforced by
+  `server/test/sql-json-joins.test.ts`; Your DJ speed on 50,000 tracks: `mix-scale.test.ts`.
 - Song recognition: `recognise.ts` (`recognise-music` task: AcoustID identification of tracks without a recording MBID,
   then per-song tags from `recordingTags.ts` (MusicBrainz, ListenBrainz, Last.fm) into `track_genres`, `recognitionStatus()`),
   `artistSimilarity.ts` (ListenBrainz labs similar artists → `artist_similarity`), `trackGenres.ts` (`resolveTrackStyles`
@@ -339,6 +342,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `metadata/index.ts` retries / a new metadata provider | titles fetched before it existed (the retries), locked posters, libraries that don't fetch metadata | `metadata-retry.test.ts`, `music-art-retry.test.ts`, `metadata-providers.test.ts` |
 | `services/import/` (Emby / Jellyfin / Plex / Vibe server import) | playlists and collections are made only when something in them matched (`common.ts upsertContainer` returns null), re-runs add no duplicates | `emby-import.test.ts`, `jellyfin-import.test.ts`, `plex-import.test.ts`, `self-import.test.ts` |
 | `dj/phrases.ts bestMixPoints` / `dj/mix.ts planTransition` / clients' `automix.ts planAutomix` | mixes start in A's last quarter and land in B's first quarter (`lastQuarterStart`/`firstQuarterEnd`), phrase-aligned when there is a grid; the two client copies stay identical | `dj-phrases.test.ts`, `dj.test.ts`, `web/test/djAutomix.test.ts`, `apps/mobile/tests/automix.test.mjs` |
+| `dj/session.ts` builders (`baseWhere`, segment queries) | Your DJ start and top-ups stay well under a second on a large library: they run on the main thread | `mix-scale.test.ts`, `your-dj.test.ts`, `sql-json-joins.test.ts` |
 | `dj/mix.ts tempoTier`/`closestTempo`, `dj/session.ts rowsByTempo` | Play as mix and Your DJ keep the next track within 4/8/12 % of the last tempo (half/double counted as close) | `dj-tempo.test.ts`, `your-dj.test.ts` |
 | `livetv.ts playChannelOn` copy / re-encode choice | an iPhone signed in as `ios` gets H.264 on an MPEG-2 tuner channel; web and Android still get the copy; radio stays one shared remux | `livetv-followups.test.ts` |
 | `childMode.ts` / `sea-entry.ts` (standalone build) | helper processes are the binary itself with `--vibe-child=<name>`; only names in CHILD_NAMES start a child | `child-mode.test.ts`, `dj-beat-model.test.ts` |

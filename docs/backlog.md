@@ -82,4 +82,5 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Medium — Live re-encodes scale SD (576) and 720p tuner channels up to 1080p: the source height isn't known for live jobs. Needs `min(ih,1080)` in each GPU scaler (`hwaccel.ts hwScale`; QSV already rejects -2), tested on real VA-API, QSV, NVENC and RKMPP.
 - Medium — Web: an MPEG-2 tuner channel plays sound with a black picture in browsers that can't decode it; `LivePlayer.tsx watchStart` only checks the clock, so it never asks for the re-encode (also check `videoWidth`).
 - Low — Android app: tuner channels are copied; phones without an MPEG-2 decoder would keep loading like the iPhone did (no report yet).
-- Medium — The owner's server log (1.0.22) shows the event loop blocked 2–8 s many times (once 24 s), often while `POST /dj/session/:id/more` or artwork requests run. Find what runs synchronously there.
+- Medium — The owner's server log (1.0.22) shows one 24 s freeze while an artwork request (`GET /images/…`) ran; the watchdog wrote its JavaScript stack to vibe.log. The 4–5 s DJ freezes are fixed (CROSS JOIN).
+- Low — Every album or artist metadata refresh marks the whole feature map stale (`metadata/index.ts`), so the next DJ or radio call rebuilds it on the main thread (~0.6–0.9 s on 30,000 tracks here). Invalidating just that album's or artist's tracks would do.

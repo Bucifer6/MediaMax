@@ -114,4 +114,9 @@
 - Why: the server takes the platform from the signed-in device, not from headers; a web token made the iPhone fix look like it did nothing (2026-12-11).
 - Areas: tests, reproductions, auth | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L24: Time a query on a big library before trusting it; check the plan of any join with json_each
+- Do: run new SQL on a large seed (`mix-scale.test.ts` has 50,000 tracks) and read `EXPLAIN QUERY PLAN`; join JSON id lists with CROSS JOIN.
+- Why: Your DJ's New music scanned 1,500 ids for each of 30,000 tracks: 3–5 s per top-up, the whole server frozen (owner's log, 2026-12-11).
+- Areas: server, SQL, dj | Added 2026-12-11 | Last confirmed 2026-12-11 | Enforced by `sql-json-joins.test.ts`
+
 ## Retired

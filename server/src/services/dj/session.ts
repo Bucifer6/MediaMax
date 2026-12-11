@@ -239,7 +239,7 @@ function freshMusic(ctx: Ctx): Built | null {
   const rows = query(ctx, (w, p) => db.all<Row>(
     `SELECT i.id, i.grandparent_id artist_id, CAST((julianday('now') - julianday(i.added_at)) AS INTEGER) n,
        COALESCE(i.release_date, al.release_date, CAST(COALESCE(i.year, al.year) AS TEXT)) d
-     FROM json_each(?) j JOIN items i ON i.id = j.value LEFT JOIN items al ON al.id = i.parent_id
+     FROM json_each(?) j CROSS JOIN items i ON i.id = j.value LEFT JOIN items al ON al.id = i.parent_id
      WHERE ${w} ORDER BY j.key LIMIT ${SEGMENT_POOL}`, JSON.stringify(ids), ...p));
   if (rows.length < 4) return null;
   const thisYear = new Date().getFullYear();
@@ -505,7 +505,7 @@ function weightedPick<T>(items: { item: T; weight: number }[]): T | null {
 function rowsOf(ctx: Ctx, ids: string[]): Row[] {
   if (!ids.length) return [];
   return query(ctx, (w, p) => db.all<Row>(
-    `SELECT i.id, i.grandparent_id artist_id, i.year n FROM json_each(?) j JOIN items i ON i.id = j.value WHERE ${w} ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`,
+    `SELECT i.id, i.grandparent_id artist_id, i.year n FROM json_each(?) j CROSS JOIN items i ON i.id = j.value WHERE ${w} ORDER BY RANDOM() LIMIT ${SEGMENT_POOL}`,
     JSON.stringify(ids), ...p));
 }
 
