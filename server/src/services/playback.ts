@@ -235,17 +235,26 @@ export function sessionProgress(ctx: AuthContext, id: string, positionMs: number
   return { ok: true };
 }
 
+/** How late a file play's stop report may arrive (sent again after a lost connection) and keep its own time. */
+const FILE_PLAY_LATE_MS = 7 * 86_400_000;
+
 /**
  * A song the app played from a file on the phone (downloaded or kept ready) has no server session, so its history row
- * (stats, taste, Your DJ, Your Year) comes with its stop report: `listenedMs` back from now. Call after the visibility check.
+ * (stats, taste, Your DJ, Your Year) comes with its stop report: `listenedMs` (else the position) ending at `endedAt`
+ * (else now). Like a Subsonic scrobble it also goes to Last.fm / ListenBrainz and Your DJ ('playback.file'); it never
+ * shows as playing now (no webhooks or Home Assistant). Call after the visibility check.
  */
-export function recordFilePlay(ctx: AuthContext, itemId: string, listenedMs: number) {
+export function recordFilePlay(ctx: AuthContext, itemId: string, positionMs: number, opts: { listenedMs?: unknown; endedAt?: unknown } = {}) {
   const row = db.get<{ type: string; duration_ms: number | null }>('SELECT type, duration_ms FROM items WHERE id = ?', itemId);
-  if (row?.type !== 'track' || !(listenedMs > 0)) return;
-  const ms = Math.round(Math.min(listenedMs, row.duration_ms && row.duration_ms > 0 ? row.duration_ms : 86_400_000));
-  const end = Date.now();
-  db.run('INSERT INTO play_history (user_id, item_id, started_at, ended_at, duration_ms, method, platform) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  const listened = typeof opts.listenedMs === 'number' && Number.isFinite(opts.listenedMs) && opts.listenedMs >= 0 ? opts.listenedMs : positionMs;
+  if (row?.type !== 'track' || !(listened > 0)) return;
+  const ms = Math.round(Math.min(listened, row.duration_ms && row.duration_ms > 0 ? row.duration_ms : 86_400_000));
+  const now = Date.now();
+  const told = typeof opts.endedAt === 'string' ? Date.parse(opts.endedAt) : NaN;
+  const end = Number.isFinite(told) && told <= now && told >= now - FILE_PLAY_LATE_MS ? told : now;
+  const r = db.run('INSERT INTO play_history (user_id, item_id, started_at, ended_at, duration_ms, method, platform) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ctx.user.id, itemId, new Date(end - ms).toISOString(), new Date(end).toISOString(), ms, 'file', ctx.device.platform);
+  bus.emit('playback.file', { userId: ctx.user.id, itemId, historyId: Number(r.lastInsertRowid), startedAt: end - ms, listenedMs: ms });
 }
 
 /** Server shutdown: stop every session so no ffmpeg transcode outlives the server. */

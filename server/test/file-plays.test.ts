@@ -6,6 +6,12 @@ import assert from 'node:assert/strict';
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { buildApp } = await import('../src/app.ts');
+const { bus } = await import('../src/services/events.ts');
+await import('../src/services/dj/session.ts'); // its 'playback.file' listener credits Your DJ songs
+const scrobble = await import('../src/services/scrobble.ts');
+const listens: { userId: string; title: string; listenedMs: number }[] = [];
+scrobble.registerScrobbler({ id: 'test', nowPlaying: async () => undefined, listen: async (userId, t, _at, listenedMs) => void listens.push({ userId, title: t.title, listenedMs }) });
+scrobble.initScrobbling();
 
 const user = await createUser({ username: 'fileplays', password: 'pw-123456' });
 const token = issueToken(user.id, { deviceId: 'phone-1', deviceName: 'Phone', platform: 'ios' }).token;
@@ -53,4 +59,33 @@ test('a listened time past the song is cut to its length; nothing at 0 s, for fi
   await report('fp-film', { positionMs: 3000000, durationMs: 6000000, state: 'stopped' });
   assert.equal((await report('no-such-item', { positionMs: 5000, state: 'stopped' })).statusCode, 404);
   assert.equal(history().length, 0);
+});
+
+test('the listened time and a late stop time are used (a stop time in the future or over a week old is not)', async () => {
+  clear();
+  const at = new Date(Date.now() - 3600000).toISOString();
+  await report('fp-song', { positionMs: 190000, durationMs: 200000, state: 'stopped', listenedMs: 70000, endedAt: at });
+  assert.deepEqual(history().map((r) => [r.duration_ms, r.ended_at]), [[70000, at]]);
+  clear();
+  for (const endedAt of [new Date(Date.now() + 3600000).toISOString(), new Date(Date.now() - 8 * 86400000).toISOString(), 'soon']) {
+    const before = Date.now();
+    await report('fp-song', { positionMs: 50000, state: 'stopped', endedAt });
+    assert.ok(Date.parse(history().at(-1)!.ended_at) >= before - 5, `${endedAt} is replaced by now`);
+  }
+});
+
+test('a file play goes to the scrobblers once and credits the Your DJ song it was', async () => {
+  clear();
+  const seen: unknown[] = [];
+  const on = (p: unknown) => seen.push(p);
+  bus.on('playback.file', on);
+  db.run('INSERT INTO dj_served (user_id, item_id, at) VALUES (?, ?, ?)', user.id, 'fp-song', new Date().toISOString());
+  await report('fp-song', { positionMs: 180000, durationMs: 200000, state: 'stopped', listenedMs: 180000 });
+  bus.off('playback.file', on);
+  assert.equal(seen.length, 1);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(listens.at(-1), { userId: user.id, title: 'Song', listenedMs: 180000 });
+  assert.deepEqual({ ...(seen[0] as object), historyId: undefined, startedAt: undefined }, { userId: user.id, itemId: 'fp-song', listenedMs: 180000, historyId: undefined, startedAt: undefined });
+  assert.equal(db.get<{ source: string }>('SELECT source FROM play_history WHERE user_id = ? ORDER BY id DESC LIMIT 1', user.id)!.source, 'yourdj');
+  assert.ok(db.get<{ played_at: string | null }>('SELECT played_at FROM dj_served WHERE user_id = ?', user.id)!.played_at);
 });

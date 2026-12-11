@@ -89,3 +89,6 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - (Nit) App song menu: Report damaged can't show or undo an earlier report from the menu, and each repeat adds another admin activity-log warning (`damaged.ts`); the web player's Add to queue still appends at the very end of the queue.
 - (Nit) App song menu: `MusicDetail.tsx` keeps two row sheets (songs, and move-only for other rows) with Move up / down handled twice, and the ⊖ remove button repeats `SongMenuButton`'s markup; every ⋮ reads "More options" without the song title.
 - (Nit) Car: no menu per music library when there are several (Artists / Albums / Songs cover every library together), and Songs lists only the first 200 A–Z.
+- (Should) Songs played from a file: a song cut off by the app being closed or killed is never reported (no session, no 10 s progress), so that play is missing from history; streamed plays get their row when they start.
+- (Nit) Songs kept ready check only the container, not the codec (e.g. ALAC in .m4a on Android): such a file may fail to play where the stream would be converted; downloads behave the same.
+- (Nit) Phone: Play on a song left loaded while a video owned the Chromecast reports the cast position (the video's) for that song; with a file play it now writes a history row too.

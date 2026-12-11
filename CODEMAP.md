@@ -127,7 +127,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 ### Playback (`server/src/services/playback.ts`)
 - Does: playback decision (direct / remux / transcode), sessions, `PlaybackInfo`.
 - Owns data: `play_history` rows for live plays (a row per session, at start) and for the app's songs played from a file
-  (`recordFilePlay`, method `file`, from the stop report on POST `/items/:id/progress` in `routes/library.ts`).
+  (`recordFilePlay`, method `file`, from the stop report on POST `/items/:id/progress` in `routes/library.ts`; emits
+  `playback.file` for scrobblers and Your DJ, never `playback.start`/`stop`, so no webhooks / Home Assistant / Now playing).
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
 
@@ -319,8 +320,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   on any network, only when `caps.downloads`. A HEAD first gives the container (`containerFromDisposition`); one not in
   `audioDeviceProfile().containers` isn't fetched and that song streams. Play order in `music.tsx` (main load and
   `preloadStandby`): download → kept file → stream. A song from a file has no server session: `filePlayRef` holds its id
-  and `report('stopped')` sends POST `/items/:id/progress`, where the server adds the history row (`playback.ts
-  recordFilePlay`, method `file`). Watch out: the folder is emptied at every app start; files leave once outside the
+  and `report('stopped')` sends POST `/items/:id/progress` with `listenedMs` / `endedAt` (`src/state/filePlayReports.ts`;
+  a report that finds no connection is kept per server+account and sent again; pure part `src/player/filePlays.ts`), where
+  the server adds the history row (`playback.ts recordFilePlay`, method `file`) and emits `playback.file` (Last.fm /
+  ListenBrainz in `scrobble.ts`, Your DJ credit in `dj/session.ts`). Watch out: the folder is emptied at every app start; files leave once outside the
   window (the song playing and the standby stay); a download stops when its song leaves the window; none below 1 GB free.
 - Downloaded albums and playlists: Download all (`src/screens/detail/MusicDetail.tsx downloadAll`) also remembers the list
   (`src/state/downloadedLists.ts rememberList`, device key `vibe.downloads.lists.<server>.<user>`; pure part

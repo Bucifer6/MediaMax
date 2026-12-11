@@ -114,4 +114,6 @@ export function initScrobbling() {
     const listened = Math.max(s.positionMs, Math.min(Date.now(), s.lastActivity) - s.startedAt);
     void dispatchListen(s.ctx.user.id, s.itemId, s.startedAt, listened);
   });
+  // A song the app played from a file (no session): one listen when it stops (playback.ts recordFilePlay).
+  bus.on('playback.file', (p: { userId: string; itemId: string; startedAt: number; listenedMs: number }) => void dispatchListen(p.userId, p.itemId, p.startedAt, p.listenedMs));
 }

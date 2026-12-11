@@ -1008,4 +1008,12 @@ bus.on('playback.start', (s: { ctx?: { user?: { id?: string } }; itemId?: string
     log.warn(`Could not attribute a Your DJ play: ${(e as Error).message}`);
   }
 });
+// The same for a song the app played from a file (its history row comes with the stop report).
+bus.on('playback.file', (p: { userId: string; itemId: string; historyId: number }) => {
+  try {
+    attributePlay(p.userId, p.itemId, p.historyId);
+  } catch (e) {
+    log.warn(`Could not attribute a Your DJ play: ${(e as Error).message}`);
+  }
+});
 

@@ -66,6 +66,7 @@ import { addToQueueAt, upNextAt } from '@/player/songActions';
 import { useDownloads } from './downloads';
 import { useCapabilities, useSession } from './session';
 import { useKeepReadySetting, useSongCache } from './songCache';
+import { flushFilePlays, sendFilePlay } from './filePlayReports';
 import { t as tx } from '@/i18n';
 import { explicitTitle } from '@/utils/explicit';
 import { isStation, setStationPlayer, stationChannelId, stationItem } from '@/player/station';
@@ -333,7 +334,14 @@ interface RunningBlend {
 }
 
 export function MusicProvider({ children }: { children: React.ReactNode }) {
-  const { api, user, updatePreferences, status: sessionStatus } = useSession();
+  const { api, user, server, updatePreferences, status: sessionStatus } = useSession();
+  /** Whose kept stop reports these are (src/state/filePlayReports.ts). */
+  const reportOwner = server?.id && user?.id ? `${server.id}.${user.id}` : null;
+  const reportOwnerRef = useRef(reportOwner);
+  reportOwnerRef.current = reportOwner;
+  useEffect(() => {
+    if (api && reportOwner) void flushFilePlays(api, reportOwner);
+  }, [api, reportOwner]);
   const apiRef = useRef(api);
   apiRef.current = api;
   const downloads = useDownloads();
@@ -767,12 +775,16 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       if (!s && cur && spokenRef.current && positionMs > 0) downloadsRef.current.updateLocalPosition(cur.id, positionMs);
       if (!api) return;
       if (!s) {
-        // A song played from a file has no server session: its play (history, play count, scrobble at 90 %) is sent when
-        // it stops. By its own id: when the next song loads, the current one has already moved on.
+        // A song played from a file has no server session: its play (history row, play count, Last.fm / ListenBrainz,
+        // Your DJ credit) is sent when it stops, by its own id (when the next song loads, the current one has already
+        // moved on), with how long it was listened to (a song mixed in starts part-way through).
         const fileId = filePlayRef.current;
         if (state !== 'stopped') return;
         filePlayRef.current = null;
-        if (fileId && positionMs > 0) api.itemProgress(fileId, { positionMs, durationMs, state }).catch(() => undefined);
+        if (fileId && positionMs > 0) {
+          const listenedMs = Math.max(0, positionMs - trackStartPos.current);
+          sendFilePlay(api, reportOwnerRef.current, fileId, { positionMs, durationMs, state, listenedMs, endedAt: new Date().toISOString() });
+        }
         return;
       }
       const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: cur?.id };

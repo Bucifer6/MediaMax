@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { KEEP_READY_CHOICES, KEEP_READY_DEFAULT, keepReadyCount, keepReadyIds, containerFromDisposition } from '../src/player/keepReady.ts';
+import { MAX_PENDING, prunePending, retryable } from '../src/player/filePlays.ts';
 
 const tracks = (n) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, type: 'track' }));
 const none = () => false;
@@ -54,7 +55,17 @@ test('the player saves songs only for accounts that may download, plays a downlo
   assert.equal(order.length, 2);
   // A song from a file has no server session: its stop goes to /items/:id/progress under its own id (the server adds
   // the history row), and a standby that mixes in from a file carries that id over.
-  assert.match(src, /if \(fileId && positionMs > 0\) api\.itemProgress\(fileId,/);
+  assert.match(src, /const listenedMs = Math\.max\(0, positionMs - trackStartPos\.current\);\s*sendFilePlay\(api, reportOwnerRef\.current, fileId, \{ positionMs, durationMs, state, listenedMs, endedAt:/);
   assert.match(src, /filePlayRef\.current = !sb\.session && into\.type === 'track' \? into\.id : null;/);
   assert.match(src, /filePlayRef\.current = !mine && !altRef\.current && current\.type === 'track' \? current\.id : null;/);
+});
+
+test('a stop report that finds no connection is kept for a week (200 at most) and sent again; a refused one is not', () => {
+  for (const status of [null, 0, 408, 429, 500, 503]) assert.ok(retryable(status), `retry ${status}`);
+  for (const status of [400, 401, 403, 404]) assert.ok(!retryable(status), `drop ${status}`);
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const at = (days) => ({ itemId: `d${days}`, body: { positionMs: 1, state: 'stopped', endedAt: new Date(now - days * 86400000).toISOString() } });
+  assert.deepEqual(prunePending([at(8), at(1), { itemId: 'x', body: { positionMs: 1, state: 'stopped' } }], now, at(0)).map((p) => p.itemId), ['d1', 'd0']);
+  const many = Array.from({ length: MAX_PENDING + 5 }, () => at(0));
+  assert.equal(prunePending(many, now).length, MAX_PENDING);
 });

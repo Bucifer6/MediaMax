@@ -13,7 +13,7 @@ import { audioDeviceProfile } from '@/api/profiles';
 import { getJSON, setJSON } from '@/api/storage';
 import { containerFromDisposition, KEEP_READY_KEY, keepReadyCount, keepReadyIds } from '@/player/keepReady';
 
-/** Nothing more is saved while the phone has less free space than this. */
+/** Nothing is saved that would leave the phone with less free space than this. */
 const MIN_FREE_BYTES = 1_000_000_000;
 
 const root = () => new Directory(Paths.cache, 'keep-ready');
@@ -100,6 +100,8 @@ export function useSongCache(o: {
       const container = head.ok ? containerFromDisposition(head.headers.get('content-disposition')) : null;
       if (!head.ok) throw new Error(`HTTP ${head.status}`);
       if (!container || !(audioDeviceProfile().containers ?? []).includes(container)) streamOnly.current.add(id);
+      // The file itself must fit above the floor too (a long mix can be a gigabyte or more).
+      else if (Paths.availableDiskSpace - (Number(head.headers.get('content-length')) || 0) < MIN_FREE_BYTES) failed.current.add(id);
       else {
         file = new File(root(), `${safeSegment(id)}.${container}`);
         removeQuietly(file);
