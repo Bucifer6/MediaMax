@@ -120,3 +120,4 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-11 — Plugin admin pages keep working from their sandboxed frame (`Origin: null`): any method with `?token=` under `/api/v1/plugins/` gets CORS without credentials; listed websites get every method, not only GET/HEAD/POST (fresh review) — Claude.
 - 2026-12-11 — "Enter the PIN / password" answers on profile switching no longer count against the household's per-address tries — they are the client asking, not guessing — Claude.
 - 2026-12-11 — Wrong two-step codes still add up across addresses (50 → 15 minutes) — they need the right password first, and 6-digit codes are guessable from many addresses — Claude.
+- 2026-12-11 — Release 1.0.21 carries the owner's four security choices, the QA fixes and the server cleanup — owner asked to merge and release (on a Friday: the owner's call on timing).
