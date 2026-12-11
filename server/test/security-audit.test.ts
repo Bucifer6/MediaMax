@@ -282,19 +282,41 @@ test('WebSocket: closed when the session is revoked, oversized messages refused'
   const { WebSocket } = await import('ws');
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as any).port;
+  const open = async (token: string) => {
+    const r = await app.inject({ method: 'POST', url: '/api/v1/auth/ws-ticket', headers: { authorization: `Bearer ${token}` } });
+    return new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?ticket=${encodeURIComponent(r.json().ticket)}`);
+  };
   const t = issueToken(viewer.id, dev('ws-1')).token;
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?token=${t}`);
+  const ws = await open(t);
   await once(ws, 'message');
   db.run('DELETE FROM devices WHERE device_id = ?', 'ws-1');
   const [code] = (await once(ws, 'close')) as [number];
   assert.equal(code, 4001);
 
   const t2 = issueToken(viewer.id, dev('ws-2')).token;
-  const big = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?token=${t2}`);
+  const big = await open(t2);
   await once(big, 'message');
   big.send(JSON.stringify({ type: 'ping', pad: 'x'.repeat(200 * 1024) }));
   const [code2] = (await once(big, 'close')) as [number];
   assert.equal(code2, 1009, 'message too big');
+
+  // A sign-in token in the address is refused (owner, 2026-12-11): only one-time tickets open the socket.
+  const t3 = issueToken(viewer.id, dev('ws-3')).token;
+  for (const q of [`token=${t3}`, `ticket=${t3}`, `ticket=a&ticket=b`, '']) {
+    const old = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?${q}`);
+    const [msg] = (await once(old, 'message')) as [Buffer];
+    assert.equal(JSON.parse(msg.toString()).type, 'error', q);
+    const [code3] = (await once(old, 'close')) as [number];
+    assert.equal(code3, 4001, q);
+  }
+  // A ticket works once.
+  const r = await app.inject({ method: 'POST', url: '/api/v1/auth/ws-ticket', headers: { authorization: `Bearer ${t3}` } });
+  const ticket = encodeURIComponent(r.json().ticket);
+  const first = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?ticket=${ticket}`);
+  assert.notEqual(JSON.parse(((await once(first, 'message')) as [Buffer])[0].toString()).type, 'error');
+  first.close();
+  const again = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?ticket=${ticket}`);
+  assert.equal(((await once(again, 'close')) as [number])[0], 4001);
 });
 
 /* ------------------------------------------------------------------- SSRF ------------------------------------------------------------------- */

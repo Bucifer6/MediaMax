@@ -170,6 +170,19 @@ export function hostOf(url: string): string {
 }
 
 /**
+ * Scheme, host and port of a URL ("HTTPS://Vibe.example.com:443/x" -> "https://vibe.example.com"), lower-case and
+ * without a default port; '' when there is none. Written out because React Native's URL has no `origin`.
+ */
+export function originOf(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/?#]*@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d{1,5}))?(?=[/?#]|$)/i.exec(url);
+  if (!m) return '';
+  const scheme = m[1].toLowerCase();
+  const port = m[3] === undefined ? '' : String(Number(m[3]));
+  const defaultPort = (scheme === 'https' && port === '443') || (scheme === 'http' && port === '80');
+  return `${scheme}://${m[2].toLowerCase()}${port && !defaultPort ? `:${port}` : ''}`;
+}
+
+/**
  * A host on the local network, where plain HTTP may be used: loopback, private, link-local and CGNAT addresses
  * (Tailscale's 100.64.0.0/10, encrypted by WireGuard), localhost, single-label names and local-only domains (.local,
  * .lan, .home.arpa, .internal, and Tailscale's .ts.net).

@@ -15,7 +15,9 @@ version: 1.0.24
 - **Les mixes DJ sur téléphone restent dans le rythme.** Les enchaînements commencent pile sur le temps, et un enchaînement impossible à garder en rythme devient un court fondu au lieu de deux titres décalés.
 - **Plus de choses dans CarPlay et Android Auto.** L’écran En cours de lecture gagne **Mélanger**, **Lancer la radio** et **Signaler comme abîmé**. L’onglet Musique ajoute Albums, Titres, Radio d’un titre et Téléchargements, qui se lisent sans connexion.
 - **Les titres lus depuis le téléphone comptent.** Les titres téléchargés et ceux gardés prêts s’ajoutent maintenant à votre historique, aux statistiques (« Depuis un fichier sur le téléphone »), à Last.fm, à ListenBrainz et à Votre DJ.
-- À part les corrections de Votre DJ, de l’app TV et de la TV en direct, tout cela demande la nouvelle version de l’app du téléphone.
+- **Des connexions plus sûres.** Le jeton d’un lien média ne sert plus qu’à lire des médias, quelle que soit la façon dont il est envoyé : il ne peut ni lire ni modifier un compte. La télécommande et les mises à jour en direct n’acceptent plus qu’un ticket à usage unique (les apps depuis la 1.0.11 l’utilisent déjà). L’app du téléphone vous demande de vous reconnecter quand un serveur enregistré apparaît à une autre adresse ; l’app Roku n’envoie plus votre connexion à un serveur qu’elle ne fait que vérifier ; et la page d’accueil Samsung, LG et Hisense ne joint un serveur sur Internet qu’en https://, sauf si vous tapez http://.
+- **Corrigé :** dans le navigateur, une vidéo qui n’avait pas pu se charger une fois échouait jusqu’au rechargement de la page.
+- La mise à jour du serveur apporte les corrections de Votre DJ, de l’app TV, de la TV en direct et de sécurité du serveur. Les changements du téléphone, de Roku et de la page d’accueil Samsung, LG et Hisense demandent la nouvelle version de ces apps.
 
 **TV en direct sur iPhone, iPad et Apple TV dans 1.0.23**
 

@@ -15,7 +15,9 @@ version: 1.0.24
 - **Mixurile DJ de pe telefon rămân pe ritm.** Tranzițiile încep exact pe bătaie, iar una care nu poate fi ținută în ritm devine o trecere scurtă în loc de două piese decalate.
 - **Mai mult în CarPlay și Android Auto.** Ecranul Se redă primește **Amestecă**, **Pornește radioul** și **Raportează deteriorată**. Fila Muzică adaugă Albume, Piese, Radio dintr-o melodie și Descărcări, care merg fără conexiune.
 - **Piesele ascultate de pe telefon contează.** Piesele descărcate și cele pregătite din timp se adaugă acum la istoric, la statistici („Dintr-un fișier de pe telefon”), la Last.fm, la ListenBrainz și la DJ-ul tău.
-- În afară de reparațiile pentru DJ-ul tău, aplicația TV și TV-ul în direct, toate acestea cer noua versiune a aplicației de telefon.
+- **Conectări mai sigure.** Tokenul dintr-un link media acum doar redă media, oricum ar fi trimis, deci nu poate citi sau schimba un cont. Telecomanda și actualizările în timp real acceptă doar un bilet de unică folosință (aplicațiile de la 1.0.11 îl folosesc deja). Aplicația de telefon îți cere să te conectezi din nou când un server salvat apare la altă adresă; aplicația Roku nu mai trimite conectarea ta unui server pe care doar îl verifică; iar pagina de start Samsung, LG și Hisense ajunge la un server de pe internet doar prin https://, dacă nu scrii http://.
+- **Reparat:** în browser, un video care nu se încărca o dată continua să nu meargă până la reîncărcarea paginii.
+- Actualizarea serverului aduce reparațiile pentru DJ-ul tău, aplicația TV, TV-ul în direct și securitatea serverului. Schimbările pentru telefon, Roku și pagina de start Samsung, LG și Hisense cer versiunea nouă a acestor aplicații.
 
 **TV în direct pe iPhone, iPad și Apple TV în 1.0.23**
 

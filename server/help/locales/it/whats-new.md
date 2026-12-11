@@ -15,7 +15,9 @@ version: 1.0.24
 - **I mix DJ sul telefono restano a tempo.** Le transizioni partono esattamente sul battito, e una che non si riesce a tenere a tempo diventa una breve dissolvenza invece di due brani fuori tempo.
 - **Di più in CarPlay e Android Auto.** In riproduzione arrivano **Mescola**, **Avvia radio** e **Segnala come danneggiato**. La scheda Musica aggiunge Album, Brani, Radio da un brano e Download, che suonano senza connessione.
 - **I brani ascoltati dal telefono contano.** I brani scaricati e quelli tenuti pronti ora si aggiungono alla cronologia, alle statistiche («Da un file sul telefono»), a Last.fm, a ListenBrainz e a Il tuo DJ.
-- A parte le correzioni di Il tuo DJ, dell’app TV e della TV in diretta, serve la nuova versione dell’app del telefono.
+- **Accessi più sicuri.** Il token di un link multimediale ora serve solo a riprodurre contenuti, comunque venga inviato, quindi non può leggere né modificare un account. Il telecomando e gli aggiornamenti in tempo reale accettano solo un pass monouso (le app dalla 1.0.11 lo usano già). L’app del telefono ti chiede di accedere di nuovo quando un server salvato compare a un altro indirizzo; l’app Roku non invia più il tuo accesso a un server che sta solo verificando; e la pagina iniziale di Samsung, LG e Hisense raggiunge un server su internet solo tramite https://, a meno che tu non scriva http://.
+- **Corretto:** nel browser, un video che una volta non si caricava continuava a non funzionare finché non si ricaricava la pagina.
+- L’aggiornamento del server porta le correzioni di Il tuo DJ, dell’app TV, della TV in diretta e di sicurezza del server. Le novità per telefono, Roku e pagina iniziale di Samsung, LG e Hisense richiedono la nuova versione di quelle app.
 
 **TV in diretta su iPhone, iPad e Apple TV in 1.0.23**
 

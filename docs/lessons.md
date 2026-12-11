@@ -8,7 +8,7 @@
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
 - Do: write the edit script with the Write tool, then run it. The script checks every replacement first and writes no file unless all apply.
-- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11).
+- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11). Slipped twice more on 2026-12-11 (a Python heredoc for start.js, a What's new script that wrote as it went); both happened to apply cleanly, so no harm, but read this lesson before any multi-file edit.
 - Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-11
 - Slipped again 2026-12-10 (QA pass): five small edits went through heredocs; none broke, but L2/L10 still stand.
 

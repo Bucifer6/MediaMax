@@ -2,7 +2,22 @@
 // local network only when the person chose it (typed http://, or agreed after `needs_http`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiError, candidateBaseUrls, hostOf, isLocalHost, probeServer } from '../src/api/client.ts';
+import { ApiError, candidateBaseUrls, hostOf, isLocalHost, originOf, probeServer } from '../src/api/client.ts';
+
+test('origin of a server address: the saved sign-in only goes back to the same one (session.tsx addServer)', () => {
+  assert.equal(originOf('https://Vibe.Example.com:443/api/v1'), 'https://vibe.example.com');
+  assert.equal(originOf('http://192.168.1.5:8484'), 'http://192.168.1.5:8484');
+  assert.equal(originOf('http://[FD00::1]:80/'), 'http://[fd00::1]');
+  assert.equal(originOf('https://user:pw@vibe.example.com/x'), 'https://vibe.example.com');
+  // Different scheme, host or port: another origin, so sign in again.
+  assert.notEqual(originOf('https://vibe.example.com'), originOf('http://vibe.example.com'));
+  assert.notEqual(originOf('https://vibe.example.com'), originOf('https://vibe.example.com:8443'));
+  assert.notEqual(originOf('https://vibe.example.com'), originOf('https://vibe.example.com.evil.example'));
+  assert.notEqual(originOf('http://192.168.1.5:8484'), originOf('https://vibe.example.com'));
+  // Not an address: never matches a saved one.
+  assert.equal(originOf('vibe.example.com'), '');
+  assert.equal(originOf('https://vibe.example.com:99999999'), '');
+});
 
 test('local and public hosts', () => {
   for (const h of ['192.168.1.5', '10.0.0.2', '172.16.0.9', '127.0.0.1', '169.254.3.4', '100.101.102.103', 'localhost', 'nas', 'media.local', 'box.lan', 'srv.home.arpa', 'pc.tail1234.ts.net', 'fd00::5', '::1', 'fe80::1']) {

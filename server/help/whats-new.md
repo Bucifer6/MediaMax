@@ -15,7 +15,9 @@ version: 1.0.24
 - **DJ mixes on phones stay on the beat.** Blends start exactly on the beat, and one that can't be kept in time becomes a short plain fade instead of two songs out of step.
 - **More in CarPlay and Android Auto.** Now Playing gets **Mix it up**, **Start radio** and **Report damaged**. The Music tab adds Albums, Songs, Song radio and Downloads, which play with no connection.
 - **Songs played from the phone count.** Downloaded songs and songs kept ready now add to your history, Stats ("From a file on the phone"), Last.fm, ListenBrainz and Your DJ.
-- Apart from the Your DJ, TV app and live TV fixes, these need the new version of the phone app.
+- **Safer sign-ins.** The token in a media link now only plays media, however it is sent, so it can't read or change an account. Remote control and live updates accept only a one-time ticket (apps from 1.0.11 on already use one). The phone app asks you to sign in again when a saved server turns up at a new address; the Roku app no longer sends your sign-in to a server it is only checking; and the Samsung, LG and Hisense start page reaches a server on the internet over https:// only, unless you type http://.
+- **Fixed:** in the browser, a video that failed to load once kept failing until the page was reloaded.
+- The server update brings the Your DJ, TV app, live TV and server security fixes. The phone, Roku and Samsung/LG/Hisense start page changes need the new versions of those apps.
 
 **Live TV on iPhone, iPad and Apple TV in 1.0.23**
 
