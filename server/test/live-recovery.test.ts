@@ -16,13 +16,14 @@ const { TranscodeJob, liveTiming, buildArgs } = await import('../src/services/tr
 function fakeFfmpeg(work: string, mode: 'exit' | 'hang', count: number): string {
   const fake = path.join(work, 'ffmpeg');
   fs.writeFileSync(fake, `#!/bin/sh
-echo "$@" >> "${path.join(work, 'runs.log')}"
-start=0; prev=""
+start=0; prev=""; pattern=""
 for a; do
   [ "$prev" = "-start_number" ] && start="$a"
   [ "$prev" = "-hls_segment_filename" ] && pattern="$a"
   prev="$a"; out="$a"
 done
+[ -z "$pattern" ] && exit 0 # the server's own checks (-version, -filters): not a channel
+echo "$@" >> "${path.join(work, 'runs.log')}"
 dir=$(dirname "$out")
 i=0
 while [ $i -lt ${count} ]; do

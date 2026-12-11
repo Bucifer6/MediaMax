@@ -144,4 +144,9 @@
 - Why: live TV "plays, loads, plays" on the owner's TV; a warm channel (12 s in hand) looked fine, a cold one had 1.5–5 s and stalled on every late segment (2026-12-11).
 - Areas: livetv, web player | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L30: Show the input reaches the code before trusting "nothing happened"
+- Do: when a check passes because something did not happen (a key ignored, no warning logged), first show the same input does something where it should.
+- Why: a browser check "Play during a hold changes nothing" passed with keys the TV handler ignores (untrusted `dispatchEvent`); Pause showed it, and the check was redone with real key events (2026-12-11).
+- Areas: web player, tv, tests | Added 2026-12-11 | Last confirmed 2026-12-11
+
 ## Retired

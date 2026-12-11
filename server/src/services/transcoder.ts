@@ -722,7 +722,7 @@ export class TranscodeJob {
       if (!this.killed && this.opts.mode === 'live' && this.opts.liveResume && this.scheduleLiveRestart(stalled ? 'the channel stopped sending video' : code === 0 ? 'the provider ended the stream' : msg)) return;
       if (code !== 0 && !this.killed && signal !== 'SIGKILL' && signal !== 'SIGTERM') {
         this.failed = msg;
-        log.warn(`Transcode ${this.id} failed: ${msg}`);
+        log.warn(`Transcode ${this.logName} failed: ${msg}`);
       } else if (stalled && !this.killed) {
         this.failed = 'The channel stopped sending video';
       }
@@ -769,11 +769,16 @@ export class TranscodeJob {
     return this.opts.label ? `"${this.opts.label}"` : this.id;
   }
 
+  private get kind() {
+    return this.opts.hasVideo ? 'video' : 'audio';
+  }
+
   /**
    * Live: seconds of video made per second of clock time, over liveTiming.rateWindowMs. Below 0.9 every viewer's player
    * runs dry and stops to load every few seconds, and nothing else would say why: warn once, and say when it recovers.
-   * Counted per run (a reconnect's gap is the stall watchdog's business) from the playlist, which lists finished
-   * segments with their real lengths (a segment's file exists from the moment ffmpeg starts writing it).
+   * Counted per run (a reconnect's gap is the stall watchdog's business) from the playlist, which has each finished
+   * segment's real length. A window closes only once the playlist lists the newest segment file, so one seen a moment
+   * before its playlist entry is not left out of the sum.
    */
   private trackLiveRate() {
     const r = this.liveRate;
@@ -787,16 +792,20 @@ export class TranscodeJob {
     for (const [n, len] of lengths) if (n > r.counted) r.madeSec += len;
     r.counted = Math.max(r.counted, newest);
     const secs = (now - r.since) / 1000;
-    if (secs * 1000 < liveTiming.rateWindowMs) return;
+    if (secs * 1000 < liveTiming.rateWindowMs || newest < this.latestSegment()) return;
     const rate = r.madeSec / secs;
     Object.assign(r, { since: now, madeSec: 0 });
     if (rate < 0.9 && !r.slow) {
       r.slow = true;
-      const hint = this.opts.videoCopy ? "check the tuner's signal or the provider" : "turn on hardware transcoding (Admin → Settings → Transcoding) or check the tuner's signal";
-      log.warn(`Live ${this.logName}: only ${rate.toFixed(2)} s of video per second over the last ${Math.round(secs)}s, so players keep stopping to load; ${hint}`);
+      const hint = this.opts.videoCopy
+        ? "check the tuner's signal or the provider"
+        : this.info?.hwAccel === 'none'
+          ? "turn on hardware transcoding (Admin → Server settings → Transcoding) or check the tuner's signal"
+          : "check the tuner's signal, and what else the server's hardware encoder is busy with";
+      log.warn(`Live ${this.logName}: only ${rate.toFixed(2)} s of ${this.kind} per second over the last ${Math.round(secs)}s, so players keep stopping to load; ${hint}`);
     } else if (rate >= 0.97 && r.slow) {
       r.slow = false;
-      log.info(`Live ${this.logName}: keeping up again (${rate.toFixed(2)} s of video per second)`);
+      log.info(`Live ${this.logName}: keeping up again (${rate.toFixed(2)} s of ${this.kind} per second)`);
     }
   }
 
@@ -884,7 +893,7 @@ export class TranscodeJob {
     const resumeAt = produced ? this.latestSegment() + 1 : fromSegment;
     const retry = (reason: string) => {
       this.fallbackReason = `${reason}: ${msg}`.slice(0, 300);
-      log.warn(`Transcode ${this.id}: ${this.fallbackReason}`);
+      log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
       this.start(resumeAt);
       return true;
     };
@@ -925,13 +934,13 @@ export class TranscodeJob {
     const nextCodec: TranscodeVideoCodec = next.hw === 'none' ? 'h264' : next.codec;
     if (from.workerId) {
       this.fallbackReason = `${from.label}: ${msg.trim()}; continued on ${next.workerId || next.hw !== 'none' ? next.label : "this server's CPU"}`.slice(0, 300);
-      log.warn(`Transcode ${this.id}: ${this.fallbackReason}`);
+      log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     } else if (next.hw === 'none') {
-      log.warn(`Hardware transcode (${this.hw}) failed, retrying in software: ${msg}`);
+      log.warn(`Hardware transcode (${this.hw}) of ${this.logName} failed, retrying in software: ${msg}`);
       this.fallbackReason = `${this.hw} failed, used software: ${msg}`.slice(0, 300);
     } else {
       this.fallbackReason = `${from.label} (${this.hw}) failed, used ${next.label} (${next.hw}): ${msg}`.slice(0, 300);
-      log.warn(`Transcode ${this.id}: ${this.fallbackReason}`);
+      log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     }
     this.chainPos = nextPos;
     this.hw = next.hw;
@@ -1165,7 +1174,6 @@ export class TranscodeJob {
 
 /** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
 const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');
-/** Live watchdog: how often it looks, the shortest stall it acts on, and when reconnecting stops. */
 /**
  * Live watchdog timing: how often it looks, the shortest stall it acts on (stallMs fixes it, for tests), the first and
  * longest pause before reconnecting, how long without any new video before it gives up, and the window over which it

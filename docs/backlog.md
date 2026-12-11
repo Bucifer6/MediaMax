@@ -94,5 +94,7 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - (Nit) Phone: Play on a song left loaded while a video owned the Chromecast reports the cast position (the video's) for that song; with a file play it now writes a history row too.
 - (Should) Translations: Spanish, French and Italian each miss about 300 phone and web strings, Romanian 139 (e.g. every `app.damaged.*` since 1.0.18); they show in English. A test listing keys missing per language would keep new ones from slipping through.
 - (Should) TV look on older webOS/Tizen (Chromium < 111): every `color-mix` token in tokens.css (`--line`, `--hover-strong`, `--surface-glass`, the focus ring's halo) is invalid there and falls back to nothing; the build targets chrome87. Needs plain-colour fallbacks before the `color-mix` lines.
+- (Should, security) Live TV log lines `Live "<channel>": <reason>` and `Transcode … failed: <msg>` include ffmpeg's last error lines, which can contain an IPTV provider URL with its username and password; pass them through `redactUrl` (services/diagnostics.ts) or a shared helper in util/.
+- (Nit) The new `→ live` start line names the device; film start lines name only the user. Harmless on the owner's own server log, but the two should match.
 - (Nit) TV mode: other wrappers may still draw two rings, a wrapper's plus its input's: `.yd-request` and `.tag-box` (Your DJ), `.code-wrap` (admin).
 - (Nit) The Offline screen says "can't reach the server" also when the server is busy (429) and ignores `retryAfter`; it has no automatic retry.

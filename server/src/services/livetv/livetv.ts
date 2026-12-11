@@ -1023,14 +1023,16 @@ export async function playChannel(ctx: AuthContext, channelId: string, req: Live
   // Fallback mode: the same channel on another source when this one's tuners are all in use (or it won't start).
   const rows = await channelCandidates(asked, { catchup: !!catchup });
   for (let i = 0; ; i++) {
+    let pi: Awaited<ReturnType<typeof playChannelOn>>;
     try {
-      const pi = await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
-      logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
-      return pi;
+      pi = await playChannelOn(ctx, channelId, channel, rows[i]!, req, catchup, remoteAddr, hints);
     } catch (e) {
       if (i >= rows.length - 1 || !isTunerFailure(e)) throw e;
       log.info(`${channel.name}: ${(e as Error).message}; trying "${getSourceRow(rows[i + 1]!.source_id).name}"`);
+      continue;
     }
+    logLiveStart(ctx, channel.name, pi.sessionId, !!catchup);
+    return pi;
   }
 }
 
