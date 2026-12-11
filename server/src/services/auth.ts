@@ -667,6 +667,8 @@ export interface AuthContext {
   token: string;
   /** Signed in with such a URL token: enough to stream, never to change credentials or run the server (http.ts). */
   viaUrlToken?: boolean;
+  /** The token came in the address (`?token=`), whatever its kind: media only, no JSON answers (http.ts authHook). */
+  inAddress?: boolean;
 }
 
 const PLATFORMS: Platform[] = ['web', 'ios', 'android', 'tvos', 'androidtv', 'roku', 'other'];
@@ -793,12 +795,14 @@ function authenticateDeviceUrlToken(token: string): AuthContext | null {
 }
 
 /*
- * Per-account lockout: 5 failures → 15 minutes, independent of client IP (which can't be trusted). Keys: `u:<username>`
- * (password sign-in) and `p:<userId>` (PIN). The PIN budget is shared by every way of entering a PIN (sign-in screen
- * here, profile switching in profiles.ts), so each path can't be guessed against separately.
+ * Lockouts: 5 failures → 15 minutes. Keys: `u:<username>@<address>` (wrong passwords, per account and client address, so
+ * nobody can lock the real owner out from elsewhere), `u:<username>` (wrong two-step codes from every address together:
+ * they need the right password first) and `p:<userId>` (PIN, per profile: a 4-digit PIN has too few values to allow 5
+ * tries per address). The PIN budget is shared by every way of entering a PIN (sign-in screen here, profile switching in
+ * profiles.ts), so each path can't be guessed against separately.
  */
 const failures = new Map<string, Failure>();
-/** Wrong passwords for one account from all clients together before it locks for everyone (15 minutes). */
+/** Wrong two-step codes for one account from all clients together before it locks for everyone (15 minutes). */
 const ACCOUNT_WIDE_FAILURES = 50;
 /** Attempts still being checked count as failures until they finish (the hash compare runs off-thread). */
 const pending = new Pending();
@@ -826,7 +830,7 @@ const clearFailures = (key: string) => failures.delete(key);
  * account, turn two-step sign-in off): 5 wrong tries lock it for 15 minutes, as at sign-in, so a stolen session can't
  * guess its way to the password.
  */
-async function confirmSecret(userId: string, check: () => Promise<boolean>): Promise<boolean> {
+export async function confirmSecret(userId: string, check: () => Promise<boolean>): Promise<boolean> {
   const key = `c:${userId}`;
   assertNotLocked(key);
   const ok = await pending.run(key, check);
@@ -854,8 +858,9 @@ export async function login(username: string, password: string, device: Partial<
     throw badRequest('username and password must be strings');
   }
   const account = `u:${String(username ?? '').trim().toLowerCase()}`;
-  // Wrong passwords lock the account for the client that sent them (5 tries), so someone else can't keep the real
-  // owner locked out; across all clients a much higher count still stops distributed guessing.
+  // Wrong passwords lock the account only for the client that sent them (5 tries; the per-address limit in
+  // routes/auth.ts covers every account), so someone else can't keep the real owner locked out (owner, 2026-12-11).
+  // Wrong two-step codes, which need the right password, still add up across clients (checkSecondFactor).
   const key = `${account}@${remoteAddr ?? '?'}`;
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
@@ -866,7 +871,6 @@ export async function login(username: string, password: string, device: Partial<
     const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
     if (!row || !ok) {
       recordFailure(key);
-      recordFailure(account);
       logActivity('user.login.failed', `Failed sign-in for "${username}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: String(username ?? ''), reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).

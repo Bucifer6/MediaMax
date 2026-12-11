@@ -22,10 +22,20 @@ test('account lockout: account_locked with retryAfter; wrong password stays inva
   // Locked for the client that guessed; the real owner elsewhere still signs in.
   assert.equal((await login('lc-user', 'pass1234', '10.20.0.1')).statusCode, 429);
   assert.equal((await login('lc-user', 'pass1234', '10.20.9.9')).statusCode, 200);
-  // Guesses spread over many addresses still lock the account for everyone, at a higher count.
+  // Wrong passwords spread over many addresses don't lock the real owner out from another one (owner, 2026-12-11).
   auth._resetSignInLockouts();
-  for (let i = 0; i < 50; i++) assert.equal((await login('lc-user', 'wrong', `10.21.${i >> 2}.${(i % 4) + 1}`)).statusCode, 401);
-  const locked = await login('lc-user', 'pass1234', '10.20.1.1');
+  for (let i = 0; i < 60; i++) assert.equal((await login('lc-user', 'wrong', `10.21.${i >> 2}.${(i % 4) + 1}`)).statusCode, 401);
+  assert.equal((await login('lc-user', 'pass1234', '10.20.1.1')).statusCode, 200);
+  // Wrong two-step codes (they need the right password) still add up across addresses and lock the account.
+  auth._resetSignInLockouts();
+  const { totp } = await import('../src/util/totp.ts');
+  const u = await auth.createUser({ username: 'lc-codes', password: 'pass1234' });
+  const { secret } = auth.totpSetup(u.id);
+  await auth.totpEnable(u.id, totp(secret));
+  const code = (ip: string, totpCode: string) => app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username: 'lc-codes', password: 'pass1234', totpCode, deviceId: 'lc-dev' }, remoteAddress: ip });
+  const wrongCode = String((Number(totp(secret)) + 500000) % 1000000).padStart(6, '0');
+  for (let i = 0; i < 50; i++) assert.equal((await code(`10.22.${i >> 2}.${(i % 4) + 1}`, wrongCode)).statusCode, 401);
+  const locked = await code('10.20.1.2', totp(secret));
   assert.equal(locked.statusCode, 429);
   const body = locked.json();
   assert.equal(body.error, 'account_locked');

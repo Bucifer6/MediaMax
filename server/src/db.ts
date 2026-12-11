@@ -843,6 +843,11 @@ const MIGRATIONS: string[] = [
     SELECT COALESCE(i.backdrop, g.backdrop) FROM collection_items ci JOIN items i ON i.id = ci.item_id
     LEFT JOIN items g ON g.id = i.grandparent_id WHERE ci.collection_id = items.id);
   `,
+  /* The DVR's recordings library is marked: only people with DVR permission see it (owner, 2026-12-11; items.ts
+     allowedLibraryIds, dvr.ts ensureRecordingsLibrary). The ones made before are those already holding a recording. */ `
+  ALTER TABLE libraries ADD COLUMN dvr INTEGER NOT NULL DEFAULT 0;
+  UPDATE libraries SET dvr = 1 WHERE id IN (SELECT i.library_id FROM recordings r JOIN items i ON i.id = r.item_id);
+  `,
 ];
 
 function migrate(db: Database) {

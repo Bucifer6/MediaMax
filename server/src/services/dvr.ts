@@ -259,12 +259,16 @@ const safe = (s: string) => {
   return /^[.\s]*$/.test(n) ? 'Recording' : n;
 };
 
+/** The library recordings are imported into, marked `dvr`: only people with DVR permission see it (items.ts). */
 function ensureRecordingsLibrary(dir: string): string {
   const libs = db.all("SELECT * FROM libraries WHERE type = 'videos'");
   const hit = libs.find((l) => parseJson<string[]>(l.paths, []).includes(dir));
-  if (hit) return hit.id;
+  if (hit) {
+    if (!hit.dvr) db.run('UPDATE libraries SET dvr = 1 WHERE id = ?', hit.id);
+    return hit.id;
+  }
   const id = newId();
-  db.insert('libraries', { id, name: 'Recordings', type: 'videos', paths: JSON.stringify([dir]), fetch_metadata: 0, sort_order: 99, created_at: nowIso() });
+  db.insert('libraries', { id, name: 'Recordings', type: 'videos', paths: JSON.stringify([dir]), fetch_metadata: 0, sort_order: 99, created_at: nowIso(), dvr: 1 });
   return id;
 }
 

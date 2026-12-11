@@ -18,7 +18,7 @@ import { imageUrl } from './images.js';
 import { logActivity } from './activity.js';
 import { getBranding } from './branding.js';
 import { avatarColor, builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
-import { deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, NEW_USER_PREFS, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
+import { confirmSecret, deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, NEW_USER_PREFS, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
 import { capPermissions, NO_REQUEST_PERMISSIONS, normalizePermissions, normalizeQuotas, defaultQuotas, ownerPermissions } from './requestPerms.js';
 import { allowedLibraryIds } from './items.js';
 import { invalidateAllowed } from './music/allowed.js';
@@ -287,10 +287,11 @@ export const _resetProfileLockouts = _resetSignInLockouts;
 
 /**
  * Switch the current device to another profile of the same account. Works from the owner's session and from any
- * profile session (so a kids profile can only get back to the owner with the owner's PIN when one is set).
+ * profile session. A kids profile leaves for a grown-up profile with that profile's PIN, or, when it has none, with
+ * the account owner's password (owner, 2026-12-11); wrong passwords count against the owner's confirm lockout.
  * The previous session on this device ends; a new token for the target profile is returned.
  */
-export async function switchProfile(ctx: AuthContext, targetId: string, pin: string | undefined, remoteAddr?: string): Promise<AuthResponse> {
+export async function switchProfile(ctx: AuthContext, targetId: string, pin: string | undefined, remoteAddr?: string, password?: string): Promise<AuthResponse> {
   if (ctx.deviceRowId.startsWith('apikey:') || ctx.viaUrlToken) throw new HttpError(403, 'Sign in on a device to switch profiles', 'api_key_not_allowed');
   const owner = accountOwnerRow(ctx.user.id);
   const target = db.get('SELECT * FROM users WHERE id = ?', targetId);
@@ -310,6 +311,15 @@ export async function switchProfile(ctx: AuthContext, targetId: string, pin: str
       throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
     });
     clearFailures(key);
+  } else if (ctx.user.isKids && !target.profile_kids) {
+    // An owner who signs in only with SSO has no password to ask for: the profile needs a PIN first.
+    if (!owner.password_hash) throw new HttpError(403, 'This profile needs a PIN before a kids profile can switch to it', 'pin_needed');
+    if (!password) throw new HttpError(401, "Enter the account owner's password", 'password_required');
+    if (!(await confirmSecret(owner.id, () => verifySecret(String(password), owner.password_hash)))) {
+      logActivity('user.login.failed', `Wrong account password to leave the kids profile ${ctx.user.displayName}`, { severity: 'warning', userId: ctx.user.id });
+      securityEvent('AUTH_FAIL', remoteAddr, { user: owner.username, reason: 'kids_exit_password' });
+      throw new HttpError(401, 'Incorrect password', 'password_invalid');
+    }
   }
   const res = issueToken(target.id, ctx.device, remoteAddr, { switched: true });
   // One account session per device: the session we switched away from ends.

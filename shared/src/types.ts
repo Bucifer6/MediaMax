@@ -36,7 +36,9 @@ export interface ApiError {
   /**
    * Stable code clients map to translated text (the message stays English). Sign-in ones: `invalid_credentials`,
    * `account_locked` (too many wrong passwords / PINs for the account), `too_many_attempts` (too many tries from this
-   * address), `pin_locked` (too many wrong PINs when switching profile), `pin_invalid`, `pin_required`.
+   * address), `pin_locked` (too many wrong PINs when switching profile), `pin_invalid`, `pin_required`; leaving a kids
+   * profile for one with no PIN: `password_required`, `password_invalid` (the account owner's password), `pin_needed`
+   * (the owner has no password, so that profile needs a PIN).
    */
   error: string;
   message: string;
@@ -3611,6 +3613,12 @@ export interface NetworkSettings {
   mode: 'direct' | 'proxy' | 'builtin';
   /** Addresses/CIDRs whose X-Forwarded-For/-Proto headers are believed. Keywords: loopback, linklocal, uniquelocal. */
   trustedProxies: string[];
+  /**
+   * Other websites (origins like https://app.example.com) whose pages may use the whole API from a browser, signed in.
+   * The server's own address and the Public URL always may; any other site only reads /system/info, media opened with
+   * a token in the address and the Subsonic API.
+   */
+  allowedOrigins: string[];
   builtinHttps: {
     domain: string | null;
     email: string | null;
@@ -4735,6 +4743,8 @@ export type UpdateProfileRequest = Partial<CreateProfileRequest>;
 export interface SwitchProfileRequest {
   /** The target profile's PIN (the owner's PIN when switching back to the owner). */
   pin?: string;
+  /** The account owner's password: a kids profile leaving for a profile that has no PIN. */
+  password?: string;
 }
 
 /** Built-in avatar (GET /avatars). `url` serves a self-contained SVG. */

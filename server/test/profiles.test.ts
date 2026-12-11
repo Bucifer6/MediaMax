@@ -164,6 +164,39 @@ test('switching: PIN required when set, wrong PINs lock out, previous session on
   assert.ok(db.get("SELECT 1 FROM activity WHERE user_name = 'Mum › Kiddo'"));
 });
 
+test("a kids profile leaving for a profile with no PIN needs the account owner's password; wrong ones lock out", async () => {
+  const gran = (await profiles.createProfile(auth.getUser(owner.id), owner.id, { displayName: 'Gran' })).id;
+  const kid2 = (await profiles.createProfile(auth.getUser(owner.id), owner.id, { displayName: 'Tiny', isKids: true })).id;
+  const kidTok = () => auth.issueToken(kid, { deviceId: 'kids-tablet' }).token;
+  const toGran = (body: object) => call(kidTok(), 'POST', `/auth/profiles/${gran}/switch`, body);
+  let r = await toGran({});
+  assert.equal(r.statusCode, 401);
+  assert.equal(r.json().error, 'password_required');
+  r = await toGran({ password: 'not-it' });
+  assert.equal(r.statusCode, 401);
+  assert.equal(r.json().error, 'password_invalid');
+  r = await toGran({ password: 'pass1234' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().user.id, gran);
+  // Kids to kids needs nothing; grown-up to grown-up without a PIN neither.
+  assert.equal((await call(kidTok(), 'POST', `/auth/profiles/${kid2}/switch`, {})).statusCode, 200);
+  assert.equal((await call(auth.issueToken(owner.id, { deviceId: 'mum-phone' }).token, 'POST', `/auth/profiles/${gran}/switch`, {})).statusCode, 200);
+  // Five wrong passwords lock it, even for the right one.
+  for (let i = 0; i < 5; i++) assert.equal((await toGran({ password: 'not-it' })).statusCode, 401);
+  r = await toGran({ password: 'pass1234' });
+  assert.equal(r.statusCode, 429);
+  assert.equal(r.json().error, 'account_locked');
+  profiles._resetProfileLockouts();
+  // An owner who signs in only with SSO has no password: that profile needs a PIN first.
+  const hash = auth.getUserRow(owner.id).password_hash;
+  db.run('UPDATE users SET password_hash = NULL WHERE id = ?', owner.id);
+  r = await toGran({ password: 'pass1234' });
+  assert.equal(r.statusCode, 403);
+  assert.equal(r.json().error, 'pin_needed');
+  db.run('UPDATE users SET password_hash = ? WHERE id = ?', hash, owner.id);
+  for (const id of [gran, kid2]) await call(auth.issueToken(owner.id, { deviceId: 'mum-phone' }).token, 'DELETE', `/profiles/${id}`);
+});
+
 test('profile sessions cannot reach admin, account security or profile management (even for an admin owner)', async () => {
   const adminDev = { deviceId: 'admin-pc' };
   const aTok = auth.issueToken(admin.id, adminDev).token;

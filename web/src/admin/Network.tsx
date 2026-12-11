@@ -21,7 +21,7 @@ const MODES: { id: Mode; title: string; text: string }[] = [
 ];
 
 
-function TrustEditor({ value, onChange, locked }: { value: string[]; onChange: (v: string[]) => void; locked: boolean }) {
+function ListEditor({ value, onChange, locked, placeholder, label, empty }: { value: string[]; onChange: (v: string[]) => void; locked?: boolean; placeholder: string; label: string; empty: string }) {
   const [draft, setDraft] = useState('');
   const add = () => {
     const parts = draft.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
@@ -37,11 +37,11 @@ function TrustEditor({ value, onChange, locked }: { value: string[]; onChange: (
             {!locked && <button type="button" aria-label={tr('web.playRules.removeValue', { value: v })} onClick={() => onChange(value.filter((x) => x !== v))}>×</button>}
           </span>
         ))}
-        {!value.length && <span className="muted small">{tr('admin.network.nobodyXForwardedFor')}</span>}
+        {!value.length && <span className="muted small">{empty}</span>}
       </div>
       {!locked && (
         <div className="form-row">
-          <input className="input mono" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder={'172.18.0.0/16, 10.0.0.5, loopback…'} aria-label={tr('admin.network.addATrustedProxy')} />
+          <input className="input mono" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder={placeholder} aria-label={label} />
           <button type="button" className="btn" onClick={add} disabled={!draft.trim()}>{tr('admin.guideAdmin.add')}</button>
         </div>
       )}
@@ -165,7 +165,7 @@ export function NetworkAdmin() {
           {tr('admin.network.vibeBelievesTheX')} <span className="mono">loopback</span>, <span className="mono">linklocal</span> {tr('admin.network.and')} <span className="mono">uniquelocal</span> {tr('admin.network.coverThisMachineAnd')}
         </p>
         {data.envTrustedProxies && <p className="small warn">{tr('admin.network.setByVibeTrusted')}</p>}
-        <TrustEditor value={data.envTrustedProxies ?? draft.trustedProxies} onChange={(v) => set({ trustedProxies: v })} locked={!!data.envTrustedProxies} />
+        <ListEditor value={data.envTrustedProxies ?? draft.trustedProxies} onChange={(v) => set({ trustedProxies: v })} locked={!!data.envTrustedProxies} placeholder={'172.18.0.0/16, 10.0.0.5, loopback…'} label={tr('admin.network.addATrustedProxy')} empty={tr('admin.network.nobodyXForwardedFor')} />
         {!data.envTrustedProxies && (
           <div className="form-row">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ trustedProxies: ['loopback', 'linklocal', 'uniquelocal'] })}>{tr('admin.network.resetToPrivateNetworks')}</button>
@@ -173,6 +173,12 @@ export function NetworkAdmin() {
           </div>
         )}
       </section>}
+
+      <section className="sec-card">
+        <h2>{tr('admin.network.otherWebsites')}</h2>
+        <p className="muted small">{tr('admin.network.otherWebsitesHint')}</p>
+        <ListEditor value={draft.allowedOrigins} onChange={(v) => set({ allowedOrigins: v })} placeholder={'https://app.example.com'} label={tr('admin.network.addAWebsite')} empty={tr('admin.network.noOtherWebsites')} />
+      </section>
 
       {draft.mode === 'proxy' && (
         <section className="sec-card">

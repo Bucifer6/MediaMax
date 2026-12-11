@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
@@ -13,7 +13,8 @@ import { HttpError } from './util/errors.js';
 import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
 import { logger } from './util/log.js';
 import { trackRequests } from './util/watchdog.js';
-import { authHook } from './http.js';
+import { addressTokenGuard, authHook } from './http.js';
+import { getSettings } from './services/settings.js';
 import { aiRequestContext } from './services/ai/hosted.js';
 import { dbPerf } from './db.js';
 import systemRoutes from './routes/system.js';
@@ -32,7 +33,7 @@ import subsonicRoutes from './routes/subsonic.js';
 import djRoutes from './routes/dj.js';
 import securityRoutes from './routes/security.js';
 import networkRoutes from './routes/network.js';
-import { initNetwork, trustProxy } from './services/network.js';
+import { getNetwork, initNetwork, trustProxy } from './services/network.js';
 import discoveryRoutes from './routes/discovery.js';
 import metadataRoutes from './routes/metadata.js';
 
@@ -111,6 +112,26 @@ export function webAppCsp(host?: string): string {
   ].join('; ');
 }
 
+const exposedHeaders = ['Content-Range', 'Accept-Ranges', 'Content-Length'];
+/**
+ * CORS (owner, 2026-12-11). The server's own address, its Public URL and Admin → Network's other websites may use the
+ * whole API from a browser. Any other site gets only what needs no session: the public server info (TV apps check an
+ * address), media opened with a token in the address (Cast receivers, players) and the Subsonic API (web music
+ * players sign each call themselves).
+ */
+function corsFor(req: FastifyRequest) {
+  const origin = req.headers.origin;
+  if (!origin) return { origin: false };
+  if (URL.parse(origin)?.host === req.host || [URL.parse(getSettings().publicUrl ?? '')?.origin, ...getNetwork().allowedOrigins].includes(origin)) {
+    return { origin: true, credentials: true, exposedHeaders };
+  }
+  const path = req.url.split('?')[0];
+  const method = req.method === 'OPTIONS' ? req.headers['access-control-request-method'] : req.method;
+  const read = method === 'GET' || method === 'HEAD';
+  const open = path.startsWith('/rest/') || (read && (path === '/api/v1/system/info' || /[?&]token=/.test(req.url)));
+  return open ? { origin: true, exposedHeaders } : { origin: false };
+}
+
 /** Every registered route (method + path), for the route-table auth test. */
 export const routeTable: { method: string; url: string }[] = [];
 
@@ -122,7 +143,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook('onRoute', (r) => {
     for (const m of [r.method].flat()) routeTable.push({ method: m, url: r.url });
   });
-  await app.register(cors, { origin: true, credentials: true, exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'] });
+  await app.register(cors, { delegator: (req, cb) => cb(null, corsFor(req)) });
   // A per-client ceiling on every route (util/rateLimit.ts); registered before the routes so it covers them all.
   if (rateLimitPerMinute() > 0) await app.register(rateLimit, rateLimitOptions());
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
@@ -156,6 +177,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Before authHook: every AI call while handling the request knows whose it is (services/ai/hosted.ts).
   app.addHook('onRequest', aiRequestContext);
   app.addHook('onRequest', authHook);
+  app.addHook('onSend', addressTokenGuard);
   app.addHook('onSend', async (req, reply, payload) => compressPayload(req, reply, payload));
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');

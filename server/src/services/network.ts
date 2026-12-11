@@ -13,7 +13,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import proxyAddr from '@fastify/proxy-addr';
 import type { NetworkSettings } from '@mediamax/shared';
 import { config } from '../config.js';
-import { getKv, setKv } from './settings.js';
+import { getKv, isWebUrl, setKv } from './settings.js';
 import { badRequest } from '../util/errors.js';
 import { logger } from '../util/log.js';
 import { checkCertificate } from './security/dashboard.js';
@@ -25,6 +25,7 @@ const DEFAULT_TRUST = ['loopback', 'linklocal', 'uniquelocal'];
 export const DEFAULT_NETWORK: NetworkSettings = {
   mode: 'direct',
   trustedProxies: DEFAULT_TRUST,
+  allowedOrigins: [],
   builtinHttps: { domain: null, email: null, httpPort: 80, httpsPort: 443, staging: false, hsts: true },
 };
 
@@ -66,11 +67,19 @@ function validateTrust(list: string[]) {
   }
 }
 
+/** A website for allowedOrigins, kept as its origin (https://host[:port]); blank entries are dropped. */
+function origin(entry: unknown): string {
+  const s = String(entry).trim();
+  if (s && !isWebUrl(s)) throw badRequest(`"${s}" isn't a web address like https://app.example.com`);
+  return s && new URL(s).origin;
+}
+
 export function saveNetwork(patch: Partial<NetworkSettings>): NetworkSettings {
   const cur = getNetwork();
   const next: NetworkSettings = {
     mode: patch.mode && ['direct', 'proxy', 'builtin'].includes(patch.mode) ? patch.mode : cur.mode,
     trustedProxies: Array.isArray(patch.trustedProxies) ? patch.trustedProxies.map((s) => String(s).trim()).filter(Boolean).slice(0, 50) : cur.trustedProxies,
+    allowedOrigins: Array.isArray(patch.allowedOrigins) ? [...new Set(patch.allowedOrigins.map(origin).filter(Boolean))].slice(0, 50) : cur.allowedOrigins,
     builtinHttps: { ...cur.builtinHttps, ...(patch.builtinHttps ?? {}) },
   };
   validateTrust(next.trustedProxies);

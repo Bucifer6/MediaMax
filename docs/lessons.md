@@ -7,9 +7,9 @@
 - Areas: server/test | Added 2026-11-28 | Last confirmed 2026-12-09
 
 ### L2: Multi-line code edits go through a script file, not a bash heredoc
-- Do: write the edit script with the Write tool, then run it.
-- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28).
-- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-10
+- Do: write the edit script with the Write tool, then run it. The script checks every replacement first and writes no file unless all apply.
+- Why: a heredoc holding JSX with quotes/backticks failed to parse and applied nothing (2026-11-28); a script that wrote each file as it went stopped half-way, leaving 5 of 11 files changed (2026-12-11).
+- Areas: tooling | Added 2026-11-28 | Last confirmed 2026-12-11
 - Slipped again 2026-12-10 (QA pass): five small edits went through heredocs; none broke, but L2/L10 still stand.
 
 ### L3: Work in your own worktree when other sessions may share the checkout
@@ -103,5 +103,10 @@
 - Do: try a new content check with real exports (Illustrator, Inkscape…), and make a settings check apply only to values that are new or changed.
 - Why: the SVG check refused Illustrator logos, and one old webhook blocked saving every settings tab (fresh review, 2026-12-10).
 - Areas: server, settings, uploads | Added 2026-12-10 | Last confirmed 2026-12-10
+
+### L22: Build an owner's choice from the option text they picked, not from a summary of it
+- Do: before building an owner decision, re-read the exact option (label and description) and check each clause is in the spec and has a test.
+- Why: "DVR users; kids by rating" was built as "DVR users only"; kids never have DVR permission, so kids lost recordings the option kept for them. Caught while writing the spec, before review (2026-12-11).
+- Areas: specs, owner decisions | Added 2026-12-11 | Last confirmed 2026-12-11
 
 ## Retired

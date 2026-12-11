@@ -19,7 +19,8 @@ import { t as tr } from '../i18n';
 
 /**
  * "Who's watching?" — shown after signing in to an account that has profiles, and from "Switch profile".
- * Big focusable tiles (D-pad friendly in TV mode); PIN-protected profiles ask for their PIN.
+ * Big focusable tiles (D-pad friendly in TV mode); PIN-protected profiles ask for their PIN, and a kids profile leaving
+ * for a grown-up profile with no PIN asks for the account owner's password.
  */
 export default function ProfilePicker() {
   const { user, branding, login, logout } = useApp();
@@ -29,6 +30,8 @@ export default function ProfilePicker() {
   const [list, setList] = useState<AccountProfile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pinFor, setPinFor] = useState<AccountProfile | null>(null);
+  const [pwFor, setPwFor] = useState<AccountProfile | null>(null);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
 
@@ -37,15 +40,15 @@ export default function ProfilePicker() {
   }, []);
   // Focus the current profile (or the first) so a TV remote can start straight away.
   useEffect(() => {
-    if (!list || pinFor) return;
+    if (!list || pinFor || pwFor) return;
     const el = grid.current?.querySelector<HTMLElement>('.pp-tile.current') ?? grid.current?.querySelector<HTMLElement>('.pp-tile');
     el?.focus();
-  }, [list, pinFor]);
+  }, [list, pinFor, pwFor]);
 
   const [chosen, setChosen] = useState<string | null>(null);
-  const enter = async (p: AccountProfile, pin?: string) => {
+  const enter = async (p: AccountProfile, pin?: string, pw?: string) => {
     setError(null);
-    if (!pin) {
+    if (!pin && !pw) {
       if (chosen) return;
       // Selection animation: the chosen profile steps forward while the others fall away.
       setChosen(p.id);
@@ -56,20 +59,23 @@ export default function ProfilePicker() {
     if (p.hasPin && !pin) return setPinFor(p);
     setBusy(true);
     try {
-      const auth = await profilesApi.switchTo(p.id, pin);
+      const auth = await profilesApi.switchTo(p.id, pin, pw);
       realtime.disconnect();
       await login(auth);
       navigate(next, { replace: true });
     } catch (e) {
+      setPassword('');
       if (e instanceof ApiRequestError && e.code === 'pin_required') setPinFor(p);
-      // Lockouts and wrong PINs by code, in the interface language; any other 401 still reads as a wrong PIN.
-      else if (e instanceof ApiRequestError && ['pin_locked', 'account_locked', 'too_many_attempts', 'pin_invalid'].includes(e.code)) setError(signInErrorMessage(e));
+      else if (e instanceof ApiRequestError && e.code === 'password_required') setPwFor(p);
+      // Lockouts, wrong PINs and passwords by code, in the interface language; any other 401 still reads as a wrong PIN.
+      else if (e instanceof ApiRequestError && ['pin_locked', 'account_locked', 'too_many_attempts', 'pin_invalid', 'password_invalid', 'pin_needed'].includes(e.code)) setError(signInErrorMessage(e));
       else setError(e instanceof ApiRequestError && e.status === 401 ? tr('web.login.incorrectPin') : errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
+  const back = () => { setPinFor(null); setPwFor(null); setPassword(''); setError(null); };
   const isProfileSession = !!user?.parentUserId;
   const bg = branding.loginBackgroundUrl;
   return (
@@ -81,7 +87,7 @@ export default function ProfilePicker() {
           <Spinner size={36} />
         ) : pinFor ? (
           <div className="login-card glass fade-in pp-pin">
-            <button className="btn-icon login-back" onClick={() => { setPinFor(null); setError(null); }} aria-label={tr('web.login.backToProfiles')}>
+            <button className="btn-icon login-back" onClick={back} aria-label={tr('web.login.backToProfiles')}>
               <Icon name="arrowLeft" />
             </button>
             <ProfileAvatar name={pinFor.displayName} url={pinFor.avatarUrl} color={pinFor.color} size={88} kids={pinFor.isKids} />
@@ -89,6 +95,18 @@ export default function ProfilePicker() {
             <p className="muted">{pinFor.isOwner && user?.isKids ? tr('web.profilePicker.enterTheAccountPin') : tr('web.profilePicker.enterTheProfilePin')}</p>
             <PinPad length={pinFor.pinLength ?? 4} onComplete={(pin) => void enter(pinFor, pin)} error={error} busy={busy} />
           </div>
+        ) : pwFor ? (
+          <form className="login-card glass fade-in pp-pin" onSubmit={(e) => { e.preventDefault(); if (password) void enter(pwFor, undefined, password); }}>
+            <button type="button" className="btn-icon login-back" onClick={back} aria-label={tr('web.login.backToProfiles')}>
+              <Icon name="arrowLeft" />
+            </button>
+            <ProfileAvatar name={pwFor.displayName} url={pwFor.avatarUrl} color={pwFor.color} size={88} kids={pwFor.isKids} />
+            <h2>{pwFor.displayName}</h2>
+            <p className="muted">{tr('web.profilePicker.enterTheOwnerPassword')}</p>
+            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" aria-label={tr('settings.password')} autoFocus />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="btn btn-primary btn-lg btn-block" disabled={busy || !password}>{tr('item.continue')}</button>
+          </form>
         ) : (
           <div className="profiles pp fade-in">
             <h1>{tr('web.login.whosWatching')}</h1>

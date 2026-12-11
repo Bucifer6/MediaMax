@@ -9,8 +9,8 @@ export const profilesApi = {
   /** Profiles of the signed-in account (owner first) for the picker. */
   account: () => http.get<AccountProfile[]>('/auth/account/profiles'),
   /** Switch this device to another profile; returns a new session token. */
-  switchTo: (id: string, pin?: string) =>
-    request<AuthResponse>('POST', `/auth/profiles/${enc(id)}/switch`, { body: { pin } satisfies SwitchProfileRequest, silent401: true }),
+  switchTo: (id: string, pin?: string, password?: string) =>
+    request<AuthResponse>('POST', `/auth/profiles/${enc(id)}/switch`, { body: { pin, password } satisfies SwitchProfileRequest, silent401: true }),
   avatars: () => http.get<BuiltinAvatar[]>('/avatars'),
   settings: () => http.get<ProfileSettings>('/profiles/settings'),
   /** The owner's profiles (owner session), or another account's (admin, with ownerId). */

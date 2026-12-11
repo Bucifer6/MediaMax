@@ -1,6 +1,7 @@
 /**
  * "Who's watching?" — shown after signing in to an account that has profiles, and from Settings → Switch profile.
- * Large focusable tiles for the TV remote; PIN-protected profiles ask for their PIN. Same API as the web app.
+ * Large focusable tiles for the TV remote; PIN-protected profiles ask for their PIN, and a kids profile leaving for a
+ * grown-up profile with no PIN asks for the account owner's password. Same API as the web app.
  * The account owner can add profiles here and, with "Manage profiles", edit or delete them (app/profile-edit.tsx).
  */
 import { router, useFocusEffect } from 'expo-router';
@@ -13,6 +14,7 @@ import { Button } from '@/components/Button';
 import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Img } from '@/components/Img';
+import { Input } from '@/components/Input';
 import { PinPad } from '@/components/PinPad';
 import { T } from '@/components/Text';
 import { useSession } from '@/state/session';
@@ -93,6 +95,9 @@ export default function ProfilesScreen() {
   const [pin, setPin] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pwFor, setPwFor] = useState<AccountProfile | null>(null);
+  const [pw, setPw] = useState('');
+  const back = () => { setPinFor(null); setPwFor(null); setPin(''); setPw(''); setError(null); };
   const [managing, setManaging] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
 
@@ -123,10 +128,8 @@ export default function ProfilesScreen() {
       setManaging(false);
       return true;
     }
-    if (pinFor) {
-      setPinFor(null);
-      setPin('');
-      setError(null);
+    if (pinFor || pwFor) {
+      back();
       return true;
     }
     // Opened from Settings (already in a profile): Back returns to the app instead of closing it.
@@ -135,9 +138,9 @@ export default function ProfilesScreen() {
       return true;
     }
     return false;
-  }, managing || !!pinFor || inProfile);
+  }, managing || !!pinFor || !!pwFor || inProfile);
 
-  const enter = async (p: AccountProfile, pinValue?: string) => {
+  const enter = async (p: AccountProfile, pinValue?: string, password?: string) => {
     if (!api) return;
     setError(null);
     if (p.current) return completeProfilePick();
@@ -147,13 +150,16 @@ export default function ProfilesScreen() {
     }
     setBusyId(p.id);
     try {
-      const auth = await api.switchProfile(p.id, pinValue);
+      const auth = await api.switchProfile(p.id, pinValue, password);
       setPinFor(null);
+      setPwFor(null);
       await completeProfilePick(auth);
     } catch (e) {
       setPin('');
+      setPw('');
       if (e instanceof ApiError && e.code === 'pin_required') setPinFor(p);
-      // Wrong PIN and lockouts by code, in the interface language; any other 401 still reads as a wrong PIN.
+      else if (e instanceof ApiError && e.code === 'password_required') setPwFor(p);
+      // Wrong PIN or password and lockouts by code, in the interface language; any other 401 still reads as a wrong PIN.
       else setError(signInErrorText(e) ?? (e instanceof ApiError ? (e.status === 401 ? tr('web.login.incorrectPin') : e.message) : tr('app.profiles.couldNotSwitchProfile')));
     } finally {
       setBusyId(null);
@@ -178,7 +184,16 @@ export default function ProfilesScreen() {
           <T variant="heading" center>{pinFor.isOwner && user?.isKids ? tr('app.profiles.enterSPinTo', { displayName: pinFor.displayName }) : tr('app.profiles.enterThePinFor', { displayName: pinFor.displayName })}</T>
           <PinPad value={pin} onChange={setPin} length={pinFor.pinLength ?? 4} onComplete={(v) => void enter(pinFor, v)} error={!!error} />
           {busyId ? <ActivityIndicator color={t.colors.primary} /> : null}
-          <Button label={tr('player.back')} variant="ghost" icon="arrow-back" onPress={() => { setPinFor(null); setPin(''); setError(null); }} />
+          <Button label={tr('player.back')} variant="ghost" icon="arrow-back" onPress={back} />
+        </View>
+      ) : pwFor ? (
+        <View style={{ alignItems: 'center', gap: t.space.lg, width: '100%', maxWidth: t.isTV ? t.s(560) : 420 }}>
+          <T variant="heading" center>{tr('web.profilePicker.enterTheOwnerPassword')}</T>
+          <View style={{ width: '100%' }}>
+            <Input label={tr('settings.password')} value={pw} onChangeText={setPw} secureTextEntry autoComplete="off" returnKeyType="go" onSubmitEditing={() => pw && void enter(pwFor, undefined, pw)} icon="lock-closed-outline" autoFocus />
+          </View>
+          <Button label={tr('item.continue')} onPress={() => void enter(pwFor, undefined, pw)} loading={!!busyId} disabled={!pw} block size="lg" />
+          <Button label={tr('player.back')} variant="ghost" icon="arrow-back" onPress={back} />
         </View>
       ) : (
         <>

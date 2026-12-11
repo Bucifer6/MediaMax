@@ -22,6 +22,9 @@ Noticed but deliberately not done. Severity: High / Medium / Low.
 - Low — Watch together: no per-socket rate limit on syncplay.buffering toggles; `syncplay.command` action / itemId aren't allow-listed (pre-existing).
 - Low — Mobile volume swipe changes the player volume (capped by the device volume) and does nothing while casting.
 - Medium — Source tokens live in memory (a server restart means re-opening the stream list); fine for now.
+- Medium — The WebSocket (`routes/ws.ts`) still accepts a session token in the address, for apps older than 1.0.11; remove once those are updated (apps use one-time tickets now).
+- Low — `?api_key=` in the address still gives full API access (integrations rely on it); consider treating it like `?token=` (media only).
+- Low — Rating-limited profiles that aren't kids profiles switch to a grown-up profile without a PIN freely (only kids profiles are asked for the owner's password).
 - Low — Web source player uses the browser's own `<video>`: MKV / HEVC streams the browser can't decode don't play there, and external subtitles need CORS + WebVTT; route them through the main player later.
 - Low — Discover / Home rows for shows from catalog plugins (movies only open the picker today).
 - Low — Mobile: source catalogs and auto-play aren't shown yet (the stream picker is).

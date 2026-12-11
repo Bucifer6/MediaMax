@@ -73,6 +73,30 @@ test('two parts are joined into one file, the parts removed, the gap noted and t
   assert.equal(db.get('SELECT path FROM media WHERE item_id = ?', api.itemId)!.path, p1);
   assert.equal(db.get<{ n: number }>('SELECT COUNT(*) n FROM media WHERE path = ?', p2)!.n, 0);
   assert.equal(completed, 1);
+
+  // Only people allowed to record see the Recordings library and what is in it (owner, 2026-12-11).
+  const { getUser } = await import('../src/services/auth.ts');
+  const { allowedLibraryIds, itemsByIds } = await import('../src/services/items.ts');
+  const libId = db.get<{ library_id: string }>('SELECT library_id FROM items WHERE id = ?', api.itemId)!.library_id;
+  assert.equal(db.get<{ dvr: number }>('SELECT dvr FROM libraries WHERE id = ?', libId)!.dvr, 1);
+  const viewer = getUser((await createUser({ username: 'rec-viewer', password: 'pw-123456', allowDvr: false })).id);
+  const recorder = getUser((await createUser({ username: 'rec-recorder', password: 'pw-123456', allowDvr: true })).id);
+  assert.ok(!allowedLibraryIds(viewer).includes(libId));
+  assert.deepEqual(itemsByIds(viewer, [api.itemId!]), []);
+  assert.ok(allowedLibraryIds(recorder).includes(libId));
+  assert.equal(itemsByIds(recorder, [api.itemId!]).length, 1);
+  // Kids profiles never record, but those of an account that may see recordings within their rating limit.
+  const { createProfile } = await import('../src/services/profiles.ts');
+  const kidsOf = async (owner: typeof viewer) => getUser((await createProfile(owner, owner.id, { displayName: `${owner.username} kids`, isKids: true })).id);
+  const recorderKids = await kidsOf(recorder);
+  const viewerKids = await kidsOf(viewer);
+  assert.equal(recorderKids.allowDvr, false);
+  assert.ok(allowedLibraryIds(recorderKids).includes(libId));
+  assert.ok(!allowedLibraryIds(viewerKids).includes(libId));
+  db.run("UPDATE items SET content_rating = 'TV-MA' WHERE id = ?", api.itemId);
+  assert.deepEqual(itemsByIds(recorderKids, [api.itemId!]), [], 'above the kids rating limit');
+  db.run("UPDATE items SET content_rating = 'TV-Y' WHERE id = ?", api.itemId);
+  assert.equal(itemsByIds(recorderKids, [api.itemId!]).length, 1);
 });
 
 test('when the parts cannot be joined nothing is lost: the leftover is tracked, shown and deleted with the recording', async () => {

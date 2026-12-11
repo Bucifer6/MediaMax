@@ -22,7 +22,12 @@ import { BUILTIN_ROW_TITLE_KEYS } from './i18n/core.js';
 
 export function allowedLibraryIds(user: User): string[] {
   const feats = getBranding().features;
-  let rows = db.all<{ id: string; type: string }>('SELECT id, type FROM libraries');
+  let rows = db.all<{ id: string; type: string; dvr: number }>('SELECT id, type, dvr FROM libraries');
+  // The DVR's recordings: only for people allowed to record, and the kids profiles of accounts that may (owner,
+  // 2026-12-11; kids never record themselves, auth.ts). Kids see them within their rating limit, as in any library.
+  if (!user.isAdmin && !user.allowDvr && !(user.isKids && user.parentUserId && db.get('SELECT 1 FROM users WHERE id = ? AND (is_admin = 1 OR allow_dvr = 1)', user.parentUserId))) {
+    rows = rows.filter((r) => !r.dvr);
+  }
   if (!feats.iptvVod) rows = rows.filter((r) => !r.type.startsWith('iptv-'));
   if (!feats.music) rows = rows.filter((r) => r.type !== 'music');
   if (!feats.photos) rows = rows.filter((r) => r.type !== 'photos');

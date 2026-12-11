@@ -44,7 +44,7 @@ export default async function profileRoutes(app: FastifyInstance) {
     const ip = remoteAddr(req);
     ipLimit(ip);
     try {
-      return await profiles.switchProfile(ctx, req.params.id, req.body?.pin, ip ?? undefined);
+      return await profiles.switchProfile(ctx, req.params.id, req.body?.pin, ip ?? undefined, req.body?.password);
     } catch (e) {
       if (e instanceof HttpError && e.statusCode === 401) ipFail(ip);
       throw e;

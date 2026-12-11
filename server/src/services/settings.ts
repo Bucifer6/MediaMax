@@ -286,7 +286,7 @@ export function publicSettings(s: ServerSettings = getSettings()): ServerSetting
 }
 
 /** A web address (http or https): what the public URL and webhooks must be. */
-const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?? '');
+export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?? '');
 /** Where plugins may come from: https, or plain http on this computer only (for testing). */
 export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 

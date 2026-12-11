@@ -105,3 +105,15 @@ One line per decision: date — decision — why — who decided.
 - 2026-12-10 — Dates and times on web pages follow the interface language (`formatLocale()`), not the browser's — Claude.
 - 2026-12-10 — The command palette stops asking for TMDB people once the server answers 400 (no TMDB key), instead of on every key press — Claude.
 - 2026-12-10 — Not changed, owner to decide: kids profile → owner without a PIN, the full session token in `?token=`, CORS, account-wide sign-in lockout, who sees DVR recordings — Claude.
+- 2026-12-11 — A kids profile switching to a grown-up profile that has no PIN asks for the account owner's password — kids could reach the owner freely — owner.
+- 2026-12-11 — A token in a web address only opens media (reads, never admin, no JSON answers); only the server's own address, its Public URL and a list of websites may use the API from a browser — a leaked link was a full session — owner.
+- 2026-12-11 — Sign-in lockout per account and address — anyone knowing the admin's name could keep them locked out — owner.
+- 2026-12-11 — Only DVR users see recordings; kids profiles see them within their rating — recordings were visible to everyone — owner.
+- 2026-12-11 — Wrong owner passwords from a kids profile count on the owner's confirm-with-password lockout (5 tries, 15 minutes); an owner with no password (SSO only) is answered "set a PIN on that profile" — the same rule as other password confirmations, and nothing to ask otherwise — Claude.
+- 2026-12-11 — The password field to leave a kids profile asks the browser not to fill it in (`autocomplete="off"`) — a saved owner password would defeat it — Claude.
+- 2026-12-11 — "Kids see recordings within their rating" read as: kids profiles of an account allowed to use the DVR (kids never record themselves, so "DVR users only" would hide them all) — Claude.
+- 2026-12-11 — The website list is Admin → Network → Other websites (`allowedOrigins`, stored as origins, at most 50) — the page already about addresses and proxies — Claude.
+- 2026-12-11 — The Subsonic API (`/rest/`) stays open to other websites without credentials — web music players use it and sign each call themselves; no browser session is involved — Claude.
+- 2026-12-11 — The WebSocket keeps accepting a session token in the address for now — the apps moved to one-time tickets only in 1.0.11 (2 days ago); older installed apps would lose remote control and live updates. In the backlog to remove — Claude.
+- 2026-12-11 — Address tokens get no JSON by the answer's content type (one onSend check), not a list of routes — new API routes are covered without anyone remembering a list — Claude.
+- 2026-12-11 — Wrong two-step codes still add up across addresses (50 → 15 minutes) — they need the right password first, and 6-digit codes are guessable from many addresses — Claude.

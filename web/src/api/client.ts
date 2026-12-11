@@ -233,6 +233,8 @@ const SIGN_IN_ERRORS: Record<string, { key: MessageKey; defaultMinutes?: number 
   account_locked: { key: 'web.login.accountLocked', defaultMinutes: 15 },
   too_many_attempts: { key: 'web.login.tooManyAttempts', defaultMinutes: 10 },
   pin_locked: { key: 'web.login.pinLocked', defaultMinutes: 15 },
+  password_invalid: { key: 'admin.security.wrongPassword' },
+  pin_needed: { key: 'web.profilePicker.needsAPin' },
 };
 
 /** A sign-in / PIN error in the interface language: known codes translated (with the wait), else the server's text. */
