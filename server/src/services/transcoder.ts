@@ -354,16 +354,29 @@ export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boo
  * and short segments let a cold channel start after two of them with some media in hand.
  */
 const liveSegmentSeconds = (segmentSeconds: number) => Math.min(2, segmentSeconds);
-/** Segments a live playlist lists (about 32 s): ffmpeg's window, and the job's own across reconnects. */
+/** Segments the job's live playlist lists at least (about 32 s), across reconnects too. */
 const LIVE_LIST_SIZE = 16;
-/** A segment taken off a live playlist stays on disk this many segments longer (RFC 8216 6.2.2: a playlist's length). */
+/** A segment taken off the job's live playlist stays on disk this many segments longer (RFC 8216 6.2.2: a playlist's length). */
 const LIVE_KEEP_DELISTED = LIVE_LIST_SIZE + 1;
 /**
  * The most segments the job's live playlist lists, even when 3 target durations would need more (a single long copied
- * segment pins a large one): ffmpeg keeps a file for LIVE_LIST_SIZE + LIVE_KEEP_DELISTED segments, so the oldest listed
- * one, where such a player starts, still has about 9 segments to go before it is deleted.
+ * segment pins a large one). ffmpeg lists this many itself (-hls_list_size), so the job never lists a segment ffmpeg
+ * has taken off its own list: ffmpeg deletes those not only by count but also once the ones taken off after them cover
+ * its list's duration, and when one long segment left its list that deleted nearly all of them at once.
  */
 const LIVE_LIST_MAX = LIVE_LIST_SIZE + Math.floor(LIVE_KEEP_DELISTED / 2);
+/**
+ * Segments ffmpeg keeps on disk past its own list (-hls_delete_threshold): one the job's usual LIVE_LIST_SIZE playlist
+ * drops is in ffmpeg's list for LIVE_LIST_MAX - LIVE_LIST_SIZE more, then these, LIVE_KEEP_DELISTED in all; the files
+ * on disk stay at LIVE_LIST_SIZE + LIVE_KEEP_DELISTED.
+ */
+const LIVE_FFMPEG_KEEP = LIVE_KEEP_DELISTED - (LIVE_LIST_MAX - LIVE_LIST_SIZE);
+/**
+ * How far behind the end of the live playlist players start (EXT-X-START), at least 3 target durations (RFC 8216
+ * 4.3.5.2). Players start 3 target durations back by default, only 6 s with 2-s segments, and a segment late by that
+ * much stalls them (L29); 12 s is where viewers joining a running channel started with the 4-s segments of 1.0.24.
+ */
+const LIVE_START_BEHIND_SECONDS = 12;
 
 /** Audio formats other than AAC/MP3 (E-AC-3, AC-3, DTS, TrueHD, FLAC …) go in fMP4 segments, which every HLS player demuxes. */
 function planWantsFmp4(o: Pick<TranscodeOptions, 'audioPlan' | 'audioCopy' | 'hasVideo'>): boolean {
@@ -515,10 +528,10 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   else args.push('-hls_segment_type', 'mpegts');
   args.push('-start_number', String(startNumber), '-hls_segment_filename', path.join(outDir, segmentType === 'fmp4' ? 'seg%d.m4s' : 'seg%d.ts'));
   // A restarted live run (startNumber > 0) begins with a discontinuity: its timestamps start over. Players get the
-  // job's own playlist (TranscodeJob.livePlaylist), built from this one. ffmpeg deletes a segment a playlist's length
-  // after it leaves the list (its default was one segment later: a player a little behind got a 404).
+  // job's own playlist (TranscodeJob.livePlaylist), built from this one. ffmpeg deletes a segment about a playlist's
+  // length after the job's playlist drops it (its default was one segment later: a player a little behind got a 404).
   if (o.mode === 'live') {
-    args.push('-hls_list_size', String(LIVE_LIST_SIZE), '-hls_delete_threshold', String(LIVE_KEEP_DELISTED),
+    args.push('-hls_list_size', String(LIVE_LIST_MAX), '-hls_delete_threshold', String(LIVE_FFMPEG_KEEP),
       '-hls_flags', `delete_segments+independent_segments+omit_endlist${startNumber > 0 ? '+discont_start' : ''}`);
   } else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
   args.push(path.join(outDir, 'ff.m3u8'));
@@ -882,7 +895,8 @@ export class TranscodeJob {
       }
     }
     let total = l.list.slice(drop).reduce((a, e) => a + e.dur, 0);
-    // Past LIVE_LIST_MAX the oldest listed segment would be the next file ffmpeg deletes: a player starting there got a 404.
+    // Past LIVE_LIST_MAX the oldest listed segment would be one ffmpeg has taken off its list and may delete at any
+    // moment: a player starting there got a 404.
     while (l.list.length - drop > LIVE_LIST_MAX || (l.list.length - drop > LIVE_LIST_SIZE && total - l.list[drop].dur >= 3 * l.td)) {
       total -= l.list[drop++].dur;
     }
@@ -1272,13 +1286,14 @@ export class TranscodeJob {
    * Live: the media playlist players get, built from the job's list rather than passed on from ffmpeg, whose playlist
    * changed its target duration with the segments in its window and started over, one segment long, on every
    * reconnect. This one keeps one target duration, keeps the earlier run's segments listed across a reconnect (with
-   * EXT-X-DISCONTINUITY, counted in EXT-X-DISCONTINUITY-SEQUENCE once it scrolls off), and never ends while running.
+   * EXT-X-DISCONTINUITY, counted in EXT-X-DISCONTINUITY-SEQUENCE once it scrolls off), never ends while running, and
+   * has players start LIVE_START_BEHIND_SECONDS back (a cold channel's first, shorter playlist: at its start).
    */
   private livePlaylist(query: string): string {
     this.liveSync();
     const { list, tail, td, discSeq, version } = this.live;
     const lines = ['#EXTM3U', `#EXT-X-VERSION:${version}`, `#EXT-X-TARGETDURATION:${td}`, `#EXT-X-MEDIA-SEQUENCE:${list[0]?.seq ?? (tail ? tail.seq + 1 : 0)}`,
-      `#EXT-X-DISCONTINUITY-SEQUENCE:${discSeq}`, '#EXT-X-INDEPENDENT-SEGMENTS'];
+      `#EXT-X-DISCONTINUITY-SEQUENCE:${discSeq}`, '#EXT-X-INDEPENDENT-SEGMENTS', `#EXT-X-START:TIME-OFFSET=-${Math.max(LIVE_START_BEHIND_SECONDS, 3 * td).toFixed(1)}`];
     for (const e of list) {
       if (e.disc) lines.push('#EXT-X-DISCONTINUITY');
       lines.push(`#EXTINF:${e.dur.toFixed(6)},`, `seg${e.n}.${this.segmentExt}${query}`);
@@ -1295,7 +1310,8 @@ export class TranscodeJob {
     if (this.segmentExists(n)) return false;
     this.liveSync();
     const first = this.live.list[0]?.n;
-    return (first !== undefined && n < first) || n <= this.latestSegment();
+    // Looked at again last: ffmpeg may have just written the segment asked for, which makes it the newest one.
+    return ((first !== undefined && n < first) || n <= this.latestSegment()) && !this.segmentExists(n);
   }
 
   stop() {
