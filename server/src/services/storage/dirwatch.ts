@@ -9,9 +9,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { logger } from '../../util/log.js';
 import { probeRoot } from '../../util/rootProbe.js';
 import { AUDIO_EXT, IMAGE_EXT, SUB_EXT, VIDEO_EXT, ext } from '../parser.js';
 import { mountOf, mounts, type MountEntry } from './mounts.js';
+
+const log = logger('watcher');
 
 /** Folders nobody wants scanned (NAS metadata, recycle bins, snapshots). */
 const IGNORED_DIRS = /^(\..*|@eaDir|@Recycle|#recycle|#snapshot|\$RECYCLE\.BIN|System Volume Information|lost\+found|\.snapshots?)$/i;
@@ -21,16 +24,19 @@ export interface DirWatchResult { directories: number; error: string | null }
 
 /**
  * Folder walks (walkFolders) give the event loop a turn every this many folders, read this many at once, and ask
- * where this many links of one folder lead at once.
+ * where this many links lead at once (for the whole walk, not per folder: see linkSlots).
  */
 const YIELD_EVERY = 200;
 const WALK_CONCURRENCY = 8;
 const LINK_CONCURRENCY = 4;
 /**
- * How long a library root gets to answer before it counts as unreachable (a sleeping network share can take minutes),
- * and how long a poll's walk of it waits for any folder read to answer before giving up on the share.
+ * timeoutMs: how long a library root gets to answer before it counts as unreachable (a sleeping network share can take
+ * minutes). stallMs: how long a poll's walk of it waits for any folder read to answer before giving up on the share.
+ * Far longer than the root's check: one big folder on a slow mount (rclone, WebDAV, SMB over a VPN, a NAS spinning its
+ * disks up) can take longer than that to list while the share is fine, and giving up at 15 s meant such a share was
+ * never compared again. Waiting costs nothing meanwhile: later polls share the walk, and it holds no more threads.
  */
-export const rootCheck = { timeoutMs: 15000 };
+export const rootCheck = { timeoutMs: 15000, stallMs: 5 * 60000 };
 
 /**
  * Whether `root` can be reached, without blocking and without waiting on an unreachable share for long. One check at a
@@ -48,6 +54,8 @@ export class DirWatcher {
   private started = false;
   /** The library folder's identity when its watch started (Linux). */
   private identity: string | null = null;
+  /** The library folder's real path when its watch started (Linux): links into it or above it are not followed. */
+  private real = '';
   /** The mount table while the events of one read are handled (see idleUnmounted). */
   private table: MountEntry[] | null = null;
 
@@ -106,6 +114,7 @@ export class DirWatcher {
       return this.result();
     }
     this.identity = await fs.promises.stat(this.root).then(identityOf, () => null);
+    this.real = await fs.promises.realpath(this.root).catch(() => path.resolve(this.root));
     await this.addTree(this.root);
     return this.result();
   }
@@ -123,7 +132,7 @@ export class DirWatcher {
         return 'stop';
       }
       return this.watchDir(d) ? 'descend' : 'skip';
-    });
+    }, { stops: [this.real] });
   }
 
   private watchDir(d: string): boolean {
@@ -150,14 +159,26 @@ export class DirWatcher {
     // On the library folder, its identity tells that from a child of the same name being renamed.
     if (dir === this.root && self) void this.checkRoot();
     const full = name ? path.join(dir, name) : dir;
-    if (ev === 'rename' && name) {
-      // Something appeared or vanished: watch a new folder, drop the watches of one that's gone. Never a blocking
-      // stat in an event handler: on a slow disk or share it would hold up every request.
-      void fs.promises.stat(full).then((st) => {
-        if (st.isDirectory() && !this.closed) void this.addTree(full);
-      }, () => this.dropTree(full));
-    }
+    if (ev === 'rename' && name) void this.appeared(full);
     this.onChange(path.relative(this.root, full));
+  }
+
+  /**
+   * Something appeared or vanished: watch a new folder, drop the watches of one that's gone. Never a blocking stat in
+   * an event handler: on a slow disk or share it would hold up every request. A new link is followed as the walk at
+   * start-up follows one, so not into the library folder or above it: `Up -> ..` made while watched had the whole tree
+   * above watched (up to maxDirs inotify watches, a limit shared with every other library) and every change there
+   * reported as the library's.
+   */
+  private async appeared(full: string) {
+    try {
+      if (!(await fs.promises.stat(full)).isDirectory() || this.closed) return;
+      if ((await fs.promises.lstat(full)).isSymbolicLink() && nested(await fs.promises.realpath(full), this.real)) return;
+    } catch {
+      this.dropTree(full);
+      return;
+    }
+    await this.addTree(full);
   }
 
   /**
@@ -284,6 +305,7 @@ async function sumFolders(root: string, key: string, maxDirs: number): Promise<F
   };
   let rootRead = false;
   let n = 0;
+  const stallMs = rootCheck.stallMs;
   const walk = await walkFolders(root, async (d, entries) => {
     if (n >= maxDirs) return 'stop';
     n++;
@@ -306,10 +328,15 @@ async function sumFolders(root: string, key: string, maxDirs: number): Promise<F
     }
     fold(d, h.digest());
     return 'descend';
-  }, { entries: true, stallMs: rootCheck.timeoutMs });
+  }, { entries: true, stallMs });
   if (walk.stalled) {
+    // Said once each time, here and when it answers: a share left out of polling must not be left out silently.
+    log.warn(`Polling ${root}: no folder read answered for ${Math.round(stallMs / 1000)} s (share stopped answering?); it is polled again once those reads answer`);
     stalled.add(key);
-    void walk.settled.then(() => stalled.delete(key));
+    void walk.settled.then(() => {
+      stalled.delete(key);
+      log.info(`Polling ${root}: its reads answered again; it is polled again from the next poll`);
+    });
     return null;
   }
   for (const f of walk.failed) cannotRead(f.dir, f.code);
@@ -336,6 +363,11 @@ interface WalkOpts {
   entries?: boolean;
   /** Give up once no folder read has answered for this long while some are waiting (a share that stopped answering). */
   stallMs?: number;
+  /**
+   * Real paths links must not lead into or above, besides the walk's own folder: the library folder's, for a walk of a
+   * folder that appeared in it while watched, so that walk follows links as the one at start-up does.
+   */
+  stops?: string[];
 }
 
 interface Walk {
@@ -390,6 +422,11 @@ async function walkFolders(root: string, visit: (dir: string, entries?: fs.Diren
   // Each answer counts as the share answering, not only a whole folder: a folder of many links on a slow mount (each
   // asked where it leads) is still being read, not a share that stopped.
   const answered = <T>(p: Promise<T>) => p.finally(() => void (lastRead = Date.now()));
+  // Links are asked about LINK_CONCURRENCY at a time for the whole walk. On a share that stops answering every call in
+  // flight holds a libuv thread until it answers: per folder, 8 folders of links left 32 of the pool's 64 waiting, and
+  // two such shares would leave nothing on the server able to read a file.
+  let linkSlots = LINK_CONCURRENCY;
+  const slotWaits: (() => void)[] = [];
   // A linked folder is followed to its real path, unless that leads back into the tree or into a linked folder this
   // branch already went through: a loop, or folders the walk reaches anyway.
   const linked = async (link: string, f: Folder): Promise<string | null> => {
@@ -397,7 +434,7 @@ async function walkFolders(root: string, visit: (dir: string, entries?: fs.Diren
       if (!(await answered(fs.promises.stat(link))).isDirectory()) return null;
       const real = await answered(fs.promises.realpath(link));
       realRoot ??= fs.promises.realpath(root).catch(() => path.resolve(root));
-      return [await realRoot, ...f.links].some((r) => nested(real, r)) ? null : real;
+      return [await realRoot, ...(opts.stops ?? []), ...f.links].some((r) => nested(real, r)) ? null : real;
     } catch (e) {
       const code = codeOf(e);
       if (code !== 'ENOENT') failed.push({ dir: link, code }); // a link to nothing is no folder
@@ -432,9 +469,20 @@ async function walkFolders(root: string, visit: (dir: string, entries?: fs.Diren
         let next = 0;
         await Promise.all(Array.from({ length: Math.min(LINK_CONCURRENCY, links.length) }, async () => {
           while (next < links.length && !stopped) {
+            if (!linkSlots) {
+              await new Promise<void>((r) => slotWaits.push(r));
+              continue;
+            }
+            linkSlots--;
             const child = links[next++];
-            const real = await linked(child, f);
-            if (real) stack.push({ dir: child, links: [...f.links, real] });
+            try {
+              const real = await linked(child, f);
+              if (real) stack.push({ dir: child, links: [...f.links, real] });
+            } finally {
+              linkSlots++;
+              // Every waiter looks again: one woken alone whose folder has no links left would leave the others waiting.
+              for (const w of slotWaits.splice(0)) w();
+            }
           }
         }));
       } catch (e) {

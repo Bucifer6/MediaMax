@@ -1,5 +1,6 @@
-// Reading library folders for polls: waiting on a slow share costs no CPU, a share that stops answering part-way is
-// given up on (and not read again while its reads still wait), a folder that a hiccup kept from being read keeps its
+// Reading library folders for polls: waiting on a slow share costs no CPU, one folder slow to list is waited for, a
+// share that stops answering part-way is given up on (logged, not read again while its reads still wait, and with few
+// reads left waiting), a folder that a hiccup kept from being read keeps its
 // last signature instead of looking changed (one that can never be read does not freeze the rest of its folder), two
 // libraries on one folder share a walk, and symlinked folders are read the way the scanner reads them (without a stat
 // of every linked file).
@@ -10,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const { folderSignatures, rootCheck } = await import('../src/services/storage/dirwatch.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 const mkRoot = (tag: string) => fs.mkdtempSync(path.join(os.tmpdir(), `mm-dw-${tag}-`));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -75,8 +77,9 @@ test('a folder read that never returns: no CPU spent, the walk gives up, and the
     if (hang && String(p) === stuck) return new Promise((r) => late.push(() => r((orig as any).call(this, p, ...rest))));
     return (orig as any).call(this, p, ...rest);
   };
-  const saved = rootCheck.timeoutMs;
-  rootCheck.timeoutMs = 1500;
+  const saved = { ...rootCheck };
+  rootCheck.stallMs = 1500;
+  const said = () => recentLogLines(2000).filter((l) => l.includes(`Polling ${root}:`));
   try {
     const t0 = Date.now();
     const pending = folderSignatures(root);
@@ -91,14 +94,64 @@ test('a folder read that never returns: no CPU spent, the walk gives up, and the
     const before = reads;
     assert.equal(await folderSignatures(root), null, 'still waiting for its last read');
     assert.equal(reads, before, 'no new read is made on the share meanwhile');
+    assert.equal(said().length, 1, 'giving up is logged, once');
+    assert.match(said()[0], /\[WARN\].*no folder read answered for 2 s/);
 
     hang = false;
     for (const answer of late) answer();
     await sleep(50);
+    assert.match(said()[1] ?? '', /answered again/, 'and so is its answering again');
     assert.deepEqual(await folderSignatures(root), plain, 'read again once it answered');
   } finally {
     (fs.promises as any).readdir = orig;
-    rootCheck.timeoutMs = saved;
+    Object.assign(rootCheck, saved);
+  }
+});
+
+test('a share with one folder slower to list than the root check is still read, poll after poll', async () => {
+  // A big flat folder on an rclone, WebDAV or debrid mount, SMB over a VPN, a NAS spinning its disks up: the share is
+  // fine, one listing just takes long. Giving up on it at the root check's limit left the share never compared again.
+  const root = showsRoot('slowlist', 4);
+  const plain = await folderSignatures(root);
+  const restore = stubReaddir((p) => (p === path.join(root, 'Show 1') ? 800 : undefined));
+  const saved = { ...rootCheck };
+  rootCheck.timeoutMs = 300;
+  try {
+    for (const poll of [1, 2]) assert.deepEqual(await folderSignatures(root), plain, `poll ${poll}`);
+  } finally {
+    restore();
+    Object.assign(rootCheck, saved);
+  }
+});
+
+test('a walk that stalls among folders of linked folders leaves few reads waiting, not a few per folder', { skip: process.platform === 'win32' && 'symlinks need privileges on Windows' }, async () => {
+  // Each call left waiting on a share that stopped answering holds a libuv thread (64 in all) until it answers.
+  const root = mkRoot('linkfan');
+  const store = mkRoot('linkfanstore');
+  for (let i = 0; i < 8; i++) {
+    fs.mkdirSync(path.join(root, `Collection ${i}`));
+    for (let j = 0; j < 10; j++) {
+      fs.mkdirSync(path.join(store, `F${i}-${j}`));
+      fs.symlinkSync(path.join(store, `F${i}-${j}`), path.join(root, `Collection ${i}`, `Film ${j}`));
+    }
+  }
+  const orig = fs.promises.stat;
+  let waiting = 0;
+  // The share stops answering once the walk reaches the links: no look at one returns.
+  (fs.promises as any).stat = function (p: any, ...rest: any[]) {
+    if (!String(p).startsWith(root + path.sep) || !path.basename(String(p)).startsWith('Film ')) return (orig as any).call(this, p, ...rest);
+    waiting++;
+    return new Promise(() => {});
+  };
+  const saved = { ...rootCheck };
+  rootCheck.stallMs = 300;
+  try {
+    assert.equal(await within(folderSignatures(root), 3000), null, 'given up');
+    await sleep(100);
+    assert.ok(waiting >= 1 && waiting <= 4, `${waiting} looks at links left waiting`);
+  } finally {
+    (fs.promises as any).stat = orig;
+    Object.assign(rootCheck, saved);
   }
 });
 
@@ -229,15 +282,15 @@ test('a folder of many linked folders on a slow mount is read: each answer count
   }
   // Each look at a link takes 40 ms (a FUSE mount): 2.4 s for all of them one after another, more than the time limit.
   const { restore } = spyStat((p) => p.startsWith(root + path.sep), 40);
-  const saved = rootCheck.timeoutMs;
-  rootCheck.timeoutMs = 1000;
+  const saved = { ...rootCheck };
+  rootCheck.stallMs = 1000;
   try {
     const sigs = await folderSignatures(root);
     assert.ok(sigs, 'not taken for a share that stopped answering: the links kept answering');
     assert.equal(sigs.size, 61);
   } finally {
     restore();
-    rootCheck.timeoutMs = saved;
+    Object.assign(rootCheck, saved);
   }
 });
 

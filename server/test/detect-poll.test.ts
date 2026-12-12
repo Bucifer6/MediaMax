@@ -114,8 +114,8 @@ test('a share that stops answering part-way does not stop the polling of the oth
     // The share answers its access check; a folder in it never answers (an NFS hard mount, a stalled SMB session).
     return hang && p !== hung ? 'hang' : undefined;
   });
-  const saved = rootCheck.timeoutMs;
-  rootCheck.timeoutMs = 300;
+  const saved = { ...rootCheck };
+  rootCheck.stallMs = 300;
   try {
     await inPollMode(async () => {
       await scanLibrary('dp-fast2');
@@ -140,7 +140,7 @@ test('a share that stops answering part-way does not stop the polling of the oth
     });
   } finally {
     restore();
-    rootCheck.timeoutMs = saved;
+    Object.assign(rootCheck, saved);
     dropLib('dp-fast2');
     dropLib('dp-hung');
   }

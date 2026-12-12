@@ -1,5 +1,6 @@
 // Native watching: something writing into a library all the time no longer holds back the scan of everything else in
-// it, folders behind a symlink are watched, a library folder that is a link onto a share is polled like the share,
+// it, folders behind a symlink are watched (a link made while watched only where one at start-up would be followed), a
+// library folder that is a link onto a share is polled like the share,
 // and (Linux) a disk mounted, unmounted or remounted under a watched folder is noticed, while a disk the automounter
 // unmounts when idle is left unmounted.
 import { test } from 'node:test';
@@ -10,9 +11,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const { db } = await import('../src/db.ts');
-const { scanLibrary } = await import('../src/services/scanner.ts');
+const { scanLibrary, isScanning } = await import('../src/services/scanner.ts');
 const { syncWatchers, watchInfo, watchTiming, pathWatchMode } = await import('../src/services/watcher.ts');
-const { rootCheck } = await import('../src/services/storage/dirwatch.ts');
+const { DirWatcher, rootCheck } = await import('../src/services/storage/dirwatch.ts');
 const mountsMod = await import('../src/services/storage/mounts.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
@@ -38,6 +39,9 @@ async function watching(id: string, timing: Partial<typeof watchTiming>, fn: () 
   try {
     await fn();
   } finally {
+    // A scan the watcher started may still be running: deleting its library under it fails the scan part-way
+    // (FOREIGN KEY), with files on the disk the mount tests unmount next still open.
+    await until(() => !isScanning(id));
     Object.assign(watchTiming, saved);
     db.run('DELETE FROM libraries WHERE id = ?', id);
     syncWatchers();
@@ -84,6 +88,35 @@ test('a film added inside a symlinked folder is seen by the folder watcher', { s
     await until(() => files('dn-sym').length === 2, 5000);
     assert.deepEqual(files('dn-sym'), ['Alien (1979).mkv', 'Heat (1995).mkv']);
   });
+});
+
+test('a link made while watched is followed as one there at start-up: not into the library folder or above it', { skip: process.platform !== 'linux' && 'the per-folder watcher is Linux only' }, async () => {
+  const parent = mkRoot('linkup');
+  const root = path.join(parent, 'Movies');
+  fs.mkdirSync(path.join(root, 'Heat (1995)'), { recursive: true });
+  // Folders next to the library (another library, a download folder).
+  for (let i = 0; i < 20; i++) fs.mkdirSync(path.join(parent, `Other ${i}`, 'sub'), { recursive: true });
+  const outside = mkRoot('linkout');
+  fs.mkdirSync(path.join(outside, 'Alien (1979)'));
+  const changes: string[] = [];
+  const w = new DirWatcher(root, (rel) => changes.push(rel));
+  try {
+    assert.equal((await w.start()).directories, 2);
+    fs.symlinkSync(parent, path.join(root, 'Up'));
+    fs.symlinkSync(root, path.join(root, 'Again'));
+    fs.symlinkSync(outside, path.join(root, 'More films')); // elsewhere: followed, as at start-up
+    await until(() => w.result().directories >= 4, 3000);
+    await sleep(200);
+    assert.equal(w.result().directories, 4, 'the folder, its film folder, and the linked folder with the film in it');
+    changes.length = 0;
+    fs.writeFileSync(path.join(parent, 'Other 7', 'sub', 'unrelated.txt'), 'x');
+    fs.writeFileSync(path.join(outside, 'Alien (1979)', 'Alien (1979).mkv'), 'x');
+    await until(() => changes.length > 0, 3000);
+    await sleep(100);
+    assert.deepEqual([...new Set(changes)], [path.join('More films', 'Alien (1979)', 'Alien (1979).mkv')], 'only the library\'s own changes');
+  } finally {
+    w.close();
+  }
 });
 
 test('a library folder that is a link onto a share is polled like the share, also when the link answers late', { skip: process.platform === 'win32' && 'symlinks need privileges on Windows' }, async () => {
@@ -139,13 +172,25 @@ function canMount(): boolean {
 }
 const mountable = canMount();
 const mount = (mp: string) => execFileSync('mount', ['-t', 'tmpfs', 'none', mp]);
-const unmount = (mp: string) => {
-  try {
-    execFileSync('umount', [mp]);
-  } catch {
-    /* not mounted */
+const mounted = (mp: string) => fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n').some((l) => l.split(' ')[4] === mp);
+/**
+ * Unmount `mp`. A scan that just ended can leave a file open for a moment ("target is busy"): tried again for 5 s, then
+ * detached (umount -l) and failed loudly. Swallowing the error left a tmpfs mounted on the machine running the tests.
+ */
+async function unmount(mp: string) {
+  for (let tries = 0; mounted(mp); tries++) {
+    try {
+      execFileSync('umount', [mp], { stdio: 'pipe' });
+    } catch (e) {
+      if (tries < 50) {
+        await sleep(100);
+        continue;
+      }
+      execFileSync('umount', ['-l', mp], { stdio: 'pipe' });
+      throw new Error(`${mp} stayed busy; detached it (umount -l): ${(e as Error).message}`);
+    }
   }
-};
+}
 
 test('a disk mounted on a watched folder after start-up is watched, and what is on it is found', { skip: !mountable && 'needs permission to mount (root on Linux)' }, async () => {
   const mp = mkRoot('late');
@@ -164,7 +209,7 @@ test('a disk mounted on a watched folder after start-up is watched, and what is 
       assert.deepEqual(files('dn-late'), ['Alien (1979).mkv', 'Heat (1995).mkv'], 'and watched from then on');
     });
   } finally {
-    unmount(mp);
+    await unmount(mp);
   }
 });
 
@@ -178,7 +223,7 @@ test('a watched disk unmounted and mounted again is watched again, and a film ad
       await scanLibrary('dn-re');
       syncWatchers();
       await until(() => watchInfo('dn-re').directories === 2);
-      unmount(mp);
+      await unmount(mp);
       await until(() => /went away/.test(watchInfo('dn-re').error ?? ''), 3000);
       assert.match(watchInfo('dn-re').error ?? '', /went away/, 'the watcher noticed its disk is gone');
       syncWatchers();
@@ -193,7 +238,7 @@ test('a watched disk unmounted and mounted again is watched again, and a film ad
       assert.equal(watchInfo('dn-re').error, null);
     });
   } finally {
-    unmount(mp);
+    await unmount(mp);
   }
 });
 
@@ -230,12 +275,13 @@ test('a disk the automounter unmounts when idle is left unmounted; once somethin
       for (const [cycle, film] of [[1, 'Alien (1979)'], [2, 'Up (2009)']] as const) {
         // The disk sits idle (every follow-up look at what was scanned is done), then the automounter unmounts it (its
         // watches see that), leaving only its autofs entry.
+        await until(() => !isScanning('dn-auto'));
         await sleep(300);
         const t0 = Date.now();
         mountsMod._setMounts([...system, autofs]);
         const inside = spyInside(mp);
         try {
-          unmount(mp);
+          await unmount(mp);
           await sleep(300);
           syncWatchers(); // the scheduler's next minutes
           await sleep(300);
@@ -263,6 +309,6 @@ test('a disk the automounter unmounts when idle is left unmounted; once somethin
     });
   } finally {
     mountsMod._setMounts(null);
-    unmount(mp);
+    await unmount(mp);
   }
 });
