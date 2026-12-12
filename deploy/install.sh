@@ -1587,16 +1587,22 @@ start_stack() {
   nginx_dummy_cert
   sync_network
   info "Starting Vibe"
-  if ! dc up -d --remove-orphans; then
-    # An unattended upgrade must not leave Vibe down because Docker can't make an IPv6 network after all.
-    if [ "$IPV6" = yes ] && ! docker network inspect mediamax >/dev/null 2>&1; then
+  local up_log
+  up_log="$(mktemp)"
+  if ! dc up -d --remove-orphans 2>&1 | tee "$up_log"; then
+    # An unattended upgrade must not leave Vibe down because Docker can't make an IPv6 network after all (and only
+    # that: a failed image pull also leaves no network behind, but says something else).
+    if [ "$IPV6" = yes ] && ! docker network inspect mediamax >/dev/null 2>&1 && grep -qi 'failed to create network' "$up_log"; then
+      rm -f "$up_log"
       warn "Docker could not create the network with IPv6; using IPv4 only (re-run with --ipv6 to try again)"
       IPV6_FLAG=no; derive; write_env; write_compose; write_fail2ban_network
       dc up -d --remove-orphans || die "starting the containers failed (see the message above); fix it and run the installer again"
     else
+      rm -f "$up_log"
       die "starting the containers failed (see the message above); fix it and run the installer again"
     fi
   fi
+  rm -f "$up_log"
   apply_changes
   info "Waiting for Vibe to answer /health"
   if wait_healthy mediamax 240; then ok "Vibe is up"

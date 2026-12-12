@@ -311,9 +311,12 @@ test('OpenSubtitles parameters are unchanged by the provider refactor', () => {
 
 test('subtitle settings: masked Subs.ro key is kept, providers de-duplicated, numbers clamped', () => {
   const cur = { ...DEFAULT_SETTINGS.subtitles!, subsRo: { apiKey: 'secret', baseUrl: 'https://api.subs.ro/v1.0' } };
-  const next = normaliseSubtitles(cur, { subsRo: { apiKey: SECRET_MASK, baseUrl: 'http://127.0.0.1:9/v2/' }, providers: [{ id: 'subsro', enabled: true }, { id: 'subsro', enabled: false }], minScore: 250, languages: ['RO', 'xx-yy-zz', 'en'] });
+  const next = normaliseSubtitles(cur, { subsRo: { apiKey: SECRET_MASK, baseUrl: 'https://api.subs.ro/v2/' }, providers: [{ id: 'subsro', enabled: true }, { id: 'subsro', enabled: false }], minScore: 250, languages: ['RO', 'xx-yy-zz', 'en'] });
   assert.equal(next.subsRo.apiKey, 'secret');
-  assert.equal(next.subsRo.baseUrl, 'http://127.0.0.1:9/v2');
+  assert.equal(next.subsRo.baseUrl, 'https://api.subs.ro/v2');
+  // Another server gets the key typed again, never the stored one.
+  assert.throws(() => normaliseSubtitles(cur, { subsRo: { apiKey: SECRET_MASK, baseUrl: 'http://127.0.0.1:9/v2/' } }), /enter the Subs.ro API key again/);
+  assert.equal(normaliseSubtitles(cur, { subsRo: { apiKey: 'typed', baseUrl: 'http://127.0.0.1:9/v2/' } }).subsRo.baseUrl, 'http://127.0.0.1:9/v2');
   assert.deepEqual(next.providers, [{ id: 'subsro', enabled: true }, { id: 'opensubtitles', enabled: true }]);
   assert.equal(next.minScore, 100);
   assert.deepEqual(next.languages, ['ro', 'en']);

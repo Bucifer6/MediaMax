@@ -316,6 +316,16 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   if (repos?.some((u) => !cur.plugins.repositories.includes(u) && String(u).trim() && !isPluginRepository(String(u).trim()))) {
     throw badRequest('Plugin repositories must start with https:// (http:// only on this computer, for testing)');
   }
+  // A key left out of the patch is kept too (the sections merge over the stored ones): not for a new address either.
+  const leftOut = (next: { apiKey?: unknown; url?: unknown } | undefined, stored: { apiKey?: string | null; url?: string | null } | undefined, what: string) => {
+    if (next && next.apiKey === undefined && next.url !== undefined) keptSecret(stored?.apiKey ?? null, next.url, stored?.url, what);
+  };
+  leftOut(patch.aiDj?.llm, cur.aiDj.llm, 'language model API key');
+  leftOut(patch.aiDj?.tts, cur.aiDj.tts, 'voice API key');
+  leftOut(patch.ai?.llm, cur.ai?.llm, 'language model API key');
+  const subs = patch.ai?.autoSubtitles;
+  if (subs && subs.apiKey === undefined && subs.apiUrl !== undefined) keptSecret(cur.ai?.autoSubtitles.apiKey ?? null, subs.apiUrl, cur.ai?.autoSubtitles.apiUrl, 'speech-to-text API key');
+  if (patch.oidc && patch.oidc.clientSecret === undefined && patch.oidc.issuer !== undefined) keptSecret(cur.oidc.clientSecret ?? null, patch.oidc.issuer, cur.oidc.issuer, 'client secret');
   // The masked placeholder means "keep the stored key", for the address it was saved with (keptSecret).
   const sameUrl = <T extends { url?: string | null }>(next: T | undefined, before: { url?: string | null } | undefined) => (next?.url === undefined ? before?.url : next.url);
   if (patch.aiDj?.llm?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj, llm: { ...patch.aiDj.llm, apiKey: keptSecret(cur.aiDj.llm.apiKey, sameUrl(patch.aiDj.llm, cur.aiDj.llm), cur.aiDj.llm.url, 'language model API key') } } };

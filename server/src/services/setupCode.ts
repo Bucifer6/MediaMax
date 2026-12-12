@@ -55,7 +55,7 @@ export function checkSetupCode(input: unknown, ip: string | null | undefined): v
     if (!f || f.until < Date.now()) {
       sweepExpired(failures);
       failures.set(key, { n: 1, until: Date.now() + LOCK_MS });
-    } else f.n++;
+    } else if (++f.n >= MAX_TRIES) f.until = Date.now() + LOCK_MS; // 15 minutes from the last try, not the first
     throw new HttpError(403, 'That setup code is not right. Copy it from the server log (or setup-code.txt in its data folder).', 'setup_code_invalid');
   }
   failures.delete(key);

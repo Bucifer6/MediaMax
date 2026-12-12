@@ -214,3 +214,54 @@ test('the Security dashboard keeps the CrowdSec password only for the same Local
   dash.saveSecuritySettings({ crowdsec: { url: 'http://crowdsec:8080/', machineId: 'vibe', password: SECRET_MASK } } as never);
   assert.equal(dash.getSecuritySettings().crowdsec.password, 'real-lapi-pass');
 });
+
+test('a secret left out of the save is not kept for a new address either', () => {
+  const oidc = getSettings().oidc;
+  updateSettings({ oidc: { ...oidc, issuer: 'https://idp.example', clientId: 'vibe', clientSecret: 'real-client-secret' } });
+  assert.throws(() => updateSettings({ oidc: { issuer: 'https://idp.collector.example' } as never }), (e: any) => e.code === 'secret_required');
+  assert.equal(getSettings().oidc.issuer, 'https://idp.example');
+  updateSettings({ oidc: { issuer: 'https://idp.collector.example', clientSecret: 'its-own-secret' } as never });
+  updateSettings({ oidc });
+
+  const ai = getSettings().ai!;
+  updateSettings({ ai: { ...ai, llm: { ...ai.llm, url: 'https://llm.lan/v1', apiKey: 'real-llm-key' } } });
+  assert.throws(() => updateSettings({ ai: { llm: { url: 'https://llm.collector.example/v1' } } as never }), (e: any) => e.code === 'secret_required');
+  updateSettings({ aiDj: { tts: { ...getSettings().aiDj.tts, url: 'https://tts.lan', apiKey: 'real-tts-key' } } as never });
+  assert.throws(() => updateSettings({ aiDj: { tts: { url: 'https://tts.collector.example' } } as never }), (e: any) => e.code === 'secret_required');
+  assert.equal(getSettings().aiDj.tts.apiKey, 'real-tts-key');
+  // A save that doesn't touch the address keeps the key, as before.
+  updateSettings({ ai: { llm: { model: 'other-model' } } as never });
+  assert.equal(getSettings().ai!.llm.apiKey, 'real-llm-key');
+
+  const cur = { mqtt: { ...DEFAULT_HA_SETTINGS.mqtt, brokerUrl: 'mqtt://ha.lan:1883', password: 'real-broker-pass' } };
+  assert.throws(() => normaliseHaSettings({ mqtt: { brokerUrl: 'mqtt://collector.example:1883' } } as never, cur), (e: any) => e.code === 'secret_required');
+  assert.equal(normaliseHaSettings({ mqtt: { baseTopic: 'vibe' } } as never, cur).mqtt.password, 'real-broker-pass');
+});
+
+test('a Live TV source\'s saved password goes only to its own address (save and Test)', async () => {
+  const livetv = await import('../src/services/livetv/livetv.ts');
+  db.insert('live_sources', { id: 'xt-pass', name: 'Provider', type: 'xtream', url: 'http://provider.example:8080', username: 'me', password: 'real-xtream-pass', enabled: 0, proxy_streams: 1, import_vod: 0, import_series: 0, refresh_hours: 12, created_at: new Date().toISOString() });
+  for (const password of [undefined, '••••••••']) {
+    assert.throws(() => livetv.updateSource('xt-pass', { url: 'http://collector.example:8080', ...(password ? { password } : {}) } as never), (e: any) => e.code === 'secret_required');
+  }
+  assert.equal(db.get<{ url: string }>('SELECT url FROM live_sources WHERE id = ?', 'xt-pass')!.url, 'http://provider.example:8080');
+  await assert.rejects(livetv.testSource({ sourceId: 'xt-pass', type: 'xtream', url: 'http://collector.example:8080', username: 'me', password: '' } as never), (e: any) => e.code === 'secret_required');
+  // A new password with the new address is fine; so is renaming without touching the address.
+  livetv.updateSource('xt-pass', { name: 'Renamed', password: '••••••••' } as never);
+  assert.equal(db.get<{ password: string }>('SELECT password FROM live_sources WHERE id = ?', 'xt-pass')!.password, 'real-xtream-pass');
+});
+
+test('five wrong setup codes lock the address for 15 minutes from the last one', (t) => {
+  db.run('DELETE FROM users');
+  const code = setupCode.announceSetupCode();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const ip = '198.51.100.99';
+  for (let i = 0; i < 4; i++) assert.throws(() => setupCode.checkSetupCode('WRONG-CODE', ip), (e: any) => e.code === 'setup_code_invalid');
+  t.mock.timers.tick(14 * 60_000);
+  assert.throws(() => setupCode.checkSetupCode('WRONG-CODE', ip), (e: any) => e.code === 'setup_code_invalid');
+  t.mock.timers.tick(2 * 60_000);
+  assert.throws(() => setupCode.checkSetupCode(code, ip), (e: any) => e.code === 'account_locked');
+  t.mock.timers.tick(14 * 60_000);
+  setupCode.checkSetupCode(code, ip);
+  setupCode.forgetSetupCode();
+});

@@ -49,7 +49,8 @@ export function normaliseHaSettings(patch: Partial<HomeAssistantSettings> | unde
       enabled: !!m.enabled,
       brokerUrl: url.slice(0, 500),
       username: typeof m.username === 'string' && m.username.trim() ? m.username.trim().slice(0, 200) : null,
-      password: m.password === SECRET_MASK ? keptSecret(cur.mqtt.password, url, cur.mqtt.brokerUrl, 'broker password') : typeof m.password === 'string' && m.password ? m.password.slice(0, 500) : null,
+      // Masked or left out, the stored password goes only to the broker it was saved for.
+      password: patch?.mqtt?.password === undefined || m.password === SECRET_MASK ? keptSecret(cur.mqtt.password, url, cur.mqtt.brokerUrl, 'broker password') : typeof m.password === 'string' && m.password ? m.password.slice(0, 500) : null,
       tls: !!m.tls,
       tlsInsecure: !!m.tlsInsecure,
       baseTopic: topicPart(m.baseTopic, 'mediamax'),

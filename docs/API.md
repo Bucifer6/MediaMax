@@ -250,9 +250,11 @@ browse, search, resume and play exactly like local media through `/items` and `/
 * `GET/PUT /settings` 🛡️ `ServerSettings`
 * Masked secrets: a secret sent back as `"••••"` (or left out) keeps the stored value only while the service's address
   keeps its scheme, host and port: a changed *arr or AI provider URL, AI DJ voice URL, OIDC issuer, Subs.ro base URL,
-  ListenBrainz server, Emby/Jellyfin/Plex import URL, Home Assistant broker, Security dashboard CrowdSec Local API or
-  notification agent server (ntfy, Gotify, e-mail host and port) gets 400 `secret_required` ("The address changed: enter the … again"). *arr Test
-  (`POST /arr/test`), the notification agent test and the broker test follow the same rule.
+  ListenBrainz server, Emby/Jellyfin/Plex import URL, Home Assistant broker, Security dashboard CrowdSec Local API,
+  Live TV source (`PATCH /livetv/sources/:id`, Xtream/tuner password) or notification agent server (ntfy, Gotify,
+  e-mail host and port) gets 400 `secret_required` ("The address changed: enter the … again"). *arr Test
+  (`POST /arr/test`), the Live TV source test, the import test, the notification agent test and the broker test follow
+  the same rule. Plugin settings are not covered (Vibe can't tell which of a plugin's fields is an address).
 * `GET /tasks` 🛡️ `ScheduledTask[]` · `POST /tasks/:id/run` 🛡️
 * `GET /activity?limit=&offset=` 🛡️ `Paged<ActivityEntry>`
 * `POST /settings/webhooks/test` 🛡️ `{ url }`
