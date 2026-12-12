@@ -98,6 +98,7 @@ test('a link made while watched is followed as one there at start-up: not into t
   for (let i = 0; i < 20; i++) fs.mkdirSync(path.join(parent, `Other ${i}`, 'sub'), { recursive: true });
   const outside = mkRoot('linkout');
   fs.mkdirSync(path.join(outside, 'Alien (1979)'));
+  fs.symlinkSync(root, path.join(outside, 'Back')); // from the linked folder back into the library
   const changes: string[] = [];
   const w = new DirWatcher(root, (rel) => changes.push(rel));
   try {

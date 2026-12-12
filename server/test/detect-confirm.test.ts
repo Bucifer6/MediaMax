@@ -58,6 +58,8 @@ async function polledLibrary(id: string, fn: (root: string) => Promise<void>) {
     await fn(root);
   } finally {
     storage.saveStorageSettings({ watchMode: 'auto' });
+    // Not under a scan the last poll started: it would fail part-way (FOREIGN KEY).
+    await until(() => !isScanning(id));
     db.run('DELETE FROM libraries WHERE id = ?', id);
   }
 }
