@@ -75,6 +75,8 @@ Options (each can also be given as the environment variable in brackets; the ori
   --tunnel-token TOKEN    Cloudflare Tunnel token, with --proxy tunnel (CLOUDFLARE_TUNNEL_TOKEN)
   --proxy-ip IP           with --proxy existing on another machine: that proxy's address
   --firewall-bouncer      also install the CrowdSec firewall bouncer on this host (nginx/none/existing)
+  --ipv6 | --no-ipv6      IPv6 on Vibe's Docker network, so IPv6 visitors keep their own address (KINORA_IPV6=yes|no;
+                          default: on with Caddy, Nginx or no proxy when the host has IPv6 and Docker 27 or later)
   --auto-upgrade          add a weekly cron job running install.sh --upgrade
   --image IMAGE           Vibe image (KINORA_IMAGE, default ghcr.io/bucifer6/vibe:latest)
   --ref REF               git tag/branch the deploy files come from (MEDIAMAX_REF, default: the latest release)
@@ -115,6 +117,8 @@ NO_PULL=0
 LE_STAGING_FLAG=""
 BUILTIN_HTTPS_FLAG=""
 [ "${MEDIAMAX_BUILTIN_HTTPS:-}" != yes ] || BUILTIN_HTTPS_FLAG="1"
+IPV6_FLAG=""
+case "${MEDIAMAX_IPV6:-}" in yes|no) IPV6_FLAG="$MEDIAMAX_IPV6" ;; esac
 FIREWALL_BOUNCER_FLAG=""
 AUTO_UPGRADE_FLAG=""
 OPT_DOMAIN="${MEDIAMAX_DOMAIN-__unset__}"
@@ -163,6 +167,8 @@ while [ "$#" -gt 0 ]; do
     --auto-upgrade) AUTO_UPGRADE_FLAG="yes" ;;
     --staging) LE_STAGING_FLAG="1" ;;
     --builtin-https) BUILTIN_HTTPS_FLAG="1" ;;
+    --ipv6) IPV6_FLAG="yes" ;;
+    --no-ipv6) IPV6_FLAG="no" ;;
     --no-start) NO_START=1 ;;
     --no-pull) NO_PULL=1 ;;
     -y|--yes) ASSUME_YES=1 ;;
@@ -178,7 +184,7 @@ DIR="${DIR%/}"
 # docker compose interpolates docker-compose.yml (the shell environment wins over .env there).
 unset MEDIAMAX_HTTP_PORT MEDIAMAX_DOMAIN ACME_EMAIL MEDIAMAX_PROXY MEDIAMAX_SECURITY MEDIAMAX_MEDIA MEDIAMAX_PUID MEDIAMAX_PGID \
   MEDIAMAX_TZ MEDIAMAX_HWACCEL CLOUDFLARE_TUNNEL_TOKEN MEDIAMAX_IMAGE MEDIAMAX_REF MEDIAMAX_INSTALL_DIR MEDIAMAX_BUILTIN_HTTPS \
-  COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
+  MEDIAMAX_IPV6 COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
 
 # ------------------------------------------------------------------------------------------ interaction
 # Questions go to the terminal even when the script itself arrives on stdin (curl ... | bash).
@@ -712,10 +718,43 @@ proxy_addr() {
   printf '%d.%d.%d.%d' $(( (n >> 24) & 255 )) $(( (n >> 16) & 255 )) $(( (n >> 8) & 255 )) $(( n & 255 ))
 }
 
+# The bundled proxy's fixed IPv6 address on the network: ::fffa in a subnet written "prefix::/bits", bits 64 to 112
+# (Docker counts up from ::2). Empty otherwise, and the whole subnet is trusted instead.
+proxy_addr6() {
+  local prefix="${1%%::/*}" bits="${1##*/}"
+  case "$1" in *::/*) ;; *) return 0 ;; esac
+  case "$bits" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$bits" -ge 64 ] && [ "$bits" -le 112 ] || return 0
+  case "$prefix" in ''|*[!0-9a-fA-F:]*) return 0 ;; esac
+  printf '%s::fffa' "$prefix"
+}
+
+# Can Docker give the mediamax network IPv6? The kernel must have it on (Docker can't create the network otherwise),
+# and Docker 27 or later forwards published ports to it with the visitor's own address (ip6tables, on by default).
+host_ipv6() {
+  local v
+  [ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null)" = 0 ] || return 1
+  v="$(docker version --format '{{.Server.Version}}' 2>/dev/null)" || return 1
+  v="${v%%.*}"
+  case "$v" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$v" -ge 27 ]
+}
+
 # Values that follow from the answers.
 derive() {
   SUBNET="$(env_get MEDIAMAX_SUBNET)"; : "${SUBNET:=172.30.84.0/24}"
   PROXY_ADDR="$(proxy_addr "$SUBNET")"
+  # IPv6 visitors to a port published on an IPv4-only network arrive through Docker's userland proxy, from the
+  # network's gateway: one address for all of them, which fail2ban and CrowdSec never ban (it's on the network) and
+  # which shares Vibe's per-address limits. With IPv6 on the network they keep their own. Decided once, then kept
+  # in .env (MEDIAMAX_IPV6); by default only where the bundled proxy or Vibe itself takes visitors (a proxy of your
+  # own may be joined to the network, which can't be re-created under it).
+  SUBNET6="$(env_get MEDIAMAX_SUBNET6)"; : "${SUBNET6:=fd4d:7669:6265::/64}"
+  IPV6="${IPV6_FLAG:-$(env_get MEDIAMAX_IPV6)}"
+  if [ -z "$IPV6" ]; then
+    case "$PROXY" in caddy|nginx|none) if host_ipv6; then IPV6=yes; else IPV6=no; fi ;; *) IPV6=no ;; esac
+  fi
+  PROXY_ADDR6=""; [ "$IPV6" = yes ] && PROXY_ADDR6="$(proxy_addr6 "$SUBNET6")"
   TRANSCODE_SIZE="$(env_get MEDIAMAX_TRANSCODE_SIZE)"; : "${TRANSCODE_SIZE:=4g}"
   LAPI_PORT="$(env_get CROWDSEC_LAPI_PORT)"; : "${LAPI_PORT:=8090}"
   BOUNCER_KEY="$(env_get CROWDSEC_BOUNCER_KEY)"
@@ -728,11 +767,15 @@ derive() {
       # when the proxy doesn't need port 8484 itself).
       # Only the proxy's own fixed address is believed, not every container on the network.
       TRUSTED="loopback,${PROXY_ADDR:-$SUBNET}"
+      [ "$IPV6" = yes ] && TRUSTED="$TRUSTED,${PROXY_ADDR6:-$SUBNET6}"
       if [ -n "$DOMAIN" ]; then BIND="127.0.0.1"; else BIND=""; fi ;;
-    tunnel) TRUSTED="loopback,${PROXY_ADDR:-$SUBNET}"; BIND="127.0.0.1" ;;
+    tunnel)
+      TRUSTED="loopback,${PROXY_ADDR:-$SUBNET}"; [ "$IPV6" = yes ] && TRUSTED="$TRUSTED,$SUBNET6"
+      BIND="127.0.0.1" ;;
     existing)
       # A proxy of your own joined to the network has no fixed address, so the network is trusted.
-      TRUSTED="loopback,$SUBNET"; [ -n "$PROXY_IP" ] && TRUSTED="$TRUSTED,$PROXY_IP"
+      TRUSTED="loopback,$SUBNET"; [ "$IPV6" = yes ] && TRUSTED="$TRUSTED,$SUBNET6"
+      [ -n "$PROXY_IP" ] && TRUSTED="$TRUSTED,$PROXY_IP"
       : "${BIND:=127.0.0.1}" ;;
     none)
       # Nobody is in front. Leave the trusted-proxy list to Admin → Network (direct mode believes
@@ -767,6 +810,7 @@ summary() {
   say "  Runs as        : $PUID:$PGID, time zone $TZONE"
   say "  HW transcoding : $HWACCEL"
   say "  Auto-upgrade   : $AUTO_UPGRADE"
+  say "  IPv6 network   : $IPV6$( [ "$IPV6" = no ] && case "$PROXY" in caddy|nginx|none) printf ' (IPv6 visitors share one address: see docs/DEPLOY.md)' ;; esac)"
   say ""
 }
 
@@ -793,6 +837,8 @@ write_env() {
     say "MEDIAMAX_BUILTIN_HTTPS=$(env_quote "$BUILTIN_HTTPS")"
     say "MEDIAMAX_EXISTING_PROXY_IP=$(env_quote "$PROXY_IP")"
     say "MEDIAMAX_SUBNET=$(env_quote "$SUBNET")"
+    say "MEDIAMAX_IPV6=$IPV6"
+    say "MEDIAMAX_SUBNET6=$(env_quote "$SUBNET6")"
     say "MEDIAMAX_TRUSTED_PROXIES=$(env_quote "$TRUSTED")"
     say "MEDIAMAX_MEDIA_DIRS=$(env_quote "$MEDIA")"
     say "MEDIAMAX_PUID=$PUID"
@@ -808,7 +854,7 @@ write_env() {
     say "CLOUDFLARE_TUNNEL_TOKEN=$(env_quote "$TUNNEL_TOKEN")"
     # Keep anything else someone added by hand.
     if [ -f "$ENV_FILE" ]; then
-      local known=" COMPOSE_PROJECT_NAME COMPOSE_PROFILES MEDIAMAX_IMAGE MEDIAMAX_REF MEDIAMAX_DOMAIN ACME_EMAIL LE_STAGING MEDIAMAX_PROXY MEDIAMAX_SECURITY MEDIAMAX_SITE_ADDRESS MEDIAMAX_BIND MEDIAMAX_HTTP_PORT MEDIAMAX_BUILTIN_HTTPS MEDIAMAX_EXISTING_PROXY_IP MEDIAMAX_SUBNET MEDIAMAX_TRUSTED_PROXIES MEDIAMAX_MEDIA_DIRS MEDIAMAX_PUID MEDIAMAX_PGID MEDIAMAX_TZ MEDIAMAX_HWACCEL MEDIAMAX_TRANSCODE_SIZE MEDIAMAX_AUTO_UPGRADE CROWDSEC_BOUNCER_KEY CROWDSEC_DASHBOARD_PASSWORD CROWDSEC_FIREWALL_BOUNCER CROWDSEC_LAPI_PORT CLOUDFLARE_TUNNEL_TOKEN "
+      local known=" COMPOSE_PROJECT_NAME COMPOSE_PROFILES MEDIAMAX_IMAGE MEDIAMAX_REF MEDIAMAX_DOMAIN ACME_EMAIL LE_STAGING MEDIAMAX_PROXY MEDIAMAX_SECURITY MEDIAMAX_SITE_ADDRESS MEDIAMAX_BIND MEDIAMAX_HTTP_PORT MEDIAMAX_BUILTIN_HTTPS MEDIAMAX_EXISTING_PROXY_IP MEDIAMAX_SUBNET MEDIAMAX_IPV6 MEDIAMAX_SUBNET6 MEDIAMAX_TRUSTED_PROXIES MEDIAMAX_MEDIA_DIRS MEDIAMAX_PUID MEDIAMAX_PGID MEDIAMAX_TZ MEDIAMAX_HWACCEL MEDIAMAX_TRANSCODE_SIZE MEDIAMAX_AUTO_UPGRADE CROWDSEC_BOUNCER_KEY CROWDSEC_DASHBOARD_PASSWORD CROWDSEC_FIREWALL_BOUNCER CROWDSEC_LAPI_PORT CLOUDFLARE_TUNNEL_TOKEN "
       local first=1 line
       while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in ''|'#'*) continue ;; esac
@@ -828,13 +874,50 @@ yq() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 
 # The networks block of the bundled proxy: its fixed address, the only one Vibe trusts (derive).
 proxy_networks() {
-  if [ -n "$PROXY_ADDR" ]; then
+  if [ -n "$PROXY_ADDR" ] || [ -n "$PROXY_ADDR6" ]; then
     say "    networks:"
     say "      mediamax:"
-    say "        ipv4_address: $PROXY_ADDR"
+    [ -z "$PROXY_ADDR" ] || say "        ipv4_address: $PROXY_ADDR"
+    [ -z "$PROXY_ADDR6" ] || say "        ipv6_address: $PROXY_ADDR6"
   else
     say "    networks: [mediamax]"
   fi
+}
+
+# Never ban the Docker network itself: requests that Docker's userland proxy forwards (connections from the host;
+# IPv6 visitors too while the network is IPv4-only, MEDIAMAX_IPV6) arrive from its gateway, and banning that would
+# lock out everyone who comes that way.
+write_fail2ban_network() {
+  local nets="$SUBNET"
+  [ "$IPV6" = yes ] && nets="$SUBNET $SUBNET6"
+  write_if_changed "$DIR/fail2ban/jail.d/mediamax.network.local" <<EOF
+# Written by install.sh (rewritten on every run; read after mediamax.local). Your own overrides go in a
+# file sorting later, e.g. jail.d/zz-custom.local.
+[mediamax]
+ignoreip = 127.0.0.1/8 ::1 $nets
+
+[mediamax-caddy]
+ignoreip = 127.0.0.1/8 ::1 $nets
+
+[mediamax-nginx]
+ignoreip = 127.0.0.1/8 ::1 $nets
+EOF
+}
+
+# Docker fixes a network's IPv6 setting when it creates it: when MEDIAMAX_IPV6 changed, stop the containers so
+# Compose creates it again. If something else is still joined to it, keep it as it is.
+sync_network() {
+  local want=false cur
+  [ "$IPV6" = yes ] && want=true
+  cur="$(docker network inspect -f '{{.EnableIPv6}}' mediamax 2>/dev/null)" || return 0
+  case "$cur" in true|false) ;; *) return 0 ;; esac
+  [ "$cur" != "$want" ] || return 0
+  info "Re-creating the mediamax network with IPv6 $( [ "$want" = true ] && echo on || echo off) (the containers restart)"
+  dc down --remove-orphans || true
+  docker network inspect mediamax >/dev/null 2>&1 || return 0
+  warn "the mediamax network is still used by other containers, so it stays as it is (IPv6 $( [ "$cur" = true ] && echo on || echo off))"
+  if [ "$cur" = true ]; then IPV6_FLAG=yes; else IPV6_FLAG=no; fi
+  derive; write_env; write_compose; write_fail2ban_network
 }
 
 write_compose() {
@@ -863,9 +946,23 @@ x-logging: &logging
 networks:
   mediamax:
     name: mediamax
+EOF
+    if [ "$IPV6" = yes ]; then
+      cat <<'EOF'
+    enable_ipv6: true   # IPv6 visitors keep their own address (MEDIAMAX_IPV6 in .env)
     ipam:
       config:
         - subnet: ${MEDIAMAX_SUBNET:-172.30.84.0/24}
+        - subnet: ${MEDIAMAX_SUBNET6:-fd4d:7669:6265::/64}
+EOF
+    else
+      cat <<'EOF'
+    ipam:
+      config:
+        - subnet: ${MEDIAMAX_SUBNET:-172.30.84.0/24}
+EOF
+    fi
+    cat <<'EOF'
 
 volumes:
   caddy-data:
@@ -1288,21 +1385,7 @@ EOF
   put fail2ban/filter.d/mediamax-nginx.conf "$DIR/fail2ban/filter.d/mediamax-nginx.conf"
   put fail2ban/jail.d/mediamax.local "$DIR/fail2ban/jail.d/mediamax.local"
   put fail2ban/bridge.py "$DIR/fail2ban/bridge.py"
-  # Never ban the Docker network itself: requests that Docker's userland proxy forwards (IPv6 clients to an
-  # IPv4-only network, connections from the host) arrive from its gateway, and banning that would lock out
-  # everyone who comes that way.
-  write_if_changed "$DIR/fail2ban/jail.d/mediamax.network.local" <<EOF
-# Written by install.sh (rewritten on every run; read after mediamax.local). Your own overrides go in a
-# file sorting later, e.g. jail.d/zz-custom.local.
-[mediamax]
-ignoreip = 127.0.0.1/8 ::1 $SUBNET
-
-[mediamax-caddy]
-ignoreip = 127.0.0.1/8 ::1 $SUBNET
-
-[mediamax-nginx]
-ignoreip = 127.0.0.1/8 ::1 $SUBNET
-EOF
+  write_fail2ban_network
 
   write_env
   write_compose
@@ -1502,8 +1585,24 @@ start_stack() {
     fi
   fi
   nginx_dummy_cert
+  sync_network
   info "Starting Vibe"
-  dc up -d --remove-orphans || die "starting the containers failed (see the message above); fix it and run the installer again"
+  local up_log
+  up_log="$(mktemp)"
+  if ! dc up -d --remove-orphans 2>&1 | tee "$up_log"; then
+    # An unattended upgrade must not leave Vibe down because Docker can't make an IPv6 network after all (and only
+    # that: a failed image pull also leaves no network behind, but says something else).
+    if [ "$IPV6" = yes ] && ! docker network inspect mediamax >/dev/null 2>&1 && grep -qi 'failed to create network' "$up_log"; then
+      rm -f "$up_log"
+      warn "Docker could not create the network with IPv6; using IPv4 only (re-run with --ipv6 to try again)"
+      IPV6_FLAG=no; derive; write_env; write_compose; write_fail2ban_network
+      dc up -d --remove-orphans || die "starting the containers failed (see the message above); fix it and run the installer again"
+    else
+      rm -f "$up_log"
+      die "starting the containers failed (see the message above); fix it and run the installer again"
+    fi
+  fi
+  rm -f "$up_log"
   apply_changes
   info "Waiting for Vibe to answer /health"
   if wait_healthy mediamax 240; then ok "Vibe is up"
@@ -1557,9 +1656,12 @@ print_done() {
 ${C_G}${C_B}Vibe is running.${C_0}
 
   Open:  ${C_B}$url${C_0}
-         and create the first administrator in the setup wizard. Do this now: until then, anyone who
-         reaches the page can claim the server.
 EOF
+  # Written by Vibe while it has no accounts (removed once set up).
+  if [ -s "$DIR/config/setup-code.txt" ]; then
+    say "         and create the first administrator in the setup wizard. Opened by any name but the server's"
+    say "         address on your network, it asks for this one-time setup code: ${C_B}$(head -n 1 "$DIR/config/setup-code.txt")${C_0}"
+  fi
   if [ "$PROXY" = caddy ] && [ -n "$DOMAIN" ]; then
     say "         (Caddy fetches the certificate on the first visit; give it a few seconds.)"
   fi

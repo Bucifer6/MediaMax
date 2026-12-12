@@ -201,7 +201,10 @@ export default async function authRoutes(app: FastifyInstance) {
   });
   /* Two-factor (TOTP) */
   app.post('/auth/me/2fa/setup', async (req) => auth.totpSetup(requireDeviceSession(req).user.id));
-  app.post<{ Body: { code: string; currentPassword?: string } }>('/auth/me/2fa/enable', async (req) => auth.totpEnable(requireDeviceSession(req).user.id, req.body?.code, req.body?.currentPassword));
+  app.post<{ Body: { code: string; currentPassword?: string } }>('/auth/me/2fa/enable', async (req) => {
+    const ctx = requireDeviceSession(req);
+    return auth.totpEnable(ctx.user.id, req.body?.code, req.body?.currentPassword, ctx.deviceRowId);
+  });
   app.post<{ Body: { code: string } }>('/auth/me/2fa/disable', async (req) => {
     const { user } = requireDeviceSession(req);
     await auth.totpDisable(user.id, req.body?.code);

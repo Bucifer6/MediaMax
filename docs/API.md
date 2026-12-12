@@ -18,6 +18,14 @@ All types referenced below live in [`shared/src/types.ts`](../shared/src/types.t
 | GET 🛡️ | `/system/browse?path=/media` | | `DirectoryEntry[]` (folder picker for library paths) |
 | GET 🛡️ | `/system/logs?lines=500` | | `{ lines: string[] }` |
 
+First-run setup is open to a client on the home network that opened the server by an IP address, a home-network name
+(`*.local`, `*.lan`, a single word…) or its public address. Opened any other way (a reverse proxy's domain before a
+public address is saved, from the internet, or a name an attacker re-pointed at the server: DNS rebinding),
+`SetupRequest.setupCode` must carry the one-time code the server prints in its log at start and keeps in
+`setup-code.txt` in its data folder (owner-only, removed once set up); `SystemInfo.setupCodeRequired` says when.
+Without it: 403 `setup_code_required`; wrong: 403 `setup_code_invalid`; 5 wrong codes from one address: 429
+`account_locked` for 15 minutes. Other websites can't set a server up at all.
+
 ## Branding & themes
 | Method | Path | Body | Returns |
 |---|---|---|---|
@@ -47,7 +55,7 @@ the WebSocket emits `branding.updated`.
 | POST 🔑 | `/auth/link/approve` | `{ code }` | `{ ok: true, deviceName }` |
 | POST 🔑 | `/auth/logout` | | `{ ok: true }` |
 | GET 🔑 | `/auth/me` | | `User` |
-| PATCH 🔑 | `/auth/me` | `UpdateMeRequest` | `User` |
+| PATCH 🔑 | `/auth/me` | `UpdateMeRequest` | `User` (a new `password` or `pin` needs `currentPassword`; see below) |
 | GET 🔑 | `/auth/devices` | | `Device[]` (own; admin sees all with `?all=true`) |
 | DELETE 🔑 | `/auth/devices/:id` | | `{ ok: true }` (revokes token) |
 | GET 🔓 | `/auth/password-link/:token` | | `PasswordLinkPreview` (one-time set-password links, e.g. from an Emby, Jellyfin or Plex import) |
@@ -58,6 +66,14 @@ Sign-in errors carry a stable `error` code for clients to translate (the `messag
 (15 minutes after 5 wrong passwords for the account from one address (IPv6: one /64), 50 wrong two-step codes from
 anywhere, or 5 wrong PINs), 429 `too_many_attempts` (too many tries from one address), 429 `pin_locked`
 (profile switching). The 429s add `retryAfter` (seconds) to the body and a `Retry-After` header.
+
+A new password, PIN or two-step sign-in needs the account's current password (403 `current_password_required` or
+"Current password is incorrect"). An account without one (single sign-on only, or a passwordless home profile) needs a
+sign-in made on that device in the last 10 minutes instead: single sign-on for an SSO account, otherwise a password, PIN
+or passwordless sign-in. A session approved with a link code, a profile switch, an invite or first-run setup doesn't
+count. Without one: 403 `fresh_sign_in_required` (sign out, sign in again, retry). An SSO account that has a password may
+also change it within 10 minutes of a single sign-on on that device, without the current one. An administrator can
+always reset it (`PATCH /users/:id`).
 
 ## Users 🛡️
 `GET /users` → `User[]` · `POST /users` `CreateUserRequest` → `User` · `PATCH /users/:id` `UpdateUserRequest` → `User` · `DELETE /users/:id`
@@ -232,6 +248,13 @@ browse, search, resume and play exactly like local media through `/items` and `/
 
 ## Admin
 * `GET/PUT /settings` 🛡️ `ServerSettings`
+* Masked secrets: a secret sent back as `"••••"` (or left out) keeps the stored value only while the service's address
+  keeps its scheme, host and port: a changed *arr or AI provider URL, AI DJ voice URL, OIDC issuer, Subs.ro base URL,
+  ListenBrainz server, Emby/Jellyfin/Plex import URL, Home Assistant broker, Security dashboard CrowdSec Local API,
+  Live TV source (`PATCH /livetv/sources/:id`, Xtream/tuner password) or notification agent server (ntfy, Gotify,
+  e-mail host and port) gets 400 `secret_required` ("The address changed: enter the … again"). *arr Test
+  (`POST /arr/test`), the Live TV source test, the import test, the notification agent test and the broker test follow
+  the same rule. Plugin settings are not covered (Vibe can't tell which of a plugin's fields is an address).
 * `GET /tasks` 🛡️ `ScheduledTask[]` · `POST /tasks/:id/run` 🛡️
 * `GET /activity?limit=&offset=` 🛡️ `Paged<ActivityEntry>`
 * `POST /settings/webhooks/test` 🛡️ `{ url }`
@@ -736,7 +759,8 @@ Repositories: `ServerSettings.plugins.repositories`. Plugin routes: `/api/v1/plu
 * **API keys** (for Home Assistant, scripts): `GET/POST /auth/api-keys` (`{ name }` → `CreatedApiKey`, key shown once) ·
   `DELETE /auth/api-keys/:id`. Send `X-Api-Key: mmk_…` (or `?api_key=`); the key acts as its owner.
 * **Two-factor (TOTP)**: `POST /auth/me/2fa/setup` → `TotpSetup` · `POST /auth/me/2fa/enable` `{ code, currentPassword }` → `TotpEnabled`
-  (recovery codes; an account with a password gets 403 `current_password_required` without it) ·
+  (recovery codes; an account with a password gets 403 `current_password_required` without it, one without a password
+  403 `fresh_sign_in_required` unless it signed in on that device in the last 10 minutes) ·
   `POST /auth/me/2fa/disable` `{ code }` · admin reset `DELETE /users/:id/2fa`. Sign-in returns 401 `totp_required` until
   `LoginRequest.totpCode` / `PinLoginRequest.totpCode` is sent (a PIN never replaces the second factor).
 * **Invites**: `GET/POST /invites` 🛡️ (`CreateInviteRequest` → `Invite` with `url`) · `DELETE /invites/:code` 🛡️ ·

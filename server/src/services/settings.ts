@@ -7,6 +7,7 @@ import { productName } from '../util/product.js';
 import { maskAgents, mergeAgents } from './notify/kinds.js';
 import { aiFromStored, mergeAi, publicProviders, resolveProviderKeys, DEFAULT_AI } from './ai/settings.js';
 import { trimTrailingSlashes } from '../util/misc.js';
+import { keptSecret } from '../util/secrets.js';
 
 const kvVersions = new Map<string, number>();
 
@@ -132,7 +133,7 @@ export function legacyArrInstances(req: Partial<ServerSettings['requests']> | un
   return out;
 }
 
-/** Validate and normalise *arr instances coming from the admin UI; "••••" keeps the stored API key. */
+/** Validate and normalise *arr instances coming from the admin UI; "••••" keeps the stored API key (for the same address). */
 function normaliseArr(list: unknown, current: ArrInstance[]): ArrInstance[] {
   if (!Array.isArray(list)) return current;
   const seen = new Set<string>();
@@ -146,10 +147,11 @@ function normaliseArr(list: unknown, current: ArrInstance[]): ArrInstance[] {
     const num = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
     const str = (v: unknown, max = 1000) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
     const kind = x.kind as ArrKind;
+    const url = trimTrailingSlashes(str(x.url) ?? '');
     return [{
       id, kind, name: str(x.name, 80) ?? ARR_NAMES[kind],
-      url: trimTrailingSlashes(str(x.url) ?? ''),
-      apiKey: x.apiKey === SECRET_MASK ? prev?.apiKey ?? '' : str(x.apiKey, 200) ?? '',
+      url,
+      apiKey: x.apiKey === SECRET_MASK ? keptSecret(prev?.apiKey ?? '', url, prev?.url, `${ARR_NAMES[kind]} API key`) : str(x.apiKey, 200) ?? '',
       enabled: x.enabled !== false,
       is4k: !!x.is4k,
       qualityProfileId: num(x.qualityProfileId),
@@ -260,6 +262,8 @@ const SECRET_FIELDS: [keyof ServerSettings | null, string][] = [
   [null, 'tmdbApiKey'], ['openSubtitles', 'apiKey'], ['openSubtitles', 'password'], ['trakt', 'clientSecret'], ['lastfm', 'sharedSecret'], ['oidc', 'clientSecret'],
   ['skipSegments', 'introDbApiKey'], ['mdblist', 'apiKey'], ['ratingPosters', 'urlTemplate'],
 ];
+/** SECRET_FIELDS that go to an address the admin sets ("section.key" → that address's key in the section). */
+const SECRET_ADDRESS: Record<string, string> = { 'oidc.clientSecret': 'issuer' };
 
 /** Settings as sent to the admin UI: service keys, passwords and client secrets are write-only. */
 export function publicSettings(s: ServerSettings = getSettings()): ServerSettings {
@@ -312,11 +316,26 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   if (repos?.some((u) => !cur.plugins.repositories.includes(u) && String(u).trim() && !isPluginRepository(String(u).trim()))) {
     throw badRequest('Plugin repositories must start with https:// (http:// only on this computer, for testing)');
   }
-  // The masked placeholder means "keep the stored key".
-  if (patch.aiDj?.llm?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj, llm: { ...patch.aiDj.llm, apiKey: cur.aiDj.llm.apiKey } } };
-  if (patch.aiDj?.tts?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj!, tts: { ...patch.aiDj!.tts!, apiKey: cur.aiDj.tts.apiKey } } };
-  if (patch.ai?.llm?.apiKey === SECRET_MASK) patch = { ...patch, ai: { ...patch.ai, llm: { ...patch.ai.llm, apiKey: cur.ai!.llm.apiKey } } };
-  if (patch.ai?.autoSubtitles?.apiKey === SECRET_MASK) patch = { ...patch, ai: { ...patch.ai!, autoSubtitles: { ...patch.ai!.autoSubtitles, apiKey: cur.ai!.autoSubtitles.apiKey } } };
+  // A key left out of the patch is kept too (the sections merge over the stored ones): not for a new address either.
+  const leftOut = (next: { apiKey?: unknown; url?: unknown } | undefined, stored: { apiKey?: string | null; url?: string | null } | undefined, what: string) => {
+    if (next && next.apiKey === undefined && next.url !== undefined) keptSecret(stored?.apiKey ?? null, next.url, stored?.url, what);
+  };
+  leftOut(patch.aiDj?.llm, cur.aiDj.llm, 'language model API key');
+  leftOut(patch.aiDj?.tts, cur.aiDj.tts, 'voice API key');
+  leftOut(patch.ai?.llm, cur.ai?.llm, 'language model API key');
+  const subs = patch.ai?.autoSubtitles;
+  if (subs && subs.apiKey === undefined && subs.apiUrl !== undefined) keptSecret(cur.ai?.autoSubtitles.apiKey ?? null, subs.apiUrl, cur.ai?.autoSubtitles.apiUrl, 'speech-to-text API key');
+  if (patch.oidc && patch.oidc.clientSecret === undefined && patch.oidc.issuer !== undefined) keptSecret(cur.oidc.clientSecret ?? null, patch.oidc.issuer, cur.oidc.issuer, 'client secret');
+  // The masked placeholder means "keep the stored key", for the address it was saved with (keptSecret).
+  const sameUrl = <T extends { url?: string | null }>(next: T | undefined, before: { url?: string | null } | undefined) => (next?.url === undefined ? before?.url : next.url);
+  if (patch.aiDj?.llm?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj, llm: { ...patch.aiDj.llm, apiKey: keptSecret(cur.aiDj.llm.apiKey, sameUrl(patch.aiDj.llm, cur.aiDj.llm), cur.aiDj.llm.url, 'language model API key') } } };
+  if (patch.aiDj?.tts?.apiKey === SECRET_MASK) patch = { ...patch, aiDj: { ...patch.aiDj!, tts: { ...patch.aiDj!.tts!, apiKey: keptSecret(cur.aiDj.tts.apiKey, sameUrl(patch.aiDj!.tts, cur.aiDj.tts), cur.aiDj.tts.url, 'voice API key') } } };
+  if (patch.ai?.llm?.apiKey === SECRET_MASK) patch = { ...patch, ai: { ...patch.ai, llm: { ...patch.ai.llm, apiKey: keptSecret(cur.ai!.llm.apiKey, sameUrl(patch.ai.llm, cur.ai!.llm), cur.ai!.llm.url, 'language model API key') } } };
+  if (patch.ai?.autoSubtitles?.apiKey === SECRET_MASK) {
+    const sub = patch.ai!.autoSubtitles!;
+    const apiKey = keptSecret(cur.ai!.autoSubtitles.apiKey, sub.apiUrl === undefined ? cur.ai!.autoSubtitles.apiUrl : sub.apiUrl, cur.ai!.autoSubtitles.apiUrl, 'speech-to-text API key');
+    patch = { ...patch, ai: { ...patch.ai!, autoSubtitles: { ...sub, apiKey } } };
+  }
   if (Array.isArray(patch.ai?.llmProviders)) patch = { ...patch, ai: { ...patch.ai!, llmProviders: resolveProviderKeys(patch.ai!.llmProviders, cur.ai?.llmProviders ?? [], SECRET_MASK) } };
   if (Array.isArray(patch.ai?.ttsProviders)) patch = { ...patch, ai: { ...patch.ai!, ttsProviders: resolveProviderKeys(patch.ai!.ttsProviders, cur.ai?.ttsProviders ?? [], SECRET_MASK) } };
   for (const [sec, key] of SECRET_FIELDS) {
@@ -325,12 +344,20 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
     if (sec === null) {
       if (typeof p[key] === 'string') patch = { ...patch, [key]: unmask(p[key], c[key]) };
     } else if (typeof p[sec]?.[key] === 'string') {
-      patch = { ...patch, [sec]: { ...p[sec], [key]: unmask(p[sec][key], c[sec]?.[key] ?? null) } };
+      const old = c[sec]?.[key] ?? null;
+      let v = unmask(p[sec][key], old);
+      // A secret sent to an address of the admin's choosing (the SSO client secret goes to the issuer) stays with it.
+      const at = SECRET_ADDRESS[`${sec}.${key}`];
+      if (at && p[sec][key].includes('•') && v === old) v = keptSecret(old, p[sec][at] === undefined ? c[sec]?.[at] : p[sec][at], c[sec]?.[at], 'client secret');
+      patch = { ...patch, [sec]: { ...p[sec], [key]: v } };
     }
   }
   for (const k of ['radarr', 'sonarr'] as const) {
     const svc = patch.requests?.[k];
-    if (svc && svc.apiKey === SECRET_MASK) patch = { ...patch, requests: { ...patch.requests!, [k]: { ...svc, apiKey: cur.requests[k]?.apiKey ?? '' } } };
+    if (svc && svc.apiKey === SECRET_MASK) {
+      const before = cur.requests[k];
+      patch = { ...patch, requests: { ...patch.requests!, [k]: { ...svc, apiKey: keptSecret(before?.apiKey ?? '', svc.url === undefined ? before?.url : svc.url, before?.url, `${k === 'radarr' ? 'Radarr' : 'Sonarr'} API key`) } } };
+    }
   }
   const next: ServerSettings = {
     ...cur,
@@ -458,8 +485,10 @@ function normaliseNumbers(s: ServerSettings) {
 export function normaliseSubtitles(cur: SubtitleSettings, patch: Partial<SubtitleSettings> | undefined | null): SubtitleSettings {
   const p = (patch ?? {}) as Partial<SubtitleSettings>;
   const subsRoPatch = (p.subsRo ?? {}) as Partial<SubtitleSettings['subsRo']>;
-  const apiKey = subsRoPatch.apiKey === SECRET_MASK ? cur.subsRo.apiKey : subsRoPatch.apiKey !== undefined ? (typeof subsRoPatch.apiKey === 'string' && subsRoPatch.apiKey.trim() ? subsRoPatch.apiKey.trim().slice(0, 200) : null) : cur.subsRo.apiKey;
   const baseUrl = typeof subsRoPatch.baseUrl === 'string' && /^https?:\/\/\S+$/i.test(subsRoPatch.baseUrl.trim()) ? trimTrailingSlashes(subsRoPatch.baseUrl.trim()) : cur.subsRo.baseUrl || DEFAULT_SETTINGS.subtitles!.subsRo.baseUrl;
+  // The stored key (masked or left out) goes only to the address it was saved with.
+  const storedKey = () => keptSecret(cur.subsRo.apiKey, baseUrl, cur.subsRo.baseUrl || DEFAULT_SETTINGS.subtitles!.subsRo.baseUrl, 'Subs.ro API key');
+  const apiKey = subsRoPatch.apiKey === SECRET_MASK ? storedKey() : subsRoPatch.apiKey !== undefined ? (typeof subsRoPatch.apiKey === 'string' && subsRoPatch.apiKey.trim() ? subsRoPatch.apiKey.trim().slice(0, 200) : null) : storedKey();
   const seen = new Set<string>();
   const providers = (Array.isArray(p.providers) ? p.providers : cur.providers ?? [])
     .filter((x) => x && typeof x.id === 'string' && /^[\w.:-]{1,200}$/.test(x.id) && !seen.has(x.id) && !!seen.add(x.id))

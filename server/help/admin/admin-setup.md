@@ -15,6 +15,8 @@ The first time you open a new server, the setup wizard asks for:
 3. **Add your first library**: a folder of movies, shows, music or photos (see [Libraries, scanning and folder naming](help:admin-libraries)).
 4. **Live TV & IPTV**: optional; choose **Skip for now** if you don't need it.
 
+Opened by its address on your home network, that's all it asks. Opened any other way (by its domain through a reverse proxy, or from outside your network), the admin account step also asks for a one-time **setup code**: Vibe prints it in its log when it starts and keeps it in `setup-code.txt` in its data folder until the server is set up. This stops anyone else from claiming a new server before you do.
+
 ## Next steps
 
 | Do this | Where |

@@ -474,7 +474,8 @@ test('Bazarr: subtitle search for a movie goes through its Radarr id', async () 
   await new Promise<void>((r) => extra.listen(0, '127.0.0.1', r));
   try {
     const url = `http://127.0.0.1:${(extra.address() as AddressInfo).port}`;
-    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url, apiKey: settings.SECRET_MASK } : i)) });
+    // A new address takes the key typed again (a masked key stays with the address it was saved for).
+    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url } : i)) });
     const info = await dash.itemInfo('mov1');
     assert.equal(info.bazarr, true);
     assert.equal(info.matches[0].arrId, 77);
@@ -484,7 +485,8 @@ test('Bazarr: subtitle search for a movie goes through its Radarr id', async () 
     assert.match(out.message, /Test Movie/);
     assert.ok(mocks.bazarr.calls.some((c) => c.method === 'PATCH' && c.path === '/api/movies?radarrid=77&action=search-missing'));
   } finally {
-    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url: orig.url, apiKey: settings.SECRET_MASK } : i)) });
     await new Promise((r) => extra.close(() => r(null)));
+    // Back to the mock's address with the stored key (the masked key would be refused for a changed address).
+    settings.updateSettings({ arr: settings.getSettings().arr.map((i) => (i.id === 'radarr' ? { ...i, url: orig.url } : i)) });
   }
 });

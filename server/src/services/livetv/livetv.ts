@@ -6,6 +6,7 @@ import type {
 import { db, type Row } from '../../db.js';
 import { newId, stableId } from '../../util/ids.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
+import { keptSecret } from '../../util/secrets.js';
 import { nowIso, parseJson, sortTitle, toInt, isSafeRemoteUrl, trimTrailingSlashes } from '../../util/misc.js';
 import { logger } from '../../util/log.js';
 import { registerRemoteImage, imageUrl } from '../images.js';
@@ -236,6 +237,8 @@ export function updateSource(id: string, req: UpdateLiveSourceRequest): LiveSour
   if (req.url !== undefined) patch.url = req.url.trim();
   if (req.username !== undefined) patch.username = req.username;
   if (req.password !== undefined && req.password !== '••••••••') patch.password = req.password;
+  // The stored password (masked or left out) goes only to the address it was saved for.
+  else if (patch.url !== undefined) keptSecret(cur.password, patch.url, cur.url, 'password');
   if (req.epgUrl !== undefined) patch.epg_url = normEpg(req.epgUrl);
   if (req.enabled !== undefined) patch.enabled = req.enabled;
   if (req.proxyStreams !== undefined && !tuner) patch.proxy_streams = req.proxyStreams;
@@ -270,8 +273,8 @@ function tunerOptions(type: string, o: tuners.TunerOptions | null | undefined, p
 export async function testSource(req: CreateLiveSourceRequest): Promise<TestSourceResponse> {
   // Editing: a blank password means "the saved one".
   if (req.sourceId && (req.password == null || req.password === '' || req.password === '••••••••')) {
-    const saved = db.get('SELECT password, username, options FROM live_sources WHERE id = ?', req.sourceId);
-    if (saved) req = { ...req, password: saved.password, options: { ...parseJson<tuners.TunerOptions>(saved.options, {}), ...(req.options ?? {}) } };
+    const saved = db.get('SELECT url, password, username, options FROM live_sources WHERE id = ?', req.sourceId);
+    if (saved) req = { ...req, password: keptSecret(saved.password, req.url, saved.url, 'password'), options: { ...parseJson<tuners.TunerOptions>(saved.options, {}), ...(req.options ?? {}) } };
   }
   if (tuners.isTunerType(req.type)) {
     let options: tuners.TunerOptions;

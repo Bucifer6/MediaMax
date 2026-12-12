@@ -1,7 +1,8 @@
 /**
- * Notification agent kinds and their settings fields. No runtime imports, so settings.ts can use it for masking.
+ * Notification agent kinds and their settings fields. Only leaf runtime imports, so settings.ts can use it for masking.
  */
 import type { NotificationAgent, NotificationAgentKind, NotificationAgentKindInfo, NotifyEvent } from '@mediamax/shared';
+import { keptSecret } from '../../util/secrets.js';
 
 const MASK = '••••';
 
@@ -51,6 +52,17 @@ const NOTIFY_EVENTS: NotifyEvent[] = [
   'issue.created', 'issue.comment', 'issue.resolved', 'issue.reopened',
 ];
 
+/**
+ * Where an agent's secrets go, for kinds whose address the admin sets (others talk to a fixed service, or the address is
+ * itself the secret): a stored secret is kept for that address only (keptSecret).
+ */
+const AGENT_ADDRESS: Partial<Record<NotificationAgentKind, (c: Record<string, string | undefined>) => string>> = {
+  ntfy: (c) => c.server || 'https://ntfy.sh',
+  gotify: (c) => c.server ?? '',
+  email: (c) => `${c.host ?? ''}:${c.port || '587'}`,
+  webhook: (c) => c.url ?? '',
+};
+
 const secretKeys = (kind: NotificationAgentKind) => new Set((AGENT_KINDS.find((k) => k.kind === kind)?.fields ?? []).filter((f) => f.secret).map((f) => f.key));
 
 /** Agents as sent to the admin UI: secret fields read back as the mask. */
@@ -68,14 +80,21 @@ export function mergeAgents(next: unknown, prev: NotificationAgent[] | undefined
     const kind = AGENT_KINDS.find((k) => k.kind === x?.kind)?.kind;
     if (!kind) return [];
     const id = typeof x.id === 'string' && x.id ? x.id.slice(0, 64) : newId();
-    const old = (prev ?? []).find((p) => p.id === id);
+    // A stored secret stays with its own kind of agent (an id sent with another kind starts afresh).
+    const old = (prev ?? []).find((p) => p.id === id && p.kind === kind);
     const fields = AGENT_KINDS.find((k) => k.kind === kind)!.fields;
     const config: Record<string, string> = {};
+    const kept: string[] = [];
     for (const f of fields) {
       const v = x.config?.[f.key];
-      if (v === MASK) config[f.key] = old?.config?.[f.key] ?? '';
-      else if (v != null && v !== '') config[f.key] = String(v).slice(0, 2000);
+      if (v === MASK) {
+        config[f.key] = old?.config?.[f.key] ?? '';
+        if (config[f.key]) kept.push(f.label.toLowerCase());
+      } else if (v != null && v !== '') config[f.key] = String(v).slice(0, 2000);
     }
+    // Moved to another server, the agent keeps no stored secret: it is typed again.
+    const address = AGENT_ADDRESS[kind];
+    if (address && old && kept.length) keptSecret(true, address(config), address(old.config ?? {}), kept[0]);
     return [{
       id, kind, name: String(x.name ?? '').slice(0, 80) || AGENT_KINDS.find((k) => k.kind === kind)!.label, enabled: x.enabled !== false,
       events: Array.isArray(x.events) ? x.events.filter((e: unknown) => NOTIFY_EVENTS.includes(e as NotifyEvent)) : [...NOTIFY_EVENTS], config,

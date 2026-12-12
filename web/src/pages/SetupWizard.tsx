@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { AuthResponse } from '@mediamax/shared';
 import { useApp } from '../state/app';
 import { api } from '../api/endpoints';
-import { errorMessage, setToken } from '../api/client';
+import { ApiRequestError, errorMessage, setToken } from '../api/client';
 import { Icon, type IconName } from '../components/Icon';
 import { BrandLogo } from '../components/BrandLogo';
 import { LightField } from '../components/LightField';
@@ -26,6 +26,9 @@ export function SetupWizard() {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // Opened by a name other than the server's address on the home network: the code from the server's log.
+  const [setupCode, setSetupCode] = useState('');
+  const [needsCode, setNeedsCode] = useState(!!system?.setupCodeRequired);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [auth, setAuth] = useState<AuthResponse | null>(null);
@@ -38,12 +41,13 @@ export function SetupWizard() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.system.setup({ serverName: serverName.trim() || 'Vibe', username: username.trim(), password });
+      const res = await api.system.setup({ serverName: serverName.trim() || 'Vibe', username: username.trim(), password, ...(setupCode.trim() ? { setupCode: setupCode.trim() } : {}) });
       // Keep the wizard on screen: store the token now, sign in for real at the end.
       setToken(res.token);
       setAuth(res);
       setStep(2);
     } catch (err) {
+      if (err instanceof ApiRequestError && (err.code === 'setup_code_required' || err.code === 'setup_code_invalid')) setNeedsCode(true);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -88,8 +92,13 @@ export function SetupWizard() {
           <form className="setup-body fade-in" onSubmit={createAdmin}>
             <h1>{tr('web.setupWizard.createYourAdminAccount')}</h1>
             <p className="muted">{tr('web.setupWizard.thisAccountManagesThe')}</p>
+            {needsCode && (
+              <Field label={tr('web.setupWizard.setupCode')} hint={tr('web.setupWizard.setupCodeHint')}>
+                <input className="input" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} required autoFocus />
+              </Field>
+            )}
             <Field label={tr('settings.security.username')}>
-              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
+              <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus={!needsCode} />
             </Field>
             <div className="form-row">
               <Field label={tr('settings.password')}>

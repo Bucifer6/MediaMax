@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const auth = await import('../src/services/auth.ts');
+const { db } = await import('../src/db.ts');
 const { totp } = await import('../src/util/totp.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const oidc = await import('../src/services/oidc.ts');
@@ -95,10 +96,14 @@ test('turning on two-step sign-in needs the current password (a stolen session c
   assert.equal(ok.json().recoveryCodes.length, 8);
   assert.equal(auth.getUser(u.id).totpEnabled, true);
 
-  // An account without a password (single sign-on) has nothing to confirm with, as for a first password.
+  // An account without a password (single sign-on) has nothing to type: it needs a single sign-on made on this device
+  // a moment ago, as for a first password.
   const sso = await auth.createUser({ username: 'tf-sso' });
+  db.run('UPDATE users SET oidc_sub = ? WHERE id = ?', 'https://idp.example|tf-sso', sso.id);
   const { secret: s2 } = auth.totpSetup(sso.id);
-  await auth.totpEnable(sso.id, totp(s2));
+  await assert.rejects(auth.totpEnable(sso.id, totp(s2)), /single sign-on/);
+  const fresh = auth.authenticate(auth.issueToken(sso.id, { deviceId: 'tf-sso-dev' }, undefined, { signedInWith: 'sso' }).token)!;
+  await auth.totpEnable(sso.id, totp(s2), undefined, fresh.deviceRowId);
   assert.equal(auth.getUser(sso.id).totpEnabled, true);
 });
 

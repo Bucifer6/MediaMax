@@ -1,7 +1,15 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.26
+version: 1.0.27
 ---
+
+**Configuración inicial y contraseñas guardadas más seguras en 1.0.27**
+
+- **Configurar un servidor nuevo pide un código de configuración, salvo que lo abras desde tu red doméstica.** Abierta con la dirección del servidor en tu red doméstica, la configuración funciona como antes. Abierta de otra forma (tu dominio o desde internet), el paso de la cuenta de administrador pide un código de configuración de un solo uso. El instalador lo muestra al terminar, y Vibe lo escribe en su registro y en `setup-code.txt` en su carpeta de datos. Cinco códigos incorrectos bloquean esa dirección 15 minutos. Nadie que llegue primero a un servidor nuevo puede quedárselo, ni siquiera con una página web que apunte su propio nombre a tu servidor.
+- **Una sesión robada ya no puede añadir una contraseña, un PIN ni la verificación en dos pasos a una cuenta que no los tiene.** Las cuentas con inicio de sesión único (single sign-on) y los perfiles de casa sin contraseña deben haber iniciado sesión en ese dispositivo en los últimos 10 minutos para añadir uno (con single sign-on, en una cuenta de single sign-on). Si no, Vibe te pide cerrar sesión y volver a iniciarla.
+- **Las claves y contraseñas guardadas se quedan con la dirección para la que se guardaron.** Al cambiar la dirección de Radarr, Sonarr, Bazarr, un servicio de IA, un servicio de notificaciones, Home Assistant, el single sign-on, una fuente de Live TV, el panel de seguridad o una importación de Emby, Jellyfin o Plex, Vibe vuelve a pedir la clave o contraseña en lugar de enviar la guardada a la nueva dirección. Una ruta nueva en el mismo servidor la conserva. Los ajustes de los plugins aún no están cubiertos.
+- **Instalador: se puede bloquear a los visitantes por IPv6.** Con Caddy, Nginx o sin proxy, el instalador da IPv6 a la red de Vibe cuando el servidor lo tiene y Docker es 27 o posterior. Vibe ve entonces la dirección IPv6 propia de cada visitante, así que fail2ban y CrowdSec pueden bloquear a uno; antes todos llegaban desde la misma dirección de Docker y no se podía. Activarlo reinicia los contenedores una vez. `--no-ipv6` mantiene solo IPv4, y el instalador vuelve a IPv4 por sí solo si Docker no puede crear la red.
+- Los cambios están en el servidor y el instalador; las apps de teléfono y TV no cambian. En un servidor ya instalado, el primer `install.sh --upgrade` (o la primera actualización automática semanal) actualiza el instalador y el siguiente activa IPv6.
 
 **Inicios de sesión más seguros, una biblioteca que conserva su historial y listas Subsonic completas en 1.0.26**
 

@@ -15,6 +15,8 @@ Prima dată când deschizi un server nou, asistentul de configurare îți cere:
 3. **Adaugă prima bibliotecă**: un folder cu filme, seriale, muzică sau fotografii (vezi [Biblioteci, scanare și denumirea folderelor](help:admin-libraries)).
 4. **TV live și IPTV**: opțional; alege **Sari deocamdată** dacă nu ai nevoie.
 
+Deschis prin adresa lui din rețeaua de acasă, asta e tot ce cere. Deschis altfel (prin domeniul lui, printr-un proxy invers, sau din afara rețelei), pasul contului de administrator cere și un **cod de configurare** de unică folosință: Vibe îl scrie în jurnal la pornire și îl păstrează în `setup-code.txt` în dosarul lui de date până când serverul e configurat. Așa nimeni altcineva nu poate revendica un server nou înaintea ta.
+
 ## Pașii următori {#next-steps}
 
 | Ce faci | Unde |

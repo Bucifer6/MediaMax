@@ -39,7 +39,11 @@ sudo bash install.sh
 
 The installer asks a few questions (each has a sensible default), shows a summary, and then starts everything
 and waits until Vibe answers. Open the address it prints and **create the administrator account straight
-away**: until then, anyone who reaches the page can claim the server.
+away**. Opened by the server's address on your network, the setup page just asks for the account. Opened any
+other way (your domain, from outside), it also asks for the one-time **setup code** the installer prints, which
+Vibe also writes in its log (`docker compose logs mediamax | grep "setup code"`) and in `config/setup-code.txt`
+until the server is set up. That way nobody else who reaches the page first can claim the server, not even through
+a web page that re-points its own name at your server (DNS rebinding).
 
 Unattended, with flags (or the environment variables listed in `install.sh --help`):
 
@@ -126,7 +130,8 @@ and only services whose configuration changed are restarted.
 Environment variables for unattended runs (each also accepted under its original `MEDIAMAX_*` name; the `.env` file the
 installer writes keeps the `MEDIAMAX_*` keys, which the compose file and proxy templates read): `KINORA_INSTALL_DIR`, `KINORA_DOMAIN`, `ACME_EMAIL`,
 `KINORA_PROXY`, `KINORA_SECURITY`, `KINORA_MEDIA` (comma separated), `KINORA_PUID`, `KINORA_PGID`,
-`MEDIAMAX_TZ`, `MEDIAMAX_HWACCEL`, `MEDIAMAX_HTTP_PORT`, `CLOUDFLARE_TUNNEL_TOKEN`, `MEDIAMAX_IMAGE`, `MEDIAMAX_REF`.
+`MEDIAMAX_TZ`, `MEDIAMAX_HWACCEL`, `MEDIAMAX_HTTP_PORT`, `CLOUDFLARE_TUNNEL_TOKEN`, `MEDIAMAX_IMAGE`, `MEDIAMAX_REF`,
+`KINORA_IPV6` (`yes`/`no`, or `--ipv6` / `--no-ipv6`).
 
 ---
 
@@ -481,6 +486,16 @@ The generated `docker-compose.yml`:
   with your LAN), so only the proxy can tell Vibe a client address: other containers on the network can't.
   With `--proxy existing` it is the whole `mediamax` network (your proxy joins it with no fixed address) plus
   the IP you gave. Without a proxy it is `loopback` only: nobody can fake an address with `X-Forwarded-For`.
+- **IPv6 visitors keep their own address.** With Caddy, Nginx or no proxy, the `mediamax` network gets IPv6
+  (`fd4d:7669:6265::/64`, `MEDIAMAX_SUBNET6`; the proxy is `fd4d:7669:6265::fffa`, which is trusted too) when the
+  host has IPv6 switched on and Docker is 27 or later. On an IPv4-only network Docker hands IPv6 visitors over
+  from the network's gateway instead: they all share one address, so fail2ban and CrowdSec can't ban one of them
+  (the gateway is never banned) and they share Vibe's per-address limits. The choice is kept in `.env`
+  (`MEDIAMAX_IPV6`); `--no-ipv6` turns it off, `--ipv6` on. Changing it re-creates the network, which restarts
+  the containers. If Docker can't create the network with IPv6, the installer falls back to IPv4 by itself.
+  A server installed before 1.0.27 gets it at its second upgrade: the first one only updates the installer itself.
+  A Docker that has `"ip6tables": false` in `/etc/docker/daemon.json` still hands IPv6 visitors over from the
+  gateway: remove that setting.
 - Media folders are mounted **read-only** unless you asked for `:rw`.
 - `no-new-privileges` on every container. Vibe's entrypoint starts as root only to fix the owner of `/config`
   and then drops to PUID/PGID with `setpriv`, which `no-new-privileges` allows; GPU access works through group

@@ -63,6 +63,11 @@ export interface SystemInfo {
   name: string;
   version: string;
   setupRequired: boolean;
+  /**
+   * Setting up from this address needs the one-time setup code the server printed in its log (opened by a name other
+   * than its address on the home network, or from outside it). Only while `setupRequired`.
+   */
+  setupCodeRequired?: boolean;
   /** Public URL configured by the admin, if any. */
   publicUrl: string | null;
   features: FeatureFlags;
@@ -119,6 +124,8 @@ export interface SetupRequest {
   serverName: string;
   username: string;
   password: string;
+  /** The code from the server log, when `SystemInfo.setupCodeRequired` (403 `setup_code_required` otherwise). */
+  setupCode?: string;
 }
 
 /* ------------------------------------------------------------------ */

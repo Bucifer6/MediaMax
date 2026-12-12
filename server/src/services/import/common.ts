@@ -7,6 +7,7 @@ import { db } from '../../db.js';
 import { badRequest, HttpError } from '../../util/errors.js';
 import { nowIso, parseJson, trimTrailingSlashes } from '../../util/misc.js';
 import { getKv, setKv, SECRET_MASK } from '../settings.js';
+import { keptSecret } from '../../util/secrets.js';
 import { fetchFailure, safeFetch, textLimited, TooLargeError } from '../../util/net.js';
 import { addToContainer, createContainer } from '../items.js';
 import { logActivity } from '../activity.js';
@@ -19,6 +20,7 @@ import { syncLiked } from '../music/liked.js';
  */
 
 export const SOURCE_LABEL: Record<ImportSource, string> = { emby: 'Emby', jellyfin: 'Jellyfin', plex: 'Plex' };
+const KEY_NAME: Record<ImportSource, string> = { emby: 'Emby API key', jellyfin: 'Jellyfin API key', plex: 'Plex token' };
 export const isSource = (s: unknown): s is ImportSource => s === 'emby' || s === 'jellyfin' || s === 'plex';
 /** Set-password links are tagged with the importing source (`emby-import` predates the others). */
 export const linkPurpose = (s: ImportSource) => `${s}-import`;
@@ -55,10 +57,11 @@ function normMappings(raw: unknown): ImportPathMapping[] {
 
 export function saveImportConfig(s: ImportSource, patch: Partial<ImportConfig>, admin?: User): ImportConfig {
   const cur = storedConfig(s);
+  const url = patch.url !== undefined ? normUrl(s, patch.url) : cur.url;
   const next: ImportConfig = {
-    url: patch.url !== undefined ? normUrl(s, patch.url) : cur.url,
-    // Saving the mask back (or leaving the field out) keeps the stored key.
-    apiKey: patch.apiKey === undefined || patch.apiKey === SECRET_MASK ? cur.apiKey : String(patch.apiKey ?? '').trim().slice(0, 200),
+    url,
+    // Saving the mask back (or leaving the field out) keeps the stored key, for the server it was saved for.
+    apiKey: patch.apiKey === undefined || patch.apiKey === SECRET_MASK ? keptSecret(cur.apiKey, url, cur.url, KEY_NAME[s]) : String(patch.apiKey ?? '').trim().slice(0, 200),
     pathMappings: patch.pathMappings !== undefined ? normMappings(patch.pathMappings) : cur.pathMappings,
   };
   setKv(configKey(s), next);
@@ -117,7 +120,7 @@ const KEY_HINT: Record<ImportSource, string> = {
 export function connection(s: ImportSource, override: Partial<Pick<ImportConfig, 'url' | 'apiKey'>> = {}): Conn {
   const c = storedConfig(s);
   const url = override.url !== undefined && override.url !== '' ? normUrl(s, override.url) : c.url;
-  const apiKey = override.apiKey && override.apiKey !== SECRET_MASK ? String(override.apiKey).trim() : c.apiKey;
+  const apiKey = override.apiKey && override.apiKey !== SECRET_MASK ? String(override.apiKey).trim() : keptSecret(c.apiKey, url, c.url, KEY_NAME[s]);
   if (!url) throw badRequest(`Enter the address of your ${SOURCE_LABEL[s]} server first`);
   if (!apiKey) throw badRequest(KEY_HINT[s]);
   return { source: s, url, apiKey };

@@ -2979,6 +2979,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'web.wrapped.whoSpentWatchingListening': '{who} a petrecut vizionând și ascultând',
   'web.setupWizard.shownOnEveryDevice': 'Afișat pe fiecare dispozitiv și pe ecranul de autentificare. Îl poți schimba oricând din Branding.',
   'web.setupWizard.confirmPassword': 'Confirmă parola',
+  'web.setupWizard.setupCode': 'Cod de configurare',
+  'web.setupWizard.setupCodeHint': 'Ai deschis pagina cu alt nume decât adresa serverului din rețeaua ta. Copiază codul de configurare din jurnalul serverului sau din setup-code.txt din dosarul lui de date.',
   'web.setupWizard.welcomeToVibe': 'Bun venit în Vibe',
   'web.setupWizard.moviesShowsMusicPhotos': 'Filme, seriale, muzică, fotografii, TV live, IPTV și DVR — toate pe propriul server, în stilul tău. Hai să te configurăm în mai puțin de un minut.',
   'web.setupWizard.createYourAdminAccount': 'Creează contul de administrator',

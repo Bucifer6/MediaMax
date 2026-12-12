@@ -157,9 +157,11 @@ test('a PIN can only be set or removed with the current password, and a set-pass
   await assert.rejects(auth.updateMe(user.id, { pin: '4321', currentPassword: 'wrong-password' }), /current password/);
   assert.equal((await auth.updateMe(user.id, { pin: '4321', currentPassword: 'password123' })).hasPin, true);
   await assert.rejects(auth.updateMe(user.id, { pin: '' }), /current password/);
-  // Accounts without a password have nothing stronger to ask for.
+  // Accounts without a password have nothing to type: a sign-in made on this device a moment ago stands in for it.
   const open = await auth.createUser({ username: 'sr14-nopass' });
-  assert.equal((await auth.updateMe(open.id, { pin: '1234' })).hasPin, true);
+  await assert.rejects(auth.updateMe(open.id, { pin: '1234' }), /sign in again/);
+  const fresh = auth.authenticate(auth.issueToken(open.id, { deviceId: 'sr14-nopass-dev' }, undefined, { signedInWith: 'passwordless' }).token)!;
+  assert.equal((await auth.updateMe(open.id, { pin: '1234' }, fresh.deviceRowId)).hasPin, true);
   const { createPasswordLink, usePasswordLink } = await import('../src/services/passwordLinks.ts');
   const { token } = createPasswordLink(user.id, 'reset', null);
   await usePasswordLink(token, { password: 'brand-new-pass' } as never);

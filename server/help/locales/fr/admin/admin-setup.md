@@ -15,6 +15,8 @@ La première fois que vous ouvrez un nouveau serveur, l’assistant de configura
 3. **Ajoutez votre première bibliothèque** : un dossier de films, de séries, de musique ou de photos (voir [Bibliothèques, analyse et nommage des dossiers](help:admin-libraries)).
 4. **TV en direct et IPTV** : facultatif ; choisissez **Passer pour l’instant** si vous n’en avez pas besoin.
 
+Ouvert par son adresse sur votre réseau domestique, il ne demande rien de plus. Ouvert autrement (par son domaine via un proxy inverse, ou depuis l'extérieur de votre réseau), l'étape du compte administrateur demande aussi un **code de configuration** à usage unique : Vibe l'écrit dans son journal au démarrage et le garde dans `setup-code.txt` dans son dossier de données jusqu'à ce que le serveur soit configuré. Ainsi, personne d'autre ne peut s'approprier un nouveau serveur avant vous.
+
 ## Étapes suivantes {#next-steps}
 
 | À faire | Où |

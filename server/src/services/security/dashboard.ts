@@ -6,6 +6,7 @@ import type { SecurityBanRequest, SecurityCount, SecurityDashboardSettings, Secu
 import { config } from '../../config.js';
 import { getKv, setKv, SECRET_MASK as MASK } from '../settings.js';
 import { badRequest } from '../../util/errors.js';
+import { keptSecret } from '../../util/secrets.js';
 import { csBan, csOverview, csUnban, type CsConfig } from './crowdsec.js';
 import { f2bBan, f2bStatus, f2bUnban } from './fail2ban.js';
 
@@ -43,7 +44,10 @@ export function publicSecuritySettings(): SecurityDashboardSettings {
 export function saveSecuritySettings(patch: Partial<SecurityDashboardSettings>): SecurityDashboardSettings {
   const cur = getKv<Partial<SecurityDashboardSettings>>(KV, {});
   const curFull = getSecuritySettings();
-  const pw = patch.crowdsec?.password === MASK ? curFull.crowdsec.password : patch.crowdsec?.password;
+  // The stored password (the installer's, or one saved here) goes only to the Local API it was saved for.
+  const pw = patch.crowdsec?.password === MASK
+    ? keptSecret(curFull.crowdsec.password, patch.crowdsec.url === undefined ? curFull.crowdsec.url : patch.crowdsec.url, curFull.crowdsec.url, 'CrowdSec password')
+    : patch.crowdsec?.password;
   const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 500) : null);
   const next: Partial<SecurityDashboardSettings> = {
     ...cur,

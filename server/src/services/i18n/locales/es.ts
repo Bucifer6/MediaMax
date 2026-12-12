@@ -2906,6 +2906,8 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'web.wrapped.whoSpentWatchingListening': '{who} pasó viendo y escuchando',
   'web.setupWizard.shownOnEveryDevice': 'Se muestra en todos los dispositivos y en la pantalla de inicio de sesión. Puedes cambiarlo cuando quieras en Personalización de marca.',
   'web.setupWizard.confirmPassword': 'Confirmar contraseña',
+  'web.setupWizard.setupCode': 'Código de configuración',
+  'web.setupWizard.setupCodeHint': 'Has abierto esta página con un nombre distinto de la dirección del servidor en tu red. Copia el código de configuración del registro del servidor o de setup-code.txt en su carpeta de datos.',
   'web.setupWizard.welcomeToVibe': 'Te damos la bienvenida a Vibe',
   'web.setupWizard.moviesShowsMusicPhotos': 'Películas, series, música, fotos, TV en directo, IPTV y DVR: todo en tu propio servidor y a tu estilo. Vamos a configurarlo en menos de un minuto.',
   'web.setupWizard.createYourAdminAccount': 'Crea tu cuenta de administrador',

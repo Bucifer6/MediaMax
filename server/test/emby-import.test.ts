@@ -194,7 +194,11 @@ test('connection test reports the server and rejects a wrong key', async () => {
   const bad = await emby.testConnection({ apiKey: 'wrong' });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /rejected the API key/);
-  const down = await emby.testConnection({ url: 'http://127.0.0.1:1' });
+  // The saved key goes only to the saved server: another address needs one typed in.
+  const moved = await emby.testConnection({ url: 'http://127.0.0.1:1' });
+  assert.equal(moved.ok, false);
+  assert.match(moved.message, /enter the Emby API key again/);
+  const down = await emby.testConnection({ url: 'http://127.0.0.1:1', apiKey: 'typed-key' });
   assert.equal(down.ok, false);
   assert.match(down.message, /Can't reach Emby/);
 });
