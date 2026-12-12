@@ -196,6 +196,9 @@ test('a poll that found many changed folders on a share that stopped answering a
   for (const t of tops) touch(path.join(t, `${path.basename(t)}.mkv`));
   addLib('ss-units', [root]);
   await scanLibrary('ss-units');
+  // These are not real video, so each scan would probe all 30 again (30 ffprobe runs): the time below is the scope
+  // check's, not ffprobe's (which took over 4 s on a loaded machine). Mark them probed, as real files would be.
+  db.run("UPDATE media SET probed_at = '2026-01-01T00:00:00.000Z' WHERE path LIKE ?", `${root}%`);
   // Deciding whether each change is a folder (lstat) gets no answer; each call would hold a thread for good.
   let calls = 0;
   const restore = hangWhere(['lstat'], (_n, p) => tops.includes(p) && ++calls > 0);

@@ -126,7 +126,11 @@ async function walk(root: string, accept: (e: string) => boolean, skipped: Skipp
       } catch (e) {
         if (e instanceof NotResponding) throw e;
         // EACCES, or a transient EIO on a network share: its files are unknown, not gone (a folder that vanished is gone).
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') o.failed?.push(dir);
+        // The folder the walk starts from counts as unreadable whatever the error: it answered a moment ago (rootExists,
+        // or access() for a changed folder), so ENOENT there is a share that dropped for a moment (autofs remounting, a
+        // mapped drive reconnecting). Taken as deleted, every item below it went with its watch history once the folder
+        // listed again for the check after the walk. A folder really gone fails that check, or the next scan sees it.
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || dir === (o.start ?? root)) o.failed?.push(dir);
         log.warn(`Cannot read ${dir}: ${(e as Error).message}`);
         continue;
       }

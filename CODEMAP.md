@@ -152,7 +152,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Watch out (data): media is removed only when every chosen library folder answered during the walk and still lists
   something afterwards. Folders that failed, stalled or were filtered out (`rootFilter`), and a root that is empty while
   it still has media in the database (an unmounted share's mount point), keep their items. Only ENOENT counts as
-  deleted. Paths are compared after `path.resolve` with a trailing separator, case-insensitively on win32. Before 1.0.25
+  deleted, and not for the folder a walk starts from (a library folder, or a poll's changed folder): it answered a
+  moment before, so ENOENT there is a share that bounced. Paths are compared after `path.resolve` with a trailing separator, case-insensitively on win32. Before 1.0.25
   a share that answered the start-of-scan check late lost its films and everyone's watch history.
 - Watch out: every fs call of a scan has the `rootTiming` limit (15 s): the walk through `timed()`, the pass after it
   (artwork listings, NFOs, theme folders, sidecar subtitles, EDL, desc.txt) through `scanCall`. A call that gets no
@@ -164,7 +165,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   isIgnoredName`: dot-names, @eaDir, @Recycle, #recycle, #snapshot, $RECYCLE.BIN, System Volume Information, lost+found);
   `storage/dirwatch.ts IGNORED_DIRS` holds the same list for the watchers.
 - Watch out (tasks): `run()` may resolve `'skipped'` (a disk-filtered run with nothing to do: nothing recorded);
-  `runTask` resolves whether it succeeded, and the disk-friendly `piggyback` marks a disk done only then. "Scan all
+  `runTask` resolves whether it succeeded, and the disk-friendly `piggyback` marks a disk done only then; after a
+  failed run there, a woken disk (playback start, watcher scan, the 5-minute power-state check) doesn't run that task
+  again for 30 min, doubling up to its interval (`tasks.piggybackRetryMinutes`, in memory); an admin's "run postponed
+  work now" (`piggyback(key)` without `woken`) doesn't wait. "Scan all
   libraries" fails naming each library's `missed` folders; a failed scheduled run of a task with `retryMinutes` (scan:
   30) is due again at `retryAt` (KV `task:<id>`, hidden from the API), doubling with each failure in a row (`failures`)
   until the interval comes sooner. With a disk filter it scans only the folders on awake disks (`rootFilter`), so a

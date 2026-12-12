@@ -494,6 +494,16 @@ export const isTaskRunning = (id: string) => running.has(id);
 export const taskSupportsDiskFilter = (id: string) => !!allDefs().find((x) => x.id === id)?.diskFilter;
 
 /**
+ * How long a postponed task waits before a woken disk runs its share again, after `failures` failed runs there in a
+ * row: its retryMinutes (30 when it has none), twice as long after each further failure, at most its interval (a day
+ * when it has none). Same steps as a failed scheduled run's retry.
+ */
+export function piggybackRetryMinutes(id: string, failures: number): number {
+  const d = allDefs().find((x) => x.id === id);
+  return Math.min((d?.retryMinutes ?? 30) * 2 ** (failures - 1), d?.interval() || 24 * 60);
+}
+
+/**
  * Run a task now; resolves whether it succeeded (false: it failed, or was not started). With `filter` (a disk-friendly
  * piggyback run) only that share of the work is done, so the task's last-run time is left alone and the rest still
  * runs in the maintenance window.

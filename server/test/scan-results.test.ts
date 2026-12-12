@@ -324,3 +324,66 @@ test('a postponed scan is marked done for a disk only once a run on that disk re
     dropLib('sr-pig');
   }
 });
+
+test('a postponed scan that failed for a disk is not run again each time the disk wakes: it waits 30 minutes, then an hour…', async (t) => {
+  const base = mkRoot('wake');
+  const healthy = path.join(base, 'Healthy');
+  const films = path.join(base, 'Films');
+  const gone = path.join(base, 'Old Films'); // renamed away; the library still lists it
+  touch(path.join(healthy, 'Heat (1995)', 'Heat (1995).mkv'));
+  touch(path.join(films, 'Alien (1979)', 'Alien (1979).mkv'));
+  addLib('sr-wake-h', 'Healthy', [healthy]);
+  addLib('sr-wake-f', 'Films', [films, gone]);
+  storage._resetStorage();
+  // Scans of the healthy library on the same disk: each one reads a disk that disk-friendly mode wants left alone.
+  let scans = 0;
+  const orig = events.toAdmins;
+  events.toAdmins = function (ev: any) {
+    if (ev.type === 'library.scan' && ev.status === 'started' && ev.libraryId === 'sr-wake-h') scans++;
+    return orig.call(this, ev);
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const later = (min: number) => t.mock.timers.tick(min * 60000);
+  try {
+    const key = storage.diskKeyForPath(films);
+    assert.equal(storage.diskKeyForPath(healthy), key);
+    assert.equal(storage.diskKeyForPath(gone), key);
+    storage._queue().defer('scan-libraries');
+    assert.equal(await storage.piggyback(key, true), 1, 'the disk woke: its share of the scan runs');
+    assert.equal(taskState().lastResult, 'error');
+    assert.equal(scans, 1);
+
+    // Every playback start, watcher scan and 5-minute check while the disk spins tells it the disk is awake again.
+    assert.equal(await storage.piggyback(key, true), 0);
+    storage.noteDiskAwake(films, 0);
+    await wait(300);
+    later(29);
+    assert.equal(await storage.piggyback(key, true), 0);
+    assert.equal(scans, 1, 'no scan in the first half hour');
+    later(1);
+    storage.noteDiskAwake(films, 0);
+    for (let i = 0; i < 750 && (scans < 2 || tasks.isTaskRunning('scan-libraries')); i++) await wait(20);
+    assert.equal(scans, 2, 'after 30 minutes the next wake runs it');
+    later(59);
+    assert.equal(await storage.piggyback(key, true), 0);
+    later(1);
+    assert.equal(await storage.piggyback(key, true), 1, 'then after an hour');
+    assert.equal(scans, 3);
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map((f) => tasks.piggybackRetryMinutes('scan-libraries', f)), [30, 60, 120, 240, 360, 360], 'at most the 6-hour interval');
+
+    // The folder is back. A wake still waits, but an admin's "run postponed work now" doesn't, and catches the disk up.
+    touch(path.join(gone, 'Brazil (1985)', 'Brazil (1985).mkv'));
+    assert.equal(await storage.piggyback(key, true), 0);
+    assert.equal(storage._queue().isDeferred('scan-libraries'), true, 'still to do for that disk');
+    assert.equal(await storage.piggyback(key), 1);
+    assert.equal(storage._queue().isDeferred('scan-libraries'), false);
+    assert.deepEqual(files('sr-wake-f'), ['Alien (1979).mkv', 'Brazil (1985).mkv']);
+    assert.equal(scans, 4);
+  } finally {
+    events.toAdmins = orig;
+    storage._resetStorage();
+    dropLib('sr-wake-h');
+    dropLib('sr-wake-f');
+  }
+});

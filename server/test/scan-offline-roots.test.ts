@@ -194,6 +194,59 @@ test('a library folder saved with a trailing separator keeps its items when it c
   }
 });
 
+test('a folder that answered and then says it is not there while the walk reads it (a share remounting) keeps its items', async () => {
+  const root = mkRoot('bounce');
+  touch(path.join(root, 'Heat (1995)', 'Heat (1995).mkv'));
+  touch(path.join(root, 'Alien (1979)', 'Alien (1979).mkv'));
+  addLib('so-bounce', 'Films', [root]);
+  const enoent = (p: string) => Object.assign(new Error(`ENOENT: no such file or directory, scandir '${p}'`), { code: 'ENOENT' });
+  /** The walk's listing of `dir` fails with ENOENT once; it lists fine again for the check after the walk. */
+  const dropOnce = (dir: string) => {
+    let n = 0;
+    const restore = stub(dir, ['readdir'], (_n, p, real) => (p === dir && n++ === 0 ? Promise.reject(enoent(p)) : real()));
+    return { restore, fired: () => n > 0 };
+  };
+  try {
+    await scanLibrary('so-bounce');
+    markWatched('so-bounce', 'Heat (1995).mkv');
+    const before = watched();
+
+    // A full scan: the library folder answered the check before the walk.
+    let drop = dropOnce(root);
+    let r;
+    try {
+      r = await scanLibrary('so-bounce');
+    } finally {
+      drop.restore();
+    }
+    assert.equal(drop.fired(), true);
+    assert.deepEqual(files('so-bounce'), ['Alien (1979).mkv', 'Heat (1995).mkv'], 'not taken for "everything deleted"');
+    assert.equal(watched(), before, 'and the watch history stays');
+    assert.equal(r.complete, false, 'the scheduled scan names it');
+    assert.deepEqual(r.missed, [root]);
+
+    // A poll's partial scan: the changed folder answered access() just before its walk.
+    const unit = path.join(root, 'Heat (1995)');
+    drop = dropOnce(unit);
+    try {
+      r = await scanLibrary('so-bounce', { paths: [unit] });
+    } finally {
+      drop.restore();
+    }
+    assert.equal(drop.fired(), true);
+    assert.deepEqual(files('so-bounce'), ['Alien (1979).mkv', 'Heat (1995).mkv']);
+    assert.deepEqual(r.missed, [unit], 'the poll scans it again');
+
+    // Really deleted: the next scan removes it.
+    fs.rmSync(unit, { recursive: true });
+    r = await scanLibrary('so-bounce', { paths: [unit] });
+    assert.deepEqual(files('so-bounce'), ['Alien (1979).mkv']);
+    assert.equal(r.complete, true);
+  } finally {
+    dropLib('so-bounce');
+  }
+});
+
 test('a partial scan keeps a changed folder that cannot be read for a moment; one that was deleted goes', async () => {
   const root = mkRoot('partial');
   touch(path.join(root, 'Heat (1995)', 'Heat (1995).mkv'));
