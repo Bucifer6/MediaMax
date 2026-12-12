@@ -273,8 +273,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Players get the job's own playlist (`TranscodeJob.liveSync` / `livePlaylist`), never ffmpeg's `ff.m3u8`: TARGETDURATION
   is pinned per job and never lowered (RFC 8216); MEDIA-SEQUENCE comes from a per-job counter; a restarted run gets
   EXT-X-DISCONTINUITY, counted in DISCONTINUITY-SEQUENCE as it scrolls off; the window keeps at least 16 entries and
-  3 × TD but at most 24 (`LIVE_LIST_MAX`: ffmpeg keeps a file for `-hls_list_size 16` + `-hls_delete_threshold 17`), and
-  lists only segments whose files exist. The first playlist (`waitForPlaylist(…, 2 × segmentSeconds)`) waits for two
+  3 × TD but at most 24 (`LIVE_LIST_MAX`; ffmpeg lists 24 itself, `-hls_list_size 24` + `-hls_delete_threshold 9`, so
+  the job never lists a segment ffmpeg has taken off its own list: ffmpeg also deletes by duration, and one long segment
+  leaving its list used to delete most of the rest at once), and lists only segments whose files exist. It carries
+  `#EXT-X-START:TIME-OFFSET=-12` (at least 3 × TD, `LIVE_START_BEHIND_SECONDS`): players start 3 × TD back by default,
+  only 6 s with 2-s segments, and viewers joining a running channel need the 12 s 1.0.24 gave them (L29); a cold first
+  playlist is shorter, so they start at its first segment. The first playlist (`waitForPlaylist(…, 2 × segmentSeconds)`) waits for two
   segments and 4 s of media (about 3.8 s for an encode, 7.6 s for a copy with 4-s keyframes; one segment at the 30-s
   limit). `sweepLiveSegments` removes earlier runs' files; a segment older than the playlist is a 404 at once
   (`liveSegmentGone`). A CPU encode of a channel of unknown height is not upscaled (`heightIsLimit`); GPU chains still

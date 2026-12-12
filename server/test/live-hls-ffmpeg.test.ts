@@ -1,6 +1,6 @@
 // Live TV with the real ffmpeg (skipped without it): a cold channel's playlist keeps one target duration, segments
 // come at least every 1.5 target durations (RFC 8216 6.2.1, AVPlayer stalls otherwise), the first playlist holds two
-// segments; and an SD channel is not scaled up to 1080 lines.
+// segments, players are told to start 12 s back; and an SD channel is not scaled up to 1080 lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,19 +40,23 @@ test('a cold live encode: one target duration in every playlist version, a new s
   await job.waitForPlaylist(30000, 2 * job.segmentSeconds);
   const coldStartMs = Date.now() - t0;
   t.diagnostic(`cold start: the first playlist was ready after ${coldStartMs} ms`);
-  const versions: { at: number; td: number; durs: number[]; newest: number }[] = [];
+  const versions: { at: number; td: number; durs: number[]; newest: number; start: string | undefined }[] = [];
   const end = Date.now() + 12000;
   while (Date.now() < end) {
     const pl = job.rewrittenPlaylist('?t');
     const durs = [...pl.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => Number(m[1]));
     const segs = [...pl.matchAll(/seg(\d+)\.ts/g)].map((m) => Number(m[1]));
     const td = Number(pl.match(/#EXT-X-TARGETDURATION:(\d+)/)?.[1]);
-    if (!versions.length || versions.at(-1)!.newest !== segs.at(-1)) versions.push({ at: Date.now(), td, durs, newest: segs.at(-1)! });
+    const start = pl.match(/#EXT-X-START:TIME-OFFSET=(\S+)/)?.[1];
+    if (!versions.length || versions.at(-1)!.newest !== segs.at(-1)) versions.push({ at: Date.now(), td, durs, newest: segs.at(-1)!, start });
     await new Promise((r) => setTimeout(r, 100));
   }
   const first = versions[0];
   assert.ok(first.durs.reduce((a, b) => a + b, 0) >= 3.9, `the first playlist holds ${first.durs.join(' + ')} s`);
   assert.deepEqual([...new Set(versions.map((v) => v.td))], [2], 'the target duration never changes');
+  // Players joining later start 12 s back (6 s, 3 × TD, is too little in hand); the first playlist is shorter, so they
+  // start at its first segment.
+  assert.deepEqual([...new Set(versions.map((v) => v.start))], ['-12.0']);
   for (const v of versions) for (const d of v.durs) assert.ok(Math.round(d) <= v.td, `EXTINF ${d} above TD ${v.td}`);
   const gaps = versions.slice(1).map((v, i) => (v.at - versions[i].at) / 1000);
   t.diagnostic(`new segments ${versions.length - 1} times in 12 s; longest wait ${Math.max(...gaps).toFixed(2)} s`);
