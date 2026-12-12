@@ -51,9 +51,13 @@ export function parseMovieName(name: string, opts: { folder?: boolean } = {}): P
   // "Title (2010)" or "Title [2010]"
   let m = s.match(/^(.*?)[\s._]*[([](\d{4})[)\]]/);
   if (m && +m[2] > 1880 && +m[2] < 2100) return { title: cleanTitle(m[1]) || cleanTitle(s), year: +m[2], edition, tmdbId: tmdb, imdbId: imdb };
-  // "Title.2010.1080p"
-  m = s.match(/^(.*?)[\s._-]+((?:19|20)\d{2})(?=[\s._-]|$)/);
-  if (m && cleanTitle(m[1])) return { title: cleanTitle(m[1]), year: +m[2], edition, tmdbId: tmdb, imdbId: imdb };
+  // "Title.2010.1080p". A year-like number right before another one is part of the title: "Blade.Runner.2049.2017.1080p"
+  // is from 2017 (taking 2049 matched the wrong film). A later one further on is not ("Movie.2009.Remastered.2019").
+  const years = [...s.matchAll(/[\s._-]+((?:19|20)\d{2})(?=[\s._-]|$)/g)].filter((y) => cleanTitle(s.slice(0, y.index)));
+  let k = 0;
+  while (k + 1 < years.length && years[k + 1].index === years[k].index + years[k][0].length) k++;
+  const y = years[k];
+  if (y) return { title: cleanTitle(s.slice(0, y.index)), year: +y[1], edition, tmdbId: tmdb, imdbId: imdb };
   return { title: cleanTitle(s), year: null, edition, tmdbId: tmdb, imdbId: imdb };
 }
 
@@ -90,6 +94,12 @@ export function parseEpisodeName(name: string): ParsedEpisode {
   // Leading number: "05 - Title"
   m = s.match(/^(\d{1,3})(?:\s*[-.]\s*|\s+)(.+)$/);
   if (m) return { show: null, season: null, episode: +m[1], episodeEnd: null, title: epTitle(m[2]), airDate: null };
+  // Absolute numbering (anime releases): "[Group] Show - 01 (1080p) [CRC]", "Show - 1071 [1080p]", "Show - 05v2 - Title".
+  // The number ends the name or comes before a tag or " - "; a year is not an episode ("Show - 2019 Special").
+  m = s.match(/^(.*?)[\s_]+-[\s_]+(\d{1,4})(?:v\d)?(?=$|[\s_]*[[(]|[\s_]+-[\s_])(.*)$/);
+  if (m && !/^(?:19|20)\d{2}$/.test(m[2])) {
+    return { show: cleanTitle(m[1]) || null, season: null, episode: +m[2], episodeEnd: null, title: epTitle(m[3].replace(/\([^)]*\)/g, ' ')), airDate: null };
+  }
   return { show: null, season: null, episode: null, episodeEnd: null, title: cleanTitle(s) || null, airDate: null };
 }
 

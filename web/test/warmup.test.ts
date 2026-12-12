@@ -79,14 +79,26 @@ test('start position, audio preference and warmable items', () => {
   assert.equal(warmStartMs({ durationMs: 100000, userData: ud(50000) }), 50000);
   assert.equal(warmStartMs({ durationMs: 100000, userData: ud(99000) }), 0, 'finished: from the start');
   assert.equal(warmStartMs({ durationMs: 100000, userData: ud(50000, true) }), 50000, 're-watched title with saved position resumes (matches isResumable)');
-  const media = [{ audioStreams: [{ index: 1, language: 'eng', default: true }, { index: 2, language: 'fra', default: false }] }] as any;
-  assert.equal(preferredAudioIndex({ media }, 'fr'), 2);
-  assert.equal(preferredAudioIndex({ media }, 'en'), undefined, 'default track: no explicit index (as the player)');
-  assert.equal(preferredAudioIndex({ media }, null), undefined);
+  const media = [{ audioStreams: [{ index: 1, language: 'eng', default: true }, { index: 2, language: 'fre', default: false }] }] as any;
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'fr' }), 2);
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'en' }), undefined, 'default track: no explicit index (as the player)');
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: null }), undefined);
   assert.equal(canWarmItem({ type: 'movie', media: [{ remote: false }] } as any), true);
   assert.equal(canWarmItem({ type: 'movie', media: [{ remote: true }] } as any), false, 'IPTV / remote files are not warmed');
   assert.equal(canWarmItem({ type: 'album' } as any), false);
   assert.equal(canWarmItem({ type: 'episode' } as any), true, 'media unknown: the server decides');
+});
+
+test('the warm-up asks for the audio track the player picks (server language codes, second language, Original)', () => {
+  // The server stores 3-letter codes ('ger', 'spa', 'jpn'); the preference is 2 letters. The plan key includes the
+  // audio index, so any difference means the warm job is never used.
+  const media = [{ audioStreams: [{ index: 1, language: 'eng', default: true }, { index: 2, language: 'ger', default: false }, { index: 3, language: 'spa', default: false }, { index: 4, language: 'jpn', default: false }] }] as any;
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'de' }), 2);
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'es' }), 3);
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'fr', secondaryAudioLanguage: 'ja' }), 4, 'second language');
+  assert.equal(preferredAudioIndex({ media, originalLanguage: 'ja' }, { audioLanguage: 'original' }), 4, 'Original, known');
+  assert.equal(preferredAudioIndex({ media }, { audioLanguage: 'original', secondaryAudioLanguage: 'de' }), undefined, 'Original unknown: the server picks');
+  assert.equal(preferredAudioIndex({ media: [] }, { audioLanguage: 'de' }), undefined);
 });
 
 test('metered connections', () => {

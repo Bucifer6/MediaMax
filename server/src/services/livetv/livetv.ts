@@ -17,7 +17,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob } from '../transcoder.js';
-import { assertCanStartSession, getSession, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
+import { assertCanStartSession, countEncoders, encoderLoad, getSession, reclaimWarmTranscodes, registerSession, replacedSessionIds, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import type { AuthContext } from '../auth.js';
@@ -923,6 +923,16 @@ function liveShared(key: string): SharedLive | undefined {
   return sh;
 }
 
+/**
+ * Live re-encodes are encoders like a film's transcode (a remux only copies): one per shared job, however many watch
+ * it. Not counted: a job kept warm for channel flipping (nobody on it), or one only `except` sessions are on.
+ */
+countEncoders('live', (except) => [...sharedLive.values()].filter((sh) => {
+  if (sh.job.opts.videoCopy || sh.job.ended) return false;
+  const leaving = except ? [...except].filter((id) => liveJobBySession.get(id) === sh.job).length : 0;
+  return sh.refs > leaving;
+}).length);
+
 export const activeUpstreams = (sourceId: string) => (upstreamCounts.get(sourceId) ?? 0) + [...sharedLive.keys()].filter((k) => liveShared(k)?.sourceId === sourceId).length;
 
 /** Transcode job ids (directories) of live remuxes in use: shared channel jobs and the jobs viewers still hold. */
@@ -1097,6 +1107,15 @@ async function playChannelOn(
   let shared = liveShared(key);
   if (!shared) {
     checkConnectionLimit(src, ctx, base.multiview);
+    if (reencode) {
+      // One more encoder: refused like a film's transcode when the server runs as many as it may (this device's own
+      // stream, which this one replaces, doesn't count).
+      const own = replacedSessionIds(ctx.deviceRowId, { multiview: base.multiview });
+      reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
+      if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent) {
+        throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
+      }
+    }
     const job = new TranscodeJob(newId(), {
       input: upstream, inputArgs: channelInputArgs(r, upstream), startSec: 0, durationSec: null, mode: 'live', liveResume: !catchup, label: channel.name,
       audioIndex: null, audioCopy: false, videoCopy: !reencode, bitrate: 8000, maxHeight: reencode ? 1080 : null, sourceHeight: null, sourceCodec: null, hdr: false, hasVideo: !radio,

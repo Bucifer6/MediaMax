@@ -66,6 +66,12 @@ export const REMOTE_HELP: { keys: string; action: string }[] = [
 const send = (target: Element | null, key: string, shiftKey = false) =>
   (target ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
 
+/** Whether the viewer has Live TV (Layout sets it, as for its nav): the Guide key opens the guide only then. */
+let liveTvAllowed = true;
+export function setRemoteLiveTv(on: boolean) {
+  liveTvAllowed = on;
+}
+
 function goTo(path: string) {
   // React Router (BrowserRouter) follows popstate.
   window.history.pushState({}, '', path);
@@ -100,6 +106,7 @@ function handleRemote(key: string, target: Element | null): boolean {
       return false;
     case 'Guide': case 'ChannelList':
       if (live && key === 'ChannelList') { send(target, 'l'); return true; }
+      if (!liveTvAllowed) return false;
       goTo('/livetv/guide');
       return true;
     case 'ColorF0Red': case 'ClosedCaptionToggle': case 'Subtitle': case 'Caption':

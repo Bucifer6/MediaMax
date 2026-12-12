@@ -27,7 +27,8 @@ interface Candidate {
 export function parseFilters(b: Partial<RouletteSpinRequest> | undefined): RouletteFilters {
   const body = b ?? {};
   const kind: RouletteKind = body.kind === 'series' ? 'series' : 'movie';
-  const mood = typeof body.mood === 'string' && body.mood in MOODS ? (body.mood as RouletteMood) : null;
+  // Own keys only: `constructor` is not a mood.
+  const mood = typeof body.mood === 'string' && Object.hasOwn(MOODS, body.mood) ? (body.mood as RouletteMood) : null;
   return {
     kind,
     libraryIds: clampList(body.libraryIds),

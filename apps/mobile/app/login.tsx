@@ -469,7 +469,9 @@ function LinkCodePanel({ onLinked }: { onLinked: (auth: { token: string; user: N
             await onLinked({ token: r.token, user: r.user });
             return;
           }
-          if (r.status === 'expired' || new Date(c.expiresAt).getTime() < Date.now()) {
+          // The server says when the code ran out: a TV clock minutes ahead read every new code as expired and
+          // replaced it every 3 s, before anyone could type it.
+          if (r.status === 'expired') {
             setNonce((n) => n + 1);
             return;
           }

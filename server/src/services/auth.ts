@@ -17,7 +17,7 @@ import { getBranding } from './branding.js';
 import { logActivity } from './activity.js';
 import { bus } from './events.js';
 import { imageUrl, registerImage } from './images.js';
-import { defaultPermissions, defaultQuotas, normalizePermissions, normalizeQuotas, storedPermissions, storedQuotas } from './requestPerms.js';
+import { capProfilesToOwner, defaultPermissions, defaultQuotas, normalizePermissions, normalizeQuotas, ownerPermissions, storedPermissions, storedQuotas } from './requestPerms.js';
 import { builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
 import { isHexColor } from './playerPrefs.js';
 import { isLocale } from './i18n/core.js';
@@ -499,7 +499,9 @@ export async function updateUser(id: string, req: UpdateUserRequest, actorId: st
   if (req.password !== undefined && !req.password && adminAfter && !cur.oidc_sub) throw badRequest('Administrators must keep a password');
   // A password reset is account recovery: a PIN someone else set must not keep working (unless one is set with it).
   if (patch.password_hash !== undefined && req.pin === undefined) Object.assign(patch, { pin_hash: null, pin_length: null });
+  const permsBefore = !cur.parent_user_id && (patch.request_perms !== undefined || patch.is_admin !== undefined) ? ownerPermissions(cur) : null;
   db.update('users', id, patch);
+  if (permsBefore) capProfilesToOwner(id, permsBefore);
   // Library access and rating caps bound what music a person (and, through the owner, their profiles) may hear.
   if (patch.library_ids !== undefined || patch.max_rating !== undefined || patch.is_admin !== undefined) invalidateAllowed();
   if (patch.pin_hash !== undefined) clearFailures(`p:${id}`);
@@ -673,7 +675,7 @@ export interface AuthContext {
 
 const PLATFORMS: Platform[] = ['web', 'ios', 'android', 'tvos', 'androidtv', 'roku', 'other'];
 
-function normDevice(d: Partial<DeviceInfo>): DeviceInfo {
+export function normDevice(d: Partial<DeviceInfo>): DeviceInfo {
   return {
     deviceId: String(d.deviceId || newId()).slice(0, 128),
     deviceName: String(d.deviceName || 'Unknown device').slice(0, 128),
@@ -712,7 +714,9 @@ export function authenticate(token: string | undefined | null): AuthContext | nu
 }
 
 // Tickets are single-use and bound to both the device session and the requested operation.
-const tickets = new Map<string, { device: string; purpose: string; expires: number }>();
+const tickets = new Map<string, { device: string; account: string; purpose: string; expires: number }>();
+/** Live tickets per account (its profiles included), so one account can't use up the server-wide pool. */
+export const TICKETS_PER_ACCOUNT = 64;
 export function issueDeviceTicket(ctx: AuthContext, purpose: string): string {
   if (ctx.viaUrlToken || ctx.deviceRowId.startsWith('apikey:')) throw forbidden('Device sign-in required');
   const now = Date.now();
@@ -720,9 +724,12 @@ export function issueDeviceTicket(ctx: AuthContext, purpose: string): string {
     if (value.expires > now) break;
     tickets.delete(id);
   }
-  if (tickets.size >= 4096) throw new HttpError(429, 'Too many pending tickets', 'rate_limited');
+  const account = accountIdOf(ctx.user);
+  let mine = 0;
+  for (const t of tickets.values()) if (t.account === account) mine++;
+  if (tickets.size >= 4096 || mine >= TICKETS_PER_ACCOUNT) throw new HttpError(429, 'Too many pending tickets', 'rate_limited');
   const ticket = newToken();
-  tickets.set(ticket, { device: ctx.deviceRowId, purpose, expires: now + 30_000 });
+  tickets.set(ticket, { device: ctx.deviceRowId, account, purpose, expires: now + 30_000 });
   return ticket;
 }
 
@@ -948,7 +955,13 @@ export function totpSetup(userId: string): TotpSetup {
   return { secret, otpauthUrl: otpauthUrl(secret, row.username, getBranding().serverName || 'Vibe') };
 }
 
-export async function totpEnable(userId: string, code: string): Promise<TotpEnabled> {
+export async function totpEnable(userId: string, code: string, currentPassword?: string): Promise<TotpEnabled> {
+  // Like a new password or PIN: a stolen session must not plant a second factor of its own and lock the owner out.
+  const before = getUserRow(userId);
+  if (before.password_hash) {
+    if (typeof currentPassword !== 'string' || !currentPassword) throw new HttpError(403, 'Enter your current password to turn on two-step sign-in', 'current_password_required');
+    if (!(await confirmSecret(userId, () => verifySecret(currentPassword, before.password_hash)))) throw forbidden('Current password is incorrect');
+  }
   const row = getUserRow(userId);
   if (!row.totp_secret) throw badRequest('Start two-factor setup first');
   if (!acceptTotp(userId, row.totp_secret, code)) throw badRequest('That code is not valid. Check the time on your phone and try again.');
@@ -1182,7 +1195,8 @@ export function requestLinkCode(device: Partial<DeviceInfo>, ip?: string | null)
   if (device.deviceId) for (const [k, l] of links) if (!l.result && l.device.deviceId === d.deviceId && l.ip === (ip ?? null)) links.delete(k);
   const busy = () => new HttpError(429, 'Too many devices are waiting to be linked. Try again in a few minutes.', 'rate_limited');
   if (links.size >= LINK_LIMITS.total) throw busy();
-  if (ip && [...links.values()].filter((l) => l.ip === ip && !l.result).length >= LINK_LIMITS.perIp) throw busy();
+  // Per address as the sign-in limits count it (an IPv6 client by its /64), or one /64 could fill the whole list.
+  if (ip && [...links.values()].filter((l) => l.ip && limitAddress(l.ip) === limitAddress(ip) && !l.result).length >= LINK_LIMITS.perIp) throw busy();
   const used = new Set([...links.values()].map((l) => l.code));
   let code = shortCode(4);
   while (used.has(code)) code = shortCode(4);

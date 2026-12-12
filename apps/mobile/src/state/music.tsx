@@ -404,6 +404,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
   rateRef.current = rate;
   const currentRef = useRef<Item | null>(current);
   currentRef.current = current;
+  /**
+   * The item the live player holds, so a report is about what played: when the next track loads, `current` has
+   * already moved on while the player still holds the last one.
+   */
+  const playerItemRef = useRef<{ id: string; spoken: boolean } | null>(null);
   /** What the lock screen was last set up with (re-applied when a long track's duration shows up late). */
   const lockScreen = useRef<{ itemId: string; meta: Record<string, string | undefined>; options: LockScreenOptions } | null>(null);
 
@@ -765,14 +770,17 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   const report = useCallback(
     (state: 'playing' | 'paused' | 'stopped') => {
+      // Set before any return: the status listener reports again once this is 10 s old. A downloaded book (no session)
+      // returns early, and would otherwise have its position saved 4 times a second.
+      lastReportAtRef.current = Date.now();
       const s = session.current;
       const remote = castModeRef.current;
       const p = livePlayer();
       const positionMs = remote ? castPosRef.current : Math.round(p.currentTime * 1000);
-      const durationMs = remote ? currentRef.current?.durationMs ?? undefined : Math.round(p.duration * 1000) || undefined;
-      // Offline spoken audio: keep the resume position locally, like offline video.
-      const cur = currentRef.current;
-      if (!s && cur && spokenRef.current && positionMs > 0) downloadsRef.current.updateLocalPosition(cur.id, positionMs);
+      const durationMs = remote ? s?.durationMs ?? currentRef.current?.durationMs ?? undefined : Math.round(p.duration * 1000) || undefined;
+      // Offline spoken audio: keep the resume position locally, like offline video (the player's item, see playerItemRef).
+      const held = playerItemRef.current;
+      if (!s && !remote && held?.spoken && positionMs > 0) downloadsRef.current.updateLocalPosition(held.id, positionMs);
       if (!api) return;
       if (!s) {
         // A song played from a file has no server session: its play (history row, play count, Last.fm / ListenBrainz,
@@ -787,8 +795,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: cur?.id };
-      lastReportAtRef.current = Date.now();
+      // The session's own item: the server falls back to it when the session is gone (reaped, or a restart).
+      const body = { positionMs, durationMs, state, sessionId: s.sessionId, itemId: s.itemId ?? undefined };
       const req = api.sessionProgress(s.sessionId, body).catch(() => undefined);
       if (state === 'stopped') {
         const sid = s.sessionId;
@@ -924,6 +932,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
       }
       report('stopped');
       clearArm();
+      playerItemRef.current = { id: into.id, spoken: isSpokenAudio(into.type) };
       const sb = sbRef.current;
       trackStartPos.current = Math.max(0, sb.startMs);
       filePlayRef.current = !sb.session && into.type === 'track' ? into.id : null;
@@ -1356,7 +1365,8 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       setError(null);
-      if (session.current || filePlayRef.current) report('stopped');
+      // A downloaded book keeps where it was left (it has no session, so no other stop report).
+      if (session.current || filePlayRef.current || playerItemRef.current?.spoken) report('stopped');
       session.current = null;
       castModeRef.current = castOn;
       const local = downloadsRef.current.get(current.id);
@@ -1448,6 +1458,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       filePlayRef.current = !mine && !altRef.current && current.type === 'track' ? current.id : null;
+      playerItemRef.current = { id: current.id, spoken: isSpoken };
       player.replace({ uri, headers: api.headersFor(uri) });
       try {
         player.volume = clamp01(volumeRef.current * gainRef.current * sleepFactorRef.current * duckNow());
@@ -2639,6 +2650,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     if (!currentRef.current && !queueLenRef.current) return;
     session.current = null;
     filePlayRef.current = null; // the last account's song is not this account's play
+    playerItemRef.current = null; // nor its book's position this account's
     stopRef.current();
   }, [userId]);
 

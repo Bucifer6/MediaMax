@@ -39,6 +39,15 @@ import metadataRoutes from './routes/metadata.js';
 
 const log = logger('http');
 
+/**
+ * A request address as the error log writes it: secrets in the query (tokens, tickets, keys, the Subsonic password `p`
+ * and token `t`) and the secret path part of one-time links, webhooks and worker transfers become `***`.
+ */
+export const logSafeUrl = (url: string) =>
+  url
+    .replace(/([?&](token|api_key|apikey|password|ticket|polltoken|key|p|t)=)[^&#]+/gi, '$1***')
+    .replace(/(\/(sources\/play|auth\/password-link|invites|arr\/webhook|workers\/media|workers\/out)\/)[^/?#]+/gi, '$1***');
+
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 /** Text responses worth compressing. HLS playlists and media are left alone (some TV players mishandle encoded playlists). */
@@ -195,7 +204,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
     if (err.validation) return reply.status(400).send({ error: 'bad_request', message: err.message, statusCode: 400 });
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
-    if (status >= 500) log.error(`${req.method} ${req.url.replace(/([?&](token|api_key|password)=)[^&]+/gi, '$1***').replace(/(\/sources\/play\/)[^/?]+/, '$1***')} failed`, err);
+    if (status >= 500) log.error(`${req.method} ${logSafeUrl(req.url)} failed`, err);
     return reply.status(status).send({ error: status >= 500 ? 'internal_error' : 'error', message: status >= 500 ? 'Something went wrong on the server' : err.message, statusCode: status });
   });
 

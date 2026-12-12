@@ -31,7 +31,7 @@ test('account lockout: account_locked with retryAfter; wrong password stays inva
   const { totp } = await import('../src/util/totp.ts');
   const u = await auth.createUser({ username: 'lc-codes', password: 'pass1234' });
   const { secret } = auth.totpSetup(u.id);
-  await auth.totpEnable(u.id, totp(secret));
+  await auth.totpEnable(u.id, totp(secret), 'pass1234');
   const code = (ip: string, totpCode: string) => app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { username: 'lc-codes', password: 'pass1234', totpCode, deviceId: 'lc-dev' }, remoteAddress: ip });
   const wrongCode = String((Number(totp(secret)) + 500000) % 1000000).padStart(6, '0');
   for (let i = 0; i < 50; i++) assert.equal((await code(`10.22.${i >> 2}.${(i % 4) + 1}`, wrongCode)).statusCode, 401);
@@ -50,7 +50,7 @@ test('ordinary two-step sign-ins are not failures: a household behind one addres
   const { totp } = await import('../src/util/totp.ts');
   const u = await auth.createUser({ username: 'lc-2fa', password: 'pass1234' });
   const { secret } = auth.totpSetup(u.id);
-  await auth.totpEnable(u.id, totp(secret));
+  await auth.totpEnable(u.id, totp(secret), 'pass1234');
   const ip = '10.40.0.1';
   // Right password, "now enter your code", twelve times from one address.
   for (let i = 0; i < 12; i++) {

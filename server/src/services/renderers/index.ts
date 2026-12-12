@@ -6,7 +6,7 @@ import { db, type Row } from '../../db.js';
 import { config } from '../../config.js';
 import { getKv, getSettings, setKv } from '../settings.js';
 import { assertCanSee, getChildren, getItem } from '../items.js';
-import { getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, transcodeCount, type PlaySession } from '../playback.js';
+import { countEncoders, encoderLoad, getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, type PlaySession } from '../playback.js';
 import type { AuthContext } from '../auth.js';
 import { HttpError, badRequest, forbidden, notFound } from '../../util/errors.js';
 import { parseJson, trimTrailingSlashes } from '../../util/misc.js';
@@ -341,6 +341,7 @@ const active = new Map<string, RendererSession>();
 /** Live transcode processes per session key (counted against the transcoding limit). */
 export const rendererTranscodes = new Map<string, number>();
 const totalRendererTranscodes = () => [...rendererTranscodes.values()].reduce((a, b) => a + b, 0);
+countEncoders('renderers', totalRendererTranscodes);
 
 /** Is this signed stream claim still valid (session alive, media in its queue)? */
 export function streamTarget(key: string, mediaId: string): { session: RendererSession; entry: QueueEntry } | null {
@@ -439,7 +440,7 @@ function assertTranscodeAllowed(user: AuthContext, e: QueueEntry) {
   if (e.format.method !== 'transcode') return;
   if (!user.user.allowTranscode && !user.user.isAdmin) throw forbidden(`This device can't play "${e.title}" as is, and your account isn't allowed to transcode`);
   if (!getSettings().transcoding.enabled) throw new HttpError(409, `This device can't play "${e.title}" as is, and transcoding is turned off`, 'transcoding_disabled');
-  if (transcodeCount() + totalRendererTranscodes() >= getSettings().transcoding.maxConcurrent) throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
+  if (encoderLoad() >= getSettings().transcoding.maxConcurrent) throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly.', 'transcoder_busy');
 }
 
 /** Register the play session for the current queue entry (watch history, stream limits, dashboard). */
@@ -582,6 +583,8 @@ async function loadCurrent(rs: RendererSession, k: Known, startMs: number) {
 
 /** Move to another queue entry (end of item, next / previous). */
 async function switchTo(rs: RendererSession, k: Known, index: number, viaDevice = false) {
+  // Ended while the caller waited for the device (Stop, a new cast): no play session, nothing sent to the device.
+  if (rs.ended) return;
   if (index < 0 || index >= rs.queue.length) return endSession(rs, null);
   const e = rs.queue[index];
   try {
@@ -628,6 +631,8 @@ export async function poll(rs: RendererSession): Promise<void> {
         rs.muted = v.muted;
       }
     }
+    // Stopped or replaced while the device answered: this status belongs to a session that is over.
+    if (rs.ended) return;
     rs.failures = 0;
     const e = rs.queue[rs.index];
     // Someone started something else on the device (TV remote, another app).
@@ -776,7 +781,8 @@ export async function rendererCommand(ctx: AuthContext, id: string, action: stri
 let interval: NodeJS.Timeout | null = null;
 
 export function startRenderers() {
-  if (!rendererSettings().enabled) return;
+  // discover() does nothing while the feature is off; the timer is set either way, so turning it on later keeps
+  // the device list warm without a restart.
   setTimeout(() => void discover().catch(() => undefined), 5000).unref?.();
   interval = setInterval(() => {
     // Keep the device list warm only while something is playing or someone looked recently.

@@ -90,3 +90,12 @@ test('the storage limit is device-wide: other users\' downloads count but are ne
   assert.deepEqual(a.remove, [{ id: 'w', reason: 'storage' }]);
   assert.equal(a.waitingFor, 'storage');
 });
+
+test('a paused transfer with no resume data (iOS: a converted download) starts again instead of failing', async () => {
+  // iOS resumes only a response it can check again; a converted download (ffmpeg's stream: no length, ETag or
+  // Last-Modified) pauses with no resume data, and resumeAsync() would throw "No resume data available".
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/state/downloads.tsx', import.meta.url), 'utf8');
+  const paused = src.slice(src.indexOf("} else if (task.state === 'paused') {"), src.indexOf("update(key, { state: 'error', error: tr('web.dvr.cancelled') });"));
+  assert.match(paused, /if \(task\.savable\(\)\.resumeData\) \{\s*pausedTasks\.current\.set\(key, task\);\s*update\(key, \{ state: 'queued' \}\);\s*\} else \{\s*deleteQuietly\(dest\);\s*update\(key, \{ state: 'queued', progress: 0, bytes: 0, total: converted \? 0 : after\.total \}\);/);
+});

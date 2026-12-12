@@ -84,7 +84,8 @@ function UserForm({ initial, libraries, onSaved, onCancel, onAvatarChanged, defa
   const [djr, setDjr] = useState<DjRules | null>(null);
   const [djrDirty, setDjrDirty] = useState(false);
   useEffect(() => {
-    if (initial) aiApi.djRestrictions(initial.id).then(setDjr).catch(() => setDjr({}));
+    // Not loaded: the editor stays hidden, so restrictions edited from an empty list never replace the stored ones.
+    if (initial) aiApi.djRestrictions(initial.id).then(setDjr).catch(() => undefined);
     // The id, not the object: an avatar change replaces `initial` and must not wipe unsaved restriction edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial?.id]);
@@ -401,7 +402,7 @@ export function UsersAdmin() {
         onDeleted={() => { setProfileEdit(null); users.reload(); }}
       />
       <ProfileSettingsModal open={profileSettingsOpen} onClose={() => setProfileSettingsOpen(false)} />
-      <DefaultsModal open={defaultsOpen} initial={defaults.data ?? null} onClose={() => setDefaultsOpen(false)} onSaved={() => { setDefaultsOpen(false); defaults.reload(); }} />
+      <DefaultsModal open={defaultsOpen} initial={defaults.data ?? null} error={defaults.error} onRetry={defaults.reload} onClose={() => setDefaultsOpen(false)} onSaved={() => { setDefaultsOpen(false); defaults.reload(); }} />
     </div>
   );
 }
@@ -464,7 +465,9 @@ function BulkEditModal({ open, users, defaults, onClose, onDone }: { open: boole
 }
 
 /** Server-wide defaults for new users (admin-created, invites, SSO). */
-function DefaultsModal({ open, initial, onClose, onSaved }: { open: boolean; initial: { permissions: RequestPermissions; quotas: RequestQuotas } | null; onClose: () => void; onSaved: () => void }) {
+function DefaultsModal({ open, initial, error, onRetry, onClose, onSaved }: {
+  open: boolean; initial: { permissions: RequestPermissions; quotas: RequestQuotas } | null; error: string | null; onRetry: () => void; onClose: () => void; onSaved: () => void;
+}) {
   const toast = useToast();
   const [perms, setPerms] = useState<RequestPermissions>(DEFAULT_REQUEST_PERMISSIONS);
   const [quotas, setQuotas] = useState<RequestQuotas>(DEFAULT_QUOTAS);
@@ -491,18 +494,21 @@ function DefaultsModal({ open, initial, onClose, onSaved }: { open: boolean; ini
   };
   return (
     <Modal open={open} onClose={onClose} title={tr('admin.users.defaultPermissionsForNew')} size="lg"
-      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy}>{busy ? <Spinner size={16} /> : tr('admin.users.saveDefaults')}</button></>}>
-      <div className="form-grid">
-        <p className="muted" style={{ margin: 0 }}>{tr('admin.users.appliedToUsersCreated')}</p>
-        <section className="perm-section">
-          <header><h4><Icon name="inbox" size={16} /> {tr('admin.users.requestPermissions')}</h4></header>
-          <RequestPermissionsEditor value={perms} onChange={setPerms} />
-        </section>
-        <section className="perm-section">
-          <header><h4><Icon name="clock" size={16} /> {tr('admin.users.defaultRequestQuota')}</h4></header>
-          <QuotaEditor value={quotas} onChange={setQuotas} />
-        </section>
-      </div>
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !loaded}>{busy ? <Spinner size={16} /> : tr('admin.users.saveDefaults')}</button></>}>
+      {/* Only the stored defaults are edited: the built-in ones shown after a failed load would be saved over them. */}
+      {!loaded ? error ? <ErrorState message={error} onRetry={onRetry} /> : <Skeleton h={220} /> : (
+        <div className="form-grid">
+          <p className="muted" style={{ margin: 0 }}>{tr('admin.users.appliedToUsersCreated')}</p>
+          <section className="perm-section">
+            <header><h4><Icon name="inbox" size={16} /> {tr('admin.users.requestPermissions')}</h4></header>
+            <RequestPermissionsEditor value={perms} onChange={setPerms} />
+          </section>
+          <section className="perm-section">
+            <header><h4><Icon name="clock" size={16} /> {tr('admin.users.defaultRequestQuota')}</h4></header>
+            <QuotaEditor value={quotas} onChange={setQuotas} />
+          </section>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -512,14 +518,14 @@ const DEFAULT_PROFILE_SETTINGS: ProfileSettings = { enabled: true, maxPerAccount
 /** Server-wide account profile settings (stored as ServerSettings.profiles). */
 function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
+  // The form shows the stored settings once they are here and only then can be saved: the built-in defaults are never
+  // saved over them after a failed or slow load, and a late answer never replaces what was typed.
+  const stored = useAsync(async () => (open ? { ...DEFAULT_PROFILE_SETTINGS, ...((await api.admin.settings()).profiles ?? {}) } : null), [open]);
   const [s, setS] = useState<ProfileSettings | null>(null);
   const [busy, setBusy] = useState(false);
-  if (open && !s) {
-    setS(DEFAULT_PROFILE_SETTINGS);
-    void api.admin.settings().then((cur) => setS({ ...DEFAULT_PROFILE_SETTINGS, ...(cur.profiles ?? {}) })).catch(() => undefined);
-  }
+  if (open && !s && stored.data && !stored.loading) setS(stored.data);
   if (!open && s) setS(null);
-  const set = (p: Partial<ProfileSettings>) => setS((x) => ({ ...(x ?? DEFAULT_PROFILE_SETTINGS), ...p }));
+  const set = (p: Partial<ProfileSettings>) => setS((x) => (x ? { ...x, ...p } : x));
   const save = async () => {
     if (!s) return;
     setBusy(true);
@@ -536,7 +542,7 @@ function ProfileSettingsModal({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Modal open={open} onClose={onClose} title={tr('admin.users.accountProfiles')} size="md"
       footer={<><button className="btn btn-ghost" onClick={onClose}>{tr('player.cancel')}</button><button className="btn btn-primary" onClick={() => void save()} disabled={busy || !s}>{busy ? <Spinner size={16} /> : tr('settings.audio.save')}</button></>}>
-      {s && (
+      {!s ? stored.error ? <ErrorState message={stored.error} onRetry={stored.reload} /> : <Skeleton h={220} /> : (
         <div className="form-grid">
           <p className="muted" style={{ margin: 0 }}>{tr('admin.users.profilesLetEveryoneIn')}</p>
           <Switch checked={s.enabled} onChange={(v) => set({ enabled: v })} label={tr('admin.users.allowProfiles')} hint={tr('admin.users.accountOwnersCanAdd')} />

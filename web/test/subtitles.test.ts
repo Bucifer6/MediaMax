@@ -51,6 +51,12 @@ test('markup: nested tags restore styles, WebVTT classes and voices', () => {
   assert.equal(runs[2].color, undefined);
 });
 
+test('SRT: a numeric entity past the last code point stays as written instead of failing the whole file', () => {
+  const src = '1\n00:00:01,000 --> 00:00:02,000\nBad &#99999999; and &#x110000; here\n\n2\n00:00:03,000 --> 00:00:04,000\nCaf&#233; &#x1F600;\n';
+  const { cues } = parseSrt(src);
+  assert.deepEqual(cues.map(cueText), ['Bad &#99999999; and &#x110000; here', 'Café 😀']);
+});
+
 test('SRT: leading blank line and whitespace-only separator lines keep every cue', () => {
   const src = '\n  \n1\n00:00:01,000 --> 00:00:02,000\nFirst\n \n\t\n\n2\r\n00:00:03,000 --> 00:00:04,000\r\nSecond\r\n  \r\n3\n00:00:05,000 --> 00:00:06,000\nThird\n';
   const { cues } = parseSrt(src);

@@ -291,8 +291,11 @@ function startTicker() {
 
 function clientFor(s: HomeAssistantSettings['mqtt'], withWill: boolean): MqttClient {
   const t = topics(s);
+  // MQTT 3.1.1 brokers may refuse ids over 23 characters, and a second connection with the same id takes over the
+  // first: the Test button's client must not share the live one's id, so what tells them apart comes early.
+  const tail = `${slug(serverId()).slice(0, 12)}_${process.pid.toString(36)}`;
   return new MqttClient({
-    url: s.brokerUrl, clientId: `${t.node}_${process.pid.toString(36)}${withWill ? '' : '_test'}`.slice(0, 23),
+    url: s.brokerUrl, clientId: `mediamax_${withWill ? '' : 'test_'}${tail}`.slice(0, 23),
     username: s.username, password: s.password, keepalive: 60, tls: s.tls, rejectUnauthorized: !s.tlsInsecure,
     will: withWill ? { topic: t.availability, payload: 'offline', retain: true, qos: 1 } : undefined,
   });
@@ -424,6 +427,9 @@ export async function testMqtt(patch?: Partial<HomeAssistantSettings>): Promise<
   const err = validateBrokerUrl(s.brokerUrl);
   if (err) return { ok: false, message: err, latencyMs: null };
   const c = clientFor(s, false);
+  // A socket error after the broker accepted is emitted as 'error': without a listener it would be an uncaught exception.
+  let lost: Error | null = null;
+  c.on('error', (e: Error) => (lost ??= e));
   const started = Date.now();
   try {
     await c.connect();
@@ -433,7 +439,7 @@ export async function testMqtt(patch?: Partial<HomeAssistantSettings>): Promise<
     return { ok: true, message: `Connected to ${new URL(s.brokerUrl).host} and subscribed in ${ms} ms`, latencyMs: ms };
   } catch (e) {
     c.destroy();
-    return { ok: false, message: (e as Error).message, latencyMs: null };
+    return { ok: false, message: (lost ?? (e as Error)).message, latencyMs: null };
   }
 }
 

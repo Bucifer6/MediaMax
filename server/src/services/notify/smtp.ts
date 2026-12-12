@@ -1,10 +1,12 @@
 /**
  * Minimal SMTP client for notification emails: implicit TLS (465) or plain + STARTTLS, AUTH PLAIN/LOGIN, one message.
+ * The password goes only over TLS, except to a server on this computer or the home network.
  */
 import net from 'node:net';
 import tls from 'node:tls';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { isLocalAddress } from '../../util/net.js';
 
 export interface SmtpConfig {
   host: string;
@@ -120,6 +122,11 @@ export async function sendMail(cfg: SmtpConfig, m: Mail): Promise<void> {
       ehlo = await cmd(`EHLO ${name}`, [250]);
     }
     if (cfg.username) {
+      // No password in clear text across the internet: someone on the way can remove STARTTLS from the server's
+      // answer. A relay on this computer or the home network may still run without TLS.
+      if (!(sock instanceof tls.TLSSocket) && !isLocalAddress(sock.remoteAddress)) {
+        throw new Error('The mail server did not offer STARTTLS, so the password was not sent. Use port 465 (TLS) or a server that offers STARTTLS.');
+      }
       if (/AUTH[ =][^\r\n]*PLAIN/i.test(ehlo)) {
         await cmd(`AUTH PLAIN ${Buffer.from(`\0${cfg.username}\0${cfg.password ?? ''}`).toString('base64')}`, [235]);
       } else {

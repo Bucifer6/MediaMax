@@ -45,7 +45,7 @@ import { formatBps } from './abr';
 import { VideoPair, whenPlayable } from './videoPair';
 import { helpForReason, helpPath, reasonLabel } from '../utils/helpLinks';
 import { useMarathon } from './Marathon';
-import { buildPlaybackRequest } from './warmupCore';
+import { buildPlaybackRequest, preferredAudioIndex } from './warmupCore';
 import { prepareItem } from './warmup';
 import { formatLocale, t as tr, type MessageKey } from '../i18n';
 import { withTextFilter } from './profanity';
@@ -517,23 +517,7 @@ export default function VideoPlayer() {
         ...abrAttachOptions(opts),
         // hls.js fetches the resume fragment first instead of segment 0 (a transcode would encode both).
         startPosition: seekTo > 0.5 ? seekTo : undefined,
-        onFatal: (kind, msg) => {
-          // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
-          if (me && (attached.current !== me || retiringRef.current === me)) return;
-          if (kind === 'native' && pi.method === 'direct' && !opts.burn) {
-            // Browser couldn't decode the original — ask the server to transcode.
-            toast.show(tr('player.switchingStream'));
-            void start({ ...opts, startMs: currentMs() || opts.startMs, burn: false, maxBitrate: opts.maxBitrate ?? 20000, auto: false });
-            return;
-          }
-          // It had been playing: the session ended (long pause, server restart) or the network dropped for longer
-          // than hls.js retries. Pick up where it was with a fresh session instead of ending on an error.
-          if (playedGenRef.current === gen && gen === genRef.current && !castingRef.current && reconnects.current.take()) {
-            void start({ ...optsRef.current, startMs: currentMs() || opts.startMs });
-            return;
-          }
-          setError(msg);
-        },
+        onFatal: (kind, msg) => streamFailedRef.current(me, kind, msg, gen, pi, opts),
       });
       if (stale()) {
         me.destroy();
@@ -557,6 +541,26 @@ export default function VideoPlayer() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId, endSession, rate]);
+
+  /** A stream (from start() or a seamless switch) failed for good. */
+  const streamFailedRef = useRef<(me: Attached | null, kind: string, msg: string, gen: number, pi: PlaybackInfo, opts: StartOpts) => void>(() => {});
+  streamFailedRef.current = (me, kind, msg, gen, pi, opts) => {
+    // A stream that was already replaced (seamless switch) may fail as its session ends: not an error.
+    if (me && (attached.current !== me || retiringRef.current === me)) return;
+    if (kind === 'native' && pi.method === 'direct' && !opts.burn) {
+      // Browser couldn't decode the original — ask the server to transcode.
+      toast.show(tr('player.switchingStream'));
+      void start({ ...opts, startMs: currentMs() || opts.startMs, burn: false, maxBitrate: opts.maxBitrate ?? 20000, auto: false });
+      return;
+    }
+    // It had been playing: the session ended (long pause, server restart) or the network dropped for longer
+    // than hls.js retries. Pick up where it was with a fresh session instead of ending on an error.
+    if (playedGenRef.current === gen && gen === genRef.current && !castingRef.current && reconnects.current.take()) {
+      void start({ ...optsRef.current, startMs: currentMs() || opts.startMs });
+      return;
+    }
+    setError(msg);
+  };
 
   /**
    * Switch to another stream without a visible restart (Auto quality: direct play ↔ transcode, another bitrate).
@@ -596,8 +600,9 @@ export default function VideoPlayer() {
     try {
       me = await attachStream(nv, pi, {
         ...abrAttachOptions(opts),
-        onFatal: (_kind, msg) => {
-          if (attached.current === me) setError(msg);
+        // Before the swap this stream isn't the current one, so a failure is ignored (whenPlayable gives up instead).
+        onFatal: (kind, msg) => {
+          if (me) streamFailedRef.current(me, kind, msg, gen, pi, opts);
         },
       });
     } catch {
@@ -650,9 +655,13 @@ export default function VideoPlayer() {
     videoRef.current = nv;
     offsetRef.current = base;
     pendingSeek.current = null;
+    // It plays now: a later failure is a dropout to reconnect from, as for a stream from start().
+    playedGenRef.current = gen;
     setActiveVideo(nv);
     setInfo(pi);
     setBuffering(false);
+    // The media listeners move to `nv` only when React runs the effect again, after its 'play' event may have gone.
+    setPaused(userPaused);
     if (!userPaused) void nv.play().catch(() => setPaused(true));
     old.pause();
     prev?.destroy();
@@ -708,18 +717,13 @@ export default function VideoPlayer() {
           return;
         }
       }
-      // Preferred audio languages (an episode's "Original" language is only known to the server, which then picks).
+      // Preferred audio languages, picked as the warm-up picks them (warmupCore.ts), so a warm job is used.
       let ai: number | undefined;
       const media = it?.media?.[0];
-      // An episode's "Original" language is only known to the server (it's stored on the show), so let it pick.
-      const originalUnknown = prefs.audioLanguage === 'original' && !it?.originalLanguage;
       // An audio track chosen on the title page (?audio=) wins over the preferences.
       const linked = Number(sp.get('audio'));
       if (media && !sp.get('then') && sp.get('audio') != null && media.audioStreams.some((a) => a.index === linked)) ai = linked;
-      else if (media && !originalUnknown) {
-        const match = pickAudio(media.audioStreams, prefs, it?.originalLanguage ?? null);
-        if (match && !match.default) ai = match.index;
-      }
+      else if (it) ai = preferredAudioIndex(it, prefs);
       setAudioIndex(ai);
       await start({ startMs, audioIndex: ai, subtitleIndex: null, burn: false, maxBitrate: prefs.maxBitrate, auto: autoQuality });
     })();
@@ -920,9 +924,12 @@ export default function VideoPlayer() {
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
+    // After a seamless switch the old element still sends events (its pause, a timeupdate at 0 as it is emptied) until
+    // this effect runs again for the new one: they are not about what is on screen.
+    const shown = () => v === videoRef.current;
     const applyPendingSeek = () => {
       const curInfo = infoRef.current;
-      if (!curInfo) return;
+      if (!curInfo || !shown()) return;
       // Stream time 0 corresponds to media position `streamStartMs` (0 for full-timeline streams).
       offsetRef.current = curInfo.streamStartMs ?? 0;
       const target = pendingSeek.current;
@@ -940,31 +947,38 @@ export default function VideoPlayer() {
     };
     const onSeeked = () => {
       const target = pendingSeek.current;
-      if (target == null) return;
+      if (target == null || !shown()) return;
       const local = (target - offsetRef.current) / 1000;
       if (Math.abs(v.currentTime - local) <= 2) pendingSeek.current = null;
     };
     const onTime = () => {
+      if (!shown()) return;
       // While waiting for the initial resume seek to land, don't clobber positionMs back to 0.
       if (pendingSeek.current != null && offsetRef.current + v.currentTime * 1000 < 1000) return;
       setPositionMs(offsetRef.current + v.currentTime * 1000);
       if (v.buffered.length) setBufferedMs(offsetRef.current + v.buffered.end(v.buffered.length - 1) * 1000);
     };
     const onPlay = () => {
+      if (!shown()) return;
       setPaused(false);
       setEnded(false);
       report('playing');
     };
     const onPause = () => {
+      if (!shown()) return;
       setPaused(true);
       if (!v.ended) report('paused');
     };
-    const onWaiting = () => setBuffering(true);
-    const onPlaying = () => setBuffering(false);
+    const onWaiting = () => {
+      if (shown()) setBuffering(true);
+    };
+    const onPlaying = () => {
+      if (shown()) setBuffering(false);
+    };
     const onEnded = () => {
       // Only a stream that actually loaded can end: a stray 'ended' while the next source is being attached (the old
       // element's state) must not count as this title finishing (it would skip a marathon title).
-      if (!attached.current || v.readyState < HTMLMediaElement.HAVE_METADATA || !(v.duration > 0)) return;
+      if (!shown() || !attached.current || v.readyState < HTMLMediaElement.HAVE_METADATA || !(v.duration > 0)) return;
       setEnded(true);
       report('stopped');
     };
@@ -1100,8 +1114,11 @@ export default function VideoPlayer() {
       const endS = v.seekable.end(v.seekable.length - 1);
       ok = local <= endS + 1;
     }
-    if (ok && local >= 0) v.currentTime = local;
-    else void start({ ...optsRef.current, startMs: target });
+    if (ok && local >= 0) {
+      // A resume seek still waiting to land would take the playhead back there later: this seek replaces it.
+      if (pendingSeek.current != null) pendingSeek.current = target;
+      v.currentTime = local;
+    } else void start({ ...optsRef.current, startMs: target });
     setPositionMs(target);
     if (!fromRemote) sync.broadcast('seek', target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1526,8 +1543,11 @@ export default function VideoPlayer() {
   const activeSkip = markers.find((m) => m.type !== 'credits' && positionMs >= m.startMs && positionMs < m.endMs - 1000);
   const inCredits = markers.find((m) => m.type === 'credits' && positionMs >= m.startMs && positionMs < m.endMs);
 
+  // Auto-skip once the stream can play: before that seekTo does nothing, and the segment would still count as skipped
+  // (a title resumed inside its intro played the whole intro).
+  const streamReady = !!info && !buffering;
   useEffect(() => {
-    if (!activeSkip || !shouldAutoSkip(prefs, activeSkip.type)) return;
+    if (!activeSkip || !streamReady || !shouldAutoSkip(prefs, activeSkip.type)) return;
     // The viewer asked to watch the recap segment ("Play the recap clip").
     if (activeSkip.type === 'recap' && sp.get('keeprecap')) return;
     const key = `${activeSkip.type}-${activeSkip.startMs}`;
@@ -1536,18 +1556,18 @@ export default function VideoPlayer() {
     seekTo(activeSkip.endMs);
     flash(SKIP_TYPES.has(activeSkip.type) ? tr(`web.videoPlayer.skippedSegment.${activeSkip.type}` as MessageKey) : tr('web.videoPlayer.skipped', { type: activeSkip.type }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSkip?.startMs]);
+  }, [activeSkip?.startMs, streamReady]);
 
   // End credits skipped by themselves (Settings → Playback → Skip automatically): next episode, or the end.
   useEffect(() => {
-    if (!inCredits || !shouldAutoSkip(prefs, 'credits') || marathon.blockAutoplay) return;
+    if (!inCredits || !streamReady || !shouldAutoSkip(prefs, 'credits') || marathon.blockAutoplay) return;
     const key = `credits-${inCredits.startMs}`;
     if (skippedMarkers.current.has(key)) return;
     skippedMarkers.current.add(key);
     if (info?.nextItemId && prefs.autoplayNext) goNext();
     else seekTo(inCredits.endMs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inCredits?.startMs]);
+  }, [inCredits?.startMs, streamReady]);
 
   const remaining = durationMs ? durationMs - positionMs : Infinity;
   const nearEnd = !!info?.nextItemId && (!!inCredits || remaining < 30000) && positionMs > 0;

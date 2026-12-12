@@ -73,7 +73,8 @@ export function parseFeed(xml: string): ParsedFeed {
     image: ch['itunes:image']?.['@href'] ?? text(ch.image?.url) ?? null,
     categories: [...new Set(cats)].slice(0, 5),
     // The newest MAX_FEED_EPISODES: a feed is untrusted, and every episode becomes rows written in one transaction.
-    episodes: newestItems((ch.item ?? []).filter((i: any) => /^https?:\/\//i.test(String(i.enclosure?.['@url'] ?? '')))).map((i: any) => {
+    // An enclosure URL that doesn't parse is skipped (it would fail the whole refresh).
+    episodes: newestItems((ch.item ?? []).filter((i: any) => /^https?:\/\//i.test(String(i.enclosure?.['@url'] ?? '')) && URL.canParse(String(i.enclosure['@url'])))).map((i: any) => {
       const pub = text(i.pubDate);
       const d = pub ? new Date(pub) : null;
       return {

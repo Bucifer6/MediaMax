@@ -120,6 +120,19 @@ export const syncBatch = (queue: QueuedSync[], owner: Owner | null | undefined):
 /** The entry as the server expects it (no device-side owner fields). */
 export const toWire = ({ serverId: _s, userId: _u, ...e }: QueuedSync): OfflineSyncEntry => e;
 
+/**
+ * What removing a saved server deletes from this device (downloads.tsx 'serverRemoved'): its downloads of every user,
+ * the space the finished ones take, and whether offline changes for it were never sent. Shown before removing it.
+ */
+export function serverUsage(records: (Owned & { state: string; bytes: number; pendingSync?: boolean })[], queue: QueuedSync[], serverId: string): { count: number; bytes: number; unsent: boolean } {
+  const own = records.filter((r) => r.serverId === serverId);
+  return {
+    count: own.length,
+    bytes: own.reduce((n, r) => n + (r.state === 'done' ? r.bytes : 0), 0),
+    unsent: queue.some((q) => q.serverId === serverId) || own.some((r) => r.pendingSync),
+  };
+}
+
 /** Drop the entries the server applied or skipped; entries changed while the request was in flight stay queued. */
 export function afterSync(queue: QueuedSync[], batch: QueuedSync[], res: Pick<OfflineSyncResult, 'applied' | 'skipped'>): QueuedSync[] {
   const done = new Set([...res.applied, ...res.skipped]);

@@ -803,7 +803,25 @@ export function listWatchlist(user: User, limit = 100, offset = 0): Paged<Item> 
   return { items: itemsByIds(user, ids), total, limit: lim, offset: off };
 }
 
-export function reportProgress(user: User, itemId: string, positionMs: number, durationMs?: number | null, state?: string): UserItemData {
+/**
+ * Songs keep no resume point, so a repeat play can't be told from the last one by its position. Per person and song
+ * (in memory): a report short of the end marks a play under way, and the next report past 90 % counts it. A play
+ * counted before its stop is remembered for a while, so that stop doesn't count it again.
+ */
+const songPlays = new Map<string, { counted: boolean; at: number }>();
+const SONG_PLAYS_MAX = 10_000;
+const COUNTED_HOLD_MS = 10 * 60_000;
+function noteSongPlay(key: string, counted: boolean) {
+  songPlays.delete(key);
+  if (songPlays.size >= SONG_PLAYS_MAX) songPlays.delete(songPlays.keys().next().value!);
+  songPlays.set(key, { counted, at: Date.now() });
+}
+
+/**
+ * `newPlay`: a song's report that is a whole play by itself (the app's stop report for a file play, a Subsonic
+ * scrobble), so it counts without a report before it.
+ */
+export function reportProgress(user: User, itemId: string, positionMs: number, durationMs?: number | null, state?: string, opts: { newPlay?: boolean } = {}): UserItemData {
   const row = assertCanSee(user, itemId);
   // Trust the library's duration first: while a transcode is still running the player only knows the length
   // transcoded so far, which would make a mid-film position look finished (and wipe the resume point).
@@ -813,14 +831,25 @@ export function reportProgress(user: User, itemId: string, positionMs: number, d
   const now = nowIso();
   const ud = db.get('SELECT * FROM user_data WHERE user_id = ? AND item_id = ?', user.id, itemId)!;
   const isAudio = row.type === 'track';
+  const songKey = `${user.id}\0${itemId}`;
   if (dur > 0 && pos / dur >= 0.9) {
     // Scrobble once per completion.
-    if (ud.position_ms > 0 || !ud.played || state === 'stopped') {
+    const prev = isAudio ? songPlays.get(songKey) : undefined;
+    const justCounted = !!prev?.counted && Date.now() - prev.at < COUNTED_HOLD_MS;
+    const songPlay = isAudio && ((!!prev && !prev.counted) || (!!opts.newPlay && !justCounted));
+    const fresh = ud.position_ms > 0 || !ud.played || songPlay;
+    if (isAudio) {
+      if (state === 'stopped') songPlays.delete(songKey);
+      else if (fresh) noteSongPlay(songKey, true);
+    }
+    if (fresh || state === 'stopped') {
       db.run('UPDATE user_data SET played = 1, play_count = play_count + ?, position_ms = 0, last_played_at = ? WHERE user_id = ? AND item_id = ?',
-        ud.position_ms > 0 || !ud.played ? 1 : 0, now, user.id, itemId);
-      if (ud.position_ms > 0 || !ud.played) bus.emit('playback.scrobble', { user, itemId });
+        fresh ? 1 : 0, now, user.id, itemId);
+      if (fresh) bus.emit('playback.scrobble', { user, itemId });
     }
   } else if (isAudio) {
+    if (state === 'stopped') songPlays.delete(songKey);
+    else noteSongPlay(songKey, false);
     db.run('UPDATE user_data SET last_played_at = ? WHERE user_id = ? AND item_id = ?', now, user.id, itemId);
   } else if (pos > 30000 || (dur > 0 && pos / dur > 0.02)) {
     db.run('UPDATE user_data SET position_ms = ?, last_played_at = ? WHERE user_id = ? AND item_id = ?', pos, now, user.id, itemId);

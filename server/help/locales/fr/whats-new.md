@@ -1,7 +1,22 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.25
+version: 1.0.26
 ---
+
+**Connexions plus sûres, une bibliothèque qui garde son historique et des listes Subsonic complètes dans 1.0.26**
+
+- **Votre historique reste quand les fichiers bougent.** Déplacer ou renommer de la musique (avec Picard, beets ou à la main), des livres audio ou des épisodes garde les lectures, les j’aime, les playlists et les corrections de paroles. Un dossier lié dont le partage répond par une erreur, ou une analyse de quelques dossiers seulement, ne supprime plus de titres et ne coupe plus une série en deux.
+- **Noms de fichiers mieux lus :** les épisodes d’anime nommés « Série - 01 » reçoivent leur numéro d’épisode, et un nom comme « Blade.Runner.2049.2017 » trouve le film de 2017. Deux bibliothèques ne peuvent plus recevoir des dossiers qui se chevauchent, ce qui faisait passer des fichiers de l’une à l’autre lors des analyses.
+- **Connexions plus sûres.** Activer la validation en deux étapes demande votre mot de passe actuel, pour qu’une personne ayant volé une session ne puisse pas vous bloquer. Modifier **Admin → Réseau** demande un administrateur connecté sur un appareil, pas une clé d’API. Un profil perd les droits de demande que son titulaire a perdus. Les connexions par authentification unique (SSO) en attente ne peuvent plus remplir la mémoire du serveur.
+- **« Transcodages simultanés max. » compte tout :** films, téléchargements convertis, DLNA et Play To, et conversions de TV en direct. Avant, le serveur pouvait lancer plusieurs fois plus de conversions que le réglage ne le permettait.
+- **Enregistrements :** enregistrer de nouveau une émission après l’avoir annulée n’écrase plus l’enregistrement conservé, et un enregistrement qui ne démarre pas n’arrête plus les autres prévus au même moment.
+- **Les applis Subsonic voient toute votre bibliothèque :** les listes d’artistes, de dossiers, de favoris et de playlists ne s’arrêtent plus à 500. La navigation par année, Écoutés récemment, Les plus écoutés et la recherche fonctionnent désormais. Les écoutes depuis les applis Subsonic comptent dans les Statistiques, Fait pour vous et Your DJ, et leurs conversions sont limitées pour qu’une appli ne puisse pas occuper le serveur.
+- **Les scrobbles Last.fm ne se perdent plus** quand Last.fm ne répond pas : ils sont gardés et envoyés plus tard. Le temps en pause ne compte plus comme écoute, et le nombre de lectures dépasse enfin 1.
+- **Les sauvegardes ne figent plus le serveur** pendant leur création, et une sauvegarde qui échoue en cours de route ne bloque plus les suivantes.
+- **Appli téléphone :** verrouiller l’iPhone pendant une diffusion Cast ne ramène plus la lecture sur le téléphone. **Associer une TV** montre l’appareil et d’où il demande avant que vous approuviez. Retirer un serveur enregistré demande d’abord, indique ce qui sera supprimé et déconnecte le téléphone de ce serveur. Un téléchargement converti qui échoue en cours de route n’est plus enregistré comme un film complet.
+- **Web :** **Admin → Réseau** ne plante plus quand l’adresse publique n’a pas de https://, les profils enfants créés dans **Admin → Utilisateurs** utilisent vos réglages enfants par défaut, et la Qualité automatique ne laisse plus le lecteur affiché en pause après un changement de qualité.
+- **Installateur :** la mise à jour automatique hebdomadaire (et `install.sh --upgrade`) fonctionne de nouveau ; elle s’arrêtait sur une erreur à chaque exécution.
+- La mise à jour du serveur apporte les corrections de bibliothèque, de connexion, de transcodage, d’enregistrement et de musique. Les changements côté téléphone demandent la nouvelle appli, et les applis téléphone antérieures à 1.0.26 ne peuvent pas activer la validation en deux étapes (le web le peut).
 
 **Détection fiable des bibliothèques et lecture plus fluide sur iPhone dans 1.0.25**
 

@@ -77,6 +77,11 @@ end sub
 
 ' GET /system/info on the candidate before saving it.
 sub verifyServer(url as string)
+    ' Only the latest check counts: an earlier one still running would otherwise save this address unchecked.
+    if m.verifyTask <> invalid
+        m.verifyTask.unobserveField("response")
+        m.verifyTask.control = "STOP"
+    end if
     m.candidate = url
     m.error.text = ""
     setLoading(true)
@@ -88,6 +93,7 @@ sub verifyServer(url as string)
 end sub
 
 sub onVerified(event as object)
+    if m.verifyTask = invalid or not m.verifyTask.isSameNode(event.getRoSGNode()) then return
     res = event.getData()
     setLoading(false)
     if not res.ok

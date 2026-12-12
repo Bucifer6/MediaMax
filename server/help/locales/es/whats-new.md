@@ -1,7 +1,22 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.25
+version: 1.0.26
 ---
+
+**Inicios de sesión más seguros, una biblioteca que conserva su historial y listas Subsonic completas en 1.0.26**
+
+- **Tu historial se conserva cuando mueves archivos.** Mover o renombrar música (con Picard, beets o a mano), audiolibros o episodios conserva las reproducciones, los me gusta, las listas y las correcciones de letras. Una carpeta enlazada cuya carpeta compartida responde con un error, o un escaneo de solo algunas carpetas, ya no elimina títulos ni divide una serie en dos.
+- **Mejor lectura de nombres:** los episodios de anime llamados «Serie - 01» reciben su número de episodio, y un nombre como «Blade.Runner.2049.2017» encuentra la película de 2017. Ya no se pueden dar a dos bibliotecas carpetas que se solapan, lo que hacía que los escaneos movieran archivos entre ellas.
+- **Inicios de sesión más seguros.** Activar la verificación en dos pasos pide tu contraseña actual, para que alguien con una sesión robada no pueda dejarte fuera. Cambiar **Admin → Red** requiere un administrador con sesión en un dispositivo, no una clave de API. Un perfil pierde los permisos de solicitudes que perdió su titular. Los inicios de sesión único (SSO) en espera ya no pueden llenar la memoria del servidor.
+- **«Máximo de transcodificaciones simultáneas» cuenta todo:** películas, descargas convertidas, DLNA y Play To, y conversiones de TV en directo. Antes, el servidor podía ejecutar varias veces más conversiones de las que permitía el ajuste.
+- **Grabaciones:** volver a grabar un programa después de cancelarlo ya no sobrescribe la grabación que conservaste, y una grabación que no arranca ya no detiene las demás previstas a la misma hora.
+- **Las apps Subsonic ven toda tu biblioteca:** las listas de artistas, carpetas, favoritos y listas de reproducción ya no se detienen en 500. Explorar por año, Reproducidos recientemente, Más reproducidos y la búsqueda ya funcionan. Las reproducciones desde apps Subsonic cuentan en Estadísticas, Hecho para ti y Your DJ, y sus conversiones están limitadas para que una app no mantenga ocupado el servidor.
+- **Los scrobbles de Last.fm ya no se pierden** cuando Last.fm no responde: se guardan y se envían más tarde. El tiempo en pausa ya no cuenta como escucha, y el número de reproducciones pasa de 1.
+- **Las copias de seguridad ya no congelan el servidor** mientras se hacen, y una copia que falla a medias ya no retiene las siguientes.
+- **App del teléfono:** bloquear el iPhone mientras envías a una TV ya no devuelve la reproducción al teléfono. **Vincular una TV** muestra el dispositivo y desde dónde lo pide antes de aprobar. Quitar un servidor guardado pregunta primero, dice qué borra y cierra la sesión del teléfono en él. Una descarga convertida que falla a medias ya no se guarda como película completa.
+- **Web:** **Admin → Red** ya no falla cuando la dirección pública no lleva https://, los perfiles infantiles creados en **Admin → Usuarios** usan tus ajustes infantiles predeterminados, y la Calidad automática ya no deja el reproductor mostrándose en pausa tras cambiar de calidad.
+- **Instalador:** la actualización automática semanal (y `install.sh --upgrade`) vuelve a funcionar; se detenía con un error en cada ejecución.
+- La actualización del servidor trae las correcciones de biblioteca, inicio de sesión, transcodificación, grabaciones y música. Los cambios del teléfono necesitan la nueva app, y las apps de teléfono anteriores a 1.0.26 no pueden activar la verificación en dos pasos (la web sí).
 
 **Detección de bibliotecas fiable y reproducción más fluida en iPhone en 1.0.25**
 

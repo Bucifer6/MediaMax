@@ -1,3 +1,17 @@
+/**
+ * The site name the examples use: the built-in HTTPS domain, else the Public URL's host. A Public URL saved before it
+ * was checked may not be a web address ("vibe.example.com"); it must not break the page.
+ */
+export function exampleDomain(builtinDomain: string | null | undefined, publicUrl: string | null | undefined): string {
+  let host = '';
+  try {
+    if (publicUrl) host = new URL(publicUrl).host;
+  } catch {
+    // Not a web address: use the placeholder.
+  }
+  return builtinDomain || host || 'media.example.com';
+}
+
 /** Copy-ready configs for the common proxies. `up` is how the proxy reaches Vibe. */
 export function proxySnippets(domain: string, up: string): { id: string; label: string; code: string }[] {
   let host = up;

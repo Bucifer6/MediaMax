@@ -51,7 +51,8 @@ test('new libraries default to file creation time; the option is validated and e
   assert.equal(r.json().name.length, 100);
   // The server-wide default for new libraries.
   await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { defaultDateAdded: 'scan' } });
-  r = await app.inject({ method: 'POST', url: '/api/v1/libraries', headers: auth, payload: { name: 'Y', type: 'movies', paths: [root], fetchMetadata: false } });
+  const rootY = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-da-new-'));
+  r = await app.inject({ method: 'POST', url: '/api/v1/libraries', headers: auth, payload: { name: 'Y', type: 'movies', paths: [rootY], fetchMetadata: false } });
   assert.equal(r.json().dateAdded, 'scan');
   await app.inject({ method: 'PUT', url: '/api/v1/settings', headers: auth, payload: { defaultDateAdded: 'created' } });
 });

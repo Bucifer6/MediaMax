@@ -102,6 +102,7 @@ async function enrichShow(item: Row, touched?: Set<string>): Promise<boolean> {
   if (!id) id = await tmdb.searchTv(item.title, item.year);
   if (!id) {
     db.run('UPDATE items SET metadata_fetched_at = ? WHERE id = ?', nowIso(), item.id);
+    markEpisodesAsked(item.id);
     return false;
   }
   const meta = await tmdb.tvDetails(id);
@@ -143,7 +144,21 @@ async function enrichShow(item: Row, touched?: Set<string>): Promise<boolean> {
       db.update('items', ep.id, p);
     }
   }
+  markEpisodesAsked(item.id);
   return true;
+}
+
+/** How long a show waits before it is asked again for episodes its sources didn't have. */
+const EPISODE_RETRY_MS = 24 * 3600_000;
+
+/**
+ * Episodes still without metadata once a show's sources answered (not listed there yet, a special, no number in the
+ * file name) are marked as asked: the show is asked again for them a day later. Each scan (each watcher scan too)
+ * fetched the whole show from TMDB and every provider again for them.
+ */
+function markEpisodesAsked(showId: string) {
+  db.run(`UPDATE items SET extra = json_set(${json('extra')}, '$.metaAskedAt', ?) WHERE grandparent_id = ? AND type = 'episode' AND metadata_fetched_at IS NULL`,
+    nowIso(), showId);
 }
 
 /**
@@ -335,7 +350,10 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; lo
   const builtinTypes = types.filter((t) => providersFor(t as any).length);
   if (!useTmdb && !builtinTypes.length) return;
   const typeList = types.map((t) => `'${t}'`).join(',');
-  const newEpisodes = `(i.type = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.grandparent_id = i.id AND e.metadata_fetched_at IS NULL))`;
+  // Episodes not fetched yet: new ones, and ones the show's sources didn't have a day or more ago (markEpisodesAsked).
+  const askedBefore = new Date(Date.now() - EPISODE_RETRY_MS).toISOString();
+  const newEpisodes = `(i.type = 'show' AND EXISTS (SELECT 1 FROM items e WHERE e.grandparent_id = i.id AND e.metadata_fetched_at IS NULL
+    AND COALESCE(json_extract(${json('e.extra')}, '$.metaAskedAt'), '') < '${askedBefore}'))`;
   const needTmdb = useTmdb ? (opts.refresh ? '1' : `(i.metadata_fetched_at IS NULL OR ${newEpisodes})`) : '0';
   const needBuiltin = builtinTypes.length
     ? opts.refresh ? `i.type IN (${builtinTypes.map((t) => `'${t}'`).join(',')})` : `(i.type IN (${builtinTypes.map((t) => `'${t}'`).join(',')}) AND (i.providers_fetched_at IS NULL OR ${newEpisodes}))`
@@ -367,6 +385,8 @@ export async function enrichLibrary(libId: string, opts: { refresh?: boolean; lo
       } catch (e) {
         log.warn(`Provider enrich failed for ${r.title}`, (e as Error).message);
       }
+      // Without TMDB the providers are the show's only sources (enrichShow marks them otherwise).
+      if (r.type === 'show' && !useTmdb) markEpisodesAsked(r.id);
     }
     // The scanner runs plugin providers for new music/audiobooks itself.
     if (r.type === 'movie' || r.type === 'show' || opts.refresh) await applyPluginMetadata(r.id);

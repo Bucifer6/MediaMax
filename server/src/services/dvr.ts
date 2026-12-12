@@ -180,9 +180,13 @@ export function scheduleRecording(user: User, req: CreateRecordingRequest, ruleI
   let start = req.start ? new Date(req.start) : new Date();
   let end = req.end ? new Date(req.end) : new Date(Date.now() + 3600000);
   if (req.programId) {
+    // The programme must be in this channel's guide: a channel the user may watch doesn't open another one's
+    // programmes. An airing already scheduled is handed back only when the user may see that recording.
     const p = db.get('SELECT * FROM programs WHERE id = ?', req.programId);
-    if (!p) throw notFound('Programme not found');
-    const dup = db.get("SELECT id FROM recordings WHERE program_id = ? AND status IN ('scheduled','recording')", req.programId);
+    if (!p || p.epg_channel_id !== effEpg(ch)) throw notFound('Programme not found');
+    const v = visibleRecordingSql(user);
+    const dup = db.get(`SELECT r.id FROM recordings r WHERE r.program_id = ? AND r.status IN ('scheduled','recording') AND ${v.sql} ORDER BY r.channel_id = ? DESC LIMIT 1`,
+      req.programId, ...v.params, ch.id);
     if (dup) return toRecording(db.get('SELECT * FROM recordings WHERE id = ?', dup.id)!);
     title = title || p.title + (p.subtitle ? ` - ${p.subtitle}` : '');
     description = p.description;
@@ -255,7 +259,13 @@ export function cancelRecording(user: User, id: string) {
 
 // A name of only dots ("..") would be a folder outside the recordings folder: those become "Recording" too.
 const safe = (s: string) => {
-  const n = s.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  let n = s.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  // A file or folder name holds 255 bytes: 100 characters of Chinese or Japanese (3 bytes each) are cut to 200 bytes.
+  if (Buffer.byteLength(n) > 200) {
+    const chars = [...n];
+    while (Buffer.byteLength(chars.join('')) > 200) chars.pop();
+    n = chars.join('').trim();
+  }
   return /^[.\s]*$/.test(n) ? 'Recording' : n;
 };
 
@@ -300,7 +310,26 @@ function basePathFor(r: Row): string {
   // by two ffmpeg processes, and one library item, deleting both when either was removed).
   const twin = db.get("SELECT 1 FROM recordings WHERE id != ? AND title = ? AND start = ? AND status != 'cancelled'", r.id, r.title, r.start);
   const channel = twin ? db.get<{ name: string }>('SELECT name FROM channels WHERE id = ?', r.channel_id)?.name ?? String(r.channel_id ?? r.id) : null;
-  return path.join(dir, `${safe(r.title)} (${stampOf(r.start)})${channel ? ` - ${safe(channel)}` : ''}.ts`);
+  const name = `${safe(r.title)} (${stampOf(r.start)})${channel ? ` - ${safe(channel)}` : ''}`;
+  // Never a file that is already there or that another recording lists (one cancelled and kept, then recorded again):
+  // ffmpeg would write over it, and deleting either recording would delete both. A resumed recording keeps its own.
+  const own = new Set(filesOf(r));
+  const others = filesOfOtherRecordings(r.id);
+  let file = path.join(dir, `${name}.ts`);
+  for (let n = 2; !own.has(file) && (fs.existsSync(file) || others.has(file)); n++) file = path.join(dir, `${name} (${n}).ts`);
+  return file;
+}
+
+/** Every file a recording lists: the recording, its parts and leftover parts. */
+function filesOf(r: Row): string[] {
+  return [...(r.path ? [r.path] : []), ...parseJson<Part[]>(r.parts, []).map((p) => p?.path), ...parseJson<string[]>(r.leftover_parts, [])]
+    .filter((f): f is string => typeof f === 'string' && !!f);
+}
+
+/** The files listed by every recording but `id`. */
+function filesOfOtherRecordings(id: string): Set<string> {
+  const rows = db.all('SELECT path, parts, leftover_parts FROM recordings WHERE id != ? AND (path IS NOT NULL OR parts IS NOT NULL OR leftover_parts IS NOT NULL)', id);
+  return new Set(rows.flatMap(filesOf));
 }
 
 function partsOf(r: Row): Part[] {
@@ -400,6 +429,28 @@ function startRecording(r: Row) {
   p.on('exit', (code) => end(code, err));
   // ffmpeg could not be started (missing, not executable): finish now, as a failed recording when nothing was written.
   p.on('error', (e) => end(null, `${err}\nCould not run ffmpeg: ${e.message}`));
+}
+
+/**
+ * startRecording for the scheduler: a recording that can't start (its folder can't be made) fails on its own instead
+ * of stopping every recording after it in the same tick. A resumed one is tried again later, like a dropped stream.
+ */
+function tryStartRecording(r: Row) {
+  try {
+    startRecording(r);
+  } catch (e) {
+    if (active.has(r.id)) return;
+    const msg = (e as Error).message;
+    log.error(`Recording "${r.title}" could not start: ${msg}`);
+    if (r.status === 'recording') {
+      resumeNotBefore.set(r.id, Date.now() + 60000);
+      return;
+    }
+    db.run("UPDATE recordings SET status = 'failed', error = ? WHERE id = ?", `Could not start: ${msg}`.slice(0, 300), r.id);
+    logActivity('dvr.failed', `Recording failed: ${r.title}`, { severity: 'error' });
+    bus.emit('recording.failed', toRecording(db.get('SELECT * FROM recordings WHERE id = ?', r.id)!));
+    emit(r.id);
+  }
 }
 
 /**
@@ -532,15 +583,17 @@ async function joinParts(paths: string[], infos: (any | null)[]): Promise<{ ok: 
 
 /** Every file a recording owns: the recording, unjoined parts and leftover parts (and library items made from them). */
 function deleteRecordingFiles(r: Row) {
-  const files = new Set<string>([...(r.path ? [r.path] : []), ...parseJson<Part[]>(r.parts, []).map((p) => p.path), ...parseJson<string[]>(r.leftover_parts, [])]);
-  for (const f of files) {
-    if (typeof f !== 'string' || !f) continue;
+  // A file (and library item) another recording also lists stays: older versions could record a programme again
+  // over the file of a cancelled recording of it.
+  const others = filesOfOtherRecordings(r.id);
+  for (const f of new Set(filesOf(r))) {
+    if (others.has(f)) continue;
     fs.rmSync(f, { force: true });
     fs.rmSync(edlPathFor(f), { force: true });
     // A leftover part may have been imported into the library as a video of its own.
     db.run('DELETE FROM items WHERE id IN (SELECT item_id FROM media WHERE path = ?)', f);
   }
-  if (r.item_id) db.run('DELETE FROM items WHERE id = ?', r.item_id);
+  if (r.item_id && !db.get('SELECT 1 FROM recordings WHERE id != ? AND item_id = ?', r.id, r.item_id)) db.run('DELETE FROM items WHERE id = ?', r.item_id);
 }
 
 /**
@@ -635,7 +688,7 @@ export async function tick() {
       emit(r.id);
       continue;
     }
-    startRecording(r);
+    tryStartRecording(r);
   }
   db.run("UPDATE recordings SET status = 'failed', error = 'Missed (server was offline)' WHERE status = 'scheduled' AND end <= ?", now);
   // Recordings marked 'recording' but no process (server restart): resume them as a new part while the programme is
@@ -643,7 +696,7 @@ export async function tick() {
   for (const r of db.all("SELECT * FROM recordings WHERE status = 'recording'")) {
     if (active.has(r.id) || finishing.has(r.id) || shuttingDown) continue;
     if (r.end > now && Date.now() < (resumeNotBefore.get(r.id) ?? 0)) continue;
-    if (r.end > now) startRecording(r);
+    if (r.end > now) tryStartRecording(r);
     else void finishRecording(r.id, null, '').catch((e) => log.error(`Saving recording "${r.title}" failed`, e));
   }
   if (!legacyChecked) {

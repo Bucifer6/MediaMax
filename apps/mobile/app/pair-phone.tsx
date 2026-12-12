@@ -3,7 +3,7 @@
  * out); the phone opens it, signs in and becomes a touch-pad remote and second screen. Lists the paired phones
  * with Unpair. Guests (other accounts) are approved in a dialog wherever the TV is (state/session.tsx).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { PairStartResponse, Pairing } from '@/api/types';
 import { Button } from '@/components/Button';
@@ -14,6 +14,7 @@ import { T } from '@/components/Text';
 import { useApi, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 import { on } from '@/utils/events';
+import { CODE_RETRY_MS, codeDeadline } from '@/utils/codeDeadline';
 import { t as tr } from '@/i18n';
 import { useStackBottomSpace } from '@/components/StackSpace';
 
@@ -24,17 +25,28 @@ export default function PairPhoneScreen() {
   const bottomSpace = useStackBottomSpace(t.space.xxl * 2);
   const api = useApi();
   const { server } = useSession();
-  const [start, setStart] = useState<PairStartResponse | null>(null);
+  const [start, setStart] = useState<(PairStartResponse & { until: number }) | null>(null);
   const [left, setLeft] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pairings, setPairings] = useState<Pairing[]>([]);
+  // One request for a code at a time, and a pause after one fails (server unreachable, too many codes): the countdown
+  // below asks every second once the code has run out.
+  const asking = useRef(false);
+  const retryAt = useRef(0);
 
   const fresh = useCallback(async () => {
+    if (asking.current) return;
+    asking.current = true;
     setError(null);
     try {
-      setStart(await api.pairStart());
+      const res = await api.pairStart();
+      // Counted from when the answer arrived, not by the TV's clock alone (codeDeadline).
+      setStart({ ...res, until: codeDeadline(res.expiresAt, Date.now()) });
     } catch (e) {
+      retryAt.current = Date.now() + CODE_RETRY_MS;
       setError(e instanceof Error ? e.message : tr('web.pairDialog.couldNotCreateA'));
+    } finally {
+      asking.current = false;
     }
   }, [api]);
   const loadPairings = useCallback(() => {
@@ -50,9 +62,9 @@ export default function PairPhoneScreen() {
   useEffect(() => {
     if (!start) return;
     const tick = () => {
-      const s = Math.max(0, Math.round((Date.parse(start.expiresAt) - Date.now()) / 1000));
+      const s = Math.max(0, Math.round((start.until - Date.now()) / 1000));
       setLeft(s);
-      if (s <= 0) void fresh();
+      if (s <= 0 && Date.now() >= retryAt.current) void fresh();
     };
     tick();
     const timer = setInterval(tick, 1000);

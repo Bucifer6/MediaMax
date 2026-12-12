@@ -1,7 +1,7 @@
 // Unit tests for src/state/downloadScope.ts: downloads and the offline sync queue are per user / profile and server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { afterSync, belongsTo, claimerFor, claimUnowned, legacyGone, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, syncBatch, toWire } from '../src/state/downloadScope.ts';
+import { afterSync, belongsTo, claimerFor, claimUnowned, legacyGone, claimUnownedSync, ownedBy, ownerOf, queueSync, recordKey, sameOwner, serverUsage, syncBatch, toWire } from '../src/state/downloadScope.ts';
 import { DEFAULT_SMART_SETTINGS, smartActions } from '../src/state/smartDownloads.ts';
 
 const parent = { serverId: 's1', userId: 'parent' };
@@ -131,6 +131,20 @@ test('upgrade on a tablet last used by a Kids profile: nothing is claimed until 
   assert.deepEqual(claimerFor({ id: 'parent' }, 's1'), { serverId: 's1', userId: 'parent' });
   assert.equal(claimerFor(null, 's1'), null);
   assert.equal(claimerFor({ id: 'parent' }, null), null);
+});
+
+test('removing a saved server: what it would delete is shown first (connect.tsx)', () => {
+  const records = [
+    rec('a', parent, { bytes: 1000 }),
+    rec('b', kids, { bytes: 500 }),
+    rec('c', parent, { state: 'downloading', bytes: 200 }),
+    rec('d', other, { bytes: 9000 }),
+  ];
+  // Every user's downloads on that server; only finished files count as space.
+  assert.deepEqual(serverUsage(records, [], 's1'), { count: 3, bytes: 1500, unsent: false });
+  assert.deepEqual(serverUsage(records, [{ itemId: 'x', serverId: 's1', userId: 'kids', at: '2026-01-01T00:00:00Z' }], 's1').unsent, true, 'queued offline changes');
+  assert.equal(serverUsage([rec('e', parent, { pendingSync: true })], [], 's1').unsent, true, 'records from before the queue');
+  assert.deepEqual(serverUsage(records, [{ itemId: 'x', serverId: 's2', userId: 'parent', at: '2026-01-01T00:00:00Z' }], 's3'), { count: 0, bytes: 0, unsent: false });
 });
 
 test('a migrated download the server calls "gone" is hidden, never deleted', () => {

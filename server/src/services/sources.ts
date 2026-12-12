@@ -80,7 +80,10 @@ function key(pluginId: string, localId: unknown): string {
 /** plugins.ts: ctx.sources for one plugin. Returns an unregister function (plugin disable / reload). */
 export function sourcesContext(pluginId: string) {
   const mine: { map: Map<string, unknown>; id: string }[] = [];
+  // Once unregistered (plugin stopped, or its start failed or timed out), late calls from its code add nothing.
+  let closed = false;
   const add = <T extends { id: string; name: string }>(map: Map<string, T>, p: T, check: (p: T) => boolean, what: string) => {
+    if (closed) return;
     if (!p || !check(p)) throw new Error(`A ${what} needs the methods described in the plugin SDK`);
     const id = key(pluginId, p.id);
     map.set(id, { ...p, id, name: String(p.name || p.id).slice(0, 80), allowPrivateUrls: (p as { allowPrivateUrls?: boolean }).allowPrivateUrls === true });
@@ -92,7 +95,10 @@ export function sourcesContext(pluginId: string) {
       registerCatalogProvider: (p: CatalogProvider) => add(catalogProviders, p, (x) => typeof x.rows === 'function', 'catalog provider'),
       registerResolver: (p: Resolver) => add(resolvers, p, (x) => typeof x.resolve === 'function' && Array.isArray(x.kinds), 'resolver'),
     },
-    unregister: () => mine.forEach((m) => m.map.delete(m.id)),
+    unregister: () => {
+      closed = true;
+      mine.forEach((m) => m.map.delete(m.id));
+    },
   };
 }
 

@@ -91,40 +91,71 @@ interface Ep {
   path: string;
   durationSec: number;
   markers: Marker[];
+  /** File version and season size: an episode compared with this ref (found or not) is skipped until it changes. */
+  checkRef: string;
 }
+
+/**
+ * recognition_checks source for episodes compared with their season. Without it, the daily task fingerprinted every
+ * season with no intro to find (documentaries, cold opens) again, every day.
+ */
+const CHECKED = 'intro-detect';
 
 /** Detect intro and credits markers for every episode in a season. */
 export async function detectSeason(seasonId: string, force = false): Promise<number> {
   const rows = db.all(
-    `SELECT i.id, i.markers, m.path, m.duration_ms FROM items i JOIN media m ON m.item_id = i.id
+    `SELECT i.id, i.markers, m.path, m.duration_ms, m.mtime FROM items i JOIN media m ON m.item_id = i.id
      WHERE i.parent_id = ? AND i.type = 'episode' AND m.path IS NOT NULL GROUP BY i.id ORDER BY i.idx`, seasonId);
-  const eps: Ep[] = rows.map((r) => ({ id: r.id, path: r.path, durationSec: (r.duration_ms ?? 0) / 1000, markers: parseJson<Marker[]>(r.markers, []) }));
-  const todo = force ? eps : eps.filter((e) => !e.markers.some((m) => m.type === 'intro'));
+  const eps: Ep[] = rows.map((r) => ({
+    id: r.id, path: r.path, durationSec: (r.duration_ms ?? 0) / 1000, markers: parseJson<Marker[]>(r.markers, []), checkRef: `${r.mtime ?? 0}:${rows.length}`,
+  }));
+  const checked = new Map(db.all<{ item_id: string; ref: string }>(
+    'SELECT c.item_id, c.ref FROM recognition_checks c JOIN items i ON i.id = c.item_id WHERE c.source = ? AND i.parent_id = ?', CHECKED, seasonId).map((c) => [c.item_id, c.ref]));
+  const todo = force ? eps : eps.filter((e) => !e.markers.some((m) => m.type === 'intro') && checked.get(e.id) !== e.checkRef);
   if (eps.length < 2 || !todo.length) return 0;
-  const intros = new Map<string, Uint32Array>();
-  const credits = new Map<string, Uint32Array>();
-  for (const e of eps) {
-    try {
-      intros.set(e.id, await fingerprint(e.path, 0, Math.min(SCAN_INTRO_SEC, e.durationSec * 0.4 || SCAN_INTRO_SEC)));
-      if (e.durationSec > 900) credits.set(e.id, await fingerprint(e.path, Math.max(0, e.durationSec - SCAN_CREDITS_SEC), SCAN_CREDITS_SEC));
-    } catch (err) {
-      log.debug(`Fingerprint failed for ${e.path}: ${(err as Error).message}`);
+  // Fingerprints are made when first needed: an episode is only compared with the first few others of the season.
+  const intros = new Map<string, Promise<Uint32Array | null>>();
+  const credits = new Map<string, Promise<Uint32Array | null>>();
+  const print = (cache: Map<string, Promise<Uint32Array | null>>, e: Ep, startSec: number, durationSec: number) => {
+    let p = cache.get(e.id);
+    if (!p) {
+      p = fingerprint(e.path, startSec, durationSec).catch((err) => {
+        log.debug(`Fingerprint failed for ${e.path}: ${(err as Error).message}`);
+        return null;
+      });
+      cache.set(e.id, p);
     }
-  }
+    return p;
+  };
+  const introOf = (e: Ep) => print(intros, e, 0, Math.min(SCAN_INTRO_SEC, e.durationSec * 0.4 || SCAN_INTRO_SEC));
+  const creditsOf = (e: Ep) => (e.durationSec > 900 ? print(credits, e, Math.max(0, e.durationSec - SCAN_CREDITS_SEC), SCAN_CREDITS_SEC) : Promise.resolve(null));
+  /** The first `n` other episodes' fingerprints (season order). */
+  const firstOthers = async (e: Ep, of: (o: Ep) => Promise<Uint32Array | null>, n: number) => {
+    const out: Uint32Array[] = [];
+    for (const o of eps) {
+      if (out.length >= n) break;
+      const f = o.id === e.id ? null : await of(o);
+      if (f) out.push(f);
+    }
+    return out;
+  };
   let updated = 0;
   for (const e of todo) {
-    const fa = intros.get(e.id);
+    const fa = await introOf(e);
     if (!fa) continue;
+    // Compare with up to 4 others, keep the best (longest plausible) match; credits with up to 3, when still needed.
+    const others = await firstOthers(e, introOf, 4);
+    const needCredits = force || !e.markers.some((m) => m.type === 'credits');
+    const ca = needCredits ? await creditsOf(e) : null;
+    const otherCredits = ca ? await firstOthers(e, creditsOf, 3) : [];
     // Re-read: the fingerprinting above takes minutes, and an admin may have saved timestamps meanwhile. Those
     // (source 'user') are kept even by a forced re-scan.
     const current = parseJson<Marker[]>(db.get<{ markers: string }>('SELECT markers FROM items WHERE id = ?', e.id)?.markers, e.markers);
     e.markers = current;
     const markers = current.filter((m) => (force ? m.source === 'user' || (m.type !== 'intro' && m.type !== 'credits') : true));
-    // Compare with up to 3 neighbours, keep the best (longest plausible) match.
-    const others = eps.filter((o) => o.id !== e.id && intros.has(o.id)).slice(0, 4);
     let intro: { start: number; end: number } | null = null;
-    for (const o of others) {
-      const r = findSharedRegion(fa, intros.get(o.id)!);
+    for (const fo of others) {
+      const r = findSharedRegion(fa, fo);
       if (!r) continue;
       const start = r.aStart * POINT_SEC;
       const end = r.aEnd * POINT_SEC;
@@ -134,11 +165,10 @@ export async function detectSeason(seasonId: string, force = false): Promise<num
     if (intro && !markers.some((m) => m.type === 'intro')) {
       markers.push({ type: 'intro', startMs: Math.round((intro.start < 3 ? 0 : intro.start) * 1000), endMs: Math.round(intro.end * 1000) });
     }
-    const ca = credits.get(e.id);
     if (ca && !markers.some((m) => m.type === 'credits')) {
       let cred: { start: number } | null = null;
-      for (const o of eps.filter((x) => x.id !== e.id && credits.has(x.id)).slice(0, 3)) {
-        const r = findSharedRegion(ca, credits.get(o.id)!);
+      for (const fo of otherCredits) {
+        const r = findSharedRegion(ca, fo);
         if (!r) continue;
         const start = Math.max(0, e.durationSec - SCAN_CREDITS_SEC) + r.aStart * POINT_SEC;
         if (!cred || start < cred.start) cred = { start };
@@ -149,6 +179,8 @@ export async function detectSeason(seasonId: string, force = false): Promise<num
       db.run('UPDATE items SET markers = ? WHERE id = ?', JSON.stringify(markers), e.id);
       updated++;
     }
+    // Compared with at least one other episode: not again until its file or the season's episodes change.
+    if (others.length) db.run('INSERT OR REPLACE INTO recognition_checks (item_id, source, checked_at, ref) VALUES (?, ?, ?, ?)', e.id, CHECKED, Date.now(), e.checkRef);
   }
   return updated;
 }

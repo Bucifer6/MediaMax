@@ -113,7 +113,7 @@ Vibe plays the media you own, from films and series to your **music collection**
 <tr><td valign="top">
 
 **🔐 Network & security**
-- **No reverse proxy by default**: Vibe drops in behind the Nginx, Traefik, Caddy or tunnel you already run. Choose *Direct*, *Behind my reverse proxy* or **built-in HTTPS** (bundled Caddy, free certificate) on the admin **Network** page ([docs/DEPLOY.md](docs/DEPLOY.md#network--https-admin--network))
+- **No reverse proxy by default**: Vibe drops in behind the Nginx, Traefik, Caddy or tunnel you already run. Choose *Direct*, *Behind my reverse proxy* or **built-in HTTPS** (Caddy, bundled in the Docker image; free certificate) on the admin **Network** page ([docs/DEPLOY.md](docs/DEPLOY.md#network--https-admin--network))
 - **Security dashboard**: sign-in attempts, proxy traffic, HTTPS certificate, and CrowdSec/fail2ban bans with one-click unban
 - Two-factor sign-in, invite links, single sign-on (OIDC), API keys, per-user stream limits, home-network-only accounts
 - Hardened by an audit: content security policy, SSRF-safe fetching with DNS pinning, sessions revoked on password change, remote-streaming rules on every media endpoint
@@ -206,7 +206,7 @@ FFmpeg is included in every option. Then open `http://<server>:8484` and follow 
 | Platform | How |
 |---|---|
 | **Linux server, secure & public** | `curl -fsSL https://raw.githubusercontent.com/Bucifer6/MediaMax/main/deploy/install.sh \| sudo bash` sets up Docker, **CrowdSec** and/or **fail2ban**, your media folders read-only, hardware transcoding and hardened defaults. It installs **no reverse proxy by default** (`--proxy none`), so it fits behind the one you already run; add `--proxy caddy` or `--proxy nginx` for HTTPS with a free certificate, `--proxy tunnel` for Cloudflare Tunnel, or `--builtin-https` to turn on Vibe's own HTTPS later from **Admin → Network**. See [docs/DEPLOY.md](docs/DEPLOY.md) |
-| **Docker** (amd64, arm64) | `docker run -d -p 8484:8484 -v "$PWD/config:/config" -v /path/to/media:/media:ro ghcr.io/bucifer6/vibe` |
+| **Docker** (amd64, arm64) | `docker run -d -p 8484:8484 -v "$PWD/config:/config" -v "$PWD/recordings:/recordings" -v /path/to/media:/media:ro ghcr.io/bucifer6/vibe` |
 | **NAS**: Synology, QNAP, Unraid, TrueNAS SCALE, OpenMediaVault | ready-made templates in [`nas/`](nas) |
 | **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too) |
 | **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./kinora`, or install the included systemd unit |
@@ -250,7 +250,7 @@ The server listens on port **8484** and serves the web app and API. For developm
 | `OPENSUBTITLES_API_KEY`, `SUBSRO_API_KEY`, `TRAKT_CLIENT_ID` / `TRAKT_CLIENT_SECRET`, `LASTFM_API_KEY` / `LASTFM_SECRET`, `ACOUSTID_API_KEY` | | Initial integration keys (the admin UI can set them too) |
 | `VIBE_WEB_DIR` / `VIBE_HELP_DIR` | bundled | Serve the web app / Help Centre articles from another folder |
 | `VIBE_ALLOW_PRIVATE_URLS` | unset | `1` lets podcast feeds and other user-supplied URLs point at LAN addresses |
-| `VIBE_CADDY` | bundled in Docker and release archives | Caddy binary for **built-in HTTPS** (Admin → Network) |
+| `VIBE_CADDY` | bundled in the Docker image | Caddy binary for **built-in HTTPS** (Admin → Network) |
 | `VIBE_ORT_DIR` | downloaded on first use | A local copy of onnxruntime-web for AI vocal separation on air-gapped servers |
 | `VIBE_LOG_LEVEL` | `info` | `debug` for verbose logs |
 

@@ -40,6 +40,7 @@ done
 
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 CONFIG=${VIBE_RELEASE_CONFIG:-$ROOT/apps/mobile/release-ios.local.env}
+# shellcheck source=/dev/null
 if [ -f "$CONFIG" ]; then set -a; . "$CONFIG"; set +a; fi
 [ -n "$SIRI" ] || SIRI=${KINORA_SIRI:-}
 
@@ -57,7 +58,8 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 step "Finding what to build"
 git -C "$ROOT" fetch --quiet --tags origin
 if [ -z "$REF" ]; then
-  REF=$(git -C "$ROOT" tag --list 'v*' --sort=-v:refname | head -1)
+  # versionsort.suffix: a release (v1.1.0) sorts above its pre-releases (v1.1.0-beta.1).
+  REF=$(git -C "$ROOT" -c versionsort.suffix=- tag --list 'v*' --sort=-v:refname | head -1)
   [ -n "$REF" ] || fail "No v* tag found; pass a ref."
 fi
 if git -C "$ROOT" rev-parse -q --verify "refs/tags/$REF^{commit}" >/dev/null; then COMMIT=$(git -C "$ROOT" rev-parse "refs/tags/$REF^{commit}")

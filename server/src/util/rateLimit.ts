@@ -13,6 +13,7 @@ import type { FastifyRequest } from 'fastify';
 import type { RateLimitPluginOptions } from '@fastify/rate-limit';
 import { extractToken } from '../http.js';
 import { HttpError } from './errors.js';
+import { limitAddress } from './lockout.js';
 
 export const DEFAULT_RATE_LIMIT = 1200;
 
@@ -38,12 +39,13 @@ export function rememberValidToken(token: string | null | undefined) {
 
 /**
  * The bucket a request counts against: its token (hashed, never stored as is) once that token has been seen to
- * work, else its address. A made-up token per request therefore can't buy a fresh bucket each time.
+ * work, else its address (an IPv6 client by its /64, as the sign-in limits count it). A made-up token per request
+ * therefore can't buy a fresh bucket each time, nor can a new address from the same /64.
  */
 export function clientKey(req: FastifyRequest): string {
   const token = extractToken(req) ?? (typeof req.headers['x-worker-key'] === 'string' ? req.headers['x-worker-key'] : null);
   const h = token ? tokenHash(token) : null;
-  return h && knownTokens.has(h) ? `t:${h}` : `ip:${req.ip}`;
+  return h && knownTokens.has(h) ? `t:${h}` : `ip:${limitAddress(req.ip)}`;
 }
 
 export function rateLimitOptions(max = rateLimitPerMinute()): RateLimitPluginOptions {

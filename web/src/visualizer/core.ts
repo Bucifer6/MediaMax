@@ -163,5 +163,25 @@ export function withAlpha(c: string, a: number): string {
   return `rgba(62,166,255,${a})`;
 }
 
+/**
+ * `load` remembered per key, for the newest `max` keys. An answer is kept (null included); a failed load is not, so
+ * the next call asks again (null meanwhile).
+ */
+export function rememberAnswers<T>(load: (key: string) => Promise<T>, max = 200): (key: string) => Promise<T | null> {
+  const kept = new Map<string, T>();
+  return async (key) => {
+    if (kept.has(key)) return kept.get(key)!;
+    let v: T;
+    try {
+      v = await load(key);
+    } catch {
+      return null;
+    }
+    kept.set(key, v);
+    if (kept.size > max) kept.delete(kept.keys().next().value!);
+    return v;
+  };
+}
+
 /** Device pixel ratio cap: TVs and big screens render at 1×, others at up to 2×. */
 export const capDpr = (dpr: number, tv: boolean, cssWidth: number) => Math.max(1, Math.min(tv || cssWidth > 2200 ? 1 : 2, dpr || 1));

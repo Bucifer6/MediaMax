@@ -26,11 +26,14 @@ const METHOD_LABEL: Record<string, () => string> = {
   remux: () => tr('admin.stats.directStreamRemux'),
   transcode: () => tr('admin.stats.transcode'),
   live: () => tr('nav.liveTv'),
+  file: () => tr('admin.stats.fromAFile'),
+  subsonic: () => 'Subsonic',
 };
 const EXTRA_PLATFORMS: Record<string, () => string> = {
   tizen: () => tr('admin.stats.samsungTv'),
   webos: () => tr('admin.stats.lgTv'),
   dlna: () => 'DLNA',
+  subsonic: () => 'Subsonic',
   desktop: () => tr('admin.stats.desktop'),
 };
 const platformName = (p: string) => EXTRA_PLATFORMS[p]?.() ?? platformLabel(p);

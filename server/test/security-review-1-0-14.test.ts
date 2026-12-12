@@ -172,7 +172,7 @@ test('the database, its journal and backups are readable by the server account o
   const dbFile = process.env.MEDIAMAX_DB ?? config.dbPath;
   for (const f of [dbFile, `${dbFile}-wal`]) if (fs.existsSync(f)) assert.equal(fs.statSync(f).mode & 0o777, 0o600, f);
   const { createBackup } = await import('../src/services/backup.ts');
-  const b = createBackup('manual');
+  const b = await createBackup('manual');
   const dir = path.join(config.dataDir, 'backups');
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(dir, b.id)).mode & 0o777, 0o600);

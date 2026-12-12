@@ -356,6 +356,34 @@ test('stems: upload in parts → FLAC cache, stem download, server-side karaoke 
   assert.equal((await app.inject({ url: '/api/v1/items/t-stems/karaoke.mp3', headers: U })).statusCode, 404);
 });
 
+test('karaoke mixes: two render at once, and only the six most recently used stay per track', { skip: process.platform === 'win32' && 'shell script ffmpeg' }, async () => {
+  const dataDir = fs.mkdtempSync(path.join(tmp, 'mixes-'));
+  const log = path.join(dataDir, 'renders.log');
+  // A stand-in ffmpeg: notes start and end, then writes the output file (its last argument).
+  const fake = path.join(dataDir, 'ffmpeg.sh');
+  fs.writeFileSync(fake, `#!/bin/sh\necho s >> "${log}"\nsleep 0.3\nfor a; do last="$a"; done\nprintf mp3 > "$last"\necho e >> "${log}"\n`, { mode: 0o755 });
+  const store = stems.createStemStore({ dataDir, ffmpeg: fake });
+  after(() => store.close());
+  const dir = path.join(store.root, 'kt-mix');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ format: 'flac', sampleRate: 44100 }));
+  const mixes = () => fs.readdirSync(dir).filter((n) => n.startsWith('mix-')).sort();
+
+  await Promise.all([0, 5, 10, 15].map((v) => store.mix('kt-mix', v, 100)));
+  let now = 0;
+  let most = 0;
+  for (const l of fs.readFileSync(log, 'utf8').trim().split('\n')) most = Math.max(most, (now += l === 's' ? 1 : -1));
+  assert.equal(most, 2, 'at most two renders at once');
+  for (const v of [20, 25]) await store.mix('kt-mix', v, 100);
+  assert.equal(mixes().length, 6);
+  await new Promise((r) => setTimeout(r, 20));
+  await store.mix('kt-mix', 0, 100); // a cache hit: 0 is now the most recently used
+  await store.mix('kt-mix', 30, 100);
+  assert.equal(mixes().length, 6, 'the least recently used mix is removed');
+  assert.ok(mixes().includes('mix-v0-i100.mp3'), 'the one just played is kept');
+  assert.ok(!mixes().includes('mix-v5-i100.mp3'));
+});
+
 test('mix helpers: 5 % steps, filter gains', () => {
   assert.equal(stems.mixLevel(undefined, 15), 15);
   assert.equal(stems.mixLevel('33', 15), 35);

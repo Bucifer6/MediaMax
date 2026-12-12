@@ -7,12 +7,17 @@ import type { AddressInfo } from 'node:net';
 
 let failing = true;
 let searches = 0;
+let showCalls = 0;
 const tmdbMock = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   const send = (code: number, body: unknown) => {
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
   };
+  if (url.pathname.startsWith('/3/tv/77') || url.pathname === '/3/search/tv') showCalls++;
+  if (url.pathname === '/3/search/tv') return send(200, { results: [{ id: 77, name: 'Show', first_air_date: '2020-01-01' }] });
+  if (url.pathname === '/3/tv/77') return send(200, { id: 77, name: 'Show', first_air_date: '2020-01-01', genres: [], credits: { cast: [], crew: [] } });
+  if (url.pathname === '/3/tv/77/season/1') return send(200, { name: 'Season 1', episodes: [{ episode_number: 1, name: 'Pilot' }] });
   if (url.pathname === '/3/search/movie') {
     searches++;
     if (failing) return send(503, { status_message: 'down' });
@@ -85,6 +90,36 @@ test('titles without a match are retried after a day, then less and less often',
   assert.equal(await retryMissingMetadata(undefined, t1 + 49 * 3600_000), 1);
   assert.ok(row('none').poster);
   assert.equal(JSON.parse(row('none').extra).metaRetries, undefined);
+});
+
+test('a show with an episode TMDB does not list is asked again a day later, not after every scan', async () => {
+  db.run("INSERT INTO libraries (id, name, type, paths, fetch_metadata, created_at) VALUES ('mrs', 'Shows', 'shows', '[]', 1, '2026-01-01')");
+  const add = (id: string, type: string, idx: number | null, parent: string | null, show: string | null) =>
+    db.run("INSERT INTO items (id, library_id, type, title, sort_title, idx, parent_idx, parent_id, grandparent_id, added_at, updated_at) VALUES (?, 'mrs', ?, ?, ?, ?, 1, ?, ?, '2026', '2026')",
+      id, type, id, id, idx, parent, show);
+  add('sh', 'show', null, null, null);
+  add('se', 'season', 1, 'sh', null);
+  add('e1', 'episode', 1, 'se', 'sh');
+  add('e9', 'episode', 9, 'se', 'sh'); // not on TMDB yet
+  add('ex', 'episode', null, 'se', 'sh'); // no number in its file name
+  await enrichLibrary('mrs');
+  assert.equal(row('e1').title, 'Pilot');
+  assert.equal(row('e9').metadata_fetched_at, null, 'nothing was found for it');
+
+  showCalls = 0;
+  await enrichLibrary('mrs');
+  await enrichLibrary('mrs');
+  assert.equal(showCalls, 0, 'the next scans do not fetch the show again');
+
+  // A day later the show is asked again (TMDB may list the episode by now).
+  db.run(`UPDATE items SET extra = json_set(extra, '$.metaAskedAt', '2020-01-01T00:00:00.000Z') WHERE id = 'e9'`);
+  await enrichLibrary('mrs');
+  assert.ok(showCalls > 0);
+  showCalls = 0;
+  // A new episode is fetched at once.
+  add('e2', 'episode', 2, 'se', 'sh');
+  await enrichLibrary('mrs');
+  assert.ok(showCalls > 0);
 });
 
 test('a locked poster or a library that does not fetch metadata is left alone', async () => {

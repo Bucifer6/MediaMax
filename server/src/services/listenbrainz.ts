@@ -8,8 +8,8 @@ import { assertPublicUrl, safeFetch, textLimited } from '../util/net.js';
 import { bus } from './events.js';
 import { SECRET_MASK } from './settings.js';
 import { baseUrl, norm, userAgent } from './metadata/http.js';
-import { listenCounts, registerScrobbler, type ScrobbleTrack } from './scrobble.js';
-import { createContainer, selectItems, withCredits } from './items.js';
+import { initScrobbling, listenCounts, registerScrobbler, type ScrobbleTrack } from './scrobble.js';
+import { accessClause, createContainer, itemsByIds, selectItems, withCredits } from './items.js';
 import { requestLevel } from './requestPerms.js';
 import { instanceFor } from './arr/client.js';
 import { isMbid } from './music/tags.js';
@@ -355,16 +355,28 @@ function matchToLibrary(user: User, recs: RawRec[]): LbRecommendedTrack[] {
       if (m && !byMbid.has(m)) byMbid.set(m, it);
     }
   }
-  let fuzzyLookups = 0;
-  const out = recs.map((r): LbRecommendedTrack => {
+  // The rest by name: one pass over the person's songs by normalised title, then the artist. (Two lookups per
+  // recommendation that no index could answer blocked the server for over a second on a big library.)
+  const named = recs.filter((r) => !(r.recordingMbid && byMbid.has(r.recordingMbid)) && r.title && r.artist);
+  const wanted = new Set(named.map((r) => norm(r.title)).filter(Boolean));
+  const byTitle = new Map<string, string[]>();
+  if (wanted.size) {
+    const a = accessClause(user);
+    for (const row of db.all<{ id: string; title: string }>(`SELECT i.id, i.title FROM items i WHERE i.type = 'track' AND ${a.sql}`, ...a.params)) {
+      const k = norm(row.title);
+      if (!wanted.has(k)) continue;
+      const ids = byTitle.get(k);
+      if (ids) ids.push(row.id);
+      else byTitle.set(k, [row.id]);
+    }
+  }
+  const candidates = new Map(withCredits(itemsByIds(user, [...byTitle.values()].flat())).map((it) => [it.id, it]));
+  return recs.map((r): LbRecommendedTrack => {
     const hit = r.recordingMbid ? byMbid.get(r.recordingMbid) : undefined;
     if (hit) return { ...r, item: hit, match: 'mbid' };
-    if (r.title && r.artist && fuzzyLookups++ < 150) {
-      const cands = selectItems(user, "i.type = 'track' AND i.title = ? COLLATE NOCASE", [r.title], 'LIMIT 20');
-      const loose = cands.length ? cands : selectItems(user, "i.type = 'track' AND i.title LIKE ?", [`${r.title.slice(0, 60)}%`], 'LIMIT 20');
+    if (r.title && r.artist) {
       const a = norm(r.artist);
-      withCredits(loose);
-      const f = loose.find((it) => norm(it.title) === norm(r.title) && [it.music?.displayArtist, it.grandparentTitle, ...(it.music?.credits ?? []).map((c) => c.name)].some((n) => {
+      const f = (byTitle.get(norm(r.title)) ?? []).map((id) => candidates.get(id)).find((it) => !!it && [it.music?.displayArtist, it.grandparentTitle, ...(it.music?.credits ?? []).map((c) => c.name)].some((n) => {
         const x = norm(n);
         return !!x && (x === a || a.startsWith(x) || x.startsWith(a));
       }));
@@ -372,7 +384,6 @@ function matchToLibrary(user: User, recs: RawRec[]): LbRecommendedTrack[] {
     }
     return { ...r, item: null, match: null };
   });
-  return out;
 }
 
 async function fetchLists(a: Account): Promise<{ lists: { id: string; title: string; kind: LbRecommendationList['kind']; recs: RawRec[] }[]; error: string | null }> {
@@ -424,7 +435,10 @@ export async function lbRecommendations(user: User, refresh = false): Promise<Lb
   const cached = recCache.get(user.id);
   if (cached && !refresh && Date.now() - cached.at < 3600_000) return { connected: true, lists: cached.lists, error: null, canRequest };
   const { lists, error } = await fetchLists(a);
-  const mapped: LbRecommendationList[] = lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, tracks: matchToLibrary(user, l.recs) }));
+  // All lists matched in one go (one pass over the library).
+  const matched = matchToLibrary(user, lists.flatMap((l) => l.recs));
+  let at = 0;
+  const mapped: LbRecommendationList[] = lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, tracks: matched.slice(at, (at += l.recs.length)) }));
   if (!error) recCache.set(user.id, { at: Date.now(), lists: mapped });
   return { connected: true, lists: mapped, error, canRequest };
 }
@@ -449,6 +463,7 @@ export function initListenBrainz() {
     nowPlaying: (userId, t) => lbNowPlaying(userId, t),
     listen: async (userId, t, startedAt, listenedMs) => void (await lbListen(userId, t, startedAt, listenedMs)),
   });
+  initScrobbling();
   bus.on('userdata.changed', (ev: { userId: string; itemId: string }) => void onUserData(ev).catch(() => undefined));
   if (!timer) {
     timer = setInterval(() => void flushQueue().catch(() => undefined), 5 * 60_000);

@@ -19,7 +19,7 @@ import { badRequest, notFound } from '../util/errors.js';
 import { networkPathHint } from '../util/winpaths.js';
 import { recordFilePlay } from '../services/playback.js';
 import { newId } from '../util/ids.js';
-import { nowIso, toInt } from '../util/misc.js';
+import { nowIso, parseJson, toInt } from '../util/misc.js';
 import { detectSeason } from '../services/introdetect.js';
 import { similarTo } from '../services/recommend.js';
 import { similarSongs } from '../services/dj/mix.js';
@@ -41,6 +41,33 @@ async function iptvDetailsFor(user: User, id: string) {
 /** A list of folder paths as sent (strings only). */
 const isPathList = (v: unknown): v is string[] => Array.isArray(v) && v.every((p) => typeof p === 'string');
 
+/** Library types whose scans take the same files: video, audio or pictures. */
+const FILE_KIND: Record<string, string> = { movies: 'video', shows: 'video', videos: 'video', music: 'audio', audiobooks: 'audio', photos: 'image' };
+
+/** Folder a is folder b or inside it. */
+const within = (a: string, b: string) => {
+  const r = path.relative(b, a);
+  return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
+};
+
+/**
+ * Why these folders can't go in a library of this type: another library of the same kind of files has a folder that
+ * is the same, inside one or around one. Two such libraries take each other's files on every scan, and the watch
+ * state follows the files back and forth.
+ */
+function folderClash(type: string, paths: string[], self?: string): string | null {
+  const kind = FILE_KIND[type];
+  if (!kind) return null;
+  for (const l of db.all<{ id: string; name: string; type: string; paths: string }>('SELECT id, name, type, paths FROM libraries')) {
+    if (l.id === self || FILE_KIND[l.type] !== kind) continue;
+    for (const theirs of parseJson<string[]>(l.paths, []).map((p) => path.resolve(p))) {
+      const hit = paths.find((p) => within(p, theirs) || within(theirs, p));
+      if (hit) return `Folder ${hit} overlaps ${theirs}, which the library "${l.name}" already uses. Two libraries of the same kind of files can't share a folder.`;
+    }
+  }
+  return null;
+}
+
 export default async function libraryRoutes(app: FastifyInstance) {
   /* ------------------------------ libraries ------------------------- */
   app.get('/libraries', async (req) => {
@@ -60,6 +87,8 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const paths = (b.paths ?? []).map((p) => path.resolve(p.trim())).filter(Boolean);
     if (!paths.length) throw badRequest('At least one folder is required');
     for (const p of paths) if (!(await fileExists(p))) throw badRequest(`Folder not found on the server: ${p}.${networkPathHint(p)}`);
+    const clash = folderClash(b.type, paths);
+    if (clash) throw badRequest(clash);
     if (b.dateAdded !== undefined && !isDateAddedSource(b.dateAdded)) throw badRequest('Invalid "date added" option');
     const fallback = getSettings().defaultDateAdded;
     const dateAdded = b.dateAdded ?? (isDateAddedSource(fallback) ? fallback : 'created');
@@ -90,6 +119,10 @@ export default async function libraryRoutes(app: FastifyInstance) {
     if (b.paths && !String(lib.type).startsWith('iptv-')) {
       const paths = b.paths.map((p) => path.resolve(p.trim()));
       for (const p of paths) if (!(await fileExists(p))) throw badRequest(`Folder not found on the server: ${p}.${networkPathHint(p)}`);
+      // Only folders new to this library are checked, so a library that already overlaps another can still be renamed.
+      const had = parseJson<string[]>(lib.paths, []).map((p) => path.resolve(p));
+      const clash = folderClash(lib.type, paths.filter((p) => !had.includes(p)), lib.id);
+      if (clash) throw badRequest(clash);
       patch.paths = JSON.stringify(paths);
     }
     db.update('libraries', req.params.id, patch);
@@ -189,8 +222,9 @@ export default async function libraryRoutes(app: FastifyInstance) {
     const durationMs = typeof b.durationMs === 'number' && Number.isFinite(b.durationMs) && b.durationMs > 0 ? b.durationMs : undefined;
     const a = requireUser(req);
     const positionMs = Number(b.positionMs) || 0;
-    const ud = reportProgress(a.user, req.params.id, positionMs, durationMs, b.state);
-    // Only the app's songs played from a file report a stop here (a streamed play stops through its session).
+    // Only the app's songs played from a file report a stop here (a streamed play stops through its session): that
+    // stop is the whole play, so a song played again counts again.
+    const ud = reportProgress(a.user, req.params.id, positionMs, durationMs, b.state, { newPlay: b.state === 'stopped' });
     if (b.state === 'stopped') recordFilePlay(a, req.params.id, positionMs, { listenedMs: b.listenedMs, endedAt: b.endedAt });
     return ud;
   });

@@ -120,6 +120,27 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8485/api/v1/system/info && break; sleep 2; done
           test "$(stat -c %u:%g "$RUNNER_TEMP/config/vibe.db")" = "1234:2345"
           test "$(docker exec mm-puid stat -c %u /proc/1)" = "1234"
+      # A database left by a start as root, in a folder that already belongs to PUID:PGID, is given back.
+      - name: Smoke test PUID/PGID after a start as root
+        run: |
+          docker stop mm-puid
+          sudo chown 0:0 "$RUNNER_TEMP/config/vibe.db"
+          docker start mm-puid
+          for i in $(seq 1 30); do curl -sf http://localhost:8485/api/v1/system/info && break; sleep 2; done
+          test "$(stat -c %u:%g "$RUNNER_TEMP/config/vibe.db")" = "1234:2345"
+
+  installer:
+    name: Installer dry run and shell checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: ShellCheck
+        run: |
+          command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y shellcheck; }
+          shellcheck -S warning deploy/install.sh deploy/nginx/40-mediamax-maintenance.sh deploy/mobile-review/start.sh \
+            docker/entrypoint.sh apps/mobile/scripts/release-ios.sh scripts/test-install.sh
+      # deploy/install.sh with a stand-in for docker: each proxy kind, then --upgrade (root, like the installer).
+      - run: sudo bash scripts/test-install.sh
 
   standalone:
     name: Standalone binary (linux-x64)

@@ -190,6 +190,50 @@ test('re-encoded live HLS: TV browsers get tuner channels re-encoded, kept apart
   for (const s of [plain, bcast, re, hd, phone, appleTv, phoneM3u, web, radio, radioTv]) stopSession(s.sessionId, 'stopped');
 });
 
+test('a live re-encode counts against the transcode limit once; viewers sharing it, remuxes and the stream a device replaces do not', { skip: !has(config.ffmpeg) && 'ffmpeg not installed' }, async () => {
+  const { encoderLoad } = await import('../src/services/playback.ts');
+  const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+  const ts = path.join(tmp, 'cap.ts');
+  execFileSync(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '6',
+    '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', '-f', 'mpegts', '-y', ts]);
+  const body = fs.readFileSync(ts);
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    res.end(body);
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  servers.push(srv);
+  const port = (srv.address() as AddressInfo).port;
+  addChannel('fu-cap1', 'fu.cap1', { url: `http://127.0.0.1:${port}/cap1.ts` });
+  addChannel('fu-cap2', 'fu.cap2', { url: `http://127.0.0.1:${port}/cap2.ts` });
+  const prev = getSettings().transcoding;
+  updateSettings({ transcoding: { ...prev, maxConcurrent: 1 } });
+  const started: string[] = [];
+  try {
+    const base = encoderLoad();
+    const ctxA = device('livefu-cap-a');
+    const a = await live.playChannel(ctxA, 'fu-cap1', { reencode: 'always' }, '127.0.0.1');
+    started.push(a.sessionId);
+    assert.equal(encoderLoad(), base + 1, 'the re-encode is an encoder');
+    const b = await live.playChannel(device('livefu-cap-b'), 'fu-cap1', { reencode: 'always' }, '127.0.0.1');
+    started.push(b.sessionId);
+    const c = await live.playChannel(device('livefu-cap-c'), 'fu-cap1', { forceHls: true }, '127.0.0.1');
+    started.push(c.sessionId);
+    assert.equal(encoderLoad(), base + 1, 'a second viewer of it and a remux add none');
+
+    await assert.rejects(live.playChannel(device('livefu-cap-d'), 'fu-cap2', { reencode: 'always' }, '127.0.0.1'), (e: any) => e.code === 'transcoder_busy');
+
+    // Once A is the only one on it, A can switch channel: its own re-encode is the one replaced.
+    stopSession(b.sessionId, 'stopped');
+    const a2 = await live.playChannel(ctxA, 'fu-cap2', { reencode: 'always' }, '127.0.0.1');
+    started.push(a2.sessionId);
+    assert.equal(live.liveJobBySession.get(a2.sessionId)!.opts.videoCopy, false);
+  } finally {
+    updateSettings({ transcoding: { ...getSettings().transcoding, maxConcurrent: prev.maxConcurrent } });
+    for (const id of started) stopSession(id, 'stopped');
+  }
+});
+
 /* ------------------------------ 2. programme search ------------------------------ */
 
 const TITLES = ['Evening News', 'The News Hour', 'news at ten', 'Newsround', 'Shadow Line', 'The Shadow', 'Weather', 'Sport Today', "Bob's \"Big\" Quiz",

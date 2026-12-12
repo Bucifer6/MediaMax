@@ -180,10 +180,10 @@ function renderArgs(aFile: string, bFile: string, plan: RenderPlan, out: string,
   ];
 }
 
-/** Render a transition to a file. */
-export function renderTransition(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3', ffmpeg = config.ffmpeg): Promise<void> {
+/** Render a transition to a file. `signal` stops it (the listener went away). */
+export function renderTransition(aFile: string, bFile: string, plan: RenderPlan, out: string, format: 'mp3' | 'wav' = 'mp3', ffmpeg = config.ffmpeg, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpeg, renderArgs(aFile, bFile, plan, out, format), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(ffmpeg, renderArgs(aFile, bFile, plan, out, format), { stdio: ['ignore', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' });
     let err = '';
     p.stderr.on('data', (d) => (err = (err + d).slice(-800)));
     const timer = setTimeout(() => p.kill('SIGKILL'), 120000);

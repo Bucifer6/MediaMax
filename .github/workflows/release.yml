@@ -47,6 +47,21 @@ jobs:
             echo "::error::Version mismatch: release $version, package.json $pkg, server/src/config.ts $srv. Bump them together."
             exit 1
           fi
+          # App build codes give the minor and patch numbers two digits each (apps/mobile/app.config.ts versionCodeOf):
+          # 1.0.100 would get the code of 1.1.0.
+          re='^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}($|-)'
+          if [[ ! "$version" =~ $re ]]; then
+            echo "::error::Version $version: the minor and patch numbers must stay below 100 (app build codes). Release the next minor version instead."
+            exit 1
+          fi
+          # A manual run publishes only a version that isn't released yet, or again from the commit it was released from.
+          if [[ "$publish" == true && "$GITHUB_REF" != refs/tags/v* ]]; then
+            tagged=$(git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
+            if [[ -n "$tagged" && "$tagged" != "$GITHUB_SHA" ]]; then
+              echo "::error::v$version is already released from commit $tagged. Bump the version to publish this commit."
+              exit 1
+            fi
+          fi
           [[ "$version" == *-* ]] && prerelease=true || prerelease=false
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
@@ -682,7 +697,9 @@ jobs:
 
   docker:
     name: Docker image (amd64 + arm64)
-    needs: version
+    # After the binaries: the image (and "latest") is pushed only for a release whose downloads were built and tested,
+    # a few minutes before the GitHub Release itself.
+    needs: [version, binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: read

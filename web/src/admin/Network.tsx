@@ -1,4 +1,4 @@
-import { proxySnippets } from './networkSnippets';
+import { exampleDomain, proxySnippets } from './networkSnippets';
 import { useEffect, useMemo, useState } from 'react';
 import type { NetworkSettings, NetworkStatus } from '@mediamax/shared';
 import { http } from '../api/client';
@@ -92,7 +92,7 @@ export function NetworkAdmin() {
   const setB = (p: Partial<NetworkSettings['builtinHttps']>) => setDraft({ ...draft, builtinHttps: { ...draft.builtinHttps, ...p } });
   const you = data.you;
   const b = data.builtin;
-  const domain = draft.builtinHttps.domain || (data.publicUrl ? new URL(data.publicUrl).host : 'media.example.com');
+  const domain = exampleDomain(draft.builtinHttps.domain, data.publicUrl);
   const upstream = proxyTarget.trim() || 'vibe:8484';
   const list = proxySnippets(domain, upstream);
   const shown = list.find((s) => s.id === snip) ?? list[0];

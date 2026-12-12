@@ -125,3 +125,53 @@ test('plugin route parameters arrive decoded once: a literal % is a value, not a
   assert.deepEqual((await echo('%2541')).json(), { v: '%41' });
   assert.deepEqual((await echo('caf%C3%A9')).json(), { v: 'café' });
 });
+
+test('uninstalling a plugin keeps the stored data of a plugin whose id differs only where the first has "_"', async () => {
+  const { uninstall, pluginsDir } = await import('../src/services/plugins.ts');
+  const { getKv, setKv } = await import('../src/services/settings.ts');
+  const actor = { id: 'u1', displayName: 'Admin' } as any;
+  for (const id of ['my_tool', 'my-tool']) {
+    fs.mkdirSync(path.join(pluginsDir(), id), { recursive: true });
+    setKv(`plugin:${id}`, { enabled: false, source: 'local', repository: null, installedAt: '', settings: {} });
+    setKv(`pluginkv:${id}:token`, `${id}-secret`);
+  }
+  await uninstall('my_tool', actor);
+  assert.equal(getKv('pluginkv:my_tool:token', null), null);
+  assert.equal(getKv('plugin:my_tool', null), null);
+  assert.equal(getKv('pluginkv:my-tool:token', null), 'my-tool-secret');
+  assert.ok(getKv('plugin:my-tool', null));
+});
+
+test('a plugin whose activate() timed out registers nothing afterwards (no listeners or sources from a failed plugin)', async (t) => {
+  const { pluginsDir, loadAll, setEnabled } = await import('../src/services/plugins.ts');
+  const { bus } = await import('../src/services/events.ts');
+  const { hasSourcePlugins } = await import('../src/services/sources.ts');
+  const id = 'example.slow';
+  const dir = path.join(pluginsDir(), id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ id, name: id, version: '1', main: 'index.cjs' }));
+  // Starts, then waits (a slow network call) until the test lets it go on, and only then registers.
+  fs.writeFileSync(path.join(dir, 'index.cjs'), [
+    'exports.activate = async (ctx) => {',
+    '  globalThis.__slowStarted = true;',
+    '  await new Promise((r) => { globalThis.__slowRelease = r; });',
+    "  ctx.events.on('test.late', () => { globalThis.__lateCalls = (globalThis.__lateCalls || 0) + 1; });",
+    "  ctx.sources.registerStreamProvider({ id: 'late', name: 'Late', streams: async () => [] });",
+    '};',
+  ].join('\n'));
+  await loadAll();
+  const g = globalThis as any;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const enabling = setEnabled(id, true, { id: 'u1', displayName: 'Admin' } as any, () => 'page');
+  while (!g.__slowStarted) await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(15000);
+  const info = await enabling;
+  t.mock.timers.reset();
+  assert.equal(info.status, 'error');
+  assert.match(info.error ?? '', /timed out/);
+  g.__slowRelease();
+  await new Promise((r) => setImmediate(r));
+  bus.emit('test.late', {});
+  assert.equal(g.__lateCalls ?? 0, 0, 'the late listener is not called');
+  assert.equal(hasSourcePlugins(), false, 'the late source is not registered');
+});

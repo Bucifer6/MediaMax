@@ -121,6 +121,9 @@ test('SDH stripping and RTL punctuation', () => {
   assert.equal(pp.stripSdh('- [door slams]\n- Who is it?'), '- Who is it?');
   assert.equal(pp.stripSdh('♪ la la la ♪'), '♪ la la la ♪', 'lyrics stay');
   assert.equal(pp.stripSdh('I said OK: fine.'), 'I said OK: fine.', 'mid-line capitals are not speaker tags');
+  assert.equal(pp.stripSdh('MAN 2: Over here!\nJOHN:\nWait.'), 'Over here!\nWait.');
+  assert.equal(pp.stripSdh('WE MEET AT 10:30 TOMORROW'), 'WE MEET AT 10:30 TOMORROW', 'a time in capitals is not a speaker tag');
+  assert.equal(pp.stripSdh('- THE TRAIN LEAVES AT 6:45.'), '- THE TRAIN LEAVES AT 6:45.');
   assert.equal(pp.fixRtl('שלום!'), '‏שלום!‏');
   assert.equal(pp.fixRtl('Hello!'), 'Hello!');
   assert.equal(pp.cleanCueText('(laughs) مرحبا', { stripSdh: true }), '‏مرحبا‏');

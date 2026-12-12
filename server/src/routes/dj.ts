@@ -16,7 +16,7 @@ import { findSeed, hostLine, llmChat, llmUsage, parsePrompt, recordFeedback, ser
 import { getSettings } from '../services/settings.js';
 import { llmAvailable } from '../services/ai/llm.js';
 import { runTask } from '../services/tasks.js';
-import { badRequest, forbidden, notFound } from '../util/errors.js';
+import { badRequest, forbidden, HttpError, notFound, retryLater } from '../util/errors.js';
 import { getOwnEnforced, rulesResponse, setEnforced } from '../services/dj/rules.js';
 import { getSession, moreSession, requestSession, segmentStartingAt, startSession, suggestions, switchSession } from '../services/dj/session.js';
 import { makeBreak } from '../services/dj/host/breaks.js';
@@ -28,6 +28,13 @@ export default async function djRoutes(app: FastifyInstance) {
     const ai = getSettings().aiDj;
     if (!ai.enabled) throw forbidden('The AI DJ is turned off on this server');
     return ai;
+  };
+  const checkHistory = (h: unknown) => {
+    if (h != null && (!Array.isArray(h) || h.length > 2000 || h.some((x) => typeof x !== 'string'))) throw badRequest('history must be a list of up to 2000 item ids');
+  };
+  /** An optional item id from the body: a string when present (an object would reach SQL as a value it can't bind). */
+  const optionalId = (v: unknown, name: string) => {
+    if (v != null && typeof v !== 'string') throw badRequest(`${name} must be an item id`);
   };
 
   app.get('/dj/status', async (req): Promise<DjStatus> => {
@@ -90,8 +97,9 @@ export default async function djRoutes(app: FastifyInstance) {
   app.post<{ Body: DjMixRequest }>('/dj/mix', async (req) => {
     const { user } = requireUser(req);
     let body: DjMixRequest = req.body ?? {};
-    if (body.history && (!Array.isArray(body.history) || body.history.length > 2000)) throw badRequest('history must be a list of up to 2000 item ids');
-    if (body.genres && !Array.isArray(body.genres)) throw badRequest('genres must be a list');
+    checkHistory(body.history);
+    if (body.genres && (!Array.isArray(body.genres) || body.genres.some((g) => typeof g !== 'string'))) throw badRequest('genres must be a list');
+    optionalId(body.seedItemId, 'seedItemId');
     if (body.anchorIds != null && (!Array.isArray(body.anchorIds) || body.anchorIds.length > 50 || body.anchorIds.some((x) => typeof x !== 'string'))) {
       throw badRequest('anchorIds must be a list of up to 50 item ids');
     }
@@ -214,10 +222,6 @@ export default async function djRoutes(app: FastifyInstance) {
     if (!s) throw notFound('This DJ session has ended; start a new one');
     return s;
   };
-  const checkHistory = (h: unknown) => {
-    if (h != null && (!Array.isArray(h) || h.length > 2000)) throw badRequest('history must be a list of up to 2000 item ids');
-  };
-
   app.post<{ Body: DjSessionStartRequest }>('/dj/session', async (req) => {
     const { user } = requireUser(req);
     aiOn();
@@ -267,6 +271,7 @@ export default async function djRoutes(app: FastifyInstance) {
     const b = req.body;
     if (!b || typeof b.nextItemId !== 'string' || !b.nextItemId) throw badRequest('nextItemId is required');
     if (b.mode !== 'radio' && b.mode !== 'yourdj') throw badRequest('mode must be radio or yourdj');
+    optionalId(b.previousItemId, 'previousItemId');
     assertCanSee(user, b.nextItemId);
     if (b.previousItemId) assertCanSee(user, b.previousItemId);
     const segmentStart = b.mode === 'yourdj' ? segmentStartingAt(user, b.sessionId, b.nextItemId) : null;
@@ -279,12 +284,16 @@ export default async function djRoutes(app: FastifyInstance) {
     const { user } = requireUser(req);
     aiOn();
     const b = req.body;
-    if (!b?.nextItemId) throw badRequest('nextItemId is required');
+    if (!b || typeof b.nextItemId !== 'string' || !b.nextItemId) throw badRequest('nextItemId is required');
+    optionalId(b.previousItemId, 'previousItemId');
+    if (b.prompt != null && typeof b.prompt !== 'string') throw badRequest('prompt must be text');
     assertCanSee(user, b.nextItemId);
     if (b.previousItemId) assertCanSee(user, b.previousItemId);
     return hostLine(user, { ...b, prompt: b.prompt?.slice(0, 300), position: Math.max(0, Number(b.position) || 0) });
   });
 
+  let previews = 0;
+  const MAX_PREVIEWS = 2;
   /**
    * Hear a transition: renders "end of A → start of B" with the planned style (bass swap, filter fade, echo-out,
    * tempo match with key lock) through ffmpeg. ~25 s of MP3.
@@ -303,22 +312,35 @@ export default async function djRoutes(app: FastifyInstance) {
     };
     const fa = file(from);
     const fb = file(to);
-    const ensure = (id: string) => analyseOnDemand(id);
-    const [a, b] = await Promise.all([ensure(from), ensure(to)]);
-    const tr = planTransition(a, fa.duration_ms ?? a?.durationMs ?? 0, b, {
-      ...transitionOptions(req.query.transitions, req.query.maxStretchPct),
-      genresA: parseJson<string[]>(fa.genres, []).map((g) => g.toLowerCase()), genresB: parseJson<string[]>(fb.genres, []).map((g) => g.toLowerCase()),
-    });
-    const glideMs = tr.beatMs ? tr.beatMs * 4 * 8 : 8000;
-    const plan = buildTransitionGraph(tr, { leadMs: 8000, tailMs: 10000, glideMs, rubberband: ffmpegHasFilter('rubberband') });
+    // Each preview is a ~25 s ffmpeg render read into memory: a few at once, server-wide.
+    if (previews >= MAX_PREVIEWS) throw retryLater(503, 'The server is busy rendering other previews. Try again shortly.', 'busy', 5);
+    previews++;
     const out = path.join(os.tmpdir(), `mediamax-djprev-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`);
+    // A listener who skips on stops the render, freeing its place.
+    const ctrl = new AbortController();
+    req.raw.on('close', () => ctrl.abort());
     try {
-      await renderTransition(fa.path, fb.path, plan, out);
+      const ensure = (id: string) => analyseOnDemand(id);
+      const [a, b] = await Promise.all([ensure(from), ensure(to)]);
+      const tr = planTransition(a, fa.duration_ms ?? a?.durationMs ?? 0, b, {
+        ...transitionOptions(req.query.transitions, req.query.maxStretchPct),
+        genresA: parseJson<string[]>(fa.genres, []).map((g) => g.toLowerCase()), genresB: parseJson<string[]>(fb.genres, []).map((g) => g.toLowerCase()),
+      });
+      const glideMs = tr.beatMs ? tr.beatMs * 4 * 8 : 8000;
+      const plan = buildTransitionGraph(tr, { leadMs: 8000, tailMs: 10000, glideMs, rubberband: ffmpegHasFilter('rubberband') });
+      try {
+        await renderTransition(fa.path, fb.path, plan, out, 'mp3', undefined, ctrl.signal);
+      } catch (e) {
+        // A skip is no server fault: it is not logged as one.
+        if (ctrl.signal.aborted) throw new HttpError(499, 'The listener went away', 'client_closed');
+        throw e;
+      }
       const buf = fs.readFileSync(out);
       reply.header('Content-Type', 'audio/mpeg').header('Cache-Control', 'private, max-age=3600')
         .header('X-DJ-Transition', encodeURIComponent(JSON.stringify({ style: tr.style, fx: tr.fx, crossfadeMs: tr.crossfadeMs, tempoRatio: tr.tempoRatio, stretch: plan.stretch })));
       return reply.send(buf);
     } finally {
+      previews--;
       fs.rm(out, { force: true }, () => {});
     }
   });

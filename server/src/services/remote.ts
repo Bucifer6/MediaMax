@@ -5,7 +5,7 @@ import { getSettings } from './settings.js';
 import { lanAddress } from './dlna.js';
 import { logger } from '../util/log.js';
 import { textLimited } from '../util/net.js';
-import { deviceFetch, isLanAddress } from './renderers/lan.js';
+import { deviceFetch, isLanAddress, localAddressFor } from './renderers/lan.js';
 
 /**
  * Remote access helper: asks the router (UPnP IGD) to forward a port to this server, renews the
@@ -73,7 +73,15 @@ async function soap(action: string, args: Record<string, string | number>): Prom
   return text;
 }
 
-export async function refreshMapping(): Promise<RemoteAccessStatus['upnp']> {
+let refreshing: Promise<unknown> = Promise.resolve();
+/** Map (or unmap) the port to match the settings. Calls run one after another (the timer and a settings save). */
+export function refreshMapping(): Promise<RemoteAccessStatus['upnp']> {
+  const run = refreshing.then(mapNow);
+  refreshing = run.catch(() => undefined);
+  return run;
+}
+
+async function mapNow(): Promise<RemoteAccessStatus['upnp']> {
   const s = getSettings().remoteAccess;
   status.enabled = s.upnp;
   status.lastCheckedAt = new Date().toISOString();
@@ -91,8 +99,9 @@ export async function refreshMapping(): Promise<RemoteAccessStatus['upnp']> {
       control = c;
       status.router = c.name;
     }
+    // This server's address on the router's network: the first interface can be Docker's, a VPN's or Hyper-V's.
     await soap('AddPortMapping', {
-      NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP', NewInternalPort: config.port, NewInternalClient: lanAddress(),
+      NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP', NewInternalPort: config.port, NewInternalClient: localAddressFor(control.host),
       NewEnabled: 1, NewPortMappingDescription: 'Vibe', NewLeaseDuration: 3600,
     });
     const ipXml = await soap('GetExternalIPAddress', {});

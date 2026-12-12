@@ -102,6 +102,26 @@ export function capPermissions(p: RequestPermissions, ceiling: RequestPermission
 export const ownerPermissions = (owner: Row): RequestPermissions => (owner.is_admin ? { ...ADMIN_PERMISSIONS } : storedPermissions(owner));
 
 /**
+ * After an owner's permissions or admin rights changed (`before`: what the owner could do until now): the permissions
+ * the owner's profiles store are cut to what the owner just lost, so a profile can't keep requesting what its owner no
+ * longer may. Only what was lost: a profile an administrator raised on purpose keeps the rest.
+ */
+export function capProfilesToOwner(ownerId: string, before: RequestPermissions) {
+  const owner = db.get('SELECT * FROM users WHERE id = ?', ownerId);
+  if (!owner || owner.parent_user_id) return;
+  const after = ownerPermissions(owner);
+  const lost = PERMISSION_KINDS.filter((k) => LEVEL_RANK[after[k]] < LEVEL_RANK[before[k]]);
+  const lostFlags = (['reportIssues', 'watchlistAutoRequest'] as const).filter((k) => before[k] && !after[k]);
+  if (!lost.length && !lostFlags.length) return;
+  for (const r of db.all<{ id: string; request_perms: string }>('SELECT id, request_perms FROM users WHERE parent_user_id = ? AND request_perms IS NOT NULL', ownerId)) {
+    const p = { ...normalizePermissions(parseJson(r.request_perms, {})), manageRequests: false };
+    for (const k of lost) if (LEVEL_RANK[p[k]] > LEVEL_RANK[after[k]]) p[k] = after[k];
+    for (const k of lostFlags) p[k] = false;
+    db.run('UPDATE users SET request_perms = ?, allow_request_4k = ? WHERE id = ?', JSON.stringify(p), p.movie4k !== 'none' || p.show4k !== 'none', r.id);
+  }
+}
+
+/**
  * Whose quota a request counts against. Profiles share their owner's quota (and the owner's exemption) unless an
  * admin gave the profile its own; the shared quota counts the requests of the owner and every sharing profile.
  */

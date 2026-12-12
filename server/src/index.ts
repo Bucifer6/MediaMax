@@ -15,7 +15,7 @@ import { initListenBrainz } from './services/listenbrainz.js';
 import { serverId } from './services/settings.js';
 import { syncDlna, stopDlna } from './services/dlna.js';
 import { startRemoteAccess, stopRemoteAccess } from './services/remote.js';
-import { loadAll as loadPlugins } from './services/plugins.js';
+import { deactivateAll as deactivatePlugins, loadAll as loadPlugins } from './services/plugins.js';
 import { initHomeAssistant, stopHomeAssistant } from './services/smarthome/homeassistant.js';
 import { initStorage } from './services/storage/storage.js';
 import { startRenderers, stopRenderers } from './services/renderers/index.js';
@@ -46,6 +46,31 @@ async function main() {
   initListenBrainz();
   initStorage();
   const app = await buildApp();
+  let shuttingDown = false;
+  const shutdown = async (sig: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log.info(`${sig} received, shutting down`);
+    // Don't hang on a stuck integration or a long-lived connection.
+    setTimeout(() => process.exit(0), 10000).unref();
+    stopScheduler();
+    stopBandwidthSampler();
+    // Child processes (transcodes, recordings) are not killed with the server on every platform.
+    stopAllSessions();
+    stopActiveRecordings();
+    stopDlna();
+    await stopHomeAssistant().catch(() => {});
+    await deactivatePlugins().catch(() => {});
+    await stopRenderers();
+    await stopRemoteAccess();
+    await stopNetwork();
+    await app.close();
+    cleanupTranscodeDir();
+    process.exit(0);
+  };
+  // Before listening: the server takes requests (and plays) while plugins load, which can take a while.
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
   await app.listen({ port: config.port, host: config.host });
   log.info(`Vibe ${config.version} (server ${serverId()}) listening on http://${config.host}:${config.port}`);
   log.info(`Data directory: ${config.dataDir}`);
@@ -63,29 +88,6 @@ async function main() {
   initHardwareDetection(); // loads the cached GPU report, or re-detects in the background
   void initUpdates().catch((e) => log.warn(`Update set-up check failed: ${(e as Error).message}`)); // old downloads, the updater task
   await loadPlugins().catch((e) => log.error('Plugin loading failed', e));
-  let shuttingDown = false;
-  const shutdown = async (sig: string) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    log.info(`${sig} received, shutting down`);
-    // Don't hang on a stuck integration or a long-lived connection.
-    setTimeout(() => process.exit(0), 10000).unref();
-    stopScheduler();
-    stopBandwidthSampler();
-    // Child processes (transcodes, recordings) are not killed with the server on every platform.
-    stopAllSessions();
-    stopActiveRecordings();
-    stopDlna();
-    await stopHomeAssistant().catch(() => {});
-    await stopRenderers();
-    await stopRemoteAccess();
-    await stopNetwork();
-    await app.close();
-    cleanupTranscodeDir();
-    process.exit(0);
-  };
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 // Never let one bad request/socket take the whole server down.

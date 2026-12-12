@@ -280,6 +280,112 @@ test('a recording whose ffmpeg cannot be started fails instead of staying "recor
   assert.match(r.error, /ENOENT|Could not run ffmpeg/);
 });
 
+const waitUntil = async (fn: () => boolean, ms = 10000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
+const sizeOf = (f: string) => (fs.existsSync(f) ? fs.statSync(f).size : 0);
+
+test('a programme recorded again after a cancelled (kept) recording of it gets its own file; deleting the old one keeps the new one', async (tt) => {
+  const clip = path.join(work, 'again.ts');
+  makeTs(clip, 2, 330);
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'video/mp2t', 'content-length': fs.statSync(clip).size });
+    fs.createReadStream(clip).pipe(res);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  tt.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/live.ts`;
+  db.run("INSERT INTO live_sources (id, name, type, url, created_at) VALUES ('src-again', 'Src', 'm3u', 'http://x', ?)", t(0));
+  db.run("INSERT INTO channels (id, source_id, remote_id, name, stream_url) VALUES ('ch-again', 'src-again', '1', 'Chan', ?)", url);
+  const start = new Date(Date.now() - 60000).toISOString();
+  const end = new Date(Date.now() + 20 * 60000).toISOString();
+  const kept = path.join(recRoot, 'Again', `Again (${start.slice(0, 16).replace('T', ' ').replace(':', '')}).ts`);
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  const keptBytes = Buffer.alloc(200_000, 1);
+  fs.writeFileSync(kept, keptBytes);
+  // Recorded, cancelled part-way and kept; then the viewer pressed Record again on the same airing.
+  for (const [id, status, file] of [['rec-cancelled', 'cancelled', kept], ['rec-again', 'scheduled', null]] as const) {
+    db.run("INSERT INTO recordings (id, channel_id, channel_name, title, start, end, status, path, created_by, created_at) VALUES (?, 'ch-again', 'Chan', 'Again', ?, ?, ?, ?, ?, ?)",
+      id, start, end, status, file, admin.id, start);
+  }
+
+  await tick();
+  const again = row('rec-again');
+  assert.equal(again.status, 'recording');
+  assert.equal(again.path, kept.replace(/\.ts$/, ' (2).ts'), 'a file of its own');
+  await waitUntil(() => sizeOf(again.path) > 100_000);
+  assert.ok(fs.readFileSync(kept).equals(keptBytes), 'the kept recording was not written over');
+
+  cancelRecording(admin, 'rec-cancelled');
+  assert.ok(!fs.existsSync(kept), "the cancelled recording's file is deleted with it");
+  assert.ok(fs.existsSync(again.path), 'the new recording is left alone');
+
+  const saved = new Promise<void>((resolve) => bus.on('recording.completed', (r: any) => r.id === 'rec-again' && resolve()));
+  cancelRecording(admin, 'rec-again');
+  await saved;
+  assert.equal(row('rec-again').status, 'cancelled');
+  assert.equal(row('rec-again').path, again.path);
+  assert.ok(fs.existsSync(again.path));
+});
+
+test('deleting one of two recordings that list the same file (made by older versions) keeps the file and item for the other', () => {
+  const shared = path.join(recRoot, 'Shared', 'Shared (2026-03-01 2000).ts');
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, 'x');
+  db.run("INSERT INTO items (id, type, title, sort_title, added_at, updated_at) VALUES ('it-shared', 'video', 'Shared', 'shared', ?, ?)", t(0), t(0));
+  for (const [id, status] of [['rec-share-a', 'cancelled'], ['rec-share-b', 'completed']]) {
+    db.run("INSERT INTO recordings (id, channel_id, channel_name, title, start, end, status, path, item_id, created_by, created_at) VALUES (?, 'ch', 'C', 'Shared', ?, ?, ?, ?, 'it-shared', ?, ?)",
+      id, t(0), t(30), status, shared, admin.id, t(0));
+  }
+  cancelRecording(admin, 'rec-share-a');
+  assert.equal(db.get('SELECT 1 FROM recordings WHERE id = ?', 'rec-share-a'), undefined);
+  assert.ok(fs.existsSync(shared), 'still listed by the other recording');
+  assert.ok(db.get("SELECT 1 FROM items WHERE id = 'it-shared'"));
+  cancelRecording(admin, 'rec-share-b');
+  assert.ok(!fs.existsSync(shared));
+  assert.equal(db.get("SELECT 1 FROM items WHERE id = 'it-shared'"), undefined);
+});
+
+test('a recording that cannot start fails on its own; recordings due with it still start, long Chinese titles included', async (tt) => {
+  const fake = path.join(work, 'fake-ffmpeg-start.sh');
+  const argsFile = path.join(work, 'args-start.txt');
+  fs.writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${argsFile}"\nexit 1\n`, { mode: 0o755 });
+  const real = config.ffmpeg;
+  config.ffmpeg = fake;
+  tt.after(() => (config.ffmpeg = real));
+  // "Blocked": a file stands where the programme's folder goes. The long title is 90 characters, 270 bytes in UTF-8
+  // (a file or folder name holds 255).
+  fs.writeFileSync(path.join(recRoot, 'Blocked'), 'not a folder');
+  const long = '新闻联播'.repeat(22) + '晚间';
+  db.run("INSERT INTO live_sources (id, name, type, url, created_at) VALUES ('src-start', 'Src', 'm3u', 'http://x', ?)", t(0));
+  const start = new Date(Date.now() - 60000).toISOString();
+  const end = new Date(Date.now() + 20 * 60000).toISOString();
+  for (const [id, title] of [['rec-blocked', 'Blocked'], ['rec-long', long]]) {
+    db.run("INSERT INTO channels (id, source_id, remote_id, name, stream_url) VALUES (?, 'src-start', ?, 'Chan', ?)", `ch-${id}`, id, `http://192.0.2.1/${id}.ts`);
+    db.run("INSERT INTO recordings (id, channel_id, channel_name, title, start, end, status, created_by, created_at) VALUES (?, ?, 'Chan', ?, ?, ?, 'scheduled', ?, ?)",
+      id, `ch-${id}`, title, start, end, admin.id, start);
+  }
+  const longFailed = new Promise<void>((resolve) => bus.on('recording.failed', (r: any) => r.id === 'rec-long' && resolve()));
+
+  await tick();
+
+  const blocked = row('rec-blocked');
+  assert.equal(blocked.status, 'failed');
+  assert.match(blocked.error, /^Could not start: /);
+  await longFailed;
+  const args = fs.readFileSync(argsFile, 'utf8');
+  assert.ok(args.includes('http://192.0.2.1/rec-long.ts'), 'ffmpeg was started for the long title');
+  const line = args.trim().split('\n').pop()!;
+  const out = line.slice(line.indexOf(recRoot));
+  assert.ok(Buffer.byteLength(path.basename(path.dirname(out))) <= 200, path.dirname(out));
+  assert.ok(Buffer.byteLength(path.basename(out)) <= 255, path.basename(out));
+  assert.equal(row('rec-long').error, 'ffmpeg exited with 1', 'failed in ffmpeg (the fake one), not before');
+});
+
 after(() => {
   stopActiveRecordings();
   fs.rmSync(recRoot, { recursive: true, force: true });

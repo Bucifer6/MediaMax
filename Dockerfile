@@ -81,7 +81,8 @@ ENV NODE_ENV=production \
     MEDIAMAX_PORT=8484
 VOLUME ["/config", "/transcode", "/recordings"]
 EXPOSE 8484
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+(process.env.VIBE_PORT||process.env.KINORA_PORT||process.env.MEDIAMAX_PORT||8484)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# The start period covers a first start or an upgrade's database changes, before /health answers.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s CMD node -e "fetch('http://127.0.0.1:'+(process.env.VIBE_PORT||process.env.KINORA_PORT||process.env.MEDIAMAX_PORT||8484)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # Optional PUID/PGID: run as that user (see docker/entrypoint.sh). Unset = root, as in earlier images.
 ENTRYPOINT ["/usr/local/bin/vibe-entrypoint"]
 CMD ["node", "--disable-warning=ExperimentalWarning", "server/dist/index.js"]

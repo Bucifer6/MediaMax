@@ -186,6 +186,13 @@ test('settings that become links or files are checked: public URL, plugin reposi
   const illustrator = '<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [\n\t<!ENTITY ns_flows "http://ns.adobe.com/Flows/1.0/">\n]>\n<svg version="1.1" xmlns="http://www.w3.org/2000/svg"/>';
   assert.ok(saveBrandingAsset('favicon', 'ai.svg', Buffer.from(illustrator)).faviconUrl);
   assert.throws(() => saveBrandingAsset('logo', 'page.svg', Buffer.from('<html><body><svg></svg></body></html>')), /not a readable SVG image/);
+  // Names inherited from Object are not asset kinds: nothing is written for them.
+  const { config: cfg } = await import('../src/config.ts');
+  for (const kind of ['toString', '__proto__', 'constructor']) {
+    assert.throws(() => saveBrandingAsset(kind as any, 'x.png', png), /Unknown asset kind/, kind);
+    assert.throws(() => deleteBrandingAsset(kind as any), /Unknown asset kind/, kind);
+    assert.ok(!fs.readdirSync(cfg.assetsDir).some((f) => f.startsWith(`${kind}-`)), kind);
+  }
   deleteBrandingAsset('logo');
   deleteBrandingAsset('favicon');
 

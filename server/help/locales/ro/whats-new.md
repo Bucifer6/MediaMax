@@ -1,7 +1,22 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.25
+version: 1.0.26
 ---
+
+**Autentificări mai sigure, o bibliotecă ce își păstrează istoricul și liste Subsonic complete în 1.0.26**
+
+- **Istoricul rămâne când muți fișierele.** Mutarea sau redenumirea muzicii (cu Picard, beets sau de mână), a cărților audio ori a episoadelor păstrează redările, aprecierile, playlisturile și corecturile de versuri. Un folder legat al cărui share răspunde cu o eroare, sau o scanare doar a unor foldere, nu mai șterge titluri și nu mai împarte un serial în două.
+- **Nume de fișiere citite mai bine:** episoadele anime numite „Serial - 01” își primesc numărul, iar un nume ca „Blade.Runner.2049.2017” găsește filmul din 2017. Două biblioteci nu mai pot primi foldere care se suprapun, ceea ce făcea scanările să mute fișiere între ele.
+- **Autentificări mai sigure.** Activarea autentificării în doi pași cere parola actuală, ca cineva cu o sesiune furată să nu te poată bloca. Schimbarea **Admin → Rețea** cere un administrator autentificat pe un dispozitiv, nu o cheie API. Un profil pierde permisiunile de cereri pe care le-a pierdut titularul. Autentificările unice (SSO) în așteptare nu mai pot umple memoria serverului.
+- **„Transcodări simultane maxime” numără tot:** filme, descărcări convertite, DLNA și Play To, și conversiile Live TV. Înainte, serverul putea rula de câteva ori mai multe conversii decât permitea setarea.
+- **Înregistrări:** înregistrarea din nou a unei emisiuni după anulare nu mai suprascrie înregistrarea păstrată, iar o înregistrare care nu pornește nu le mai oprește pe celelalte programate în același timp.
+- **Aplicațiile Subsonic văd toată biblioteca:** listele de artiști, foldere, favorite și playlisturi nu se mai opresc la 500. Răsfoirea după an, Redate recent, Cele mai redate și căutarea funcționează acum. Redările din aplicațiile Subsonic contează în Statistici, Făcute pentru tine și Your DJ, iar conversiile lor sunt limitate, ca o aplicație să nu țină serverul ocupat.
+- **Scrobble-urile Last.fm nu se mai pierd** când Last.fm nu răspunde: sunt păstrate și trimise mai târziu. Timpul pe pauză nu mai contează ca ascultare, iar numărul de redări trece de 1.
+- **Copiile de siguranță nu mai blochează serverul** cât se fac, iar o copie care eșuează pe parcurs nu le mai ține pe loc pe următoarele.
+- **Aplicația de telefon:** blocarea iPhone-ului în timpul unui Cast nu mai aduce redarea înapoi pe telefon. **Conectează un TV** arată dispozitivul și locul de unde cere înainte să aprobi. Ștergerea unui server salvat întreabă întâi, spune ce șterge și deconectează telefonul de la el. O descărcare convertită care eșuează pe parcurs nu mai e salvată ca film întreg.
+- **Web:** **Admin → Rețea** nu se mai blochează când adresa publică nu are https://, profilurile pentru copii create în **Admin → Utilizatori** folosesc setările tale implicite pentru copii, iar Calitatea automată nu mai lasă playerul afișat pe pauză după ce schimbă calitatea.
+- **Instalatorul:** actualizarea automată săptămânală (și `install.sh --upgrade`) merge din nou; se oprea cu o eroare la fiecare rulare.
+- Actualizarea serverului aduce remedierile pentru bibliotecă, autentificare, transcodare, înregistrări și muzică. Schimbările de pe telefon au nevoie de noua aplicație, iar aplicațiile de telefon dinainte de 1.0.26 nu pot activa autentificarea în doi pași (web-ul poate).
 
 **Detectare sigură a bibliotecii și redare mai lină pe iPhone în 1.0.25**
 

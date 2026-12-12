@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { requireAdmin, requireUser } from '../http.js';
 import { forbidden, notFound, HttpError } from '../util/errors.js';
 import { isLocalAddress } from '../services/dlna.js';
-import { remoteInputArgs, subtitleVtt } from '../services/playback.js';
+import { encoderLoad, remoteInputArgs, subtitleVtt } from '../services/playback.js';
 import { hasFilter } from '../services/transcoder.js';
 import { getSettings } from '../services/settings.js';
 import { REMOTE_PROTOCOLS } from '../util/misc.js';
@@ -137,7 +137,8 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   const max = getSettings().transcoding.maxConcurrent;
   const mine = procs.get(c.s) ?? new Set();
   for (const p of mine) p.kill('SIGKILL'); // the device reconnected: drop its old conversion
-  const others = [...rendererTranscodes.entries()].filter(([k]) => k !== c.s).reduce((a, [, n]) => a + n, 0);
+  // Every encoder counts (app transcodes, downloads, live re-encodes) but this device's own, which it replaces.
+  const others = encoderLoad() - (rendererTranscodes.get(c.s) ?? 0);
   if (others >= max) throw new HttpError(503, 'Transcoder busy', 'transcoder_busy');
   const args = transcodeArgs({
     input, inputArgs: deviceInputArgs(m), f: c.f, startSec: c.t, audioIndex: c.a, copyVideo: fmt.copyVideo,

@@ -606,15 +606,15 @@ Admin → **Network & HTTPS** decides how people reach the server. Changes apply
 |---|---|---|
 | **Direct** (default) | LAN, VPN, Tailscale, a port forward to 8484 | plain HTTP on 8484; `X-Forwarded-For` is believed from loopback only, so nobody can fake their address |
 | **Behind my reverse proxy** | you run Nginx, Traefik, Caddy, NPM, SWAG, HAProxy, Apache or Cloudflare Tunnel | believes `X-Forwarded-For`/`-Proto` from the **trusted proxies** you list (default: loopback and private networks, Docker networks included); shows copy-ready configs for each proxy |
-| **Built-in HTTPS** | no proxy, but you want a certificate | runs a bundled [Caddy](https://caddyserver.com) as a child process: Let's Encrypt certificate, HTTP→HTTPS, HTTP/2 and 3, HSTS, compression of text only, unbuffered streaming. Off until you choose it |
+| **Built-in HTTPS** | no proxy, but you want a certificate | runs [Caddy](https://caddyserver.com) (bundled in the Docker image) as a child process: Let's Encrypt certificate, HTTP→HTTPS, HTTP/2 and 3, HSTS, compression of text only, unbuffered streaming. Off until you choose it |
 
 The page's **Connection check** shows how your own request arrived (socket address, `X-Forwarded-For`, protocol),
 so you can see straight away whether the proxy is trusted. `VIBE_TRUSTED_PROXIES` in the environment still
 overrides the list (the installer sets it for its own Caddy/Nginx; it is left empty with `--proxy none`).
 
 **Built-in HTTPS needs:** a domain whose DNS points at the server, ports 80 and 443 reachable from the internet,
-and nothing else listening on them. Caddy is bundled in the Docker image and the release downloads; elsewhere
-install it or set `VIBE_CADDY=/path/to/caddy`. Its certificates live in `<data>/caddy`, its access log is
+and nothing else listening on them. Caddy is bundled in the Docker image only; with the Windows and Linux downloads
+or a source install, install it or set `VIBE_CADDY=/path/to/caddy`. Its certificates live in `<data>/caddy`, its access log is
 `<logs>/caddy-access.log` (tokens redacted), and its messages show on the page. Use *Test mode* (Let's Encrypt
 staging) while you get DNS and ports right, to stay clear of rate limits.
 

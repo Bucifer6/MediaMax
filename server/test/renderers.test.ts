@@ -216,7 +216,8 @@ function mockRenderer() {
 
 function mockKodi() {
   const calls: { method: string; params: any }[] = [];
-  const st = { playing: false, speed: 1, time: 0, file: '', volume: 60, muted: false };
+  // slowActive: that many Player.GetActivePlayers answers come 200 ms late (a slow device).
+  const st = { playing: false, speed: 1, time: 0, file: '', volume: 60, muted: false, slowActive: 0 };
   const t = (ms: number) => ({ hours: Math.floor(ms / 3600000), minutes: Math.floor(ms / 60000) % 60, seconds: Math.floor(ms / 1000) % 60, milliseconds: ms % 1000 });
   const server = http.createServer((req, res) => {
     let body = '';
@@ -237,7 +238,11 @@ function mockKodi() {
         case 'Application.SetVolume': st.volume = j.params.volume; result = st.volume; break;
       }
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
+      const answer = () => res.end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
+      if (j.method === 'Player.GetActivePlayers' && st.slowActive > 0) {
+        st.slowActive--;
+        setTimeout(answer, 200);
+      } else answer();
     });
   });
   return { server, calls, st };
@@ -397,6 +402,30 @@ test('Kodi renderer: JSON-RPC open, notification, progress, pause, volume, stop'
   await renderers.poll(renderers._test.session(id)!);
   assert.equal(renderers._test.session(id)?.state, 'stopped');
   assert.equal(listSessions().some((s) => s.deviceName === 'Living Room Kodi'), false);
+});
+
+test('renderer: a device answer that arrives after Stop neither loads the next item nor opens a play session', async () => {
+  db.insert('items', { id: 'mov-r2', library_id: 'lib-r', type: 'movie', title: 'Second', sort_title: 'second', added_at: now, updated_at: now });
+  const file2 = path.join(dir, 'second.mp4');
+  fs.writeFileSync(file2, Buffer.alloc(4096, 7));
+  db.insert('media', { id: 'med-r2', item_id: 'mov-r2', path: file2, container: 'mp4', duration_ms: 7_200_000, size: 4096, width: 1920, height: 1080, video_codec: 'h264', audio: JSON.stringify([{ index: 1, codec: 'aac', default: true }]), subs: '[]' });
+  const id = renderers._test.addKodi('127.0.0.1', kodiPort, 'Den Kodi');
+  const play = await app.inject({ method: 'POST', url: `/api/v1/renderers/${id}/play`, headers: auth(aliceTok), payload: { itemId: 'mov-r', queueItemIds: ['mov-r', 'mov-r2'], startMs: 0 } });
+  assert.equal(play.statusCode, 200, play.body);
+  const rs = renderers._test.session(id)!;
+  kodi.st.time = 7_190_000; // near the end of the first item
+  await renderers.poll(rs);
+  assert.equal(rs.positionMs, 7_190_000);
+  // The item finishes; the device's slow answer to the next poll comes back after the user pressed Stop.
+  kodi.st.playing = false;
+  kodi.st.slowActive = 1;
+  const late = renderers.poll(rs);
+  const stop = await app.inject({ method: 'POST', url: `/api/v1/renderers/${id}/stop`, headers: auth(aliceTok) });
+  assert.equal(stop.json().state, 'stopped');
+  const opens = kodi.calls.filter((c) => c.method === 'Player.Open').length;
+  await late;
+  assert.equal(kodi.calls.filter((c) => c.method === 'Player.Open').length, opens, 'nothing more sent to the device');
+  assert.equal(listSessions().some((s) => s.deviceName === 'Den Kodi'), false, 'no play session left open');
 });
 
 test('admin: manual devices are admin-only and LAN-only (SSRF guard)', async () => {

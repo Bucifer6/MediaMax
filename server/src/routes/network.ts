@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { NetworkSettings, NetworkStatus } from '@mediamax/shared';
-import { requireAdmin } from '../http.js';
+import { requireAdmin, requireAdminDevice } from '../http.js';
 import { logActivity } from '../services/activity.js';
 import { getSettings } from '../services/settings.js';
 import { builtinStatus, envTrustedProxies, getNetwork, saveNetwork, trustProxy } from '../services/network.js';
@@ -25,7 +25,9 @@ export default async function networkRoutes(app: FastifyInstance) {
     };
   });
   app.put<{ Body: Partial<NetworkSettings> }>('/admin/network', async (req) => {
-    const a = requireAdmin(req);
+    // Trusted proxies decide which addresses count as the home network (passwordless sign-in, the sign-in screen,
+    // sign-in limits): an administrator on a real device, like the access settings in PUT /settings.
+    const a = requireAdminDevice(req);
     const s = saveNetwork(req.body ?? {});
     logActivity('settings', `Network mode set to ${s.mode}${s.mode === 'builtin' ? ` (built-in HTTPS for ${s.builtinHttps.domain})` : ''}`, { userId: a.user.id, userName: a.user.displayName });
     return s;

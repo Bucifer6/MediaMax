@@ -72,6 +72,7 @@ import type {
   Library,
   LinkCodeResponse,
   LinkPollResponse,
+  LinkPreview,
   LastfmAuthStart,
   LastfmStatus,
   LivePlayRequest,
@@ -207,21 +208,42 @@ export function isLocalHost(host: string): boolean {
 }
 
 /**
+ * Hosts iPhone, iPad and Apple TV let the app reach over plain HTTP. App Transport Security with
+ * NSAllowsLocalNetworking (app.config.ts) allows IP addresses, one-word names and .local names only, so other local
+ * names (.lan, .home.arpa, .internal, .ts.net) need HTTPS there. Keep this in step with app.config.ts.
+ */
+export function appleAllowsHttp(host: string): boolean {
+  const h = host.toLowerCase();
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':') || (!!h && !h.includes('.')) || h.endsWith('.local');
+}
+
+/** Options for candidateBaseUrls / probeServer. `apple`: the app runs on iOS or tvOS (appleAllowsHttp applies). */
+export interface ConnectOptions {
+  allowHttp?: boolean;
+  apple?: boolean;
+}
+
+/** Plain HTTP to a local host that iOS / tvOS would refuse anyway: say what works there instead of failing later. */
+const appleRefusesHttp = (host: string, opts: ConnectOptions) => !!opts.apple && isLocalHost(host) && !appleAllowsHttp(host);
+
+/**
  * Normalise what a user typed ("media.local:8096", "https://x/api/v1/") into the base URLs to try, in order. A server on
  * the internet is only reached over HTTPS: `http://` to a public address is refused. On the local network HTTPS is
  * tried first, and plain HTTP only when the person chose it: typed `http://`, or `allowHttp` after they agreed to
  * connect without encryption (probeServer's `needs_http`).
  */
-export function candidateBaseUrls(input: string, opts: { allowHttp?: boolean } = {}): string[] {
+export function candidateBaseUrls(input: string, opts: ConnectOptions = {}): string[] {
   let s = input.trim().replace(/\/+$/, '');
   s = s.replace(/\/api\/v1$/i, '');
   if (/^https:\/\//i.test(s)) return [s];
   if (/^http:\/\//i.test(s)) {
     if (!isLocalHost(hostOf(s))) throw new ApiError(0, 'https_required', tr('app.connect.httpsRequired'));
+    if (appleRefusesHttp(hostOf(s), opts)) throw new ApiError(0, 'https_required', tr('app.connect.appleNeedsHttps', { host: hostOf(s) }));
     return [s];
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
-  return opts.allowHttp && isLocalHost(hostOf(`http://${s}`)) ? [`https://${s}`, `http://${s}`] : [`https://${s}`];
+  const host = hostOf(`http://${s}`);
+  return opts.allowHttp && isLocalHost(host) && !appleRefusesHttp(host, opts) ? [`https://${s}`, `http://${s}`] : [`https://${s}`];
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -268,7 +290,7 @@ export function isNetworkError(e: unknown): boolean {
  * Validate a server by calling /system/info. Returns the working base URL. When a local server answered no HTTPS and
  * plain HTTP wasn't allowed, throws `needs_http`: the connect screen asks, then calls again with `allowHttp`.
  */
-export async function probeServer(input: string, opts: { allowHttp?: boolean } = {}): Promise<{ baseUrl: string; info: SystemInfo }> {
+export async function probeServer(input: string, opts: ConnectOptions = {}): Promise<{ baseUrl: string; info: SystemInfo }> {
   let lastErr: unknown = null;
   const candidates = candidateBaseUrls(input, opts);
   for (const base of candidates) {
@@ -284,7 +306,10 @@ export async function probeServer(input: string, opts: { allowHttp?: boolean } =
   }
   // A bare local address that has no HTTPS: plain HTTP is the person's choice, never a silent fallback.
   if (!opts.allowHttp && candidates.length === 1 && candidates[0].startsWith('https://') && !/^https:\/\//i.test(input.trim()) && isLocalHost(hostOf(candidates[0]))) {
-    throw new ApiError(0, 'needs_http', tr('app.connect.noSecureConnection', { host: hostOf(candidates[0]) }));
+    const host = hostOf(candidates[0]);
+    // On iOS / tvOS the offer would be agreed to and then fail: App Transport Security blocks this name over HTTP.
+    if (appleRefusesHttp(host, opts)) throw new ApiError(0, 'unreachable', `${tr('app.connect.noSecureConnection', { host })} ${tr('app.connect.appleNeedsHttps', { host })}`);
+    throw new ApiError(0, 'needs_http', tr('app.connect.noSecureConnection', { host }));
   }
   if (lastErr instanceof ApiError) throw lastErr;
   throw new ApiError(0, 'unreachable', tr('app.connect.couldNotReachServer'));
@@ -551,6 +576,10 @@ export class MediaMaxClient {
   }
   linkPoll(pollToken: string) {
     return this.request<LinkPollResponse>('GET', '/auth/link/poll', { query: { pollToken }, allow401: true });
+  }
+  /** The device a link code would sign in and where it asked from, shown before linkApprove. */
+  linkPreview(code: string) {
+    return this.get<LinkPreview>('/auth/link/preview', { code });
   }
   linkApprove(code: string) {
     return this.post<{ ok: true; deviceName: string }>('/auth/link/approve', { code });

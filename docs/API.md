@@ -735,7 +735,8 @@ Repositories: `ServerSettings.plugins.repositories`. Plugin routes: `/api/v1/plu
 ## Security & sharing
 * **API keys** (for Home Assistant, scripts): `GET/POST /auth/api-keys` (`{ name }` → `CreatedApiKey`, key shown once) ·
   `DELETE /auth/api-keys/:id`. Send `X-Api-Key: mmk_…` (or `?api_key=`); the key acts as its owner.
-* **Two-factor (TOTP)**: `POST /auth/me/2fa/setup` → `TotpSetup` · `POST /auth/me/2fa/enable` `{ code }` → `TotpEnabled` (recovery codes) ·
+* **Two-factor (TOTP)**: `POST /auth/me/2fa/setup` → `TotpSetup` · `POST /auth/me/2fa/enable` `{ code, currentPassword }` → `TotpEnabled`
+  (recovery codes; an account with a password gets 403 `current_password_required` without it) ·
   `POST /auth/me/2fa/disable` `{ code }` · admin reset `DELETE /users/:id/2fa`. Sign-in returns 401 `totp_required` until
   `LoginRequest.totpCode` / `PinLoginRequest.totpCode` is sent (a PIN never replaces the second factor).
 * **Invites**: `GET/POST /invites` 🛡️ (`CreateInviteRequest` → `Invite` with `url`) · `DELETE /invites/:code` 🛡️ ·
@@ -767,6 +768,8 @@ ping, getLicense, getOpenSubsonicExtensions, getUser, getMusicFolders, getGenres
 getSong, getMusicDirectory, getAlbumList2, getRandomSongs, getSongsByGenre, search3, getStarred2, star, unstar, scrobble,
 getPlaylists, getPlaylist, createPlaylist, updatePlaylist, deletePlaylist, getLyrics, getLyricsBySongId, getNowPlaying,
 getScanStatus, stream (raw or `format=mp3|opus&maxBitRate=`), download, getCoverArt.
+Conversions run 3 at a time per account and 12 in all; past that, and for accounts that may not transcode, `stream`
+sends the original file (`format` and `maxBitRate` are preferences in the Subsonic API).
 OpenSubsonic fields: songs carry `musicBrainzId` (recording), `artists` / `albumArtists` (credited artists, `id` when in the
 library), `displayArtist` (as tagged); albums `musicBrainzId` (release), `releaseTypes`, `originalReleaseDate`, `recordLabels`,
 `isCompilation`, `discTitles`, `artists`; artists `musicBrainzId`. `scrobble` (with `time`) feeds Last.fm and ListenBrainz.
@@ -953,6 +956,7 @@ Butterworth low/high-pass splits with per-band volume automation for the bass sw
 `asendcmd` for the filter fade and `aecho` taps for the echo-out. Tempo matching uses `rubberband` (pitch-preserving)
 when the ffmpeg build has it, otherwise `atempo`, which also keeps the pitch (it is a WSOLA-style time-stretch, not a
 resampler) and glides back to 1.0 with `asendcmd`. The `X-DJ-Transition` header reports style, effect and stretch filter.
+Two previews render at once on the server; another answers 503 with `Retry-After`.
 The server does not render whole mixes otherwise: the web and mobile apps mix on the device.
 
 **Plan many transitions (lite automix).** `POST /dj/transitions` `DjTransitionsRequest { pairs: [{from, to}] (≤50),
@@ -1060,7 +1064,7 @@ AI DJ is switched off.
 - `GET/PUT /admin/security/settings` reads and writes `SecurityDashboardSettings`. Defaults come from the `VIBE_PROXY_KIND`, `VIBE_PROXY_LOG`, `VIBE_PUBLIC_HOST`, `VIBE_CROWDSEC_URL`, `VIBE_CROWDSEC_MACHINE_ID`, `VIBE_CROWDSEC_PASSWORD` and `VIBE_FAIL2BAN_SOCKET` environment variables. The CrowdSec password is write-only.
 - `POST /admin/security/ban {ip, tool: 'crowdsec'|'fail2ban', jail?, duration?, reason?}` bans an IP or CIDR. Your own address is refused.
 - `GET /admin/network` returns `NetworkStatus`: the saved `NetworkSettings` (mode `direct`|`proxy`|`builtin`, trusted proxies, built-in HTTPS domain/email/ports/staging/HSTS), any `VIBE_TRUSTED_PROXIES` override, how this request arrived (`you`), and the built-in Caddy status (binary, version, running, last error, recent log, certificate).
-- `PUT /admin/network` saves a partial `NetworkSettings`. Trusted-proxy changes apply immediately; choosing `builtin` validates the domain and starts Caddy (400 if no Caddy binary is found).
+- `PUT /admin/network` saves a partial `NetworkSettings` (an administrator signed in on a device: an API key gets 403 `api_key_not_allowed`). Trusted-proxy changes apply immediately; choosing `builtin` validates the domain and starts Caddy (400 if no Caddy binary is found).
 - `POST /admin/security/unban {ip, tool?, jail?}` unbans an address. Without `tool` it removes the address from CrowdSec and every fail2ban jail, and returns `removedFrom`.
 
 ## Help us decide (Movie Match, Roulette, Random marathon)

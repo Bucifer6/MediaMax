@@ -101,6 +101,8 @@ interface Loaded {
   /** Removes this plugin's source providers (disable / reload / failed activation). */
   unregisterSources?: () => void;
   deactivate?: () => unknown;
+  /** Stopped, or its start failed: code of it still running (a timed-out activate()) registers nothing more. */
+  disposed?: boolean;
 }
 
 interface PluginState {
@@ -189,6 +191,7 @@ function makeContext(m: PluginManifest, l: Loaded): PluginContext {
     },
     events: {
       on: (event, handler) => {
+        if (l.disposed) return;
         const fn = (payload: any) => {
           try {
             const r = handler(payload);
@@ -279,6 +282,7 @@ async function activate(id: string): Promise<void> {
   itemsApi ??= await import('./items.js');
   authApi ??= await import('./auth.js');
   const l: Loaded = { manifest, dir, routes: [], listeners: [], tasks: [], providers: [], subtitleProviders: [], settingsCbs: [] };
+  let timer: NodeJS.Timeout | undefined;
   try {
     // Cache-bust so updates/re-enables load fresh code.
     const mod = await import(`${pathToFileURL(path.resolve(dir, manifest.main)).href}?v=${Date.now()}`);
@@ -287,15 +291,20 @@ async function activate(id: string): Promise<void> {
     l.deactivate = mod.deactivate ?? mod.default?.deactivate;
     await Promise.race([
       Promise.resolve(activateFn(makeContext(manifest, l))),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('activate() timed out after 15s')), 15000)),
+      new Promise((_, rej) => {
+        timer = setTimeout(() => rej(new Error('activate() timed out after 15s')), 15000);
+      }),
     ]);
     loaded.set(id, l);
     log.info(`Plugin ${manifest.name} ${manifest.version} activated`);
   } catch (e) {
+    l.disposed = true;
     for (const { event, fn } of l.listeners) bus.off(event, fn);
     l.unregisterSources?.();
     errors.set(id, (e as Error).message);
     log.error(`Plugin ${id} failed to activate`, e);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -303,6 +312,7 @@ async function deactivate(id: string) {
   const l = loaded.get(id);
   if (!l) return;
   loaded.delete(id);
+  l.disposed = true;
   for (const { event, fn } of l.listeners) bus.off(event, fn);
   l.unregisterSources?.();
   try {
@@ -310,6 +320,11 @@ async function deactivate(id: string) {
   } catch (e) {
     log.warn(`Plugin ${id} deactivate() failed: ${(e as Error).message}`);
   }
+}
+
+/** Server shutdown: every plugin's deactivate() gets its chance to clean up (each capped at 5 s). */
+export async function deactivateAll() {
+  await Promise.all([...loaded.keys()].map((id) => deactivate(id)));
 }
 
 export async function loadAll() {
@@ -456,7 +471,9 @@ export async function uninstall(id: string, actor: User) {
   const dir = installedDir(id);
   await deactivate(id);
   fs.rmSync(dir, { recursive: true, force: true });
-  db.run('DELETE FROM settings WHERE key = ? OR key LIKE ?', stateKey(id), `pluginkv:${id}:%`);
+  // A prefix match, not LIKE: "_" in an id is a LIKE wildcard, so "my_tool" would also match "my-tool"'s keys.
+  const kv = `pluginkv:${id}:`;
+  db.run('DELETE FROM settings WHERE key = ? OR substr(key, 1, ?) = ?', stateKey(id), kv.length, kv);
   errors.delete(id);
   logActivity('plugin', `Plugin ${id} uninstalled`, { userId: actor.id, userName: actor.displayName });
 }

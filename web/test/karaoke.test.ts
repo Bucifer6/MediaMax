@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lyricStateAt, lyricsTime, parseLrc, wordFills } from '../src/lyrics/lrc.ts';
 import { fillUntimed, firstUntimed, linesFromText, linesToLrc, shiftAll, tapLine } from '../src/lyrics/editorModel.ts';
-import { barLevels, beatPhase, bassEnergy, capDpr, mirrored, OnsetDetector, paletteFromPixels, pulseFromPhase, rmsLevel, withAlpha } from '../src/visualizer/core.ts';
+import { barLevels, beatPhase, bassEnergy, capDpr, mirrored, OnsetDetector, paletteFromPixels, pulseFromPhase, rememberAnswers, rmsLevel, withAlpha } from '../src/visualizer/core.ts';
 import { vocalPathGains } from '../src/player/karaokeFx.ts';
 import { BINS, demucsISpec, demucsSpec, fftPlan, planChunks, separateChunked, specFrames } from '../src/stems/dsp.ts';
 import { createRunner, createStubSession, StubTensor, type TensorCtor } from '../src/stems/model.ts';
@@ -112,6 +112,25 @@ test('visualiser helpers: log bar mapping, beat phase, pulse, energy, onset dete
   assert.equal(withAlpha('#ff0000', 0.5), 'rgba(255,0,0,0.5)');
   assert.equal(capDpr(3, true, 1920), 1);
   assert.equal(capDpr(3, false, 1200), 2);
+});
+
+test('visualiser beat grids: answers are kept (null too), a failed request is asked again, the oldest go first', async () => {
+  const calls: string[] = [];
+  let failing = true;
+  const grid = rememberAnswers(async (id: string) => {
+    calls.push(id);
+    if (id === 'a' && failing) throw new Error('network');
+    return id === 'none' ? null : { id };
+  }, 2);
+  assert.equal(await grid('a'), null, 'failed: no grid this time');
+  failing = false;
+  assert.deepEqual(await grid('a'), { id: 'a' }, 'asked again after the failure');
+  assert.equal(await grid('none'), null);
+  assert.equal(await grid('none'), null);
+  assert.deepEqual(calls, ['a', 'a', 'none'], 'a null answer (not analysable) is kept');
+  await grid('b'); // over the limit of 2: 'a' goes
+  await grid('a');
+  assert.deepEqual(calls, ['a', 'a', 'none', 'b', 'a']);
 });
 
 test('quick vocal reduction gains: transparent at 100 %, centre removed at 0 %', () => {

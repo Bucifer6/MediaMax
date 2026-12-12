@@ -5,7 +5,7 @@
 import Constants from 'expo-constants';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { likeStore } from './likes';
-import { AppState, Alert } from 'react-native';
+import { AppState, Alert, Platform } from 'react-native';
 import * as Network from 'expo-network';
 import { offlineRetryDelay } from './reconnect';
 import { ApiError, MediaMaxClient, probeServer, sameOrigin } from '@/api/client';
@@ -319,6 +319,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           break;
       }
     });
+    // A server restart gives it a new key for media-URL tokens, and the socket reconnects after one: renew the media
+    // token then, or Cast, external players and the theme song would keep a token the server no longer accepts.
+    let reconnect = false;
+    const offOpen = ws.onOpen(() => {
+      if (reconnect) void api.refreshUrlToken();
+      reconnect = true;
+    });
     ws.start();
     setSocket(ws);
     const appState = AppState.addEventListener('change', (s) => {
@@ -327,6 +334,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => {
       appState.remove();
       unsub();
+      offOpen();
       ws.stop();
       setSocket(null);
     };
@@ -343,7 +351,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const addServer = useCallback(
     async (input: string, opts: { allowHttp?: boolean } = {}) => {
       const dev = device ?? (await getDeviceInfo());
-      const { baseUrl, info: sys } = await probeServer(input, opts);
+      // iOS and tvOS (react-native-tvos reports 'ios') allow plain HTTP to fewer local names (appleAllowsHttp).
+      const { baseUrl, info: sys } = await probeServer(input, { ...opts, apple: Platform.OS === 'ios' });
       const now = new Date().toISOString();
       const existing = serversRef.current.find((s) => s.id === sys.id);
       // Any address can answer with a saved server's id, so the sign-in saved for one address never goes to another:
@@ -378,7 +387,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const removeServer = useCallback(
     async (id: string) => {
-      await secureRemove(tokenKey(id));
+      const srv = serversRef.current.find((s) => s.id === id);
+      const stored = await secureGet(tokenKey(id));
+      // Its cached profile and branding go with the sign-in.
+      await Promise.all([secureRemove(tokenKey(id)), setJSON(userKey(id), null), setJSON(brandingKey(id), null)]);
       const list = serversRef.current.filter((s) => s.id !== id);
       await persistServers(list);
       emit('serverRemoved', { serverId: id });
@@ -390,6 +402,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (list[0] && device) await activate(list[0], device);
         else setStatus('no-server');
       }
+      // Signed out on the server too (best effort: it may be unreachable), so this device's sign-in doesn't stay valid
+      // and listed under the account's devices. Only now: a request still in flight with that token that comes back
+      // 401 no longer matches the token in use, so it can't sign out the server this device moved on to.
+      if (srv && stored && device) void new MediaMaxClient({ baseUrl: srv.url, token: stored, device }).logout().catch(() => undefined);
     },
     [server, device, activate, persistServers],
   );

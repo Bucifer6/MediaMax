@@ -9,12 +9,13 @@
  * renders nothing.
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { NativeModules, Platform, type StyleProp, type ViewStyle } from 'react-native';
+import { AppState, NativeModules, Platform, type StyleProp, type ViewStyle } from 'react-native';
 import type { MediaInfo, MediaStatus, MediaTrack, RemoteMediaClient } from 'react-native-google-cast';
 import type { MediaMaxClient } from '@/api/client';
 import type { PlaybackInfo, SubtitleTrack } from '@/api/types';
 import { languageName } from '@/utils/format';
 import { t as tr } from '@/i18n';
+import { keepThroughSuspend, resumedSession } from './suspend';
 
 type CastLib = typeof import('react-native-google-cast');
 
@@ -75,8 +76,11 @@ export function CastProvider({ children }: { children: React.ReactNode }) {
         .catch(() => undefined);
       subs = [
         sm.onSessionStarted((s) => setSession(s)),
-        sm.onSessionResumed((s) => setSession(s)),
-        sm.onSessionSuspended(() => setSession(null)),
+        sm.onSessionResumed((s) => setSession((prev) => resumedSession(prev, s))),
+        // iOS suspends the session in the background while the TV plays on (suspend.ts).
+        sm.onSessionSuspended(() => {
+          if (!keepThroughSuspend(Platform.OS, AppState.currentState)) setSession(null);
+        }),
         sm.onSessionEnded(() => setSession(null)),
       ];
     } catch {

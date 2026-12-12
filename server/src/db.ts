@@ -848,6 +848,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE libraries ADD COLUMN dvr INTEGER NOT NULL DEFAULT 0;
   UPDATE libraries SET dvr = 1 WHERE id IN (SELECT i.library_id FROM recordings r JOIN items i ON i.id = r.item_id);
   `,
+  /* Last.fm scrobbles that couldn't be sent (Last.fm down, no connection): sent again later (lastfm.ts). */ `
+  CREATE TABLE lastfm_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL, created_at TEXT NOT NULL
+  );
+  CREATE INDEX lastfm_queue_user ON lastfm_queue(user_id, id);
+  `,
 ];
 
 function migrate(db: Database) {

@@ -186,7 +186,8 @@ export function stripSdh(text: string): string {
     let line = raw
       .replace(/\[[^\]\n]*\]/g, '')
       .replace(/\([^)\n]*\)/g, '')
-      .replace(/^(\s*-?\s*)[\p{Lu}][\p{Lu}\d .'’-]{1,30}:\s*/u, '$1');
+      // A label's colon ends the word: "10:30" in a line in capitals is a time, not a speaker.
+      .replace(/^(\s*-?\s*)[\p{Lu}][\p{Lu}\d .'’-]{1,30}:(?=\s|$)\s*/u, '$1');
     line = line.replace(/\s{2,}/g, ' ').trim();
     if (!line || /^[-–—:.,\s]*$/.test(line)) continue;
     out.push(line);

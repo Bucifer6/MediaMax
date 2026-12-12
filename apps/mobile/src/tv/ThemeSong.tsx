@@ -48,7 +48,9 @@ export function useThemeSong(item: Item | null | undefined) {
     let player: AudioPlayer | null = null;
     let stopFade = () => {};
     try {
-      player = createAudioPlayer({ uri: api.withAuthQuery(`/api/v1/items/${encodeURIComponent(id)}/theme/song/${n}`) });
+      const path = `/api/v1/items/${encodeURIComponent(id)}/theme/song/${n}`;
+      // The sign-in header too: the address's media token can be one the server stopped accepting (a restart).
+      player = createAudioPlayer({ uri: api.withAuthQuery(path), headers: api.headersFor(path) });
       player.volume = 0;
       player.play();
       stopFade = fade(player, THEME_VOLUME);
