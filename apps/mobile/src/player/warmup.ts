@@ -23,6 +23,8 @@ export function videoPlaybackRequest(o: {
   /** Measured bandwidth (bits/s), Auto quality. */
   measuredBps: number | null;
   prefs: UserPreferences | null | undefined;
+  /** The picture goes to another screen (AirPlay): don't limit the transcode to this one's size. */
+  external?: boolean;
 }): PlaybackRequest {
   return {
     mediaId: o.mediaId,
@@ -33,7 +35,7 @@ export function videoPlaybackRequest(o: {
     subtitleStreamIndex: o.burn ?? null,
     ...(o.burn != null ? { burnSubtitles: true } : {}),
     subtitleFormats: ['srt', 'vtt', 'ass'],
-    deviceProfile: videoDeviceProfile(o.auto ? null : o.bitrate),
+    deviceProfile: videoDeviceProfile(o.auto ? null : o.bitrate, { external: o.external }),
     // Night mode / dialogue boost / normalise / lip-sync: applied by the server (audio-only re-encode).
     ...comfortRequest(deviceComforts(o.prefs)),
     ...(o.auto ? { adaptive: true, measuredBandwidth: o.measuredBps ? Math.round(o.measuredBps / 1000) : null } : {}),

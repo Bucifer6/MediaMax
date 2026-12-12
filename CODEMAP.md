@@ -120,6 +120,55 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   another mode starts afresh), so the first poll after a restart finds what was added while the server was down.
 - Watch out: a native watcher whose folder couldn't be reached at start (`DirWatcher.failed`) is started again by the
   every-minute `syncWatchers` after `watchTiming.retryMs` (5 min), then the library is scanned. Test: `watcher-detect.test.ts`.
+- Watch out (polling, 1.0.25): `pollOnce` handles each library folder as soon as its walk answers (`compareSignatures`),
+  so one slow or hung share holds up only itself. `folderSignatures` (`storage/dirwatch.ts`) shares one walk per folder
+  between callers (`walks`), gives up when no read has answered for `rootCheck.timeoutMs` (a no-progress limit, not a
+  total one), returns null when the root can't be read, and keeps a top-level folder's previous digest only on passing
+  errors (`PASSING_ERRORS`: EIO, ETIMEDOUT, ESTALE, network errors…); a folder that can never be read (EACCES…) counts as
+  its error inside the digest. A walk that gave up with reads still waiting blocks new walks of that folder until they
+  answer (`stalled`), so a dead share holds one thread, not one per poll. Idle walk workers wait on a promise: never
+  busy-wait with `setImmediate` (it burned a whole core while a share was asleep).
+- Watch out: a poll stores `''` (`UNCONFIRMED`) for the folders it found changed until the scan it started reports
+  (ScanResult) that it read them; a share that drops mid-scan or a restart part-way gets them scanned again by the next
+  poll. After 3 unreadable scans in a row the new signature is accepted (one warning). Signatures are dropped only for
+  folders no longer in any library. Never save a signature before the scan that it stands for has succeeded.
+- Watch out: files a scan saw modified in the last 2 min (`ScanResult.recent`) are looked at again after
+  `watchTiming.settleMs` (`followCopies`): rescanned once when unchanged between two looks but different from their row,
+  followed at most `copyMaxMs` (1 h). The watcher debounce waits at most `watchTiming.maxWaitMs` (5 min) from the first change.
+- Watch out (Linux): the every-minute `syncWatchers` compares each watched folder's mount (`mount id:dev` from
+  mountinfo) and re-watches and scans a folder whose disk was mounted, unmounted or remounted. When a library folder's
+  mount turns `autofs` (automount idle expiry), `DirWatcher` drops its watches without looking inside (looking would
+  mount it again). Symlinked folders are followed by walks and watchers (keyed by the link path, no loops); a library
+  folder that is a symlink onto a share counts as a share once its real path answers (`mounts.resolveRealPaths`).
+  Tests: `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts`.
+
+### Library scans and Scan all libraries (`server/src/services/scanner.ts scanLibrary`, `tasks.ts`, `util/rootProbe.ts`)
+- Does: `scanLibrary` never rejects; it resolves `ScanResult {complete, unreadable, missed, error, recent}`. `unreadable`
+  is everything that couldn't be read; `missed` the part of it that may hide media (library folders, a partial scan's
+  changed folders, anything with the library's media at or below it); `complete` = no `missed` and no error. Callers
+  that treat a library as up to date must check `complete`.
+- Watch out (data): media is removed only when every chosen library folder answered during the walk and still lists
+  something afterwards. Folders that failed, stalled or were filtered out (`rootFilter`), and a root that is empty while
+  it still has media in the database (an unmounted share's mount point), keep their items. Only ENOENT counts as
+  deleted. Paths are compared after `path.resolve` with a trailing separator, case-insensitively on win32. Before 1.0.25
+  a share that answered the start-of-scan check late lost its films and everyone's watch history.
+- Watch out: every fs call of a scan has the `rootTiming` limit (15 s): the walk through `timed()`, the pass after it
+  (artwork listings, NFOs, theme folders, sidecar subtitles, EDL, desc.txt) through `scanCall`. A call that gets no
+  answer stops that root's walk (its start folder becomes unreadable) or, after the walk, fails the scan before any
+  removal; later calls fail at once. ffprobe, ID3 and cover extraction are not under it yet. Reachability checks of a
+  library folder go through `probeRoot` (one pending `access`/`list` call per root, shared with polling): never call
+  `fs.access` on a root in a loop, each call on a dead share holds a libuv thread for good.
+- Watch out: the scanner skips hidden, system, recycle-bin and snapshot folders in any case (`util/fsnames.ts
+  isIgnoredName`: dot-names, @eaDir, @Recycle, #recycle, #snapshot, $RECYCLE.BIN, System Volume Information, lost+found);
+  `storage/dirwatch.ts IGNORED_DIRS` holds the same list for the watchers.
+- Watch out (tasks): `run()` may resolve `'skipped'` (a disk-filtered run with nothing to do: nothing recorded);
+  `runTask` resolves whether it succeeded, and the disk-friendly `piggyback` marks a disk done only then. "Scan all
+  libraries" fails naming each library's `missed` folders; a failed scheduled run of a task with `retryMinutes` (scan:
+  30) is due again at `retryAt` (KV `task:<id>`, hidden from the API), doubling with each failure in a row (`failures`)
+  until the interval comes sooner. With a disk filter it scans only the folders on awake disks (`rootFilter`), so a
+  library on several disks goes one disk at a time. The scheduled scan waits for a running CPU-heavy task only until it
+  is twice its interval overdue (or never ran). Tests: `scan-offline-roots.test.ts`, `scan-results.test.ts`,
+  `scan-stalls.test.ts`, `scan-scheduler.test.ts`.
 
 ### Transcoding entries (`server/src/services/gpuSelect.ts`)
 - Does: Basic/Advanced GPU selection: entry conditions, device keys (PCI address → current render node / adapter index), per-entry and per-GPU limits, load balancing, the fallback chain a TranscodeJob walks (`buildChain`), and the running-job registry (`jobLoad`, GET /admin/transcoding/load).
@@ -141,6 +190,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `playback.file` for scrobblers and Your DJ, never `playback.start`/`stop`, so no webhooks / Home Assistant / Now playing).
 - Uses: `playerPrefs.pickAudio` (primary, secondary, 'original' via `items.originalLanguageOf`), `skipSegments.markersForPlayback`.
 - Watch out: the plan cache key includes the audio-language prefs; add any new decision input to it.
+- Watch out: `DeviceProfile.maxOutputHeight` (phones and tablets: screen height rounded up to 720/1080/1440/2160, left out
+  during AirPlay and in Expo Go) caps transcode output only, as a 16:9 box (`outputMaxHeight`); `decide()` ignores it.
+- Watch out: progress reports may carry `stalls` / `stallMs` (the app's stalls this session); `PlaySession.stalls` keeps
+  them, session details add "Player stalled …" to the stream reasons, and `stopSession` logs them. A stall is never a
+  pause: pause webhooks, Home Assistant and Trakt must only see the viewer's own pauses. Test: `playback-diag.test.ts`.
 
 ### Skip segments & parental guide (`server/src/services/skipSegments.ts`)
 - Does: IntroDB / AniSkip lookups merged under local markers; admin marker submission (+ IntroDB upload); parental guide card data.
@@ -208,10 +262,23 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Does: tuner and proxied channels become a shared HLS job per channel (remux, or re-encode for TV browsers and Apple
   apps); viewers of the same channel and kind share it. One info line per channel started (`→ live "<channel>"`, how,
   encoder); the job warns by channel name when it makes < 0.9 s of video per second over 2 minutes (`liveTiming.rateWindowMs`).
-- Watch out: a cold channel starts with 1 s segments, so a browser player sits 1.5–5 s behind the newest segment and
-  every late segment stalls it. After a stall `LivePlayer` holds until 8 s are buffered (`holdLiveStall`, max 12 s), and
-  not again until the picture has moved, so `watchStall` still reconnects a dead stream. Test a change with a real cold
-  start, not a channel already running (that one starts 12 s back and looks fine).
+- Watch out: live segments are a constant `min(2, segmentSeconds)` for encoded, copied and radio channels: no 1-s ramp
+  and no `-hls_init_time` (the ramp changed EXT-X-TARGETDURATION from 1 to 4 and AVPlayer froze about 8 s after tuning).
+  Players get the job's own playlist (`TranscodeJob.liveSync` / `livePlaylist`), never ffmpeg's `ff.m3u8`: TARGETDURATION
+  is pinned per job and never lowered (RFC 8216); MEDIA-SEQUENCE comes from a per-job counter; a restarted run gets
+  EXT-X-DISCONTINUITY, counted in DISCONTINUITY-SEQUENCE as it scrolls off; the window keeps at least 16 entries and
+  3 × TD but at most 24 (`LIVE_LIST_MAX`: ffmpeg keeps a file for `-hls_list_size 16` + `-hls_delete_threshold 17`), and
+  lists only segments whose files exist. The first playlist (`waitForPlaylist(…, 2 × segmentSeconds)`) waits for two
+  segments and 4 s of media (about 3.8 s for an encode, 7.6 s for a copy with 4-s keyframes; one segment at the 30-s
+  limit). `sweepLiveSegments` removes earlier runs' files; a segment older than the playlist is a 404 at once
+  (`liveSegmentGone`). A CPU encode of a channel of unknown height is not upscaled (`heightIsLimit`); GPU chains still
+  are. In ABR, a left rendition stops about 2 segments after the new one has served 2 (`renditionIdleSeconds` is the
+  upper limit). Tests: `live-hls-playlist.test.ts`, `live-hls-route.test.ts`, `live-hls-ffmpeg.test.ts` (real ffmpeg),
+  `live-hls-abr-switch.test.ts`.
+- Watch out: a browser player sits a few seconds behind the newest segment, and every late segment stalls it. After a
+  stall `LivePlayer` holds until 8 s are buffered (`holdLiveStall`, max 12 s), and not again until the picture has moved,
+  so `watchStall` still reconnects a dead stream. Test a change with a real cold start, not a channel already running
+  (that one starts 12 s back and looks fine).
 - Watch out: during a hold the `<video>` is paused but the viewer is watching: anything that reads `video.paused` as
   "the viewer paused" must also check the hold (`heldPaused()` in LivePlayer; `data-live-hold` on the element for the TV
   remote's Play/Pause keys in `tv/spatial.ts`). Those keys are ignored unless trusted: test them with real key events
@@ -362,6 +429,21 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Radio stations. A song's Now Playing buttons (`track` on `CarNowPlaying`): Mix it up (Your DJ: `djSwitch`, else shuffle),
   Start radio, Report damaged (`reported`; read with `damagedState`, a tap toggles). Watch out: Swift/Kotlin only compile
   in CI (iPhone simulator / Android jobs); command names must match in all three (`tests/car-buttons.test.mjs`).
+- Auto quality (`src/player/bandwidth.ts`, `stallAbr.ts`, wired in `VideoPlayerScreen.tsx`): the bandwidth estimate is kept
+  per server and network (`${baseUrl}|wifi` / `|cell`), 10 min in memory and AsyncStorage `mm.bandwidth` (8 newest);
+  `measureBandwidth(api, { force: true })` probes again. RN fetch timings include connecting and the first byte, so the
+  app always tries the larger request (don't copy the web's "slow warm-up = slow link" rule). A failed probe gives an
+  older figure for the same network, else null (null = unlimited to the server). Step-down applies to Auto with
+  adaptiveMode `restart` only: 2 stalls within 60 s or one stall open 8 s, after a 5 s grace and with a 120 s cooldown,
+  then a forced probe and a reload at the same position if 0.8 × the new figure is below the stream's bitrate.
+  Tests: `bandwidth-network.test.mjs`, `playback-stalls.test.mjs`, `playback-tracks.test.mjs`.
+- Watch out (player events): expo-video on iOS sends `statusChange('readyToPlay')` before `playingChange(true)` when a
+  stall ends, and status `loading` while stalled: never report a stall as `paused`; a pause during a stall is confirmed
+  `RESUME_AFTER_STALL_MS` (2 s) after it ends. Never set `player.subtitleTrack` without `nativeTracks.ts
+  sameSubtitleTrack` (the iOS setter blocks JS while a stream loads). Don't switch `load()` to `replaceAsync` without
+  moving the attach bookkeeping after the swap: iOS keeps the old item playing until the new asset loads, and the promise
+  resolves before the swap. A live channel that errors or hasn't played 20 s after attaching (`LIVE_START_MS`) gets one
+  retry with `reencode: 'always'` (`retryLiveReencoded`), like web LivePlayer.
 - Watch out: separate npm project; types come from the synced `src/api/types.ts`.
 - Watch out (saved servers): kept by server id (`src/state/session.tsx addServer`; token `mediamax.token.<id>`, user
   `mediamax.user.<id>`). When a saved id turns up at another address (`src/api/client.ts originOf` differs), its saved sign-in
@@ -412,7 +494,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
-| `watcher.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts` |
+| `watcher.ts` / `storage/dirwatch.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk, a share that stops answering mid-poll | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts`, `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts` |
+| `scanner.ts` removal guard / `scanLibrary` / `tasks.ts` scan task | a library folder offline, asleep, slow to answer or unmounted keeps its items and watch history; Admin → Tasks names it | `scan-offline-roots.test.ts`, `scan-results.test.ts`, `scan-stalls.test.ts`, `scan-scheduler.test.ts`, `storage.test.ts` |
+| `transcoder.ts` live args / `livePlaylist`, `hwaccel.ts` live scaling, `abr.ts` reaping, segment serving in `routes/playback.ts` | the served playlist's TARGETDURATION never changes; a cold start and a reconnect on an iPhone or Safari | `live-hls-playlist.test.ts`, `live-hls-route.test.ts`, `live-hls-ffmpeg.test.ts`, `live-hls-abr-switch.test.ts`, `hwaccel.test.ts`, `live-recovery.test.ts` |
+| `apps/mobile/src/player/stallAbr.ts`, `bandwidth.ts`, `VideoPlayerScreen.tsx` stall / cast / live-start wiring | Auto quality on a throttled link (Network Link Conditioner), casting mid-stall, a lock-screen pause during a stall, a live channel that won't start | `apps/mobile/tests/bandwidth-network.test.mjs`, `playback-stalls.test.mjs`, `playback-tracks.test.mjs` |
 | `util/servablePaths.ts confinedPath` | artwork in the data folder on Windows (shard folders differ only in case: `jQ` vs `JQ`), a library symlink to `/etc` (Linux) | `security-fixes-2.test.ts`, `nas-artwork.test.ts`, `security.test.ts` |
 | MusicBrainz calls anywhere (`facts.ts`, `music/musicbrainz.ts`, metadata provider) | all go through `providerFetch('musicbrainz')`: one 1 req/s queue per server, or MusicBrainz answers 503 | `facts-ratelimit.test.ts`, `musicbrainz.test.ts`, `your-dj.test.ts` |
 | `parser.ts parseMovieName` / movie keys in `scanMovies` | movies keep their id across the change (watch history), own-folder artwork and NFO, shared folders | `movie-folder-dots.test.ts`, `local-metadata.test.ts`, `scanner-renames.test.ts`, `parser.test.ts` |

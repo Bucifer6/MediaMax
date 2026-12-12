@@ -212,9 +212,11 @@ export async function piggyback(diskKey: string): Promise<number> {
     for (const id of pending) {
       if (tasks.isTaskRunning(id) || !tasks.taskSupportsDiskFilter(id)) continue;
       log.info(`Disk ${diskKey} is awake: running postponed "${id}" for it`);
-      await tasks.runTask(id, (p: string) => diskKeyForPath(p) === diskKey);
-      q().markDone(id, diskKey, allDiskKeys());
-      persistQueue();
+      // Done for this disk only if the run read it (a scan whose folder there was offline still has its work to do).
+      if (await tasks.runTask(id, (p: string) => diskKeyForPath(p) === diskKey)) {
+        q().markDone(id, diskKey, allDiskKeys());
+        persistQueue();
+      }
       ran++;
     }
   } catch (e) {

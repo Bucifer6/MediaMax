@@ -1,7 +1,22 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.24
+version: 1.0.25
 ---
+
+**Detección de bibliotecas fiable y reproducción más fluida en iPhone en 1.0.25**
+
+- **Las películas ya no desaparecen cuando una carpeta de red tarda en despertar.** Una carpeta compartida que tardaba en responder durante un escaneo podía perder sus películas, series y el historial de visionado de todos; volvían más tarde como nuevas, sin historial. Ahora no se elimina nada de una carpeta que no respondió, dejó de responder o no se pudo leer.
+- **Ya no se pierden archivos nuevos en carpetas de red.** La detección automática marcaba una carpeta como revisada antes de que el escaneo la hubiera leído, así que una carpeta que se desconectaba o un reinicio a medias perdían el cambio hasta el siguiente escaneo completo. Ahora una carpeta sigue pendiente hasta que un escaneo confirma que la leyó, y un archivo que aún se estaba copiando cuando se encontró se vuelve a leer cuando termina la copia.
+- **Una carpeta de red lenta ya no retrasa a las demás**, y esperar a una que no responde ya no mantiene ocupado un núcleo del procesador.
+- **Escanear todas las bibliotecas avisa cuando una carpeta de red estaba desconectada.** **Administración → Tareas** muestra un error con la biblioteca y las carpetas que no pudo leer, y lo vuelve a intentar a los 30 minutos (luego a 1, 2 y 4 horas) en lugar de al día siguiente. Un escaneo ya no se queda colgado cuando una carpeta deja de responder a medias, y ya no espera horas detrás de las miniaturas o del análisis de música.
+- **Modo respetuoso con los discos:** una biblioteca repartida en varios discos se escanea disco a disco, y un disco solo cuenta como hecho cuando se ha leído de verdad.
+- **Se encuentra más automáticamente:** archivos en carpetas enlazadas (symlink), una carpeta de biblioteca que es un enlace a una carpeta de red, dos bibliotecas en la misma carpeta, un disco montado en una carpeta de biblioteca después de que arrancara el servidor (Linux) y series que contienen una carpeta que el servidor no puede abrir. Una carpeta en la que se escribe sin parar, como una grabación o una descarga, ya no retrasa otros archivos nuevos más de 5 minutos, y los discos que se montan bajo demanda pueden seguir dormidos cuando no se usan.
+- **Se ignoran las carpetas del sistema, de papelera y de instantáneas:** lost+found, System Volume Information, las papeleras de NAS (@Recycle, #recycle) y #snapshot. Los archivos que se habían añadido desde ellas salen de la biblioteca.
+- **La TV en directo ya no se congela en iPhone, iPad y Apple TV** unos segundos después de sintonizar o de que un canal se reconecte. Ahora el servidor mantiene estable la lista de reproducción de cada canal, con fragmentos de una sola duración, y un canal empieza con dos fragmentos listos. Los canales en definición estándar ya no se amplían a 1080p en el procesador, los fragmentos viejos ya no se acumulan en el disco tras una reconexión, y una calidad que el reproductor ha dejado deja de convertirse en segundos.
+- **La calidad automática de la app del móvil sigue tu conexión.** Recuerda tu velocidad por separado para Wi-Fi y datos móviles, así que una película empezada con 4G al salir de casa ya no arranca con la calidad de la Wi-Fi. Si una película no deja de pararse a cargar, la app vuelve a medir y pasa a una calidad más baja donde estabas. Los teléfonos y tabletas reciben conversiones a la medida de su pantalla (1440p en vez de 4K en un iPhone), lo que ahorra datos y trabajo del servidor. Un canal en directo que no arranca se intenta una vez más convertido, como en el navegador.
+- **La carga ya no se comunica como una pausa**, así que ya no dispara webhooks de pausa, automatizaciones de Home Assistant ni Trakt. Los administradores ven en los detalles de una sesión cuándo el reproductor de alguien no dejaba de pararse a cargar («Player stalled 3 times (20 s in all)»), y el registro del servidor lo anota al terminar la sesión.
+- **Corregido:** desactivar los subtítulos o cambiar de pista ya no congela brevemente la app de iPhone mientras carga un vídeo.
+- La actualización del servidor trae las correcciones de bibliotecas, escaneos y TV en directo. Los cambios de calidad automática, carga y tamaño según la pantalla necesitan la nueva app del móvil.
 
 **Tu DJ, un menú en cada canción y música sin cobertura en 1.0.24**
 

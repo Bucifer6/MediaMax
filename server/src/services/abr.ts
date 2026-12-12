@@ -6,7 +6,8 @@
  * switches (hls.js ABR, AVPlayer, ExoPlayer), the new rendition's encoder starts at the requested segment. Every
  * rendition uses the same segment length and forced keyframes at n × segmentSeconds (see TranscodeJob / buildArgs), and
  * a run started at segment N seeks to exactly N × segmentSeconds, so segment N of every rendition covers the same media
- * time and players switch seamlessly. Idle rendition encoders are stopped after `renditionIdleSeconds`.
+ * time and players switch seamlessly. Idle rendition encoders are stopped after `renditionIdleSeconds`, or two segments'
+ * time once the player has settled on another rendition (see reapIdle).
  *
  * With a single hardware encoder session (maxEncoderSessions = 1) only one rendition runs at a time: a switch stops the
  * old encoder and restarts at the new bitrate from the current segment — the "restart" fallback, still seamless for
@@ -217,7 +218,10 @@ export interface RenditionManagerOptions {
   now?: () => number;
 }
 
-interface Entry { job: RenditionJob; lastUsed: number; started: boolean }
+/** `served`: segments it has served since it last became the active rendition. */
+interface Entry { job: RenditionJob; lastUsed: number; started: boolean; served: number }
+/** A switch has settled once the new rendition has served this many segments. */
+const SETTLED_SEGMENTS = 2;
 
 let incarnation = 0;
 const managers = new Set<RenditionManager>();
@@ -284,7 +288,7 @@ export class RenditionManager {
         old.job.stop();
         this.entries.delete(oid);
       }
-      e = { job: this.o.createJob(`${this.o.sessionId}-r${id}-${++incarnation}`, r), lastUsed: this.now(), started: false };
+      e = { job: this.o.createJob(`${this.o.sessionId}-r${id}-${++incarnation}`, r), lastUsed: this.now(), started: false, served: 0 };
       this.entries.set(id, e);
     }
     if (!e.started) {
@@ -296,6 +300,7 @@ export class RenditionManager {
       log.debug(`Session ${this.o.sessionId}: rendition ${this.activeId} → ${id} at segment ${segment}`);
       this.activeId = id;
       this.switches++;
+      e.served = 0;
       this.o.onActiveChange?.(e.job);
     }
     return e;
@@ -324,7 +329,10 @@ export class RenditionManager {
     const e = this.ensure(id, n);
     if (ext && ext !== e.job.segmentExt) throw notFound();
     this.lastSegment = n;
-    return e.job.waitForSegment(n);
+    const p = await e.job.waitForSegment(n);
+    if (id === this.activeId) e.served++;
+    this.reapIdle();
+    return p;
   }
 
   async init(id: number): Promise<string> {
@@ -337,12 +345,19 @@ export class RenditionManager {
     for (const e of this.entries.values()) e.job.tick();
   }
 
-  /** Stop encoders of renditions the player hasn't asked for in `idleMs` (the active one stays until the session ends). */
+  /**
+   * Stop encoders of renditions the player hasn't asked for in `idleMs` (the active one stays until the session ends).
+   * Once a switch has settled, within two segments' time: a rendition the player left kept encoding for the full idle
+   * time, holding the encoder while the new one's first segments were made (AVPlayer reads that wait as a slow network).
+   * Stopped, not paused: Windows has no SIGSTOP.
+   */
   reapIdle() {
     const now = this.now();
+    const settled = (this.entries.get(this.activeId)?.served ?? 0) >= SETTLED_SEGMENTS;
+    const idleMs = settled ? Math.min(this.o.idleMs, 2 * this.o.segmentSeconds * 1000) : this.o.idleMs;
     for (const [id, e] of [...this.entries.entries()]) {
       if (id === this.activeId) continue;
-      if (now - e.lastUsed > this.o.idleMs) {
+      if (now - e.lastUsed > idleMs) {
         log.debug(`Session ${this.o.sessionId}: stopping idle rendition ${id}`);
         e.job.stop();
         this.entries.delete(id);

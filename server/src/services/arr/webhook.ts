@@ -141,7 +141,7 @@ function sendersOf(kind: ArrKind | null, p: any): ArrInstance[] {
 /* ----------------------------- debounce ----------------------------- */
 
 let debounceMs = 10_000;
-let scanFn: (libId: string) => Promise<void> = (id) => scanLibrary(id);
+let scanFn: (libId: string) => Promise<unknown> = (id) => scanLibrary(id);
 const pending = new Map<string, { timer: NodeJS.Timeout; reasons: Set<string> }>();
 let lastRun: Promise<void> = Promise.resolve();
 

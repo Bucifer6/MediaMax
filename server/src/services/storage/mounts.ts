@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { DiskPowerState } from '@mediamax/shared';
+import { withTimeout } from '../../util/timeout.js';
 
 export interface MountEntry {
   id: number;
@@ -57,14 +58,51 @@ export const isNetworkFs = (fsType: string) => NETWORK_FS.test(fsType);
 
 /**
  * Whether a library folder is on a network share: a UNC path (`\\server\share`, `//server/share`), a network mount
- * (Linux), a mapped network drive (Windows: `Z:\Movies`) or a mounted share (macOS: `/Volumes/nas`).
+ * (Linux), a mapped network drive (Windows: `Z:\Movies`) or a mounted share (macOS: `/Volumes/nas`). A folder that is
+ * a link onto a share is one too, once its real path is known (resolveRealPaths).
  */
 export function isNetworkPath(p: string, list: MountEntry[] = mounts(), roots: string[] = networkRoots()): boolean {
+  const real = realPaths.get(p);
+  return onShare(p, list, roots) || (real !== undefined && real !== p && onShare(real, list, roots));
+}
+
+function onShare(p: string, list: MountEntry[], roots: string[]): boolean {
   if (/^(\\\\|\/\/)[^\\/]/.test(p)) return true;
   if (underNetworkRoot(p, roots)) return true;
   const m = findMount(p, list);
   return !!m && isNetworkFs(m.fsType);
 }
+
+/**
+ * Real paths of library folders. A folder may be a link onto a share (`/media/films` -> `/mnt/nas/films`), and is a
+ * share however it is reached. Each is asked (asynchronously) until it answers once, then kept: a link's target hardly
+ * ever changes, and asking a share every minute would keep it from sleeping.
+ */
+const realPaths = new Map<string, string>();
+const resolving = new Map<string, Promise<void>>();
+const asked = new Set<string>();
+
+/**
+ * Ask for the real path of each of `paths` not known yet (one call per folder at a time: on a share that never answers
+ * each would hold a thread). Resolves once each has answered or `ms` has passed.
+ */
+export async function resolveRealPaths(paths: string[], ms: number): Promise<void> {
+  await Promise.all(paths.filter((p) => !realPaths.has(p)).map((p) => {
+    asked.add(p);
+    let r = resolving.get(p);
+    if (!r) {
+      r = fs.promises.realpath(p).then((real) => void realPaths.set(p, real), () => {}).finally(() => resolving.delete(p));
+      resolving.set(p, r);
+    }
+    return withTimeout(r, ms, undefined);
+  }));
+}
+
+/** Whether the real path of each of `paths` has been asked for at least once. */
+export const realPathsAsked = (paths: string[]) => paths.every((p) => asked.has(p));
+
+/** The mount a library folder is on: that of its real path once known (resolveRealPaths). No I/O. */
+export const mountOf = (p: string, list: MountEntry[] = mounts()) => findMount(realPaths.get(p) ?? p, list);
 
 /** Whether `p` is one of `roots` or inside one (drive letters and Windows paths compared without case). */
 function underNetworkRoot(p: string, roots: string[]): boolean {
@@ -335,11 +373,18 @@ export function combineStates(states: DiskPowerState[]): DiskPowerState {
 }
 
 let mountCache: { at: number; mounts: MountEntry[] } | null = null;
+let fixedMounts: MountEntry[] | null = null;
 
-/** Current mount table (cached 5 min). Empty off Linux. */
-export function mounts(): MountEntry[] {
+/** Tests: use this mount table instead of the system's (null: the system's again). */
+export function _setMounts(list: MountEntry[] | null) {
+  fixedMounts = list;
+}
+
+/** Current mount table, read again (from memory, no disk) once older than `maxAgeMs`. Empty off Linux. */
+export function mounts(maxAgeMs = 5 * 60000): MountEntry[] {
+  if (fixedMounts) return fixedMounts;
   if (process.platform !== 'linux') return [];
-  if (mountCache && Date.now() - mountCache.at < 5 * 60000) return mountCache.mounts;
+  if (mountCache && Date.now() - mountCache.at < maxAgeMs) return mountCache.mounts;
   let list: MountEntry[] = [];
   try {
     list = parseMountInfo(fs.readFileSync('/proc/self/mountinfo', 'utf8'));

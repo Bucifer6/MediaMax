@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, liveKeyframeArgs, LIVE_SHORT_SEGMENTS, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, outputHeight, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -348,6 +348,23 @@ export function pickToneMap(hw: HwAccel, platform: string, gpuPathsPossible: boo
 
 /* ------------------------------- args -------------------------------- */
 
+/**
+ * Live segment length: 2 s (the setting when shorter), for encoded and copied channels and radio alike. One length from
+ * the first segment on keeps the playlist's target duration fixed (RFC 8216 6.2.1; AVPlayer stalls when it changes),
+ * and short segments let a cold channel start after two of them with some media in hand.
+ */
+const liveSegmentSeconds = (segmentSeconds: number) => Math.min(2, segmentSeconds);
+/** Segments a live playlist lists (about 32 s): ffmpeg's window, and the job's own across reconnects. */
+const LIVE_LIST_SIZE = 16;
+/** A segment taken off a live playlist stays on disk this many segments longer (RFC 8216 6.2.2: a playlist's length). */
+const LIVE_KEEP_DELISTED = LIVE_LIST_SIZE + 1;
+/**
+ * The most segments the job's live playlist lists, even when 3 target durations would need more (a single long copied
+ * segment pins a large one): ffmpeg keeps a file for LIVE_LIST_SIZE + LIVE_KEEP_DELISTED segments, so the oldest listed
+ * one, where such a player starts, still has about 9 segments to go before it is deleted.
+ */
+const LIVE_LIST_MAX = LIVE_LIST_SIZE + Math.floor(LIVE_KEEP_DELISTED / 2);
+
 /** Audio formats other than AAC/MP3 (E-AC-3, AC-3, DTS, TrueHD, FLAC …) go in fMP4 segments, which every HLS player demuxes. */
 function planWantsFmp4(o: Pick<TranscodeOptions, 'audioPlan' | 'audioCopy' | 'hasVideo'>): boolean {
   if (!o.audioPlan || !o.hasVideo) return false;
@@ -368,7 +385,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   const ctx: BuildContext = typeof hwOrCtx === 'string' ? { hw: hwOrCtx } : hwOrCtx;
   const platform = ctx.platform ?? process.platform;
   const s = getSettings().transcoding;
-  const seg = s.segmentSeconds;
+  const seg = o.mode === 'live' ? liveSegmentSeconds(s.segmentSeconds) : s.segmentSeconds;
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
   const encodeVideo = o.hasVideo && !o.videoCopy;
   let hw: HwAccel = encodeVideo ? ctx.hw : 'none';
@@ -414,7 +431,7 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
     const vr = o.videoRange;
     const sourceColor = vr ? { transfer: vr.colorTransfer, primaries: vr.colorPrimaries, matrix: vr.colorSpace } : null;
     const toneMapAlgorithm = ctx.toneMapAlgorithm ?? toneMapAlgorithmFor(o.videoRange, s);
-    const common = { target, codec, height: h, sourceHeight: o.sourceHeight, sourceColor, toneMap, toneMapAlgorithm, decode: ctx.decode ?? true, deinterlace, features: feats };
+    const common = { target, codec, height: h, sourceHeight: o.sourceHeight, heightIsLimit: o.mode === 'live', sourceColor, toneMap, toneMapAlgorithm, decode: ctx.decode ?? true, deinterlace, features: feats };
     if (gpuSub) {
       pipeline = buildVideoPipeline({ ...common, swFilters: [], gpuOverlay: gpuSub });
       if (!pipeline.overlay) gpuSub = null; // no full pipeline (CPU decoding, CPU deinterlacing …): burn in on CPU frames
@@ -465,9 +482,9 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
         bitrate: videoBitrate, preset: s.preset, threads: s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
         lowPower: encoderLowPower(hw, codec, ctx.device ? ctx.device.method ?? null : undefined), profile: ctx.device?.encoderProfile,
       }), ...rateArgs(videoBitrate));
-      // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25);
-      // live starts with one-second segments so a channel starts sooner.
-      args.push(...(o.mode === 'live' ? liveKeyframeArgs(seg) : keyframeArgs(seg, fps)));
+      // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25).
+      // Live keeps one grid from the start: a run of shorter first segments changed the target duration mid-stream.
+      args.push(...keyframeArgs(seg, fps));
     }
   }
   let audioCodec = 'copy';
@@ -494,15 +511,16 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
   if (segmentType === 'fmp4' && o.mode !== 'live') args.push('-hls_segment_options', 'movflags=+frag_discont');
 
   args.push('-f', 'hls', '-hls_time', String(seg));
-  // A live encode cuts its first segments after one second (keyframes from liveKeyframeArgs): the channel is ready to
-  // play about one segment sooner. Copied video can only be cut at the source's own keyframes, so it keeps the default.
-  if (o.mode === 'live' && encodeVideo && pipeline) args.push('-hls_init_time', '1');
   if (segmentType === 'fmp4') args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4');
   else args.push('-hls_segment_type', 'mpegts');
   args.push('-start_number', String(startNumber), '-hls_segment_filename', path.join(outDir, segmentType === 'fmp4' ? 'seg%d.m4s' : 'seg%d.ts'));
-  // A restarted live run (startNumber > 0) begins with a discontinuity: its timestamps start over.
-  if (o.mode === 'live') args.push('-hls_list_size', String(LIVE_SHORT_SEGMENTS), '-hls_flags', `delete_segments+independent_segments+omit_endlist${startNumber > 0 ? '+discont_start' : ''}`);
-  else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
+  // A restarted live run (startNumber > 0) begins with a discontinuity: its timestamps start over. Players get the
+  // job's own playlist (TranscodeJob.livePlaylist), built from this one. ffmpeg deletes a segment a playlist's length
+  // after it leaves the list (its default was one segment later: a player a little behind got a 404).
+  if (o.mode === 'live') {
+    args.push('-hls_list_size', String(LIVE_LIST_SIZE), '-hls_delete_threshold', String(LIVE_KEEP_DELISTED),
+      '-hls_flags', `delete_segments+independent_segments+omit_endlist${startNumber > 0 ? '+discont_start' : ''}`);
+  } else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
   args.push(path.join(outDir, 'ff.m3u8'));
   if (!pipeline) hw = 'none';
   return {
@@ -623,6 +641,12 @@ export class TranscodeJob {
   private liveRate = { since: 0, madeSec: 0, run: -1, counted: -1, slow: false };
   /** The watchdog killed the current run (a stall, not a failure of the command). */
   private stallKilled = false;
+  /**
+   * Live: what players get (livePlaylist), kept across ffmpeg's runs (each reconnect starts a fresh ff.m3u8): the
+   * listed segments, the last one taken in, the target duration (only ever goes up), discontinuities scrolled off,
+   * ffmpeg's playlist version, the ff.m3u8 text last read, and the number below which earlier runs' files are gone.
+   */
+  private live = { list: [] as LiveEntry[], tail: null as LiveEntry | null, td: 0, discSeq: 0, version: 3, text: '', sweptBelow: 0 };
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
   onInfoChange: (() => void) | null = null;
 
@@ -647,8 +671,10 @@ export class TranscodeJob {
     this.segmentType = opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : encodes ? this.codec : null) || laterFmp4 || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts';
   }
 
+  /** Segment length: the setting, at most 2 s for live (liveSegmentSeconds). */
   get segmentSeconds() {
-    return getSettings().transcoding.segmentSeconds;
+    const s = getSettings().transcoding.segmentSeconds;
+    return this.opts.mode === 'live' ? liveSegmentSeconds(s) : s;
   }
 
   /** The transcoding entry in use. */
@@ -662,7 +688,11 @@ export class TranscodeJob {
 
   start(fromSegment = 0) {
     this.stopProcess();
+    // Live: take in the last segments the run that ended listed, before the numbering moves on; then clear out what
+    // earlier runs left behind (a fallback restart included).
+    if (this.opts.mode === 'live') this.liveSync();
     this.startNumber = fromSegment;
+    if (this.opts.mode === 'live' && fromSegment > 0) this.sweepLiveSegments();
     // The player asks for this segment next: don't let the throttle see a far-ahead encoder before it does.
     this.lastRequested = fromSegment;
     this.latestKnown = fromSegment - 1;
@@ -809,17 +839,81 @@ export class TranscodeJob {
     }
   }
 
-  /** Live: segment number → length in seconds, from ffmpeg's playlist (the last LIVE_SHORT_SEGMENTS segments). */
+  /** Live: segment number → length in seconds, from the job's live playlist. */
   private liveSegmentLengths(): Map<number, number> {
-    const out = new Map<number, number>();
+    this.liveSync();
+    return new Map(this.live.list.map((e) => [e.n, e.dur]));
+  }
+
+  /**
+   * Live: take newly finished segments from ffmpeg's playlist into the job's own list, then move its window on: only
+   * segments still on disk, the last LIVE_LIST_SIZE (more when that is under 3 target durations, RFC 8216 6.2.2, up to
+   * LIVE_LIST_MAX).
+   */
+  private liveSync() {
+    const l = this.live;
     let txt = '';
     try {
       txt = fs.readFileSync(path.join(this.dir, 'ff.m3u8'), 'utf8');
-    } catch {
-      return out;
+    } catch { /* not written yet */ }
+    if (txt !== l.text) {
+      l.text = txt;
+      l.version = Number(txt.match(/#EXT-X-VERSION:(\d+)/)?.[1]) || l.version;
+      for (const m of txt.matchAll(LIVE_ENTRY)) {
+        const n = Number(m[2]);
+        const last = l.tail;
+        if (last && n <= last.n) continue;
+        // A reconnected run starts its timestamps over; a skipped number is a segment never listed (a run killed while
+        // writing it). Sequence numbers count on without a hole, so a segment keeps its number in every version.
+        const e: LiveEntry = { n, seq: last ? last.seq + 1 : n, dur: Number(m[1]), disc: !!last && (n === this.startNumber || n !== last.n + 1) };
+        l.list.push(e);
+        l.tail = e;
+        // The target duration covers every segment ever listed and never goes back down (players size their reloads
+        // and their distance from the live edge on it).
+        l.td = Math.max(l.td, Math.round(e.dur));
+      }
     }
-    for (const m of txt.matchAll(/#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g)) out.set(Number(m[2]), Number(m[1]));
-    return out;
+    l.td = Math.max(l.td, this.segmentSeconds);
+    let drop = 0;
+    for (let i = l.list.length - 1; i >= 0; i--) {
+      if (!this.segmentExists(l.list[i].n)) {
+        drop = i + 1;
+        break;
+      }
+    }
+    let total = l.list.slice(drop).reduce((a, e) => a + e.dur, 0);
+    // Past LIVE_LIST_MAX the oldest listed segment would be the next file ffmpeg deletes: a player starting there got a 404.
+    while (l.list.length - drop > LIVE_LIST_MAX || (l.list.length - drop > LIVE_LIST_SIZE && total - l.list[drop].dur >= 3 * l.td)) {
+      total -= l.list[drop++].dur;
+    }
+    if (!drop) return;
+    // Taking a discontinuity off the playlist moves the discontinuity sequence on (RFC 8216 6.2.2).
+    l.discSeq += l.list.slice(0, drop).filter((e) => e.disc).length;
+    l.list.splice(0, drop);
+    this.sweepLiveSegments();
+  }
+
+  /**
+   * Live: delete the segment files of earlier runs once they are a playlist's length behind it. ffmpeg's delete_segments
+   * only removes its own run's, so every reconnect used to leave its last segments on disk until the channel stopped.
+   */
+  private sweepLiveSegments() {
+    const below = Math.min(this.startNumber, (this.live.list[0]?.n ?? this.startNumber) - LIVE_KEEP_DELISTED);
+    if (below <= this.live.sweptBelow) return;
+    this.live.sweptBelow = below;
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(this.dir);
+    } catch {
+      return;
+    }
+    for (const f of names) {
+      const m = f.match(/^seg(\d+)\.(?:ts|m4s)$/);
+      if (!m || Number(m[1]) >= below) continue;
+      try {
+        fs.rmSync(path.join(this.dir, f), { force: true });
+      } catch { /* still being sent (Windows): the folder goes when the job stops */ }
+    }
   }
 
   /**
@@ -846,10 +940,7 @@ export class TranscodeJob {
     this.liveRestartTimer = setTimeout(() => {
       this.liveRestartTimer = null;
       if (this.killed) return;
-      // Segments of earlier runs the player is past: delete_segments only cleans up the run that wrote them.
-      const next = Math.max(this.latestSegment() + 1, this.startNumber);
-      for (let k = Math.max(0, next - LIVE_SHORT_SEGMENTS * 4); k < next - LIVE_SHORT_SEGMENTS * 2; k++) fs.rmSync(this.segmentPath(k), { force: true });
-      this.start(next);
+      this.start(Math.max(this.latestSegment() + 1, this.startNumber));
     }, delay);
     this.liveRestartTimer.unref?.();
     return true;
@@ -1120,16 +1211,32 @@ export class TranscodeJob {
     }
   }
 
-  async waitForPlaylist(timeoutMs = 30000): Promise<string> {
+  /**
+   * Wait until ffmpeg's playlist lists a segment. Live: until the job's playlist lists two segments and `minSeconds` of
+   * media (a player that starts on the only segment listed has nothing in hand when the next one is a moment late, and
+   * AVPlayer has no hold to cover it; a copied channel's first segment can be 4 s or more on its own), or whatever there
+   * is once the channel can make no more or the time is up.
+   */
+  async waitForPlaylist(timeoutMs = 30000, minSeconds = 0): Promise<string> {
     const p = path.join(this.dir, 'ff.m3u8');
     const deadline = Date.now() + timeoutMs;
     const t0 = Date.now();
     while (Date.now() < deadline) {
-      if (fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes('#EXTINF')) return p;
+      if (this.opts.mode === 'live') {
+        this.liveSync();
+        const { list } = this.live;
+        if (list.length && ((list.length >= 2 && list.reduce((a, e) => a + e.dur, 0) >= minSeconds) || this.ended)) return p;
+      } else if (fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes('#EXTINF')) return p;
       if (this.killed) throw streamStopped();
       if (this.failed) throw new Error(this.failed);
       if (this.exited && !fs.existsSync(p)) throw new Error('Transcoder stopped before producing output');
       await sleep(pollDelay(Date.now() - t0));
+    }
+    // A copied channel whose keyframes are 15 s or more apart (a radio station's still picture) makes no second segment
+    // in time: it starts on the one it has rather than failing.
+    if (this.opts.mode === 'live' && !this.killed) {
+      this.liveSync();
+      if (this.live.list.length) return p;
     }
     throw new Error('Timed out waiting for stream to start');
   }
@@ -1150,14 +1257,45 @@ export class TranscodeJob {
     return lines.join('\n') + '\n';
   }
 
-  /** ffmpeg's own (event/live) playlist with tokenised segment URLs. */
+  /** ffmpeg's own (event) playlist with tokenised segment URLs; live: the job's own (livePlaylist). */
   rewrittenPlaylist(query: string): string {
+    if (this.opts.mode === 'live') return this.livePlaylist(query);
     const p = path.join(this.dir, 'ff.m3u8');
     const txt = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '#EXTM3U\n';
     return txt.split('\n').map((l) => {
       if (l.startsWith('#EXT-X-MAP:')) return l.replace(/URI="([^"]+)"/, (_m, u: string) => `URI="${path.basename(u)}${query}"`);
       return (l.endsWith('.ts') || l.endsWith('.m4s')) && !l.startsWith('#') ? path.basename(l) + query : l;
     }).join('\n');
+  }
+
+  /**
+   * Live: the media playlist players get, built from the job's list rather than passed on from ffmpeg, whose playlist
+   * changed its target duration with the segments in its window and started over, one segment long, on every
+   * reconnect. This one keeps one target duration, keeps the earlier run's segments listed across a reconnect (with
+   * EXT-X-DISCONTINUITY, counted in EXT-X-DISCONTINUITY-SEQUENCE once it scrolls off), and never ends while running.
+   */
+  private livePlaylist(query: string): string {
+    this.liveSync();
+    const { list, tail, td, discSeq, version } = this.live;
+    const lines = ['#EXTM3U', `#EXT-X-VERSION:${version}`, `#EXT-X-TARGETDURATION:${td}`, `#EXT-X-MEDIA-SEQUENCE:${list[0]?.seq ?? (tail ? tail.seq + 1 : 0)}`,
+      `#EXT-X-DISCONTINUITY-SEQUENCE:${discSeq}`, '#EXT-X-INDEPENDENT-SEGMENTS'];
+    for (const e of list) {
+      if (e.disc) lines.push('#EXT-X-DISCONTINUITY');
+      lines.push(`#EXTINF:${e.dur.toFixed(6)},`, `seg${e.n}.${this.segmentExt}${query}`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  /**
+   * Live: segment `n` is not on disk and will not be again: older than the playlist (a player that fell behind or came
+   * back from a pause) or skipped past. Answered with a 404 at once, so the player reloads the playlist instead of
+   * waiting 20 s for it.
+   */
+  liveSegmentGone(n: number): boolean {
+    if (this.segmentExists(n)) return false;
+    this.liveSync();
+    const first = this.live.list[0]?.n;
+    return (first !== undefined && n < first) || n <= this.latestSegment();
   }
 
   stop() {
@@ -1171,6 +1309,11 @@ export class TranscodeJob {
     }, 2000);
   }
 }
+
+/** A finished live segment: its file number, the media sequence number players know it by, its length, and whether a discontinuity comes before it. */
+interface LiveEntry { n: number; seq: number; dur: number; disc: boolean }
+/** A segment in ffmpeg's playlist: its EXTINF length and file number. */
+const LIVE_ENTRY = /#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*[^\n]*?seg(\d+)\.(?:ts|m4s)/g;
 
 /** A request still waiting when its job was stopped (session ended or replaced, rendition dropped): a 404, not a 500. */
 const streamStopped = () => new HttpError(404, 'The stream has stopped', 'stream_stopped');

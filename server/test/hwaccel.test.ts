@@ -643,9 +643,9 @@ test('buildArgs: live encodes use time-based keyframes (no 25 fps assumption), z
   const live = buildArgs(opts({ mode: 'live', input: 'http://x/y.ts', sourceHeight: 1080 }) as any, '/t', 0, 'none');
   assert.ok(!live.args.includes('-g'));
   const k = live.args.indexOf('-force_key_frames');
-  // One-second keyframes (and segments) for the first 8 seconds so the channel starts sooner, then on the 4 s grid.
-  assert.deepEqual(live.args.slice(k, k + 4), ['-force_key_frames', 'expr:gte(t,if(lt(n_forced,8),n_forced,8+(n_forced-8)*4))', '-sc_threshold', '0']);
-  assert.equal(live.args[live.args.indexOf('-hls_init_time') + 1], '1');
+  // One 2-second grid from the first segment (a ramp of 1-second segments changed the playlist's target duration).
+  assert.deepEqual(live.args.slice(k, k + 4), ['-force_key_frames', 'expr:gte(t,n_forced*2)', '-sc_threshold', '0']);
+  assert.ok(!live.args.includes('-hls_init_time'));
   assert.ok(live.args.includes('zerolatency'));
   assert.equal(live.args[live.args.indexOf('-vf') + 1], 'bwdif=mode=send_frame:parity=auto:deint=interlaced,format=yuv420p');
   // A live input known to be progressive: no deinterlacer.

@@ -188,7 +188,8 @@ Without `subtitleFormats` the response is unchanged (text tracks as WebVTT).
 unlimited unless they measured less, others are capped by `streaming.remoteMaxBitrate`. A transcode then answers with a
 master playlist of renditions (`PlaybackInfo.renditions`, best fit for the measurement listed first as
 `startRendition`, `adaptiveMode: "renditions"`). Renditions are encoded lazily: the encoder for `r<N>` starts at the
-first segment requested and stops after `streaming.renditionIdleSeconds` without requests; all renditions share the
+first segment requested and stops after `streaming.renditionIdleSeconds` without requests, or about two segments after
+the player has settled on another rendition (it served 2 segments); all renditions share the
 segment grid (forced keyframes every `segmentSeconds`), so players switch between them seamlessly. With one hardware
 encoder session, a switch restarts the encoder at the new bitrate. `adaptiveMode: "restart"` means the client re-requests
 playback with a new `measuredBandwidth` to change quality; `bandwidthLimited: true` marks a transcode chosen only because of

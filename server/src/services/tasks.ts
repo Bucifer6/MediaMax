@@ -65,10 +65,16 @@ interface TaskDef {
   /**
    * `filter` (disk-friendly mode): only touch media whose path passes, i.e. files on disks that are awake.
    * `ctx.scheduled`: started by the scheduler rather than an admin's Run now.
+   * Resolves 'skipped' when the filter left it nothing to do: that is not a run, so nothing is recorded.
    */
-  run: (progress: (p: number) => void, filter?: PathFilter, ctx?: { scheduled: boolean }) => Promise<void>;
+  run: (progress: (p: number) => void, filter?: PathFilter, ctx?: { scheduled: boolean }) => Promise<void | 'skipped'>;
   /** The task honours `filter`, so it can run one disk's share (piggybacking on a disk that is awake). */
   diskFilter?: boolean;
+  /**
+   * After a scheduled run failed, run it again this many minutes later instead of a whole interval later; twice as
+   * long after each further failure in a row, until the interval comes sooner.
+   */
+  retryMinutes?: number;
 }
 
 interface TaskState {
@@ -76,6 +82,10 @@ interface TaskState {
   lastDurationMs: number | null;
   lastResult: 'ok' | 'error' | null;
   lastError: string | null;
+  /** Set by a failed scheduled run of a task with retryMinutes: due again from then. Not part of the API. */
+  retryAt?: string;
+  /** Scheduled runs of such a task that failed in a row (sets the next retry's delay). Not part of the API. */
+  failures?: number;
 }
 
 /** ffmpeg arguments for an episode/video thumbnail; HDR sources are tone-mapped (at 360 lines) so they aren't washed out. */
@@ -100,15 +110,26 @@ const DEFS: TaskDef[] = [
   {
     id: 'scan-libraries', name: 'Scan all libraries', description: 'Look for new, changed and removed media in every library.',
     interval: () => getSettings().scanIntervalMinutes || null,
+    // A share that was offline or asleep is looked at again in half an hour (then less and less often), not a whole
+    // interval later.
+    retryMinutes: 30,
     diskFilter: true,
     run: async (progress, filter) => {
-      // With a disk filter, only libraries whose folders all sit on the awake disk(s).
-      const libs = db.all<{ id: string; type: string; paths: string }>("SELECT id, type, paths FROM libraries WHERE type NOT LIKE 'iptv-%'")
-        .filter((l) => !filter || (JSON.parse(l.paths || '[]') as string[]).every((p) => filter(p)));
+      // With a disk filter, the libraries with a folder on an awake disk, and only those folders: a library spread over
+      // several disks is scanned one disk at a time.
+      const libs = db.all<{ id: string; name: string; paths: string }>("SELECT id, name, paths FROM libraries WHERE type NOT LIKE 'iptv-%'")
+        .filter((l) => !filter || parseJson<string[]>(l.paths, []).some((p) => filter(p)));
+      if (filter && !libs.length) return 'skipped';
+      // Every library that can be scanned is; then the task fails naming what was not read and may hide media, so
+      // Admin → Tasks doesn't show a success while a share was offline or a scan broke off.
+      const problems: string[] = [];
       for (let i = 0; i < libs.length; i++) {
-        await scanLibrary(libs[i].id);
+        const r = await scanLibrary(libs[i].id, filter ? { rootFilter: filter } : {});
+        const folders = r.missed.slice(0, 3).join(', ') + (r.missed.length > 3 ? ` and ${r.missed.length - 3} more` : '');
+        if (!r.complete) problems.push(`${libs[i].name} (${r.error ?? folders})`);
         progress(Math.round(((i + 1) / libs.length) * 100));
       }
+      if (problems.length) throw new Error(`Could not read: ${problems.join('; ')}`);
     },
   },
   {
@@ -456,7 +477,7 @@ function state(id: string): TaskState {
 
 /** Built-in tasks' name and description in the reader's language (`t`); plugin tasks as the plugin wrote them. */
 function toTask(d: TaskDef, t?: Translate): ScheduledTask {
-  const s = state(d.id);
+  const { retryAt: _retryAt, failures: _failures, ...s } = state(d.id);
   const own = t && `server.task.${d.id}.name` in en;
   return { id: d.id, name: own ? t(`server.task.${d.id}.name`) : d.name, description: own ? t(`server.task.${d.id}.description`) : d.description, intervalMinutes: d.interval(), ...s, running: running.has(d.id), progress: running.get(d.id) ?? null };
 }
@@ -473,32 +494,51 @@ export const isTaskRunning = (id: string) => running.has(id);
 export const taskSupportsDiskFilter = (id: string) => !!allDefs().find((x) => x.id === id)?.diskFilter;
 
 /**
- * Run a task now. With `filter` (a disk-friendly piggyback run) only that share of the work is done, so the
- * task's last-run time is left alone and the rest still runs in the maintenance window.
+ * Run a task now; resolves whether it succeeded (false: it failed, or was not started). With `filter` (a disk-friendly
+ * piggyback run) only that share of the work is done, so the task's last-run time is left alone and the rest still
+ * runs in the maintenance window.
  */
-export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): Promise<void> {
+export async function runTask(id: string, filter?: PathFilter, plan?: RunPlan): Promise<boolean> {
   const d = allDefs().find((x) => x.id === id);
   if (!d) throw notFound('Task not found');
-  if (running.has(id)) return;
-  if (filter && !d.diskFilter) return;
+  if (running.has(id)) return false;
+  if (filter && !d.diskFilter) return false;
   running.set(id, 0);
   events.toAdmins({ type: 'task.updated', task: toTask(d) });
   const started = Date.now();
   let lastEmit = 0;
+  const piggyback = !!filter && !plan;
   try {
-    await d.run((p) => {
+    const outcome = await d.run((p) => {
       running.set(id, p);
       if (Date.now() - lastEmit > 1000) {
         lastEmit = Date.now();
         events.toAdmins({ type: 'task.updated', task: toTask(d) });
       }
     }, filter, { scheduled: !!plan });
-    if (filter && !plan) setKv(`task:${id}`, { ...state(id), lastResult: 'ok', lastError: null });
+    if (outcome === 'skipped') return true;
+    if (piggyback) setKv(`task:${id}`, { ...state(id), lastResult: 'ok', lastError: null });
     else setKv(`task:${id}`, { lastRunAt: new Date().toISOString(), lastDurationMs: Date.now() - started, lastResult: 'ok', lastError: null });
-    if (!filter || plan) taskRunFinished(id, plan);
+    if (!piggyback) taskRunFinished(id, plan);
+    return true;
   } catch (e) {
     log.error(`Task ${id} failed`, e);
-    setKv(`task:${id}`, { lastRunAt: new Date().toISOString(), lastDurationMs: Date.now() - started, lastResult: 'error', lastError: (e as Error).message });
+    const failed = { lastResult: 'error' as const, lastError: (e as Error).message };
+    if (piggyback) setKv(`task:${id}`, { ...state(id), ...failed });
+    else {
+      const now = Date.now();
+      let retry: Pick<TaskState, 'retryAt' | 'failures'> = {};
+      if (plan && d.retryMinutes) {
+        // 30 minutes, then 1, 2, 4 hours…: a share away for a week must not bring a full scan of every library (waking
+        // every other disk) every half hour.
+        const failures = (state(id).failures ?? 0) + 1;
+        const delay = d.retryMinutes * 2 ** (failures - 1);
+        const iv = d.interval();
+        retry = { failures, ...(iv && delay < iv ? { retryAt: new Date(now + delay * 60000).toISOString() } : {}) };
+      }
+      setKv(`task:${id}`, { lastRunAt: new Date(now).toISOString(), lastDurationMs: now - started, ...failed, ...retry });
+    }
+    return false;
   } finally {
     running.delete(id);
     events.toAdmins({ type: 'task.updated', task: toTask(d) });
@@ -510,6 +550,8 @@ const HEAVY_TASKS = new Set([...DISK_TASKS, 'ask-embeddings', 'identify-untagged
 const isHeavyTask = (id: string) => HEAVY_TASKS.has(id);
 
 let timers: NodeJS.Timeout[] = [];
+/** When the scheduler first looks for due tasks after it starts (tests shorten it). */
+export const schedulerTiming = { firstCheckMs: 20000 };
 
 export function startScheduler() {
   // Fast housekeeping loops.
@@ -533,13 +575,19 @@ export function startScheduler() {
       for (const d of allDefs()) {
         const iv = d.interval();
         if (!iv || running.has(d.id)) continue;
-        const last = state(d.id).lastRunAt;
-        if (last && Date.now() - Date.parse(last) <= iv * 60000) continue;
+        const st = state(d.id);
+        const since = st.lastRunAt ? Date.now() - Date.parse(st.lastRunAt) : Infinity;
+        // A scheduled run that failed (a share offline) is due again sooner, for tasks that say so.
+        const retry = !!st.retryAt && Date.now() >= Date.parse(st.retryAt);
+        if (since <= iv * 60000 && !retry) continue;
         // Disk-friendly: one media-disk job at a time (scan first), instead of all of them at window start.
         if (isDiskTask(d.id) && getStorageSettings().diskFriendly && [...running.keys()].some(isDiskTask)) continue;
         // CPU-heavy jobs (decoding media, fingerprinting, embeddings) run one at a time whatever the disk mode, so a
         // fresh start or a big library doesn't launch scans, thumbnails, intro detection and music analysis together.
-        if (isHeavyTask(d.id) && [...running.keys()].some(isHeavyTask)) continue;
+        // The library scan waits too, but only until it is a whole extra interval late: it is the catch-all for files
+        // automatic detection missed, and thumbnails or music analysis of a big library can take many hours.
+        const overdue = d.id === 'scan-libraries' && since > 2 * iv * 60000;
+        if (isHeavyTask(d.id) && !overdue && [...running.keys()].some(isHeavyTask)) continue;
         const plan = await planScheduledRun(d.id).catch(() => ({ run: true }) as RunPlan);
         if (!plan.run) continue;
         if (plan.filter && !d.diskFilter) continue; // can't split this one by disk: wait for the window
@@ -550,7 +598,7 @@ export function startScheduler() {
     });
   };
   // Give the server a moment to boot before heavy work.
-  timers.push(setTimeout(check, 20000));
+  timers.push(setTimeout(check, schedulerTiming.firstCheckMs));
   timers.push(setInterval(check, 60000));
 }
 

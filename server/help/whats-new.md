@@ -1,7 +1,22 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.24
+version: 1.0.25
 ---
+
+**Reliable library detection and smoother iPhone playback in 1.0.25**
+
+- **Films no longer disappear when a network share is slow to wake.** A share that took a while to answer during a scan could have its films, shows and everyone's watch history removed; they came back later as new, with no history. Now nothing is removed under a folder that didn't answer, stopped answering or couldn't be read.
+- **New files on network shares are no longer missed.** Automatic detection marked a folder as checked before the scan had read it, so a share that dropped or a restart part-way lost the change until the next full scan. A folder now stays due until a scan confirms it was read, and a file still being copied when it was found is read again once the copy finishes.
+- **One slow share no longer holds up the others**, and waiting for a share that doesn't answer no longer keeps a processor core busy.
+- **Scan all libraries tells you when a share was offline.** **Admin → Tasks** shows an error naming the library and folders it couldn't read, and tries again after 30 minutes (then 1, 2 and 4 hours) instead of the next day. A scan no longer hangs when a share stops answering part-way, and it no longer waits hours behind thumbnails or music analysis.
+- **Disk-friendly mode:** a library spread over several disks is scanned one disk at a time, and a disk counts as done only once it was really read.
+- **More is found automatically:** files in linked (symlinked) folders, a library folder that is a link to a network share, two libraries on the same folder, a disk mounted on a library folder after the server started (Linux), and shows holding a folder the server may not open. A folder written to non-stop, such as a recording or a download, no longer holds back other new files for more than 5 minutes, and disks mounted on demand can stay asleep when idle.
+- **System, recycle-bin and snapshot folders are skipped:** lost+found, System Volume Information, NAS recycle bins (@Recycle, #recycle) and #snapshot. Files that had been added from them leave the library.
+- **Live TV no longer freezes on iPhone, iPad and Apple TV** a few seconds after you tune in or after a channel reconnects. The server now keeps each channel's playlist steady itself, with pieces of one length, and a channel starts with two pieces ready. Standard-definition channels are no longer enlarged to 1080p on the processor, old pieces no longer pile up on disk after a reconnect, and a quality the player has left stops converting within seconds.
+- **Auto quality in the phone app follows your connection.** It remembers your speed separately for Wi-Fi and mobile data, so a film started on 4G after you leave home no longer starts at Wi-Fi quality. If a film keeps stopping to load, the app measures again and switches to a lower quality where you were. Phones and tablets get conversions sized to their screen (1440p rather than 4K on an iPhone), which saves data and server work. A live channel that won't start is tried once more converted, as in the browser.
+- **Loading is no longer reported as a pause**, so it no longer sets off pause webhooks, Home Assistant automations or Trakt. Admins see in a session's details when a viewer's player kept stopping to load ("Player stalled 3 times (20 s in all)"), and the server log notes it when the session ends.
+- **Fixed:** turning subtitles off or switching streams no longer briefly freezes the iPhone app while a video loads.
+- The server update brings the library, scan and live TV fixes. The Auto quality, loading and screen-size changes need the new phone app.
 
 **Your DJ, a song menu and music without signal in 1.0.24**
 

@@ -239,6 +239,14 @@ export interface PipelineInput {
   /** Output height; null keeps the source height. */
   height: number | null;
   sourceHeight: number | null;
+  /**
+   * The source height is unknown and `height` is only a ceiling (live channels are not probed): the CPU scaler never
+   * enlarges, so an SD channel is not encoded at 1080 lines (on a 576i test channel 2.6× the CPU and 3× the bits, for
+   * no detail; noisy SD can still use most of the bitrate ceiling, which is unchanged). Live only: a remote worker's
+   * command check refuses the quoted expression, and VOD sources are probed. GPU scalers are unchanged: a GPU encode
+   * still scales an SD channel up to 1080 (a GPU chain change needs its pictures checked on the hardware).
+   */
+  heightIsLimit?: boolean;
   /** Tone-map HDR → SDR with this path (null = no tone-mapping). */
   toneMap: ToneMapPath | null;
   /** Requested tone-mapping curve (default 'auto'); each path uses it when it has it (effectiveToneMapAlgorithm). */
@@ -418,11 +426,14 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   const algo = p.toneMapAlgorithm ?? 'auto';
   const curve = (tm: ToneMapPath | null) => (tm ? effectiveToneMapAlgorithm(tm, algo, f) : null);
 
+  // (The height stays even: libx264 refuses odd 4:2:0 heights.)
+  const cpuScale = p.heightIsLimit && !p.sourceHeight ? `scale=-2:'min(${h},trunc(ih/2)*2)'` : `scale=-2:${h}`;
+
   /** CPU chain: deinterlace → tone-map (scaling inside zscale) or scale → CPU-only filters. */
   const cpuChain = (tm: 'software' | 'libplacebo' | null): string[] => [
     ...(deint ? [cpuDeinterlace(deint)] : []),
     ...(tm ? softwareToneMap(tm, tm === 'software' && needScale ? h : null, p.sourceColor ?? null, algo) : []),
-    ...(needScale && tm !== 'software' ? [`scale=-2:${h}`] : []),
+    ...(needScale && tm !== 'software' ? [cpuScale] : []),
     ...swFilters,
   ];
 
@@ -567,18 +578,6 @@ export function keyframeArgs(segmentSeconds: number, fps: number | null | undefi
   const gop = fps && fps > 0 ? Math.round(fps * segmentSeconds) : 0;
   if (gop > 0) a.push('-g', String(gop), '-keyint_min', String(gop));
   return a;
-}
-
-/** Live encodes start with this many one-second segments (= the live playlist's length), then use the segment length. */
-export const LIVE_SHORT_SEGMENTS = 8;
-
-/**
- * Keyframes for a live encode: one a second for the first LIVE_SHORT_SEGMENTS seconds, so the first segment (and the
- * channel) is ready after one second rather than a whole segment (-hls_init_time 1), then on the segment grid.
- */
-export function liveKeyframeArgs(segmentSeconds: number): string[] {
-  const n = LIVE_SHORT_SEGMENTS;
-  return ['-force_key_frames', `expr:gte(t,if(lt(n_forced,${n}),n_forced,${n}+(n_forced-${n})*${segmentSeconds}))`, '-sc_threshold', '0'];
 }
 
 /* ---------------------------- codec choice --------------------------- */

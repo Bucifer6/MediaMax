@@ -283,7 +283,8 @@ into view.
 - **Admin user list**: 83 statements for 80 users (one per user). Fast enough (3 ms) but easy to batch.
 - **Server statistics** (70 ms): aggregates 30 days of play history in JavaScript; could be grouped in SQL.
 - **Remux start** (~430 ms): ffmpeg's first segment has to be complete before the playlist lists it. A shorter first
-  segment (`-hls_init_time`) would start remuxes sooner.
+  segment (`-hls_init_time`) would start film remuxes sooner, but never for live: a first segment shorter than the rest
+  changes the target duration, which Apple players don't survive (lesson L33).
 - **hls.js** (600 KB) loads when the stream info arrives; it could load in parallel with `POST /playback` on clients
   that will use it.
 - Branding and settings are read and parsed from SQLite about 30 times per Home request (cheap, but avoidable with a

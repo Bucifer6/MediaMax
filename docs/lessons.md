@@ -149,4 +149,19 @@
 - Why: a browser check "Play during a hold changes nothing" passed with keys the TV handler ignores (untrusted `dispatchEvent`); Pause showed it, and the check was redone with real key events (2026-12-11).
 - Areas: web player, tv, tests | Added 2026-12-11 | Last confirmed 2026-12-11
 
+### L31: Remove only what was positively seen to be gone
+- Do: before deleting rows because files weren't found, require that every folder they live under answered during the walk and still lists something; anything that failed, timed out, was filtered out or is an empty mount point keeps its rows. Only ENOENT means deleted.
+- Why: a network share that answered the start-of-scan check late was walked as empty, and its films and everyone's watch history were deleted (audit of 1.0.24, 2026-12-12).
+- Areas: scanner, watcher, any cleanup task | Added 2026-12-12 | Last confirmed 2026-12-12 | Enforced by `scan-offline-roots.test.ts`, `scan-stalls.test.ts`
+
+### L32: Mark work done only after it succeeded
+- Do: store "handled" state (poll signatures, a disk's done mark, a task's success) after the work it stands for reports success, not when it is started; a fire-and-forget call can't confirm anything.
+- Why: polling saved a folder's new signature before its scan ran, so a share that dropped mid-scan lost the new files until a manual scan; scheduled scans and piggyback runs recorded success with shares offline (audit of 1.0.24, 2026-12-12).
+- Areas: watcher, tasks, storage | Added 2026-12-12 | Last confirmed 2026-12-12 | Enforced by `detect-confirm.test.ts`, `scan-results.test.ts`
+
+### L33: Live HLS playlists follow RFC 8216 to the letter for Apple players
+- Do: for live playlist changes, check the served playlist over a cold start and a reconnect: EXT-X-TARGETDURATION never changes, the window keeps at least 3 target durations, MEDIA-SEQUENCE and DISCONTINUITY-SEQUENCE only move on. Test with real ffmpeg, not a hand-written playlist.
+- Why: a 1-s segment ramp changed the target duration from 1 to 4 and AVPlayer froze about 8 s into every cold tune; hls.js and browsers didn't mind (audit of 1.0.24, 2026-12-12).
+- Areas: transcoder live mode, livetv | Added 2026-12-12 | Last confirmed 2026-12-12 | Enforced by `live-hls-playlist.test.ts`, `live-hls-ffmpeg.test.ts`
+
 ## Retired
