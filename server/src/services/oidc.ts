@@ -147,7 +147,7 @@ export function exchangeAppCode(code: unknown, verifier: unknown) {
     throw badRequest('This sign-in has expired. Please try again.');
   }
   if (getUser(c.userId).disabled) throw forbidden('This account is disabled.');
-  return issueToken(c.userId, c.device, c.remoteAddr);
+  return issueToken(c.userId, c.device, c.remoteAddr, { signedInWith: 'sso' });
 }
 
 /** Complete the authorization-code exchange and return where to send the browser. */
@@ -211,7 +211,7 @@ export async function finishLogin(state: string, code: string, cookieState: stri
       appCodes.set(appCode, { userId: row.id, challenge: p.appChallenge, device: p.device, remoteAddr, expires: Date.now() + 2 * 60000 });
       return `${p.redirect}#code=${encodeURIComponent(appCode)}`;
     }
-    const auth = issueToken(row.id, p.device, remoteAddr);
+    const auth = issueToken(row.id, p.device, remoteAddr, { signedInWith: 'sso' });
     return `${p.redirect}#token=${encodeURIComponent(auth.token)}`;
   } catch (e) {
     log.warn(`SSO sign-in failed: ${(e as Error).message}`);

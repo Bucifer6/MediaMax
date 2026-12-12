@@ -23,15 +23,18 @@ import * as updates from '../services/updates.js';
 import { mappedDrives, networkPathHint, serverAccount, statWithin } from '../util/winpaths.js';
 import { recentLogLines } from '../util/log.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
-import { assertNotCrossSite } from '../util/crossSite.js';
+import { assertNotCrossSite, isOpenedOnHomeNetwork } from '../util/crossSite.js';
+import { checkSetupCode, forgetSetupCode } from '../services/setupCode.js';
 import { toInt } from '../util/misc.js';
 
 const ACCESS_SETTINGS = ['oidc', 'signInScreen', 'allowPasswordlessProfiles', 'remoteAccess', 'dlna', 'plugins'] as const;
 
 export default async function systemRoutes(app: FastifyInstance) {
-  app.get('/system/info', async (_req, reply): Promise<SystemInfo> => {
+  app.get('/system/info', async (req, reply): Promise<SystemInfo> => {
     noCache(reply);
-    return { id: serverId(), name: getBranding().serverName, version: config.version, setupRequired: userCount() === 0, publicUrl: getSettings().publicUrl, features: getBranding().features,
+    const setupRequired = userCount() === 0;
+    return { id: serverId(), name: getBranding().serverName, version: config.version, setupRequired, publicUrl: getSettings().publicUrl, features: getBranding().features,
+      ...(setupRequired && !isOpenedOnHomeNetwork(req) ? { setupCodeRequired: true } : {}),
       oidc: oidcEnabled() ? { enabled: true, buttonLabel: getSettings().oidc.buttonLabel || 'Sign in with SSO' } : null,
       ...(() => {
         // Where clients swap in rating posters (only when a poster service is configured).
@@ -46,12 +49,16 @@ export default async function systemRoutes(app: FastifyInstance) {
     assertNotCrossSite(req);
     if (userCount() > 0) throw forbidden('Setup has already been completed');
     const b = req.body ?? ({} as SetupRequest);
+    // Opened by any other name (one an attacker re-pointed at this server, a reverse proxy's domain) or from outside the
+    // home network: the code the server printed in its log proves the person can see the server itself.
+    if (!isOpenedOnHomeNetwork(req)) checkSetupCode(b.setupCode, remoteAddr(req));
     if (!b.username || !b.password) throw badRequest('Username and password are required');
     const req2 = { username: b.username, password: b.password, isAdmin: true, allowDvr: true };
     const hashes = await hashUserSecrets(req2);
     // Re-checked after the await: two racing setup requests must not both create an administrator.
     if (userCount() > 0) throw forbidden('Setup has already been completed');
     const user = createUserHashed(req2, hashes);
+    forgetSetupCode();
     if (b.serverName) {
       updateSettings({ serverName: b.serverName });
       updateBranding({ serverName: b.serverName });

@@ -57,6 +57,14 @@ function addressedToThisServer(req: FastifyRequest): boolean {
 }
 
 /** Routes that trust the home network instead of a credential: not for other websites, nor for rebound names. */
+/**
+ * A client on the home network that opened the server by its address there, a home-network name or its public
+ * address, from the server's own page: the person setting it up, never a page a DNS-rebinding attacker controls.
+ */
+export function isOpenedOnHomeNetwork(req: FastifyRequest): boolean {
+  return !isCrossSiteBrowserRequest(req) && isLocalAddress(req.ip) && addressedToThisServer(req);
+}
+
 export function isLanTrustedRequest(req: FastifyRequest): boolean {
   // Only a client on the home network is trusted, and a rebound page always runs in one: a client from outside keeps
   // whatever name it used (the trust doesn't apply to it anyway).

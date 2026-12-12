@@ -7,6 +7,7 @@
  * Pure functions only (settings.ts calls them), so there is no import cycle.
  */
 import type { AiDjSettings, AiLlmKind, AiLlmProvider, AiLlmSettings, AiSettings, AiTtsKind, AiTtsProvider, AiWeatherLocation, AutoSubtitleSettings, ServerSettings } from '@mediamax/shared';
+import { keptSecret } from '../../util/secrets.js';
 
 const DEFAULT_LLM: AiLlmSettings = { provider: 'none', url: null, model: null, apiKey: null, maxRequestsPerDay: 300 };
 
@@ -163,12 +164,15 @@ function normaliseLocation(v: unknown): AiWeatherLocation | null {
  * Write-only keys: a provider in the patch without `apiKey` (or with the mask) keeps the key stored under the same
  * id; "" / null removes it; anything else replaces it. `hasKey` from clients is ignored.
  */
-export function resolveProviderKeys<P extends { id: string; apiKey?: string | null; hasKey?: boolean }>(patch: P[], cur: P[], mask: string): P[] {
+export function resolveProviderKeys<P extends { id: string; url?: string | null; apiKey?: string | null; hasKey?: boolean }>(patch: P[], cur: P[], mask: string): P[] {
   return patch.map((p) => {
     if (!p || typeof p !== 'object') return p;
     const { hasKey: _h, ...rest } = p;
-    const old = cur.find((c) => c.id === p.id)?.apiKey ?? null;
-    const apiKey = p.apiKey === undefined || p.apiKey === mask ? old : p.apiKey === null || p.apiKey === '' ? null : p.apiKey;
+    const before = cur.find((c) => c.id === p.id);
+    const old = before?.apiKey ?? null;
+    // The stored key goes only to the address it was saved with (a provider moved to another address needs it again).
+    const kept = () => keptSecret(old, p.url === undefined ? before?.url : p.url, before?.url, 'API key');
+    const apiKey = p.apiKey === undefined || p.apiKey === mask ? kept() : p.apiKey === null || p.apiKey === '' ? null : p.apiKey;
     return { ...rest, apiKey } as P;
   });
 }

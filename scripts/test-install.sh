@@ -87,6 +87,23 @@ run nginx -y --proxy nginx --security both --domain media.example.com --email ad
 run nginx --upgrade --yes
 has "$WORK/nginx/.env" "MEDIAMAX_PROXY=nginx"
 
+echo "▸ Caddy with a domain, IPv6 on the network"
+run caddy6 -y --proxy caddy --security fail2ban --domain media.example.com --email admin@example.com --ipv6
+run caddy6 --upgrade --yes
+has "$WORK/caddy6/.env" "MEDIAMAX_IPV6=yes"
+has "$WORK/caddy6/.env" "MEDIAMAX_TRUSTED_PROXIES=loopback,172.30.84.250,fd4d:7669:6265::fffa"
+has "$WORK/caddy6/docker-compose.yml" "enable_ipv6: true"
+has "$WORK/caddy6/docker-compose.yml" '- subnet: ${MEDIAMAX_SUBNET6:-fd4d:7669:6265::/64}'
+has "$WORK/caddy6/docker-compose.yml" "ipv6_address: fd4d:7669:6265::fffa"
+has "$WORK/caddy6/fail2ban/jail.d/mediamax.network.local" "ignoreip = 127.0.0.1/8 ::1 172.30.84.0/24 fd4d:7669:6265::/64"
+# Without IPv6 on the host (the stand-in reports no Docker version), the network stays IPv4-only.
+has "$WORK/caddy/.env" "MEDIAMAX_IPV6=no"
+lacks "$WORK/caddy/docker-compose.yml" "enable_ipv6"
+lacks "$WORK/caddy/docker-compose.yml" "ipv6_address"
+run caddy6 --no-ipv6 --upgrade --yes
+has "$WORK/caddy6/.env" "MEDIAMAX_IPV6=no"
+lacks "$WORK/caddy6/docker-compose.yml" "enable_ipv6"
+
 echo "▸ Cloudflare Tunnel"
 run tunnel -y --proxy tunnel --security none --no-domain --tunnel-token test-token
 run tunnel --upgrade --yes

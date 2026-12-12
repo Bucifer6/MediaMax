@@ -3034,6 +3034,8 @@ export const en = {
   'web.wrapped.whoSpentWatchingListening': '{who} spent watching & listening',
   'web.setupWizard.shownOnEveryDevice': 'Shown on every device and the login screen. You can change it any time in Branding.',
   'web.setupWizard.confirmPassword': 'Confirm password',
+  'web.setupWizard.setupCode': 'Setup code',
+  'web.setupWizard.setupCodeHint': 'You opened this page by a name other than the server\'s address on your network. Copy the setup code from the server\'s log, or from setup-code.txt in its data folder.',
   'web.setupWizard.welcomeToVibe': 'Welcome to Vibe',
   'web.setupWizard.moviesShowsMusicPhotos': 'Movies, shows, music, photos, live TV, IPTV and DVR — all on your own server, styled your way. Let\'s get you set up in under a minute.',
   'web.setupWizard.createYourAdminAccount': 'Create your admin account',

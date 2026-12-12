@@ -1,5 +1,6 @@
 import type { ArrInstance, ArrInstanceRef, ArrKind, ArrOptions, ArrTestRequest } from '@mediamax/shared';
 import { getSettings, SECRET_MASK } from '../settings.js';
+import { keptSecret } from '../../util/secrets.js';
 import { badRequest, HttpError, notFound } from '../../util/errors.js';
 import { trimTrailingSlashes } from '../../util/misc.js';
 import { fetchFailure } from '../../util/net.js';
@@ -78,12 +79,15 @@ export const instanceRef = (i: ArrInstance): ArrInstanceRef => ({ id: i.id, kind
 
 /* ------------------------------ test -------------------------------- */
 
-/** Resolve the connection for a test call: "••••" (or empty) with an id uses the stored key. */
+/** Resolve the connection for a test call: "••••" (or empty) with an id uses the stored key, for its own address only. */
 export function testConn(req: ArrTestRequest): Conn {
   const kind = req.kind;
   if (!ARR_LABEL[kind]) throw badRequest('Unknown *arr kind');
   let apiKey = String(req.apiKey ?? '').trim();
-  if ((!apiKey || apiKey === SECRET_MASK) && req.id) apiKey = allInstances().find((i) => i.id === req.id)?.apiKey ?? '';
+  if ((!apiKey || apiKey === SECRET_MASK) && req.id) {
+    const saved = allInstances().find((i) => i.id === req.id);
+    apiKey = keptSecret(saved?.apiKey ?? '', req.url, saved?.url, `${ARR_LABEL[kind]} API key`);
+  }
   if (!req.url || !apiKey) throw badRequest('url and apiKey are required');
   return { kind, url: req.url, apiKey };
 }

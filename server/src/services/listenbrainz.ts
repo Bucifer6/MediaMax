@@ -7,6 +7,7 @@ import { badRequest, HttpError } from '../util/errors.js';
 import { assertPublicUrl, safeFetch, textLimited } from '../util/net.js';
 import { bus } from './events.js';
 import { SECRET_MASK } from './settings.js';
+import { keptSecret } from '../util/secrets.js';
 import { baseUrl, norm, userAgent } from './metadata/http.js';
 import { initScrobbling, listenCounts, registerScrobbler, type ScrobbleTrack } from './scrobble.js';
 import { accessClause, createContainer, itemsByIds, selectItems, withCredits } from './items.js';
@@ -124,8 +125,9 @@ async function normServerUrl(user: User, raw: string | null | undefined): Promis
 /** Validate the token with /1/validate-token and store it. */
 export async function lbConnect(user: User, body: ListenBrainzUpdate): Promise<ListenBrainzStatus> {
   const cur = accountOf(user.id);
-  const token = body.token === undefined || body.token === SECRET_MASK ? cur?.token ?? null : (body.token ?? '').trim() || null;
   const serverUrl = body.serverUrl === undefined ? cur?.server_url ?? null : await normServerUrl(user, body.serverUrl);
+  // The stored token goes only to the server it was saved for (null = listenbrainz.org).
+  const token = body.token === undefined || body.token === SECRET_MASK ? keptSecret(cur?.token ?? null, serverUrl ?? '', cur?.server_url ?? '', 'user token') : (body.token ?? '').trim() || null;
   if (!token) throw badRequest('Paste your ListenBrainz user token (listenbrainz.org → Settings → User token)');
   const tokenChanged = !cur || token !== cur.token || serverUrl !== cur.server_url;
   let username = cur?.username ?? null;

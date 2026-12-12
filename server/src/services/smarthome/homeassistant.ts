@@ -6,6 +6,7 @@
 import type { HomeAssistantSettings, HomeAssistantStatus, HomeAssistantTestResult, NowPlayingEntry } from '@mediamax/shared';
 import { config } from '../../config.js';
 import { getKv, getSettings, serverId, setKv, SECRET_MASK } from '../settings.js';
+import { keptSecret } from '../../util/secrets.js';
 import { bus } from '../events.js';
 import { logger } from '../../util/log.js';
 import { trimLeading, trimTrailing } from '../../util/misc.js';
@@ -39,7 +40,7 @@ const topicPart = (v: unknown, fallback: string) => {
   return t && !/[#+\0]/.test(t) ? t.slice(0, 120) : fallback;
 };
 
-/** Validate a settings patch from the admin UI; "••••" keeps the stored password. */
+/** Validate a settings patch from the admin UI; "••••" keeps the stored password (for the same broker). */
 export function normaliseHaSettings(patch: Partial<HomeAssistantSettings> | undefined, cur = getHaSettings()): HomeAssistantSettings {
   const m = { ...cur.mqtt, ...(patch?.mqtt ?? {}) };
   const url = String(m.brokerUrl ?? '').trim();
@@ -48,7 +49,7 @@ export function normaliseHaSettings(patch: Partial<HomeAssistantSettings> | unde
       enabled: !!m.enabled,
       brokerUrl: url.slice(0, 500),
       username: typeof m.username === 'string' && m.username.trim() ? m.username.trim().slice(0, 200) : null,
-      password: m.password === SECRET_MASK ? cur.mqtt.password : typeof m.password === 'string' && m.password ? m.password.slice(0, 500) : null,
+      password: m.password === SECRET_MASK ? keptSecret(cur.mqtt.password, url, cur.mqtt.brokerUrl, 'broker password') : typeof m.password === 'string' && m.password ? m.password.slice(0, 500) : null,
       tls: !!m.tls,
       tlsInsecure: !!m.tlsInsecure,
       baseTopic: topicPart(m.baseTopic, 'mediamax'),

@@ -594,12 +594,52 @@ function removeAccount(id: string) {
 /** Cap on a user's stored preferences (serialized JSON, characters). */
 export const MAX_PREFERENCES_BYTES = 64 * 1024;
 
+/* -------------------------- recent sign-ins -------------------------- */
+
+/** How long a sign-in made on a device stands in for a password the account doesn't have (secretConfirmed). */
+export const RECENT_SIGN_IN_MS = 10 * 60_000;
+export type SignInMethod = 'password' | 'pin' | 'passwordless' | 'sso';
+/**
+ * Sessions started by entering a credential, or by single sign-on, keyed by device row, for RECENT_SIGN_IN_MS. Not a
+ * session approved from another device (link codes), a profile switch, an invite or first-run setup. In memory: a
+ * restart only means signing in again before setting a first password.
+ */
+const recentSignIns = new Map<string, { method: SignInMethod; at: number }>();
+
+function recentSignIn(row: Row, deviceRowId: string | undefined): boolean {
+  const s = deviceRowId ? recentSignIns.get(deviceRowId) : undefined;
+  if (!s || Date.now() - s.at > RECENT_SIGN_IN_MS) return false;
+  // An SSO account is its provider's: only a sign-in there proves the person is the owner.
+  return row.oidc_sub ? s.method === 'sso' : true;
+}
+
+function freshSignInRequired(row: Row): HttpError {
+  return new HttpError(403, row.oidc_sub
+    ? 'Sign out, sign in again with single sign-on, then try again within 10 minutes'
+    : 'Sign out and sign in again on this device, then try again within 10 minutes', 'fresh_sign_in_required');
+}
+
+/**
+ * May this session set or change a sign-in secret (password, PIN, two-step sign-in)? With a password: the current one,
+ * or, for an SSO account, a single sign-on made on this device in the last 10 minutes (so the owner can replace a
+ * password they don't know). Without one (single sign-on only, or a passwordless home profile) there is nothing to
+ * type, so a stolen session could plant a secret and lock the owner out: a sign-in made on this device a moment ago
+ * is needed instead. An administrator can still reset it from Settings → Users.
+ */
+async function secretConfirmed(row: Row, currentPassword: unknown, deviceRowId: string | undefined): Promise<boolean> {
+  if (row.password_hash && !(row.oidc_sub && recentSignIn(row, deviceRowId))) {
+    return confirmSecret(row.id, () => verifySecret(typeof currentPassword === 'string' ? currentPassword : '', row.password_hash));
+  }
+  return recentSignIn(row, deviceRowId);
+}
+
 /** `keepDeviceRowId`: the session making the change, which stays signed in when the password changes. */
 export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceRowId?: string): Promise<User> {
   const before = getUserRow(userId);
   // A new password or PIN needs the current password: a stolen session must not plant a sign-in secret of its own.
+  // Without a password, a sign-in made on this device a moment ago stands in for it (secretConfirmed).
   const changesSecret = req.password !== undefined || req.pin !== undefined;
-  const currentOk = changesSecret && before.password_hash ? await confirmSecret(userId, () => verifySecret(req.currentPassword ?? '', before.password_hash)) : true;
+  const currentOk = changesSecret ? await secretConfirmed(before, req.currentPassword, keepDeviceRowId) : true;
   const hashes = await hashUserSecrets(req);
   const cur = getUserRow(userId);
   // Profiles have no password; their name and PIN are managed by the account owner (Settings → Profiles).
@@ -608,6 +648,7 @@ export async function updateMe(userId: string, req: UpdateMeRequest, keepDeviceR
   }
   const patch: Row = {};
   if (req.displayName !== undefined) patch.display_name = cutName(req.displayName) || cur.username;
+  if (changesSecret && !before.password_hash && !currentOk) throw freshSignInRequired(before);
   if (req.password !== undefined) {
     // Checked against the hash read before the awaits; a password changed meanwhile must be re-entered.
     if (cur.password_hash && (!currentOk || cur.password_hash !== before.password_hash)) throw forbidden('Current password is incorrect');
@@ -684,7 +725,7 @@ export function normDevice(d: Partial<DeviceInfo>): DeviceInfo {
   };
 }
 
-export function issueToken(userId: string, device: Partial<DeviceInfo>, remoteAddr?: string, opts: { switched?: boolean } = {}): AuthResponse {
+export function issueToken(userId: string, device: Partial<DeviceInfo>, remoteAddr?: string, opts: { switched?: boolean; signedInWith?: SignInMethod } = {}): AuthResponse {
   const user = getUser(userId);
   if (user.disabled) throw forbidden('This account is disabled');
   const d = normDevice(device);
@@ -692,10 +733,15 @@ export function issueToken(userId: string, device: Partial<DeviceInfo>, remoteAd
   const now = nowIso();
   // One token per (user, deviceId): replace the previous one.
   db.run('DELETE FROM devices WHERE user_id = ? AND device_id = ?', userId, d.deviceId);
+  const rowId = newId();
   db.insert('devices', {
-    id: newId(), token_hash: sha256(token), user_id: userId, device_id: d.deviceId, device_name: d.deviceName,
+    id: rowId, token_hash: sha256(token), user_id: userId, device_id: d.deviceId, device_name: d.deviceName,
     platform: d.platform, app_version: d.appVersion ?? null, remote_addr: remoteAddr ?? null, created_at: now, last_seen_at: now,
   });
+  if (opts.signedInWith) {
+    for (const [k, v] of recentSignIns) if (Date.now() - v.at > RECENT_SIGN_IN_MS) recentSignIns.delete(k);
+    recentSignIns.set(rowId, { method: opts.signedInWith, at: Date.now() });
+  }
   db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now, userId);
   const name = qualifiedName(user);
   if (opts.switched) logActivity('user.profile', `${name} is now watching on ${d.deviceName}`, { userId, userName: name });
@@ -888,7 +934,7 @@ export async function login(username: string, password: string, device: Partial<
   });
   clearFailures(key);
   securityEvent('AUTH_OK', remoteAddr, { user: row.username });
-  return issueToken(row.id, device, remoteAddr);
+  return issueToken(row.id, device, remoteAddr, { signedInWith: row.password_hash ? 'password' : 'passwordless' });
 }
 
 /** Second factor for accounts with TOTP enabled. Throws 401 `totp_required` when no code was sent. */
@@ -955,12 +1001,14 @@ export function totpSetup(userId: string): TotpSetup {
   return { secret, otpauthUrl: otpauthUrl(secret, row.username, getBranding().serverName || 'Vibe') };
 }
 
-export async function totpEnable(userId: string, code: string, currentPassword?: string): Promise<TotpEnabled> {
+export async function totpEnable(userId: string, code: string, currentPassword?: string, deviceRowId?: string): Promise<TotpEnabled> {
   // Like a new password or PIN: a stolen session must not plant a second factor of its own and lock the owner out.
   const before = getUserRow(userId);
-  if (before.password_hash) {
+  if (!before.password_hash) {
+    if (!recentSignIn(before, deviceRowId)) throw freshSignInRequired(before);
+  } else if (!(before.oidc_sub && recentSignIn(before, deviceRowId))) {
     if (typeof currentPassword !== 'string' || !currentPassword) throw new HttpError(403, 'Enter your current password to turn on two-step sign-in', 'current_password_required');
-    if (!(await confirmSecret(userId, () => verifySecret(currentPassword, before.password_hash)))) throw forbidden('Current password is incorrect');
+    if (!(await secretConfirmed(before, currentPassword, deviceRowId))) throw forbidden('Current password is incorrect');
   }
   const row = getUserRow(userId);
   if (!row.totp_secret) throw badRequest('Start two-factor setup first');
@@ -1128,11 +1176,12 @@ export async function profileLogin(userId: string, pin: string | undefined, devi
     await checkSecondFactor(row, totpCode, key, remoteAddr);
   });
   clearFailures(key);
-  return issueToken(userId, device, remoteAddr);
+  return issueToken(userId, device, remoteAddr, { signedInWith: row.pin_hash ? 'pin' : 'passwordless' });
 }
 
 export function logout(ctx: AuthContext) {
   db.run('DELETE FROM devices WHERE id = ?', ctx.deviceRowId);
+  recentSignIns.delete(ctx.deviceRowId);
   // Signing out of a profile signs the whole account out of this device (the owner's session included).
   if (!ctx.deviceRowId.startsWith('apikey:')) {
     const acct = accountIdOf(ctx.user);

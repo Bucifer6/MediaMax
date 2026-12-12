@@ -15,6 +15,8 @@ La prima volta che apri un nuovo server, la procedura guidata di configurazione 
 3. **Aggiungi la tua prima libreria**: una cartella di film, serie, musica o foto (vedi [Librerie, scansione e nomi delle cartelle](help:admin-libraries)).
 4. **TV in diretta e IPTV**: facoltativo; scegli **Salta per ora** se non ti serve.
 
+Aperto dal suo indirizzo nella rete di casa, non chiede altro. Aperto in altro modo (dal suo dominio tramite un proxy inverso, o da fuori della tua rete), il passaggio dell'account amministratore chiede anche un **codice di configurazione** monouso: Vibe lo scrive nel suo registro all'avvio e lo conserva in `setup-code.txt` nella sua cartella dei dati finché il server non è configurato. Così nessun altro può impossessarsi di un server nuovo prima di te.
+
 ## Passi successivi {#next-steps}
 
 | Cosa fare | Dove |

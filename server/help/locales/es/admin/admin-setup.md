@@ -15,6 +15,8 @@ La primera vez que abres un servidor nuevo, el asistente de configuración te pi
 3. **Añade tu primera biblioteca**: una carpeta de películas, series, música o fotos (consulta [Bibliotecas, escaneo y nombres de carpetas](help:admin-libraries)).
 4. **TV en directo e IPTV**: opcional; elige **Omitir por ahora** si no lo necesitas.
 
+Si lo abres por su dirección en tu red doméstica, no pide nada más. Si lo abres de otra forma (por su dominio a través de un proxy inverso, o desde fuera de tu red), el paso de la cuenta de administrador también pide un **código de configuración** de un solo uso: Vibe lo escribe en su registro al arrancar y lo guarda en `setup-code.txt` en su carpeta de datos hasta que el servidor esté configurado. Así nadie más puede quedarse con un servidor nuevo antes que tú.
+
 ## Próximos pasos {#next-steps}
 
 | Haz esto | Dónde |

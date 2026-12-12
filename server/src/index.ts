@@ -28,6 +28,8 @@ import { initUpdates } from './services/updates.js';
 import { warmFeatureMap } from './services/music/featureMap.js';
 import { startWatchdog } from './util/watchdog.js';
 import { startBandwidthSampler, stopBandwidthSampler } from './services/bandwidth.js';
+import { announceSetupCode } from './services/setupCode.js';
+import { userCount } from './services/auth.js';
 
 const log = logger('main');
 
@@ -74,6 +76,7 @@ async function main() {
   await app.listen({ port: config.port, host: config.host });
   log.info(`Vibe ${config.version} (server ${serverId()}) listening on http://${config.host}:${config.port}`);
   log.info(`Data directory: ${config.dataDir}`);
+  if (userCount() === 0) announceSetupCode(); // for setting it up from anywhere but its address on the home network
   log.info(`Help Centre: ${helpArticleCount()} articles from ${config.helpDir}`);
   if (process.env.MEDIAMAX_NO_SCHEDULER !== '1') {
     startScheduler();

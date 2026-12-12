@@ -2867,6 +2867,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'web.wrapped.whoSpentWatchingListening': 'Temps passé par {who} à regarder et écouter',
   'web.setupWizard.shownOnEveryDevice': 'Affiché sur chaque appareil et sur l’écran de connexion. Vous pouvez le modifier à tout moment dans Personnalisation.',
   'web.setupWizard.confirmPassword': 'Confirmer le mot de passe',
+  'web.setupWizard.setupCode': 'Code de configuration',
+  'web.setupWizard.setupCodeHint': 'Vous avez ouvert cette page avec un autre nom que l\'adresse du serveur sur votre réseau. Copiez le code de configuration depuis le journal du serveur ou depuis setup-code.txt dans son dossier de données.',
   'web.setupWizard.welcomeToVibe': 'Bienvenue dans Vibe',
   'web.setupWizard.moviesShowsMusicPhotos': 'Films, séries, musique, photos, TV en direct, IPTV et DVR — le tout sur votre propre serveur, à votre style. Configurons tout cela en moins d’une minute.',
   'web.setupWizard.createYourAdminAccount': 'Créez votre compte administrateur',
